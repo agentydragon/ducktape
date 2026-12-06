@@ -16,7 +16,6 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // Requester declares the credential one owner's workload runs with and reports what is issued.
@@ -51,7 +50,7 @@ type Lifecycle interface {
 	Inspector
 }
 
-// InspectRecord projects a native or imported record only for its exact owner.
+// InspectRecord projects a record only for its exact owner.
 func InspectRecord(record *workloadapi.WorkloadCredential, owner Owner) *Snapshot {
 	if record == nil || (owner.ExpectedUID != "" && record.UID != owner.ExpectedUID) || !holds(record, owner.Holder) {
 		return nil
@@ -134,8 +133,8 @@ func (s Sandbox) labels() map[string]string {
 }
 
 // Unowned is a record no object owns, which lives until it is revoked. The requester writes Labels
-// and UnownedLabel on the record, and a record of the name with no owner references or Sandbox
-// labels that carries all of them is the owner's; any other is another's, never adopted or deleted,
+// and UnownedLabel on the record, and a record of the name with no Sandbox labels that carries all
+// of them is the owner's; any other is another's, never adopted or deleted,
 // whatever happened to its owner.
 type Unowned struct{ Labels map[string]string }
 
@@ -201,35 +200,6 @@ type Records interface {
 
 type requester struct{ records Records }
 
-type nativeRecords struct {
-	reader client.Reader
-	writer client.Writer
-}
-
-func NativeRecords(reader client.Reader, writer client.Writer) (Records, error) {
-	if reader == nil || writer == nil {
-		return nil, errors.New("WorkloadCredential reader and writer are required")
-	}
-	return nativeRecords{reader: reader, writer: writer}, nil
-}
-
-func (n nativeRecords) Get(ctx context.Context, key types.NamespacedName) (*workloadapi.WorkloadCredential, error) {
-	record := new(workloadapi.WorkloadCredential)
-	return record, n.reader.Get(ctx, key, record)
-}
-
-func (n nativeRecords) Create(ctx context.Context, record *workloadapi.WorkloadCredential) error {
-	return n.writer.Create(ctx, record)
-}
-
-func (n nativeRecords) Update(ctx context.Context, record *workloadapi.WorkloadCredential) error {
-	return n.writer.Update(ctx, record)
-}
-
-func (n nativeRecords) Delete(ctx context.Context, record *workloadapi.WorkloadCredential) error {
-	return n.writer.Delete(ctx, record, client.Preconditions{UID: &record.UID, ResourceVersion: &record.ResourceVersion})
-}
-
 func (r *requester) Inspect(ctx context.Context, owner Owner) (*Snapshot, error) {
 	if err := checkOwner(owner); err != nil {
 		return nil, err
@@ -244,16 +214,9 @@ func (r *requester) Inspect(ctx context.Context, owner Owner) (*Snapshot, error)
 	return InspectRecord(record, owner), nil
 }
 
-func ForRecords(records Records) Requester { return &requester{records: records} }
-
-// New returns a native Requester. The reader must read the API server directly.
-func New(reader client.Reader, writer client.Writer) (Requester, error) {
-	records, err := NativeRecords(reader, writer)
-	if err != nil {
-		return nil, err
-	}
-	return ForRecords(records), nil
-}
+// ForRecords is the requester over records. PolicyService serves its workload writers with it over its
+// registration store; owners elsewhere reach that through NewPolicyService.
+func ForRecords(records Records) Lifecycle { return &requester{records: records} }
 
 func (r *requester) Ensure(ctx context.Context, request Request) (Credential, error) {
 	spec, err := specFor(request)
@@ -303,20 +266,7 @@ func (r *requester) Ensure(ctx context.Context, request Request) (Credential, er
 		}
 		return Pending{Reason: "RecordConflict", Message: fmt.Sprintf("WorkloadCredential %s belongs to another owner", key)}, nil
 	}
-	respec := !equality.Semantic.DeepEqual(record.Spec, spec)
-	// CLEANUP(added 2026-12-05): Remove with WorkloadCredential.Sandbox's owner reference branch. A
-	// record written with its Sandbox's owner reference takes the Sandbox's labels instead, so
-	// deleting a Sandbox custom resource no longer deletes it.
-	holder, isSandbox := owner.Holder.(Sandbox)
-	relabel := isSandbox && len(record.OwnerReferences) != 0
-	if relabel {
-		record.OwnerReferences = nil
-		if record.Labels == nil {
-			record.Labels = map[string]string{}
-		}
-		maps.Copy(record.Labels, holder.labels())
-	}
-	if respec || relabel {
+	if !equality.Semantic.DeepEqual(record.Spec, spec) {
 		record.Spec = spec
 		if err := r.records.Update(ctx, record); err != nil {
 			if apierrors.IsConflict(err) {
@@ -324,8 +274,6 @@ func (r *requester) Ensure(ctx context.Context, request Request) (Credential, er
 			}
 			return nil, fmt.Errorf("update WorkloadCredential %s: %w", key, err)
 		}
-	}
-	if respec {
 		return Pending{Reason: "Requested", Message: fmt.Sprintf("WorkloadCredential %s is waiting for issuance", key)}, nil
 	}
 	return credentialOf(record), nil
@@ -442,7 +390,7 @@ func holds(record *workloadapi.WorkloadCredential, holder Holder) bool {
 		sandbox := sandboxOf(record)
 		return sandbox != nil && *sandbox == holder
 	case Unowned:
-		if len(record.OwnerReferences) != 0 || record.Labels[UnownedLabel] != "true" || record.Labels[sandboxapi.SandboxUIDLabel] != "" {
+		if record.Labels[UnownedLabel] != "true" || record.Labels[sandboxapi.SandboxUIDLabel] != "" {
 			return false
 		}
 		for key, value := range holder.Labels {

@@ -1,6 +1,7 @@
 """Run the built Policy Controller with PostgreSQL and, optionally, a test Kubernetes API server.
 
-The controller serves PolicyService and reconciles the native account resources and RBAC grants.
+The controller serves PolicyService and reconciles the native account resources and RBAC grants. Where it issues
+workload credentials, it keeps their registrations in PostgreSQL and requests their Certificates from the API server.
 A test starts one controller per policy namespace through PolicyControllers, then passes it to
 the consumer launchers.
 """
@@ -8,8 +9,8 @@ the consumer launchers.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Mapping, Set
-from contextlib import AsyncExitStack, asynccontextmanager
+from collections.abc import AsyncIterator, Callable, Mapping, Set
+from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
@@ -20,6 +21,11 @@ from kubernetes_asyncio import client as k8s_client
 from kubernetes_asyncio.config import new_client_from_config
 from python.runfiles import Runfiles
 
+from agentplane.environments.testing.environment_service_endpoint import (
+    EnvironmentServiceEndpoint,
+    environment_service_endpoint,
+)
+from agentplane.environments.testing.sandbox_records import SandboxRecords
 from agentplane.net.peertls.config import (
     APP_URI,
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
@@ -35,9 +41,16 @@ from agentplane.net.peertls.config import (
     ServiceSPIFFEID,
 )
 from agentplane.policy.v1 import policy_service_pb2
-from agentplane.policy_controller.settings import ClaimOwnerKind, Settings
+from agentplane.policy_controller.settings import (
+    ClaimOwnerKind,
+    EnvironmentServicePeer,
+    Settings,
+    WorkloadWriterNamespaces,
+)
 from agentplane.policy_controller.testing.policy_client import PolicyClient
+from agentplane.testing.certificate_crd import certificate_crd_path
 from agentplane.testing.go_process import HttpReadiness, go_process
+from agentplane.testing.kubernetes_apiserver import kubernetes_api
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, write_ca
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from util.net import listen_tcp
@@ -68,6 +81,9 @@ class PolicyController:
     """A running Policy Controller and the mutual-TLS peers it admits."""
 
     namespace: str
+    # Where its namespace's Sandboxes are recorded, which its Sandbox checks read through the namespace's
+    # EnvironmentService; None for a controller with no Kubernetes, which checks no Sandbox.
+    sandbox_records: SandboxRecords | None
     _peers: Mapping[ServiceSPIFFEID, PolicyServicePeer]
 
     def peer(self, client_uri: ServiceSPIFFEID) -> PolicyServicePeer:
@@ -110,6 +126,11 @@ class PolicyController:
             return await client.ensure_identity(name, description)
 
 
+# Runs the EnvironmentService of a controller's namespace on the endpoint the controller's Sandbox checks read. Its
+# module runs Policy Controllers itself, so the fixture that owns the registry supplies it.
+type Environments = Callable[[PolicyController, EnvironmentServiceEndpoint], AbstractAsyncContextManager[object]]
+
+
 class PolicyControllers:
     """One test's Policy Controllers: at most one per policy namespace of its API server.
 
@@ -123,11 +144,15 @@ class PolicyControllers:
         stack: AsyncExitStack,
         *,
         database_url: str,
+        environments_database_url: str,
+        environments: Environments,
         workload_readers: frozenset[ServiceSPIFFEID] = frozenset(),
         workload_reader_namespaces: Mapping[ServiceSPIFFEID, Set[str]] | None = None,
     ) -> None:
         self._kubeconfig = kubeconfig
         self._database_url = database_url
+        self._sandbox_records = SandboxRecords(environments_database_url)
+        self._environments = environments
         self._directory = directory
         self._stack = stack
         self._workload_readers = workload_readers
@@ -136,6 +161,12 @@ class PolicyControllers:
         }
         self._serving: dict[str, PolicyController] = {}
         self._serving_workload_reader_namespaces: dict[str, Mapping[ServiceSPIFFEID, frozenset[str]]] = {}
+        self._serving_workload_namespaces: dict[str, frozenset[str]] = {}
+
+    @property
+    def sandbox_records(self) -> SandboxRecords:
+        """Where every namespace's Sandboxes are recorded, which its EnvironmentService serves."""
+        return self._sandbox_records
 
     async def serving(
         self,
@@ -143,16 +174,25 @@ class PolicyControllers:
         *,
         workload_readers: frozenset[ServiceSPIFFEID] = frozenset(),
         workload_reader_namespaces: Mapping[ServiceSPIFFEID, Set[str]] | None = None,
+        workload_registrations: bool = False,
     ) -> PolicyController:
-        """The controller of `namespace`, started on first request, admitting `LAUNCHED_SERVICE_URIS`."""
+        """The controller of `namespace`, started on first request, admitting `LAUNCHED_SERVICE_URIS`, with the
+        namespace's EnvironmentService, which its Sandbox checks read.
+
+        It issues workload credentials in every namespace a reader resolves them in, and in `namespace` itself with
+        `workload_registrations`.
+        """
         reader_namespaces = {reader: frozenset({namespace}) for reader in self._workload_readers | workload_readers}
         for reader, namespaces in self._workload_reader_namespaces.items():
             reader_namespaces[reader] = reader_namespaces.get(reader, frozenset()) | namespaces
         for reader, requested in (workload_reader_namespaces or {}).items():
             reader_namespaces[reader] = reader_namespaces.get(reader, frozenset()) | frozenset(requested)
+        workload_namespaces = frozenset().union(*reader_namespaces.values()) | (
+            {namespace} if workload_registrations else frozenset()
+        )
         if namespace not in self._serving:
-            workload_namespaces = frozenset().union(*reader_namespaces.values())
-            self._serving[namespace] = await self._stack.enter_async_context(
+            endpoint = self._stack.enter_context(environment_service_endpoint())
+            controller = await self._stack.enter_async_context(
                 policy_controller(
                     self._kubeconfig,
                     policy_namespace=namespace,
@@ -162,9 +202,13 @@ class PolicyControllers:
                     workload_issuer="test-workload-issuer" if workload_namespaces else None,
                     workload_namespaces=workload_namespaces,
                     workload_reader_namespaces=reader_namespaces,
+                    environments=(endpoint.policy_controller_peer(), self._sandbox_records),
                 )
             )
+            await self._stack.enter_async_context(self._environments(controller, endpoint))
+            self._serving[namespace] = controller
             self._serving_workload_reader_namespaces[namespace] = reader_namespaces
+            self._serving_workload_namespaces[namespace] = workload_namespaces
         else:
             started_scopes = self._serving_workload_reader_namespaces[namespace]
             missing_scopes = {
@@ -176,6 +220,11 @@ class PolicyControllers:
                 raise RuntimeError(
                     f"Policy Controller serving {namespace!r} was already started without workload reader "
                     f"namespaces {missing_scopes}"
+                )
+            if not workload_namespaces <= self._serving_workload_namespaces[namespace]:
+                raise RuntimeError(
+                    f"Policy Controller serving {namespace!r} was already started without workload namespaces "
+                    f"{sorted(workload_namespaces - self._serving_workload_namespaces[namespace])}"
                 )
         return self._serving[namespace]
 
@@ -193,6 +242,7 @@ async def policy_controller(
     workload_issuer: str | None = None,
     workload_namespaces: Set[str] = frozenset(),
     workload_reader_namespaces: Mapping[ServiceSPIFFEID, Set[str]] | None = None,
+    environments: tuple[EnvironmentServicePeer, SandboxRecords] | None = None,
 ) -> AsyncIterator[PolicyController]:
     """The Policy Controller's mutual-TLS PolicyService, for the context's life.
 
@@ -200,9 +250,15 @@ async def policy_controller(
     from the controller's own CA, including the manager used to seed policy for tests. `directory` is created here
     and holds the certificates and config. `database_url` is the controller's own PostgreSQL database (lib/pq
     syntax), which it migrates at startup. With no kubeconfig it runs the catalog API without starting Kubernetes reconciliation.
+
+    With a `workload_issuer`, it keeps workload registrations in that database, and the Sandbox Controller and the
+    Crossplane provider may request them in every one of `workload_namespaces`. With `environments`, which a
+    kubeconfig requires, its Sandbox checks read that EnvironmentService, which serves those records.
     """
     if kubeconfig is not None:
         await _ensure_namespace(kubeconfig, policy_namespace)
+        if workload_issuer is not None:
+            await _install_certificate_crd(kubeconfig)
     ca = make_ca("policy controller test services")
     await asyncio.to_thread(directory.mkdir, parents=True)
     server_cert, server_key = issue_workload_leaf(ca, POLICY_CONTROLLER_URI, directory, dns_name="localhost")
@@ -236,7 +292,13 @@ async def policy_controller(
             workload_issuer=workload_issuer,
             workload_namespaces=workload_namespaces,
             workload_reader_namespaces=scoped_readers,
+            workload_writer_namespaces=WorkloadWriterNamespaces(
+                sandbox_controller=workload_namespaces, standing=workload_namespaces
+            )
+            if workload_issuer is not None
+            else None,
             policy_manager_services=frozenset({POLICY_MANAGER_URI}),
+            environment_service=environments[0] if environments is not None else None,
             database_max_connections=4,
             binding_sweep_interval_seconds=60,
         )
@@ -253,6 +315,7 @@ async def policy_controller(
         ):
             yield PolicyController(
                 namespace=policy_namespace,
+                sandbox_records=environments[1] if environments is not None else None,
                 _peers={
                     uri: PolicyServicePeer(
                         target=f"localhost:{grpc_listener.port}",
@@ -278,6 +341,13 @@ def _issue_clients(
         client_directory.mkdir(parents=True)
         files[uri] = issue_workload_leaf(ca, uri, client_directory)
     return files
+
+
+async def _install_certificate_crd(kubeconfig: Path) -> None:
+    """The controller requests a Certificate for each workload registration it issues."""
+    definition = yaml.safe_load(await asyncio.to_thread(certificate_crd_path().read_text))
+    async with kubernetes_api(kubeconfig) as api:
+        await api.install_crds(definition)
 
 
 async def _ensure_namespace(kubeconfig: Path, namespace: str) -> None:

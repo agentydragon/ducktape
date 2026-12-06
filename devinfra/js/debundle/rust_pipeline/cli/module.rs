@@ -177,7 +177,7 @@ pub struct DeleteArgs {
 /// Public entry point for the merge verb. Used by the top-level
 /// `debundle modules merge` command.
 ///
-/// Validation contract (per docs/cli.md § "Validate-by-default"):
+/// Validation contract (per rust_pipeline/docs/cli.md § "Validate-by-default"):
 ///
 /// * Default: run the realizability gate against the post-merge
 ///   assignment. Accept and splice if `RealizabilityVerdict::is_realizable`;
@@ -695,7 +695,7 @@ fn plan_merge(modules_root: &Path, target: &Path, sources: &[&Path]) -> Result<M
 
 /// Public entry point for `debundle modules delete`.
 ///
-/// Validation contract (per docs/cli.md § "Validate-by-default"):
+/// Validation contract (per rust_pipeline/docs/cli.md § "Validate-by-default"):
 ///
 /// * Default: refuse deletion of a module with claims or annotations.
 ///   Check the final owner universe and priority even for empty owners.

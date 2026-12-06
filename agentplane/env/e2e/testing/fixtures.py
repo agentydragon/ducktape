@@ -95,6 +95,7 @@ async def history_service(
             workload_readers=frozenset({HISTORY_SERVICE_URI}),
             workload_reader_namespaces={HISTORY_SERVICE_URI: set(history_writer_namespaces)},
         ),
+        policy_controllers=policy_controllers,
         directory=tmp_path,
         writer_namespaces=history_writer_namespaces,
         svid_ca=runner_gateway.ca,

@@ -68,7 +68,7 @@ private theorem defineOwn_preserves_other {s t : State W} {a c : Addr} {key : Pr
     cases p with
     | none => cases hdefine
     | some prop =>
-      cases hdefine
+      cases (writeObj_ok hdefine).2
       exact objAt_modify _ _ _ _ hne
 
 private theorem evalMembers_instance_preserves_ctor (n : Nat) (env : Env) (proto ctor : Addr)

@@ -264,7 +264,7 @@ iteration receiver across primitive-only opaque operands. It must preserve
 receiver slot knowledge without certifying the opaque call's completion or
 discarding its other effects. The precise admission, dependency and work-bound
 requirements belong in the existing
-[consolidation plan](../../../plans/analysis_consolidation.md#next-bounded-callback-slice).
+[consolidation plan](../../plans/analysis_consolidation.md#next-bounded-callback-slice).
 No broad callback-engine rewrite or LRU/world-result cache is justified by this
 checkpoint. Measure the same complete pipeline again after that independently
 reviewable slice; retain the 3× target and the conservative unsupported cases.

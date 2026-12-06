@@ -1,5 +1,5 @@
 //! `spec lint` decides `host_behavior.reentry_free_operations` entries from
-//! the analysis's recorded uses (docs/premise_provenance.md): an entry no chunk
+//! the analysis's recorded uses (rust_pipeline/docs/premise_provenance.md): an entry no chunk
 //! consumed is `inferable` at no extra cost; a consumed one is `inconclusive`
 //! until `--probe-analysis` reruns the program without it.
 

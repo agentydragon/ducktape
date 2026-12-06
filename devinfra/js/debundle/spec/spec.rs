@@ -51,13 +51,13 @@ use vendor_marks::VendorMark;
 #[serde(deny_unknown_fields)]
 pub struct TransformSpec {
     pub inputs: LoadJsChunksArgs,
-    /// Declared behaviors of the embedding host (SPEC.md § Host behavior).
+    /// Declared behaviors of the embedding host (rust_pipeline/SPEC.md § Host behavior).
     /// Omitted keys take their conservative value, so an absent block is the
     /// generic host with no audited behavior.
     #[serde(default)]
     pub host_behavior: HostBehavior,
     /// Author premises about the analyzed program the engine cannot derive
-    /// (SPEC.md § Program premises). An absent block asserts nothing.
+    /// (rust_pipeline/SPEC.md § Program premises). An absent block asserts nothing.
     #[serde(default)]
     pub program_premises: ProgramPremises,
 
@@ -232,7 +232,7 @@ pub struct ProgramPremises {
     #[serde(default, skip_serializing_if = "is_unknown_non_literal_loader_calls")]
     pub non_literal_loader_calls: NonLiteralLoaderCalls,
     /// The program writes no slot of these intrinsic families, beyond the
-    /// writes the native census sees on their exact objects (SPEC.md §
+    /// writes the native census sees on their exact objects (rust_pipeline/SPEC.md §
     /// Intrinsics never written).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intrinsics_never_written: Option<IntrinsicsNeverWritten>,
@@ -321,7 +321,7 @@ pub use spec_wire_proto::debundle::spec::SynchronousLoadRunsAppCallbacks;
 pub use spec_wire_proto::debundle::spec::SynchronousLoadDrainsMicrotasks;
 
 /// Exact zero-argument host operations recognized by the synchronous-effect
-/// interpreter (SPEC.md § Host behavior).
+/// interpreter (rust_pipeline/SPEC.md § Host behavior).
 pub use spec_wire_proto::debundle::spec::ReentryFreeOperation;
 
 /// Exact Node builtin module identities admissible in
@@ -513,7 +513,7 @@ pub struct ChunkExportPurity {
     /// derived-value methods are all side-effect-free when invoked at
     /// module top level, and whose values the program does not
     /// monkey-patch. Same author-trust contract as `pure_exports`
-    /// (docs/design.md A9).
+    /// (rust_pipeline/docs/design.md A9).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub fluent_exports: BTreeSet<String>,
     /// Export names whose calls accept one inline callback without invoking
@@ -666,7 +666,7 @@ pub struct DependencyGraphOptions {
     /// The author audits the ordinary initial global binding and every
     /// synchronous initialization schedule admitted by emission. This is
     /// neither a source inference nor a whole-lifetime integrity claim. See
-    /// docs/purity_soundness.md.
+    /// rust_pipeline/docs/purity_soundness.md.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub native_operation_inputs: Vec<NativeOperationInputContract>,
     /// Exact direct imported-call initializers whose provider invocation has
@@ -683,7 +683,7 @@ pub struct DependencyGraphOptions {
     /// Author-certified pairs of this chunk's source units whose synchronous
     /// initialization effects are order-independent. Each endpoint selects
     /// exactly one source unit; the pair is resolved and validated when the
-    /// chunk's dependency graph is built. See SPEC.md § Commuting statements.
+    /// chunk's dependency graph is built. See rust_pipeline/SPEC.md § Commuting statements.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commuting_statements: Vec<CommutingStatementsContract>,
     /// Author-certified original native callee at one selected direct call in
@@ -750,7 +750,7 @@ pub struct DependencyGraphOptions {
     /// conservative barriers regardless of this flag.
     #[serde(default)]
     pub trusted_dataflow_summaries: bool,
-    /// Input-chunk admission checks (docs/design.md A1/A3/A5) the
+    /// Input-chunk admission checks (rust_pipeline/docs/design.md A1/A3/A5) the
     /// spec author has audited and explicitly disabled for this
     /// chunk. YAML surface is a list of check names
     /// (`admission_overrides: [a1_eval, a5_import_meta]`). Every configured
@@ -804,7 +804,7 @@ pub use spec_wire_proto::debundle::spec::CapturedValueKind;
 pub use spec_wire_proto::debundle::spec::BuiltinGlobalRoot;
 
 /// One named input-chunk admission check, identified by the
-/// docs/design.md assumption it enforces. Used both as the
+/// rust_pipeline/docs/design.md assumption it enforces. Used both as the
 /// spec-override list-element type and as the violation tag in
 /// admission diagnostics.
 ///
@@ -1084,7 +1084,7 @@ pub enum UnassignedMode {
     /// One synthetic atomic-group module per unclaimed atomic factor group.
     /// The residual catch-all collapses to whatever truly cannot
     /// be peeled (typically empty for clean chunks). See
-    /// `docs/design.md` §"Layered mental model" + §"Two classes of atom".
+    /// `rust_pipeline/docs/design.md` §"Layered mental model" + §"Two classes of atom".
     PerAtomicGroup,
     /// Merge wholly-unclaimed atomic groups with equal reachable fixed-owner
     /// sets in the strict constraining module projection. Output paths use
@@ -1165,6 +1165,54 @@ pub struct LogicalModule {
     /// which emits a `//` block. Same non-emitting contract and STYLE.md local
     /// exemption (see AGENTS.md § Spec).
     pub note: Option<String>,
+    /// The module's static imports, in order, declared for the operations CLI
+    /// (`lean/approaches/operations/README.md` § Import order). `None`: the
+    /// consumer derives them. Each entry is imported in this order; one the
+    /// module reads nothing from is a bare import. Structurally validated by
+    /// [`validate_module_imports`]; whether it covers the module's dependencies
+    /// is the consumer's check.
+    pub imports: Option<Vec<ModuleImport>>,
+}
+
+/// One entry of a [`LogicalModule::imports`] list.
+/// Authored as a one-key map, `{module: …}` or `{chunk: …}`, in YAML and JSON alike.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum ModuleImport {
+    /// A logical module of the same chunk.
+    Module { module: ModulePath },
+    /// A chunk's own module, by chunk ID: an original provider, or the
+    /// module's own chunk.
+    Chunk { chunk: String },
+}
+
+/// Every `module:` entry of a declared import list names another logical
+/// module of the same chunk.
+pub fn validate_module_imports(
+    logical_modules: &BTreeMap<String, BTreeMap<String, LogicalModule>>,
+) -> std::result::Result<(), String> {
+    for (chunk, modules) in logical_modules {
+        let paths = modules
+            .keys()
+            .map(|raw| ModulePath::parse(raw, "").map_err(|e| e.to_string()))
+            .collect::<std::result::Result<BTreeSet<_>, _>>()?;
+        for (raw, module) in modules {
+            let path = ModulePath::parse(raw, "").map_err(|e| e.to_string())?;
+            for entry in module.imports.iter().flatten() {
+                if let ModuleImport::Module { module: target } = entry {
+                    if *target == path {
+                        return Err(format!("{chunk}::{path}: imports: lists the module itself"));
+                    }
+                    if !paths.contains(target) {
+                        return Err(format!(
+                            "{chunk}::{path}: imports: unknown module `{target}` (not a logical module of chunk `{chunk}`)"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 impl LogicalModule {

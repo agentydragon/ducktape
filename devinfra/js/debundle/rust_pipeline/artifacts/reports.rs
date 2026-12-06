@@ -175,7 +175,7 @@ pub struct InteropUse {
 }
 
 /// When a source site can run relative to the stack that enters its function
-/// (SPEC.md § Loader-closed derivation).
+/// (rust_pipeline/SPEC.md § Loader-closed derivation).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SitePhase {
     Synchronous,

@@ -120,6 +120,7 @@ private theorem Res.Preserves.withReads {α} {W : World} {result : Res W α} {r 
     result.Preserves r (· ∈ reads) s := by
   cases result with
   | fuel => trivial
+  | violated _ => trivial
   | ok _ t =>
     exact ⟨own.heap, own.cells, fun c hc => by
       unfold State.cellAt; rw [(regions c hc).cells], own.region⟩
@@ -207,7 +208,8 @@ theorem checkedReads_move {W : World} {ready : State W} {pre crossed suffix : Li
     hcomm).symm
 
 /-- Check one region holding a read binding, naming the obligation that fails. -/
-private def checkRegion {w : World} (ready : State w) (pre crossed : List PreparedUnit)
+private def checkRegion {w : World} (ready : State w)
+    (incoming : Thunk (Option (IncomingRegions ready))) (pre crossed : List PreparedUnit)
     (pivot q : Nat) :
     Except StructuralRefusal
       (PLift (CheckedRegion ready (pre.map (·.unit)) (crossed.map (·.unit)) q)) :=
@@ -226,10 +228,10 @@ private def checkRegion {w : World} (ready : State w) (pre crossed : List Prepar
       s!"unit {offender.getD owner} may let crossed code write {binding}")
   let some ⟨hq⟩ := (if h : q ≠ 0 then some (PLift.up h) else none) |
     throw (.unclassified s!"unit {pivot} reads a binding outside every unit")
-  if access : accessOk ready [] (outsideRegion q) = true then
+  if let some ⟨access⟩ := outsideAccess? ready incoming q then
     if crossedOk : crossed.all (unitEnvOk q) = true then
       if prefixOk : pre.all preOk = true then
-        return ⟨hq, accessOk_outsideRegion access, by
+        return ⟨hq, access, by
           intro u hu
           obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
           have ok := List.all_eq_true.mp prefixOk v hv
@@ -242,14 +244,15 @@ private def checkRegion {w : World} (ready : State w) (pre crossed : List Prepar
   throw (.unclassified
     s!"the linked state may let crossed code write {binding}")
 
-def checkRegions {w : World} (ready : State w) (pre crossed : List PreparedUnit) (pivot : Nat) :
+def checkRegions {w : World} (ready : State w) (incoming : Thunk (Option (IncomingRegions ready)))
+    (pre crossed : List PreparedUnit) (pivot : Nat) :
     (reads : List Addr) →
       Except StructuralRefusal
         (PLift (∀ a ∈ reads, CheckedRegion ready (pre.map (·.unit)) (crossed.map (·.unit)) a.region))
   | [] => return ⟨by simp⟩
   | a :: rest => do
-    let ⟨head⟩ ← checkRegion ready pre crossed pivot a.region
-    let ⟨tail⟩ ← checkRegions ready pre crossed pivot rest
+    let ⟨head⟩ ← checkRegion ready incoming pre crossed pivot a.region
+    let ⟨tail⟩ ← checkRegions ready incoming pre crossed pivot rest
     return ⟨by
       intro b hb
       rcases List.mem_cons.mp hb with rfl | hb
@@ -257,13 +260,14 @@ def checkRegions {w : World} (ready : State w) (pre crossed : List PreparedUnit)
       · exact tail b hb⟩
 
 /-- The frame checks for a pivot that reads bindings in other regions. -/
-def checkReads {w : World} (ready : State w) (pre crossed : List PreparedUnit)
+def checkReads {w : World} (ready : State w) (incoming : Thunk (Option (IncomingRegions ready)))
+    (pre crossed : List PreparedUnit)
     (pivot : LinkedUnit) (reads : List Addr) :
     Except StructuralRefusal
       (PLift (∃ A, CheckedReads ready (pre.map (·.unit)) (crossed.map (·.unit)) pivot reads A)) :=
   do
-  let ⟨own⟩ ← checkWindow ready pre crossed pivot
-  let ⟨regions⟩ ← checkRegions ready pre crossed pivot.id reads
+  let ⟨own⟩ ← checkWindow ready incoming pre crossed pivot
+  let ⟨regions⟩ ← checkRegions ready incoming pre crossed pivot.id reads
   return ⟨by obtain ⟨A, own⟩ := own; exact ⟨A, own, regions⟩⟩
 
 end CoreJS.LinkedBehavior

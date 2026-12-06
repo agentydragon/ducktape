@@ -77,6 +77,7 @@ go_test(
         "//agentplane/net/peertls/testing",
         "//agentplane/policy/api/v1alpha1",
         "//agentplane/policy_controller/testing/policyservice",
+        "//agentplane/sandboxes/api",
         "//agentplane/testing/grpcmethods",
         "//agentplane/testing/kubeapiserver",
         "//agentplane/watchhealth",

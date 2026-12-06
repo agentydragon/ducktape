@@ -45,7 +45,7 @@ type Server struct {
 	policyHealth *watchhealth.Health
 	rpcHealth    *health.Server
 	proxy        *runtimeProxy
-	// rows answers Sandbox reads when set.
+	// rows answers Sandbox reads.
 	rows    *recordstore.Store
 	mu      sync.RWMutex
 	address string
@@ -55,15 +55,16 @@ type Server struct {
 // New validates local credentials before the manager starts. All API reads used by RPCs bypass
 // the manager's leader-scoped caches, including watch streams and authorization conflict retries.
 // Every Identity reader resolves Identities from the PolicyService view identities, which the caller runs.
-// records holds the templates and, with authoritative, the Sandbox records, which it must be listening for; without
-// authoritative, the custom resources are the records (recordstore.Records' CLEANUP).
+// records holds the Sandbox records and the templates, and must be listening.
 func New(
 	c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme, policy policypb.PolicyServiceClient,
 	identities *identitycache.Cache, claims *sandboxclaims.Owner, inspector requester.Inspector, records *recordstore.Store,
-	authoritative bool,
 ) (*Server, error) {
 	if identities == nil {
 		return nil, errors.New("EnvironmentService needs a PolicyService Identity view")
+	}
+	if records == nil {
+		return nil, errors.New("EnvironmentService needs the Sandbox record store")
 	}
 	if err := c.Validate(); err != nil {
 		return nil, err
@@ -98,25 +99,20 @@ func New(
 		},
 		WakeServiceCallers:     c.WakeServiceCallers,
 		OperatorServiceCallers: c.ServiceOperators,
-		Records:                records,
-		AuthoritativeRecords:   authoritative,
+		Records:                recordstore.Records{Objects: objects, Store: records},
 	})
 	if err != nil {
 		return nil, err
 	}
-	var rows *recordstore.Store
-	if authoritative {
-		rows = records
-	}
 	var proxy *runtimeProxy
 	if c.RuntimeProxy != nil {
-		proxy, err = newRuntimeProxy(*c.RuntimeProxy, namespace, apiConfig, scheme, identities, rows)
+		proxy, err = newRuntimeProxy(*c.RuntimeProxy, namespace, apiConfig, scheme, identities, records)
 		if err != nil {
 			return nil, fmt.Errorf("Runtime proxy: %w", err)
 		}
 	}
 	serviceOptions := environmentservice.Options{
-		Claims: claims, Records: records, AuthoritativeRecords: authoritative, WorkloadInspector: inspector,
+		Claims: claims, Records: records, WorkloadInspector: inspector,
 		ServiceReaders: sets.New(c.ServiceReaders...), ServiceManagers: sets.New(c.ServiceManagers...),
 		ServiceLaunchers: sets.New(c.ServiceLaunchers...), WakeExecutors: sets.New(c.WakeExecutors...),
 		TemplateWriters: sets.New(c.TemplateWriters...),
@@ -163,7 +159,7 @@ func New(
 	rpcHealth.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
 	healthpb.RegisterHealthServer(server, rpcHealth)
 	return &Server{
-		config: c, server: server, watches: watches, policyHealth: policyHealth, rpcHealth: rpcHealth, proxy: proxy, rows: rows,
+		config: c, server: server, watches: watches, policyHealth: policyHealth, rpcHealth: rpcHealth, proxy: proxy, rows: records,
 	}, nil
 }
 
@@ -185,10 +181,7 @@ func (s *Server) Check(*http.Request) error {
 	if s.proxy != nil && !s.proxy.health.Available() {
 		return errors.New("Runtime proxy inventory is not ready")
 	}
-	if s.rows != nil {
-		return s.rows.Ready()
-	}
-	return nil
+	return s.rows.Ready()
 }
 
 func (s *Server) Start(ctx context.Context) error {
@@ -198,15 +191,11 @@ func (s *Server) Start(ctx context.Context) error {
 	}
 	defer listener.Close()
 	// Row changes and LISTEN connection changes re-evaluate gRPC health.
-	var rowsChanged <-chan struct{}
-	if s.rows != nil {
-		signal, stop, err := s.rows.Subscribe()
-		if err != nil {
-			return err
-		}
-		defer stop()
-		rowsChanged = signal
+	rowsChanged, stop, err := s.rows.Subscribe()
+	if err != nil {
+		return err
 	}
+	defer stop()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	watchesDone := make(chan struct{})

@@ -202,7 +202,7 @@ impl ExecutionPrecisionLossReason {
 }
 
 /// What the code a precision loss may run can reach, classified per
-/// SPEC.md § Synchronous execution diagnostics. A report only: the conservative
+/// rust_pipeline/SPEC.md § Synchronous execution diagnostics. A report only: the conservative
 /// path promotes the same effects for both.
 #[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -316,7 +316,7 @@ impl std::fmt::Display for ExecutionPrecisionLossReason {
 }
 
 /// The conservative path that assumed a binding effect instead of deriving
-/// it (SPEC.md § Commuting statements). Each path assumes some code may run
+/// it (rust_pipeline/SPEC.md § Commuting statements). Each path assumes some code may run
 /// (or reach the binding) at the statement; none follows an invocation the
 /// statement definitely makes.
 #[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize)]

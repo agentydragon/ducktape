@@ -17,7 +17,7 @@ function split(name, edit = (p) => p, extra = [], flags = [], frontend) {
   const result = spawnSync(
     process.env.OPERATIONS,
     [...flags, "--placements", file, "--chunk", "main=main.js", ...extra, source, out],
-    { encoding: "utf8", env: frontend ? { ...process.env, SPLIT_PROOF_JS_FRONTEND: frontend } : process.env }
+    { encoding: "utf8", env: frontend ? { ...process.env, DEBUNDLE_LEAN_JS_FRONTEND: frontend } : process.env }
   );
   assert.ifError(result.error);
   assert.equal(result.signal, null, result.stderr);
@@ -238,21 +238,18 @@ test("a back edge to a unit no owner claims is a spec gap", () => {
   assert.match(verdict.refusal.reason, /`area`, unit 2, unclaimed/);
 });
 
-test("owners that read later owners move as one run, evaluated in import order", async () => {
-  // `describe` reads the later `area` inside a function: a run of all three owners.
+test("an owner read from a later position in import order moves first", async () => {
+  // `describe` reads the later `area`, which reads `size`: no cycle, so each moves alone, read owners first.
   const run = split("run", reorder(["text/describe", "geometry/size", "geometry/area"]), ["--sequential"]);
   assert.equal(run.status, 0, JSON.stringify(run.verdict));
-  // Each owner after the first imports its predecessor first.
   assert.deepEqual(
     run.verdict.moves.map(({ owner, importOrder }) => [owner, importOrder]),
     [
-      ["text/describe", ["main/geometry/area.mjs"]],
-      ["geometry/size", ["main/text/describe.mjs"]],
+      ["geometry/size", []],
       ["geometry/area", ["main/geometry/size.mjs"]],
+      ["text/describe", ["main/geometry/area.mjs"]],
     ]
   );
-  // The chunk enters the run at its last owner.
-  assert.match(tree(run.out)["main.js"], /^import "\.\/main\/geometry\/area\.mjs";/m);
   const original = path.join(tmp, "run-original");
   mkdirSync(original);
   copyFileSync(source, path.join(original, "main.js"));
@@ -296,6 +293,35 @@ test("an authored import list that conflicts with the layout is refused, never r
   const unbound = split("authored-unbound", authored({ "text/describe": [{ chunk: "vendor" }] }));
   assert.equal(unbound.status, 1, JSON.stringify(unbound.verdict));
   assert.match(unbound.verdict.reason, /imports: chunk `vendor` has no --chunk binding/);
+});
+
+test("a refused import-cycle step is a note, and each of its owners has one final status", () => {
+  // `size` (with `describe`) and `area` (with `label`) read each other: one step. An authored
+  // list without `size` refuses it, and then each owner on its own.
+  const owners = ["geometry/size", "geometry/size", "geometry/area", "geometry/size", "geometry/area", "geometry/size"];
+  const { status, verdict } = split(
+    "cycle-step",
+    (p) => ({
+      ...p,
+      import_order: ["geometry/size", "geometry/area"],
+      units: p.units.map((unit, i) => ({ ordinal: i, owner: owners[i] ?? null })),
+      module_imports: { "geometry/area": [{ chunk: "main" }] },
+    }),
+    [],
+    ["--keep-going", "--renames=off"]
+  );
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.ok(verdict.cycleStepRefusals, JSON.stringify(verdict));
+  const [step] = verdict.cycleStepRefusals;
+  assert.deepEqual(step.owners, ["main::geometry/size", "main::geometry/area"]);
+  assert.match(step.reason, /main\/geometry\/area\.mjs: imports: missing main\/geometry\/size\.mjs/);
+  assert.deepEqual(
+    verdict.refused.map(({ request, cycleStepRefusal }) => [request.owner, cycleStepRefusal]),
+    [
+      ["geometry/size", step.reason],
+      ["geometry/area", step.reason],
+    ]
+  );
 });
 
 test("refuse an export that does not identify the input", () => {

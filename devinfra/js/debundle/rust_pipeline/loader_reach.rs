@@ -1,5 +1,5 @@
 //! Callable reachability of host-loader sites and uses of loader-valued
-//! bindings (SPEC.md § Loader-closed derivation).
+//! bindings (rust_pipeline/SPEC.md § Loader-closed derivation).
 //!
 //! A function can run only after the code that creates it runs. A function
 //! expression, arrow, method, accessor, constructor or class initializer is

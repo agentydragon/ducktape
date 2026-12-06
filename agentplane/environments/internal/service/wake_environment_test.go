@@ -19,18 +19,16 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // wakeExecutorClient serves EnvironmentService with Sessions as its only wake executor and
 // Notifications as its only wake service caller; App and Sessions may connect.
-func wakeExecutorClient(t *testing.T, policy *policyservicetesting.Fixture, objects client.WithWatch) environmentpb.EnvironmentServiceClient {
+func wakeExecutorClient(t *testing.T, policy *policyservicetesting.Fixture, objects lifecycleObjects) environmentpb.EnvironmentServiceClient {
 	t.Helper()
 	identities := policy.View()
 	manager, err := resume.NewManager(lifecycle.Options{
-		Namespace: testNamespace, Objects: objects, Identities: identities,
+		Namespace: testNamespace, Objects: objects.objects, Records: objects.records(), Identities: identities,
 		WakeServiceCallers: []string{peertls.NotificationsURI},
 	})
 	if err != nil {
@@ -40,8 +38,8 @@ func wakeExecutorClient(t *testing.T, policy *policyservicetesting.Fixture, obje
 	if err != nil {
 		t.Fatal(err)
 	}
-	apiService, err := environmentservice.New(testNamespace, objects, identities, runtimeconfig.Catalog{}, manager, environmentservice.Options{
-		Claims: sandboxclaims.Disabled(), WakeExecutors: sets.New(peertls.SessionsURI),
+	apiService, err := environmentservice.New(testNamespace, objects.objects, identities, runtimeconfig.Catalog{}, manager, environmentservice.Options{
+		Claims: sandboxclaims.Disabled(), WakeExecutors: sets.New(peertls.SessionsURI), Records: objects.rows,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -119,11 +117,7 @@ func TestWakeEnvironmentAppliesRequesterPolicyAtExpectedGeneration(t *testing.T)
 				t.Fatalf("WakeEnvironment = %v %v at %d; want %v %v at %d",
 					wake.GetState(), wake.GetReason(), wake.GetTargetGeneration(), tc.state, tc.reason, tc.generationAfter)
 			}
-			var current sandboxapi.Sandbox
-			if err := objects.Get(t.Context(), types.NamespacedName{Namespace: testNamespace, Name: testSandbox}, &current); err != nil {
-				t.Fatal(err)
-			}
-			if current.Spec.WakeGeneration != tc.generationAfter {
+			if current := objects.sandbox(t); current.Spec.WakeGeneration != tc.generationAfter {
 				t.Fatalf("stored wake generation = %d; want %d", current.Spec.WakeGeneration, tc.generationAfter)
 			}
 		})
@@ -143,11 +137,7 @@ func TestWakeEnvironmentAdmitsOnlyWakeExecutorsWithARequester(t *testing.T) {
 	if _, err := service.WakeEnvironment(directContext(t, peertls.SessionsURI), request); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("WakeEnvironment without a requester = %v; want InvalidArgument", err)
 	}
-	var current sandboxapi.Sandbox
-	if err := objects.Get(t.Context(), types.NamespacedName{Namespace: testNamespace, Name: testSandbox}, &current); err != nil {
-		t.Fatal(err)
-	}
-	if current.Spec.WakeGeneration != 4 {
+	if current := objects.sandbox(t); current.Spec.WakeGeneration != 4 {
 		t.Fatalf("refused wake requests wrote generation %d; want 4", current.Spec.WakeGeneration)
 	}
 }

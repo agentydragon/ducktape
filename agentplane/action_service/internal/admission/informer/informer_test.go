@@ -60,17 +60,17 @@ func TestNothingIsAdmittedOrResolvedWhileAKindFails(t *testing.T) {
 	admitted := auth.Identity{Name: bound.Name, UID: string(bound.UID)}
 	subject := reader.Identity{Name: bound.Name, UID: types.UID(bound.UID)}
 	f.eventually("the index to sync", f.available)
-	if !f.index.AdmitsIdentity(admitted) || len(f.index.ResolveBindings(subject)) != 1 {
+	if ok, available := f.index.AdmitsIdentity(admitted); !ok || !available || len(f.index.ResolveBindings(subject)) != 1 {
 		t.Fatal("a synced index does not admit the Identity or resolve its binding")
 	}
 
 	f.index.Health.RecordFailure(reader.PolicySets, errors.New("PolicySet stream unavailable"))
-	if f.index.AdmitsIdentity(admitted) || f.index.ResolveBindings(subject) != nil {
-		t.Error("an unavailable index admits an Identity or resolves its bindings")
+	if ok, available := f.index.AdmitsIdentity(admitted); ok || available || f.index.ResolveBindings(subject) != nil {
+		t.Error("an unavailable index admits an Identity, resolves its bindings, or does not say it is unavailable")
 	}
 
 	f.index.Health.RecordSuccess(reader.PolicySets)
-	if !f.index.AdmitsIdentity(admitted) {
+	if ok, available := f.index.AdmitsIdentity(admitted); !ok || !available {
 		t.Error("the recovered index does not admit the Identity")
 	}
 }
@@ -92,18 +92,24 @@ func TestAnIdentityIsAdmittedWhileABindingNamesItsIncarnation(t *testing.T) {
 	f.start()
 
 	admitted := auth.Identity{Name: bound.Name, UID: string(bound.UID)}
-	f.eventually("the bound Identity to be admitted", func() bool { return f.index.AdmitsIdentity(admitted) })
+	f.eventually("the bound Identity to be admitted", func() bool {
+		ok, _ := f.index.AdmitsIdentity(admitted)
+		return ok
+	})
 	for name, refused := range map[string]auth.Identity{
 		"another incarnation": {Name: bound.Name, UID: "test-stale-uid"},
 		"an unbound Identity": {Name: unbound.Name, UID: string(unbound.UID)},
 	} {
-		if f.index.AdmitsIdentity(refused) {
-			t.Errorf("%s is admitted", name)
+		if ok, available := f.index.AdmitsIdentity(refused); ok || !available {
+			t.Errorf("%s is admitted, or refused as though the index were unavailable", name)
 		}
 	}
 
 	f.identities.DeleteDatabasePolicyBinding(t, binding.Name)
-	f.eventually("the unbound Identity to be refused", func() bool { return !f.index.AdmitsIdentity(admitted) })
+	f.eventually("the unbound Identity to be refused", func() bool {
+		ok, _ := f.index.AdmitsIdentity(admitted)
+		return !ok
+	})
 }
 
 func TestBindingsResolveAsAdmissionDecidesFromThem(t *testing.T) {

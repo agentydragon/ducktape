@@ -387,7 +387,7 @@ controller meant to suspend: a wake may have raced it. The controller therefore 
 Sandbox is to run, replaces it. The same holds when a wake bumps `spec.wakeGeneration` during the idle `Quiesce`,
 which fails the status write that records the suspension on its stale resource version. It costs one incarnation and
 loses no wake. The gap is the gateway's immediate Lease write. A runner that never progresses is caught by a deadline the controller
-requeues for, not by periodic checks, and ends as a stuck `Quiescing` Sandbox whose finalizer an
+requeues for, not by periodic checks, and ends as a stuck `Quiescing` Sandbox whose record an
 operator removes by hand. Rejected: a server-streaming `Quiesce` held open by the controller (it
 is lost on every gateway rollout and ties up a connection per quiescing Sandbox for no fact the
 Lease does not already carry), and the History Service notifying the controller (a new
@@ -491,7 +491,7 @@ stateDiagram-v2
 `QUIESCING` covers a suspend drain as well as a deletion drain; the enum's comment claiming deletion only is wrong. A
 Sandbox in `QUIESCING` or `TEARING_DOWN` takes no new Sessions or commands and cannot be suspended or resumed. A
 delete from a state with a runner that connected in this incarnation quiesces first; `NeverRan` skips it. Removing the
-finalizer by hand is the only break-glass out of a stuck `QUIESCING` or `TEARING_DOWN`. The phase derives from the
+record by hand is the only break-glass out of a stuck `QUIESCING` or `TEARING_DOWN`. The phase derives from the
 controller's published effective mode (below), not from `spec.running` alone, or an idle drain would read `RUNNING`
 and an idle-suspended Sandbox `CREATING`. The wake helper's refusal to resume applies to `QUIESCING`, not to any one edge.
 
@@ -534,7 +534,7 @@ A requester that clears `spec.running` of an idle-suspended Sandbox takes the re
 
 - Suspend and delete both run the D3 sequence; a suspended, already-quiesced Sandbox deletes without
   waking (`quiescedIncarnation`).
-- A wedged quiesce is cleared by removing the finalizer by hand, which discards unflushed journals and the CR-owned state volume.
+- A wedged quiesce is cleared by removing the Sandbox's record, then its children, by hand, which discards unflushed journals and the state volume.
 - Spec update is suspend, then resume, which re-derives the spec from the current template. The
   rendered spec of each incarnation is stored on the Sandbox for diffing.
 
@@ -631,7 +631,7 @@ sequenceDiagram
 | The app stores nothing per Sandbox; session defaults resolve at launch from the preset label and config          | Decided                            | 2026-10-14 | D4            |
 | The Dispatcher wakes a suspended Sandbox by patching `spec.running` and `spec.wakeGeneration` itself             | Decided                            | 2026-10-14 | D4            |
 | Requesters write `spec`; the controller writes `status`                                                          | Decided                            | 2026-10-14 | Lifecycle     |
-| Removing the finalizer by hand is the only break-glass; there is no force-seal                                   | Decided                            | 2026-10-13 | Lifecycle     |
+| Removing the record by hand is the only break-glass; there is no force-seal                                      | Decided                            | 2026-10-13 | Lifecycle     |
 | A seal belongs to the incarnation that sealed it; a new incarnation reopens the journal                          | Decided                            | 2026-10-14 | D3            |
 | Names: Session Dispatcher, historical logical `OpenSession`, `Quiesce`, `Quiesced`, `Draining`, `Flushing`       | Decided                            | 2026-10-13 | below         |
 | The queue holds about 1,000 queued commands per Session; past that, `RESOURCE_EXHAUSTED`                         | Decided                            | 2026-10-14 | D4            |

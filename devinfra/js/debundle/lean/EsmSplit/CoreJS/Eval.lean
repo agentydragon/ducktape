@@ -112,7 +112,7 @@ def makeClassMethod (env : Env) (home : Addr) (key : PropertyKey) (affix : Strin
   | .str name => makeFunc { env with home := some home } f (.fixed (affix ++ name))
   | .wellKnownSymbol sym =>
     makeFunc { env with home := some home } f (.fixed (affix ++ s!"[{sym.description}]"))
-  | .symbol _ => unknown "computed class method needs an unmodeled symbol description"
+  | .symbol _ | .registeredSymbol _ => unknown "computed class method needs an unmodeled symbol description"
 
 /-- A function whose body is part `part` of the opaque code `code`, closed over `cells`. -/
 def makeOpaque (code part : Nat) (cells : List (Option Addr)) (name : DisplayName) (length : Nat)
@@ -1046,7 +1046,7 @@ def constructTarget : Nat → Val → Val → List Val → M W Val
         unknown s!"host function {name} is constructed"
       | none =>
         throwErr .type "not a constructor"
-    | .host name => unknown s!"host value {name} is constructed"
+    | .host name => constructHost name newTarget args
     | _ => throwErr .type "not a constructor"
 def bindPattern : Nat → Env → DeclKind → BindingPattern → Val → M W Unit
   | 0, _, _, _, _ => outOfFuel
@@ -1214,7 +1214,8 @@ theorem evalExpr_cond (n : Nat) (env : Env) (test yes no : Expr) (s : State W) :
           s'
       | .throw v s' => .throw v s'
       | .unknown why s' => .unknown why s'
-      | .fuel => .fuel := by
+      | .fuel => .fuel
+      | .violated promise => .violated promise := by
   rw [evalExpr]
   cases h : evalExpr n env test s with
   | ok v s' =>
@@ -1311,7 +1312,7 @@ def deleteGlobal (name : Name) : GlobalReference → M W Bool
       pure true
     | some p =>
       if p.configurable then
-        modifyObj a fun o => { o with props := o.props.filter (·.1 != .str name) }
+        writeObj a fun o => { o with props := o.props.filter (·.1 != .str name) }
         pure true
       else
         pure false
@@ -1624,6 +1625,33 @@ theorem bindingMap_lookup (vars : List (Name × Addr)) (x : Name) :
     · have : (x == b.fst) = false := beq_false_of_ne h
       simp [List.lookup, this, Ne.symm h]
 
+/-- `List.lookup` on a scope's bindings through a hash map. Every unit of a
+module has the module's scope, often tens of thousands of bindings. -/
+structure ScopeIndex where
+  vars : List (Name × Addr)
+  map : Std.HashMap Name Addr
+  exact : ∀ x, map[x]? = vars.lookup x
+
+/-- Reuse the previous unit's index for the same bindings, which consecutive
+units of one module share as one object, so the comparison is by pointer. -/
+def ScopeIndex.of (vars : List (Name × Addr)) :
+    Option ScopeIndex → {i : ScopeIndex // i.vars = vars}
+  | some i =>
+    match withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) i.vars vars (fun _ => inferInstance) with
+    | isTrue h => ⟨{ i with vars, exact := h ▸ i.exact }, rfl⟩
+    | isFalse _ => ⟨⟨vars, bindingMap vars, bindingMap_lookup vars⟩, rfl⟩
+  | none => ⟨⟨vars, bindingMap vars, bindingMap_lookup vars⟩, rfl⟩
+
+/-- `initVar` at a binding already looked up. -/
+def initAt (a : Option Addr) (v : Val) : M W Unit :=
+  match a with
+  | some a => setCell a v
+  | none => unknown "model: a declaration outside its scope"
+
+theorem initVar_eq (env : Env) (x : Name) (v : Val) :
+    initVar (W := W) env x v = initAt (env.vars.lookup x) v :=
+  rfl
+
 /-- The functions an opaque statement declares get their values: function `k` is part `k` of its code. -/
 def initOpaqueWith (code : Nat) (cells : List (Option Addr)) (setBinding : Name → Val → M W Unit) :
     List OpaqueHoist → Nat → M W Unit
@@ -1687,6 +1715,89 @@ def initFunctions : List LinkedUnit → M W Unit
   | u :: rest => do
     initFunction u
     initFunctions rest
+
+/-- `Env.capture` with the scope's bindings looked up through `index`. -/
+def ScopeIndex.capture (index : ScopeIndex) (env : Env) (names : List Name) : Env where
+  vars := names.eraseDups.filterMap fun x => (index.map[x]?).map (x, ·)
+  this := env.this
+  home := env.home
+
+theorem ScopeIndex.capture_eq {index : ScopeIndex} {env : Env} (h : index.vars = env.vars)
+    (names : List Name) : index.capture env names = env.capture names := by
+  simp only [ScopeIndex.capture, Env.capture, index.exact, h]
+
+/-- `makeFunc` with the scope's bindings looked up through `index`. A function
+with a self binding declares a new frame first, so it takes `makeFunc`. -/
+def makeFuncIndexed (index : ScopeIndex) (env : Env) (f : Func) : M W Val :=
+  if f.self then makeFunc env f else do
+  let closed := index.capture env f.closes
+  let closed := if f.kind == .normal then { closed with home := none } else closed
+  let a ←
+    alloc
+        { proto := some f.intrinsicProto, code := some (.closure f closed []),
+          props :=
+            [("length", .data (.num (Float.ofNat f.length)) false false true),
+              ("name", f.display.property)] }
+  (if f.kind.hasOwnPrototype then addPrototype a f.kind else pure ())
+  (pure () : M W Unit)
+  pure (.obj a)
+
+theorem makeFuncIndexed_eq {index : ScopeIndex} {env : Env} (h : index.vars = env.vars) (f : Func) :
+    makeFuncIndexed (W := W) index env f = makeFunc env f := by
+  unfold makeFuncIndexed
+  split
+  · rfl
+  · rename_i self
+    rw [index.capture_eq h]
+    simp only [makeFunc, selfScope, initSelf, self, Bool.false_eq_true, ↓reduceIte]
+    rfl
+
+/-- `initFunction` with the unit's scope looked up through `index`. -/
+def initFunctionIndexedBy (index : ScopeIndex) : LinkedUnit → M W Unit
+  | (id, .funDecl f, env) =>
+    inRegion id (do initAt (index.map[f.name]?) (← makeFuncIndexed index env f))
+  | (_, .opaque _ _ [] _ _, _) => pure ()
+  | (id, .opaque code decls funs free _, _) =>
+    inRegion id (initOpaqueWith code ((opaqueNames decls funs free).map fun x => index.map[x]?)
+      (fun x v => initAt (index.map[x]?) v) funs 1)
+  | _ => pure ()
+
+theorem initFunctionIndexedBy_eq {index : ScopeIndex} {u : LinkedUnit} (h : index.vars = u.env.vars) :
+    initFunctionIndexedBy (W := W) index u = initFunction u := by
+  obtain ⟨id, stmt, env⟩ := u
+  simp only [LinkedUnit.env] at h
+  cases stmt <;> try rfl
+  · rename_i f
+    simp only [initFunctionIndexedBy, initFunction, makeFuncIndexed_eq h, index.exact, h, initVar_eq]
+  · rename_i code decls funs free _
+    cases funs with
+    | nil => rfl
+    | cons f rest =>
+      have setBinding : (fun x v => initAt (W := W) (env.vars.lookup x) v) = initVar env := rfl
+      simp only [initFunctionIndexedBy, initFunction, initOpaque, opaqueCells, index.exact, h,
+        setBinding]
+
+/-- `initFunctions`, sharing one index of a scope between consecutive units that have it. -/
+def initFunctionsIndexed (us : List LinkedUnit) : M W Unit :=
+  go none us
+where
+  go (prev : Option ScopeIndex) : List LinkedUnit → M W Unit
+    | [] => pure ()
+    | u :: rest => do
+      let ⟨index, _⟩ := ScopeIndex.of u.env.vars prev
+      initFunctionIndexedBy index u
+      go (some index) rest
+
+private theorem initFunctionsIndexed_go (prev : Option ScopeIndex) :
+    ∀ us : List LinkedUnit, initFunctionsIndexed.go (W := W) prev us = initFunctions us
+  | [] => rfl
+  | u :: rest => by
+    simp only [initFunctionsIndexed.go, initFunctions,
+      initFunctionIndexedBy_eq (ScopeIndex.of u.env.vars prev).2, initFunctionsIndexed_go]
+
+@[csimp] theorem initFunctions_eq_indexed : @initFunctions = @initFunctionsIndexed := by
+  funext W us
+  exact (initFunctionsIndexed_go none us).symm
 
 def strictlyAscending : List Nat → Bool
   | a :: b :: rest => a < b && strictlyAscending (b :: rest)

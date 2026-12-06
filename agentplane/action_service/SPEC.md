@@ -189,8 +189,10 @@ Connection-only methods and cannot use Session provenance.
 
 An Identity caller is admitted while a live `PolicyBinding` of the policy namespace names its
 Identity incarnation, whether or not the binding grants an Action rule; the index answers only
-while that Identity of that UID exists, and a watch rechecks it before every frame. No Identity is
-a service reader. It is recorded by name and UID on its requests and cancellation events, and owns,
+while that Identity of that UID exists, and a watch rechecks it before every frame. While the index
+cannot tell, as readiness reports, every Identity caller is refused `UNAVAILABLE` rather than
+`UNAUTHENTICATED`, so a live caller retries. No Identity is a service reader. It is recorded by
+name and UID on its requests and cancellation events, and owns,
 reads, cancels and spends idempotency keys by incarnation: a later Identity of the same name shares
 nothing with it, as it shares none of its bindings. Its policy is the bindings naming its Identity.
 `orchestration_v1` can launch for an Identity caller and records that caller on the resulting
@@ -411,11 +413,11 @@ containers; it checks those invariants at startup and again on creation. It also
 defining the `workload-svid` volume or a mount at `/run/agentplane/workload-svid`. The deployed
 offline boxes retain their DNS-only network fence and receive no proxy settings or credentials.
 
-Each box has a `WorkloadCredential` of the box Pod's name, subject the caller, bound to the box's Pod
+Each box has a workload registration in PolicyService of the box Pod's name, subject the caller, bound to the box's Pod
 once it exists. Create waits for the record's unbound credential, starts the
 Pod with that credential's Secret mounted into its egress sidecar alone, and then binds the Pod,
 which accepts that credential ID. A box made from a template without a sidecar mounts nothing.
-The record is the box Pod's controller owner. A ServiceAccount caller is rejected by the Sandbox
+The box Pod's `workload-credential-uid` annotation pins the record. A ServiceAccount caller is rejected by the Sandbox
 executor; a box runs on the group namespace's `default`
 ServiceAccount, and its record names the caller's exact Identity incarnation and has no owner:
 acting as an Identity confers no authority over a box's lifecycle, so the box lives until it is

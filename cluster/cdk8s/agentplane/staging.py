@@ -44,7 +44,7 @@ from agentplane.net.peertls.config import (
     SANDBOX_CONTROLLER_URI,
     TLS,
 )
-from agentplane.policy_controller.settings import WorkloadRegistrationStore, WorkloadWriterNamespaces
+from agentplane.policy_controller.settings import WorkloadWriterNamespaces
 from agentplane.sampler.settings import (
     ActionsConfig,
     AnthropicBlockBindingConfig,
@@ -644,7 +644,6 @@ def environment(*, identity_catalog: bool) -> Environment:
         ),
         settle_deltas=True,
         history_event_block_writes=True,
-        sandbox_policy_service_workload_writer=True,
         notifications_github=GitHubAppProps(app_id=5188971, secret_name="agentplane-github-app"),
         kubernetes_binding_cleanup_namespaces=frozenset(agent_access_profiles.cleanup_namespaces()),
         llm_ingress=LlmIngressProps(
@@ -689,7 +688,6 @@ def environment(*, identity_catalog: bool) -> Environment:
         ),
         actions=ActionsProps(
             central_sampler_session_delegation=True,
-            policy_service_workload_writer=True,
             hostname=_ACTIONS_HOSTNAME,
             operator_oidc=_FEDERATION_TARGET,
             caller_service_account_namespaces=frozenset({STAGING_NAMESPACE, haku_namespace.NAMESPACE}),
@@ -949,9 +947,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         database_url=Database.POLICY.url(chart, namespace=env.namespace),
         policy_manager_services={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
         crossplane_provider_agentplane=crossplane_provider_agentplane.PODS,
-        workload_registrations=WorkloadRegistrationStore.DATABASE,
         workload_writer_namespaces=workload_writers,
-        # Match each receiver's existing WorkloadCredential read access before enabling its client.
         workload_reader_namespaces={
             ACTIONS_URI: env.actions.caller_service_account_namespaces,
             EGRESS_PROXY_URI: workload_namespaces,
@@ -973,7 +969,6 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         assignable_grants=ASSIGNABLE_GRANTS,
         accounts_namespace=kubernetes_accounts_namespace(env.namespace),
         workload_namespaces=workload_namespaces,
-        sandbox_workload_writer=env.namespace in workload_writers.sandbox_controller,
     )
     reader = ServiceAccount(
         chart,
@@ -1184,7 +1179,6 @@ def agentplane_staging(
     flux_chart: Chart,
     artifact: ArtifactGeneratorSpecArtifacts,
     health_checks: list[KustomizationSpecHealthChecks],
-    agentplane_crds: Kustomization,
     cert_manager_trust: Kustomization,
     cert_manager_environment: Kustomization,
     cnpg: Kustomization,
@@ -1224,7 +1218,6 @@ def agentplane_staging(
         health_check_exprs=[database_health()],
         decryption=sops_decryption(LAYOUT.extra_resources),
         depends_on=flux_kustomization_depends_on_many(
-            agentplane_crds,
             cert_manager_trust,
             cert_manager_environment,
             cnpg,

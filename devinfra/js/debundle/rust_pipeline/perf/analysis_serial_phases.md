@@ -3,7 +3,7 @@
 Why analysis averages few cores on large inputs, where its serial time goes,
 and what each measured change did. Measurement protocol:
 <../../docs/bazel_integration.md#public-performance-workflow>. Open tasks:
-<../../plans/analysis_performance.md>. Raw receipts cited as `/tmp/agents/...`
+<../plans/analysis_performance.md>. Raw receipts cited as `/tmp/agents/...`
 in earlier revisions of this file were local scratch; BuildBuddy invocations
 and the revisions named here are the durable record.
 
@@ -193,7 +193,7 @@ wall-slowdown guard. "Ratio" is the median paired wall ratio, metrics off / on.
 
 Excalidraw pipeline wall fell from ~16 s to ~13 s across the November 17 rows;
 no single row establishes a speedup beyond its guard. Algorithms and bounds
-live in <../../docs/inference.md>.
+live in <../docs/inference.md>.
 
 **Rejected: cell-ID arena** (`edb9bb19ad`: interned solver keys, reverse reader
 vectors, per-cell `Option<Fact>` slots). Ratio 1.159 / 1.188 and max RSS

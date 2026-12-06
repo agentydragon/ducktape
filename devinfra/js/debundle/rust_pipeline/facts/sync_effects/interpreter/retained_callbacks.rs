@@ -263,7 +263,7 @@ impl<'source, 'rule> Executor<'source, 'rule> {
     }
 
     /// A direct call or construction of an imported callable carrying a
-    /// derived foreign call summary (SPEC.md § Derived foreign call summaries).
+    /// derived foreign call summary (rust_pipeline/SPEC.md § Derived foreign call summaries).
     pub(crate) fn foreign_call_summary(
         &self,
         kind: CallKind,

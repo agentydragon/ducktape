@@ -12,7 +12,7 @@ namespace CoreJS
 is insufficient as evidence of support. -/
 def TurnResult.completedTurn : TurnResult W Unit → Option (Turn W)
   | .ok _ turn | .throw _ turn => some turn
-  | .unknown .. | .fuel => none
+  | .unknown .. | .fuel | .violated .. => none
 
 /-- Strong all-outcomes publication proof. Equality is over the entire
 immediate turn. In addition, in every world there is a supported language

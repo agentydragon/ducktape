@@ -74,7 +74,7 @@ move runs (`GraphState.check`: `checkLinkedMoveNaming`, then each original
 module's public cells). Every graph move is checked against the original
 program, not the previous state, so a batch has the guarantee of its moves one
 at a time: `Preserves` from the original graph to the final layout, in every
-world that satisfies the [host profile](#host-profiles)'s stable intrinsics
+world that satisfies the [host profile](#host-promises)'s stable intrinsics
 (`GraphState.preservesBaseline`). An import-free input with a batch takes the
 graph route.
 
@@ -534,7 +534,8 @@ and ordinary static imports.
 Import cycles in the input or the output are admitted. The model links and
 evaluates them in ECMA-262 order ("Programs" in
 [`Eval.lean`](../../EsmSplit/CoreJS/Eval.lean)); the host is assumed to do the
-same, which the [cycle fixtures](fixtures/import_cycles/) check against Node.
+same, with enough stack for the output's [import depth](#import-depth), which
+the [cycle fixtures](fixtures/import_cycles/) check against Node.
 A move whose cycle would run a read before its binding's initialization is
 refused by the schedule check. A worker may read a binding left in an original
 module only if that module already exports it.
@@ -561,9 +562,9 @@ that contains it, so the stand-in only needs to stand for the module, not to
 be checked line by line. Publication copies it byte for byte, and the output
 check compares those bytes with the input instead of reparsing it.
 Operations collects typed stand-in summaries in Lean when the source parser is Lean. The native
-resolver refuses direct `eval` in stand-in modules. With `SPLIT_PROOF_JS_FRONTEND=acorn`, summaries
-default to Acorn through the Node helper. Set `SPLIT_PROOF_STAND_IN_FRONTEND=acorn` or
-`SPLIT_PROOF_STAND_IN_FRONTEND=native` to select the summary frontend independently.
+resolver refuses direct `eval` in stand-in modules. With `DEBUNDLE_LEAN_JS_FRONTEND=acorn`, summaries
+default to Acorn through the Node helper. Set `DEBUNDLE_LEAN_STAND_IN_FRONTEND=acorn` or
+`DEBUNDLE_LEAN_STAND_IN_FRONTEND=native` to select the summary frontend independently.
 `--lower-all` lowers every module instead.
 
 **Premise (stand-ins).** The JavaScript evaluation of an untouched module,
@@ -602,6 +603,9 @@ then depends only on the deployment's origin, so it does not pin its unit and
 can move with it: concretely, `import.meta.url` there lowers to one host value
 for the whole deployment. `./x`, `../x`, `x` and `http:x` still resolve
 against the module's path.
+
+Under the [`import-meta-absent-env`](#host-promises) premise, an
+`import.meta.env` read does not pin its unit either.
 
 Any other unit that contains `import()` or `import.meta` is pinned: it stays
 in its original module, and a move that selects it is refused. This holds for
@@ -728,29 +732,34 @@ reads the graph as usual, then converts each chunk before any move runs:
 - **Moves.** One move per owner, in `import_order`, from the chunk to
   `<chunk dir>/<chunk ID>/<owner>.mjs`. `--exclude CHUNK::OWNER` leaves an
   owner's units in the chunk.
-- **Runs.** A run is a maximal interval of `import_order` covered by owners
-  that read a later owner. Its owners form one step; every other owner is a
-  step of its own.
+- **Steps.** Owners in an import cycle (a strongly connected component of
+  the reads) move in one step; every other owner is a step of its own. Steps
+  are ordered so that each follows the steps it reads, earlier `import_order`
+  first: an owner read from an earlier position moves first, and DFS
+  evaluates it first, as without declared lists.
 - **Import lists.** Each move [declares](#import-order) its target's import
   list. The spec's `imports:` (the export's `module_imports`) is used as
   written: `module:` entries name targets of the same chunk, `chunk:` entries
   the module of a `--chunk` binding (a binding without a placement only names
-  a module for these entries). Otherwise the list is derived: within a run,
+  a module for these entries). Otherwise the list is derived: within a step,
   the owner's predecessor first; then the providers of the chunk's imports
   that its units use, the other moved owners it reads (in `import_order`), and
   the chunk itself for a back edge. Each step also declares the chunk's list:
-  its own imports, then every moved owner in `import_order`, a run as its last
-  owner first. DFS then evaluates the moved modules in `import_order`
-  ([plan](plans/lazy_cycles.md)), and the schedule check decides whether that
-  order preserves the source's behavior.
+  its own imports, then the moved steps in order, each as its last owner
+  first. DFS then evaluates the steps in step order and each step's owners in
+  `import_order` ([why](../../docs/import_cycles.md#evaluation-order)). The schedule check decides
+  whether that order preserves the source's behavior.
 
 The steps form one [batch](#batches); `--sequential` checks each step as its
 own operation instead. The verdict carries the converted `moves` (chunk,
 owner, target, units, `importOrder` and `members`), so a refusal names owners:
 the batch refusal's `implicated` positions, or `operation N` (a step) with
 `--sequential`. With `--keep-going`, a refused batch is reported as
-`batchRefusal` and the steps are then checked one at a time as below; a run
-is accepted or refused whole.
+`batchRefusal` and the steps are then checked one at a time as below. A
+refused step of several owners (an import cycle) is not an operation: it is
+listed under `cycleStepRefusals` (`owners`, `reason`), and its owners are
+retried one at a time, so each owner has one final status. An owner refused on
+retry carries the step's reason as `cycleStepRefusal`.
 
 An authored list is never repaired. A list that omits a dependency, names an
 owner that did not move, or repeats an entry is refused
@@ -800,7 +809,7 @@ spec gap) or by an owner later in `import_order` (`later`, an order problem),
 and each run of unclaimed units between two units of one owner
 (`sandwiched`). It lists reads through names the chunk already exports too,
 which the check admits. Proposal-fragment owners are placed before the owners
-that read them ([cli.md](../../../docs/cli.md#assemble-selector-proposals-for-an-independent-checker)),
+that read them ([cli.md](../../../rust_pipeline/docs/cli.md#assemble-selector-proposals-for-an-independent-checker)),
 so their `later` rows only remain inside an owner cycle, listed under
 `order_cycles`.
 `sandwiched` rows are hints, not errors: an owner need not be contiguous
@@ -977,6 +986,26 @@ guarantee composes across chained moves:
   and host effects at that point. The heap the host can reach then is the same:
   every object and binding reachable from the thrown value or from objects
   already handed to the host (`View`).
+- **Stops**, at level `up-to-stop` or `all-outcomes`. A run that reaches code the model
+  does not define ends `unknown`. If either program stops, the other stops with
+  the same output, host effects and heap reachable from handed objects
+  (`StopEquivalent`). Nothing after a stop is modeled, so nothing after it is
+  claimed. `Preserves` alone says nothing about runs that stop.
+
+The verdict's `guarantee` names what the published output's check established
+against the original (`Strength`); `guarantees` lists it per accepted move or batch:
+
+| Level          | Established                                                   | Rule                                                  |
+| -------------- | ------------------------------------------------------------- | ----------------------------------------------------- |
+| `all-outcomes` | equal runs at every bound and in every world, states included | exact order or exact exchanges                        |
+| `up-to-stop`   | `Preserves` and `StopEquivalent`                              | linked pivot moves and capture-group rotations        |
+| `endings`      | `Preserves` only                                              | a rotation whose units are not all proven to complete |
+
+A capture-group rotation ([capture group test](capture_group_test.mjs)) reaches
+`up-to-stop` when every rotated unit passes the completion check and the units
+before the group cannot reach their regions: the group then never stops, so a
+stop lies before or after it in both orders. Otherwise a rotated unit may stop,
+its local frame says nothing about a run that stops, and the move gets `endings`.
 
 A unit runs ahead of units it followed only when Lean proves it completes
 normally there ([`ReadyCompletion.lean`](../../EsmSplit/CoreJS/ReadyCompletion.lean)).
@@ -996,34 +1025,83 @@ Initializers outside the completion fragment keep their order when they would
 cross a unit, for example `!binding`, an object literal with duplicate keys, or
 a class whose static field reads a binding.
 
-## Host profiles
+## Reference run
 
-Without premises, every guarantee holds in every modeled host: ambient names
+The verdict's `reference` runs the original once, in one concrete world, and
+reports where it stops (`end`: `normal`, `threw` or `stopped`). A stop names the
+module, the unit's ordinal, its `position` in the linked schedule, and a typed
+`cause`:
+
+- `model`: the evaluator reached code CoreJS does not define, after answers
+  like the reference world's. Every world answering alike stops there, a browser
+  among them.
+- `reference-world`: the reference world declined a request. Another world may
+  continue.
+- `fuel`: the unit ran out of the evaluation bound (100000). Fuel bounds each
+  loop's turns and the call depth, so an endless loop or recursion stops here in
+  about 0.1 s.
+
+Fuel does not bound the total work of nested finite loops (a 1000 × 1000 nest
+takes about 10 s), so the run also has a wall-clock budget,
+`--reference-budget-ms N` (default 20000). A run that exceeds it reports
+`end: budget`, and every move's coverage is `unknown`. Near the budget the
+verdict depends on timing; below it, it does not.
+
+The reference world ([`Reference.lean`](../../EsmSplit/Approaches/Operations/Reference.lean))
+gives only answers that a browser with unreplaced intrinsics gives too: the
+global bindings `Symbol`, `Array`, `Object`, `Math`, `Number` and `String` as
+CoreJS's identities for those intrinsics, and members of an intrinsic as
+`receiver.key`. It declines every other host binding or property read, host
+function calls, `typeof` of host names and all opaque code. Opaque code includes
+every [stand-in](#untouched-modules-as-opaque-stand-ins), so a graph with
+stand-ins stops at its first stand-in that evaluates. It is the cheapest honest
+world: it never invents a result, so its run is a prefix of such a browser's run.
+Running stand-ins as JavaScript would need a world that executes their source.
+
+Coverage follows the stand-in premise's reading (i) ([SPEC § Acceptance](../../SPEC.md#acceptance)):
+a faithful world runs a stand-in as its JavaScript and calls back the lowered
+functions it is handed, so it stops no later than the first stop on that path.
+The reference world declines the stand-in itself, so it stops at or before the
+faithful world's first stop. The reported prefix is therefore a lower bound on
+the prefix a faithful world covers: `before-stop` is covered in every faithful
+world, while `after-stop` may be covered in one that runs further.
+
+Each `guarantees` entry gets a `coverage`: `covered` when the run does not stop,
+`before-stop` when every moved unit completes before it, `after-stop` when none
+does, `unknown` when the run exceeded its budget, else `straddles-stop`. A move `after-stop` has no modeled behavior in this
+world after the stop, whatever its level. The run is a report: no proof depends
+on it. The [reference stop test](reference_stop_test.mjs) shows each cause.
+
+## Host promises
+
+Without promises, every guarantee holds in every modeled host: ambient names
 such as `Math` lower as reads from the world, which may return anything and
-have effects. A premise is one named assumption about the host; a profile is a
-named bundle of premises. `--host-profile NAME` (at most once) and
-`--host-premise ID` (repeatable), leading flags in every mode, put premises in
-force ([`HostPremise.lean`](../../EsmSplit/CoreJS/HostPremise.lean)). Each
-accepted move then preserves normal completion **and** uncaught exceptions
+have effects. A host promise is one named assumption about the host, and all
+promises sit in one flat list. A bundle such as `standard-globals` is itself a
+promise that implies finer ones. `--host-promise ID` (repeatable, a leading
+flag in every mode) puts a promise and what it implies in force
+([`HostPromise.lean`](../../EsmSplit/CoreJS/HostPromise.lean)). Each accepted
+move then preserves normal completion **and** uncaught exceptions
 ([Uncaught exceptions](#uncaught-exceptions)) in every host that satisfies
-them: they are the hypothesis `HostPremise.Worlds`, not axioms. Neither
-guarantee is weakened. An unknown name, a premise given twice (also through
-the profile) and two premises fixing one host read to different results are
-refused.
+them: they are the hypothesis `HostPromise.Worlds`, not axioms. Neither
+guarantee is weakened. Refused: an unknown id; a promise given twice,
+directly or through an implication; two promises that fix one host read to
+different results.
 
-| Profile            | Premise                                                                                                                                                                                   | What it admits                                                                                                                                                                      |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `standard-globals` | `unreplaced-Math`: throughout initialization, reading the global binding `Math` returns the unreplaced intrinsic `%Math%` and has no observable effects. It holds in any ECMAScript host. | A `const`, `let` or `var` declaration initialized with `Math.PI` or `Math.PI / <number literal>` completes normally wherever it runs, so it can run ahead of the units it followed. |
+| Promise            | Statement                                                                                                                                                                                                        | What it admits                                                                                                                                                                      |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `standard-globals` | Implies `unreplaced-Math`: throughout initialization, reading the global binding `Math` returns the unreplaced intrinsic `%Math%` and has no observable effects. It holds in any ECMAScript host.                | A `const`, `let` or `var` declaration initialized with `Math.PI` or `Math.PI / <number literal>` completes normally wherever it runs, so it can run ahead of the units it followed. |
+| `standard-globals` | Implies `unreplaced-Symbol`: throughout initialization, reading the global binding `Symbol` returns `%Symbol%`, and reading its `for` returns the intrinsic `%Symbol.for%`; neither read has observable effects. | A declaration initialized with `Symbol.for(<string literal>)` completes normally wherever it runs, so it can run ahead too.                                                         |
 
 The value of `%Math%.PI` is not a premise. ECMAScript defines it as a
 non-writable, non-configurable data property holding π, so CoreJS defines that
 read (`intrinsicConstant?` in [`Value.lean`](../../EsmSplit/CoreJS/Value.lean)):
 the binary64 value `0x400921fb54442d18`, without effects. The host value `Math`
 is `%Math%`, whose methods the world already answers for (`hostNamespaces`).
-The profile adds nothing else: lowering is unchanged, and it assumes nothing
+The bundle adds nothing else: lowering is unchanged, and it assumes nothing
 about other globals or other `Math` members.
 
-The premise must hold across all code that runs before or during
+The promise must hold across all code that runs before or during
 initialization, including the bundle's own opaque units and
 [stand-ins](#untouched-modules-as-opaque-stand-ins), which the world runs. This
 route does not run the effect analysis, so premise P1's detection of bundles
@@ -1032,18 +1110,43 @@ code cannot replace `Math` within a modeled run: an assignment to a global
 binding does not lower, and a property write to a host value such as
 `globalThis` is `unknown`.
 
-`unreplaced-Math` can also be given alone, as `--host-premise unreplaced-Math`.
+`%Symbol%.for` is writable, so `unreplaced-Symbol` premises both reads. What
+the intrinsic returns is ECMAScript's, not a premise: the GlobalSymbolRegistry
+holds one symbol per string for the whole agent, so CoreJS makes a registered
+symbol a function of its key (`Val.registeredSymbol`). `Symbol.for` reads and
+writes no state, and which unit registers a key first is unobservable. The
+[symbol registry fixture](fixtures/symbol_registry/) moves two
+`Symbol.for("app.element")` declarations, together and the second alone, into
+modules that run first; an object key, which ToString converts with user code,
+stays refused. One declaration is a `var`, as in React's bundles, the other a
+`const`.
 
-The verdict adds `hostAssumptions`: `profile` (or `null`) and `premises`, each
-with `id`, `text` and `source` (`profile:<name>` or `flag`). It lists the
-premises offered to every move, not which moves needed them. The
-[host profile test](host_profile_test.mjs) moves `const ANGLE = Math.PI / 12`
-and `var HALF = Math.PI / 2` ahead of a logging prologue: each is refused
-without premises, accepted with the profile or the premise alone, and the
-consumer prints the same output.
+| Promise                  | Statement                                                                                                                                                                                                                                                                                               | What it admits                                                                                                                                                                     |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `import-meta-absent-env` | Throughout the run, no module's `import.meta` has an own property `env`. Its prototype is `null` (ECMA-262), so `import.meta.env` is `undefined` without effects in every module. HTML hosts provide only `url` and `resolve`; Bun (`import.meta.env` is `process.env`) and a Vite dev server break it. | A unit whose only `import.meta` uses are `import.meta.env` reads moves, in a module whose code cannot add `env` (below). Bundled jotai and zustand guard dev code with such reads. |
 
-The ordered-plan route's `browser-page` contract still uses `Math.PI`,
-which premises the property value as a host observation of `window.Math`.
+Under `import-meta-absent-env`, `import.meta.env` lowers to one host read,
+`HostRef.importMeta "env"`, the same in every module, and the promise is the
+hypothesis `w.StableRead (.importMeta "env") .undef`. That lowering is
+faithful only because every module's read agrees, which the promise states.
+Opaque units and stand-ins that read it rely on it the same way. It applies
+to a module only when every `import.meta` there is a non-optional
+`import.meta.url`, `.resolve` or `.env` read, never an assignment, update or
+`delete` target (`ModuleLocation.importMetaSealed`), so no code can add `env`
+to its metadata object. Otherwise its readers stay pinned. The
+[`import.meta.env` test](import_meta_env_test.mjs) moves a jotai-style
+`atom` and a top-level `env` read, and refuses the move without the promise,
+for an `import.meta.url` reader, and when the module writes, destructures
+into, updates, deletes or leaks its metadata.
+
+The verdict adds `hostPromises`: every promise in force, each with `id`,
+`text` and `impliedBy` (the given promise that implies it, or `null` for a
+given one). It lists the promises offered to every move, not which moves
+needed them. The [host promise test](host_profile_test.mjs) moves
+`const ANGLE = Math.PI / 12` and `var HALF = Math.PI / 2` ahead of a logging
+prologue: each is refused without promises, accepted with `standard-globals`,
+and the consumer prints the same output. A fact a bundle implies, such as
+`unreplaced-Math`, is listed in the verdict but cannot be given on its own.
 
 ## Import order
 
@@ -1079,6 +1182,30 @@ read each other only inside arrows. The entry declares
 import is `a.mjs`, and `a.mjs` runs first as in the source. Declaring
 `["a.mjs"]` instead runs `b.mjs` first, which the schedule check refuses.
 
+## Import depth
+
+**Premise (host).** The host links and evaluates the emitted modules in
+ECMA-262 order, with enough stack for the output's import depth: the most
+modules on the linker's depth-first stack at once, entry included. The model
+has no stack limit, so a host that throws a `RangeError` while linking a deep
+graph falls outside every guarantee. An import cycle of N modules evaluated in
+a chosen order needs depth at least N ([import cycles](../../docs/import_cycles.md#depth)).
+
+`--max-import-depth N` (a leading flag in every mode) refuses to emit an output
+deeper than N, outside the proof: the refusal names the depth and the deepest
+chain (`output import depth D exceeds --max-import-depth N: entry.mjs → … `).
+It is off by default. Measured limits for a cyclic chain
+([`debug/module_depth/`](debug/module_depth/)):
+
+| Host                         | Passes | Throws `RangeError` |
+| ---------------------------- | ------ | ------------------- |
+| Chromium 159, default stack  | 2,500  | 3,000               |
+| Node v24.22.3, default stack | 735    | 740                 |
+
+Use about `--max-import-depth 2000` for a spec deployed to browsers. A Node
+harness that runs a deeper output passes `--stack-size` (e.g.
+`--stack-size=4000` loads 2,000). Firefox and Safari are not measured.
+
 ## Output printer
 
 The Bazel `operations` launcher ships the Lean core. Use `//devinfra/js/debundle/lean:operations_with_node`
@@ -1089,8 +1216,8 @@ generated imports and export lists and uses source ranges to retain the original
 executable statements and declarators. Binding renames and rebased dynamic import requests apply to
 those ranges. The staged-output checker verifies the generated JavaScript before publication.
 
-With `SPLIT_PROOF_JS_FRONTEND=acorn`, the default printer is `node`. Set
-`SPLIT_PROOF_OUTPUT_PRINTER=node` or `SPLIT_PROOF_OUTPUT_PRINTER=native` to select a printer explicitly.
+With `DEBUNDLE_LEAN_JS_FRONTEND=acorn`, the default printer is `node`. Set
+`DEBUNDLE_LEAN_OUTPUT_PRINTER=node` or `DEBUNDLE_LEAN_OUTPUT_PRINTER=native` to select a printer explicitly.
 
 ## Renaming bindings
 

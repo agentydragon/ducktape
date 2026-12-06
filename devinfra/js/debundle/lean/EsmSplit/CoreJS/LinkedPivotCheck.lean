@@ -1,7 +1,8 @@
 import EsmSplit.CoreJS.LinkedPivot
 import EsmSplit.CoreJS.LiteralValue
 import EsmSplit.CoreJS.Request.Allocation
-import EsmSplit.CoreJS.StableIntrinsic
+import EsmSplit.CoreJS.HostPromise
+import EsmSplit.CoreJS.IntrinsicCollection
 import EsmSplit.CoreJS.StringInitializer
 import EsmSplit.CoreJS.StructuralRefusal
 import EsmSplit.CoreJS.SyntaxMatch
@@ -60,20 +61,20 @@ def IsolatedUnit (q : Nat) (u : LinkedUnit) : Prop :=
 abbrev PivotLocal (w : World) (n : Nat) (u : LinkedUnit) :=
   Local (u.id + 1) (fun _ => False) (execStmt n u.env u.stmt : M w Flow)
 
-abbrev PivotLocalFor (intrinsics : List StableIntrinsic) (u : LinkedUnit) :=
-  ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ n, PivotLocal w n u
+abbrev PivotLocalFor (promises : List HostPromise) (u : LinkedUnit) :=
+  ∀ w, HostPromise.Worlds promises w → ∀ n, PivotLocal w n u
 
 /-- A closed string expression reads no lexical or host state. Host reads need
 the selected descriptor's own proof. Both feed the same declaration step. -/
-def pureInitializer? (intrinsics : List StableIntrinsic) (e : Expr) :
+def pureInitializer? (promises : List HostPromise) (e : Expr) :
     Option
       (PLift
         ((∀ w,
-          StableIntrinsic.Worlds intrinsics w →
+          HostPromise.Worlds promises w →
             ∀ fuel env,
               (evalExpr fuel env e : M w Val) = outOfFuel ∨
                 ∃ v, evalExpr (W := w) fuel env e = pure v) ∧
-          ∃ bound, ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ fuel env, bound ≤ fuel →
+          ∃ bound, ∀ w, HostPromise.Worlds promises w → ∀ fuel env, bound ≤ fuel →
             ∃ v, evalExpr (W := w) fuel env e = pure v)) :=
   do
   -- A checked own primitive read uses this two-level expression to preserve fuel.
@@ -103,14 +104,34 @@ def pureInitializer? (intrinsics : List StableIntrinsic) (e : Expr) :
       have run := a.run env s (fun _ _ h => by contradiction) fuel
       simp only [hf, ite_true] at run
       exact run⟩⟩⟩
-  intrinsics.attach.findSome? fun ⟨d, hd⟩ => do
+  (HostPromise.intrinsics promises).attach.findSome? fun ⟨d, hd⟩ => do
       let ⟨evaluate⟩ ← d.evalValue? e
-      return ⟨⟨fun w hw => evaluate.1 w (hw d hd), 4, fun w hw => evaluate.2 w (hw d hd)⟩⟩
+      return ⟨⟨fun w hw => evaluate.1 w (HostPromise.intrinsics_worlds hw d hd), 4,
+        fun w hw => evaluate.2 w (HostPromise.intrinsics_worlds hw d hd)⟩⟩
+
+/-- An initializer that writes only the region it runs in and reads no
+binding: a pure one (`pureInitializer?`), or `new X()` of an intrinsic
+collection whose binding the promises keep unreplaced. -/
+def localInitializer? (promises : List HostPromise) (e : Expr) :
+    Option
+      (PLift
+        (∀ w, HostPromise.Worlds promises w → ∀ r fuel env,
+          Local r (fun _ => False) (evalExpr (W := w) fuel env e))) :=
+  match pureInitializer? promises e with
+  | some ⟨evaluate⟩ =>
+    some ⟨fun w hw _ fuel env => by
+      rcases evaluate.1 w hw fuel env with exhausted | ⟨x, value⟩
+      · rw [exhausted]; exact local_outOfFuel
+      · rw [value]; exact local_pure _⟩
+  | none =>
+    (HostPromise.newCollection? promises e).map fun ⟨_, eq, mem⟩ =>
+      ⟨fun w hw r fuel env =>
+        eq ▸ CollectionKind.evalNew_local (HostPromise.newCollection_read hw mem) r _ fuel env⟩
 
 /-- Existing local evaluations need no host observations. An opted-in
 descriptor can also prove an actual Number read independent of host state. -/
-def checkedLocal? (intrinsics : List StableIntrinsic) (pivot : LinkedUnit) :
-    Option (PLift (PivotLocalFor intrinsics pivot)) := do
+def checkedLocal? (promises : List HostPromise) (pivot : LinkedUnit) :
+    Option (PLift (PivotLocalFor promises pivot)) := do
   if h : localPivotOk pivot = true then
     return ⟨fun _ _ => localPivotOk_sound h⟩
   match hp : pivot with
@@ -120,7 +141,7 @@ def checkedLocal? (intrinsics : List StableIntrinsic) (pivot : LinkedUnit) :
         some (PLift.up h)
       else
         none
-    let ⟨evaluate⟩ ← pureInitializer? intrinsics e
+    let ⟨evaluate⟩ ← localInitializer? promises e
     return ⟨by
         rw [hp]
         intro w hw fuel
@@ -130,10 +151,8 @@ def checkedLocal? (intrinsics : List StableIntrinsic) (pivot : LinkedUnit) :
         | zero => exact local_outOfFuel
         | succ
           n =>
-          have expr : Local (id + 1) (fun _ => False) (evalExpr n env e : M w Val) := by
-            rcases evaluate.1 w hw n env with exhausted | ⟨x, value⟩
-            · rw [exhausted]; exact local_outOfFuel
-            · rw [value]; exact local_pure _
+          have expr : Local (id + 1) (fun _ => False) (evalExpr n env e : M w Val) :=
+            evaluate w hw (id + 1) n env
           change
             Local (id + 1) (fun _ => False) (execStmt (n + 1) env (.decl kind name e) : M w Flow)
           cases kind <;> unfold execStmt
@@ -155,10 +174,10 @@ The original unit (including its full scope) still runs in the certificate. -/
 structure PreparedUnit where
   unit : LinkedUnit
   nodes : Thunk (List HeapNode)
-  exactNodes : nodes.get = (unit.env.capture unit.stmt.free).nodes
+  exactNodes : ∀ n, n ∈ nodes.get ↔ n ∈ (unit.env.capture unit.stmt.free).nodes
 
 def PreparedUnit.ofUnit (u : LinkedUnit) : PreparedUnit :=
-  ⟨u, Thunk.mk (fun _ => (u.env.capture u.stmt.free).nodes), rfl⟩
+  ⟨u, Thunk.mk (fun _ => (u.env.capture u.stmt.free).nodes), fun _ => Iff.rfl⟩
 
 def unitEnvOk (r : Nat) (u : PreparedUnit) : Bool :=
   u.unit.id + 1 != r && u.nodes.get.all (outsideRegion r)
@@ -168,8 +187,9 @@ theorem isolatedUnits_of_check {r} {units : List PreparedUnit}
     ∀ u ∈ units.map PreparedUnit.unit, IsolatedUnit r u := by
   intro u hu
   obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
-  simpa only [IsolatedUnit, Outside, unitEnvOk, Bool.and_eq_true, bne_iff_ne, v.exactNodes,
-    List.all_eq_true, outsideRegion_iff] using List.all_eq_true.mp ok v hv
+  have ok := List.all_eq_true.mp ok v hv
+  simp only [unitEnvOk, Bool.and_eq_true, bne_iff_ne, List.all_eq_true] at ok
+  exact ⟨ok.1, fun node hn => (outsideRegion_iff _ _).mp (ok.2 node ((v.exactNodes node).mpr hn))⟩
 
 theorem accessOk_outsideRegion {r : Nat} {W : World} {s : State W}
     {cells : List (Option Addr)} (ok : accessOk s cells (outsideRegion r) = true) :
@@ -188,22 +208,41 @@ private theorem isModuleReceiver_eq {v : Val} (h : isModuleReceiver v = true) : 
     | rfl
     | contradiction
 
-/-- `List.lookup` on a scope's bindings through a hash map. A linked schedule
-gives every unit of a module the same scope with tens of thousands of bindings. -/
-private structure ScopeIndex where
-  vars : List (Name × Addr)
-  map : Std.HashMap Name Addr
-  exact : ∀ x, map[x]? = vars.lookup x
+private theorem capture_mem {env : Env} {i : ScopeIndex} (hi : i.vars = env.vars)
+    (free : List Name) (n : HeapNode) :
+    n ∈ (free.filterMap fun x => i.map[x]?.map HeapNode.cell) ++
+        (env.home.toList.map HeapNode.obj ++ env.this.nodes) ↔
+      n ∈ (env.capture free).nodes := by
+  simp only [Env.capture, Env.nodes, List.mem_append, List.mem_filterMap, List.mem_map,
+    List.mem_eraseDups, i.exact, hi, Option.map_eq_some_iff]
+  constructor
+  · rintro (⟨x, hx, a, ha, rfl⟩ | rest)
+    · exact .inl ⟨(x, a), ⟨x, hx, a, ha, rfl⟩, rfl⟩
+    · exact .inr rest
+  · rintro (⟨p, ⟨x, hx, a, ha, rfl⟩, rfl⟩ | rest)
+    · exact .inl ⟨x, hx, a, ha, rfl⟩
+    · exact .inr rest
 
-/-- Reuse the previous unit's index for the same bindings, which consecutive
-units of one module share as one object, so the comparison is by pointer. -/
-private def ScopeIndex.of (vars : List (Name × Addr)) :
-    Option ScopeIndex → {i : ScopeIndex // i.vars = vars}
-  | some i =>
-    match withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) i.vars vars (fun _ => inferInstance) with
-    | isTrue h => ⟨{ i with vars, exact := h ▸ i.exact }, rfl⟩
-    | isFalse _ => ⟨⟨vars, bindingMap vars, bindingMap_lookup vars⟩, rfl⟩
-  | none => ⟨⟨vars, bindingMap vars, bindingMap_lookup vars⟩, rfl⟩
+/-- Prepare units in schedule order. Consecutive units of one module share
+their scope, so they share one index of it instead of searching its list of
+bindings for every free name. -/
+def PreparedUnit.ofUnits (us : List LinkedUnit) : List PreparedUnit :=
+  go none us
+where
+  go (prev : Option ScopeIndex) : List LinkedUnit → List PreparedUnit
+    | [] => []
+    | u :: us =>
+      let ⟨i, hi⟩ := ScopeIndex.of u.env.vars prev
+      ⟨u, Thunk.mk fun _ => (u.stmt.free.filterMap fun x => i.map[x]?.map HeapNode.cell) ++
+          (u.env.home.toList.map HeapNode.obj ++ u.env.this.nodes),
+        capture_mem hi u.stmt.free⟩ :: go (some i) us
+
+theorem PreparedUnit.ofUnits_units (us : List LinkedUnit) :
+    (PreparedUnit.ofUnits us).map PreparedUnit.unit = us := by
+  suffices ∀ prev, (PreparedUnit.ofUnits.go prev us).map PreparedUnit.unit = us from this none
+  induction us with
+  | nil => intro; rfl
+  | cons u us ih => intro prev; simp [PreparedUnit.ofUnits.go, ih]
 
 private def sameUnit? (u v : LinkedUnit) (iu iv : ScopeIndex) (hu : iu.vars = u.env.vars)
     (hv : iv.vars = v.env.vars) : Option (PLift (SameUnit u v)) := do
@@ -266,22 +305,72 @@ theorem pivotFrameOk_sound {w : World} {ready : State w} {pre crossed : List Pre
   exact
     ⟨accessOk_outsideRegion ok.1, by simpa only [List.map_append] using isolatedUnits_of_check ok.2⟩
 
-def checkPivot {w : World} (ready : State w) (pre crossed : List PreparedUnit)
-    (pivot : LinkedUnit) :
+/-- A record outside region `r` in a region the index lists as entering `r`,
+which `s` confirms points into `r`. -/
+private def exposedThrough {w} (s : State w) (index : IncomingRegions s) (r : Nat) : Bool :=
+  let into (n : HeapNode) := n.addr.region == r
+  (index.incoming.getD r {}).toList.any fun q =>
+    q != r && (((s.heap[q]?).getD #[]).any (·.nodes.any into) ||
+      ((s.cells[q]?).getD #[]).any (·.nodes.any into))
+
+/-- `accessOk ready [] (outsideRegion r)`. The index settles it when no region
+enters `r`, or when it names a record the state confirms enters `r`; otherwise
+the heap is scanned. -/
+def outsideAccess? {w : World} (ready : State w) (incoming : Thunk (Option (IncomingRegions ready)))
+    (r : Nat) : Option (PLift (Access [] (Unprotected r (fun _ => False)) ready)) :=
+  let scan (_ : Unit) : Option (PLift (Access [] (Unprotected r (fun _ => False)) ready)) :=
+    if access : accessOk ready [] (outsideRegion r) = true then
+      some ⟨accessOk_outsideRegion access⟩
+    else
+      none
+  match incoming.get with
+  | none => scan ()
+  | some index =>
+    if handed : ready.world.handed.all (fun a => outsideRegion r (.obj a)) = true then
+      if sealed : (index.incoming.getD r {}).toList.all (· == r) = true then
+        some ⟨{
+          handed := fun a ha => (outsideRegion_iff r _).mp
+            (Array.all_eq_true_iff_forall_mem.mp handed a ha)
+          supplied := fun _ h => by cases h
+          closed := fun src dst hsrc edge => by
+            rw [← outsideRegion_iff] at hsrc ⊢
+            simp only [outsideRegion, bne_iff_ne] at hsrc ⊢
+            intro hdst
+            have entering := index.complete edge
+            rw [hdst] at entering
+            exact hsrc (beq_iff_eq.mp
+              (List.all_eq_true.mp sealed _ (Std.HashSet.mem_toList.mpr entering))) }⟩
+      else if exposedThrough ready index r then none
+      else scan ()
+    else
+      none
+
+/-- `pivotFrameOk`, with the heap question answered by `outsideAccess?`. -/
+def checkPivot {w : World} (ready : State w) (incoming : Thunk (Option (IncomingRegions ready)))
+    (pre crossed : List PreparedUnit) (pivot : LinkedUnit) :
     Except StructuralRefusal
       (PLift (CheckedPivot ready (pre.map (·.unit)) (crossed.map (·.unit)) pivot)) :=
   do
   let ordinal := pivot.id
   let r := ordinal + 1
-  if ok : pivotFrameOk ready pre crossed pivot = true then
-    return ⟨pivotFrameOk_sound ok⟩
-  else if accessOk ready [] (outsideRegion r) then
+  let exposed := StructuralRefusal.unclassified
+    s!"the linked state already exposes the region of unit {ordinal}"
+  let offender (_ : Unit) :=
     let offender := (pre ++ crossed).find? (fun u => !(unitEnvOk r u))
-    throw
-        (.coded .movedRegionAccess
-          s!"unit {(offender.map (·.unit.id)).getD ordinal} has access to the moved region of unit {ordinal}")
+    StructuralRefusal.coded .movedRegionAccess
+      s!"unit {(offender.map (·.unit.id)).getD ordinal} has access to the moved region of unit {ordinal}"
+  if (incoming.get).isNone then
+    if ok : pivotFrameOk ready pre crossed pivot = true then
+      return ⟨pivotFrameOk_sound ok⟩
+    else if accessOk ready [] (outsideRegion r) then
+      throw (offender ())
+    else
+      throw exposed
+  let some ⟨access⟩ := outsideAccess? ready incoming r | throw exposed
+  if scopes : (pre ++ crossed).all (unitEnvOk r) = true then
+    return ⟨access, by simpa only [List.map_append] using isolatedUnits_of_check scopes⟩
   else
-    throw (.unclassified s!"the linked state already exposes the region of unit {ordinal}")
+    throw (offender ())
 
 /-- One candidate per object row with a direct edge into the pivot. The
 move checker must still prove that each candidate is isolated. -/

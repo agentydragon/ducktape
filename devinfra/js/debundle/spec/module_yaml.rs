@@ -9,11 +9,11 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::LogicalModule;
 use crate::annotations::{
     AnonymousStatement, BindingAnnotation, NoReentryCall, SourceMatchBinding, SourceMatchClaim,
 };
 use crate::member_selectors::Member;
+use crate::{LogicalModule, ModuleImport};
 use crate::{SourceMatchIdentifierMode, deserialize_unique_annotations};
 
 #[derive(Deserialize, Serialize)]
@@ -33,6 +33,8 @@ pub struct LogicalModuleYaml {
     comment: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    imports: Option<Vec<ModuleImport>>,
 }
 
 /// One authored `source_matches[]` entry.
@@ -67,6 +69,10 @@ pub enum ModuleYamlError {
     StatementWithBindings,
     #[error("source_matches entry sets `{field}` without `claim_statement: true`")]
     StatementFieldWithoutClaim { field: &'static str },
+    #[error("imports: an empty list; omit `imports` to derive the module's imports")]
+    EmptyImports,
+    #[error("imports: {entry:?} is listed more than once")]
+    DuplicateImport { entry: ModuleImport },
 }
 
 impl TryFrom<LogicalModuleYaml> for LogicalModule {
@@ -79,7 +85,21 @@ impl TryFrom<LogicalModuleYaml> for LogicalModule {
             annotations,
             comment,
             note,
+            imports,
         } = yaml;
+        if let Some(imports) = &imports {
+            if imports.is_empty() {
+                return Err(ModuleYamlError::EmptyImports);
+            }
+            let mut seen = std::collections::BTreeSet::new();
+            for entry in imports {
+                if !seen.insert(entry) {
+                    return Err(ModuleYamlError::DuplicateImport {
+                        entry: entry.clone(),
+                    });
+                }
+            }
+        }
         let mut source_matches = Vec::new();
         let mut anonymous_statements = Vec::new();
         for entry in entries {
@@ -132,6 +152,7 @@ impl TryFrom<LogicalModuleYaml> for LogicalModule {
             anonymous_statements,
             comment,
             note,
+            imports,
         })
     }
 }
@@ -145,6 +166,7 @@ impl From<LogicalModule> for LogicalModuleYaml {
             anonymous_statements,
             comment,
             note,
+            imports,
         } = module;
         let mut entries = source_matches
             .into_iter()
@@ -182,6 +204,7 @@ impl From<LogicalModule> for LogicalModuleYaml {
             annotations,
             comment,
             note,
+            imports,
         }
     }
 }
@@ -223,6 +246,69 @@ mod tests {
         );
         let written = serde_yaml::to_string(&module).unwrap();
         assert_eq!(parse(&written).unwrap(), module);
+    }
+
+    #[test]
+    fn imports_round_trip_in_order() {
+        let module = parse(
+            "imports:\n\
+             \x20 - module: features/views/table\n\
+             \x20 - chunk: vendor\n",
+        )
+        .unwrap();
+        assert_eq!(
+            module.imports,
+            Some(vec![
+                ModuleImport::Module {
+                    module: crate::ModulePath::parse("features/views/table", "").unwrap(),
+                },
+                ModuleImport::Chunk {
+                    chunk: "vendor".to_owned(),
+                },
+            ])
+        );
+        let written = serde_yaml::to_string(&module).unwrap();
+        assert_eq!(parse(&written).unwrap(), module);
+    }
+
+    #[test]
+    fn imports_reject_empty_duplicate_and_unknown_entries() {
+        for (yaml, expected) in [
+            ("imports: []", "omit `imports`"),
+            ("imports: [{chunk: a}, {chunk: a}]", "listed more than once"),
+            ("imports: [{file: a}]", "did not match any variant"),
+            (
+                "imports: [{module: a, chunk: b}]",
+                "did not match any variant",
+            ),
+        ] {
+            let error = parse(yaml).unwrap_err().to_string();
+            assert!(error.contains(expected), "{yaml}: {error}");
+        }
+    }
+
+    #[test]
+    fn module_entries_name_another_module_of_the_chunk() {
+        let chunk = |entry: &str| {
+            BTreeMap::from([(
+                "main".to_owned(),
+                BTreeMap::from([
+                    (
+                        "a".to_owned(),
+                        parse(&format!("imports: [{entry}]")).unwrap(),
+                    ),
+                    ("b".to_owned(), LogicalModule::default()),
+                ]),
+            )])
+        };
+        assert!(crate::validate_module_imports(&chunk("{module: b}")).is_ok());
+        for (entry, expected) in [
+            ("{module: a}", "lists the module itself"),
+            ("{module: c}", "unknown module `c`"),
+        ] {
+            let error = crate::validate_module_imports(&chunk(entry)).unwrap_err();
+            assert!(error.contains(expected), "{entry}: {error}");
+        }
     }
 
     #[test]

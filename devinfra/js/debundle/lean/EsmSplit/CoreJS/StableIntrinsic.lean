@@ -25,6 +25,7 @@ def assumption (d : StableIntrinsic) : String :=
     match d.value with
     | .identity name => s!"the stable host reference {name}"
     | .number bits => s!"the Number with binary64 bits {bits.toNat}"
+    | .undef => "undefined"
   if d.constant then
     s!"{d.id}: Throughout initialization, reading the global binding {d.binding} returns the unreplaced intrinsic %{d.owner}% and has no observable effects. (%{d.owner}%.{d.key} is {result} by ECMAScript, which CoreJS models, so it is not a premise.)"
   else
@@ -127,6 +128,47 @@ private def memberMatch (d : StableIntrinsic) :
     else none
   | _ => none
 
+/-- `binding.key(text)` with one string literal argument: a call of the method the descriptor reads. -/
+def registryExpr (d : StableIntrinsic) (text : JSString) : Expr :=
+  .callMethod (.prim (.globalRef d.binding) []) (.str d.key) [.str text]
+
+theorem hostCall_symbolFor {w : World} (this : Val) (text : JSString) :
+    (hostCall "intrinsic.Symbol.for" this [.str text] : M w Val) = pure (.registeredSymbol text) := by
+  simp only [hostCall, symbolFor]
+  rfl
+
+/-- Through a premised `Symbol.for`, a call with a string literal is the registered symbol for that string, with no
+effects: the registry is not state (`Val.registeredSymbol`). -/
+private theorem evalRegistry_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
+    (route : d.dispatched = true) (registry : d.value = .identity "intrinsic.Symbol.for") (text : JSString)
+    (env : Env) (n : Nat) :
+    evalExpr (W := w) (n + 3) env (d.registryExpr text) = pure (.registeredSymbol text) := by
+  have binding : (readHostRef (.binding d.binding) : M w Val) = pure (.host d.owner) :=
+    pureRead hw.1
+  change
+    (readHostRef (.binding d.binding) >>= fun base =>
+        getProp (callFn (n + 2)) base (.str d.key) >>= fun callee =>
+          callFn (n + 2) callee base [.str text] :
+        M w Val) =
+      _
+  rw [binding, M.pure_bind]
+  change
+    (hostMember d.owner d.key >>= fun callee => callFn (n + 2) callee (.host d.owner) [.str text] :
+        M w Val) =
+      _
+  rw [member_ok hw route, M.pure_bind, registry]
+  exact hostCall_symbolFor (.host d.owner) text
+
+private def registryMatch (d : StableIntrinsic) :
+    (e : Expr) → Option ((text : JSString) ×' e = d.registryExpr text)
+  | .callMethod (.prim (.globalRef name) []) (.str key) [.str text] =>
+    if h : name = d.binding ∧ key = d.key then
+      some
+        ⟨text, by
+          rw [h.1, h.2]; rfl⟩
+    else none
+  | _ => none
+
 /-- Use existing evaluator semantics for division, after both operands have
 been proved Numbers. No rewriting of the initializer or coercion is allowed. -/
 def evalValue? (d : StableIntrinsic) (e : Expr) :
@@ -154,6 +196,16 @@ def evalValue? (d : StableIntrinsic) (e : Expr) :
       some (PLift.up h)
     else
       none
+  if registry : d.value = .identity "intrinsic.Symbol.for" then
+    if let some ⟨text, eq⟩ := d.registryMatch e then
+      return ⟨⟨fun w hw fuel env => by
+          rw [eq]
+          match fuel with
+          | 0 | 1 | 2 => exact Or.inl rfl
+          | n + 3 => exact Or.inr ⟨_, evalRegistry_ok hw route registry text env n⟩,
+        fun w hw fuel env h => by
+          obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 3 := ⟨fuel - 3, by omega⟩
+          exact eq ▸ ⟨_, evalRegistry_ok hw route registry text env n⟩⟩⟩
   if let some ⟨eq⟩ := d.readMatch e then
     return ⟨⟨fun w hw fuel env => eq ▸ (evalRead hw route env fuel).imp_right (fun h => ⟨_, h⟩),
       fun w hw fuel env h => by
@@ -162,7 +214,7 @@ def evalValue? (d : StableIntrinsic) (e : Expr) :
   match he : e with
   | .binary .div left (.num denominator) =>
     match kind : d.value with
-    | .identity _ =>
+    | .identity _ | .undef =>
       none
     | .number bits =>
       let ⟨eq⟩ ← d.readMatch left

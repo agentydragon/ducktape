@@ -53,6 +53,8 @@ private def probe (input : Json) : Except String Json := do
     throw "unexpected module throw"
   | .fuel =>
     return Json.mkObj [("end", toJson "fuel")]
+  | .violated promise =>
+    return Json.mkObj [("end", toJson "violated"), ("promise", toJson promise)]
   | .ok env immediate =>
     if statusOnly then
       return Json.mkObj [("end", toJson "normal"), ("jobs", toJson immediate.jobs.length)]

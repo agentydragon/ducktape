@@ -260,7 +260,7 @@ export { later };
 
     // `window` is absent under Node, so the runtime branch is intentionally
     // inert; this graph assertion retains the documented addEventListener
-    // callback-timing contract (docs/design.md § Builtin member rows).
+    // callback-timing contract (rust_pipeline/docs/design.md § Builtin member rows).
     let graph = fixture.dependency_graph();
     let later_source_unit = source_unit_for_binding(&graph, "later");
     let promoted_to_later: Vec<_> = graph
@@ -301,7 +301,7 @@ export { later, document, button };
 
     // This keeps the documented callback-timing graph contract explicit:
     // the builtin member row treats addEventListener as non-invoking at call
-    // time, regardless of receiver identity (docs/design.md § Builtin member
+    // time, regardless of receiver identity (rust_pipeline/docs/design.md § Builtin member
     // rows). This user-written Node stub makes the call execute, but does not
     // model a browser host implementation.
     let graph = fixture.dependency_graph();

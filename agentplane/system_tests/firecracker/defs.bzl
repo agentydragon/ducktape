@@ -12,7 +12,6 @@ def firecracker_test(name, recycle, pool = "kvm-vm", tags = []):
         main = "//agentplane/system_tests/suites:test_firecracker.py",
         args = ["-o", "junit_duration_report=call", "--durations=0"] + ([] if recycle else ["--discard-recycled-runner"]),
         data = [
-            "//agentplane/crds",
             "//agentplane/system_tests/k3s:recycling_data_disk",
             K3S_BINARY,
             "//agentplane/system_tests/suites:firecracker_image_manifest",

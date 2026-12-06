@@ -36,7 +36,6 @@ func ValidateWorkloadReaders(scoped map[string][]string, issuerNamespaces []stri
 }
 
 // ConfigureWorkloadResolution installs the resolver and its separate per-service namespace grants before serving.
-// The Kubernetes client reads the authoritative registration directly, never from the manager cache.
 func (s *Service) ConfigureWorkloadResolution(scoped map[string][]string) error {
 	if err := ValidateWorkloadReaders(scoped, s.workloadNamespaces); err != nil {
 		return err
@@ -45,7 +44,7 @@ func (s *Service) ConfigureWorkloadResolution(scoped map[string][]string) error 
 	for caller, namespaces := range scoped {
 		s.workloadReaderNamespaces[caller] = slices.Clone(namespaces)
 	}
-	if len(s.workloadReaderNamespaces) == 0 || s.objects == nil || len(s.workloadNamespaces) == 0 {
+	if len(s.workloadReaderNamespaces) == 0 || len(s.workloadNamespaces) == 0 {
 		return nil
 	}
 	var err error

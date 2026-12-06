@@ -68,7 +68,7 @@ async def test_environment_identity_change_obeys_real_gateway_and_the_stopped_st
         assert cast(dict[str, object], refused["body"])["code"] == 9  # FAILED_PRECONDITION
         assert (await sandbox.sandbox())["spec"]["identity"] == {"name": initial_identity}
 
-        await sandbox.patch_sandbox_status({"status": {"stopStage": "Stopped"}})
+        await sandbox.patch_sandbox_status({"stopStage": "Stopped"})
         selector = panel.get_by_role("combobox", name="Identity for next start")
         await expect(selector).to_be_visible()
         await selector.click()

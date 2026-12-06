@@ -34,6 +34,7 @@ def observeDefault (w : World) (display : Display) (fuel : Nat) (program : Progr
   | .throw value state => .throw value state
   | .unknown reason state => .unknown reason state
   | .fuel => .fuel
+  | .violated promise => .violated promise
 
 structure Certificate (source candidate : Program) where
   link : ProviderLinkCertificate source candidate

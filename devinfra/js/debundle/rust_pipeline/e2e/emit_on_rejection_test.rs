@@ -1,6 +1,6 @@
 //! `debundle-run --emit-on-rejection`: a spec the realizability gate rejects
 //! still writes its logical-module tree for reading, marked unrunnable
-//! (SPEC.md § Accepted output). Without the flag the same rejection writes
+//! (rust_pipeline/SPEC.md § Accepted output). Without the flag the same rejection writes
 //! diagnostics only.
 
 use debundle_e2e_support::*;

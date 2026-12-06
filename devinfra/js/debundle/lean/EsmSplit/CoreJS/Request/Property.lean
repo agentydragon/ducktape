@@ -363,7 +363,8 @@ private theorem reachFrame_hostMember {r R cells A} (name key : String) :
 private theorem stringOwn_safe {A s key v} (h : stringOwn s key = some (.ok v)) : SafeVal A v := by
   cases key with
   | wellKnownSymbol _
-  | symbol _ => cases h
+  | symbol _
+  | registeredSymbol _ => cases h
   | str key =>
     simp only [stringOwn] at h
     split at h
@@ -412,7 +413,8 @@ theorem reachFrame_getProp {r R cells A} (away : Away r R A) (call : Call W)
     cases k with
     | str k => exact reachFrame_hostMember name k
     | wellKnownSymbol _
-    | symbol _ => exact reachFrame_unknown r R cells A _ _
+    | symbol _
+    | registeredSymbol _ => exact reachFrame_unknown r R cells A _ _
 
 /-- Reading a property preserves reachability when calls to retrieved getters do. -/
 theorem perform_get {r R cells A} (away : Away r R A) (call : Call W)
@@ -459,7 +461,7 @@ theorem reachFrame_deleteProp {r R cells A} (away : Away r R A) (base key : Val)
       simp only []
       split
       · exact
-          (reachFrame_modifyObj away a ha _
+          (reachFrame_writeObj away a ha _
                 (fun o n h => Or.inl (deleteProps_keeps_edges o k n h))).bind
             (fun _ _ => ok)
       · exact reachFrame_throwErr r R cells A _ _ _
@@ -615,7 +617,7 @@ theorem reachFrame_defineOwn {r R cells A} (away : Away r R A) {a : Addr} (ha : 
     | none => exact reachFrame_throwErr r R cells A _ _ _
     | some p =>
       exact
-        reachFrame_modifyObj away a ha _ fun o node edge =>
+        reachFrame_writeObj away a ha _ fun o node edge =>
           (defineOwnProps_nodes _ o key p node edge).imp id (guard p rfl node)
 
 theorem reachFrame_setOnReceiver {r R cells A} (away : Away r R A) (receiver : Val)
@@ -994,7 +996,7 @@ private theorem reachFrame_setPrototype {r R cells A} (away : Away r R A) {targe
               (if object.frozen then "cannot change the prototype of a frozen object"
               else "cyclic __proto__ value")
         else
-          modifyObj target fun o => { o with proto := parent }
+          writeObj target fun o => { o with proto := parent }
           pure (.obj target) :
         M W Val) := by
   have operation :
@@ -1013,13 +1015,13 @@ private theorem reachFrame_setPrototype {r R cells A} (away : Away r R A) {targe
               else
                 pure true)
         if update then
-          modifyObj target fun o => { o with proto := parent }
+          writeObj target fun o => { o with proto := parent }
         pure (.obj target) : M W Val) := by
     apply (reachFrame_checkPrototype away safeTarget parent safeParent).bind
     intro update _
     cases update
     · exact reachFrame_pure r R cells A _ (safeVal_obj.2 safeTarget)
-    · apply (reachFrame_modifyObj away target safeTarget _ ?_).bind
+    · apply (reachFrame_writeObj away target safeTarget _ ?_).bind
       · intro _ _
         exact reachFrame_pure r R cells A _ (safeVal_obj.2 safeTarget)
       · intro o node h
@@ -1098,7 +1100,7 @@ theorem reachFrame_prim_setPrototypeOf {r R cells A} (away : Away r R A) (call :
             (if object.frozen then "cannot change the prototype of a frozen object"
             else "cyclic __proto__ value")
       else
-        modifyObj target fun o => { o with proto := parent }
+        writeObj target fun o => { o with proto := parent }
         pure v
     | .host name => unknown s!"host value {name} is inspected"
     | .error .. => unknown "an engine error is inspected"

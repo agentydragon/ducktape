@@ -514,6 +514,7 @@ fn logical_module_entry(
                 .collect(),
             comment,
             note: None,
+            imports: None,
         }
     })
 }

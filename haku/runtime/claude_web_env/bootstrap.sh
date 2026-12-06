@@ -56,31 +56,19 @@ else
   echo "haku warning: haku-forgejo-tea secret is absent; tea is installed but not logged in yet"
 fi
 
-# Canonical himalaya config recipe (haku-state's sources/mailbox.md points here).
-# Verified against the live server (himalaya 1.1.0 + oauth2 feature): `pkce` and
-# `scope` are required by the config schema; auth-url/token-url are schema-
-# required but never contacted; the token is embedded as a `raw` secret because
-# the `cmd` secret form fails ("cannot get secret from command: empty output"
-# in the refresh branch) — hence re-materializing per session as the JWT rotates.
+# Canonical himalaya config recipe (haku-state's sources/mailbox.md points here),
+# for himalaya 2.x. The token is embedded as a `raw` secret and re-materialized
+# per session as the JWT rotates.
 if mail_tok=$(kubectl -n "$ns" get secret haku-mail-token -o jsonpath='{.data.jwt}' 2>/dev/null | base64 -d) && [ -n "$mail_tok" ]; then
   install -d -m700 "$HOME/.config/himalaya"
   cat >"$HOME/.config/himalaya/config.toml" <<EOF
 [accounts.haku]
 default = true
 email = "haku@allegedly.works"
-backend.type = "imap"
-backend.host = "haku-mailbox.haku-mailbox.svc.cluster.local"
-backend.port = 1143
-backend.encryption.type = "none"
-backend.login = "haku@allegedly.works"
-backend.auth.type = "oauth2"
-backend.auth.method = "oauthbearer"
-backend.auth.pkce = false
-backend.auth.scope = "openid"
-backend.auth.client-id = "stalwart-haku"
-backend.auth.auth-url = "https://auth.allegedly.works/application/o/authorize/"
-backend.auth.token-url = "https://auth.allegedly.works/application/o/token/"
-backend.auth.access-token.raw = "$mail_tok"
+imap.server = "imap://haku-mailbox.haku-mailbox.svc.cluster.local:1143"
+imap.starttls = false
+imap.sasl.oauthbearer.username = "haku@allegedly.works"
+imap.sasl.oauthbearer.token.raw = "$mail_tok"
 EOF
   chmod 600 "$HOME/.config/himalaya/config.toml"
 else

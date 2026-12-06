@@ -9,7 +9,7 @@ gate cannot establish that an author assertion is true.
 
 1. Refresh the graph and read the exact cycle/cut evidence. Record the source unit,
    location, constraint kind, and called binding. Use the CLI's
-   [gate queries](../../docs/cli.md#gate-queries) for the supported source-backed
+   [gate queries](../../rust_pipeline/docs/cli.md#gate-queries) for the supported source-backed
    diagnostics; an inconclusive result leaves the cause unresolved.
 2. Follow aliases and imports to the defining implementation. Separate eager
    effects, retained callbacks, and reads before the first `await`. Include
@@ -22,7 +22,7 @@ gate cannot establish that an author assertion is true.
    exact object, descriptor, prototype, and intrinsic-integrity premises.
 
 Source inference already recognizes some private callback containers and local
-constructor results. Check [synchronous analysis limits](../../SPEC.md#synchronous-analysis-limits)
+constructor results. Check [synchronous analysis limits](../../rust_pipeline/SPEC.md#synchronous-analysis-limits)
 before adding an assertion for behavior the analyzer already proves.
 
 Before an expensive analysis refresh, identify the effect domain and proof
@@ -30,17 +30,17 @@ consumer behind the rejecting constraint. A source-justified assertion still
 needs a causal path to changing that constraint. In particular, purity and
 lexical-binding assertions do not establish heap locality: an incomplete
 execution remains a heap barrier without the corresponding heap proof. Check
-[the heap-effect rules](../../SPEC.md#dependency-graph-array-ordering) before predicting
+[the heap-effect rules](../../rust_pipeline/SPEC.md#dependency-graph-array-ordering) before predicting
 that a purity edit will remove such a frontier.
 
 For an exact initializer that observes no mutable external heap, global-property
 or host state and writes only fresh allocations, consider
-[`initializer_external_effects: isolated`](../../SPEC.md#initializer-external-effects).
+[`initializer_external_effects: isolated`](../../rust_pipeline/SPEC.md#initializer-external-effects).
 Audit native/protocol identity through all admitted schedules; source checks do
 not prove this premise. Lexical effects and freedom from throws remain separate.
 
 For private result-owned metadata in a pre-existing provider registry, consider
-[`initializer_external_effects: private_metadata`](../../SPEC.md#initializer-external-effects).
+[`initializer_external_effects: private_metadata`](../../rust_pipeline/SPEC.md#initializer-external-effects).
 Audit fresh key ownership, non-publication and non-interception, stable provider
 and environment observations, and idempotent private memoization across every
 admitted schedule. This is an author promise about exact code, not purity or
@@ -53,17 +53,17 @@ normative definitions; read the linked definition before selecting a YAML key.
 Callback and no-reentry keys below live under
 `chunk_export_purity.<defining chunk>`.
 
-| Established fact                                                                                   | Contract family and next step                                                                                                                                                                                     |
-| -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A call retains callbacks only in a fresh returned callable/plain-object graph                      | [Callback factories](#fresh-returned-callback-graphs): choose the inline-only, composable, or exact-signature contract for the actual inputs                                                                      |
-| Direct imported `new` retains callbacks in a fresh instance                                        | [Retained constructors](#fresh-constructed-instances): construction and reachable-method audit                                                                                                                    |
-| Registration avoids synchronous reentry but may store callbacks across calls                       | [Callback registration](#registration-and-cross-call-storage): later opaque operations may invoke every registered callback                                                                                       |
-| A call with admitted primitive or inert-record arguments cannot synchronously reenter foreign code | [No-reentry calls](#calls-with-primitive-or-inert-record-arguments): audit identity and any namespace lookup; result stays opaque                                                                                 |
-| An initializer, call, or construction has no observable effects                                    | [Purity scope](#purity-scope): select the exact evaluated operation                                                                                                                                               |
-| Native browser ESM evaluation has no synchronous host namespace access                             | [Host behavior](../../SPEC.md#host-behavior): `host_behavior.synchronous_module_loader: none`; verify loader, closure, cycles, suspension, and vendor replacements                                                |
-| A decorator only mutates inert target metadata                                                     | [Metadata effects](../../SPEC.md#local-effect-decorator-annotations): select the matching `effect:` and helper shape; audit target-method invocation and foreign reentry separately                               |
-| A browser-global slot cannot expose its stored callback during synchronous initialization          | [Global publication](../../SPEC.md#deferred-browser-global-publication): `chunk_analysis_options.<chunk>.deferred_global_publications`; audit the host descriptor and all consumers                               |
-| A literal-key membership probe on a direct builtin global cannot reenter                           | [Host membership](../../SPEC.md#audited-builtin-global-membership-probes): `chunk_analysis_options.<chunk>.non_reentrant_global_membership`; audit exact keys, host identity, prototypes, aliases, and intrinsics |
+| Established fact                                                                                   | Contract family and next step                                                                                                                                                                                                   |
+| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A call retains callbacks only in a fresh returned callable/plain-object graph                      | [Callback factories](#fresh-returned-callback-graphs): choose the inline-only, composable, or exact-signature contract for the actual inputs                                                                                    |
+| Direct imported `new` retains callbacks in a fresh instance                                        | [Retained constructors](#fresh-constructed-instances): construction and reachable-method audit                                                                                                                                  |
+| Registration avoids synchronous reentry but may store callbacks across calls                       | [Callback registration](#registration-and-cross-call-storage): later opaque operations may invoke every registered callback                                                                                                     |
+| A call with admitted primitive or inert-record arguments cannot synchronously reenter foreign code | [No-reentry calls](#calls-with-primitive-or-inert-record-arguments): audit identity and any namespace lookup; result stays opaque                                                                                               |
+| An initializer, call, or construction has no observable effects                                    | [Purity scope](#purity-scope): select the exact evaluated operation                                                                                                                                                             |
+| Native browser ESM evaluation has no synchronous host namespace access                             | [Host behavior](../../rust_pipeline/SPEC.md#host-behavior): `host_behavior.synchronous_module_loader: none`; verify loader, closure, cycles, suspension, and vendor replacements                                                |
+| A decorator only mutates inert target metadata                                                     | [Metadata effects](../../rust_pipeline/SPEC.md#local-effect-decorator-annotations): select the matching `effect:` and helper shape; audit target-method invocation and foreign reentry separately                               |
+| A browser-global slot cannot expose its stored callback during synchronous initialization          | [Global publication](../../rust_pipeline/SPEC.md#deferred-browser-global-publication): `chunk_analysis_options.<chunk>.deferred_global_publications`; audit the host descriptor and all consumers                               |
+| A literal-key membership probe on a direct builtin global cannot reenter                           | [Host membership](../../rust_pipeline/SPEC.md#audited-builtin-global-membership-probes): `chunk_analysis_options.<chunk>.non_reentrant_global_membership`; audit exact keys, host identity, prototypes, aliases, and intrinsics |
 
 ### Exact empty native construction
 
@@ -93,7 +93,7 @@ source-known global-slot writes in any analyzed chunk reject the input. The
 constructor timing is silent, but its result remains opaque. Later `.encode`,
 getters, prototype reads and callback behavior need their ordinary proofs.
 Use a canonical selector and the exact parser-input digest; this grants no
-family-wide or host-wide contract. See [native integrity inputs](../../SPEC.md#native-integrity-inputs).
+family-wide or host-wide contract. See [native integrity inputs](../../rust_pipeline/SPEC.md#native-integrity-inputs).
 
 ### Fresh returned callback graphs
 
@@ -117,8 +117,8 @@ needs the registration audit below even if it also returns a fresh wrapper.
 
 Provider-private effects and argument evaluation remain normally ordered;
 callback deferral does not assert purity. Full definitions:
-[audited callback factories](../../SPEC.md#audited-callback-factories) and
-[retaining existing or multiple callbacks](../../SPEC.md#retaining-existing-or-multiple-callbacks).
+[audited callback factories](../../rust_pipeline/SPEC.md#audited-callback-factories) and
+[retaining existing or multiple callbacks](../../rust_pipeline/SPEC.md#retaining-existing-or-multiple-callbacks).
 
 ### Fresh constructed instances
 
@@ -136,7 +136,7 @@ intrinsic integrity. Shared callback storage, preexisting-instance aliases,
 proxies, accessors, and externally mutable callback-bearing prototypes violate
 the premise. Construction purity requires a separate audit.
 
-Full definition: [retaining callbacks in constructed instances](../../SPEC.md#retaining-callbacks-in-constructed-instances).
+Full definition: [retaining callbacks in constructed instances](../../rust_pipeline/SPEC.md#retaining-callbacks-in-constructed-instances).
 
 ### Registration and cross-call storage
 
@@ -170,7 +170,7 @@ lookup under this premise; receiver and argument expressions still evaluate
 normally. Provider-private effects remain possible. Registration does not
 establish purity or a fresh-return/constructor retention policy.
 
-Full definition: [callback registration without synchronous reentry](../../SPEC.md#callback-registration-without-synchronous-reentry).
+Full definition: [callback registration without synchronous reentry](../../rust_pipeline/SPEC.md#callback-registration-without-synchronous-reentry).
 
 ### Calls with primitive or inert-record arguments
 
@@ -185,8 +185,8 @@ paths, and any independent namespace lookup/capability premises. They allow
 provider-private effects and leave results opaque; they do not supply a
 callback-retention policy.
 
-Full definitions: [direct imported calls](../../SPEC.md#calls-without-synchronous-reentry)
-and [namespace/record calls](../../SPEC.md#namespace-and-record-calls-without-synchronous-reentry).
+Full definitions: [direct imported calls](../../rust_pipeline/SPEC.md#calls-without-synchronous-reentry)
+and [namespace/record calls](../../rust_pipeline/SPEC.md#namespace-and-record-calls-without-synchronous-reentry).
 
 ## Runnable examples
 

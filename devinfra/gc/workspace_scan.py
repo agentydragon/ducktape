@@ -30,7 +30,7 @@ from devinfra.gc import branch_gc, foreign_clone_gc, git_repo, output_base_gc, w
 from devinfra.gc.branch_gc import BranchClassification, Holder, MainCheckout
 from devinfra.gc.foreign_clone_gc import ForeignCloneClassification
 from devinfra.gc.output_base_gc import Inspection, RetainedBase
-from devinfra.gc.pull_request import PrInfo
+from devinfra.gc.pull_request import PrStates
 from devinfra.gc.scan_progress import NULL_PROGRESS, ProgressCategory, ProgressSink
 from devinfra.gc.verdict import verdict_of
 from devinfra.gc.worktree_gc import Classification, PrunableWorktree
@@ -146,7 +146,7 @@ def _classify_branches(
     *,
     main: str,
     default_branch: str,
-    pr_states: dict[str, PrInfo],
+    pr_states: PrStates,
     holder_for: Callable[[str], Holder],
     workers: int,
     progress: ProgressSink,
@@ -235,7 +235,7 @@ def annotate_bases(
     bases: list[Inspection],
     *,
     main: str,
-    pr_states: dict[str, PrInfo],
+    pr_states: PrStates,
     active_path: Path | None = None,
     proc_root: Path = Path("/proc"),
     workers: int = DEFAULT_CLASSIFY_WORKERS,
@@ -285,7 +285,7 @@ def scan_branches(
     worktrees: list[Classification],
     main: str,
     default_branch: str,
-    pr_states: dict[str, PrInfo],
+    pr_states: PrStates,
     workers: int,
     progress: ProgressSink,
 ) -> list[BranchClassification]:
@@ -328,7 +328,7 @@ def scan_workspace(
     *,
     main: str,
     default_branch: str,
-    pr_states: dict[str, PrInfo],
+    pr_states: PrStates,
     session_bases: Sequence[Path],
     active_path: Path | None = None,
     output_user_root: Path | None = None,
@@ -401,7 +401,7 @@ def scan_workspace(
 
     def classify_foreign_clone_one(root: Path) -> ForeignCloneClassification:
         return foreign_clone_gc.classify_foreign_clone(
-            root, pr_states=pr_states, active_path=active_path, proc_root=proc_root
+            root, source=repo, pr_states=pr_states, active_path=active_path, proc_root=proc_root
         )
 
     foreign_clones = parallel_classify(

@@ -24,6 +24,7 @@ private def transportResult {α : Type} (w : World) (display : Display) : Res Wo
   | .throw v s => .throw v (linkState w display s)
   | .unknown why s => .unknown why (linkState w display s)
   | .fuel => .fuel
+  | .violated promise => .violated promise
 
 private def WorldIndependent {α : Type} (w : World) (display : Display) (concrete : M World.probe α)
     (general : M w α) : Prop :=
@@ -216,6 +217,7 @@ def checkLink (p : Program) : Except String (CheckedLink p World.probe []) :=
   | .unknown reason _ => .error reason
   | .throw _ _ => .error "the module graph threw during linking"
   | .fuel => .error "linking exhausted fuel"
+  | .violated promise => .error s!"linking violated the promise {promise}"
 
 /-- Checked links for two programs in the same probe world. -/
 structure CheckedProbePair (source candidate : Program) where

@@ -1,10 +1,11 @@
 # Plan: one template language
 
-Scope: collapse the template surface to a minimal hole set. Every selector is a template, a
-name pin (`selector.binding.name`, debt) or a reference: the relational member
-selectors are gone (`cross_ref` #22057, `makes_decorate_call` #22120,
-`reads_member` after it), replaced by `AST_CONTAINS_BINDING` (#22051), use-site
-pins and references. § 3 is the language work beyond this plan.
+Scope: collapse the template holes to a minimal set. Every selector is a template, a
+name pin (`selector.binding.name`, debt) or a reference. Landed: relational member
+selectors retired (#22057, #22120, #22140), `claim_statement` as the one
+template entry form (#22117, #22126, #22187), strict resolution without CP-SAT
+(#22236, #22247). Not started: § 2, which awaits owner review. § 3 is the
+language work beyond this plan.
 
 Constraints: skeletons, never unit ordinals; nothing bakes output-module
 contiguity in (<../lean/SPEC.md> § "Contiguous modules are not a requirement");
@@ -135,7 +136,7 @@ Consumers: Ducktape (Excalidraw, e2e fixtures, lean integration proposals) and
 gaffer-private (Tana web, Claude web, Claude CLI; pinned by
 `DUCKTAPE_COMMIT`). Usage per feature: § Census.
 
-1. **Oracle:** `debundle_resolve_placement --outcomes-out` (<../docs/cli.md>).
+1. **Oracle:** `debundle_resolve_placement --outcomes-out` (<../rust_pipeline/docs/cli.md>).
    Equivalence = canonical `resolve_placement` JSON and outcome JSON
    byte-identical before/after, every spec; plus Excalidraw
    `spec_output_test` and gaffer `regen_js` byte-identical.
@@ -208,5 +209,6 @@ setter / getter families.
 
 ## Open decisions
 
+- Adopt § 2 (holes, labels, `@Name`, migration) as proposed.
 - Spelling of the run hole (§ b).
 - Whether `claim_statement` may claim a non-final statement (no use today).

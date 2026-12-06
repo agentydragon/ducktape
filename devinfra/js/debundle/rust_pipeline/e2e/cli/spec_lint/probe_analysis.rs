@@ -1,4 +1,4 @@
-//! `debundle spec lint --probe-analysis` for `purity: pure` hints (SPEC.md
+//! `debundle spec lint --probe-analysis` for `purity: pure` hints (rust_pipeline/SPEC.md
 //! § Spec lint): each hint is withheld alone and the whole program rerun on the
 //! same prepared input. A hint is `inferable` only when that run is accepted
 //! with reports identical to the baseline's.

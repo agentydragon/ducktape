@@ -502,10 +502,6 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     assert notifications["session_dispatcher"]["target"] == endpoint
     assert notifications["session_dispatcher"]["tls"]["server_uri"] == SESSION_DISPATCHER_URI
     actions_config = yaml.safe_load(_resource(docs, "ConfigMap", "actions-settings")["data"]["settings.yaml"])
-    actions_role = _resource(docs, "Role", "actions")
-    assert {
-        frozenset(rule["verbs"]) for rule in actions_role["rules"] if rule["resources"] == ["workloadcredentials"]
-    } == {frozenset({"get", "create", "update", "delete"})}
     assert actions_config["session_dispatcher"]["target"] == endpoint
     assert actions_config["session_dispatcher"]["tls"]["server_uri"] == SESSION_DISPATCHER_URI
     environments_service = _resource(docs, "Service", environment_service.environments_service(NAMESPACE).name)

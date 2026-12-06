@@ -18,17 +18,15 @@ in this document. The following parts still need a data or process decision.
 
 ### Agreed work still pending
 
-| Area                      | Already in place                                                                                                                                             | Next work                                                                                                                                                                                                                                    |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Registration writers      | Staging Sandboxes use the API. Actions has its grant and passed rollback in disposable k3s. The Crossplane standing-workload adapter exists.                 | Verify fresh Sandbox binding and revocation in staging. Roll out exact Action-box disposal and switch the staging writer. Transfer the four standing registrations. [Writer gates](#writers-before-the-database-handoff)                     |
-| Registration storage      | Kubernetes still owns live registrations. Import, renewal and issuer failover passed in disposable k3s.                                                      | Replace launcher admission's native proof, fence old writers and issuers, and verify the PostgreSQL handoff in staging before removing native CRs, the CRD and obsolete access. [Handoff and retirement](#postgresql-handoff-and-retirement) |
-| Attachment key            | Registrations and SVID URIs name a Kubernetes namespace, name and credential ID.                                                                             | After the handoff, key registrations by Environment UID and credential ID. Receivers accept the new URI before issuers write it. [Decision](#where-does-workload-registration-end-and-provisioning-begin)                                    |
-| Durable Environments      | Sessions address an Environment by UID. The Sandbox CR holds the durable record today.                                                                       | Make EnvironmentService the only Sandbox record reader and writer, then move today's record to an Agentplane database as one row. SandboxTemplates follow. [Environment model](#what-is-an-environment-across-backends)                      |
-| Inference                 | The combined binary is on `devel`. Staging serves standalone inference.                                                                                      | Land the opt-in endpoint, verify the hosted and sampler paths through staging cutover and rollback, then retire the standalone deployment. [Inference cutover](#should-llm-ingress-run-in-the-central-egress-proxy)                          |
-| Command execution         | Dispatcher checks the execution Identity UID at admission and again before delivering queued Session commands. Standalone shell Actions run in Action boxes. | Choose the API for running a standalone command in an Environment. Enforce its Identity binding when accepting the command and again before executing queued work. [Command authorization](#who-can-run-commands-in-an-environment)          |
-| Kubernetes-free operation | An external MCP client completes a remote Action without an API server in the integration test.                                                              | Choose which other workflows a cluster-free installation must support and exercise their full paths. [Deployment examples and evidence](#which-capabilities-can-run-on-their-own)                                                            |
-| Canonical UIDs            | Sessions, Connections, Action requests, subscriptions and the Dispatcher queue reference records by UID.                                                     | Switch the name references this review lists to UIDs, starting after each record moves to a database. [Names and UIDs](#where-does-agentplane-use-names-and-where-uids)                                                                      |
-| Database migrations       | Services run versioned Goose migrations at startup.                                                                                                          | Squash the migrations after the cutovers settle. Verify fresh and already-deployed schemas. [Later database cleanup](#what-the-review-can-change)                                                                                            |
+| Area                      | Already in place                                                                                                                                             | Next work                                                                                                                                                                                                                           |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Attachment key            | Registrations and SVID URIs name a Kubernetes namespace, name and credential ID.                                                                             | Key registrations by Environment UID and credential ID. Receivers accept the new URI before issuers write it. [Decision](#where-does-workload-registration-end-and-provisioning-begin)                                              |
+| Durable Environments      | Sessions address an Environment by UID. The Sandbox CR holds the durable record today.                                                                       | Make EnvironmentService the only Sandbox record reader and writer, then move today's record to an Agentplane database as one row. Templates are there already. [Environment model](#what-is-an-environment-across-backends)         |
+| Inference                 | The combined binary is on `devel`. Staging serves standalone inference.                                                                                      | Land the opt-in endpoint, verify the hosted and sampler paths through staging cutover and rollback, then retire the standalone deployment. [Inference cutover](#should-llm-ingress-run-in-the-central-egress-proxy)                 |
+| Command execution         | Dispatcher checks the execution Identity UID at admission and again before delivering queued Session commands. Standalone shell Actions run in Action boxes. | Choose the API for running a standalone command in an Environment. Enforce its Identity binding when accepting the command and again before executing queued work. [Command authorization](#who-can-run-commands-in-an-environment) |
+| Kubernetes-free operation | An external MCP client completes a remote Action without an API server in the integration test.                                                              | Choose which other workflows a cluster-free installation must support and exercise their full paths. [Deployment examples and evidence](#which-capabilities-can-run-on-their-own)                                                   |
+| Canonical UIDs            | Sessions, Connections, Action requests, subscriptions and the Dispatcher queue reference records by UID.                                                     | Switch the name references this review lists to UIDs, starting after each record moves to a database. [Names and UIDs](#where-does-agentplane-use-names-and-where-uids)                                                             |
+| Database migrations       | Services run versioned Goose migrations at startup.                                                                                                          | Squash the migrations after the cutovers settle. Verify fresh and already-deployed schemas. [Later database cleanup](#what-the-review-can-change)                                                                                   |
 
 For completed work, see the [Identity and policy migrations](#boundaries-discussed-so-far), [Kubernetes account and grant migration](#who-owns-requests-for-kubernetes-accounts-and-access) and [egress credential migration](#where-does-an-egress-credential-get-its-value). Git-provisioned Identities already follow Crossplane → PolicyService → PostgreSQL. Identity deletion still checks native workload registrations until their handoff.
 
@@ -82,8 +80,8 @@ a schema or database are design choices. So is the way operators declare configu
 custom resources were once assumed to be the authoritative store for Agentplane objects. Today
 PolicyService owns Identities, policy sets and bindings in PostgreSQL, and Crossplane reconciles
 Git-authored declarations through its API. PolicyService will also own workload credential
-registrations in its existing database. The durable Sandbox record will move to an Agentplane
-database, and SandboxTemplates after it. Their successor objects and database allocation remain open.
+registrations in its existing database. Templates live in the Environments database, and the durable
+Sandbox record will move to an Agentplane database. Its successor objects and database allocation remain open.
 [Credential migration](#where-does-workload-registration-end-and-provisioning-begin) · [Environment model](#what-is-an-environment-across-backends)
 
 **When a record leaves Kubernetes.** Run the replacement in `agentplane-staging` and verify
@@ -292,7 +290,7 @@ code.
 | Sandbox                                        | Its running workload                                                          | Delete refused until the Sandbox is suspended.                                                                                                                                                                                                          |
 | Sandbox                                        | Sessions hosted on it                                                         | Allowed. Queued commands fail and claims are released, but admission stays open and entries wait unannounced ([`MAILBOX_NOTICE_DELETED_ENVIRONMENT`](task_dag.md#mailbox_notice_deleted_environment--remove-the-notice-scan-band-aid-at-the-root-fix)). |
 | Sandbox                                        | Its Identity                                                                  | Kept. Settled: deleting an environment never deletes its Identity.                                                                                                                                                                                      |
-| SandboxTemplate                                | Sandboxes naming it                                                           | Allowed. A stopped Sandbox fails its next start with `TemplateNotFound` until a template of that name exists.                                                                                                                                           |
+| Environment template                           | Sandboxes naming it                                                           | Allowed. A stopped Sandbox fails its next start with `TemplateNotFound` until a template of that name exists.                                                                                                                                           |
 | PolicySet, EgressCredential, KubernetesRoleSet | Bindings, rules and grants naming it                                          | Allowed. The reference dangles, and recreating the name grants again.                                                                                                                                                                                   |
 | ManagedServiceAccount                          | Policy records it owns                                                        | Removed by the owner sweep.                                                                                                                                                                                                                             |
 | Connection                                     |                                                                               | No delete. Unbind revokes its grants; Action requests it already made are still decided and dispatched.                                                                                                                                                 |
@@ -474,12 +472,11 @@ Environments should "probably" also get Crossplane declarations that write throu
 EnvironmentService API. Before the move, EnvironmentService becomes the
 only component that reads or writes Sandbox records.
 
-**SandboxTemplates, December 4 and 5.** The operator decided that "Sandbox templates should move
-into database like sandboxes are going", after the Sandbox record, and that "the move of those
-templates ... should come with xplane CRs that configure them in DB, that's how the current ones
-should be managed". Today's Git-generated templates become Crossplane declarations that write
-through the EnvironmentService API, as Identities write through PolicyService.
-[Template task](task_dag.md#sandbox_template_record_db--move-sandboxtemplates-into-the-agentplane-database)
+**Templates, December 4 and 5.** The operator decided that "Sandbox templates should move
+into database like sandboxes are going" and that "the move of those templates ... should come with
+xplane CRs that configure them in DB, that's how the current ones should be managed". Git-authored
+`EnvironmentTemplate` declarations now write through the EnvironmentService API into the Environments
+database, as Identities write through PolicyService. [Environments](../environments/README.md)
 
 **Open design question.** Which parts need their own records? For example, an optional field on
 the Environment could express the desire to run managed compute. Giving a provisioning request
@@ -694,14 +691,14 @@ Identities to every record. Inventory traced on `devel` at 29712d2e from code, n
 and what deletion does to it; the table below summarizes those.
 
 Every record kind already has a UID that a same-name successor does not share. Kubernetes assigns
-it to the Sandbox, SandboxTemplate and WorkloadCredential CRs, PolicyService to its records, and
-callers to Sessions. The question is which of the two each stored reference and request uses.
+it to the Sandbox and WorkloadCredential CRs, PolicyService and the Environments record store to
+their records, and callers to Sessions. The question is which of the two each stored reference and request uses.
 
 | Record                                                                                                    | Stored key                                                                                                 | Referenced by other records                                                                                                                                                                                                                                                               | Addressed by callers                                                                                                                                                                            |
 | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Identity                                                                                                  | `uid` primary key; the name is unique among live records                                                   | Name and UID: Sessions, Connections, Action requests, mailbox senders, subscriptions, History, claims, Identity-owned bindings. Name only: `Sandbox.spec.identity`, unowned PolicyBindings, PolicySet `boundIdentity` selectors, standing WorkloadCredentials, egress decision history    | `GetIdentity` by name. `DeleteIdentity`, `GrantIdentityPolicyBinding` and `CreateSession` by name and UID. `CreateEnvironment` and `SetEnvironmentIdentity` by name. Web UI `/identities/:name` |
 | Environment (Sandbox CR)                                                                                  | Kubernetes namespace and name, plus its Kubernetes UID                                                     | Name and UID: Session placement, Dispatcher queue, History, launcher grants. Name with optional UID: PolicySet Environment and inbox-access selectors. Name only: mailbox `sender_sandbox`, `DispatchFilter.sandbox`. Named after it: its Pod, PVCs, WorkloadCredential and workload SVID | EnvironmentService requires namespace, name and UID together; create takes a name. CLI `environments get NAMESPACE NAME UID`. Web UI `/sandboxes/:name`                                         |
-| SandboxTemplate                                                                                           | Kubernetes namespace and name                                                                              | Name only: `Sandbox.spec.template`, launch presets, launcher-relay admission, derived ConfigMap and sidecar names                                                                                                                                                                         | `ListEnvironmentTemplates` returns names                                                                                                                                                        |
+| Environment template                                                                                      | `name` primary key; `uid` is unique                                                                        | Name only: `Sandbox.spec.template`, launch presets, derived ConfigMap and sidecar names                                                                                                                                                                                                   | `ListEnvironmentTemplates` returns names. Get by name; update and delete by name and UID                                                                                                        |
 | Session                                                                                                   | Caller-minted UUID; the App's thread title is presentation                                                 | By ID: Dispatcher, mailbox, subscriptions, History, claims, App thread                                                                                                                                                                                                                    | By ID in RPCs, the CLI and the web UI                                                                                                                                                           |
 | PolicySet, PolicyBinding, EgressCredential, KubernetesRoleSet, ServiceAccountGrant, ManagedServiceAccount | `policy_object` primary key is kind and name; `uid` is unique                                              | Name only among themselves: a binding's `policySets`, a rule's `credentialRef`, a grant's `roleSets`. Egress decisions record the admitting binding and PolicySet by name                                                                                                                 | Get and create by name. Update and delete by name with `record_uid` as a fence; the Crossplane provider supplies it from status                                                                 |
 | Workload registration                                                                                     | Kubernetes CR today. The prepared table keys `uid` and keeps the namespace and name unique among live rows | Named after its owner. Subject Identity by name and UID for Sandboxes and Action boxes, by name only for standing registrations                                                                                                                                                           | SVID URI `spiffe://agentplane/<namespace>/<name>/<credentialID>`; each new binding mints a credential ID                                                                                        |
@@ -728,9 +725,8 @@ Most of these come from Kubernetes, where namespace and name are an object's key
 2. **A Sandbox's template.** `spec.template` is read again at every start. The open template
    rename, [#20747](https://github.com/agentydragon/ducktape/pull/20747), notes that a stopped
    Sandbox would then fail its next start with `TemplateNotFound` until someone repoints it. The
-   template move must keep names stable for the same reason. An edit to a template reaches every
+   template move kept names stable for the same reason. An edit to a template reaches every
    Sandbox naming it at its next start, and nothing records which content a Sandbox launched from.
-   [Template move](task_dag.md#sandbox_template_record_db--move-sandboxtemplates-into-the-agentplane-database)
 3. **References within the policy catalog.** Deleting a PolicySet or EgressCredential that others
    name is not refused. The binding grants nothing for it until a record of that name exists again,
    and [binding diagnostics](#what-does-binding-readiness-tell-an-operator) report it missing.
@@ -1097,7 +1093,7 @@ Kubernetes ServiceAccount at the target API server. Its current first-party CONN
 carries the sandbox's proof to Agentplane. It has no configured grant to assert that Identity
 to Dispatcher. Review new grants against the concrete operation they enable, the source of
 the UID, and what the receiver can verify if the actor is wrong.
-[Credential issuance](../docs/workload_authentication.md#workloadcredentials) · [Orchestration broker](../action_service/orchestration_v1/README.md#the-contract) · [Wake authority](../environments/lifecycle/SPEC.md) · [Egress decisions](../egress/SPEC.md#decision)
+[Credential issuance](../docs/workload_authentication.md#workload-registrations) · [Orchestration broker](../action_service/orchestration_v1/README.md#the-contract) · [Wake authority](../environments/lifecycle/SPEC.md) · [Egress decisions](../egress/SPEC.md#decision)
 
 ### How should the proxy read policy?
 
@@ -1188,22 +1184,22 @@ policy _change_ says nothing about freshness: unchanged grants can remain valid 
 
 ## Where does workload registration end and provisioning begin?
 
-**Decision.** PolicyService will own workload registrations in PostgreSQL. Today it resolves
-registrations from native Kubernetes `WorkloadCredential` objects in staging. All seven receivers
-verify the peer certificate over mTLS and ask PolicyService which Identity and workload binding it
-proves. Only a separately authorized writer may create or change that binding. Certificate issuance,
-renewal and key delivery on Kubernetes remain with the provisioner and cert-manager. An external
-MCP-only installation can omit workload registration and issuance.
-[Verifier contract](../docs/workload_authentication.md#policyservice-lookup) · [Cutover runbook](../docs/workload_registration_cutover.md)
+**Decision, implemented 2026-12-05.** PolicyService owns workload registrations in PostgreSQL.
+Staging started fresh: nothing was imported from the retired `WorkloadCredential` CRs, so a
+Sandbox started before the switch needs a restart to get a credential. All seven receivers verify the peer certificate over mTLS
+and ask PolicyService which Identity and workload binding it proves. Only a separately authorized
+writer may create or change that binding. Certificate issuance, renewal and key delivery on
+Kubernetes remain with the issuer and cert-manager. An external MCP-only installation can omit
+workload registration and issuance.
+[Verifier contract](../docs/workload_authentication.md#policyservice-lookup)
 
 **Decision, December 4: key registrations by the Environment attachment.** A registration will
 name an Environment UID and a credential ID and resolve to that Environment's current acting
 Identity. The SPIFFE ID drops the Kubernetes namespace, name and owner reference, so a runtime
 started as a local process can attach without a Kubernetes object. The operator accepted this
 proposal ("Yes this sounds good"). It changes the URI contract and the Certificate admission
-policy. It follows the [PostgreSQL handoff](#postgresql-handoff-and-retirement), and every
-receiver accepts the new URI before any issuer writes it. Standing workloads have no Environment,
-so their key needs its own choice. What else the certificate carries is an
+policy. Every receiver must accept the new URI before any issuer writes it. Standing workloads
+have no Environment, so their key needs its own choice. What else the certificate carries is an
 [open decision](#can-certificates-and-revocation-replace-the-per-request-lookup).
 [Task](task_dag.md#environment_attachment_auth--authenticate-the-environment-attachment-not-a-kubernetes-owner)
 
@@ -1211,67 +1207,9 @@ so their key needs its own choice. What else the certificate carries is an
 
 Egress can resolve credentials in `agentplane-staging`, `haku-sandbox` and
 `haku-ci`. Actions can resolve the first two. The other five receivers can resolve only
-`agentplane-staging`. The namespace in an existing credential URI must survive import. The
-Environment attachment key drops the namespace. Whether receiver scopes need another grouping
-remains open.
+`agentplane-staging`. The Environment attachment key drops the namespace. Whether receiver scopes
+need another grouping remains open.
 [Scoped lookup](https://github.com/agentydragon/ducktape/pull/21846)
-
-| Receiver                                | Kubernetes dependencies after the reader switch                                                                                                                                                                                                                                                                                                                                                                                 |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Egress                                  | The direct reader, selector and registration GET grant are gone in all three namespaces. Upstream credential Secrets and ServiceAccount lookups still require Kubernetes. [Staging verification](https://github.com/agentydragon/ducktape/pull/21959)                                                                                                                                                                           |
-| Notifications                           | Both replicas serve without a Kubernetes client, API token, reader selector, Role or API-server egress. An existing Sandbox retrieved its original subscription. [Runtime cleanup](https://github.com/agentydragon/ducktape/pull/21886) · [Settings cleanup](https://github.com/agentydragon/ducktape/pull/21904)                                                                                                               |
-| Session Dispatcher                      | Session Dispatcher reads and wakes Sandboxes through EnvironmentService. Its chart omits the Kubernetes API token, Sandbox and ServiceAccount reader grants, and API-server egress. [Access cleanup](https://github.com/agentydragon/ducktape/pull/22034)                                                                                                                                                                       |
-| EnvironmentService / Sandbox Controller | The direct authentication reader and selector are gone. The controller provisions Kubernetes compute and retains direct registration permissions for writer rollback. [Reader cleanup](https://github.com/agentydragon/ducktape/pull/21955) · [Writer rollout](https://github.com/agentydragon/ducktape/pull/21922)                                                                                                             |
-| Actions                                 | The direct authentication reader, selector and remote registration GET grant are gone. Action-box lifecycle operations still need registration CRUD in `agentplane-staging`. [Reader cleanup](https://github.com/agentydragon/ducktape/pull/21938) · [Registration RBAC](https://github.com/agentydragon/ducktape/pull/21895)                                                                                                   |
-| History                                 | Both staging replicas use PolicyService without an API token, direct-reader RBAC or API-server egress. A running Session continued journaling after the selector-free configuration rolled out. History rejects both retired reader settings. [Staging cleanup](https://github.com/agentydragon/ducktape/pull/22033)                                                                                                            |
-| Standalone inference                    | Both staging replicas use PolicyService without a Kubernetes API token, reader RBAC or API-server egress. The decoder rejects both retired reader settings. An existing Session completed a turn after token removal and another after both replicas started the strict decoder. [Access cleanup](https://github.com/agentydragon/ducktape/pull/22039) · [Decoder cleanup](https://github.com/agentydragon/ducktape/pull/22040) |
-
-### Writers before the database handoff
-
-Kubernetes remains authoritative while each writer
-moves behind the PolicyService API.
-
-- **Sandboxes.** Both EnvironmentService replicas use the API writer, including the elected
-  controller. An existing Session continued on its original Pod. Creation, exact Pod binding,
-  revocation and writer rollback passed in disposable k3s. Before retiring direct writer RBAC,
-  exercise a fresh managed Sandbox in staging. Verify that `GetEnvironmentIdentityRecord` returns
-  the bound Identity and clears it after revocation. [Writer switch and lifecycle test](https://github.com/agentydragon/ducktape/pull/21922)
-- **Action boxes.** Staging grants Actions access to the PolicyService writer but still uses
-  the direct writer. In disposable k3s, a box created through PolicyService was revoked and
-  disposed of after rollback to the native writer using the registration UID on its Pod.
-  The requester continued to authenticate. A separate PostgreSQL-backed test verified that
-  Egress rejected the revoked box credential.
-  [Writer rollback](https://github.com/agentydragon/ducktape/pull/22019) · [Live revocation test](https://github.com/agentydragon/ducktape/pull/21989) · [Staging grant](https://github.com/agentydragon/ducktape/pull/21983)
-
-  Before switching the staging writer, roll out exact-incarnation disposal. Every serving
-  Policy Controller replica must support `RevokeActionBoxWorkloadRegistration` before Actions
-  uses it. After all Actions replicas use the new client, retire their grant to the old
-  UID-only RPC while preserving Sandbox Controller access. Actions still manages the box Pods.
-  [Disposal and rollout order](https://github.com/agentydragon/ducktape/pull/21917)
-
-### PostgreSQL handoff and retirement
-
-Disposable k3s has exercised import with an existing
-Session and its original credential, Certificate ownership transfer and renewal, issuer drain,
-leader replacement, and recovery after signing but before Secret publication. The same Session
-completed another turn with its earlier History. Those tests establish the behavior of the
-handoff code. The following work remains for staging.
-[Handoff](https://github.com/agentydragon/ducktape/pull/21840) · [Leader replacement](https://github.com/agentydragon/ducktape/pull/21878) · [Interrupted issuance](https://github.com/agentydragon/ducktape/pull/21897) · [Issuer drain](https://github.com/agentydragon/ducktape/pull/21905)
-
-1. Give KubeVirt launcher admission authoritative proof of the accepted VMI after import. Fence
-   all native registration writers and prevent legacy issuers from writing Certificates or
-   Secrets, including after rollback. Whether to enforce compatible controller image digests
-   at Pod admission remains open.
-2. Import a consistent snapshot and switch registration authority, issuance and the Identity
-   deletion guard together. Preserve live credential IDs, exact owner and binding UIDs, and
-   revocations. Check a running Session's next turn with its original credential, its History,
-   renewal and fresh issuance in staging. After PostgreSQL accepts changes, returning to native
-   records requires a verified reverse migration. [Rollout order](../docs/workload_registration_cutover.md#review-and-rollout-order) · [Rollback](../docs/workload_registration_cutover.md#rollback)
-3. Transfer remaining Certificate and Action-box Pod ownership, verify exact-UID orphan cleanup
-   and revocation, then retire native clients, configuration and RBAC whose last user has moved.
-   Remove the native registration CRs and CRD from Git and the cluster and verify live API
-   discovery. Keep the Crossplane declarations for Git-provisioned records and the resources
-   that provision Kubernetes compute and certificates.
 
 ### Can certificates and revocation replace the per-request lookup?
 

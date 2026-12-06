@@ -18,6 +18,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/google/uuid"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
@@ -26,9 +27,7 @@ import (
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/status"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	kuberuntime "k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const (
@@ -50,7 +49,7 @@ type certificateConnections struct {
 	transports  map[string]credentials.TransportCredentials
 	connections map[string]*grpc.ClientConn
 	records     map[string]*workloadapi.WorkloadCredential
-	objects     client.Client
+	policy      *policyservicetesting.Fixture
 }
 
 func (c *certificateConnections) connection(ctx context.Context) (*grpc.ClientConn, error) {
@@ -87,21 +86,11 @@ func (s *served) configureCertificates(t *testing.T) (credentials.TransportCrede
 	if err != nil {
 		t.Fatal(err)
 	}
-	scheme := kuberuntime.NewScheme()
-	for _, add := range []func(*kuberuntime.Scheme) error{workloadapi.AddToScheme, policyapi.AddToScheme} {
-		if err := add(scheme); err != nil {
-			t.Fatal(err)
-		}
-	}
-	objects, err := client.NewWithWatch(kube.Config, client.Options{Scheme: scheme})
-	if err != nil {
-		t.Fatal(err)
-	}
 	bare, err := (&peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.ActionsURI}).Credentials()
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.connections = &certificateConnections{transports: map[string]credentials.TransportCredentials{"": bare}, connections: map[string]*grpc.ClientConn{}, records: map[string]*workloadapi.WorkloadCredential{}, objects: objects}
+	s.connections = &certificateConnections{transports: map[string]credentials.TransportCredentials{"": bare}, connections: map[string]*grpc.ClientConn{}, records: map[string]*workloadapi.WorkloadCredential{}, policy: s.namespace.identities}
 	s.namespace.identities.SeedDatabasePolicySet(t, "fixture-admission", policyapi.PolicySetSpec{Rules: []policyapi.Rule{exactActions("fixture-unused", "none")}})
 	for selector, name := range map[string]string{callerCertificate: callerAccount.Name, otherCertificate: otherAccount.Name} {
 		identity := s.namespace.identities.CreateIdentityAndWait(t, name)
@@ -112,15 +101,10 @@ func (s *served) configureCertificates(t *testing.T) (credentials.TransportCrede
 			s.otherCaller = owner
 		}
 		record := &workloadapi.WorkloadCredential{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "action-" + uuid.NewString()}, Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: name, UID: types.UID(identity.UID)}}}}
-		if err := objects.Create(t.Context(), record); err != nil {
-			t.Fatal(err)
-		}
 		id := strings.ReplaceAll(uuid.NewString(), "-", "")
 		uri := fmt.Sprintf("spiffe://agentplane/%s/%s/%s", record.Namespace, record.Name, id)
-		record.Status = workloadapi.WorkloadCredentialStatus{ObservedGeneration: record.Generation, CredentialID: id, URI: uri, SecretName: "svid-" + record.Name, Conditions: []metav1.Condition{{Type: workloadapi.ConditionReady, Status: metav1.ConditionTrue, Reason: "Issued", Message: "test issued", LastTransitionTime: metav1.Now(), ObservedGeneration: record.Generation}}}
-		if err := objects.Status().Update(t.Context(), record); err != nil {
-			t.Fatal(err)
-		}
+		record.Status = workloadapi.WorkloadCredentialStatus{CredentialID: id, URI: uri, SecretName: "svid-" + record.Name, Conditions: []metav1.Condition{{Type: workloadapi.ConditionReady, Status: metav1.ConditionTrue, Reason: "Issued", Message: "test issued", LastTransitionTime: metav1.Now(), ObservedGeneration: 1}}}
+		s.namespace.identities.RegisterWorkload(t, record)
 		s.connections.records[selector] = record
 		issued := ca.Issue(t, uri)
 		s.connections.transports[selector], err = issued.ClientCredentials(peertls.ActionsURI)
@@ -129,7 +113,10 @@ func (s *served) configureCertificates(t *testing.T) (credentials.TransportCrede
 		}
 		binding := &policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Namespace: s.policy, Name: "admit-" + name}, Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: name}}, PolicySets: []string{"fixture-admission"}}}
 		s.namespace.identities.SeedPolicies(t, binding)
-		eventually.Eventually(t, "the workload Identity binding", func() bool { return s.index.AdmitsIdentity(identity) })
+		eventually.Eventually(t, "the workload Identity binding", func() bool {
+			admitted, _ := s.index.AdmitsIdentity(identity)
+			return admitted
+		})
 	}
 	for selector, uri := range map[string]string{readerCertificate: peertls.NotificationsURI, secondReaderCertificate: peertls.AppURI, edgeCertificate: peertls.MCPEdgeURI, samplerCertificate: peertls.CentralSamplerURI} {
 		issued := ca.Issue(t, uri)
@@ -138,11 +125,7 @@ func (s *served) configureCertificates(t *testing.T) (credentials.TransportCrede
 			t.Fatal(err)
 		}
 	}
-	svid, err := auth.NewSVIDResolver(objects, []string{testNamespace}, s.namespace.identities.View())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return serverCredentials, svid
+	return serverCredentials, s.namespace.identities.SVIDResolver(t, []string{testNamespace}, s.namespace.identities.View())
 }
 
 func (s *served) connectCertificates(t *testing.T, address string) {
@@ -186,15 +169,15 @@ func (s *served) facadeURL(selector string) string {
 
 func (s *served) revokeCertificate(t *testing.T, selector string) {
 	t.Helper()
-	if err := s.connections.objects.Delete(t.Context(), s.connections.records[selector]); err != nil {
-		t.Fatal(err)
-	}
+	record := s.connections.records[selector]
+	s.connections.policy.RevokeWorkload(t, record.Namespace, record.Name)
 }
 
 func (s *served) removeCallerBinding(t *testing.T) {
 	t.Helper()
 	s.namespace.identities.DeleteDatabasePolicyBinding(t, "admit-"+s.caller.Identity.Name)
 	eventually.Eventually(t, "the caller binding removal", func() bool {
-		return !s.index.AdmitsIdentity(auth.Identity{Name: s.caller.Identity.Name, UID: s.caller.Identity.UID})
+		admitted, _ := s.index.AdmitsIdentity(auth.Identity{Name: s.caller.Identity.Name, UID: s.caller.Identity.UID})
+		return !admitted
 	})
 }

@@ -10,7 +10,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from agentplane.app.testing.gateway_fixtures import (
     dispatcher_database_url,
-    environments_database_url,
     gateway_service,
     sandbox,
     sandbox_control,
@@ -29,6 +28,7 @@ from agentplane.history_service.testing.fixtures import (
 )
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService
 from agentplane.history_service.testing.history import History
+from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.sandboxes.testing.sandbox_namespace import SandboxNamespace
 from agentplane.session_dispatcher.testing.gateway_process import GatewayProcess
@@ -54,7 +54,6 @@ __all__ = [
     "database_clones",
     "database_names",
     "dispatcher_database_url",
-    "environments_database_url",
     "gateway_service",
     "history_certificate_crd",
     "history_on",
@@ -132,8 +131,11 @@ def content(history: History) -> SessionHistory:
 
 
 @pytest.fixture
-async def namespace(api_server: KubernetesApiServer) -> SandboxNamespace:
-    return await SandboxNamespace.new(api_server)
+async def namespace(api_server: KubernetesApiServer, policy_controllers: PolicyControllers) -> SandboxNamespace:
+    created = await SandboxNamespace.new(api_server, policy_controllers.sandbox_records)
+    # History registers the namespace's runners through the controller whose EnvironmentService serves their rows.
+    await policy_controllers.serving(created.name, workload_registrations=True)
+    return created
 
 
 AUDIENCE = "agentplane-test"
@@ -165,7 +167,6 @@ def gateway_access(gateway_service: GatewayProcess) -> GatewayAccess:
     return GatewayAccess(
         gateway_service.target,
         policy_controller=gateway_service.policy_controller,
-        environments_database_url=gateway_service.environment_service.database_url,
         tls=gateway_service.client_tls,
         environment_runtime_ca=gateway_service.environment_service.ca,
     )

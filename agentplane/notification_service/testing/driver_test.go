@@ -34,7 +34,6 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
@@ -107,12 +106,6 @@ func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
 		t, apiServer, testNamespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{testNamespace},
 	)
 	workload := workloadauthtesting.NewIdentityWorkload(t, apiServer, policy, testNamespace, "notification-owner")
-	sandbox := workload.Sandbox.DeepCopy()
-	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: workload.Identity.Name}
-	if err := workload.Objects.Update(t.Context(), sandbox); err != nil {
-		t.Fatal(err)
-	}
-	workload.Sandbox = sandbox
 
 	ca := peertlstesting.NewCA(t)
 	serverTLS := ca.IssueWithUsage(t, peertls.NotificationsURI, x509.ExtKeyUsageServerAuth)
@@ -135,7 +128,7 @@ func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
 		ClientCAFile:   ca.RootFile,
 		PeerTokenFile:  peerTokenFile,
 		SeedSubscription: &subscriptionSeed{
-			SandboxName: sandbox.Name, SandboxUID: string(sandbox.UID),
+			SandboxName: workload.Sandbox.Name, SandboxUID: string(workload.Sandbox.UID),
 			IdentityName: workload.Identity.Name, IdentityUID: string(workload.Identity.UID),
 		},
 	})
@@ -348,10 +341,8 @@ func TestNotificationProcessDriver(t *testing.T) {
 func localProcessPolicyService(t *testing.T, namespace string) (identitycache.Peer, model.Identity) {
 	t.Helper()
 	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{policyapi.AddToScheme, workloadapi.AddToScheme} {
-		if err := add(scheme); err != nil {
-			t.Fatal(err)
-		}
+	if err := policyapi.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
 	}
 	objects := clientfake.NewClientBuilder().WithScheme(scheme).Build()
 	policy, _ := policyservice.NewWithWorkloadReader(
@@ -373,9 +364,7 @@ func localProcessPolicyService(t *testing.T, namespace string) (identitycache.Pe
 			AcceptedBinding: &workloadapi.Binding{PodUID: processWorkloadPodUID},
 		},
 	}
-	if err := objects.Create(t.Context(), workload); err != nil {
-		t.Fatal(err)
-	}
+	policy.RegisterWorkload(t, workload)
 	return policy.Peer(), model.Identity{Name: identity.Name, UID: identity.UID}
 }
 

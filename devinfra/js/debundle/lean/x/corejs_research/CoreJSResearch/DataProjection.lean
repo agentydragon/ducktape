@@ -108,6 +108,7 @@ private theorem writes_eq (n : Nat) (fs : List Field) (s : State W)
       | throw
       | unknown
       | fuel => rfl
+      | violated _ => rfl
 
 private theorem writes_local (n : Nat) (fs : List Field)
     (home : ∀ f ∈ fs, ∀ c, env.vars.lookup f.target = some c → c.region = r) :
@@ -230,6 +231,7 @@ private theorem snapshot_eq (n : Nat) (fs : List Field) (s : State W)
     | throw
     | unknown
     | fuel => rfl
+    | violated _ => rfl
     | ok c t =>
       have ext := (newCell_ok hn).2
       obtain ⟨mutable, hb⟩ := h.binding

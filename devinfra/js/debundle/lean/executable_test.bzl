@@ -26,7 +26,7 @@ def executable_test(name, src, deps):
     test_runner(name = runner, src = src, deps = deps)
     sh_test(
         name = name,
-        srcs = ["checked_split_test.sh"],
+        srcs = [Label("//devinfra/js/debundle/lean:checked_split_test.sh")],
         args = ["$(rlocationpath :%s)" % runner],
         data = [":" + runner],
         use_bash_launcher = True,

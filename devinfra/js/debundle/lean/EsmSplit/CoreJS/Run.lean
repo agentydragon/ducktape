@@ -26,7 +26,8 @@ those calls: the next call of the model has to be the next one of the recording,
 receiver and arguments, and ends as it did there. `world` in the output says where the model's calls left the
 recording, if they did, and `left` how many recorded calls the model did not make. A recording with
 `"iteratorSymbol": true` supplies the stable, effect-free observation of the ambient `Symbol.iterator`.
-`"symbolConstructor": true` supplies the stable, effect-free observation of the ambient `Symbol` intrinsic.
+`"symbolConstructor": true` supplies the stable, effect-free observation of the ambient `Symbol` intrinsic, and
+`"forRegistry"`/`"keyForRegistry": true` that of its unreplaced `for`/`keyFor` method.
 
 `corejs --host-names` prints the members the model gives the host's prototypes, and the host functions it asks the
 world about. `corejs --footprints` checks footprints against a program (`checkFootprints`).
@@ -333,6 +334,7 @@ def hostRefs (j : Json) : Except String (List (HostRef × String)) := do
     | .error _ => pure false
   let symbols ← WellKnownSymbol.all.filterM fun sym => observed s!"{sym.member}Symbol"
   let symbolConstructor ← observed "symbolConstructor"
+  let registry ← ["for", "keyFor"].filterM fun key => observed s!"{key}Registry"
   -- `Prim.wellKnownSymbol` observes `Symbol.<member>`. `symbolMember` reads the intrinsic, and
   -- observes only a member that is not in every realm.
   let symbolRefs :=
@@ -340,7 +342,8 @@ def hostRefs (j : Json) : Except String (List (HostRef × String)) := do
       (.property "Symbol" sym.member, sym.description) ::
         (if sym.inEveryRealm then [] else [(.property "intrinsic.Symbol" sym.member, sym.description)])
   return symbolRefs ++
-      (if symbolConstructor then [(.binding "Symbol", "intrinsic.Symbol")] else [])
+      (if symbolConstructor then [(.binding "Symbol", "intrinsic.Symbol")] else []) ++
+      registry.map fun key => (.property "intrinsic.Symbol" key, s!"intrinsic.Symbol.{key}")
 
 end Decode
 
@@ -354,6 +357,7 @@ def describe {W : World} (s : State W) : Val → String
   | .str x => "string:" ++ toString x
   | .wellKnownSymbol sym => s!"symbol:Symbol({sym.description})"
   | .symbol _ => "symbol"
+  | .registeredSymbol key => s!"symbol:Symbol({key})"
   | .obj a => if isCallable s (.obj a) then "function" else "object"
   | .error .type _ => "TypeError"
   | .error .reference _ => "ReferenceError"
@@ -374,6 +378,7 @@ def showVal : Val → String
   | .str x => x.quote
   | .wellKnownSymbol sym => sym.description
   | .symbol a => showSymbol a
+  | .registeredSymbol key => s!"Symbol.for({key.quote})"
   | .obj a => s!"@{a.region}.{a.index}"
   | .error kind msg => s!"error {reprStr kind} {msg}"
   | .host name => s!"host {name}"
@@ -382,6 +387,7 @@ private def showKey : PropertyKey → String
   | .str k => (Json.str k).compress
   | .wellKnownSymbol sym => sym.description
   | .symbol a => showSymbol a
+  | .registeredSymbol key => s!"Symbol.for({key.quote})"
 
 def showAddr (a : Addr) : String :=
   s!"@{a.region}.{a.index}"
@@ -453,6 +459,7 @@ def runLine (fuel : Nat) (line : String)
     | .throw v s => report order s "throw" (describe s v)
     | .unknown why s => report order s "unknown" why
     | .fuel => report order (initialState recorded 0 []) "fuel" ""
+    | .violated promise => report order (initialState recorded 0 []) "violated" promise
 
 def strings (names : List String) : Json :=
   Json.arr (names.toArray.map Json.str)

@@ -131,7 +131,6 @@ py_test(
     size = "enormous",
     srcs = ["test_probe_cadence.py"],
     data = [
-        "//agentplane/crds",
         K3S_BINARY,
         ":probe_image_manifest",
         "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
@@ -169,7 +168,6 @@ py_test(
     size = "enormous",
     srcs = ["test_import_transactions.py"],
     data = [
-        "//agentplane/crds",
         K3S_BINARY,
         ":probe_image_manifest",
         "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
@@ -226,7 +224,6 @@ py_test(
         "--durations=0",
     ],
     data = [
-        "//agentplane/crds",
         K3S_BINARY,
         ":pod_image_manifest",
         "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
@@ -267,7 +264,6 @@ py_test(
     size = "enormous",
     srcs = ["test_storage_startup.py"],
     data = [
-        "//agentplane/crds",
         K3S_BINARY,
         ":pod_native_image_manifest",
         "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
@@ -304,7 +300,6 @@ py_test(
     size = "enormous",
     srcs = ["test_dispatcher.py"],
     data = [
-        "//agentplane/crds",
         K3S_BINARY,
         ":pod_native_image_manifest",
         ":pod_native_manifests.json",
@@ -356,7 +351,6 @@ py_test(
     size = "enormous",
     srcs = ["test_vm_shutdown_diagnostic.py"],
     data = [
-        "//agentplane/crds",
         K3S_BINARY,
         ":vm_image_manifest",
         "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
@@ -406,7 +400,6 @@ py_test(
     size = "enormous",
     srcs = ["test_vm_manual.py"],
     data = [
-        "//agentplane/crds",
         K3S_BINARY,
         ":vm_image_manifest",
         "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
@@ -460,7 +453,6 @@ py_test(
     size = "enormous",
     srcs = ["test_vm_oom.py"],
     data = [
-        "//agentplane/crds",
         K3S_BINARY,
         ":vm_image_manifest",
         "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
@@ -512,7 +504,6 @@ py_test(
     size = "enormous",
     srcs = ["test_vm_oom.py"],
     data = [
-        "//agentplane/crds",
         K3S_BINARY,
         ":vm_profile_image_manifest",
         "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
@@ -564,7 +555,6 @@ py_test(
     size = "enormous",
     srcs = ["test_real_model.py"],
     data = [
-        "//agentplane/crds",
         K3S_BINARY,
         ":real_model_image_manifest",
         "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
@@ -628,7 +618,6 @@ py_test(
     size = "enormous",
     srcs = ["test_session_deletion.py"],
     data = [
-        "//agentplane/crds",
         K3S_BINARY,
         ":deletion_image_manifest",
         ":pod_native_manifests.json",
@@ -798,7 +787,6 @@ py_test(
     size = "enormous",
     srcs = ["test_pod_platform.py"],
     data = [
-        "//agentplane/crds",
         K3S_BINARY,
         ":pod_platform_image_manifest",
         ":pod_platform_manifests.json",
@@ -842,7 +830,6 @@ py_test(
     size = "enormous",
     srcs = ["test_workload_reader_roll.py"],
     data = [
-        "//agentplane/crds",
         K3S_BINARY,
         ":workload_reader_roll_image_manifest",
         "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
@@ -880,7 +867,6 @@ py_test(
     size = "enormous",
     srcs = ["test_pod_storage.py"],
     data = [
-        "//agentplane/crds",
         K3S_BINARY,
         ":pod_native_image_manifest",
         "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",

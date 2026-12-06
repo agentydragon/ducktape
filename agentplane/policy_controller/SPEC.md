@@ -203,8 +203,10 @@ the same name if it still expresses active intent. No legacy owner references or
 
 ## Workload credentials
 
-With `workload_issuer` and `workload_namespaces` set, the controller hosts the
-[workload-identity issuer](../identity/credentials/README.md) for the `WorkloadCredential`s of those
+Workload registrations live in the controller's PostgreSQL database and are served through
+PolicyService. Each keeps the shape of a `WorkloadCredential`. With `workload_issuer` and
+`workload_namespaces` set, the controller hosts the
+[workload-identity issuer](../identity/credentials/README.md) for the registrations of those
 namespaces. It is their status's only writer, and the only creator of Certificates for
 three-segment workload URIs:
 
@@ -213,21 +215,19 @@ three-segment workload URIs:
 - The first binding the controller sees for an ID becomes `status.acceptedBinding`. When
   `spec.binding` later differs from it, cleared or replaced, a fresh ID is minted; nothing else
   rotates an ID.
-- A new record with a controller owner or a binding gets `svid-<name>-<id>`. An initially
+- A new record of a Sandbox's or with a binding gets `svid-<name>-<id>`. An initially
   ownerless, unbound record gets `svid-<name>` so a standing Deployment can name it. The Secret name
   stays fixed for that credential ID, including its first Pod binding. A later ID rotation always
   gets `svid-<name>-<id>`, including when an accepted binding is cleared.
 - `Ready` turns True once the Certificate for the current ID is Ready and its Secret holds the key
   pair. Superseded generations' Certificates are then deleted, and their Secrets once those
-  Certificates are gone. A deleted record's Secrets go once the garbage collector removes its
-  Certificates.
+  Certificates are gone.
+- A Certificate carries its registration's UID in an annotation, not an owner reference, and is
+  swept with its Secret once that registration is revoked.
 
-With `workload_registrations: database` the records live in the controller's PostgreSQL database,
-served through PolicyService, instead of `WorkloadCredential`s. The first start imports nothing:
-each writer registers its workloads again, under new credential IDs. A Certificate carries its
-registration's UID in an annotation instead of an owner reference, and is swept once that
-registration is revoked. A registration change wakes the leader's issuer at once;
-`binding_sweep_interval_seconds` bounds a missed wakeup.
+A registration change wakes the leader's issuer at once; `binding_sweep_interval_seconds` bounds a
+missed wakeup. A store first started on an empty database serves no registrations from earlier
+installs: each writer registers its workloads again, under new credential IDs.
 
 ## Revocation timing
 

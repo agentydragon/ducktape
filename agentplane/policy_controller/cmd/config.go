@@ -25,18 +25,6 @@ const (
 	maxBindingSweepIntervalSeconds = 3600
 )
 
-// workloadRegistrationStore selects where workload registrations live. CLEANUP(added 2026-12-05): remove
-// with the native WorkloadCredential path once staging runs "database".
-type workloadRegistrationStore string
-
-const (
-	// kubernetesWorkloadRegistrations keeps registrations in WorkloadCredential custom resources.
-	kubernetesWorkloadRegistrations workloadRegistrationStore = "kubernetes"
-	// databaseWorkloadRegistrations keeps them in this controller's PostgreSQL database. The first start
-	// abandons the native records: their workloads request new registrations.
-	databaseWorkloadRegistrations workloadRegistrationStore = "database"
-)
-
 // config is the Policy Controller's complete non-secret deployment contract. The required YAML
 // file is authored through settings.py; service settings have no environment overrides.
 type config struct {
@@ -55,9 +43,8 @@ type config struct {
 	WorkloadWriterNamespaces policyrpc.WorkloadWriterNamespaces  `yaml:"workload_writer_namespaces"`
 	WorkloadIssuer           string                              `yaml:"workload_issuer"`
 	WorkloadNamespaces       []string                            `yaml:"workload_namespaces"`
-	WorkloadRegistrations    workloadRegistrationStore           `yaml:"workload_registrations"`
-	// EnvironmentService answers the Sandbox checks. CLEANUP(added 2026-12-05): required once staging sets it;
-	// without it the checks read Sandbox custom resources.
+	// EnvironmentService answers the Sandbox checks, and the owner checks of Kubernetes mode, which requires it.
+	// Without it the Sandbox checks fail Unavailable.
 	EnvironmentService *environmentService `yaml:"environment_service"`
 	// DatabaseMaxConnections bounds the Policy Controller's database pool. Required.
 	DatabaseMaxConnections int `yaml:"database_max_connections"`
@@ -90,7 +77,6 @@ func (e environmentService) validate() error {
 func defaultConfig() config {
 	return config{
 		KubernetesEnabled: true, MetricsBindAddress: ":8080", HealthProbeBindAddress: ":8081",
-		WorkloadRegistrations: kubernetesWorkloadRegistrations,
 	}
 }
 
@@ -140,6 +126,9 @@ func (c config) validate() error {
 	}
 	namespaces := []namespaceSetting{{"policy_namespace", []string{c.PolicyNamespace}}}
 	if c.KubernetesEnabled {
+		if c.EnvironmentService == nil {
+			return errors.New("kubernetes_enabled requires environment_service")
+		}
 		namespaces = append(
 			namespaces,
 			namespaceSetting{"subject_namespaces", c.SubjectNamespaces},
@@ -165,15 +154,6 @@ func (c config) validate() error {
 		if len(validation.IsDNS1123Label(namespace)) > 0 {
 			return errors.New("workload_namespaces holds an invalid namespace name")
 		}
-	}
-	switch c.WorkloadRegistrations {
-	case kubernetesWorkloadRegistrations:
-	case databaseWorkloadRegistrations:
-		if c.WorkloadIssuer == "" {
-			return errors.New("database workload_registrations requires workload_issuer")
-		}
-	default:
-		return fmt.Errorf("workload_registrations must be %q or %q", kubernetesWorkloadRegistrations, databaseWorkloadRegistrations)
 	}
 	for _, callers := range [][]string{c.ReaderServices, c.WriterServices, c.PolicyManagerServices} {
 		if err := auth.ValidateServiceCallers(callers); err != nil {

@@ -163,7 +163,6 @@ py_test(
     requires_docker = True,
     deps = [
         "//:conftest",
-        "//agentplane:crd_group",
         "//agentplane:sandbox_resource",
         "//agentplane/app/testing:integration_fixtures",
         "//agentplane/app/testing:replication_process",
@@ -331,7 +330,6 @@ py_test(
     requires_docker = True,
     deps = [
         "//:conftest",
-        "//agentplane:sandbox_resource",
         "//agentplane/app/testing:egress_proxy",
         "//agentplane/app/testing:history",
         "//agentplane/app/testing:integration_fixtures",

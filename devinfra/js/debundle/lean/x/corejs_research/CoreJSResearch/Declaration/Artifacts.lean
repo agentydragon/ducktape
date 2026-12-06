@@ -1,4 +1,4 @@
-import EsmSplit.CoreJS.Declaration.Certificate
+import OrderedPlan.CoreJS.Declaration.Certificate
 import EsmSplit.CoreJS.LinkedBehavior
 import EsmSplit.CoreJS.ModuleInput
 import EsmSplit.Fast

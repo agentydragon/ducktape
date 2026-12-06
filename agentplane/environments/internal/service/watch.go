@@ -9,7 +9,6 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -41,9 +40,10 @@ func (s *Service) WatchEnvironment(request *environmentpb.WatchEnvironmentReques
 		}
 		return err
 	}
-	sandboxEvents, sandboxChanged, stopSandboxes, err := s.watchSandbox(ctx, target.GetNamespace(), target.GetName())
+	// sandboxChanged signals after the Sandbox's row changed or the change listener reconnected.
+	sandboxChanged, stopSandboxes, err := s.records.SubscribeName(types.NamespacedName{Namespace: target.GetNamespace(), Name: target.GetName()})
 	if err != nil {
-		return err
+		return watchFailure(ctx, err)
 	}
 	defer stopSandboxes()
 	var accountEvents <-chan watch.Event
@@ -103,7 +103,6 @@ func (s *Service) WatchEnvironment(request *environmentpb.WatchEnvironmentReques
 					return err
 				}
 				break waitForChange
-			case event, open = <-sandboxEvents:
 			case <-sandboxChanged:
 				break waitForChange
 			case event, open = <-accountEvents:
@@ -128,23 +127,6 @@ func (s *Service) WatchEnvironment(request *environmentpb.WatchEnvironmentReques
 			break
 		}
 	}
-}
-
-// watchSandbox follows the named Sandbox: the API server's watch events, or, when rows serve reads, a signal after its
-// row changed or the change listener reconnected. Exactly one of the two channels is set.
-func (s *Service) watchSandbox(ctx context.Context, namespace, name string) (<-chan watch.Event, <-chan struct{}, func(), error) {
-	if s.rows != nil {
-		changed, stop, err := s.rows.SubscribeName(types.NamespacedName{Namespace: namespace, Name: name})
-		if err != nil {
-			return nil, nil, nil, watchFailure(ctx, err)
-		}
-		return nil, changed, stop, nil
-	}
-	sandboxes, err := s.watchCollection(ctx, &api.SandboxList{}, namespace, name)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	return sandboxes.ResultChan(), nil, sandboxes.Stop, nil
 }
 
 func sendEnvironmentWatch[Frame any](ctx context.Context, send func(*Frame) error, frame *Frame) error {

@@ -84,6 +84,7 @@ def Immediate.shared (outcome : Immediate W α) : Res W Unit :=
 def Immediate.pending : Immediate W α → Option (List Job)
   | .ok _ turn | .throw _ turn | .unknown _ turn => some turn.jobs
   | .fuel => none
+  | .violated _ => none
 
 abbrev entryEnv :=
   TurnUnits.entryEnv
@@ -161,6 +162,7 @@ theorem noCuts_agree {W : World} {input : Input} {mod : Module} {env : Env} {rea
       immediate.pending =
         (match shared with
         | .fuel => none
+        | .violated _ => none
         | _ => some []) := by
   simp only [runImmediate, withLinkedTurn, runProgram, M.bind_apply, TurnResult.andThen, entryEnv,
     runLinked, linked, cuts]

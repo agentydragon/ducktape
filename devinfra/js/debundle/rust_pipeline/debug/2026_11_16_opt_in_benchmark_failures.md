@@ -26,7 +26,7 @@ bitmap union internals (array-store iteration, copy, insertion and union).
 That profile is from an older devel head and does **not** establish the same
 hotspot on the exact-head RBE run. A temporary singleton-insertion fast path
 still failed to reach `compute_chunk_analysis` in a 90-second host run; it was
-discarded. The current [analysis performance plan](../../plans/analysis_performance.md)
+discarded. The current [analysis performance plan](../plans/analysis_performance.md)
 owns related PF7/PF8 work. The next useful experiment is an exact-head profile
 with a reliable caller stack and a bounded candidate whose full-fixture output
 and CPU/RSS can be compared against the same head.

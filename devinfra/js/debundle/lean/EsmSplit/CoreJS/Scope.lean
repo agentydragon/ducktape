@@ -27,7 +27,8 @@ theorem M.bind_apply (m : M W α) (f : α → M W β) (s : State W) :
       | .ok a s' => f a s'
       | .throw v s' => .throw v s'
       | .unknown why s' => .unknown why s'
-      | .fuel => .fuel :=
+      | .fuel => .fuel
+      | .violated promise => .violated promise :=
   rfl
 
 theorem M.pure_bind (a : α) (f : α → M W β) : (pure a >>= f) = f a :=
@@ -254,7 +255,7 @@ theorem makeClassMethod_agree {env env' : Env} {f : Func} (h : Agree f.free env 
   cases key with
   | str => exact makeFunc_agree (h.withHome (some home)) _
   | wellKnownSymbol => exact makeFunc_agree (h.withHome (some home)) _
-  | symbol => rfl
+  | symbol | registeredSymbol => rfl
 
 theorem boundCells_agree (s : State W) {env env' : Env} {names : List Name}
     (h : ∀ x ∈ names, env.vars.lookup x = env'.vars.lookup x) :

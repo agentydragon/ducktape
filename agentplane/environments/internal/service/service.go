@@ -12,18 +12,17 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxreader"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/service/view"
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/sandboxreader"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -46,12 +45,12 @@ type Service struct {
 	objects    client.WithWatch
 	identities auth.IdentityUIDReader
 	claims     *sandboxclaims.Owner
-	records    *recordstore.Store
+	// records holds the Sandbox records and the templates.
+	records *recordstore.Store
 	// writes reads and writes the Sandboxes management changes.
 	writes recordstore.Records
-	// sandboxObjects serves the Sandbox reads behind Get, List and Watch: rows when rows is set, else the API server.
+	// sandboxObjects serves the Sandbox reads behind Get, List and Watch from records.
 	sandboxObjects         client.Reader
-	rows                   *recordstore.Store
 	sandboxes              *sandboxreader.Reader
 	runtime                runtimeconfig.Catalog
 	lifecycle              *resume.Manager
@@ -74,28 +73,18 @@ func New(
 	lifecycleManager *resume.Manager,
 	options Options,
 ) (*Service, error) {
-	if namespace == "" || objects == nil || identities == nil || lifecycleManager == nil || options.Claims == nil {
-		return nil, errors.New("Sandbox namespace, uncached Kubernetes watch client, Identity reader, lifecycle manager and Identity claims are required")
+	if namespace == "" || objects == nil || identities == nil || lifecycleManager == nil || options.Claims == nil || options.Records == nil {
+		return nil, errors.New("Sandbox namespace, uncached Kubernetes watch client, Identity reader, lifecycle manager, Identity claims and Sandbox records are required")
 	}
-	if options.AuthoritativeRecords && options.Records == nil {
-		return nil, errors.New("authoritative Sandbox records need the record store")
-	}
-	if options.TemplateWriters.Len() != 0 && options.Records == nil {
-		return nil, errors.New("template writers need the record store")
-	}
-	var sandboxObjects client.Reader = objects
-	var rows *recordstore.Store
-	if options.AuthoritativeRecords {
-		sandboxObjects, rows = recordstore.Reader{Store: options.Records, Objects: objects}, options.Records
-	}
+	sandboxObjects := recordstore.Reader{Store: options.Records, Objects: objects}
 	sandboxes, err := sandboxreader.New(namespace, sandboxObjects, identities)
 	if err != nil {
 		return nil, err
 	}
 	return &Service{
 		namespace: namespace, objects: objects, identities: identities, claims: options.Claims, records: options.Records,
-		writes:         recordstore.Records{Objects: objects, Store: options.Records, Authoritative: options.AuthoritativeRecords},
-		sandboxObjects: sandboxObjects, rows: rows, sandboxes: sandboxes, runtime: runtime,
+		writes:         recordstore.Records{Objects: objects, Store: options.Records},
+		sandboxObjects: sandboxObjects, sandboxes: sandboxes, runtime: runtime,
 		lifecycle:              lifecycleManager,
 		runtimeDiagnostics:     options.RuntimeDiagnostics,
 		workloadInspector:      options.WorkloadInspector,
@@ -112,19 +101,18 @@ func New(
 type Options struct {
 	// Claims holds the Identity claims of the Sandboxes the service binds; required.
 	Claims *sandboxclaims.Owner
-	// Records holds the templates; nil while the record store is off.
-	Records *recordstore.Store
-	// AuthoritativeRecords makes Records, which must be listening, the Sandbox records, which reads, watches and
-	// mutations use instead of the custom resources.
-	AuthoritativeRecords bool
-	RuntimeDiagnostics   RuntimeDiagnostics
-	WorkloadInspector    requester.Inspector
-	ServiceReaders       sets.Set[string]
-	ServiceManagers      sets.Set[string]
-	ServiceLaunchers     sets.Set[string]
+	// Records holds the Sandbox records and the templates; required, and listening.
+	Records            *recordstore.Store
+	RuntimeDiagnostics RuntimeDiagnostics
+	// WorkloadInspector reads Sandbox registrations from PolicyService; nil answers GetEnvironmentIdentityRecord
+	// with Unavailable.
+	WorkloadInspector requester.Inspector
+	ServiceReaders    sets.Set[string]
+	ServiceManagers   sets.Set[string]
+	ServiceLaunchers  sets.Set[string]
 	// WakeExecutors may call WakeEnvironment for the requester a waiting delivery names.
 	WakeExecutors sets.Set[string]
-	// TemplateWriters may read and write templates; they need Records.
+	// TemplateWriters may read and write templates.
 	TemplateWriters sets.Set[string]
 }
 
@@ -417,25 +405,16 @@ func (s *Service) GetEnvironmentIdentityRecord(ctx context.Context, request *env
 		return nil, err
 	}
 	target := request.GetTarget()
+	if s.workloadInspector == nil {
+		return nil, status.Error(codes.Unavailable, "Environment credentials are not served here")
+	}
 	owner := requester.ForSandbox(target.GetNamespace(), target.GetName(), types.UID(target.GetUid()))
-	if s.workloadInspector != nil {
-		record, err := s.workloadInspector.Inspect(ctx, owner)
-		if err != nil {
-			slog.ErrorContext(ctx, "Environment registration read failed", "error", err)
-			return nil, status.Error(codes.Unavailable, "Environment credential is unavailable")
-		}
-		return environmentIdentityRecord(record), nil
-	}
-	record := &workloadapi.WorkloadCredential{}
-	err := s.objects.Get(ctx, types.NamespacedName{Namespace: target.GetNamespace(), Name: target.GetName()}, record)
-	if apierrors.IsNotFound(err) {
-		return &environmentpb.EnvironmentIdentityRecord{}, nil
-	}
+	record, err := s.workloadInspector.Inspect(ctx, owner)
 	if err != nil {
-		slog.ErrorContext(ctx, "Environment credential read failed", "error", err)
+		slog.ErrorContext(ctx, "Environment registration read failed", "error", err)
 		return nil, status.Error(codes.Unavailable, "Environment credential is unavailable")
 	}
-	return environmentIdentityRecord(requester.InspectRecord(record, owner)), nil
+	return environmentIdentityRecord(record), nil
 }
 
 func environmentIdentityRecord(record *requester.Snapshot) *environmentpb.EnvironmentIdentityRecord {

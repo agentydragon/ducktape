@@ -143,8 +143,12 @@ pub fn read_module_file(path: &Path) -> Result<ModuleFile> {
 
 /// Read a flat transform spec with the same typed schema used by the pipeline.
 pub fn read_flat_transform_spec(path: &Path) -> Result<TransformSpec> {
-    serde_yaml::from_slice(&graph_provenance::read_bytes(path)?)
-        .with_context(|| format!("parsing {}", path.display()))
+    let spec: TransformSpec = serde_yaml::from_slice(&graph_provenance::read_bytes(path)?)
+        .with_context(|| format!("parsing {}", path.display()))?;
+    spec::validate_module_imports(&spec.logical_modules)
+        .map_err(anyhow::Error::msg)
+        .with_context(|| format!("validating {}", path.display()))?;
+    Ok(spec)
 }
 
 pub fn module_claims(module: ModuleFile) -> Result<ModuleClaims> {

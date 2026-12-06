@@ -30,9 +30,10 @@ type gitSnapshot struct {
 
 type gitRepository struct {
 	gitSnapshot
-	proofs     *gitProofCache
-	events     chan<- any
-	mergeBatch *mergeProofBatch
+	githubRepository string
+	proofs           *gitProofCache
+	events           chan<- gitEvent
+	mergeBatch       *mergeProofBatch
 }
 
 func (r gitRepository) name() string {

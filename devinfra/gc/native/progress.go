@@ -78,9 +78,6 @@ func (r *baseReport) progressFrame(title string) progressFrame {
 	frame := progressFrame{title: title, prune: r.prune}
 	for _, kind := range progressKinds {
 		row, ok := r.rows[kind]
-		if kind == bazelBases && r.showBases {
-			row, ok = reportRow{total: r.total, verdicts: r.verdicts, removals: r.removals}, true
-		}
 		if ok {
 			frame.rows = append(frame.rows, progressRow{
 				kind: kind, total: row.total, eligible: row.verdicts[candidate],

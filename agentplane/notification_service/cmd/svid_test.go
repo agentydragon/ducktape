@@ -15,7 +15,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -27,8 +26,6 @@ func TestSVIDListenerPinsIdentitySubscriptionsAndRejectsDeletedSandbox(t *testin
 	policy, _ := workloadauthtesting.PolicyWithWorkloadReader(t, kube, testNamespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{testNamespace})
 	workload := workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, "svid-"+uuid.NewString())
 	other := workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, "svid-"+uuid.NewString())
-	setSandboxIdentity(t, &workload)
-	setSandboxIdentity(t, &other)
 	ca := peertlstesting.NewCA(t)
 	serving := ca.IssueWithUsage(t, peertls.NotificationsURI, x509.ExtKeyUsageServerAuth)
 	service := start(t, func(c *config) {
@@ -76,7 +73,7 @@ func TestSVIDListenerPinsIdentitySubscriptionsAndRejectsDeletedSandbox(t *testin
 			t.Fatalf("caller %s sees %d subscriptions, want %d", caller.Sandbox.Name, len(response.GetSubscriptions()), want)
 		}
 		if i == 0 {
-			caller.Workload.Delete(t)
+			caller.Workload.Revoke(t)
 			denied, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			_, err = notificationspb.NewNotificationsClient(conn).ListSubscriptions(denied, &notificationspb.ListSubscriptionsRequest{})
 			cancel()
@@ -85,16 +82,6 @@ func TestSVIDListenerPinsIdentitySubscriptionsAndRejectsDeletedSandbox(t *testin
 			}
 		}
 	}
-}
-
-func setSandboxIdentity(t *testing.T, workload *workloadauthtesting.IdentityWorkload) {
-	t.Helper()
-	current := workload.Sandbox.DeepCopy()
-	current.Spec.Identity = &sandboxapi.IdentityRef{Name: workload.Identity.Name}
-	if err := workload.Objects.Update(t.Context(), current); err != nil {
-		t.Fatal(err)
-	}
-	workload.Sandbox = current
 }
 
 // Start the production listener so component allowlists cannot mask a TLS admission mismatch.

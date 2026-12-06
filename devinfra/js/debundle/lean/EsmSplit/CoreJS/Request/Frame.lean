@@ -18,6 +18,7 @@ def Res.Accessible (result : Res W α) (cells : List (Option Addr)) (A : HeapNod
   | .throw v s => SafeVal A v ∧ Access cells A s
   | .unknown _ s => Access cells A s
   | .fuel => True
+  | .violated _ => True
 
 /-- The computation runs, and allocates, in region `g`: never the protected
 region `r`, and one of the regions `G` whose fresh records the envelope admits. -/
@@ -118,6 +119,7 @@ theorem ReachFrame.bind {r R cells A P Q} {m : M W α} {f : α → M W β}
     | throw v t => rfl
     | unknown why t => rfl
     | fuel => rfl
+    | violated _ => rfl
   · intro s hs hr
     rw [M.bind_apply]
     have hp := hm.preserves s hs hr
@@ -129,6 +131,7 @@ theorem ReachFrame.bind {r R cells A P Q} {m : M W α} {f : α → M W β}
     | throw v t => simpa only [h, Res.Preserves] using hp
     | unknown why t => simpa only [h, Res.Preserves] using hp
     | fuel => trivial
+    | violated _ => trivial
   · intro s hs hr
     rw [M.bind_apply]
     have hp := hm.preserves s hs hr
@@ -140,6 +143,7 @@ theorem ReachFrame.bind {r R cells A P Q} {m : M W α} {f : α → M W β}
     | throw v t => simpa only [h, Res.Accessible] using hv
     | unknown why t => simpa only [h, Res.Accessible] using hv
     | fuel => trivial
+    | violated _ => trivial
 
 /-- Catching an exception retains both the state invariant and the safety of the caught value. -/
 theorem ReachFrame.attempt {r R cells A P} {m : M W α} (hm : ReachFrame G r R cells A P m) :
@@ -159,6 +163,7 @@ theorem ReachFrame.attempt {r R cells A P} {m : M W α} (hm : ReachFrame G r R c
     unfold CoreJS.attempt
     cases h : m s with
     | fuel => trivial
+    | violated _ => trivial
     | ok
     | throw
     | unknown => simpa only [h, Res.Preserves] using hp
@@ -167,6 +172,7 @@ theorem ReachFrame.attempt {r R cells A P} {m : M W α} (hm : ReachFrame G r R c
     unfold CoreJS.attempt
     cases h : m s with
     | fuel => trivial
+    | violated _ => trivial
     | ok
     | throw
     | unknown => simpa only [h, Res.Accessible] using hp
@@ -389,6 +395,39 @@ theorem reachFrame_modifyObj {r R cells A} (away : Away r R A) (a : Addr) (ha : 
         exact (edges o target hm).elim (fun h => hs.closed _ _ hn (.obj old h)) id
     · rw [objAt_modify _ _ _ _ hba] at ho
       exact hs.closed _ _ hn (.obj ho hm)
+
+theorem frames_writeObj {r R} (a : Addr) (ha : a.region ≠ r) (f : Obj → Obj) :
+    Frames r R (writeObj a f : M W Unit) := by
+  cases hs : W.sealedBy a with
+  | some p =>
+    have : (writeObj a f : M W Unit) = violate p := by
+      funext s
+      simp [writeObj, hs]
+    rw [this]
+    exact ⟨fun _ _ _ _ => rfl, fun _ _ => trivial⟩
+  | none =>
+    have : (writeObj a f : M W Unit) = modifyObj a f := by
+      funext s
+      simp [writeObj, hs]
+    rw [this]
+    exact frames_modifyObj a ha f
+
+theorem reachFrame_writeObj {r R cells A} (away : Away r R A) (a : Addr) (ha : A (.obj a))
+    (f : Obj → Obj) (edges : ∀ o n, n ∈ (f o).nodes → n ∈ o.nodes ∨ A n) :
+    ReachFrame G r R cells A (fun _ => True) (writeObj a f : M W Unit) := by
+  cases hs : W.sealedBy a with
+  | some p =>
+    have : (writeObj a f : M W Unit) = violate p := by
+      funext s
+      simp [writeObj, hs]
+    rw [this]
+    exact ⟨fun _ _ _ _ _ => rfl, fun _ _ _ => trivial, fun _ _ _ => trivial⟩
+  | none =>
+    have : (writeObj a f : M W Unit) = modifyObj a f := by
+      funext s
+      simp [writeObj, hs]
+    rw [this]
+    exact reachFrame_modifyObj away a ha f edges
 
 theorem reachFrame_ownKeys {r R cells A} (away : Away r R A) (v : Val) (hv : SafeVal A v) :
     ReachFrame G r R cells A (fun _ => True) (ownKeys v : M W (List PropertyKey)) := by

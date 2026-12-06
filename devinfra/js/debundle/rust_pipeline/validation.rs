@@ -22,7 +22,7 @@ pub(crate) mod report;
 /// report: one [`CycleReport`] per [`crate::realizability::SccDiagnosis`].
 ///
 /// The verdict is the single source of truth for *which* SCCs block
-/// materialization (docs/design.md "Realizability primitive" —
+/// materialization (rust_pipeline/docs/design.md "Realizability primitive" —
 /// "Invariant: no bespoke parallel walks"); this function only
 /// decorates each diagnosis's source-unit edge provenance into the
 /// stringified, binding-pair-labelled rows spec authors read. In
@@ -491,7 +491,7 @@ fn nonconstraining_closure_edges(
 ///
 /// Soundness: removing every FAS pair makes the SCC's constraining
 /// subgraph acyclic, so the surviving cross-module edges have a
-/// valid evaluation order — realizable per the docs/design.md
+/// valid evaluation order — realizable per the rust_pipeline/docs/design.md
 /// realizability theorem. Heuristic-minimum: petgraph's FAS
 /// approximates within a constant factor on dense instances.
 fn compute_realizability_cut(

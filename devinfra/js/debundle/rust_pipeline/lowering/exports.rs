@@ -256,7 +256,7 @@ pub(super) struct ExportGrowthFacts<'a> {
 /// way peeling a body whose lazy/eager reads target an
 /// unexported residual binding emits valid JS without making the
 /// proposal tooling responsible for predicting the materializer's
-/// export policy. See docs/design.md "Valid peels and atomic modules"
+/// export policy. See rust_pipeline/docs/design.md "Valid peels and atomic modules"
 /// (importability clause).
 ///
 /// Submits one `EntryPublicExports`-scope intent per grown export,

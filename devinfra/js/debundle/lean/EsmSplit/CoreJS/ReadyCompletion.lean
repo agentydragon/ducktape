@@ -10,9 +10,11 @@ namespace CoreJS
 
 variable {W : World}
 
-/-- The rows of the running region exist, so allocation succeeds. -/
+/-- The rows of the running region exist, so allocation succeeds. The region is not 0,
+which holds the intrinsics a world may seal (`World.sealed`), so writes to objects
+allocated here complete. -/
 def Sized (s : State W) : Prop :=
-  (s.heap[s.region]?).isSome ∧ (s.cells[s.region]?).isSome
+  (s.heap[s.region]?).isSome ∧ (s.cells[s.region]?).isSome ∧ s.region ≠ 0
 
 /-- From states satisfying `P`, `m` completes normally with a result satisfying
 `Q` and keeps `P`. -/
@@ -60,17 +62,17 @@ private theorem isSome_modify {α : Type} (xs : Array (Array α)) (i j : Nat) (f
   rfl
 
 theorem total_alloc (o : Obj) : Total (Sized (W := W)) (alloc o) := by
-  intro s ⟨heap, cells⟩
+  intro s ⟨heap, cells, region⟩
   obtain ⟨objs, hobjs⟩ := Option.isSome_iff_exists.mp heap
   refine ⟨⟨s.region, objs.size⟩, { s with heap := s.heap.set! s.region (objs.push o) },
-    by simp [alloc, hobjs], ⟨?_, cells⟩, trivial⟩
+    by simp [alloc, hobjs], ⟨?_, cells, region⟩, trivial⟩
   exact isSome_set! s.heap s.region s.region _ heap
 
 theorem total_newCell (b : Binding) : Total (Sized (W := W)) (newCell b) := by
-  intro s ⟨heap, cells⟩
+  intro s ⟨heap, cells, region⟩
   obtain ⟨bs, hbs⟩ := Option.isSome_iff_exists.mp cells
   refine ⟨⟨s.region, bs.size⟩, { s with cells := s.cells.set! s.region (bs.push b) },
-    by simp [newCell, hbs], ⟨heap, ?_⟩, trivial⟩
+    by simp [newCell, hbs], ⟨heap, ?_, region⟩, trivial⟩
   exact isSome_set! s.cells s.region s.region _ cells
 
 theorem total_newCells : ∀ bs : List (Name × Binding), Total (Sized (W := W)) (newCells bs)
@@ -80,12 +82,12 @@ theorem total_newCells : ∀ bs : List (Name × Binding), Total (Sized (W := W))
     exact (total_newCell b).bind fun _ _ => (total_newCells rest).bind fun _ _ => total_pure _ _
 
 theorem total_modifyObj (a : Addr) (f : Obj → Obj) : Total (Sized (W := W)) (modifyObj a f) := by
-  intro s ⟨heap, cells⟩
-  exact ⟨(), _, rfl, ⟨isSome_modify s.heap a.region s.region _ heap, cells⟩, trivial⟩
+  intro s ⟨heap, cells, region⟩
+  exact ⟨(), _, rfl, ⟨isSome_modify s.heap a.region s.region _ heap, cells, region⟩, trivial⟩
 
 theorem total_setCell (a : Addr) (v : Val) : Total (Sized (W := W)) (setCell a v) := by
-  intro s ⟨heap, cells⟩
-  exact ⟨(), _, rfl, ⟨heap, isSome_modify s.cells a.region s.region _ cells⟩, trivial⟩
+  intro s ⟨heap, cells, region⟩
+  exact ⟨(), _, rfl, ⟨heap, isSome_modify s.cells a.region s.region _ cells, region⟩, trivial⟩
 
 theorem total_selfScope (env : Env) (self : Bool) (name : Name) :
     TotalR (Sized (W := W)) (fun env' => self = true → (env'.vars.lookup name).isSome)
@@ -299,8 +301,8 @@ theorem lookup_setOwn_ne {props : List (PropertyKey × Property)} {k k' : Proper
 /-- Defining a property whose definition succeeds on an existing ordinary
 object completes, and changes only that object. -/
 theorem defineOwn_total {a : Addr} {k : PropertyKey} {d : Desc} {s : State W} {o : Obj}
-    (ho : s.objAt a = some o) (frozen : o.frozen = false) (array : o.array = false) (hs : Sized s)
-    {p : Property} (hp : applyDesc (o.props.lookup k) d = .ok (some p)) :
+    (ho : s.objAt a = some o) (frozen : o.frozen = false) (array : o.array = false)
+    (hr : a.region ≠ 0) (hs : Sized s) {p : Property} (hp : applyDesc (o.props.lookup k) d = .ok (some p)) :
     ∃ t, defineOwn a k d s = .ok () t ∧ Sized t ∧ t.cells = s.cells ∧
       (∀ b, b ≠ a → t.objAt b = s.objAt b) ∧ t.objAt a = some { o with props := setOwn o.props k p } := by
   have index : ownIndexWrite o k = some none := by simp [ownIndexWrite, array]
@@ -309,8 +311,7 @@ theorem defineOwn_total {a : Addr} {k : PropertyKey} {d : Desc} {s : State W} {o
     (fun o' => { o' with props := defineOwnProps none o' k p }) s hs
   have run : (defineOwn a k d : M W Unit) s =
       modifyObj a (fun o' => { o' with props := defineOwnProps none o' k p }) s := by
-    simp [defineOwn, M.bind_apply, getObj_eq, frozen, index, hp, lift, pure]
-    rfl
+    simp [defineOwn, M.bind_apply, getObj_eq, frozen, index, hp, lift, pure, writeObj_of_region hr] <;> rfl
   refine ⟨t, run.trans hm, ht, by cases hm; rfl, fun b hb => by cases hm; exact objAt_modify s a _ b hb, ?_⟩
   rw [modifyObj_self ho hm]
   rfl
@@ -490,13 +491,13 @@ end
 
 /-- An ordinary extensible object without properties named `names`. -/
 def Fresh (s : State W) (a : Addr) (names : List String) : Prop :=
-  ∃ o, s.objAt a = some o ∧ o.frozen = false ∧ o.array = false ∧
+  ∃ o, s.objAt a = some o ∧ o.frozen = false ∧ o.array = false ∧ a.region ≠ 0 ∧
     ∀ x ∈ names, o.props.lookup (.str x) = none
 
 /-- An ordinary extensible object whose properties are plain, and configurable
 unless named in `K`. -/
 def PlainOpen (s : State W) (a : Addr) (K : List String) : Prop :=
-  ∃ o, s.objAt a = some o ∧ o.frozen = false ∧ o.array = false ∧
+  ∃ o, s.objAt a = some o ∧ o.frozen = false ∧ o.array = false ∧ a.region ≠ 0 ∧
     ∀ q ∈ o.props, (q.2.configurable = true ∨ ∃ k ∈ K, q.1 = .str k) ∧ q.2.plain = true
 
 theorem Fresh.of_eq {s t : State W} {a : Addr} {names : List String} (h : Fresh s a names)
@@ -514,12 +515,12 @@ theorem createData_fresh {a : Addr} {name : String} {names : List String} {v : V
     (h : Fresh s a (name :: names)) (distinct : name ∉ names) (hs : Sized s) :
     ∃ t, createData a (.str name) v s = .ok () t ∧ Sized t ∧ t.cells = s.cells ∧
       (∀ b, b ≠ a → t.objAt b = s.objAt b) ∧ Fresh t a names := by
-  obtain ⟨o, ho, frozen, array, fresh⟩ := h
+  obtain ⟨o, ho, frozen, array, region, fresh⟩ := h
   have absent := fresh name List.mem_cons_self
   obtain ⟨t, run, ht, cells, others, hobj⟩ :=
-    defineOwn_total (d := dataDesc v) (p := .data v true true true) ho frozen array hs
+    defineOwn_total (d := dataDesc v) (p := .data v true true true) ho frozen array region hs
       (by rw [absent]; rfl)
-  refine ⟨t, run, ht, cells, others, _, hobj, frozen, array, fun x hx => ?_⟩
+  refine ⟨t, run, ht, cells, others, _, hobj, frozen, array, region, fun x hx => ?_⟩
   have ne : PropertyKey.str x ≠ .str name := by
     intro eq; cases eq; exact distinct hx
   simp only [lookup_setOwn_ne ne]
@@ -546,7 +547,7 @@ theorem total_classDefine {proto c : Addr} {F : List String} (static : Bool) (na
       ∃ t, defineOwn a (.str name) d s = .ok () t ∧ Sized t ∧ t.cells = s.cells ∧
         (∀ b, b ≠ a → t.objAt b = s.objAt b) ∧ PlainOpen t a K ∧
         ∃ o, s.objAt a = some o ∧ ∃ p, t.objAt a = some { o with props := setOwn o.props (.str name) p } := by
-    intro a K ⟨o, ho, frozen, array, props⟩ away
+    intro a K ⟨o, ho, frozen, array, region, props⟩ away
     have cur : ∀ p, o.props.lookup (.str name) = some p → p.configurable = true ∧ p.plain = true := by
       intro p hp
       obtain ⟨conf, pl⟩ := props _ (props_lookup_mem hp)
@@ -554,8 +555,8 @@ theorem total_classDefine {proto c : Addr} {F : List String} (static : Bool) (na
       · exact ⟨conf, pl⟩
       · exact (away k' hk' eq).elim
     obtain ⟨p, hp, pconf, pplain⟩ := applyDesc_ok cur hd hplain
-    obtain ⟨t, run, ht, cells, others, hobj⟩ := defineOwn_total ho frozen array hs hp
-    refine ⟨t, run, ht, cells, others, ⟨_, hobj, frozen, array, fun q hq => ?_⟩, o, ho, p, hobj⟩
+    obtain ⟨t, run, ht, cells, others, hobj⟩ := defineOwn_total ho frozen array region hs hp
+    refine ⟨t, run, ht, cells, others, ⟨_, hobj, frozen, array, region, fun q hq => ?_⟩, o, ho, p, hobj⟩
     rcases mem_setOwn hq with hq | hq
     · exact props q hq
     · rw [hq]; exact ⟨Or.inl pconf, pplain⟩
@@ -572,10 +573,10 @@ theorem total_classDefine {proto c : Addr} {F : List String} (static : Bool) (na
         injection heq with h
         exact hk rfl h
     refine ⟨(), t, run, ⟨ht, distinct, openP.of_eq (others proto distinct), openC', ?_⟩, trivial⟩
-    obtain ⟨o', ho', frozen, array, fresh⟩ := freshC
+    obtain ⟨o', ho', frozen, array, region, fresh⟩ := freshC
     rw [ho] at ho'
     cases ho'
-    refine ⟨_, hobj, frozen, array, fun x hx => ?_⟩
+    refine ⟨_, hobj, frozen, array, region, fun x hx => ?_⟩
     have ne : PropertyKey.str x ≠ .str name := by
       intro eq; cases eq; exact hF rfl hx
     simp only [lookup_setOwn_ne ne]
@@ -851,7 +852,7 @@ theorem createData_plainOpen {a : Addr} {name : String} {v : Val} {s : State W}
     (h : PlainOpen s a []) (hv : v.plain = true) (hs : Sized s) :
     ∃ t, createData a (.str name) v s = .ok () t ∧ Sized t ∧ t.cells = s.cells ∧
       PlainOpen t a [] := by
-  obtain ⟨o, ho, frozen, array, props⟩ := h
+  obtain ⟨o, ho, frozen, array, region, props⟩ := h
   have cur : ∀ p, o.props.lookup (.str name) = some p →
       p.configurable = true ∧ p.plain = true := by
     intro p hp
@@ -861,8 +862,8 @@ theorem createData_plainOpen {a : Addr} {name : String} {v : Val} {s : State W}
     · simp at hk
   obtain ⟨p, hp, pconf, pplain⟩ :=
     applyDesc_ok cur (d := dataDesc v) rfl (by simp [Desc.plain, hv])
-  obtain ⟨t, run, ht, cells, _, hobj⟩ := defineOwn_total ho frozen array hs hp
-  refine ⟨t, run, ht, cells, _, hobj, frozen, array, fun q hq => ?_⟩
+  obtain ⟨t, run, ht, cells, _, hobj⟩ := defineOwn_total ho frozen array region hs hp
+  refine ⟨t, run, ht, cells, _, hobj, frozen, array, region, fun q hq => ?_⟩
   rcases mem_setOwn hq with hq | hq
   · exact props q hq
   · rw [hq]; exact ⟨Or.inl pconf, pplain⟩
@@ -972,12 +973,12 @@ theorem total_completes (n : Nat) :
           (by simpa [Expr.keyReads] using hk : Keyed s env _).of_cells (alloc_ok h1).2.cells
         rcases hr with hr | keyed
         · have fresh : Fresh t a (propNames props) :=
-            ⟨_, alloc_objAt h1, rfl, rfl, fun _ _ => rfl⟩
+            ⟨_, alloc_objAt h1, rfl, rfl, alloc_region h1 ▸ hs.2.2, fun _ _ => rfl⟩
           obtain ⟨u, hu, hsu⟩ := ihP env a props t hr.1 he (by omega) ht.1
             ((by simpa [Expr.readsNow] using hi : Initialized s env _).of_cells
               (alloc_ok h1).2.cells) keys fresh (of_decide_eq_true hr.2)
           exact ok_bind (Q := fun _ u => Sized u) ⟨(), u, hu, hsu⟩ fun _ u' _ hu' => ⟨_, u', rfl, hu'⟩
-        · have opened : PlainOpen t a [] := ⟨_, alloc_objAt h1, rfl, rfl, by simp⟩
+        · have opened : PlainOpen t a [] := ⟨_, alloc_objAt h1, rfl, rfl, alloc_region h1 ▸ hs.2.2, by simp⟩
           obtain ⟨u, hu, hsu⟩ := keyedProps_completes env a props n t keyed (by omega) ht.1 keys
             opened
           exact ok_bind (Q := fun _ u => Sized u) ⟨(), u, hu, hsu⟩ fun _ u' _ hu' => ⟨_, u', rfl, hu'⟩
@@ -1003,9 +1004,11 @@ theorem total_completes (n : Nat) :
           have hc4 : s4.objAt c = s3.objAt c := by
             cases h4; exact objAt_modify s3 proto _ c (fun h => distinct h.symm)
           rw [cAt] at hc4
+          have protoRegion : proto.region ≠ 0 := alloc_region h2 ▸ hs1.1.2.2
+          have cRegion : c.region ≠ 0 := alloc_region h3 ▸ hs2.1.2.2
           refine ⟨hs4.1, distinct,
-            ⟨_, modifyObj_self ((alloc_ok h3).2.objs _ _ protoAt) h4, rfl, rfl, ?_⟩,
-            ⟨_, hc4, rfl, rfl, ?_⟩, ⟨_, hc4, rfl, rfl, fun x hx => ?_⟩⟩
+            ⟨_, modifyObj_self ((alloc_ok h3).2.objs _ _ protoAt) h4, rfl, rfl, protoRegion, ?_⟩,
+            ⟨_, hc4, rfl, rfl, cRegion, ?_⟩, ⟨_, hc4, rfl, rfl, cRegion, fun x hx => ?_⟩⟩
           · simp [Property.configurable, Property.plain, Val.plain]
           · cases name <;> simp [DisplayName.property, Property.configurable, Property.plain, Val.plain]
           · have h := apart x hx
@@ -1017,10 +1020,10 @@ theorem total_completes (n : Nat) :
           (fun x hx hF => (apart x hF).1 hx) (by omega)).run inv) fun keys s5 h5 hs5 => ?_
         obtain ⟨inv5, keysEq⟩ := hs5
         subst keysEq
-        obtain ⟨hsized5, -, -, -, o, ho, frozen, array, freshC⟩ := inv5
+        obtain ⟨hsized5, -, -, -, o, ho, frozen, array, cRegion, freshC⟩ := inv5
         refine ok_bind ((total_modifyObj _ _).run hsized5) fun _ s6 h6 hs6 => ?_
         have fresh6 : Fresh s6 c (staticFieldNames members) :=
-          ⟨_, modifyObj_self ho h6, frozen, array, freshC⟩
+          ⟨_, modifyObj_self ho h6, frozen, array, cRegion, freshC⟩
         refine ok_bind ((total_initSelf hs1.2 _).run hs6.1) fun _ s7 h7 hs7 => ?_
         have fresh7 : Fresh s7 c (staticFieldNames members) := fresh6.of_eq (initSelf_objAt h7 c)
         rw [staticInitializers_fieldKeys hm]
@@ -1095,9 +1098,9 @@ theorem total_completes (n : Nat) :
             have k := (allocOnly_keeps (m + 1)).1 env v s1 s1 he.1.2 (Extends.refl s1)
             rw [h3] at k
             exact k
-          obtain ⟨o, ho, frozen, array, absent⟩ := fresh
+          obtain ⟨o, ho, frozen, array, region, absent⟩ := fresh
           obtain ⟨t, run, ht, cells, _, freshT⟩ :=
-            createData_fresh (v := vv) (⟨o, keep.objs _ _ ho, frozen, array, absent⟩ :
+            createData_fresh (v := vv) (⟨o, keep.objs _ _ ho, frozen, array, region, absent⟩ :
               Fresh s3 a (name :: propNames ps)) nodup.1 hs3
           refine ok_bind (Q := fun _ u => Sized u) ⟨(), t, run, ht⟩ fun _ u hu hsu => ?_
           rw [run] at hu
@@ -1136,9 +1139,9 @@ theorem total_completes (n : Nat) :
           simp only [makeClassMethod, h3] at h3'
           injection h3' with hv hs33
           subst hv hs33
-          obtain ⟨o, ho, frozen, array, absent⟩ := fresh
+          obtain ⟨o, ho, frozen, array, region, absent⟩ := fresh
           obtain ⟨t, run, ht, cells, _, freshT⟩ :=
-            createData_fresh (v := vv) (⟨o, keep.objs _ _ ho, frozen, array, absent⟩ :
+            createData_fresh (v := vv) (⟨o, keep.objs _ _ ho, frozen, array, region, absent⟩ :
               Fresh s3 a (name :: propNames ps)) nodup.1 hs3
           refine ok_bind (Q := fun _ u => Sized u) ⟨(), t, run, ht⟩ fun _ u hu hsu => ?_
           rw [run] at hu

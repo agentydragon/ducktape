@@ -42,7 +42,7 @@ enum Escape {
     /// `typeof`/`!`/`void` operands, operand-only builtin rows and
     /// author-proven non-escaping arguments see the reference. Exports do not
     /// publish: importers are assumed not to mutate an exported binding's
-    /// object (docs/purity_soundness.md § `ChunkBinding::PlainData`).
+    /// object (rust_pipeline/docs/purity_soundness.md § `ChunkBinding::PlainData`).
     #[default]
     Private,
     /// The reference reaches any other position: a call argument, a stored

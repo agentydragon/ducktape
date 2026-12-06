@@ -216,7 +216,7 @@ func TestForeignCloneCleanupCLI(t *testing.T) {
 
 func TestForeignCloneDeletionWaitsOnlyForItsOwnPRs(t *testing.T) {
 	source := createGitRepository(t)
-	remote := "https://github.example/acme/widgets"
+	remote := "https://github.com/acme/widgets"
 	fixtureGit(t, source, "remote", "add", "origin", remote)
 	parent := canonicalTemp(t)
 	slow := filepath.Join(parent, "slow")
@@ -244,7 +244,7 @@ func TestForeignCloneDeletionWaitsOnlyForItsOwnPRs(t *testing.T) {
 		lookup: func(ctx context.Context, _ gitRepository, refs []string, batches chan<- pullRequestBatch) {
 			if slices.Contains(refs, defaultRef) {
 				defaultQueries.Add(1)
-				batches <- pullRequestBatch{refs: []string{defaultRef}}
+				batches <- pullRequestBatch{refs: []string{defaultRef}, results: map[string]pullRequestStatus{defaultRef: {}}}
 			}
 			if slices.Contains(refs, "refs/heads/slow") {
 				close(slowStarted)
@@ -263,7 +263,7 @@ func TestForeignCloneDeletionWaitsOnlyForItsOwnPRs(t *testing.T) {
 				case <-ctx.Done():
 					return
 				}
-				batches <- pullRequestBatch{refs: []string{"refs/heads/ready"}}
+				batches <- pullRequestBatch{refs: []string{"refs/heads/ready"}, results: map[string]pullRequestStatus{"refs/heads/ready": {}}}
 			}
 		},
 	})
@@ -331,6 +331,129 @@ func TestPausedRebaseInForeignClonePrimaryCheckoutRequiresReview(t *testing.T) {
 	}
 }
 
+func TestForeignCloneUsesMatchedGitHubUpstreamForPRProtection(t *testing.T) {
+	sourcePath := createGitRepository(t)
+	fixtureGit(t, sourcePath, "remote", "add", "origin", "https://github.com/example-owner/source.git")
+	fixtureGit(t, sourcePath, "remote", "add", "upstream", "https://github.com/acme/widgets.git")
+	root := fixtureClone(t, sourcePath, "https://github.com/contributor/fork.git")
+	fixtureGit(t, root, "remote", "add", "upstream", "https://github.com/acme/widgets.git")
+	tip := fixtureGit(t, root, "rev-parse", "HEAD")
+	fixtureGit(t, root, "update-ref", "refs/remotes/upstream/devel", tip)
+	fixtureGit(t, root, "symbolic-ref", "refs/remotes/upstream/HEAD", "refs/remotes/upstream/devel")
+	fixtureGit(t, root, "switch", "-c", "feature")
+
+	source, err := openGitRepository(t.Context(), sourcePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trees, err := source.worktrees(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	bases := make(chan baseFinding, 1)
+	bases <- baseFinding{workspace: root}
+	close(bases)
+	clones, err := discoverForeignClones(t.Context(), source, trees, bases)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(clones) != 1 {
+		t.Fatalf("discovered %d clones, want one: %+v", len(clones), clones)
+	}
+	clone := clones[0]
+	if clone.upstream != "upstream" || clone.githubRepo != "acme/widgets" {
+		t.Fatalf("clone identity = remote %q, GitHub repo %q; want upstream acme/widgets", clone.upstream, clone.githubRepo)
+	}
+	snapshot, err := clone.snapshot(t.Context(), trees)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.repo.remote != "upstream" || snapshot.repo.githubRepository != "acme/widgets" {
+		t.Fatalf("PR lookup context = remote %q, repo %q", snapshot.repo.remote, snapshot.repo.githubRepository)
+	}
+
+	var called bool
+	lookup := func(ctx context.Context, repo gitRepository, refs []string, batches chan<- pullRequestBatch) {
+		called = true
+		slug, isGitHub, err := pullRequestRepositoryIdentity(ctx, repo)
+		if err != nil || !isGitHub || slug != "acme/widgets" {
+			t.Errorf("PR target = %q, GitHub %t, error %v; want acme/widgets", slug, isGitHub, err)
+		}
+		if repo.remote != "upstream" {
+			t.Errorf("PR lookup used remote %q, want upstream", repo.remote)
+		}
+		statuses := make(map[string]pullRequestStatus, len(refs))
+		for _, ref := range refs {
+			statuses[ref] = pullRequestStatus{}
+		}
+		statuses["refs/heads/feature"] = pullRequestStatus{prs: []pullRequest{{Number: 42, State: "OPEN"}}}
+		batches <- pullRequestBatch{refs: refs, results: statuses}
+	}
+	cache := clonePRCache{refs: map[clonePRKey]*clonePRResult{}}
+	statuses := cache.check(t.Context(), snapshot.repo, clone.githubRepo, snapshot.refs, lookup, make(chan gitEvent, 8))
+	if !called {
+		t.Fatal("GitHub lookup was not called for the matched upstream")
+	}
+	if verdict, reason := inspectForeignClone(t.Context(), source, snapshot, statuses, nil); verdict != keep || reason != "\""+root+"\": PR #42 is open" {
+		t.Fatalf("open PR in matched upstream did not protect the clone: %s: %s", verdict, reason)
+	}
+}
+
+func TestForeignClonePRCacheSkipsLookupWhenDisabled(t *testing.T) {
+	cache := clonePRCache{refs: map[clonePRKey]*clonePRResult{}}
+	ref := gitBranch{ref: "refs/heads/feature", tip: "tip"}
+	statuses := cache.check(t.Context(), gitRepository{}, "acme/widgets", []gitBranch{ref}, nil, make(chan gitEvent, 8))
+	if statuses != nil {
+		t.Fatalf("disabled PR lookup returned statuses: %+v", statuses)
+	}
+}
+
+func TestForeignClonePRCacheIsScopedToGitHubRepository(t *testing.T) {
+	cache := clonePRCache{refs: map[clonePRKey]*clonePRResult{}}
+	ref := gitBranch{ref: "refs/heads/feature", tip: "tip"}
+	events := make(chan gitEvent, 8)
+	var calls atomic.Int64
+	failed := cache.check(t.Context(), gitRepository{}, "acme/widgets", []gitBranch{ref}, func(_ context.Context, _ gitRepository, refs []string, batches chan<- pullRequestBatch) {
+		calls.Add(1)
+		batches <- pullRequestBatch{refs: refs, err: errors.New("GitHub unavailable")}
+	}, events)
+	if !failed[ref.ref].unknown {
+		t.Fatal("failed PR status was treated as a confirmed negative")
+	}
+
+	other := cache.check(t.Context(), gitRepository{}, "other/widgets", []gitBranch{ref}, func(_ context.Context, _ gitRepository, refs []string, batches chan<- pullRequestBatch) {
+		calls.Add(1)
+		results := map[string]pullRequestStatus{ref.ref: {}}
+		batches <- pullRequestBatch{refs: refs, results: results}
+	}, events)
+	if other[ref.ref].unknown {
+		t.Fatal("one repository's failed PR check contaminated another repository")
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("lookups = %d, want one per GitHub repository", calls.Load())
+	}
+}
+
+func TestForeignClonePRCacheMarksMissingBatchResultUnknown(t *testing.T) {
+	cache := clonePRCache{refs: map[clonePRKey]*clonePRResult{}}
+	ref := gitBranch{ref: "refs/heads/feature", tip: "tip"}
+	statuses := cache.check(t.Context(), gitRepository{}, "acme/widgets", []gitBranch{ref}, func(_ context.Context, _ gitRepository, refs []string, batches chan<- pullRequestBatch) {
+		batches <- pullRequestBatch{refs: refs}
+	}, make(chan gitEvent, 8))
+	if !statuses[ref.ref].unknown {
+		t.Fatal("a ref named in a result batch without status was treated as a confirmed negative")
+	}
+}
+
+func TestForeignClonePRCacheMarksOmittedResultsUnknown(t *testing.T) {
+	cache := clonePRCache{refs: map[clonePRKey]*clonePRResult{}}
+	ref := gitBranch{ref: "refs/heads/feature", tip: "tip"}
+	statuses := cache.check(t.Context(), gitRepository{}, "acme/widgets", []gitBranch{ref}, func(context.Context, gitRepository, []string, chan<- pullRequestBatch) {}, make(chan gitEvent, 8))
+	if !statuses[ref.ref].unknown {
+		t.Fatal("a GitHub lookup that returned no result was treated as a confirmed negative")
+	}
+}
+
 func TestForeignClonePRLookupFailureRequiresReview(t *testing.T) {
 	sourcePath := createGitRepository(t)
 	remote := "https://github.com/acme/widgets"
@@ -344,18 +467,18 @@ func TestForeignClonePRLookupFailureRequiresReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	clone := foreignClone{root: root, upstream: "origin", remoteURL: normalizeRemote(root, remote)}
+	clone := foreignClone{root: root, upstream: "origin", remoteURL: normalizeRemote(root, remote), githubRepo: "acme/widgets"}
 	snapshot, err := clone.snapshot(t.Context(), known)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	cache := clonePRCache{refs: map[string]*clonePRResult{}}
+	cache := clonePRCache{refs: map[clonePRKey]*clonePRResult{}}
 	lookup := func(_ context.Context, _ gitRepository, refs []string, batches chan<- pullRequestBatch) {
 		batches <- pullRequestBatch{refs: refs, err: errors.New("GitHub unavailable")}
 	}
-	events := make(chan any, 8)
-	statuses := cache.check(t.Context(), source, snapshot.refs, lookup, events)
+	events := make(chan gitEvent, 8)
+	statuses := cache.check(t.Context(), snapshot.repo, clone.githubRepo, snapshot.refs, lookup, events)
 	if verdict, reason := inspectForeignClone(t.Context(), source, snapshot, statuses, nil); verdict != review || !strings.Contains(reason, "GitHub PR status is unknown") {
 		t.Fatalf("failed PR lookup was treated as no open PR: %s: %s", verdict, reason)
 	}
@@ -433,7 +556,7 @@ func TestForeignCloneRemovalReleasesWaitingBaseAndCache(t *testing.T) {
 	linkCacheEntry(t, base.path, "cache", entry)
 
 	provenance := make(chan baseFinding, 1)
-	events := make(chan any)
+	events := make(chan gitEvent)
 	go func() {
 		defer close(events)
 		select {
@@ -458,8 +581,8 @@ func TestForeignCloneRemovalReleasesWaitingBaseAndCache(t *testing.T) {
 	}, 1, true, report, events, &plan, provenance); err != nil {
 		t.Fatal(err)
 	}
-	if report.removals[removed] != 1 || report.rows[repoCacheEntries].removals[removed] != 1 {
-		t.Fatalf("expected the clone event to release the base and cache, got %v and %v", report.removals, report.rows[repoCacheEntries])
+	if report.rows[bazelBases].removals[removed] != 1 || report.rows[repoCacheEntries].removals[removed] != 1 {
+		t.Fatalf("expected the clone event to release the base and cache, got %v and %v", report.rows[bazelBases].removals, report.rows[repoCacheEntries])
 	}
 	assertCacheEntry(t, entry, false)
 }

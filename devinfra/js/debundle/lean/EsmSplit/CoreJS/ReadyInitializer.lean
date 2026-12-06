@@ -26,6 +26,7 @@ theorem noThrow_bind {α β : Type} {m : M W α} {f : α → M W β} {s : State 
   | throw v s' => rw [h] at hm; exact hm.elim
   | unknown why s' => trivial
   | fuel => trivial
+  | violated _ => trivial
 
 theorem noThrow_pure {α : Type} (a : α) (s : State W) : ((pure a : M W α) s).NoThrow :=
   trivial
@@ -381,11 +382,12 @@ theorem defineOwn_open {a : Addr} {K : List String} {k : PropertyKey} {d : Desc}
   rcases applyDesc_configurable current hd with ⟨p, hp, pconf⟩ | ⟨why, hp⟩
   · have run :
         (defineOwn a k d : M W Unit) s =
-          modifyObj a (fun o' => { o' with props := defineOwnProps none o' k p }) s := by
-      simp [defineOwn, M.bind_apply, getObj_eq, frozen, index, hp, lift, pure]
-      rfl
+          writeObj a (fun o' => { o' with props := defineOwnProps none o' k p }) s := by
+      simp [defineOwn, M.bind_apply, getObj_eq, frozen, index, hp, lift, pure] <;> rfl
     rw [run]
-    refine ⟨trivial, fun s' hs' => ⟨?_, ?_, fun b hb => ?_⟩⟩
+    refine ⟨by unfold writeObj; split <;> trivial, fun s' hs' => ?_⟩
+    replace hs' := (writeObj_ok hs').2
+    refine ⟨?_, ?_, fun b hb => ?_⟩
     · refine ⟨_, modifyObj_self ho hs', frozen, array, fun q hq => ?_⟩
       rcases mem_setOwn (by simpa [defineOwnProps] using hq) with hq | hq
       · exact conf q hq
@@ -427,10 +429,6 @@ theorem SafeOn.bind {α β : Type} {P : State W → Prop} {m : M W α} {f : α �
 theorem safeOn_pure {α : Type} (P : State W → Prop) (a : α) : SafeOn P (pure a : M W α) :=
   fun _ hs => ⟨trivial, fun _ _ h => by cases h; exact hs⟩
 
-theorem safeOn_unknown {α : Type} (P : State W → Prop) (why : String) :
-    SafeOn P (unknown why : M W α) :=
-  fun _ _ => ⟨trivial, fun _ _ h => by cases h⟩
-
 /-- The class under construction: its prototype object, open, and the
 constructor, open except for its non-configurable `prototype`. -/
 def ClassOpen (proto c : Addr) (s : State W) : Prop :=
@@ -458,7 +456,7 @@ theorem safeOn_makeClassMethod {proto c : Addr} (env : Env) (home : Addr) (key :
   · cases key with
     | str => exact neverThrows_makeFunc _ f _ s
     | wellKnownSymbol => exact neverThrows_makeFunc _ f _ s
-    | symbol => trivial
+    | symbol | registeredSymbol => trivial
   · have k := makeClassMethod_keeps env home key affix f (Extends.refl s)
     rw [h] at k
     exact hs.of_objs k.objs
@@ -852,7 +850,7 @@ theorem ready_noThrow (n : Nat) :
             cases name with
             | str => exact neverThrows_makeFunc _ f _ s2
             | wellKnownSymbol => exact neverThrows_makeFunc _ f _ s2
-            | symbol => trivial
+            | symbol | registeredSymbol => trivial
           refine noThrow_bind made fun vv s3 h3 => ?_
           have keep : Extends s2 s3 := by
             have k := makeClassMethod_keeps env a name "" f (Extends.refl s2)

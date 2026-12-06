@@ -1,7 +1,7 @@
 """The pull-request model shared by the worktree and branch classifiers.
 
-Network-free: `workspace_gc` fetches PR state from GitHub and injects it as `dict[str,
-PrInfo]`, so the classifiers stay offline-testable.
+Network-free: `workspace_gc` fetches PR state from GitHub and injects known or unavailable
+branch statuses, so the classifiers stay offline-testable.
 """
 
 from __future__ import annotations
@@ -23,6 +23,18 @@ class PrInfo:
     number: int
     state: PrState
     head_sha: str | None = None  # tip the PR merged; lets branch_gc prune squash-merges
+    base_ref: str | None = None  # branch the PR targeted; only the default branch proves landing
+
+
+@dataclass(frozen=True, slots=True)
+class PrLookupUnavailable:
+    """GitHub PR state for this branch could not be confirmed during this scan."""
+
+    detail: str
+
+
+type PrLookupResult = PrInfo | PrLookupUnavailable
+type PrStates = dict[str, PrLookupResult]
 
 
 def pr_phrase(pr: PrInfo) -> str:

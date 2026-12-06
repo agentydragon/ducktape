@@ -20,7 +20,6 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 type diagnosticRuntime struct {
@@ -97,14 +96,9 @@ func TestRuntimeDiagnosticsPeerAndIncarnation(t *testing.T) {
 		t.Fatalf("offline Runtime = %v", err)
 	}
 	runtime.read = func() (*sessionpb.EnvironmentRuntimeStatus, error) {
-		current := &sandboxapi.Sandbox{}
-		if err := objects.Get(t.Context(), client.ObjectKeyFromObject(sandbox), current); err != nil {
-			t.Fatal(err)
-		}
+		current := objects.sandbox(t, sandbox.Name)
 		current.Status.Incarnation.UID = "replaced-pod"
-		if err := objects.Update(t.Context(), current); err != nil {
-			t.Fatal(err)
-		}
+		objects.record(t, current)
 		return snapshot, nil
 	}
 	if _, err := rpcClient.GetRuntimeDiagnostics(serviceContext(t, peertls.AppURI), request); status.Code(err) != codes.Aborted {
@@ -122,11 +116,7 @@ func TestRuntimeDiagnosticsUnavailableDoesNotResume(t *testing.T) {
 	if _, err := rpcClient.GetRuntimeDiagnostics(serviceContext(t, peertls.AppURI), &environmentpb.GetRuntimeDiagnosticsRequest{Target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID}}); status.Code(err) != codes.Unavailable {
 		t.Fatalf("no Runtime = %v", err)
 	}
-	current := &sandboxapi.Sandbox{}
-	if err := objects.Get(t.Context(), client.ObjectKeyFromObject(sandbox), current); err != nil {
-		t.Fatal(err)
-	}
-	if current.Spec.Running {
+	if objects.sandbox(t, sandbox.Name).Spec.Running {
 		t.Fatal("diagnostics resumed the environment")
 	}
 }

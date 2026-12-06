@@ -5,7 +5,6 @@ _TEST_VISIBILITY = [
     "//agentplane/app/browser:__pkg__",
     "//agentplane/app/testing:__pkg__",
     "//agentplane/sampler:__pkg__",
-    "//agentplane/crds:__pkg__",
     "//agentplane/egress:__pkg__",
     "//agentplane/egress/testing:__pkg__",
     "//agentplane/environments/testing:__pkg__",
@@ -67,7 +66,6 @@ py_library(
     name = "kubernetes_apiserver",
     srcs = ["kubernetes_apiserver.py"],
     data = [
-        "//agentplane/crds",  # keep: envtest installs these at startup
         "//agentplane/testing/envtest:server",  # keep: fixture subprocess
         "@envtest_kubernetes_linux_amd64//:assets",  # keep: pinned control-plane executables
     ],
@@ -81,6 +79,7 @@ py_library(
         "//agentplane:subjects",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//kubernetes_asyncio",
+        "@pypi//more_itertools",
         "@pypi//tenacity",
         "@rules_python//python/runfiles",
     ],
@@ -194,6 +193,7 @@ py_library(
         "//agentplane/env/e2e/testing:process_fixtures",
         "//agentplane/history_service/testing:fixtures",
         "//agentplane/history_service/testing:go_service",
+        "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/session_dispatcher/testing:gateway_process",
         "@pypi//pytest",

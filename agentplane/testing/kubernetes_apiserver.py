@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from kubernetes_asyncio import client as k8s_client
 from kubernetes_asyncio.config import new_client_from_config
+from more_itertools import one
 from python.runfiles import Runfiles
 from tenacity import AsyncRetrying, Retrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
@@ -90,10 +91,16 @@ class KubernetesApiServer:
         await admission.create_validating_admission_policy_binding(cast(Any, binding))
 
     async def install_crds(self, *definitions: dict[str, Any]) -> None:
-        """Create the CRDs from their manifests, then wait until the API server serves every one."""
+        """Create the CRDs from their manifests unless present, then wait until the API server serves every one.
+
+        Established is not yet served: the API server builds a resource's storage on its first request, and lists
+        answer 429 "storage is (re)initializing" until that storage's watch cache fills. client-go retries a 429;
+        kubernetes_asyncio does not, so the wait ends on a successful list.
+        """
         extensions = k8s_client.ApiextensionsV1Api(self.api)
+        custom = k8s_client.CustomObjectsApi(self.api)
         for definition in definitions:
-            await extensions.create_custom_resource_definition(cast(Any, definition))
+            await _created_or_present(extensions.create_custom_resource_definition(cast(Any, definition)))
         async for attempt in AsyncRetrying(stop=stop_after_delay(30), wait=wait_fixed(0.1), reraise=True):
             with attempt:
                 for definition in definitions:
@@ -101,6 +108,9 @@ class KubernetesApiServer:
                     assert any(
                         c.type == "Established" and c.status == "True" for c in installed.status.conditions or []
                     )
+                    spec = definition["spec"]
+                    storage_version = one(version["name"] for version in spec["versions"] if version["storage"])
+                    await custom.list_cluster_custom_object(spec["group"], storage_version, spec["names"]["plural"])
 
 
 async def dry_run_admitted(write: Awaitable[object]) -> bool:
@@ -140,14 +150,11 @@ def control_plane() -> Iterator[Path]:
     binary = runfiles_root / "ducktape/agentplane/testing/envtest/server_/server"
     api_server = Path(str(runfiles_root / "envtest_kubernetes_linux_amd64/kube-apiserver"))
     assets = api_server.parent
-    crds = runfiles_root / "ducktape/agentplane/crds/manifests"
     log_path = undeclared_outputs_dir() / f"kubernetes-apiserver-{uuid4().hex}.log"
     with tempfile.TemporaryDirectory(prefix="agentplane-apiserver-") as work, log_path.open("wb") as log:
         kubeconfig = Path(work) / "kubeconfig"
         process = subprocess.Popen(
-            [binary, f"--assets={assets}", f"--crds={crds}", f"--kubeconfig={kubeconfig}"],
-            stdout=log,
-            stderr=subprocess.STDOUT,
+            [binary, f"--assets={assets}", f"--kubeconfig={kubeconfig}"], stdout=log, stderr=subprocess.STDOUT
         )
         try:
             for attempt in Retrying(

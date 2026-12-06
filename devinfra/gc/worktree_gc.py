@@ -4,10 +4,8 @@ Mirrors output_base_gc's PRUNE/KEEP/REVIEW model. A worktree is prunable only wh
 clean (no tracked *or* untracked changes), idle (not the main checkout, not the invoking
 worktree, no process cwd'd inside), and its work is already in the main branch —
 established by git (HEAD is an ancestor of main; merging HEAD into main is a no-op, which
-catches squash/rebase-merges; or the branch is empty) or by a merged or closed GitHub PR
-for its branch — a closed-not-merged PR means a human already decided not to land this
-work, and removing the worktree loses nothing since its branch (and any commits on it, even
-past the PR's head) stays reachable through the branch ref. Everything else is kept
+catches squash/rebase-merges; or the branch is empty) or by a merged GitHub PR to the
+default branch whose head contains the worktree tip. Everything else is kept
 (dirty/active/live/open-PR) or reported for manual review (clean but unique unmerged work,
 detached HEAD with unique commits, undeterminable main).
 
@@ -30,8 +28,9 @@ from pathlib import Path
 
 import pygit2
 
+from devinfra.gc import git_repo
 from devinfra.gc.git_repo import INSPECTION_ERRORS, Worktree, content_in_main, git, patches_landed_in_main
-from devinfra.gc.pull_request import PrInfo, PrState, pr_phrase
+from devinfra.gc.pull_request import PrInfo, PrLookupUnavailable, PrState, PrStates, pr_phrase
 from devinfra.gc.removal import Failed, RemovalResult, Removed
 from devinfra.gc.verdict import Prunable, Retained, Review
 
@@ -40,7 +39,7 @@ logger = logging.getLogger(__name__)
 
 class PrunableWorktreeReason(enum.StrEnum):
     DIRECTORY_MISSING = enum.auto()
-    PR_LANDED = enum.auto()  # the branch's PR is merged or closed
+    PR_LANDED = enum.auto()  # a merged PR to the default branch contains the worktree tip
     CONTENT_IN_MAIN = enum.auto()
     PATCHES_IN_MAIN = enum.auto()
 
@@ -55,6 +54,7 @@ class RetainedWorktreeReason(enum.StrEnum):
 
 class ReviewWorktreeReason(enum.StrEnum):
     INSPECTION_FAILED = enum.auto()
+    PR_STATUS_UNAVAILABLE = enum.auto()
     DETACHED_HEAD = enum.auto()
     UNMERGED = enum.auto()
 
@@ -93,6 +93,8 @@ def describe_reason(item: Classification) -> str:
     match item:
         case ReviewWorktree(reason=ReviewWorktreeReason.INSPECTION_FAILED, detail=str() as detail):
             return f"cannot inspect: {detail}"
+        case ReviewWorktree(reason=ReviewWorktreeReason.PR_STATUS_UNAVAILABLE, detail=str() as detail):
+            return f"cannot confirm GitHub PR status: {detail}"
         case PrunableWorktree(reason=PrunableWorktreeReason.DIRECTORY_MISSING):
             return "worktree directory is missing"
         case PrunableWorktree(reason=PrunableWorktreeReason.PR_LANDED, pr=PrInfo() as pr):
@@ -193,7 +195,7 @@ def classify_worktree(
     worktree: Worktree,
     *,
     main: str,
-    pr_states: dict[str, PrInfo],
+    pr_states: PrStates,
     main_path: Path,
     active_path: Path | None,
     live_pids: list[int],
@@ -213,7 +215,7 @@ def _classify_worktree(
     worktree: Worktree,
     *,
     main: str,
-    pr_states: dict[str, PrInfo],
+    pr_states: PrStates,
     main_path: Path,
     active_path: Path | None,
     live_pids: list[int],
@@ -235,8 +237,8 @@ def _classify_worktree(
     def prune(reason: PrunableWorktreeReason, *, pr: PrInfo | None = None) -> PrunableWorktree:
         return PrunableWorktree(worktree, reason, activity, main, pr=pr)
 
-    def review(reason: ReviewWorktreeReason) -> ReviewWorktree:
-        return ReviewWorktree(worktree, reason, activity, main)
+    def review(reason: ReviewWorktreeReason, *, detail: str | None = None) -> ReviewWorktree:
+        return ReviewWorktree(worktree, reason, activity, main, detail=detail)
 
     if path == main_path:
         return keep(RetainedWorktreeReason.MAIN_CHECKOUT)
@@ -248,14 +250,17 @@ def _classify_worktree(
     if status:
         # Uncommitted work is never auto-pruned, but surface the branch's PR so a dirty
         # tree whose PR already merged reads as stale scratch, not live work.
-        return keep(RetainedWorktreeReason.UNCOMMITTED_CHANGES, pr=pr)
+        return keep(RetainedWorktreeReason.UNCOMMITTED_CHANGES, pr=pr if isinstance(pr, PrInfo) else None)
+    if isinstance(pr, PrLookupUnavailable):
+        return review(ReviewWorktreeReason.PR_STATUS_UNAVAILABLE, detail=pr.detail)
     if pr is not None and pr.state is PrState.OPEN:
         return keep(RetainedWorktreeReason.OPEN_PR, pr=pr)
-    if pr is not None and pr.state in (PrState.MERGED, PrState.CLOSED):
-        # Removing a worktree never touches its branch, so this is safe regardless of
-        # whether the branch has advanced past the PR's head — an advanced branch is
-        # caught separately by branch_gc, which does have to care (deleting a branch ref
-        # is destructive).
+    if (
+        pr is not None
+        and pr.state is PrState.MERGED
+        and pr.base_ref == git_repo.branch_name_from_ref(main)
+        and git_repo.pr_head_contains_tip(pg, pg.head.peel(pygit2.Commit).id, pr.head_sha) is True
+    ):
         return prune(PrunableWorktreeReason.PR_LANDED, pr=pr)
     if content_in_main(pg, pg.head.peel(pygit2.Commit).id, main):
         return prune(PrunableWorktreeReason.CONTENT_IN_MAIN)

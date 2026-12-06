@@ -67,6 +67,9 @@ form (`Resolved.explain`). Neither affects whether the operation is refused. -/
 structure Refusal where
   reason : String
   implicated : Option (List Nat) := none
+  /-- A batch move (`implicated`) could not be planned: refused before any layout was
+  checked, from the state before the batch and that move's predecessors. -/
+  planned : Bool := false
   backEdges : List BackEdge := []
   missingDependencies : Option (List Lean.Json) := none
 
@@ -140,7 +143,7 @@ def LocationUses.scan (files : List (String × Array ESTree.TopLevel)) : Except 
   for (name, nodes) in files do
     for node in nodes do
       let node := ESTree.Node.ofModuleItem node.item
-      if ModuleLocation.dependent node then
+      if ModuleLocation.dependent [] node then
         uses := { dependent := true, targets := uses.targets ++ (← (literalDynamicTargets name node).mapError
           fun why => s!"{name}: {why}") }
   return uses
@@ -168,6 +171,22 @@ private def checkGraph (program : Program) : Except String Unit := do
     for req in m.imports do
       unless names.contains req.source do throw s!"{m.name}: missing static provider {req.source}"
 
+/-- The planner's row for each node of `file`, inside the original lexical
+scope of `original`, whose unit IDs start at `base`. -/
+private def summarizeNodes (file : GraphModule) (base : Nat) (original : CoreJS.Module) :
+    Except String (Array EsmSplit.Stmt) := do
+  let rows := Std.HashMap.ofList (original.body.map fun (id, stmt) => (id - base, stmt))
+  let mut summaries : Array EsmSplit.Stmt := #[]
+  for (node, i) in file.nodes.zipIdx do
+    let summary ← match rows[i]? with
+      | some stmt => pure (summarizeUnit [] node stmt)
+      | none => do
+        unless node.item matches .import_ _ | .exportNamed { declaration := none, .. } do
+          throw s!"unsupported omitted source node {i}"
+        pure default
+    summaries := summaries.push summary
+  return summaries
+
 /-- Original syntax, its offset in the authenticated node array, and the current
 owners of its executable rows. Each worker has exactly one source file. -/
 structure GraphPart where
@@ -175,6 +194,9 @@ structure GraphPart where
   base : Nat
   original : CoreJS.Module
   modules : List CoreJS.Module
+  /-- `summarizeNodes`, shared by every move out of this part. -/
+  summaries : Thunk (Except String (Array EsmSplit.Stmt)) :=
+    Thunk.mk fun _ => summarizeNodes file base original
   /-- The module is an opaque stand-in (`CoreJS.StandIn`): it cannot be a
   move's source, and its output is its input bytes. -/
   standIn : Bool := false
@@ -184,67 +206,63 @@ structure GraphPart where
   An entry the module does not read is a bare import. Planning keeps them, and
   `GraphState.settle` refuses a layout whose dependencies a list does not cover. -/
   declared : Std.HashMap String (List String) := {}
+  /-- The `import.meta` keys a host promise makes absent in this module (`ModuleLocation.absentImportMetaKeys`). -/
+  absent : List String := []
 
-/-- With `retainRequests`, a module keeps every module it requested before the
-move, as a side-effect import where it no longer uses a binding. Its last named
-use may have moved into a later worker, which would otherwise load that module
-after the modules this one still requests directly. -/
-private def GraphPart.move (part : GraphPart) (request : MoveOperation) (retainRequests : Bool) :
-    Except String GraphPart := do
+/-- Plan `spec` inside the original lexical scope of `part` and build its
+modules. `priority` orders a module's imports; `retain` says whether a module
+keeps the earlier requests it no longer uses; `exact` is a target whose import
+list is checked exactly. -/
+private def GraphPart.build (part : GraphPart) (spec : EsmSplit.Spec)
+    (priority : String → List String) (retain : String → Bool) (exact : Option MoveOperation) :
+    Except String (List CoreJS.Module) := do
   let localRows (m : CoreJS.Module) := m.body.map fun (id, stmt) => (id - part.base, stmt)
-  let current : Program := ⟨part.file.name, part.modules.map fun m => { m with body := localRows m }⟩
-  request.checkSelection current part.file.name (some part.file.nodes)
-
-  -- Plan inside the original lexical scope. The extra planner row keeps the
-  -- public interface in the original module, even for moved inline exports.
-  let localBody := localRows part.original
-  let rows := Std.HashMap.ofList localBody
-  let mut summaries : Array EsmSplit.Stmt := #[]
-  for (node, i) in part.file.nodes.zipIdx do
-    let summary ← match rows[i]? with
-      | some stmt => pure (summarizeUnit [] node stmt)
-      | none => do
-        unless node.item matches .import_ _ | .exportNamed { declaration := none, .. } do
-          throw s!"unsupported omitted source node {i}"
-        pure default
-    summaries := summaries.push summary
+  -- The extra planner row keeps the public interface in the original module,
+  -- even for moved inline exports.
+  let rows := Std.HashMap.ofList (localRows part.original)
+  let summaries ← part.summaries.get
   let interface := summaries.size
   let publicRow : EsmSplit.Stmt := {
     src := ""
     lazy := part.original.exports.map Prod.snd
     exports := part.original.exports.map fun (pub, loc) => (pub, some loc) }
   let bundle : EsmSplit.Bundle := summaries.toList ++ [publicRow]
-  let spec := placement current request
   let spec := { spec with modules := spec.modules.map fun (owner, units) =>
     (owner, if owner == spec.entry then units ++ [.stmt interface] else units) }
   let plan := EsmSplit.mkPlan bundle spec
+  let rowsOf := bundle.toArray
   let modules ← plan.mods.mapM fun planned => do
-    let m := moduleOfIndexed localBody bundle plan planned
+    -- `moduleOfIndexed (localRows part.original)`, looking rows up by ID.
+    let m := { moduleOfIndexed [] bundle plan planned with
+      body := planned.stmts.filterMap fun id => rows[id]?.map (id, ·) }
     -- A worker borrows only the original import bindings its body uses,
     -- directly from their providers (including default and aliased imports).
-    let used := m.body.flatMap fun (_, stmt) => stmt.free
+    -- Only workers need the names their bodies use: the original module, which
+    -- holds most of the chunk, keeps its imports.
     let mut external := part.original.imports
     if m.name != part.file.name then
+      let used : Std.HashSet Name :=
+        m.body.foldl (fun used (_, stmt) => used.insertMany stmt.free) {}
       external := []
       for provider in (part.original.imports.map (·.source)).eraseDups do
         let names := (part.original.imports.filter (·.source == provider)).flatMap (·.names)
         let selected := names.filter fun (_, loc) => used.contains loc
         unless selected.isEmpty do
           external := external ++ [⟨provider, selected⟩]
-    let priority := (part.declared[m.name]?).getD (request.importPriority current m.name)
+    let priority := priority m.name
     let named := external ++ m.imports
     let retained : List CoreJS.Import :=
-      if retainRequests && m.name != request.target && !part.declared.contains m.name then
+      if retain m.name then
         priority.eraseDups.filterMap fun source =>
           if named.any (·.source == source) then none else some ⟨source, []⟩
       else []
     let imports := EsmSplit.sortBy (fun (req : CoreJS.Import) => priority.idxOf req.source)
       (named ++ retained)
-    if m.name == request.target && request.importOrder matches .exact _ then
-      request.checkImportOrder { m with imports }
+    if let some request := exact then
+      if m.name == request.target then request.checkImportOrder { m with imports }
     let imported := imports.flatMap fun req => req.names.map Prod.snd
     for (id, _) in m.body do
-      if let some name := (bundle.stmt id).assigns.find? imported.contains then
+      if let some name := (rowsOf.getD id default).assigns.find? imported.contains then
         throw s!"unit {id} would introduce an assignment to imported binding {name}"
     return { m with imports, body := m.body.map fun (i, stmt) => (part.base + i, stmt) }
   -- Keep every other unit that uses `import()` or `import.meta` at its original module path.
@@ -253,12 +271,53 @@ private def GraphPart.move (part : GraphPart) (request : MoveOperation) (retainR
       for (id, stmt) in m.body do
         if part.file.nodes[id - part.base]?.any fun node =>
             let n := ESTree.Node.ofModuleItem node.item
-            ModuleLocation.dependent n &&
-              !(ModuleLocation.relocatable part.file.name n && !stmt matches .opaque ..) then
+            ModuleLocation.dependent part.absent n &&
+              !(ModuleLocation.relocatable part.absent part.file.name n && !stmt matches .opaque ..) then
           throw s!"unit {id - part.base} uses import() or import.meta and must stay in {part.file.name}"
+  return modules
+
+/-- The part's modules with local unit IDs, as the planner sees them. -/
+private def GraphPart.current (part : GraphPart) : Program :=
+  ⟨part.file.name, part.modules.map fun m =>
+    { m with body := m.body.map fun (id, stmt) => (id - part.base, stmt) }⟩
+
+/-- With `retainRequests`, a module keeps every module it requested before the
+move, as a side-effect import where it no longer uses a binding. Its last named
+use may have moved into a later worker, which would otherwise load that module
+after the modules this one still requests directly. -/
+private def GraphPart.move (part : GraphPart) (request : MoveOperation) (retainRequests : Bool) :
+    Except String GraphPart := do
+  let current := part.current
+  request.checkSelection current part.file.name (some part.file.nodes) part.absent
+  let modules ← part.build (placement current request)
+    (fun name => (part.declared[name]?).getD (request.importPriority current name))
+    (fun name => retainRequests && name != request.target && !part.declared.contains name)
+    (if request.importOrder matches .exact _ then some request else none)
   let declared := match request.importOrder with
     | .declared order => part.declared.insert request.target order
     | .exact _ => part.declared
+  return { part with modules, declared }
+
+/-- `requests`, each moving units out of the part's original module and
+declaring its import list, planned at once. Every other module of the part
+has a declared list (the caller checks), so each module's import order is
+its list at every step of `GraphPart.move`, nothing is retained, and the last
+step's placement is the one below: `move` applied in order gives these
+modules. Each request's selection was checked against the layout it would
+see (`GraphState.planDeclared?`). -/
+private def GraphPart.moveAll (part : GraphPart) (requests : List MoveOperation) :
+    Except String GraphPart := do
+  let current := part.current
+  let moved : Std.HashSet Nat := requests.foldl (fun s r => s.insertMany r.units) {}
+  let spec : EsmSplit.Spec :=
+    { entry := current.entry
+      modules := (current.modules.map fun m =>
+        (m.name, m.body.filterMap fun (id, _) =>
+          if m.name == part.file.name && moved.contains id then none
+          else some (Selector.stmt id))) ++
+        requests.map fun r => (r.target, r.units.map .stmt) }
+  let declared := requests.foldl (fun d r => d.insert r.target r.importOrder.order) part.declared
+  let modules ← part.build spec (fun name => (declared[name]?).getD []) (fun _ => false) none
   return { part with modules, declared }
 
 /-- Graph modules in reading order, each decoded at its offset in the
@@ -271,9 +330,12 @@ structure GraphInput where
   standIns : List String := []
   /-- `import()` and `import.meta` uses of the stand-ins, which have no units to scan. -/
   standInUses : LocationUses := {}
+  /-- The `import.meta` keys the host promises make absent (`HostPromise.importMetaAbsentKeys`); each module
+  decodes with those its own code cannot add (`ModuleLocation.absentImportMetaKeys`). -/
+  absentKeys : List String := []
 
 def GraphInput.push (input : GraphInput) (file : GraphModule) : Except String GraphInput := do
-  let (original, sites) ← (LinkedInput.decodeOperationsModule file.name file.nodes input.size).mapError
+  let (original, sites) ← (LinkedInput.decodeOperationsModule file.name file.nodes input.size input.absentKeys).mapError
     fun why => s!"{file.name}: {why}"
   return { input with files := input.files.push (file, original, sites), size := input.size + file.nodes.size }
 
@@ -311,19 +373,26 @@ structure CheckedGraph where
   nodes : Array ESTree.TopLevel
 
 /-- A checked layout of the graph and its guarantee against `baseline` in every
-world that satisfies `premises` (`checkLinkedMove`). Both programs include
+world that satisfies `promises` (`checkLinkedMove`). Both programs include
 the template objects' provider. -/
-structure CheckedLayout (premises : List HostPremise) (baseline : Program) where
+structure CheckedLayout (promises : List HostPromise) (baseline : Program) where
   installed : Program
-  preserves : Preserves (HostPremise.Worlds premises) baseline installed
+  strength : Strength
+  holds : strength.Holds (HostPromise.Worlds promises) baseline installed
+
+/-- The link of the original graph, and its incoming-region index once a check
+needs it: every check links the same original program. -/
+structure OriginalLink (p : Program) where
+  link : CheckedLink p World.probe []
+  incoming : Thunk (Option (IncomingRegions link.ready))
 
 /-- The graph between operations. Every check compares the current layout,
 `parts`, with the original one, `before` (`installed` with template objects),
 so a state depends only on the operations that were applied to it. `layout`
 is the guarantee of the last check. -/
 structure GraphState where
-  /-- The host premises that every move check assumes (`checkLinkedMove`). -/
-  premises : List HostPremise
+  /-- The host promises that every move check assumes (`checkLinkedMove`). -/
+  promises : List HostPromise
   entry : String
   nodes : Array ESTree.TopLevel
   parts : Array GraphPart
@@ -332,19 +401,22 @@ structure GraphState where
   before : Program
   installed : Program
   /-- The link of `installed`, shared by every check: each links the same program. -/
-  originalLink : Except String (CheckedLink installed World.probe [])
-  layout : CheckedLayout premises installed
+  originalLink : Except String (OriginalLink installed)
+  layout : CheckedLayout promises installed
 
 /-- Every accepted operation, a batch included, preserves the original graph. -/
 theorem GraphState.preservesBaseline (state : GraphState) :
-    Preserves (HostPremise.Worlds state.premises) state.installed state.layout.installed :=
-  state.layout.preserves
+    Preserves (HostPromise.Worlds state.promises) state.installed state.layout.installed :=
+  state.layout.holds.preserves
 
 private def GraphState.together (state : GraphState) (parts : Array GraphPart) : Program :=
   ⟨state.entry, parts.toList.flatMap (·.modules)⟩
 
-def GraphState.init (premises : List HostPremise) (entry : String) (input : GraphInput) :
+def GraphState.init (promises : List HostPromise) (entry : String) (input : GraphInput) :
     Except String GraphState := do
+  -- The modules decoded with `input.absentKeys`; the move checks assume exactly those promises.
+  unless input.absentKeys == HostPromise.importMetaAbsentKeys promises do
+    throw "the graph was decoded under other import.meta promises than the checks assume"
   let mut nodes := #[]
   let mut parts : Array GraphPart := #[]
   let mut templates := #[]
@@ -357,7 +429,8 @@ def GraphState.init (premises : List HostPremise) (entry : String) (input : Grap
     templates := templates ++ sites.toArray
     let part : GraphPart :=
       { file, base := nodes.size, original, modules := [original]
-        standIn := input.standIns.contains file.name }
+        standIn := input.standIns.contains file.name
+        absent := ModuleLocation.absentImportMetaKeys input.absentKeys file.nodes }
     parts := parts.push part
     nodes := nodes ++ file.nodes
   let before : Program := ⟨entry, parts.toList.flatMap (·.modules)⟩
@@ -365,9 +438,10 @@ def GraphState.init (premises : List HostPremise) (entry : String) (input : Grap
   -- A site keeps its binding wherever its unit moves, so both layouts read the
   -- one template object the registry allocates for it.
   let installed ← LinkedInput.installTemplates before templates.toList
-  return { premises, entry, nodes, parts, templates := templates.toList, uses, before, installed
-           originalLink := checkLink installed
-           layout := { installed, preserves := Preserves.refl _ installed } }
+  return { promises, entry, nodes, parts, templates := templates.toList, uses, before, installed
+           originalLink := (checkLink installed).map fun link =>
+             ⟨link, Thunk.mk fun _ => IncomingRegions.prepare? link.ready⟩
+           layout := { installed, strength := .runs, holds := Strength.Holds.refl .runs _ installed } }
 
 /-- Apply a rename to the part that holds its module. `facts` gives an
 original module's rename facts, so a caller renaming many bindings can scan
@@ -438,21 +512,22 @@ private def named (result : Except String α) : Except Refused α :=
 /-- Check the layout `parts` against the original graph: the linked schedules
 and every original module's public live cells. A refusal names graph-wide units. -/
 private def GraphState.check (state : GraphState) (parts : Array GraphPart) :
-    Except Refused (CheckedLayout state.premises state.installed) := do
+    Except Refused (CheckedLayout state.promises state.installed) := do
   let after := state.together parts
   named (checkGraph after)
   let candidate ← named (LinkedInput.installTemplates after state.templates)
   -- `checkProbePair state.installed candidate`, with the original side shared.
+  let shared ← named (state.originalLink.mapError ("original linker: " ++ ·))
   let pair : CheckedProbePair state.installed candidate :=
-    ⟨← named (state.originalLink.mapError ("original linker: " ++ ·)),
-      ← named ((checkLink candidate).mapError ("candidate linker: " ++ ·))⟩
+    ⟨shared.link, ← named ((checkLink candidate).mapError ("candidate linker: " ++ ·))⟩
   -- The schedule check may refuse first while public names also differ.
   let edges : Unit → List BackEdge := fun _ => state.before.modules.flatMap fun original =>
     let resolve := (EntryExports.resolve original.name ·)
     match resolve pair.before.linked, resolve pair.after.linked with
     | .ok a, .ok b => backEdges parts original after a b
     | _, _ => []
-  let ⟨_, preserves⟩ ← (checkLinkedMoveNaming state.premises pair (allowInitializerSwap := true)).mapError
+  let ⟨strength, ⟨_, holds⟩⟩ ← (checkLinkedMoveNaming state.promises pair (allowInitializerSwap := true)
+      (incoming := shared.incoming)).mapError
     fun (refused : ExactProjectedSwap.ExchangeRefusal) =>
       ({ reason := refused.reason, units := refused.units, backEdges := edges () } : Refused)
   for original in state.before.modules do
@@ -461,7 +536,7 @@ private def GraphState.check (state : GraphState) (parts : Array GraphPart) :
     unless decide (a.Perm b) do
       throw { reason := s!"{original.name}: {EntryExports.mismatch a b}", units := exportUnits original after a b
               backEdges := backEdges parts original after a b }
-  return { installed := candidate, preserves }
+  return { installed := candidate, strength, holds }
 
 /-- Apply `request` to `parts` without checking the layout. Also returns the
 graph-wide units it selects. `existing` is as for `GraphState.apply`. -/
@@ -523,11 +598,51 @@ private def GraphState.settle (state : GraphState) (parts : Array GraphPart) :
         | named => named }
     return { part with modules }
 
+/-- `planAll` in one plan per part, for a batch of moves that each leave
+their part's original module and declare their import list, into parts
+whose modules all have declared lists. Each move's checks run against the
+layout `GraphState.plan` would show it. `none` when the batch does not
+qualify or any check fails; `planAll` then plans move by move, which also
+names a refusal's move. -/
+private def GraphState.planDeclared? (state : GraphState) (parts : Array GraphPart)
+    (existing : List String) (moves : List MoveOperation) :
+    Option (Array GraphPart × List (List Nat)) := do
+  let mut taken : Std.HashSet String := Std.HashSet.ofList
+    ((state.together parts).modules.map (·.name))
+  let mut moved : Std.HashSet (Nat × Nat) := {}
+  let mut byPart : Std.HashMap Nat (Array MoveOperation) := {}
+  let mut selected := #[]
+  for request in moves do
+    guard (request.importOrder matches .declared _)
+    guard (validateModulePaths [request.target]).toBool
+    guard (request.target.endsWith ".mjs" && !taken.contains request.target)
+    guard (state.uses.checkTarget existing request.target).toBool
+    let index ← parts.findIdx? (·.modules.any (·.name == request.source))
+    let part ← parts[index]?
+    guard (request.source == part.file.name && !part.standIn)
+    guard (part.modules.all fun m => part.declared.contains m.name)
+    -- The original layout shows every unit-local condition; a unit an earlier
+    -- move of the batch took is no longer in the original module.
+    guard (request.checkSelection part.current part.file.name (some part.file.nodes)
+      part.absent).toBool
+    guard (request.units.all fun unit => !moved.contains (index, unit))
+    moved := request.units.foldl (fun s unit => s.insert (index, unit)) moved
+    taken := taken.insert request.target
+    byPart := byPart.insert index ((byPart.getD index #[]).push request)
+    selected := selected.push (request.units.map (part.base + ·))
+  let mut parts := parts
+  for (index, requests) in byPart.toList do
+    let part ← parts[index]?
+    parts := parts.set! index (← (part.moveAll requests.toList).toOption)
+  return (parts, selected.toList)
+
 /-- Apply `moves` to `parts` in order without checking any layout. A planning
 refusal names the position (from 1) of its move. -/
 private def GraphState.planAll (state : GraphState) (parts : Array GraphPart) (existing : List String)
     (moves : List MoveOperation) (retainRequests : Bool) :
     Except (Nat × String) (Array GraphPart × List (List Nat)) := do
+  if let some planned := state.planDeclared? parts existing moves then
+    return planned
   let mut parts := parts
   let mut selected := #[]
   for (request, k) in moves.zipIdx do
@@ -549,7 +664,7 @@ private def GraphState.batch (state : GraphState) (existing : List String) (move
       backEdges := refused.backEdges }
   let attempt (retainRequests : Bool) : Except Refusal (Array GraphPart × List (List Nat)) := do
     let (parts, selected) ← (state.planAll declared existing moves retainRequests).mapError
-      fun (k, why) => ({ reason := s!"move {k}: {why}", implicated := some [k] } : Refusal)
+      fun (k, why) => ({ reason := s!"move {k}: {why}", implicated := some [k], planned := true } : Refusal)
     return (← (state.settle parts).mapError (implicate selected), selected)
   let (plain, selected) ← attempt false
   let refusal ← match state.check plain with

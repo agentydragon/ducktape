@@ -26,9 +26,10 @@ The operator listed these directions without ranking them.
   creation, attachment and lifetime proposal against current Identity, setup and delivery behavior.
   The first implementation slice is a central Session that can continue with zero attachments.
 - [Kubernetes decoupling](#kubernetes_decoupling_design--how-far-to-decouple-from-kubernetes).
-  PolicyService stores Identities, policy sets and bindings in PostgreSQL. The durable Sandbox
-  record will also move to an Agentplane database. Its shape remains open.
-  [Workload credential registrations will move to PolicyService](service_and_storage_boundaries.md#where-does-workload-registration-end-and-provisioning-begin).
+  PolicyService stores Identities, policy sets, bindings and
+  [workload registrations](service_and_storage_boundaries.md#where-does-workload-registration-end-and-provisioning-begin)
+  in PostgreSQL. The durable Sandbox record will also move to an Agentplane database. Its shape
+  remains open.
 - [Organization work on GitHub Pages](#17-two-binaries-and-the-go-layout). The Go plan has no
   selected file moves left. Settings parity and test selection have concrete experiments.
 - [Authored Thread and diagnostic History](#agent_authored_conversations_design--conversations-agents-act-on-through-tools).
@@ -802,12 +803,10 @@ list contract.
 ### `ENVIRONMENT_TEMPLATE_CATALOGUE_DESIGN` — catalogue ownership and publication
 
 **Deferred decision; operator, 2026-10-31.** The first release can reuse existing environments
-without exposing creation/templates. **Storage decided (operator, 2026-12-04):** "Sandbox templates
-should move into database like sandboxes are going" (`SANDBOX_TEMPLATE_RECORD_DB`). Still open: who
-publishes the backend's full configurations, how `SandboxTemplate`s and app/deployment launch
-defaults become one coherent catalogue, and how revisions/snapshots are retained. **Publication
-decided (operator, 2026-12-05):** Git-authored Crossplane declarations write templates to the
-database (`SANDBOX_TEMPLATE_RECORD_DB`). No app dependency or new mandatory process is assumed. Full catalogue visibility and pinning approved configuration across
+without exposing creation/templates. Templates live in the Environments database, written from
+Git-authored `EnvironmentTemplate` declarations (operator, 2026-12-04 and 05). Still open: who
+publishes the backend's full configurations, how templates and app/deployment launch
+defaults become one coherent catalogue, and how revisions/snapshots are retained. No app dependency or new mandatory process is assumed. Full catalogue visibility and pinning approved configuration across
 restarts are accepted; storage/ownership and the explicit update interface remain to review.
 Revisit when selecting fresh-environment creation, not as a gate on Session delegation.
 
@@ -2852,7 +2851,7 @@ open within the Identity model:
   grant it PolicySets, and change or revoke those grants. The
   [sampler already delegates](../sampler/SPEC.md#identity-and-admission) for the recorded Identity.
   The trust boundary includes who may create or recreate the Identity, write a `WorkloadCredential` naming it
-  ([who writes](../docs/workload_authentication.md#workloadcredentials)) and bind policy to it; a UID pin in
+  ([who writes](../docs/workload_authentication.md#workload-registrations)) and bind policy to it; a UID pin in
   Dispatcher alone cannot override name-keyed bindings.
 - **Existing and Session-scoped identities.** A Session may name an authorized existing Identity,
   including its Environment's; it never deletes, or implicitly grants to, one it did not create. A
@@ -3603,7 +3602,7 @@ rollout before changing live addresses.
 ### `RUNNER_IDENTITY_LEGACY_CLEANUP` — retire only obsolete identity assumptions
 
 **Blocked on `RUNNER_STORE_SESSION_IDENTITY` rollout; public address cleanup remains with
-`DELIVERY_DESTINATION_CONTRACT` and its own caller gates.** Audit running/saved SandboxTemplates, pinned runner
+`DELIVERY_DESTINATION_CONTRACT` and its own caller gates.** Audit running/saved templates, pinned runner
 wheels and every caller before removing old per-Session-process assumptions and stale docs/protos.
 Do not delete retained runner stores, native conversations or History. Confirm exact UID/Session
 routing to the private store, suspended-queue retry and restart on the deployed images before retiring
@@ -3646,7 +3645,6 @@ flowchart LR
     IDENTITY_CLAIMS_RETIRE[Unscheduled: retire the Identity claims mechanism]
     ENVIRONMENT_SERVICE_SOLE_OWNER[EnvironmentService is the only reader and writer of Sandbox records]
     SANDBOX_RECORD_DB[Move the durable Sandbox record into an Agentplane database]
-    SANDBOX_TEMPLATE_RECORD_DB[Move SandboxTemplates into the Agentplane database, declared through Crossplane]
     ENVIRONMENT_RECORD_GRANULARITY[Deferred: reconsider the Environment record's granularity]
     ENVIRONMENT_ATTACHMENT_AUTH[Authenticate the Environment attachment, not a Kubernetes owner]
     WORKLOAD_CREDENTIAL_VERIFICATION_DESIGN[Decision: certificates and revocation instead of a per-request lookup?]
@@ -3654,13 +3652,11 @@ flowchart LR
     POLICY_WATCH_FRESHNESS -. partition behavior .-> WORKLOAD_CREDENTIAL_VERIFICATION_DESIGN
     ENVIRONMENT_SERVICE_SOLE_OWNER --> SANDBOX_RECORD_DB
     SANDBOX_RECORD_DB --> ENVIRONMENT_RECORD_GRANULARITY
-    SANDBOX_RECORD_DB -- same database and migration path --> SANDBOX_TEMPLATE_RECORD_DB
     SANDBOX_RECORD_DB -. if registration and Identity share a database .-> IDENTITY_CLAIMS_RETIRE
     KUBERNETES_DECOUPLING_DESIGN -. same direction .-> SANDBOX_RECORD_DB
     RECORD_COLOCATION_DESIGN -. owners' records in one database .-> IDENTITY_CLAIMS_RETIRE
     UID_CANONICAL_REFERENCES[Unscheduled: UIDs as canonical references, names for lookup]
     SANDBOX_RECORD_DB -. Environment references after the move .-> UID_CANONICAL_REFERENCES
-    SANDBOX_TEMPLATE_RECORD_DB -. template reference after the move .-> UID_CANONICAL_REFERENCES
     POLICY_DELETE_REFERENCED[Unscheduled: deleting a policy record that others name]
     RECORD_COLOCATION_DESIGN -. same block or cascade question .-> POLICY_DELETE_REFERENCED
     LINKED_DELETE_RULES[Decision: one deletion rule per kind of link]
@@ -3742,8 +3738,7 @@ and serve lookup and display. Stored references and requests between services ca
 [review inventory](service_and_storage_boundaries.md#where-a-name-is-the-durable-reference) lists
 the name references to switch, one PR each:
 
-- **Environment references:** the acting Identity after `SANDBOX_RECORD_DB`, the template after
-  `SANDBOX_TEMPLATE_RECORD_DB`.
+- **Environment references:** the acting Identity after `SANDBOX_RECORD_DB`, and the template.
 - **Policy catalog:** a binding's PolicySets, a rule's EgressCredential and a grant's
   KubernetesRoleSets; the name in the policy record key; unowned bindings and standing
   registrations that follow an Identity name.
@@ -3822,29 +3817,25 @@ the record is then one service's change. Since 2026-12-04, `orchestration_v1` (#
 Session Dispatcher (#22026, #22027, #22029) read and wake Sandboxes through EnvironmentService, and
 neither holds Sandbox RBAC. Sandbox record access left outside Environments:
 
-- **Policy Controller:** the `KubernetesEnvironments` fallback until it is deleted. Its launcher-grant,
-  Sandbox-grant and registration checks and its owner check for Sandbox-owned policy records read
-  EnvironmentService (#22170, #22197; staging sets `environment_service`).
 - **Session Dispatcher:** `sandboxes/api` constants only.
 - **Not record reads:** History ingress and the Dispatcher mailbox check that a credential's
   Kubernetes owner is a Sandbox (`ENVIRONMENT_ATTACHMENT_AUTH`). The Egress Role still grants
   Sandbox reads. KubeVirt launcher admission reads the VirtualMachine's Sandbox labels, not the
   Sandbox.
 
-Remaining slices, each its own PR: delete the Policy Controller's `KubernetesEnvironments` fallback; Bazel visibility
-keeping `sandboxes/api`, `sandboxreader` and `environments/lifecycle` inside Environments.
+Remaining slice: Bazel visibility keeping `sandboxes/api` and `environments/lifecycle` inside Environments.
+`sandboxreader` is already Go-internal to Environments (`environments/internal/sandboxreader`).
 **Exit:** nothing outside `environments/` can import the Sandbox API or readers, and no deployment
 outside Environments holds Sandbox RBAC except operator diagnostics roles.
 
 Bazel visibility goes last (checked 2026-12-05). Outside `environments/`, production code imports
-`sandboxes/api` for the Policy Controller reads, the two owner checks under
+`sandboxes/api` for the Policy Controller's Sandbox owner references, the two owner checks under
 `ENVIRONMENT_ATTACHMENT_AUTH`, the App's `IsValidSandboxName`, the Runtime proxy metadata keys and
 target template (Dispatcher, `environmentruntimeclient`), and `SuspendedByRequested` and
 `StopStageStopped`, which the Dispatcher compares with the EnvironmentDescriptor's `suspended_by`
-and `stop_stage` strings. About 20 tests in orchestration_v1, the App, Notification Service, identity
-auth, History, Policy Controller and the Dispatcher seed Sandbox objects directly and need
-Environments test support first. Constant moves alone do not change who reads the record, so they
-wait for the visibility PR.
+and `stop_stage` strings. Identity auth's SVID test support still builds Sandbox objects as
+credential owners. Constant moves alone do not change who reads the record, so they wait for the
+visibility PR.
 
 ### `SANDBOX_RECORD_DB` — move the durable Sandbox record into an Agentplane database
 
@@ -3869,35 +3860,13 @@ system-test fixture run it, and the Environments binary has no mirror and no oth
 Sandbox CR since 2026-12-05, when the 3 left from before the switch were deleted with their children orphaned.
 If registration shares a database with Identity, a reference could replace the Sandbox claim
 (`IDENTITY_CLAIMS_RETIRE`). Related: `KUBERNETES_DECOUPLING_DESIGN`.
-SandboxTemplates follow (`SANDBOX_TEMPLATE_RECORD_DB`).
 [Architecture review and Environment sketch](service_and_storage_boundaries.md#what-is-an-environment-across-backends)
 
 **Remaining: retire the CR** per [When a record leaves Kubernetes](service_and_storage_boundaries.md#what-the-review-can-change):
 
-1. Drop `record_store.serve_reads` and `authoritative` from the settings once the staging image pin has the
-   binary that accepts their absence, and the unread `mirrored_at` column in a migration of its own.
-2. Move the Environments tests and the EnvironmentService serving fixture, which the App, sampler, Dispatcher
-   and Runtime e2e tests start, off Sandbox CRs. Then drop `recordstore.Records.Authoritative`, the
-   controller's CR mode and the Policy Controller's `KubernetesEnvironments`.
-3. Delete the Sandbox CRD from `agentplane/crds`, then from the cluster by hand: its Kustomization does not
-   prune. Move or delete the manual `x/vm_kvm` cleanup probe, which still creates a Sandbox CR.
-
-### `SANDBOX_TEMPLATE_RECORD_DB` — move SandboxTemplates into the Agentplane database
-
-**Decided (operator, 2026-12-04):** "Sandbox templates should move into database like sandboxes are
-going". Sequenced after `SANDBOX_RECORD_DB`, reusing its database, write-through, import and
-authority switch. No shape was given, so carry today's `SandboxTemplate` over as for Sandboxes.
-
-**Publication decided (operator, 2026-12-05):** "The move of those templates - and probably environments too - should come with xplane CRs that
-configure them in DB, that's how the current ones should be managed". The move ships a template kind in
-`crossplane-provider-agentplane` ([`cluster/providers/agentplane`](../../cluster/providers/agentplane/README.md))
-that writes through new EnvironmentService template RPCs, as the Identity kind writes through
-PolicyService. The four staging templates that cdk8s generates and Flux applies today
-(`cluster/cdk8s/agentplane/staging.py`) become those declarations. Kubernetes readers to replace first:
-launcher-relay admission (its `MutatingPolicy` reads the template's Pod spec, `launcher_relay.py`),
-the App's `list` grant and the `claude-ai` diagnostics role. Sandboxes name templates; keep the
-names stable across the import. Catalogue questions beyond storage stay in
-`ENVIRONMENT_TEMPLATE_CATALOGUE_DESIGN`.
+Delete the Sandbox CRD from the cluster by hand: Flux orphaned it when the `agentplane-crds` Kustomization
+went. Do it once the deployed Environments image has no Sandbox informer (#22363). Nothing in the repository
+installs, reads or writes the CRD.
 
 ### `ENVIRONMENT_RECORD_GRANULARITY` — reconsider the Environment record's granularity
 
@@ -3914,8 +3883,8 @@ OwnerReference. That is what lets a local process attach.", the operator answere
 good". Registrations resolve to the Environment's current Identity. This changes the SPIFFE URI
 contract, Certificate admission and the receivers that require a Sandbox owner (History ingress,
 Dispatcher mailbox). Receivers accept the new form before issuers write it. The URI's contents and
-how revocation reaches receivers remain open (`WORKLOAD_CREDENTIAL_VERIFICATION_DESIGN`). Starts
-after the [PostgreSQL registration handoff](../docs/workload_registration_cutover.md).
+how revocation reaches receivers remain open (`WORKLOAD_CREDENTIAL_VERIFICATION_DESIGN`). Its
+prerequisite, workload registrations in PostgreSQL, landed on 2026-12-05.
 
 ### `WORKLOAD_CREDENTIAL_VERIFICATION_DESIGN` — decide whether certificates and revocation replace the per-request credential lookup
 

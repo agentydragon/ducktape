@@ -51,6 +51,7 @@ theorem Extends.freshCell {base s : State W} (h : Extends base s) {a : Addr}
 def Res.Keeps {α : Type} (base : State W) : Res W α → Prop
   | .ok _ s | .throw _ s | .unknown _ s => Extends base s
   | .fuel => True
+  | .violated _ => True
 
 theorem keeps_bind {α β : Type} {m : M W α} {f : α → M W β} {base s : State W}
     (hm : (m s).Keeps base) (hf : ∀ a s', m s = .ok a s' → Extends base s' → (f a s').Keeps base) :
@@ -60,7 +61,8 @@ theorem keeps_bind {α β : Type} {m : M W α} {f : α → M W β} {base s : Sta
           | .ok a s' => f a s'
           | .throw v s' => .throw v s'
           | .unknown why s' => .unknown why s'
-          | .fuel => .fuel :
+          | .fuel => .fuel
+          | .violated promise => .violated promise :
           Res W β).Keeps
       base
   cases h : m s with
@@ -71,6 +73,7 @@ theorem keeps_bind {α β : Type} {m : M W α} {f : α → M W β} {base s : Sta
   | unknown why s' =>
     rw [h] at hm; exact hm
   | fuel => trivial
+  | violated _ => trivial
 
 /-- What a sequence ended well with, step by step. -/
 theorem bind_ok {α β : Type} {m : M W α} {f : α → M W β} {s s' : State W} {b : β}
@@ -80,7 +83,8 @@ theorem bind_ok {α β : Type} {m : M W α} {f : α → M W β} {s s' : State W}
         | .ok a s' => f a s'
         | .throw v s' => .throw v s'
         | .unknown why s' => .unknown why s'
-        | .fuel => .fuel :
+        | .fuel => .fuel
+        | .violated promise => .violated promise :
         Res W β) =
       .ok b s' :=
     h
@@ -93,6 +97,8 @@ theorem bind_ok {α β : Type} {m : M W α} {f : α → M W β} {s s' : State W}
     rw [hm] at h'; cases h'
   | fuel =>
     rw [hm] at h'; cases h'
+  | violated _ =>
+    rw [hm] at h'; cases h'
 
 /-- A computation that reads the state and leaves it as it is. -/
 def Inert {α : Type} (m : M W α) : Prop :=
@@ -100,6 +106,7 @@ def Inert {α : Type} (m : M W α) : Prop :=
     match m s with
     | .ok _ s' | .throw _ s' | .unknown _ s' => s' = s
     | .fuel => True
+    | .violated _ => True
 
 theorem Inert.keeps {α : Type} {m : M W α} (h : Inert m) {base s : State W} (hb : Extends base s) :
     (m s).Keeps base := by
@@ -115,8 +122,6 @@ theorem Inert.ok {α : Type} {m : M W α} (h : Inert m) {s s' : State W} {a : α
 theorem inert_pure {α : Type} (a : α) : Inert (pure a : M W α) := fun _ => rfl
 
 theorem inert_getState : Inert (getState : M W (State W)) := fun _ => rfl
-
-theorem inert_throwVal {α : Type} (v : Val) : Inert (throwVal v : M W α) := fun _ => rfl
 
 theorem inert_throwErr {α : Type} (k : ErrorKind) (msg : String) : Inert (throwErr k msg : M W α) :=
   fun _ => rfl
@@ -136,10 +141,12 @@ theorem inert_bind {α β : Type} {m : M W α} {f : α → M W β} (hm : Inert m
         | .ok a s' => f a s'
         | .throw v s' => .throw v s'
         | .unknown why s' => .unknown why s'
-        | .fuel => .fuel :
+        | .fuel => .fuel
+        | .violated promise => .violated promise :
         Res W β) with
     | .ok _ s' | .throw _ s' | .unknown _ s' => s' = s
     | .fuel => True
+    | .violated _ => True
   have h := hm s
   cases hms : m s with
   | ok a s' =>
@@ -151,6 +158,7 @@ theorem inert_bind {α β : Type} {m : M W α} {f : α → M W β} (hm : Inert m
   | unknown why s' =>
     rw [hms] at h; exact h
   | fuel => trivial
+  | violated _ => trivial
 
 theorem inert_getObj (a : Addr) : Inert (getObj a : M W Obj) := by
   intro s
@@ -244,6 +252,13 @@ theorem alloc_ok {o : Obj} {s s' : State W} {a : Addr} (h : alloc o s = .ok a s'
     · exact ha'
   · cases h
 
+theorem alloc_region {o : Obj} {s s' : State W} {a : Addr} (h : alloc o s = .ok a s') :
+    a.region = s.region := by
+  unfold alloc at h
+  split at h
+  · cases h; rfl
+  · cases h
+
 theorem alloc_keeps (o : Obj) {base s : State W} (hb : Extends base s) :
     (alloc o s).Keeps base := by
   cases h : alloc o s with
@@ -253,6 +268,7 @@ theorem alloc_keeps (o : Obj) {base s : State W} (hb : Extends base s) :
   | unknown why s' =>
     unfold alloc at h; split at h <;> cases h; exact hb
   | fuel => trivial
+  | violated _ => trivial
 
 theorem newCell_ok {b : Binding} {s s' : State W} {a : Addr} (h : newCell b s = .ok a s') :
     s.cellAt a = none ∧ Extends s s' := by
@@ -279,6 +295,13 @@ theorem modifyObj_keeps (a : Addr) (f : Obj → Obj) {base s : State W} (hb : Ex
   rw [objAt_modify s a f a' hne]
   exact hb.objs a' o h
 
+theorem writeObj_keeps (a : Addr) (f : Obj → Obj) {base s : State W} (hb : Extends base s)
+    (ha : base.objAt a = none) : (writeObj a f s).Keeps base := by
+  unfold writeObj
+  split
+  · trivial
+  · exact modifyObj_keeps a f hb ha
+
 theorem setCell_keeps (a : Addr) (v : Val) {base s : State W} (hb : Extends base s)
     (ha : base.cellAt a = none) : (setCell a v s).Keeps base := by
   refine ⟨hb.objs, fun a' b h => ?_, hb.out, hb.region, hb.world⟩
@@ -297,6 +320,7 @@ theorem newCell_keeps (b : Binding) {base s : State W} (hb : Extends base s) :
   | unknown why s' =>
     unfold newCell at h; split at h <;> cases h; exact hb
   | fuel => trivial
+  | violated _ => trivial
 
 theorem newCells_keeps (bs : List (Name × Binding)) {base s : State W} (hb : Extends base s) :
     (newCells bs s).Keeps base := by
@@ -377,7 +401,7 @@ theorem makeClassMethod_keeps (env : Env) (home : Addr) (key : PropertyKey) (aff
   cases key with
   | str => exact makeFunc_keeps _ f hb _
   | wellKnownSymbol => exact makeFunc_keeps _ f hb _
-  | symbol => exact (inert_unknown _).keeps hb
+  | symbol | registeredSymbol => exact (inert_unknown _).keeps hb
 
 /-- A property defined on an object that `base` does not have. -/
 theorem defineOwn_keeps (a : Addr) (k : PropertyKey) (d : Desc) {base s : State W}
@@ -390,7 +414,7 @@ theorem defineOwn_keeps (a : Addr) (k : PropertyKey) (d : Desc) {base s : State 
   · exact (inert_unknown _).keeps hb1
   · refine keeps_bind ((inert_lift _).keeps hb1) fun r s2 _ hb2 => ?_
     split
-    · exact modifyObj_keeps a _ hb2 ha
+    · exact writeObj_keeps a _ hb2 ha
     · exact (inert_throwErr _ _).keeps hb2
 
 /-- Literal class keys cannot observe the surrounding state. -/
@@ -720,6 +744,7 @@ theorem Extends.but {s s' : State W} (h : Extends s s') (c : Option Addr) : Exte
 def Res.KeepsBut {α : Type} (c : Option Addr) (base : State W) : Res W α → Prop
   | .ok _ s | .throw _ s | .unknown _ s => ExtendsBut c base s
   | .fuel => True
+  | .violated _ => True
 
 theorem Inert.keepsBut {α : Type} {m : M W α} (h : Inert m) (c : Option Addr) {base s : State W}
     (hb : Extends base s) : (m s).KeepsBut c base := by
@@ -738,7 +763,8 @@ theorem keepsBut_bind_inert {α β : Type} {m : M W α} {f : α → M W β} {c :
           | .ok a s' => f a s'
           | .throw v s' => .throw v s'
           | .unknown why s' => .unknown why s'
-          | .fuel => .fuel :
+          | .fuel => .fuel
+          | .violated promise => .violated promise :
           Res W β).KeepsBut
       c base
   cases h : m s with
@@ -755,6 +781,7 @@ theorem keepsBut_bind_inert {α β : Type} {m : M W α} {f : α → M W β} {c :
   | unknown why s' =>
     rw [h] at hm; exact hm
   | fuel => trivial
+  | violated _ => trivial
 
 /-- Steps that keep everything, then one that keeps all but `c`. -/
 theorem keeps_bind_but {α β : Type} {m : M W α} {f : α → M W β} {c : Option Addr} {base s : State W}
@@ -765,7 +792,8 @@ theorem keeps_bind_but {α β : Type} {m : M W α} {f : α → M W β} {c : Opti
           | .ok a s' => f a s'
           | .throw v s' => .throw v s'
           | .unknown why s' => .unknown why s'
-          | .fuel => .fuel :
+          | .fuel => .fuel
+          | .violated promise => .violated promise :
           Res W β).KeepsBut
       c base
   cases h : m s with
@@ -776,6 +804,7 @@ theorem keeps_bind_but {α β : Type} {m : M W α} {f : α → M W β} {c : Opti
   | unknown why s' =>
     rw [h] at hm; exact hm.but c
   | fuel => trivial
+  | violated _ => trivial
 
 theorem setCell_keepsBut (c : Addr) (v : Val) {base s : State W} (hb : Extends base s) :
     (setCell c v s).KeepsBut (some c) base := by

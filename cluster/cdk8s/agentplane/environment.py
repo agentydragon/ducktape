@@ -189,9 +189,6 @@ class ActionsProps:
     orchestration_v1: OrchestrationProps | None = None
     # None offers no existing-environment Session delegation groups.
     session_delegation: SessionDelegationProps | None = None
-    # Manage Action-box registrations through PolicyService; its `workload_writer_namespaces.actions` must cover
-    # the namespace.
-    policy_service_workload_writer: bool = False
 
 
 @dataclass(frozen=True)
@@ -228,7 +225,6 @@ class Environment:
     # relay for their KubeVirt launchers (launcher_relay.py).
     vm_sandboxes: bool
     history_event_block_writes: bool = False
-    sandbox_policy_service_workload_writer: bool = False
     # Deployment-published runtime facts shared with the co-hosted discovery service.
     runtime_catalog: Catalog | None = None
     # Static services that should retain replicas across hosts.

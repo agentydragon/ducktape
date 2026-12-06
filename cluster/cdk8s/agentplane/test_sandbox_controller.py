@@ -284,14 +284,6 @@ def test_environment_receiver_can_watch_policy_and_mutate_only_desired_state(
     for resource in ("policysets", "policybindings", "policybindings/status"):
         assert not verbs("agentplane.allegedly.works", resource)
     assert verbs("", "serviceaccounts") == {"get", "list", "watch"}
-    assert verbs("agentplane.allegedly.works", "workloadcredentials") == {
-        "get",
-        "list",
-        "watch",
-        "create",
-        "update",
-        "delete",
-    }
 
 
 def test_runtime_proxy_receiver_limits_service_grants_and_separates_binding_identity(

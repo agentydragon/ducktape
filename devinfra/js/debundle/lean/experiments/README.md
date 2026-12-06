@@ -1,6 +1,6 @@
 # Experiments: what it costs to go further
 
-Start with the [Bazel commands](../README.md). The sections below record proof and workload experiments at the time they were run. For current commands and certificate coverage, see the [splitter contract](../approaches/ordered_plan/README.md#request-a-corejs-guarantee).
+Start with the [Bazel commands](../README.md). The sections below record proof and workload experiments at the time they were run. For current commands and certificate coverage, see the [splitter contract](../x/ordered_plan/README.md#request-a-corejs-guarantee).
 Line counts are Lean code lines (no comments, no blank lines).
 
 ## 1. Sound plans without a spec
@@ -20,7 +20,7 @@ eager read and the translation validator's verdict, and runs the unsafe output i
 
 ## 4. How much does Lean's own automation write?
 
-[`Automation.lean`](../Experiments/Automation.lean), the lemmas that took the most iterations by hand:
+`Experiments/Automation.lean` (deleted; recorded here), the lemmas that took the most iterations by hand:
 
 | Lemma                                         | `grind` unaided | with a little scaffolding                                                    |
 | --------------------------------------------- | --------------- | ---------------------------------------------------------------------------- |
@@ -44,16 +44,14 @@ pinned in [`lean-toolchain`](../lean-toolchain).
 ```sh
 p=devinfra/js/debundle/lean
 (cd "$p/translation" && cp package.json.in package.json && npm ci --no-audit --no-fund)
-(cd "$p" && lake build lowersplit replicate_plan)
+(cd "$p" && lake build split_diagnostic)
 BUNDLES_DIR="$out" "$p/lowering/scale.sh"
-BUNDLES_DIR="$out" "$p/lowering/scale.sh" replicate
 ```
 
 [`scale.sh`](../lowering/scale.sh) measures diagnostic checks on contiguous
 blocks. It derives unit counts from the staged ASTs and caps each run at 240 s.
-The normal mode includes lodash prefixes. The replication mode runs the [planner benchmark](../Experiments/ReplicatePlan.lean)
-on renamed copies of the original footprints. It does not emit modules. The table distinguishes checker
-refusals, timeouts and execution errors. Override `LOWERSPLIT` or `REPLICATE_PLAN` to select a different binary.
+The workload includes lodash prefixes. The table distinguishes checker
+refusals, timeouts and execution errors. Override `SPLIT_DIAGNOSTIC` to select a different binary.
 
 ### Historical results
 
@@ -171,7 +169,7 @@ The bundles also contain statements that assign to a top-level name (lodash 1, a
 - A proof about the analysis. `Lower.lean` is `partial` over untyped JSON, so the kernel cannot run it and Lean cannot prove things about it.
   The principled endpoint is a typed ESTree with structural recursion: then `decide` can run the analysis inside the kernel and the certificate covers parse output → footprints → plan.
 - A semantics. The frame assumption is unchanged. Only its _footprint side_ moved into Lean.
-- Imports from outside modules, top-level reassignment, and `import.meta`: rejected or guarded, not modeled. `lowersplit` keeps a bundle's `import` statements in the entry and writes them first; that this keeps the order of evaluation is argued in the [README](../approaches/ordered_plan/README.md#what-is-not-proved), not proved.
+- Imports from outside modules, top-level reassignment, and `import.meta`: rejected or guarded, not modeled. `lowersplit` keeps a bundle's `import` statements in the entry and writes them first; that this keeps the order of evaluation is argued in the [README](../x/ordered_plan/README.md#what-is-not-proved), not proved.
 
 ### Public bundle inputs
 
@@ -189,7 +187,7 @@ Compare their footprints with `bb run "$p/lowering:compare_footprints" -- "$out/
 
 ## 7. Library placement experiments
 
-Current end-to-end certificate tests use committed plans and check both publication and disk verification. [Fixture certificates and commands](../approaches/ordered_plan/README.md#request-a-corejs-guarantee)
+Current end-to-end certificate tests use committed plans and check both publication and disk verification. [Fixture certificates and commands](../x/ordered_plan/README.md#request-a-corejs-guarantee)
 
 The scheduled diagnostic sweep and its preview runner have been retired. The counts below are historical results from 2,892 placements of six bundles; the result files remain archived under [split results](../integration/library_splits/results), but there are no runnable sweep targets.
 
@@ -487,7 +485,7 @@ The ordered-plan move census (`ordered_plan_move_census`, which counts candidate
 
 ```sh
 bb run //devinfra/js/debundle/lean/translation:dump_ast -- /path/to/bundle.mjs --opaque-captures > bundle.json
-bb run //devinfra/js/debundle/lean:ordered_plan_move_census -- --moves-ast bundle.json
+bb run //devinfra/js/debundle/lean/x/ordered_plan:ordered_plan_move_census -- --moves-ast bundle.json
 ```
 
 The JSON report counts executable source units, excluding static imports, export lists, empty statements and `debugger`. It defaults to the production `empty` host profile and does not link providers. For library splits or Excalidraw, pass `--host-contract` with a JSON file containing `{ "profile": "ecmascript" }` or `{ "profile": "browser-page" }` respectively. The stable-intrinsic contracts accepted by `lowersplit` select the same profiles here; their additional premises do not change this syntactic census. For Node comparison programs only, `--node-recording` explicitly selects the recorded host. The report includes `hostProfile`. `inert` and `allocate` are disjoint, `opaque` overlaps them, and `other` means neither rule applies, not that an effect was observed. `refused` counts units neither lowering accepts and remains in the denominator; `problems` contains the first 20 reasons. `may_move` over `may_move_denominator` is the individual candidate share, not the share of pairs that pass `MayMove`: allocation-only units also need disjoint binding reads to commute. This diagnostic is not a split certificate. Its linked lowering and refusal policy differ from the historical census, so compare changes with a baseline from the same tool.

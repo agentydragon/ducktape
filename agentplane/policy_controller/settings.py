@@ -23,15 +23,6 @@ class ClaimOwnerKind(StrEnum):
     CONNECTION = "connection"
 
 
-class WorkloadRegistrationStore(StrEnum):
-    """Where workload registrations live. CLEANUP(added 2026-12-05): remove with the native WorkloadCredential path
-    once staging runs DATABASE."""
-
-    KUBERNETES = "kubernetes"
-    # The first start abandons the native records: their workloads request new registrations.
-    DATABASE = "database"
-
-
 class WorkloadWriterNamespaces(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -138,24 +129,20 @@ class Settings(BaseModel):
     workload_issuer: str | None = Field(
         default=None,
         min_length=1,
-        description="cert-manager ClusterIssuer that signs WorkloadCredentials' certificates; set with workload_namespaces.",
+        description="cert-manager ClusterIssuer that signs workload registrations' certificates; set with workload_namespaces.",
     )
     workload_namespaces: Set[str] = Field(
         default_factory=frozenset,
-        description="Namespaces whose WorkloadCredentials this controller issues; empty issues none.",
-    )
-    workload_registrations: WorkloadRegistrationStore = Field(
-        default=WorkloadRegistrationStore.KUBERNETES,
-        exclude_if=lambda value: value is WorkloadRegistrationStore.KUBERNETES,
-        description="Where workload registrations live; DATABASE requires workload_issuer.",
+        description="Namespaces whose workload registrations this controller issues; empty issues none.",
     )
 
-    # CLEANUP(added 2026-12-05): required once staging sets it; without it the Sandbox checks read Sandbox custom
-    #   resources.
     environment_service: EnvironmentServicePeer | None = Field(
         default=None,
         exclude_if=lambda value: value is None,
-        description="EnvironmentService, which answers the Sandbox checks of launcher grants, Sandbox grants and registrations.",
+        description=(
+            "EnvironmentService, which answers the Sandbox checks of launcher grants, Sandbox grants and registrations, "
+            "and Kubernetes mode's owner checks; required in Kubernetes mode. Without it the Sandbox checks fail."
+        ),
     )
 
     database_max_connections: int = Field(
@@ -193,12 +180,12 @@ class Settings(BaseModel):
         if self.kubernetes_enabled:
             if not self.subject_namespaces or self.accounts_namespace is None:
                 raise ValueError("Kubernetes mode requires subject_namespaces and accounts_namespace")
+            if self.environment_service is None:
+                raise ValueError("Kubernetes mode requires environment_service")
         elif self.subject_namespaces or self.accounts_namespace or self.workload_issuer or self.workload_namespaces:
             raise ValueError("Kubernetes settings require kubernetes_enabled")
         if (self.workload_issuer is None) != (not self.workload_namespaces):
             raise ValueError("workload_issuer and workload_namespaces are set together")
-        if self.workload_registrations is WorkloadRegistrationStore.DATABASE and self.workload_issuer is None:
-            raise ValueError("database workload_registrations requires workload_issuer")
         for namespaces in self.workload_reader_namespaces.values():
             if not namespaces or not namespaces <= self.workload_namespaces:
                 raise ValueError("each workload reader scope requires at least one issuer namespace")

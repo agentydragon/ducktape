@@ -205,7 +205,7 @@ impl VendorResolutionPlan {
 
     /// Replacement package of every swapped chunk export, by chunk. Facts
     /// derived from those exports' bundled bodies rest on the swap's
-    /// equivalence promise (SPEC.md § Vendor swap equivalence).
+    /// equivalence promise (rust_pipeline/SPEC.md § Vendor swap equivalence).
     pub fn replacement_packages(&self) -> BTreeMap<ChunkId, BTreeMap<String, String>> {
         let full = self.full_swaps.iter().map(|swap| {
             (

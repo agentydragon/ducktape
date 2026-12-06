@@ -115,14 +115,14 @@ private def testRetainedOpaque : IO Unit := do
       sourceOrdinals := rfl
       sourceProjection := LinkedInput.sourceItemOrdinalsPermProjections items }
   let indexed ← IO.ofExcept (AuthenticatedSource.checkIndexedSource decoded)
-  let bundle := CheckedSplit.summarize baseline
+  let bundle := OrderPreservingSplit.summarize baseline
   let request : EsmSplit.Spec :=
     { entry := entry.name
       modules := [(entry.name, [.stmt 1, .stmt 2]), ("worker.mjs", [.stmt 0])]
       sequential := true
       order := ["worker.mjs"] }
   let built ← IO.ofExcept
-    (IndexedInlineConstructor.constructWithPlan indexed bundle request (EsmSplit.mkPlan bundle request))
+    (PlacementConstructor.constructWithPlan indexed bundle request (EsmSplit.mkPlan bundle request))
   checkModule built.program entry.name [1, 2] [⟨"worker.mjs", [("seed", "seed")]⟩]
   checkModule built.program "worker.mjs" [0] []
   let some [("result", resultCell)] := exports World.probe baseline
@@ -159,7 +159,32 @@ private def testReversedStartupImports : IO Unit := do
   if (checkLinkedMove [] pair (allowInitializerSwap := true)).isOk then
     throw (IO.userError "accepted reversed startup effects across two original modules")
 
+/-- `Symbol.for` of a string literal is the registry's symbol, which no unit's state decides, so under
+`unreplaced-Symbol` either registration of one key can run ahead of a logging prologue. -/
+private def testRegistryAhead : IO Unit := do
+  let register := StableIntrinsic.unreplacedSymbol.registryExpr "app.element"
+  let units : List (Nat × CoreJS.Stmt) :=
+    [(0, .expr (.prim .log [.str "prologue"])), (1, .decl .const "a" register), (2, .decl .const "b" register)]
+  let exported := [("a", "a"), ("b", "b")]
+  let before : Program := ⟨"entry.mjs", [⟨"entry.mjs", [], units, exported⟩]⟩
+  for (unit, name) in [(1, "a"), (2, "b")] do
+    let target := s!"{name}.mjs"
+    let after : Program :=
+      ⟨"entry.mjs",
+        [⟨"entry.mjs", [⟨target, [(name, name)]⟩], units.filter (·.1 != unit), exported⟩,
+          ⟨target, [], units.filter (·.1 == unit), [(name, name)]⟩]⟩
+    let pair ← IO.ofExcept (checkProbePair before after)
+    match checkLinkedMove [] pair (allowInitializerSwap := true) with
+    | .ok _ => throw (IO.userError s!"accepted registration {unit} ahead without a premise")
+    | .error why =>
+      unless (why.splitOn "may throw ahead").length > 1 do
+        throw (IO.userError s!"unexpected refusal of registration {unit}: {why}")
+    match checkLinkedMove [.intrinsic .unreplacedSymbol] pair (allowInitializerSwap := true) with
+    | .ok _ => pure ()
+    | .error why => throw (IO.userError s!"refused registration {unit} ahead of the prologue: {why}")
+
 def test : IO Unit := do
+  testRegistryAhead
   testReversedStartupImports
   testChain
   testRequestedOrder

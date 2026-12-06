@@ -1,4 +1,4 @@
-// Package api defines Agentplane's v1alpha1 Sandbox and SandboxTemplate Kubernetes API.
+// Package api defines the Sandbox record that EnvironmentService stores and the template spec Sandboxes start from.
 //
 // +kubebuilder:object:generate=true
 // +groupName=agentplane.allegedly.works

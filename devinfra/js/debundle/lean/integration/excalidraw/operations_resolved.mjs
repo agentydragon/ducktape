@@ -5,8 +5,9 @@
 // units stay in their chunk. Test arguments (`--test_arg`) are passed to the
 // CLI: `--sequential` (skip the batch) and `--exclude CHUNK::OWNER` (leave an
 // owner in its chunk) after `--placements`, anything else as leading flags,
-// for example `--host-profile standard-globals --host-premise ID`. Writes `report.json` to the
-// undeclared outputs.
+// for example `--host-promise ID`. The targets pass
+// `--host-promise standard-globals --host-promise import-meta-absent-env`.
+// Writes `report.json` to the undeclared outputs.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -51,6 +52,8 @@ const elapsedMs = Math.round(performance.now() - start);
 assert.ifError(result.error);
 assert.equal(result.signal, null, result.stderr);
 const verdict = JSON.parse(result.stdout);
+// A rejected invocation (for example an unknown flag) has no per-operation outcomes.
+assert(verdict.refused, verdict.reason);
 const owner = ({ chunk, owner, units }) => ({ chunk, owner, units: units.length });
 const isRename = ({ request }) => request.op === "rename";
 const renameRefusals = verdict.refused.filter(isRename);
@@ -58,12 +61,19 @@ const refusedRenames = {};
 for (const { category } of renameRefusals) refusedRenames[category] = (refusedRenames[category] ?? 0) + 1;
 const report = {
   status: verdict.status,
-  hostPremises: verdict.hostAssumptions?.premises.map(({ id, source }) => `${id} (${source})`),
+  hostPromises: verdict.hostPromises?.map(({ id, impliedBy }) => (impliedBy ? `${id} (implied by ${impliedBy})` : id)),
   exitCode: result.status,
   elapsedMs,
   reason: verdict.reason,
   batchRefusal: verdict.batchRefusal,
-  accepted: (verdict.moves ?? []).map(owner),
+  // Accepted moves and the guarantee levels of their checks are in the same order.
+  accepted: (verdict.moves ?? []).map((move, i) => ({
+    ...owner(move),
+    level: verdict.guarantees?.[i]?.level,
+    coverage: verdict.guarantees?.[i]?.coverage,
+  })),
+  guarantee: verdict.guarantee,
+  reference: verdict.reference,
   // A refused run of owners is one refusal whose request lists its `moves`.
   refused: verdict.refused
     .filter((refusal) => !isRename(refusal))
@@ -94,10 +104,24 @@ const backEdgeOwners = report.refused.filter(({ missingDependencies }) => missin
 console.log(
   JSON.stringify({
     status: report.status,
-    hostPremises: report.hostPremises,
+    hostPromises: report.hostPromises,
     elapsedMs,
     accepted: report.accepted.length,
     acceptedUnits: report.accepted.reduce((sum, move) => sum + move.units, 0),
+    guarantee: report.guarantee,
+    levels: Object.fromEntries(
+      Object.entries(Object.groupBy(report.accepted, ({ level }) => level)).map(([level, moves]) => [
+        level,
+        moves.length,
+      ])
+    ),
+    coverage: Object.fromEntries(
+      Object.entries(Object.groupBy(report.accepted, ({ coverage }) => coverage)).map(([coverage, moves]) => [
+        coverage,
+        moves.length,
+      ])
+    ),
+    reference: report.reference,
     refused: report.refused.length,
     renamed: report.renames.length,
     refusedRenames,

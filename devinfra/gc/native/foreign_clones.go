@@ -31,7 +31,7 @@ type cloneSnapshot struct {
 
 type foreignClone struct {
 	root, upstream, remoteURL string
-	checkPRs                  bool
+	githubRepo                string
 	bases                     []baseFinding
 	discoveredRoots           []string
 }
@@ -220,8 +220,9 @@ func discoverForeignClones(ctx context.Context, repo gitRepository, trees []gitW
 			name = "origin"
 		}
 		upstream := matching[name][0]
+		githubRepo, _ := githubRepositoryIdentity(upstream)
 		result = append(result, foreignClone{
-			root: root, upstream: name, remoteURL: upstream, checkPRs: slices.Contains(remotes[repo.remote], upstream),
+			root: root, upstream: name, remoteURL: upstream, githubRepo: githubRepo,
 			bases: roots[root], discoveredRoots: paths,
 		})
 	}
@@ -264,6 +265,7 @@ func (c foreignClone) snapshot(ctx context.Context, known []gitWorktree) (cloneS
 	if err != nil {
 		return snapshot, err
 	}
+	snapshot.repo.githubRepository = c.githubRepo
 	members, err := snapshot.repo.worktrees(ctx)
 	if err != nil {
 		return snapshot, err
@@ -370,12 +372,16 @@ type clonePRResult struct {
 
 type clonePRCache struct {
 	mu   sync.Mutex
-	refs map[string]*clonePRResult
+	refs map[clonePRKey]*clonePRResult
+}
+
+type clonePRKey struct {
+	repository, ref string
 }
 
 // Each worker claims only the names it introduces. A different clone can use
 // a shared name as soon as its batch arrives, even if other batches are slow.
-func (cache *clonePRCache) check(ctx context.Context, repo gitRepository, refs []gitBranch, lookup pullRequests, events chan<- any) map[string]pullRequestStatus {
+func (cache *clonePRCache) check(ctx context.Context, repo gitRepository, repository string, refs []gitBranch, lookup pullRequests, events chan<- gitEvent) map[string]pullRequestStatus {
 	if lookup == nil {
 		return nil
 	}
@@ -386,10 +392,11 @@ func (cache *clonePRCache) check(ctx context.Context, repo gitRepository, refs [
 		if !strings.HasPrefix(ref.ref, "refs/heads/") {
 			continue
 		}
-		result := cache.refs[ref.ref]
+		key := clonePRKey{repository: repository, ref: ref.ref}
+		result := cache.refs[key]
 		if result == nil {
 			result = &clonePRResult{ready: make(chan struct{})}
-			cache.refs[ref.ref] = result
+			cache.refs[key] = result
 			claimed = append(claimed, ref.ref)
 		}
 		results[ref.ref] = result
@@ -412,7 +419,7 @@ func (cache *clonePRCache) check(ctx context.Context, repo gitRepository, refs [
 }
 
 func fetchClonePRs(ctx context.Context, repo gitRepository, claimed []string, results map[string]*clonePRResult,
-	lookup pullRequests, events chan<- any,
+	lookup pullRequests, events chan<- gitEvent,
 ) {
 	batches := make(chan pullRequestBatch)
 	go func() {
@@ -431,7 +438,7 @@ func fetchClonePRs(ctx context.Context, repo gitRepository, claimed []string, re
 		for _, ref := range batch.refs {
 			if result := pending[ref]; result != nil {
 				status, ok := batch.results[ref]
-				if !ok && batch.err != nil {
+				if !ok {
 					status.unknown = true
 				}
 				result.status = status
@@ -440,11 +447,9 @@ func fetchClonePRs(ctx context.Context, repo gitRepository, claimed []string, re
 			}
 		}
 	}
-	// An errored lookup that omitted a ref cannot prove that it has no open PR.
+	// A GitHub lookup that omitted a ref cannot prove that it has no open PR.
 	for _, result := range pending {
-		if lookupErr != nil {
-			result.status.unknown = true
-		}
+		result.status.unknown = true
 		close(result.ready)
 	}
 	if lookupErr != nil && ctx.Err() == nil {
@@ -459,7 +464,7 @@ type cloneRemovalJob struct {
 	prs      map[string]pullRequestStatus
 }
 
-func runForeignClones(ctx context.Context, repo gitRepository, trees []gitWorktree, plan gitPlan, events chan<- any) {
+func runForeignClones(ctx context.Context, repo gitRepository, trees []gitWorktree, plan gitPlan, events chan<- gitEvent) {
 	source := trees[0].path
 	detached, receiptErr := loadDetachedClones(plan.cloneRecoveryDir, source)
 	if receiptErr != nil {
@@ -519,7 +524,7 @@ func runForeignClones(ctx context.Context, repo gitRepository, trees []gitWorktr
 		}()
 	}
 
-	prsCache := clonePRCache{refs: map[string]*clonePRResult{}}
+	prsCache := clonePRCache{refs: map[clonePRKey]*clonePRResult{}}
 	var scans errgroup.Group
 	scans.SetLimit(2)
 	for _, clone := range clones {
@@ -538,8 +543,8 @@ func runForeignClones(ctx context.Context, repo gitRepository, trees []gitWorktr
 				return nil
 			}
 			var prs map[string]pullRequestStatus
-			if clone.checkPRs {
-				prs = prsCache.check(ctx, repo, snapshot.refs, plan.lookup, events)
+			if clone.githubRepo != "" {
+				prs = prsCache.check(ctx, snapshot.repo, clone.githubRepo, snapshot.refs, plan.lookup, events)
 			}
 			if ctx.Err() != nil {
 				return nil
@@ -558,7 +563,7 @@ func runForeignClones(ctx context.Context, repo gitRepository, trees []gitWorktr
 	_ = scans.Wait()
 }
 
-func removeForeignClone(ctx context.Context, repo gitRepository, job cloneRemovalJob, recoveryDir, source string, events chan<- any) {
+func removeForeignClone(ctx context.Context, repo gitRepository, job cloneRemovalJob, recoveryDir, source string, events chan<- gitEvent) {
 	outcome := gitRemoval(job.finding, job.clone.remove(ctx, repo, job.snapshot, job.prs, recoveryDir, source))
 	events <- outcome
 	if outcome.status == removed {

@@ -19,11 +19,10 @@ that configuration before rolling back to an image that cannot decode it.
 the App has no raw-proxy grant. The Sessions binary serves neither EnvironmentService nor the proxy
 and Executor, and starts no direct Runtime watches.
 
-Reconciles `Sandbox` into retained state and optional workspace PVCs and, while running as the
-`Identity` its spec names, one Pod or KubeVirt VM from the template it names. Contract: [`SPEC.md`](SPEC.md). The CRDs are in
-[`agentplane/crds`](../crds/BUILD.bazel). The integration app submits Sandbox desired state and
-operator grants through the Kubernetes API; this controller reconciles each Sandbox and owns its
-status. Each runner serves mTLS on its workload network, and the Environments proxy connects to the
+Reconciles each Sandbox, a row of the Environments database, into retained state and optional workspace
+PVCs and, while running as the `Identity` its spec names, one Pod or KubeVirt VM from the template it names.
+Contract: [`SPEC.md`](SPEC.md). Requesters write Sandbox desired state through EnvironmentService; this
+controller reconciles each Sandbox and owns its status. Each runner serves mTLS on its workload network, and the Environments proxy connects to the
 current incarnation using its per-incarnation certificate. The elected Controller observes Runtime
 facts directly with a narrow SVID; that authenticated watch binds the current workload UID before
 publishing facts, while proxy watches cannot select or replace the binding. History and telemetry
@@ -63,15 +62,15 @@ A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) co
   check them directly. The pinned upstream `controller-gen` binary and Go SDK run with declared
   Bazel inputs, so no generated Go file is committed.
 - [`controller.go`](internal/controller/controller.go): one reconcile per `Sandbox`. Its VM, VMI, ConfigMap,
-  WorkloadCredential, Pods and state PVC (by the Sandbox label) map back to it; a template's record store notice
+  Pods and state PVC (by the Sandbox label) map back to it; a template's record store notice
   ([`templates.go`](internal/controller/templates.go)) retries the Sandboxes naming it, and an Identity change
-  retries every Sandbox. Every object the controller makes for a
-  Sandbox also carries the Sandbox's UID label (`agentplane.allegedly.works/sandbox-uid`), which names its
+  retries every Sandbox. A start waiting for its credential retries until PolicyService reports it issued.
+  Every object the controller makes for a Sandbox also carries the Sandbox's UID label (`agentplane.allegedly.works/sandbox-uid`), which names its
   Sandbox without an owner reference or the name.
 - [`teardown.go`](internal/controller/teardown.go): a deleted Sandbox's Pod and VM, then its PVCs and launch
   ConfigMap, found by the UID label, deleted before the Sandbox's record goes.
-- [`records.go`](internal/controller/records.go): where the controller reads, writes and releases Sandbox records:
-  the rows, or the custom resources in tests that leave `Rows` unset.
+- [`records.go`](internal/controller/records.go): the controller reads Sandboxes from their rows and every other kind
+  from the API server, and requeues each Sandbox whose row changes.
 - [`vm.go`](internal/controller/vm.go): a VM Sandbox's VirtualMachine (types from `kubevirt.io/api`), its run strategy,
   and the VMI and virt-launcher Pod its status comes from.
 - [`internal/runtimecredentials`](internal/runtimecredentials): credential decisions, Identity subject fences
@@ -87,10 +86,10 @@ A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) co
   the next start; a running incarnation with one is replaced.
 - [`cmd/main.go`](cmd/main.go): the manager, its cache limited to one namespace.
 - [`cache.go`](internal/controller/cache.go): the cache holds only objects carrying the Sandbox label (ConfigMaps,
-  and the other kinds it creates or watches), every Identity and WorkloadCredential in the
-  namespace and Pod Events. Runtime facts come only from direct in-memory observation. The
-  Controller does not read per-Sandbox connection Leases or create per-Sandbox routing Services or
-  EndpointSlices; its Lease permission is for leader election.
+  and the other kinds it creates or watches), every Identity in the namespace and Pod Events.
+  Runtime facts come only from direct in-memory observation. The Controller does not read
+  per-Sandbox connection Leases or create per-Sandbox routing Services or EndpointSlices; its
+  Lease permission is for leader election.
   RBAC cannot select by label, so the Role
   still grants `list`/`watch` on those kinds.
 
@@ -117,17 +116,16 @@ VirtualMachines and VMIs. Without that API, VM Sandboxes report `Running=False` 
 in-cluster config or `KUBECONFIG`, serves metrics on `:8080` and `/healthz`/`/readyz`
 on `:8081`, and replicas elect a leader by a Lease in the namespace.
 
-With the required `record_store` block, every replica migrates the Environments PostgreSQL database
-(URL in `AGENTPLANE_ENVIRONMENTS_DATABASE_URL`) before the manager starts. Its `sandbox_record` rows are
-the Sandbox records, one row per name holding the whole object and, in its own column, its resource
-version; no Sandbox custom resource is read or written. `serve_reads` and `authoritative` are accepted
-only as `true`. EnvironmentService and resume create, change and request deletion of rows, each write
-refused, as the API server would, when the row changed since it was read or the name is taken. Every
-row change NOTIFYs `sandbox_record_changes` with the row's `namespace/name` in its transaction. The
-controller reads its Sandboxes from the rows, writes their status there and removes a deleted Sandbox's
-row once its teardown ends; it is woken by row notices and relists every row when the LISTEN connection
-returns. Rows have no admission, so EnvironmentService checks what the CRD did: an Identity changes only
-while nothing runs.
+With the required `record_store` block, every replica migrates the Environments PostgreSQL database (URL
+in `AGENTPLANE_ENVIRONMENTS_DATABASE_URL`) before the manager starts. Its `sandbox_record` rows are the
+Sandbox records, one row per name holding the whole object and, in its own column, its resource version;
+no Sandbox custom resource is read or written. EnvironmentService and resume create, change and request
+deletion of rows, each write refused, as the API server would, when the row changed since it was read or
+the name is taken. Every row change NOTIFYs `sandbox_record_changes` with the row's `namespace/name` in
+its transaction. The controller reads its Sandboxes from the rows, writes their status there and removes
+a deleted Sandbox's row once its teardown ends; it is woken by row notices and relists every row when
+the LISTEN connection returns. Rows have no admission, so EnvironmentService checks what the CRD did: an
+Identity changes only while nothing runs.
 
 EnvironmentService answers Get, List and Watch from the rows: a watch re-reads a Sandbox when its row's notice arrives, and every row it shows or
 the table holds when the LISTEN connection drops or returns. The Runtime proxy reads Sandboxes from
@@ -146,8 +144,7 @@ lists the rows.
 ## Design notes
 
 - **A deleted Sandbox's record stays until its teardown ends**, unlike the Policy Controller's: the
-  seal, the Pod or VM and the PVCs must be gone first. A custom resource is held by a finalizer; a
-  deleted row stays until the controller removes it.
+  seal, the Pod or VM and the PVCs must be gone first. A deleted row stays until the controller removes it.
 - **The controller deletes the PVCs, not garbage collection**, and only once no Pod, VM or VMI of
   the Sandbox is left, so a PVC never goes while a container can still write to it. It finds them
   by the UID label; no child has an owner reference, so teardown needs no Sandbox custom resource.
@@ -188,12 +185,11 @@ lists the rows.
   Controller-bound Runtime UID and may call using the current Sandbox UID,
   workload UID and Runtime boot ID.
 - **Gotcha:** a deleted Sandbox whose runner cannot seal stays in `Quiescing`. To give up on the seal,
-  remove the finalizer by hand: the PVCs and the Pod or VM are owned, so they go with the Sandbox.
+  delete its row by hand, then its Pod or VM, PVCs and launch ConfigMap by the UID label: no child has
+  an owner, so nothing else deletes them.
 - **No Pod waits on its Identity's bindings' readers.** Every reader fails closed, so a grant applied
   after the Pod starts only refuses its first requests, as for a running Pod whose
   Identity's grants change; a gate would make every Sandbox depend on every reader, optional ones included.
-- **Gotcha:** agent-sandbox's `Sandbox`, which the cluster installs for other workloads, makes
-  `kubectl get sandboxes` resolve to either kind; name ours as `sandboxes.agentplane.allegedly.works`.
 - Unit tests drive `Reconcile` against controller-runtime's fake client. The child-resource
   integration test runs the manager against an `envtest` API server to cover filtered-cache
   collisions, SSA ownership and drift correction. KubeVirt behavior is not simulated: unit

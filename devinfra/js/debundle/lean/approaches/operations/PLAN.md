@@ -1,5 +1,31 @@
 # Next operations CLI milestones
 
+## Status (2026-12-06)
+
+**Where we are.**
+
+- **Excalidraw** (`--placements --keep-going`, `standard-globals`; #22330, #22372): full spec 23 owners / 209 units accepted, 63 refused; selected (smoke subset) 46 / 366 / 0. Every accepted owner is `up-to-stop` (#22350). Refusal buckets: [Excalidraw README](../../integration/excalidraw/README.md).
+- **Tana web:** the Lean Operations spec in gaffer `tana/re/web/78d928dca7/operations/` (gaffer#1551–#1554) runs in ~15–26 s: 15 s for a 151-owner / 497-unit batch ([scaling plan](plans/schedule_check_scaling.md)), 26.5 s around the subprocess in gaffer#1556's BuildBuddy run.
+- **Landed:** guarantee levels `up-to-stop` / `all-outcomes` (#22337, #22350); the [reference run](README.md#reference-run) and where it stops (#22346); "promise violated" for writes to sealed intrinsics (#22367); one flat list of [host promises](README.md#host-promises) (`--host-promise`, #22300; `standard-globals` #22002, `import-meta-absent-env` #22270); lazy import cycles via declared import lists (#22298, #22302, #22303, #22310, #22322, #22327, #22330, #22372; [import cycles](../../docs/import_cycles.md)); perf (#22336, #22341, #22348, #22359, #22360, #22368–#22370, #22380, #22381).
+
+**Where we're going.**
+
+- The owner's agent grows the Tana spec toward most of the main chunk (~9.7k units).
+- [Guarantee audit](../../debug/guarantee_audit/README.md) D: host member reads, host calls and host constructors become world requests (#22338 stack: #22353, #22354, #22358); then a stand-in world that replays stand-ins faithfully.
+- C/E: [setup-time initializers](plans/setup_time_initializers.md).
+- [Schedule-check scaling](plans/schedule_check_scaling.md).
+- Proven vendor function summaries (React factories): #22315, design only, awaiting review.
+- Rust deletion gate: not yet defined concretely. Remaining Lean/skill consumers of `rust_pipeline/` carry `CLEANUP` tombstones at their edges (`debundle_cases`, `integration/library_splits`, `skills/shared/{defs.bzl,examples}`); the skill examples need porting to Operations or deleting.
+- [Code structure](../../plans/code_structure.md): remaining renames and moves from the 2026-12-05 review.
+
+**Open owner decisions.**
+
+- Vendor summaries design (#22315).
+- `WorkerPool.create` (Excalidraw editor units 871–880, unclaimed): `if (!import.meta.url || t.toString() === import.meta.url) throw …`, `t` from the lazily loaded `subset-worker.chunk.js`. A moved reader reads another module's URL, so `create(<old or new URL>)` changes behavior. **2c:** keep `workers.ts` and its readers in the chunk; no new trust. **2a:** emit a moved `import.meta.url` as `new URL("<source path from target>", import.meta.url).href`, like rewritten `import()` specifiers; needs promises `URL` (global `URL` is the intrinsic, no effects) and `module-url-plain` (source module URL has no query or fragment); output keeps a bundling artifact instead of the source's own-URL check. Rejected: a per-site promise about `create`'s argument, which the checker cannot validate.
+- Reference-run budget (audit B): wall-clock `--reference-budget-ms` (today) vs a deterministic bound.
+- Dev-loop proposals P1–P5 ([dev-loop speed](../../../../../debug/2026_12_05_dev_loop_speed/README.md)).
+- The Rust deletion gate.
+
 Use a checked-in JavaScript input, operation log and Node consumer for each new runtime behavior. The pinned [Retrier integration test](../../integration/library_splits/retrier/README.md) checks a real package consumer. Retrier has one upstream implementation file. For multi-file packages, use the [public placement ladder](../../integration/library_splits/COMPLEXITY_LADDER.md) to assess how closely the split recovers the upstream grouping of definitions.
 
 ## Deployment-level evidence
@@ -14,18 +40,6 @@ The certificate can name the relevant source facts and the reusable rule to appl
 
 For example, suppose a main chunk registers a factory that calls `makeStore()`, and a lazy settings chunk first requests it when the user opens Settings. Extracting the factory body into a named function in `settings/store.js` could leave the original loader in charge of calling and caching it. The certificate would identify the registration, the captured bindings, and the call and cache used by subsequent requests. The check must establish that initialization still happens on the first request and that later callers still share the result. Moving `makeStore()` to the top level of a statically imported module would run it during startup and needs to be rejected when that timing is observable.
 
-## Apply the same proof across an existing ESM graph
-
-The whole-graph checker now proves each initializer exchange in its linked
-prefix. The [graph fixture](fixtures/graph_exchange/) exercises both entry shapes.
-[Graph constructor and checker](../../EsmSplit/Approaches/Operations/Graph.lean)
-
-- [x] Use the composed exchange checker on the linked schedule of the entire
-      graph. Keep checking captured cells, every original module's public live
-      bindings, and the reread output. Exercise the same safe reorder through both
-      CLI input shapes. Refuse a graph where the proposed order reverses startup
-      effects across modules.
-
 ## Reach production-scale application bundles
 
 Goal: the operations CLI splits large private Vite-built web apps. Each blocker
@@ -36,9 +50,8 @@ below gets a minimal public fixture (no private source) before the fix, per
 84 chunks / ~47k units. At devel `ba1432d497`, 79/84 chunks accept a trivial
 move and the entry graph needs no stubs. The entry peels front to back
 completely: all 9,707 executable units into 45 workers in one accepted run
-(337 s, 1.2 GiB), or 48 unmerged blocks (381 s). This depends on #21207
-(open), and on #21210 (open) or merging the last four blocks. Trajectory
-(420 → 9,707 units) in the report.
+(337 s, 1.2 GiB), or 48 unmerged blocks (381 s), with #21207 and #21210
+(both merged since). Trajectory (420 → 9,707 units) in the report.
 An earlier counterfactual peel of a 1,373-unit import-free leaf split it into
 22 modules in one 2.7 s run; refusing to reorder its ~1,000 registration
 calls into one shared table is correct, not a gap.
@@ -60,13 +73,13 @@ Handling ideas below are untested sketches, not decisions.
       after constructing the parent again), `super()` in loops or mid-branch,
       `super.x` and `return` before the call. Sketch: `super(...)` as an
       expression with a per-call receiver binding state in `Eval`.
-- [ ] **More of the intrinsic `Symbol`.** Well-known members are modeled
+- [ ] **More of the intrinsic `Symbol`.** Well-known members and
+      `Symbol.for`/`keyFor` are modeled
       ([CoreJS well-known symbols](../../model/README.md)). Across the
       probed app's 96 chunks, `Symbol.for` appears 139 times (130 calls,
       mostly React-style `const x = Symbol.for("…")`) and `Symbol(` 152 times.
-      `Symbol.for` consts decode as opaque initializers today, so a realm
-      registry (`Symbol.for`/`keyFor`) would pay off only for the move gate.
-      `.description` and non-literal `Symbol(desc)` are not modeled.
+      `.description` and
+      non-literal `Symbol(desc)` are not modeled.
 
 ### Larger items
 
@@ -120,7 +133,9 @@ Handling ideas below are untested sketches, not decisions.
          request's Promise with the namespace. Lazy chunks become part of the
          proven program; then split them too, as one program with several
          entries, and let them import moved bindings directly. Closes the
-         `DynamicImports` gap above.
+         `DynamicImports` gap above. Then model the SCC-wide evaluation
+         error ([import cycles](../../docs/import_cycles.md#proof)): a later
+         `import()` of a cycle member must see the cycle's shared error.
 
   Premises that stay outside the proof: the deployment serves the same bytes
   at the same URLs (snapshot-checked, as `ModuleLocation` does), the world
@@ -132,7 +147,8 @@ Handling ideas below are untested sketches, not decisions.
       unmoved. Most declarations lower only concretely, so one that fails,
       e.g. on an optional call or a BigInt literal, refuses with
       `statement N: <reason>`. Sketch: fall back to an opaque declaring unit
-      (`OpaqueInput.unit`), as non-declaration statements do. Direct `eval`
+      (`OpaqueInput.unit`), as non-declaration statements do (#22324 does
+      this for `const` call/member initializers only). Direct `eval`
       and top-level `await` stay refused: no lowering sees what they reach.
 - [ ] **Reads that cross effects need an isolated read region.** An
       allocation-only declaration may now read bindings of earlier
@@ -183,7 +199,8 @@ Handling ideas below are untested sketches, not decisions.
       decide between incremental checking and
       [transition certificates](README.md#certificates-for-expensive-transitions).
 
-  Profile at devel `067ba2eaac`, 2026-12-04, on `wyrm2` (32 cores, shared
+  Later perf PRs (see Status) postdate this profile; re-profile before
+  acting on its shares. Profile at devel `067ba2eaac`, 2026-12-04, on `wyrm2` (32 cores, shared
   with other jobs, so wall times vary ±20%). Tana: one trivial move
   (`[{"source":"index-DI2GynTv.js","target":"zz_probe_worker.mjs","units":[0]}]`)
   on the entry graph (6.6 MB entry; the 9.7 MB vendor chunk is now an opaque
@@ -234,30 +251,10 @@ editor=chunk-PN7KOLDJ.js bundle/main.js OUT`, which is the pilot's single
   per-move checks only: 9 accepted owners of the Excalidraw pilot check in
   17.6 s as a batch against 18.9 s one at a time.
 
-- [ ] **Smoke-subset parity with the ordered-plan route.** The 46-owner
-      Excalidraw smoke subset (`operations_resolved_selected`) was once
-      accepted whole by `lowersplit` ([deployment replay](../../integration/excalidraw/joint.md)).
-      Without a host profile, the operations route accepts 29 owners (120
-      units), as a batch or one at a time; the batch is refused at the same
-      roots, so the gap is not an artifact of sequential checking. These
-      counts predate `--host-profile` (#21986):
-  - `constants`: with `--host-profile standard-globals` and #22059, the linked
-    pivot check refuses it at a region exposure of unit 2097
-    ([stable member reads](plans/stable_member_reads.md)).
-  - Full-spec owners claiming setup-time calls (`__toESM`, `__commonJS`,
-    `__publicField`, `new WeakMap`, host reads) hit `may throw ahead`:
-    [setup-time initializers](plans/setup_time_initializers.md).
-  - `utils` and the math owners: unit 2211 has access to the moved region
-    of unit 2216. Recording pivots as `pivotHints` does for ordered plans
-    did not change it.
-  - The replay's guarantee was normal completion under the `browser-page`,
-    native metadata, `Math.PI` and empty import-map premises; this route
-    proves `Preserves` (normal completion and uncaught exceptions) under
-    `unreplaced-Math` (only the global binding `Math`) alone with `--host-profile standard-globals`, otherwise with no
-    host premise.
-  - Next: rerun `operations_resolved_selected` with the host profile
-    (`--test_arg=--host-profile --test_arg=standard-globals`), then recheck what
-    remains of the moved-region refusals.
+- [ ] **Setup-time initializers in full-spec owners.** Owners claiming
+      setup-time calls (`__toESM`, `__commonJS`, `__publicField`,
+      `new WeakMap`, host reads) hit `may throw ahead`:
+      [setup-time initializers](plans/setup_time_initializers.md).
 
 - [ ] **Classic-script chunks.** Worker-style chunks are IIFE scripts (one
       unit, no exports); e.g. the PDF worker's URL is built with
@@ -283,45 +280,15 @@ editor=chunk-PN7KOLDJ.js bundle/main.js OUT`, which is the pilot's single
       `import()`, because later units would run ahead of them.
     - It cannot reach past the early lazy read of a late namespace object
       either, because the entry would need a new export.
-    - Peeling `main.mjs` in source order turns a back edge into an import of
-      a later block, and ESM then evaluates that block first. Pull the
-      hoisted targets forward (forward blocks), or route back edges through
-      the facade, which needs re-exports.
-    - Back edges into the pinned units still need entry exports until
-      dynamic-import step 3.
+    - Back edges into units still pinned for `import.meta` or computed
+      `import()` need entry exports.
+    - Ordering moved blocks that read each other lazily is solved by
+      declared import lists ([import order](README.md#import-order)).
   - Only if that leaves a gap: fresh-name glue exports on an original
     module, opt-in, when nothing in the graph observes its namespace
     (`import *`, literal `import()`), under a premise that nothing outside
     the graph enumerates or star-exports it. On hold.
 
-- [ ] **Template-object provider ordering.** `LinkedInput.installTemplates`
-      links a synthetic provider (one `const` per live tagged-template site)
-      into every module that reads a site. When a move takes all of a
-      module's sites out, the provider evaluates in a different position
-      relative to that module's other imports, and the move is refused
-      (`cannot exchange units … may throw ahead`, against an imported
-      module's unit). Repro: `entry.mjs` imports `tag` from `vendor.js` and
-      declares ``function early() { return tag`a${1}b`; }`` and a second such
-      function; moving both refuses, moving one is accepted. This stops the
-      probed entry's peel at 90.5%
-      ([measurements](debug/production_app_inventory/README.md#peel-with-origin-relative-importmetaurl-21199)).
-      JavaScript allocates template objects lazily at the site. Fix: #21207
-      (provider always first, this repro as its fixture; open). With it the
-      peel reaches 98.7%.
-- [ ] **Moves prune the source module's imports of earlier workers.** When a
-      move takes away the last unit that reads an earlier worker, the planner
-      drops the source module's import of that worker. The worker then runs
-      when a later module imports it, after workers the source still imports
-      directly, and the move is refused (`cannot exchange units …`). On the
-      probed entry, moving block 46 reorders blocks 44 and 45; merging the
-      last four blocks avoids it and the whole entry peels. Fix: #21210 (open)
-      keeps an importer's earlier requests; with it all 48 blocks are
-      accepted unmerged.
-- [ ] **Name the modules in exchange refusals.** The refusal
-      `cannot exchange units A and B` reported only linked unit ids,
-      including synthetic ones (template
-      objects take ids above the input). Fix: #21208 (open) adds each unit's
-      module and schedule positions and the module evaluation order.
 - [ ] **Lower only what a move needs.** Every run lowers the whole static
       graph, so a refusal anywhere refuses every chunk that reaches it, and
       even a refusal costs ~31 s. Decide what the proof needs from modules
@@ -342,6 +309,12 @@ editor=chunk-PN7KOLDJ.js bundle/main.js OUT`, which is the pilot's single
       envelope's `K`, so their hoisted functions must not reach the pivot's
       region even if no window unit calls them. Frame inert units with their own
       `G` if Excalidraw needs it.
+- [ ] **Import cycles: open questions** ([import cycles](../../docs/import_cycles.md), #22278–#22372).
+  - Derived import lists show only in the verdict (each move's `importOrder`, the batch `imports`). If review needs them: a verdict field `derivedImports`, or a tool writing them into YAML (deferred by the owner).
+  - An authored override for the chunk residual's list (tree-config `chunk_imports`): not planned; revisit if a derived chunk list must be hand-fixed.
+  - Splitting resolver `--spec-gaps-out` `later` rows into lazy/eager would add analysis to the resolver; the Lean refusal explanation covers it today.
+  - Firefox and Safari module-depth limits are unmeasured ([import depth](README.md#import-depth)).
+  - Tana's eager cycle `features/ai/conversation/generationcommands` ↔ `app/commands/rewrite/runrewrite` is spec work (merge the owners or move the init-time read), not a checker change.
 - [ ] **Envelope check cost.** One reachability DFS per refused pivot plus a
       full `accessOk` scan (`KeptPivot.lean`). Cache the edge index per schedule
       if profiling shows it.
@@ -361,21 +334,18 @@ something of that kind, not necessarily that code or syntax.
       ([README](README.md#moves-from-resolved-selector-ownership)). It checks
       the source digest and unit census, and renames moved `members`
       ([README](README.md#renaming-moved-members)).
-      Remaining:
-  - A strict mode that requires exactly one match per selector and reports
-    which selectors stop matching on a new snapshot. The resolver solves all
-    selectors jointly today.
-  - Cut the resolver's dependency on `:analysis`, so resolution does not pay
-    for the Rust dependency analysis.
-  - Owner-level moves only: no finer intent (several moves per owner, moves
-    between workers) reaches the log from a spec.
-- [ ] **Unit identity across parsers.** The resolver (SWC) and the CLI (Acorn)
+      Strict per-selector resolution is the only mode (#22236), with
+      per-entity outcomes (`--outcomes-out`, #22075), and the resolver no
+      longer depends on the Rust analysis. Remaining: owner-level moves
+      only; no finer intent (several moves per owner, moves between workers)
+      reaches the log from a spec.
+- [ ] **Unit identity across parsers.** The resolver (SWC) and the CLI's parser
       agree on unit counts and on the bindings named in `members`; anonymous
       units are matched by ordinal only. Sketch: export each unit's source span
       and have the CLI check that each span is exactly one of its units.
 - [ ] **More operation kinds.** Readable output needs more than moves:
-      rename or merge modules. Binding renames of functions and classes
-      wait on [the presentation in CoreJS](plans/binding_identities.md).
+      rename or merge modules. Binding renames landed (#21926, #22022);
+      [what they still refuse](plans/binding_identities.md).
 
 ## Cross-chunk and deployment coverage
 

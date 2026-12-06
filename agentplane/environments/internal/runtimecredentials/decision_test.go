@@ -43,7 +43,7 @@ func TestAcceptPodLeavesSnapshotsUnchanged(t *testing.T) {
 	identity := requester.Identity{Name: "agent", UID: "identity-uid"}
 	record := &workloadapi.WorkloadCredential{ObjectMeta: metav1.ObjectMeta{
 		Name: sandbox.Name, Namespace: sandbox.Namespace,
-		OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(sandbox, sandboxapi.GroupVersion.WithKind(sandboxapi.SandboxKind))},
+		Labels: map[string]string{sandboxapi.SandboxLabel: sandbox.Name, sandboxapi.SandboxUIDLabel: string(sandbox.UID)},
 	}, Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: identity.Name, UID: identity.UID}}}}
 	const id = "0123456789abcdef0123456789abcdef"
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: sandbox.Name, UID: "pod-uid", ResourceVersion: "11", Labels: map[string]string{sandboxapi.EnvironmentRuntimeCredentialMetadataKey: id}}}
@@ -78,7 +78,7 @@ func TestSubjectSnapshotsPreserveIdentityAndOwnerUIDFences(t *testing.T) {
 	recreatedIdentity := LiveIdentity{Identity: requester.Identity{Name: "agent", UID: "new-identity-uid"}}
 	record := &workloadapi.WorkloadCredential{ObjectMeta: metav1.ObjectMeta{
 		Name: sandbox.Name, Namespace: sandbox.Namespace,
-		OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(sandbox, sandboxapi.GroupVersion.WithKind(sandboxapi.SandboxKind))},
+		Labels: map[string]string{sandboxapi.SandboxLabel: sandbox.Name, sandboxapi.SandboxUIDLabel: string(sandbox.UID)},
 	}, Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: oldIdentity.Name, UID: oldIdentity.UID}}}}
 	t.Run("running keeps deleted identity", func(t *testing.T) {
 		credentials := &recordingRequester{}
@@ -109,7 +109,7 @@ func TestSubjectSnapshotsPreserveIdentityAndOwnerUIDFences(t *testing.T) {
 	})
 	t.Run("predecessor Sandbox record cannot select subject", func(t *testing.T) {
 		predecessor := record.DeepCopy()
-		predecessor.OwnerReferences[0].UID = "predecessor-sandbox-uid"
+		predecessor.Labels[sandboxapi.SandboxUIDLabel] = "predecessor-sandbox-uid"
 		credentials := &recordingRequester{}
 		requests := Requests{Requester: credentials, Identity: recreatedIdentity, Record: requester.InspectRecord(predecessor, Owner(sandbox))}
 		_, changed, _, err := requests.RequestIncarnation(context.Background(), sandbox, requester.Pod{Name: sandbox.Name, UID: "pod-uid"})
@@ -129,7 +129,7 @@ func TestUnknownIdentityNeverReplacesOrRevokesButBlocksAStart(t *testing.T) {
 	recorded := requester.Identity{Name: "agent", UID: "recorded-uid"}
 	record := &workloadapi.WorkloadCredential{ObjectMeta: metav1.ObjectMeta{
 		Name: sandbox.Name, Namespace: sandbox.Namespace,
-		OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(sandbox, sandboxapi.GroupVersion.WithKind(sandboxapi.SandboxKind))},
+		Labels: map[string]string{sandboxapi.SandboxLabel: sandbox.Name, sandboxapi.SandboxUIDLabel: string(sandbox.UID)},
 	}, Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: recorded.Name, UID: recorded.UID}}}}
 	pod := requester.Pod{Name: sandbox.Name, UID: "pod-uid"}
 
@@ -147,15 +147,7 @@ func TestUnknownIdentityNeverReplacesOrRevokesButBlocksAStart(t *testing.T) {
 			t.Fatalf("changed=%v pending=%v err=%v requester=%+v", changed, pending, err, credentials)
 		}
 	})
-	t.Run("a record naming no Identity is replaced whatever the view says, since it cannot authenticate", func(t *testing.T) {
-		legacy := record.DeepCopy()
-		legacy.Spec.Subject = workloadapi.Subject{}
-		_, changed, _, err := Requests{Requester: &recordingRequester{}, Identity: UnknownIdentity{}, Record: requester.InspectRecord(legacy, Owner(sandbox))}.RequestIncarnation(context.Background(), sandbox, pod)
-		if err != nil || !changed {
-			t.Fatalf("changed=%v err=%v, want the legacy-subject record replaced", changed, err)
-		}
-	})
-	t.Run("the same without a record is replaced when the Identity is missing", func(t *testing.T) {
+	t.Run("running incarnation without a record is replaced when the Identity is missing", func(t *testing.T) {
 		_, changed, _, err := Requests{Requester: &recordingRequester{}, Identity: MissingIdentity{}}.RequestIncarnation(context.Background(), sandbox, pod)
 		if err != nil || !changed {
 			t.Fatalf("changed=%v err=%v, want missing to replace where unknown waits", changed, err)

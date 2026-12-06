@@ -116,7 +116,7 @@ fn captured_local_bindings(index: &ExecutionIndex) -> FxHashSet<Id> {
 }
 
 /// Source units with a call that may run code the source does not name
-/// (SPEC.md § Synchronous execution diagnostics): a call or `new` whose callee
+/// (rust_pipeline/SPEC.md § Synchronous execution diagnostics): a call or `new` whose callee
 /// is neither a builtin row nor local callables by value flow, a protocol
 /// operation on a value rooted in an import, a global or another unknown
 /// binding, or an opaque body.

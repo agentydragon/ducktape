@@ -53,6 +53,10 @@ The JSON object contains:
   member; anonymous claims have an owner but no member map.
 - `import_order`: the authored priority restricted to owners with retained
   units, in authored order. It is not a computed evaluation schedule.
+- `module_imports` (omitted when empty): the [declared import lists](../SPEC.md#declared-module-imports)
+  of owners in `import_order`, keyed by owner, copied verbatim. An owner
+  without one is absent; the consumer derives its imports. Every `chunk:`
+  entry must name an input chunk.
 
 Success establishes which units the selectors identify. A consumer must check
 the fingerprint, assignment and its own execution and emission semantics.

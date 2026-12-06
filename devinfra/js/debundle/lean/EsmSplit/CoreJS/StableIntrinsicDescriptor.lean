@@ -14,14 +14,16 @@ structure StableIntrinsic where
 
 namespace StableIntrinsic
 
-def mathPI : StableIntrinsic :=
-  ⟨"Math.PI", "Math", "window.Math", "PI", .number 0x400921fb54442d18⟩
-
-/-- `Math.PI` read through the unreplaced global `Math`. Unlike `mathPI`, the
-property value is ECMAScript semantics (`intrinsicConstant?`); only the binding
-is a premise. -/
+/-- `Math.PI` read through the unreplaced global `Math`. The property value is
+ECMAScript semantics (`intrinsicConstant?`); only the binding is a premise. In a
+browser `window.Math` is this global, so no separate browser descriptor exists. -/
 def standardMathPI : StableIntrinsic :=
   ⟨"unreplaced-Math", "Math", "Math", "PI", .number 0x400921fb54442d18⟩
+
+/-- `Symbol.for` read through the unreplaced global `Symbol`. ECMAScript makes `%Symbol%.for` writable, so both reads
+are premised; what a call of the intrinsic returns is ECMAScript semantics (`symbolFor`). -/
+def unreplacedSymbol : StableIntrinsic :=
+  ⟨"unreplaced-Symbol", "Symbol", "intrinsic.Symbol", "for", .identity "intrinsic.Symbol.for"⟩
 
 def objectDefineProperty : StableIntrinsic :=
   ⟨"Object.defineProperty", "Object", "intrinsic.Object", "defineProperty",
@@ -31,7 +33,7 @@ def objectDefineProperty : StableIntrinsic :=
 premises are still enforced by the caller when selecting a proof strategy. -/
 def readContract (j : Lean.Json) : Except String (HostProfile × List StableIntrinsic) := do
   let presets : List (HostProfile × StableIntrinsic) :=
-    [(.browserPage, .mathPI), (.ecmascript, .objectDefineProperty)]
+    [(.ecmascript, .objectDefineProperty)]
   match
     presets.find?
       (fun (p, d) =>

@@ -200,9 +200,6 @@ Python bindings are build-time output, never committed. Put each import declarat
 its optional smoke test in `cluster/cdk8s/providers/<provider>/BUILD.bazel`, beside the
 CRD's generic wrapper modules; keep upstream CRD source pins in `MODULE.bazel`. Every
 directory under `cluster/cdk8s/providers/` is one provider.
-`//agentplane/crds` declares the imports of Agentplane's first-party CRDs beside their
-YAML; `providers/agentplane` holds only their wrappers, and `agentplane_crds.py` points Flux
-at the same authored directory under `agentplane/crds/manifests`.
 
 The `source_watcher` import extracts `ArtifactGenerator` from the CRD bundle in
 `cluster/k8s/flux/flux-system/gotk-components.yaml`, keeping the binding aligned with the

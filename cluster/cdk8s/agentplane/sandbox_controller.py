@@ -1,5 +1,5 @@
 """The Sandbox Controller (agentplane/environments) reconciles state and optional workspace
-PVCs, WorkloadCredentials and Pod or VM incarnations for Sandboxes using their referenced Identities."""
+PVCs, workload registrations and Pod or VM incarnations for Sandboxes using their referenced Identities."""
 
 from __future__ import annotations
 
@@ -21,7 +21,6 @@ from cdk8s_plus_34 import (
 from constructs import Construct
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 
-from agentplane.crd_group import GROUP
 from agentplane.environments.settings import (
     EnvironmentService,
     IdentityClaimsEnabled,
@@ -289,7 +288,6 @@ class SandboxController(Construct):
         )
         environments_settings = Settings(
             environment_service=serving,
-            policy_service_workload_writer=env.sandbox_policy_service_workload_writer,
             policy_service=PolicyServicePeer(
                 target=policy_controller.tls_service(namespace).authority,
                 tls=client.client_tls(POLICY_CONTROLLER_URI, client_uri=SANDBOX_CONTROLLER_URI),
@@ -383,17 +381,10 @@ def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, 
         "role",
         metadata=ApiObjectMetadata(name=role_name, namespace=namespace),
         rules=[
-            RolePolicyRule(resources=[custom_resource(GROUP, "sandboxtemplates")], verbs=["get", "list", "watch"]),
             RolePolicyRule(
                 resources=[custom_resource("", "pods")], verbs=["get", "list", "watch", "create", "update", "delete"]
             ),
             RolePolicyRule(resources=[custom_resource("", "pods/proxy")], verbs=["get"]),
-            # Each Sandbox's request for its runner credential; the Policy Controller issues it
-            # and alone writes its status.
-            RolePolicyRule(
-                resources=[custom_resource(GROUP, "workloadcredentials")],
-                verbs=["get", "list", "watch", "create", "update", "delete"],
-            ),
             # Update adds and removes the Sandbox owner reference; patch backfills the durable
             # state-volume layout record on an older controller-owned claim; delete tears a
             # deleted Sandbox's claims down.

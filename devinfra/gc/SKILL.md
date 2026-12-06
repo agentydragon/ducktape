@@ -79,9 +79,10 @@ Pass `--repo PATH` to scan a Git checkout from another directory. Pass `--sizes`
 measure allocated bytes for eligible Bazel bases and repo-cache entries in a preview.
 It runs `du` for each candidate and can be slow on large caches.
 
-GitHub checks use the GitHub CLI's credential settings. Open PRs protect their refs,
-and refs whose PR status cannot be confirmed go to review. Pass `--no-prs` for an
-offline scan based on local Git evidence.
+GitHub checks use the GitHub CLI's credential settings. Open PRs protect their refs.
+When credentials, API results, or same-named fork branches leave open-PR status
+uncertain, affected refs go to review. Non-GitHub remotes and `--no-prs` scans use
+local Git evidence.
 
 The base scanner covers one Bazel output user root (default
 `${XDG_CACHE_HOME:-$HOME/.cache}/bazel/_bazel_$USER`) and the Claude Code per-session
@@ -117,9 +118,9 @@ build-tool output.
   `git checkout` discards uncommitted state and is not the agent's to decide.
 - **How far has it diverged?** `git -C PATH rev-list --left-right --count origin/HEAD...HEAD`.
   Use the counts to guide which commits and changes you inspect.
-- **Is the work already safe elsewhere?** Check for a remote branch or a merged PR
-  containing the commits. Confirm that uncommitted changes have been saved or approved
-  for disposal before removing the worktree.
+- **Is the work already safe elsewhere?** Check for a remote branch containing the tip
+  or a PR merged into the default branch whose head contains the tip. Confirm that
+  uncommitted changes have been saved or approved for disposal before removing the worktree.
 
 Classify each dirty KEEP as build-noise, abandoned-spike, or live-WIP; only live-WIP is a
 genuine keep.
@@ -132,10 +133,10 @@ consider worktree cleanup in the same run.
 - `candidate`: its work is provably in the default branch and it is not held by a kept worktree —
   established by git (an ancestor, an empty branch, a squash/rebase-merge no-op, or every
   branch-only commit in a linear series having a patch-equivalent on the default branch) **or** by
-  a merged PR whose merged head the branch has not advanced beyond. A branch checked out in a
-  _prunable_ worktree is eligible too; `all --prune` removes that worktree first, then the
-  branch. Before deleting the ref, cleanup rechecks worktree checkouts and requires
-  the branch ref to still point to the inspected commit.
+  a PR merged into the default branch whose head contains the scanned branch tip.
+  `all --prune` removes an eligible worktree before pruning its branch. Before deleting
+  the branch, cleanup rechecks worktree checkouts and requires the ref to still point
+  to the inspected commit. It also removes the branch's local Git configuration.
 - `keep`: the default branch, a branch with an open PR, or a branch checked out in a
   retained worktree.
 - `review`: a branch whose tip cannot be proven landed or whose PR status is unknown.
@@ -153,10 +154,13 @@ The default scan reports other clones of the same project discovered through Baz
 metadata. Run `workspace-gc all --prune --delete-foreign-clones` to remove eligible clones.
 Both flags are required.
 
-The tool checks the primary checkout, linked worktrees, and local refs before removing a
-clone. It keeps clones with unlanded work on unchecked-out branches, stashes, or other
-unshared local refs. Removing an eligible clone can make its output bases and their cache
-entries eligible in the same run.
+The tool checks the primary checkout, linked worktrees, and local refs before removing
+a clone. Stashes and unshared local refs block deletion. The Go CLI checks each local
+branch for landing proof. The Python fallback requires proof from the source checkout
+for unchecked-out branches. Both treat remote-tracking refs as cached remote state,
+so removing a clone can delete older remote-tracking history absent from the source
+checkout. Go can also make the clone's output bases and cache entries eligible in the
+same run.
 
 ## Bazel Output Bases
 

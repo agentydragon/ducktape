@@ -63,9 +63,8 @@ diagnostics while suspended.
   outcomes stay uncertain; callers reconcile the same intent before deciding whether to retry.
 - A manager may change or clear `spec.identity` with an optimistic, UID/resourceVersion-fenced
   write. The current Sandbox must report `stopStage: Stopped` (or have no first status report);
-  otherwise the change fails `FAILED_PRECONDITION`. The CRD's CEL admission rule enforces the same
-  for custom resources. Retained Sessions
-  do not prevent rebinding and keep their recorded Identity. Dispatcher rechecks the live Identity
+  otherwise the change fails `FAILED_PRECONDITION`. Retained Sessions do not prevent rebinding and
+  keep their recorded Identity. Dispatcher rechecks the live Identity
   at admission, placement and command delivery; their next command fails `execution_identity_changed`.
   The selected Identity is revalidated by UID during the write, but deletion and same-name recreation
   after that read remain a cross-resource race because the Sandbox spec stores only a name.
@@ -97,12 +96,12 @@ roles. The read has no wake or mutation effect.
 ## Snapshot reads and watches
 
 `GetEnvironment` returns the current descriptor without waiting for a condition.
-`GetEnvironmentIdentityRecord` reads the current Sandbox-owned WorkloadCredential on demand. It
-returns an Identity subject only when the credential has a matching controlling owner reference
-for the exact Sandbox UID. A missing credential, a retained legacy record without an Identity, or
-an unrelated owner gives an empty record; read failures are reported as unavailable. Credentials are revoked as workloads
+`GetEnvironmentIdentityRecord` reads the Sandbox's current registration from PolicyService on
+demand. It returns an Identity subject only when the registration's holder is the exact Sandbox
+UID. A missing registration, one without an Identity, or one held by another workload gives an
+empty record; read failures are reported as unavailable. Credentials are revoked as workloads
 stop, and no retained series is available, so this endpoint is not historical proof. The
-Environment watches do not subscribe to WorkloadCredential changes; clients refresh this read
+Environment watches do not subscribe to registration changes; clients refresh this read
 explicitly to see a later credential.
 `WatchEnvironment` sends an initial `WatchEnvironmentResponse.environment` and subsequent complete
 snapshots when descriptor facts change. Changes only to `observed_at` or unprojected Kubernetes

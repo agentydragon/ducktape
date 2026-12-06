@@ -14,14 +14,11 @@ import (
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyservice "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func TestSVIDKeepsTheFirstWriterIdentityGate(t *testing.T) {
@@ -30,10 +27,7 @@ func TestSVIDKeepsTheFirstWriterIdentityGate(t *testing.T) {
 	first := workloadauthtesting.NewIdentityWorkload(t, kube, policy, namespace, "first-writer").Workload
 	other := workloadauthtesting.NewIdentityWorkload(t, kube, policy, namespace, "other-writer").Workload
 	ca := transporttesting.NewCA(t)
-	svids, err := auth.NewKubernetesSVIDResolver(kube.Config, []string{namespace}, policy.View())
-	if err != nil {
-		t.Fatal(err)
-	}
+	svids := policy.SVIDResolver(t, []string{namespace}, policy.View())
 	service, _ := newService(t, time.Hour)
 	serverCredentials := ca.Issue(t, transport.HistoryIngressURI)
 	serverTLS, err := serverCredentials.WorkloadServerTLSConfig(transport.HistoryIngressURI)
@@ -105,29 +99,13 @@ func TestSVIDKeepsTheFirstWriterIdentityGate(t *testing.T) {
 	sealRevocation.send(append([]*session_ingresspb.PushFrame{announce(sealRevocationSession, 0, "")}, entries(1)...)...)
 	sealRevocation.acknowledged(1, false)
 
-	// Deletion retains the credential while Runtime flushes its final History seal.
-	first.Sandbox.Finalizers = []string{"test.example/keep-until-sealed"}
-	if err := first.Objects.Update(t.Context(), first.Sandbox); err != nil {
-		t.Fatal(err)
-	}
-	if err := first.Objects.Delete(t.Context(), first.Sandbox); err != nil {
-		t.Fatal(err)
-	}
-	if err := first.Objects.Get(t.Context(), client.ObjectKeyFromObject(first.Sandbox), first.Sandbox); err != nil {
-		t.Fatal(err)
-	}
-	first.Sandbox.Status.StopStage = sandboxapi.StopStageQuiescing
-	if err := first.Objects.Status().Update(t.Context(), first.Sandbox); err != nil {
-		t.Fatal(err)
-	}
+	// The Environment Runtime still writes its final History seal.
 	admitted.send(sealed(1, first.Principal.PodUID))
 	admitted.acknowledged(1, true)
 
 	// Clearing the binding revokes durable writes on an already-admitted stream.
 	first.Record.Spec.Binding, first.Record.Spec.Pod = nil, nil
-	if err := first.Objects.Update(t.Context(), first.Record); err != nil {
-		t.Fatal(err)
-	}
+	first.Update(t)
 	heartbeatRevocation.send(heartbeat())
 	if code := heartbeatRevocation.refused(); code != codes.Unauthenticated {
 		t.Fatalf("revoked heartbeat: %v", code)
@@ -142,13 +120,6 @@ func TestSVIDKeepsTheFirstWriterIdentityGate(t *testing.T) {
 
 	// Removing the Sandbox, and with it its record, also revokes an established stream before it
 	// can write a seal.
-	first.Sandbox.Finalizers = nil
-	if err := first.Objects.Update(t.Context(), first.Sandbox); err != nil {
-		t.Fatal(err)
-	}
-	if err := first.Objects.Get(t.Context(), client.ObjectKeyFromObject(first.Sandbox), first.Sandbox); !apierrors.IsNotFound(err) {
-		t.Fatalf("Sandbox after finalizer removal: %v", err)
-	}
 	first.Revoke(t)
 	sealRevocation.send(sealed(1, first.Principal.PodUID))
 	if code := sealRevocation.refused(); code != codes.Unauthenticated {
@@ -170,10 +141,7 @@ const testPolicyNamespace = "test-history-policies"
 func serveSVIDIngress(t *testing.T, service *Service, namespace string, policy *policyservice.Fixture) func(uri string) testIngress {
 	t.Helper()
 	ca := transporttesting.NewCA(t)
-	svids, err := auth.NewKubernetesSVIDResolver(kube.Config, []string{namespace}, policy.View())
-	if err != nil {
-		t.Fatal(err)
-	}
+	svids := policy.SVIDResolver(t, []string{namespace}, policy.View())
 	serverCredentials := ca.Issue(t, transport.HistoryIngressURI)
 	serverTLS, err := serverCredentials.WorkloadServerTLSConfig(transport.HistoryIngressURI)
 	if err != nil {
@@ -257,7 +225,7 @@ func TestEnvironmentRuntimeWritesAsItsIdentityPinnedToItsSandbox(t *testing.T) {
 	}
 
 	// A same-named successor Identity in the same Sandbox is another writer.
-	first.Delete(t)
+	first.Revoke(t)
 	firstIdentity := auth.Identity{Name: first.Identity.Name, UID: string(first.Identity.UID)}
 	policy.DeleteOutOfBandAndWait(t, firstIdentity)
 	if !readsAs(t, service.History, first.Identity, session) {

@@ -50,7 +50,7 @@ pub struct ContradictingEdge {
 }
 
 /// A `commuting_statements` entry whose endpoints have a modeled effect-set
-/// conflict (SPEC.md § Commuting statements).
+/// conflict (rust_pipeline/SPEC.md § Commuting statements).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[error(
     "{spec_location} contradicts a source fact: source units {} and {} have a modeled effect conflict: {}",

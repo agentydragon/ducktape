@@ -18,7 +18,15 @@ func requiredSettings() map[string]any {
 		"grpc_tls": map[string]any{
 			"listen": ":8083", "cert_file": "/run/server/tls.crt", "key_file": "/run/server/tls.key",
 		},
+		"environment_service": environmentServicePeer(peertls.SandboxControllerURI, peertls.PolicyControllerURI, 5),
 	}
+}
+
+func environmentServicePeer(serverURI, clientURI string, timeoutSeconds float64) map[string]any {
+	return map[string]any{"target": "environments.test.invalid:8082", "request_timeout_s": timeoutSeconds, "tls": map[string]any{
+		"ca_file": "/run/test-ca/ca.crt", "server_uri": serverURI, "cert_file": "/run/test-svid/tls.crt",
+		"key_file": "/run/test-svid/tls.key", "client_uri": clientURI,
+	}}
 }
 
 func writeSettings(t *testing.T, settings map[string]any) {
@@ -52,25 +60,24 @@ func TestSettingsComeFromTheFile(t *testing.T) {
 	}
 }
 
+// Kubernetes mode requires it: its owner checks read EnvironmentService.
 func TestEnvironmentServiceIsEnvironmentsReachedWithThePolicyControllerSVID(t *testing.T) {
-	peer := func(serverURI, clientURI string, timeoutSeconds float64) map[string]any {
-		return map[string]any{"target": "environments.test.invalid:8082", "request_timeout_s": timeoutSeconds, "tls": map[string]any{
-			"ca_file": "/run/test-ca/ca.crt", "server_uri": serverURI, "cert_file": "/run/test-svid/tls.crt",
-			"key_file": "/run/test-svid/tls.key", "client_uri": clientURI,
-		}}
-	}
 	for name, test := range map[string]struct {
 		peer map[string]any
 		ok   bool
 	}{
-		"Environments":        {peer(peertls.SandboxControllerURI, peertls.PolicyControllerURI, 5), true},
-		"another server":      {peer(peertls.AppURI, peertls.PolicyControllerURI, 5), false},
-		"another client SVID": {peer(peertls.SandboxControllerURI, peertls.AppURI, 5), false},
-		"no request timeout":  {peer(peertls.SandboxControllerURI, peertls.PolicyControllerURI, 0), false},
+		"Environments":        {environmentServicePeer(peertls.SandboxControllerURI, peertls.PolicyControllerURI, 5), true},
+		"another server":      {environmentServicePeer(peertls.AppURI, peertls.PolicyControllerURI, 5), false},
+		"another client SVID": {environmentServicePeer(peertls.SandboxControllerURI, peertls.AppURI, 5), false},
+		"no request timeout":  {environmentServicePeer(peertls.SandboxControllerURI, peertls.PolicyControllerURI, 0), false},
+		"absent":              {nil, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			settings := requiredSettings()
 			settings["environment_service"] = test.peer
+			if test.peer == nil {
+				delete(settings, "environment_service")
+			}
 			writeSettings(t, settings)
 			c, err := loadConfig()
 			if (err == nil) != test.ok {
@@ -268,13 +275,9 @@ func TestInvalidNamespaceNamesAreRefused(t *testing.T) {
 
 func TestWorkloadIssuanceIsConfiguredWhole(t *testing.T) {
 	for name, extra := range map[string]map[string]any{
-		"an issuer without namespaces":       {"workload_issuer": "test-workload-issuer"},
-		"namespaces without an issuer":       {"workload_namespaces": []string{"agents"}},
-		"an invalid namespace":               {"workload_issuer": "test-workload-issuer", "workload_namespaces": []string{"Agents"}},
-		"a database store without an issuer": {"workload_registrations": "database"},
-		"an unknown registration store": {
-			"workload_issuer": "test-workload-issuer", "workload_namespaces": []string{"agents"}, "workload_registrations": "etcd",
-		},
+		"an issuer without namespaces": {"workload_issuer": "test-workload-issuer"},
+		"namespaces without an issuer": {"workload_namespaces": []string{"agents"}},
+		"an invalid namespace":         {"workload_issuer": "test-workload-issuer", "workload_namespaces": []string{"Agents"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			settings := requiredSettings()
@@ -295,14 +298,8 @@ func TestWorkloadIssuanceIsConfiguredWhole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.WorkloadIssuer != "test-workload-issuer" || !slices.Equal(c.WorkloadNamespaces, []string{"agents", "tools"}) ||
-		c.WorkloadRegistrations != kubernetesWorkloadRegistrations {
+	if c.WorkloadIssuer != "test-workload-issuer" || !slices.Equal(c.WorkloadNamespaces, []string{"agents", "tools"}) {
 		t.Fatalf("workload issuance settings were not read: %+v", c)
-	}
-	settings["workload_registrations"] = "database"
-	writeSettings(t, settings)
-	if c, err := loadConfig(); err != nil || c.WorkloadRegistrations != databaseWorkloadRegistrations {
-		t.Fatalf("database registration store was not read: %+v, %v", c, err)
 	}
 }
 
@@ -393,6 +390,8 @@ func TestAPIOnlySettings(t *testing.T) {
 	settings["kubernetes_enabled"] = false
 	delete(settings, "subject_namespaces")
 	delete(settings, "accounts_namespace")
+	// Without EnvironmentService its Sandbox checks fail.
+	delete(settings, "environment_service")
 	writeSettings(t, settings)
 	if c, err := loadConfig(); err != nil || c.KubernetesEnabled {
 		t.Fatalf("API-only settings = %+v, error %v", c, err)

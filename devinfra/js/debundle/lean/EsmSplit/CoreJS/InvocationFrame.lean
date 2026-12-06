@@ -36,6 +36,7 @@ theorem ReachFrame.withCells {r R inside outside A P} {m : M W α} (hf : ReachFr
     · exact ⟨result.1, result.2.withCells hs.supplied⟩
     · exact result.withCells hs.supplied
     · exact trivial
+    · exact trivial
 
 theorem ReachFrame.mapM {r R cells A} {P : β → Prop} {f : α → M W β} (xs : List α)
     (frame : ∀ x ∈ xs, ReachFrame G r R cells A P (f x)) :
@@ -254,9 +255,30 @@ private theorem reachFrame_initDerivedFields {r R cells A n}
   · cases receiver <;> try exact reachFrame_unknown r R cells A _ _
     exact run _ _ _ (Env.nodes_setThis safe hr) (safeVal_obj.1 hr)
 
+/-- A host construct allocates at most an empty collection with its intrinsic prototype. -/
+theorem reachFrame_constructHost {r R cells A} (collectionRoot : ∀ k, A (.obj (collectionProto k)))
+    (allocate :
+      ∀ o : Obj,
+        (∀ node ∈ o.nodes, A node) →
+          ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
+    (name : String) (target : Val) (args : List Val) :
+    ReachFrame G r R cells A (SafeVal A) (constructHost name target args : M W Val) := by
+  unfold constructHost
+  split
+  · split
+    · refine (allocate _ fun node h => ?_).bind fun a ha =>
+        reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
+      simp only [collectionObject, Obj.nodes, Option.toList_some, List.map_cons, List.map_nil,
+        List.flatMap_nil, Option.toList_none, List.append_nil, List.mem_singleton] at h
+      subst h
+      exact collectionRoot _
+    · exact reachFrame_unknown r R cells A _ _
+  · exact reachFrame_unknown r R cells A _ _
+
 /-- Constructor dispatch preserves reachability through allocation, argument evaluation and smaller calls. -/
 theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
     (iteratorRoot : A (.obj arrayIteratorProto)) (root : A (.obj objectProto))
+    (collectionRoot : ∀ k, A (.obj (collectionProto k)))
     (allocate :
       ∀ o : Obj,
         (∀ node ∈ o.nodes, A node) →
@@ -301,7 +323,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
     (safeCallee : SafeVal A callee) (safeArgs : ∀ a ∈ args, SafeVal A a) :
     ReachFrame G r R cells A (SafeVal A) (constructTarget (n + 1) target callee args : M W Val) := by
   cases callee
-  case host name => exact reachFrame_unknown r R cells A _ _
+  case host name => exact reachFrame_constructHost collectionRoot allocate name target args
   case obj a =>
     simp only [constructTarget]
     apply (reachFrame_getObj away (safeVal_obj.1 safeCallee)).bind

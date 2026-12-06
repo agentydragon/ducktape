@@ -81,26 +81,35 @@ _DEBUNDLE_REFERENCES = [
     ),
     # CLEANUP(added 2026-12-05): Delete together with `rust_pipeline/`.
     skill_mapping(
-        srcs = ["//devinfra/js/debundle/rust_pipeline:perf_wrapper.sh"],
+        srcs = [
+            "//devinfra/js/debundle/rust_pipeline:SPEC.md",
+            "//devinfra/js/debundle/rust_pipeline:perf_wrapper.sh",
+        ],
         prefix = "references/rust_pipeline",
     ),
     skill_mapping(
         srcs = [
             "//devinfra/js/debundle/docs:architecture_review.md",
-            "//devinfra/js/debundle/docs:bazel_integration.md",
             "//devinfra/js/debundle/docs:bug_reproductions.md",
-            "//devinfra/js/debundle/docs:cli.md",
             "//devinfra/js/debundle/docs:integration.md",
-            "//devinfra/js/debundle/docs:module_proposals.md",
             "//devinfra/js/debundle/docs:naming.md",
-            "//devinfra/js/debundle/docs:placement_algorithm.md",
             "//devinfra/js/debundle/docs:planning.md",
-            "//devinfra/js/debundle/docs:polynomial_esm_scheduling.md",
             "//devinfra/js/debundle/docs:selectors.md",
             "//devinfra/js/debundle/docs:spec_editing.md",
-            "//devinfra/js/debundle/docs:wire_format.md",
         ],
         prefix = "references/docs",
+    ),
+    # CLEANUP(added 2026-12-06): Delete together with `rust_pipeline/`.
+    skill_mapping(
+        srcs = [
+            "//devinfra/js/debundle/rust_pipeline/docs:bazel_integration.md",
+            "//devinfra/js/debundle/rust_pipeline/docs:cli.md",
+            "//devinfra/js/debundle/rust_pipeline/docs:module_proposals.md",
+            "//devinfra/js/debundle/rust_pipeline/docs:placement_algorithm.md",
+            "//devinfra/js/debundle/rust_pipeline/docs:polynomial_esm_scheduling.md",
+            "//devinfra/js/debundle/rust_pipeline/docs:wire_format.md",
+        ],
+        prefix = "references/rust_pipeline/docs",
     ),
     # CLEANUP(added 2026-12-05): Delete together with `rust_pipeline/`.
     skill_mapping(

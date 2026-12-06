@@ -255,7 +255,6 @@ py_library(
         "//cluster/cdk8s/agentplane:namespaces",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//pyyaml",
-        "@rules_python//python/runfiles",
     ],
 )
 

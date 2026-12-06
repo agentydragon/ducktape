@@ -155,7 +155,7 @@ func TestMethodsResolveSandboxSVIDAndRevalidateStream(t *testing.T) {
 		t.Fatalf("handler calls = %d, want 2", probe.calls)
 	}
 
-	workload.Delete(t)
+	workload.Revoke(t)
 	if _, err := client.ListSessions(ctx, &dispatcherpb.ListSessionsRequest{}); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("deleted Sandbox SVID status = %v, want Unauthenticated", err)
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/serving"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
@@ -85,12 +86,20 @@ func run() error {
 		return err
 	}
 	defer stopIdentities()
-	// Templates live in the record store, as in deployment.
+	// Sandboxes and templates live in the record store, as in deployment.
 	records, err := recordstore.Open(ctx, os.Getenv("ENVIRONMENTS_TEST_DATABASE_URL"), 2)
 	if err != nil {
 		return err
 	}
 	defer records.Close()
+	if err := records.Listen(ctx); err != nil {
+		return err
+	}
+	// Sandbox registrations live in PolicyService, as in deployment.
+	registrations, err := requester.NewPolicyService(policyClient)
+	if err != nil {
+		return err
+	}
 	server, err := serving.New(serving.Config{
 		PolicyNamespace: namespace,
 		RPC: listener.Config{
@@ -101,7 +110,7 @@ func run() error {
 		ServiceReaders: split(os.Getenv("ENVIRONMENTS_TEST_READERS")), ServiceManagers: callers, ServiceOperators: callers,
 		WakeExecutors: split(os.Getenv("ENVIRONMENTS_TEST_WAKE_EXECUTORS")),
 		RuntimeProxy:  runtimeProxy,
-	}, namespace, config, scheme, policyClient, identities, sandboxclaims.Disabled(), nil, records, false)
+	}, namespace, config, scheme, policyClient, identities, sandboxclaims.Disabled(), registrations, records)
 	if err != nil {
 		return err
 	}

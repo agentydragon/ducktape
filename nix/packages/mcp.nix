@@ -38,6 +38,7 @@ python3Packages.buildPythonPackage rec {
     typer
   ];
 
+  # The published wheel contains no test suite.
   doCheck = false;
 
   pythonImportsCheck = [

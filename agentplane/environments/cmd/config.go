@@ -26,8 +26,7 @@ const (
 // config is the Sandbox Controller's deployment contract. Keep its YAML keys in sync with settings.py,
 // which renders the Deployment's required settings file.
 type config struct {
-	PolicyServiceWorkloadWriter bool            `mapstructure:"policy_service_workload_writer"`
-	EnvironmentService          *serving.Config `mapstructure:"environment_service"`
+	EnvironmentService *serving.Config `mapstructure:"environment_service"`
 	// PolicyService supplies the reconciler's and EnvironmentService's Identities through PolicyService.WatchIdentities.
 	PolicyService          identitycache.Peer `mapstructure:"policy_service"`
 	RunnerGatewayTLS       *peertls.ClientTLS `mapstructure:"runner_gateway_tls"`
@@ -49,11 +48,6 @@ type config struct {
 // recordStoreConfig is the `record_store` block. The connection limit is required.
 type recordStoreConfig struct {
 	DatabaseMaxConnections int `mapstructure:"database_max_connections"`
-	// CLEANUP(added 2026-12-05): Remove ServeReads and Authoritative once settings.py stops rendering them, which
-	// waits until the staging image pin includes this change. The rows are the only Sandbox records; these keys may
-	// only say so.
-	ServeReads    *bool `mapstructure:"serve_reads"`
-	Authoritative *bool `mapstructure:"authoritative"`
 }
 
 // validateRecordStore requires the block, which the controller reads templates and Sandboxes from, with its database
@@ -67,11 +61,6 @@ func (c config) validateRecordStore() error {
 	}
 	if c.RecordStore.DatabaseMaxConnections < 1 || c.RecordStore.DatabaseMaxConnections > maxDatabaseConnections {
 		return fmt.Errorf("record_store.database_max_connections must be between 1 and %d", maxDatabaseConnections)
-	}
-	for key, value := range map[string]*bool{"serve_reads": c.RecordStore.ServeReads, "authoritative": c.RecordStore.Authoritative} {
-		if value != nil && !*value {
-			return fmt.Errorf("record_store.%s cannot be false: Sandboxes are recorded only as rows", key)
-		}
 	}
 	return nil
 }

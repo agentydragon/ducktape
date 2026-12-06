@@ -155,11 +155,33 @@ def main_ref(pg: pygit2.Repository) -> str:
     return ref.target.removeprefix("refs/remotes/")
 
 
-def default_branch_name(pg: pygit2.Repository) -> str:
-    """The default branch's short name (e.g. `devel`), from `origin/HEAD`."""
-    ref = main_ref(pg)  # e.g. "origin/devel"
+def pr_head_contains_tip(pg: pygit2.Repository, tip: pygit2.Oid, head_sha: str | None) -> bool | None:
+    """Whether the observed tip is at or behind a PR head known to be merged.
+
+    Return `None` when the SHA is absent, malformed, or unavailable locally, so callers can
+    fall back to independent Git proof or review. Errors reading Git objects propagate to the
+    normal inspection-failure boundary.
+    """
+    if head_sha is None:
+        return None
+    try:
+        head_oid = pygit2.Oid(hex=head_sha)
+    except ValueError:
+        return None
+    if head_oid not in pg:
+        return None
+    return tip == head_oid or pg.descendant_of(head_oid, tip)
+
+
+def branch_name_from_ref(ref: str) -> str:
+    """The branch suffix from a tracking ref such as `origin/release/1`."""
     _, _, branch = ref.partition("/")
     return branch or ref
+
+
+def default_branch_name(pg: pygit2.Repository) -> str:
+    """The default branch's short name (e.g. `devel`), from `origin/HEAD`."""
+    return branch_name_from_ref(main_ref(pg))
 
 
 def main_worktree(repo: Path) -> Path:

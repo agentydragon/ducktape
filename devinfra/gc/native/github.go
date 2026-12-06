@@ -60,37 +60,12 @@ func lookupPullRequests(ctx context.Context, repo gitRepository, refs []string, 
 	if len(refs) == 0 {
 		return
 	}
-	remotes, err := repo.read(ctx, "remote")
+	slug, isGitHub, err := pullRequestRepositoryIdentity(ctx, repo)
 	if err != nil {
-		results <- unresolvedPullRequestBatch(refs, fmt.Errorf("GitHub PR lookup unavailable: cannot inspect Git remotes: %w", err))
+		results <- unresolvedPullRequestBatch(refs, fmt.Errorf("GitHub PR lookup unavailable: %w", err))
 		return
 	}
-	if !containsString(strings.Fields(remotes), "origin") {
-		// A repository without an origin has no remote context to query. Keep
-		// the existing local-only behavior for these repositories.
-		return
-	}
-	origin, err := repo.read(ctx, "remote", "get-url", "origin")
-	if err != nil {
-		results <- unresolvedPullRequestBatch(refs, fmt.Errorf("GitHub PR lookup unavailable: cannot read origin URL: %w", err))
-		return
-	}
-	origin = strings.TrimSpace(origin)
-	if origin == "origin" {
-		// `git remote get-url` prints the remote name when it is configured
-		// without a URL. Confirm that the name was not itself the URL before
-		// treating this as a non-GitHub remote.
-		configuredURL, err := repo.read(ctx, "config", "--get-all", "remote.origin.url")
-		if err != nil || strings.TrimSpace(configuredURL) == "" {
-			if err == nil {
-				err = errors.New("remote.origin.url is empty")
-			}
-			results <- unresolvedPullRequestBatch(refs, fmt.Errorf("GitHub PR lookup unavailable: origin has no configured URL: %w", err))
-			return
-		}
-	}
-	match := githubRemote.FindStringSubmatch(origin)
-	if len(match) == 0 {
+	if !isGitHub {
 		return
 	}
 
@@ -102,7 +77,69 @@ func lookupPullRequests(ctx context.Context, repo gitRepository, refs []string, 
 		results <- unresolvedPullRequestBatch(refs, fmt.Errorf("GitHub PR lookup unavailable: %w", err))
 		return
 	}
-	fetchPullRequests(ctx, client, match[1], refs, results)
+	fetchPullRequests(ctx, client, slug, refs, results)
+}
+
+func pullRequestRepositoryIdentity(ctx context.Context, repo gitRepository) (string, bool, error) {
+	remote := repo.remote
+	if remote == "" {
+		remote = "origin"
+	}
+	remotes, err := repo.read(ctx, "remote")
+	if err != nil {
+		return "", false, fmt.Errorf("cannot inspect Git remotes: %w", err)
+	}
+	if !containsString(strings.Fields(remotes), remote) {
+		if repo.githubRepository != "" {
+			return "", false, fmt.Errorf("selected GitHub remote %q is missing", remote)
+		}
+		return "", false, nil
+	}
+	remoteURL, err := repo.read(ctx, "remote", "get-url", remote)
+	if err != nil {
+		return "", false, fmt.Errorf("cannot read %s URL: %w", remote, err)
+	}
+	remoteURL = strings.TrimSpace(remoteURL)
+	if remoteURL == remote {
+		configuredURL, err := repo.read(ctx, "config", "--get-all", "remote."+remote+".url")
+		if err != nil || strings.TrimSpace(configuredURL) == "" {
+			if err == nil {
+				err = fmt.Errorf("remote.%s.url is empty", remote)
+			}
+			return "", false, fmt.Errorf("%s has no configured URL: %w", remote, err)
+		}
+	}
+	slug, isGitHub := githubRepositoryIdentity(remoteURL)
+	if !isGitHub {
+		if repo.githubRepository != "" {
+			return "", false, fmt.Errorf("selected GitHub remote %q no longer identifies %s", remote, repo.githubRepository)
+		}
+		return "", false, nil
+	}
+	if repo.githubRepository != "" && slug != repo.githubRepository {
+		return "", false, fmt.Errorf("selected GitHub remote %q now identifies %s, expected %s", remote, slug, repo.githubRepository)
+	}
+	return slug, true, nil
+}
+
+func githubRepositoryIdentity(remote string) (string, bool) {
+	var slug string
+	if match := githubRemote.FindStringSubmatch(remote); len(match) != 0 {
+		slug = match[1]
+	} else if strings.HasPrefix(remote, "remote:") {
+		host, path, ok := strings.Cut(strings.TrimPrefix(remote, "remote:"), "/")
+		if !ok || !strings.EqualFold(host, githubHost) {
+			return "", false
+		}
+		slug = path
+	} else {
+		return "", false
+	}
+	owner, name, ok := strings.Cut(slug, "/")
+	if !ok || owner == "" || name == "" || strings.ContainsRune(name, '/') {
+		return "", false
+	}
+	return strings.ToLower(owner + "/" + name), true
 }
 
 func containsString(values []string, match string) bool {

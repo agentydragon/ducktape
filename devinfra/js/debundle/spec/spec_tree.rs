@@ -59,7 +59,7 @@ struct AuthoringConfig {
     /// the policy next to the modules tree it governs.
     unassigned_mode: BTreeMap<String, UnassignedMode>,
     /// Per-chunk opt-ins for conditionally-correct analyses (see
-    /// <docs/design.md> → "Conditionally-correct
+    /// <rust_pipeline/docs/design.md> → "Conditionally-correct
     /// optimizations"). Default empty — each chunk uses the
     /// strictly-conservative analysis path unless it opts in here.
     #[serde(default)]
@@ -378,6 +378,7 @@ fn load_tree(
     let config: AuthoringConfig = read_yaml(config_path)?;
     let roots = module_roots_from_config(&config)?;
     let logical_modules = load_logical_modules(modules_root, &roots)?;
+    spec::validate_module_imports(&logical_modules).map_err(anyhow::Error::msg)?;
     let vendor = vendor_map(
         read_yaml::<VendorMarksFile>(vendor_marks_path)?.vendor_marks,
         source_root,

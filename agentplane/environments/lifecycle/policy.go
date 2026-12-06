@@ -8,13 +8,12 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
-	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxreader"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/sandboxreader"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -40,18 +39,25 @@ var (
 // Identities resolves the live incarnation of Identities in Namespace: Sandbox execution principals and
 // Identity callers.
 type Options struct {
-	Namespace              string
-	Objects                client.Client
+	Namespace string
+	// Objects reads the ServiceAccounts of callers.
+	Objects client.Client
+	// Records reads and writes the Sandboxes.
+	Records                Records
 	Identities             auth.IdentityUIDReader
 	WakeServiceCallers     []string
 	OperatorServiceCallers []string
 	EnvironmentRules       *reader.Index[access.Rule]
 	PolicyReady            func() error
-	// Records holds the Sandbox records with AuthoritativeRecords; otherwise it is unused.
-	Records *recordstore.Store
-	// AuthoritativeRecords makes Records the Sandbox records, which resume reads and writes instead of the custom
-	// resources.
-	AuthoritativeRecords bool
+}
+
+// Records reads and writes the Sandboxes, as the Environments record store's Records does.
+type Records interface {
+	// Reader reads the Sandboxes where the writes go, and every other kind.
+	Reader() client.Reader
+	// WriteSpec applies change to the spec of sandbox as read and writes it over that record, failing with Conflict
+	// when the record changed since.
+	WriteSpec(ctx context.Context, sandbox *sandboxapi.Sandbox, change func(*sandboxapi.SandboxSpec)) error
 }
 
 // Policy holds the permission checks and optimistic Sandbox writes behind explicit resume and
@@ -68,13 +74,13 @@ type Policy struct {
 	operatorServices sets.Set[string]
 	environmentRules *reader.Index[access.Rule]
 	policyReady      func() error
-	records          recordstore.Records
+	records          Records
 }
 
 // NewPolicy requires an uncached Kubernetes client; policy views remain local to each consumer.
 func NewPolicy(options Options) (*Policy, error) {
-	if options.Namespace == "" || options.Objects == nil || options.Identities == nil {
-		return nil, errors.New("Sandbox namespace, uncached Kubernetes client and Identity reader are required")
+	if options.Namespace == "" || options.Objects == nil || options.Records == nil || options.Identities == nil {
+		return nil, errors.New("Sandbox namespace, uncached Kubernetes client, Sandbox records and Identity reader are required")
 	}
 	if err := auth.ValidateServiceCallers(options.WakeServiceCallers); err != nil {
 		return nil, fmt.Errorf("wake service callers: %w", err)
@@ -82,17 +88,13 @@ func NewPolicy(options Options) (*Policy, error) {
 	if err := auth.ValidateServiceCallers(options.OperatorServiceCallers); err != nil {
 		return nil, fmt.Errorf("operator service callers: %w", err)
 	}
-	if options.AuthoritativeRecords && options.Records == nil {
-		return nil, errors.New("authoritative Sandbox records need the record store")
-	}
-	records := recordstore.Records{Objects: options.Objects, Store: options.Records, Authoritative: options.AuthoritativeRecords}
-	sandboxes, err := sandboxreader.New(options.Namespace, records.Reader(), options.Identities)
+	sandboxes, err := sandboxreader.New(options.Namespace, options.Records.Reader(), options.Identities)
 	if err != nil {
 		return nil, err
 	}
 	return &Policy{
 		namespace: options.Namespace, objects: options.Objects, identities: options.Identities, sandboxes: sandboxes,
-		environmentRules: options.EnvironmentRules, policyReady: options.PolicyReady, records: records,
+		environmentRules: options.EnvironmentRules, policyReady: options.PolicyReady, records: options.Records,
 		wakeServices: sets.New(options.WakeServiceCallers...), operatorServices: sets.New(options.OperatorServiceCallers...),
 	}, nil
 }

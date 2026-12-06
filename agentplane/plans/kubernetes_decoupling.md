@@ -5,10 +5,9 @@ workflow, its dependencies and the scope of that configuration is open. The
 [boundary review](service_and_storage_boundaries.md#what-agentplane-must-support) records the
 requirements and the external MCP Action test that already runs without an API server. The
 comparison below describes the earlier Kubernetes-backed implementation. PolicyService now
-owns Identities, policy sets, bindings, Kubernetes account and grant intent, and egress
-credential definitions in PostgreSQL. All seven staging authentication receivers resolve
-workload credentials through PolicyService, and the Sandbox writer uses its API. Kubernetes
-still holds the authoritative registrations. [Remaining handoff](service_and_storage_boundaries.md#postgresql-handoff-and-retirement)
+owns Identities, policy sets, bindings, Kubernetes account and grant intent, egress
+credential definitions and workload registrations in PostgreSQL. All seven staging
+authentication receivers resolve workload credentials through PolicyService.
 
 The durable record now held in the Sandbox CR will also move to an Agentplane
 database. The review is deciding its shape. [Environment model](service_and_storage_boundaries.md#what-is-an-environment-across-backends)
@@ -20,7 +19,7 @@ Checked on `devel` `a2c0b74e3`.
 | Coupling                           | Where                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Caller authentication              | First-party services use role service SVIDs over mTLS; workload SVID checks read the live `WorkloadCredential` and `Identity` ([how a verifier resolves a peer](../docs/workload_authentication.md#how-a-verifier-resolves-a-peer)). cert-manager issues SVIDs from the `agentplane-workload` ClusterIssuer; the Policy Controller writes `WorkloadCredential` status.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Agentplane records as CRDs         | CRDs in [`crds/manifests`](../crds/manifests): `Identity`, `PolicySet`, `PolicyBinding`, `WorkloadCredential`, `EgressCredential`, `SandboxTemplate`, `Sandbox`. The Action Service, egress and the MCP edge read them with their own informers ([`policy/reader`](../policy/reader)); only the app and browser use `PolicyService`'s watch RPCs. orchestration_v1 writes `Identity`, `PolicySet` and `PolicyBinding` through a kube client. CEL admission: `crds/test_*_admission.py`.                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Agentplane records as CRDs         | CRDs in [`crds/manifests`](../crds/manifests): `Identity`, `PolicySet`, `PolicyBinding`, `WorkloadCredential`, `EgressCredential`, `Sandbox`. The Action Service, egress and the MCP edge read them with their own informers ([`policy/reader`](../policy/reader)); only the app and browser use `PolicyService`'s watch RPCs. orchestration_v1 writes `Identity`, `PolicySet` and `PolicyBinding` through a kube client. CEL admission: `crds/test_*_admission.py`.                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Records whose output is Kubernetes | `KubernetesRoleSet`, `ServiceAccountGrant`, `ManagedServiceAccount` and `PolicySet` `kubernetes_*` rules become RoleBindings for agents that run `kubectl`. Product behavior; stays on Kubernetes under every option.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Environments                       | The Sandbox Controller creates the Pod or KubeVirt VM (Firecracker runs inside a Pod), state and workspace PVCs, launch ConfigMap and ServiceAccount. Its leader directly observes each accepted Runtime with `WatchState(observe_only=true)`; lifecycle facts stay in memory, fenced by Sandbox UID, accepted workload Pod UID and boot ID. Environments replicas dial the Runtime directly at its Pod IP ([runner control](../docs/runner_control.md)); proxy callers use the `environments:8082` Service. Runtime calls carry Sandbox UID, workload Pod UID and boot ID. The code creates no per-Sandbox control Service or EndpointSlice and publishes no connection Lease; retained objects require manual deletion unless Sandbox-owner garbage collection applies. `WorkloadCredential` `spec.pod` and Pod-bound tokens tie identity to the Pod. Egress is a sidecar or relay plus Cilium policy. |
 | Placement and ownership            | The Dispatcher's ownership Lease ([`session_lease.go`](../session_dispatcher/internal/store/session_lease.go)); History, Notifications and the sampler already use [`postgres/lease`](../postgres/lease).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
@@ -62,12 +61,11 @@ tests the services' drain and recovery but not readiness or endpoint switching.
 ### O2. Seam first
 
 The Identity and policy service seam is implemented: PolicyService owns those records in
-PostgreSQL, and the Crossplane provider writes declarations through its API. The remaining direct
-Kubernetes integrations concern `WorkloadCredential` authority and Kubernetes-backed Sandbox
-records. Staging's admission receivers and Sandbox writer already use PolicyService; the issuer,
-Action writer, standing Git declarations, launcher admission and resource cleanup retain separate
-Kubernetes dependencies. A pilot for those paths should measure revocation, stale-view and
-unavailable-service behavior. It need not reopen the Identity store decision.
+PostgreSQL, and the Crossplane provider writes declarations through its API. Workload registrations
+followed on 2026-12-05; the issuer still delivers credentials as cert-manager Certificates and
+Secrets. The remaining direct Kubernetes integration concerns Kubernetes-backed Sandbox records. A
+pilot for that path should measure revocation, stale-view and unavailable-service behavior. It need
+not reopen the Identity store decision.
 
 Opaque Environment IDs on Dispatcher, EnvironmentService and CLI calls are a separate proposal
 for O3. Role SVID authentication and independent per-replica Runtime calls already exist
@@ -103,12 +101,11 @@ delegation through the CLI. Pod, VM and egress suites stay on k3s.
 
 [D4](architecture_overview.md#four-directions) is partly implemented. PolicyService stores
 Identity, policy, Kubernetes account/grant intent and egress credential definitions in PostgreSQL;
-the Crossplane provider reconciles their declarations through the API. `WorkloadCredential`
-registrations and `Sandbox` records remain native Kubernetes records. Moving those requires service
-validation, replacement of native owner cleanup and a fenced handoff; credential issuance, Secret
-delivery and Sandbox runtime effects still use Kubernetes. The catalog can run without an API server
-when a workflow does not need those native effects. The [registration cutover plan](../docs/workload_registration_cutover.md)
-tracks its remaining authority move.
+the Crossplane provider reconciles their declarations through the API. Workload registrations
+moved on 2026-12-05, as a fresh start with no import. `Sandbox` records remain native Kubernetes
+records; moving them requires service validation and replacement of native owner cleanup.
+Credential issuance, Secret delivery and Sandbox runtime effects still use Kubernetes. The catalog
+can run without an API server when a workflow does not need those native effects.
 
 **Operator direction, not a release (2026-11-17 13:34 UTC):** "it might be a good idea to move a
 bunch of other things from "kubernetes -> agentplane reads kubernetes and acts based on it" to
@@ -121,18 +118,17 @@ That makes the git glue a reconciler per kind, applying CRs through the owning s
 than tofu-controller or an importer.
 
 - **Already database-backed:** `Identity`, `PolicySet`, `PolicyBinding`, Kubernetes account and grant
-  intent, and egress credential definitions. Crossplane declarations write them through PolicyService.
+  intent, egress credential definitions and workload registrations. Crossplane declarations write
+  the declared kinds through PolicyService.
 - **Kubernetes outputs:** `KubernetesRoleSet`, `ServiceAccountGrant` and `ManagedServiceAccount` intent
-  is in PostgreSQL, while the Policy Controller realizes native ServiceAccounts and bindings.
-- **Still Kubernetes records:** `WorkloadCredential` registration and issuance state, plus
-  `Sandbox` and `SandboxTemplate`. A Sandbox WorkloadCredential may bind an accepted Pod or VMI;
-  standing registrations can remain unbound. The WorkloadCredential authority cutover is pending.
-  Sandbox moves to an Agentplane database as today's record, then SandboxTemplate
-  (`SANDBOX_RECORD_DB`, `SANDBOX_TEMPLATE_RECORD_DB` in the [task DAG](task_dag.md)).
-- **Where it starts:** PolicyService serves Identity and policy records from PostgreSQL, and the
-  Crossplane provider uses that API for declarations. Staging admission receivers use PolicyService
-  for WorkloadCredential resolution, but its native registration authority remains. Remaining
-  issuer, writer and cleanup paths must preserve their own authorization requirements.
+  is in PostgreSQL, while the Policy Controller realizes native ServiceAccounts and bindings. Its
+  issuer realizes each workload registration as a cert-manager Certificate and Secret.
+- **Still Kubernetes records:** `Sandbox`. It moves to an Agentplane database as today's record
+  (`SANDBOX_RECORD_DB` in the [task DAG](task_dag.md)). Templates already live in the Environments
+  database.
+- **Where it starts:** PolicyService serves Identity, policy and registration records from
+  PostgreSQL, and the Crossplane provider uses that API for declarations. Staging admission
+  receivers and registration writers use PolicyService.
 
 ## Recommendation (proposal, not a decision)
 

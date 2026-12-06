@@ -10,7 +10,7 @@ const fixture = path.join(import.meta.dirname, "fixtures", "rename_binding");
 function operations(entry, ops, out) {
   const run = spawnSync(process.env.OPERATIONS, [entry, ops, out], {
     encoding: "utf8",
-    env: { ...process.env, SPLIT_PROOF_OUTPUT_AUDIT: "1" },
+    env: { ...process.env, DEBUNDLE_LEAN_OUTPUT_AUDIT: "1" },
   });
   assert.ifError(run.error);
   return run;
@@ -42,6 +42,39 @@ test("renamed functions and classes show the new name", () => {
     output: "twice Box makeBox readBox 4 4 6\n",
     exports: {},
   });
+});
+
+test("a renamed class respells the references its body makes to itself", async () => {
+  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-class-self-"));
+  const entry = path.join(tmp, "entry.mjs");
+  const ops = path.join(tmp, "operations.json");
+  const out = path.join(tmp, "split");
+  // `same`'s parameter shadows the class's own name, so its references keep the old spelling.
+  writeFileSync(
+    entry,
+    "class B {\n" +
+      "  static of(v) { return new B(v); }\n" +
+      "  constructor(v) { this.v = v; }\n" +
+      "  same(B) { return B; }\n" +
+      "  next() { return B.of(this.v + 1); }\n" +
+      "}\n" +
+      "export { B };\n"
+  );
+  writeFileSync(
+    ops,
+    JSON.stringify([
+      { op: "rename", module: "entry.mjs", binding: "B", to: "Box" },
+      { source: "entry.mjs", target: "box.mjs", units: [0] },
+    ])
+  );
+  const run = operations(entry, ops, out);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const box = readFileSync(path.join(out, "box.mjs"), "utf8");
+  assert.match(box, /return new Box\(v\);/);
+  assert.match(box, /same\(B\) \{ return B; \}/);
+  assert.match(box, /return Box\.of\(this\.v \+ 1\);/);
+  const { B } = await import(path.join(out, "entry.mjs"));
+  assert.deepEqual([B.name, B.of(1).next().v, B.of(1).same(7)], ["Box", 2, 7]);
 });
 
 for (const [name, source, rename, reason] of [

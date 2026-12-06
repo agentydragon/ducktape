@@ -80,7 +80,7 @@ fn private_chunk_renamed_residual_helper_used_by_extracted_module_auto_grows_ent
     // `mod_run`'s body can `import { helper as readableHelper }` from
     // entry. The chunk_renames mapping is honored: entry's local name
     // is `readableHelper`, exported as `helper`.
-    // docs/design.md "Valid peels and atomic modules": residual entry
+    // rust_pipeline/docs/design.md "Valid peels and atomic modules": residual entry
     // bindings are importable because the emitter auto-exports them on
     // demand; "private to entry" is not a first-class spec contract.
     let opts = FixtureOpts::new(

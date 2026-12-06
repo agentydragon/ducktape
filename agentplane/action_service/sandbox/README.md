@@ -14,8 +14,8 @@ commands in_, driven by an agent that lives elsewhere. They share the Pod recipe
 
 **A box has the Identity's egress authority.** The authenticated admission path sets
 `ExecutionRequest.caller` only after reviewing delegation; tool arguments cannot choose it. The
-service requests a `WorkloadCredential` for that Identity, pinned to its UID and bound to the box's
-Pod ([the record contract](../../docs/workload_authentication.md#workloadcredentials)). The issued
+service registers a workload with PolicyService for that Identity, pinned to its UID and bound to the
+box's Pod ([the record contract](../../docs/workload_authentication.md#workload-registrations)). The issued
 SVID is mounted into the egress sidecar alone, which presents it to the proxy. The proxy applies the
 Identity's egress rules. Workload containers receive only the local proxy address and public trust
 bundle; they mount neither a token nor an SVID.
@@ -37,13 +37,15 @@ it, so a call lasting minutes is ordinary rather than an attempt the sweep recla
 Sandboxes that carry runners (<../../environments/internal/service/management/access.go>). A
 box carrying it would join the fleet view, which then looks for a runner the box does not have.
 
-**Owned through its credential.** Each box's Pod is owned by its `WorkloadCredential`. The record is
-unowned and names the exact Identity incarnation: acting as an Identity confers no authority over a
-box, so boxes last until `dispose`, and deleting the Identity only revokes their credentials. The
-caller labels, including the Identity UID, keep records and boxes from following a same-named
-successor; a new Identity never adopts them. Retained ServiceAccount-keyed boxes and records are
-left intact and are not adopted by matching names. The record precedes its Pod because the Pod names
-the record's Secret when it is created, so the Pod cannot own the record.
+**Pinned to its registration.** Each box's Pod carries its registration's UID in the
+`sandbox-actions.agentplane.allegedly.works/workload-credential-uid` annotation; bind and dispose act
+only on that registration. The registration is no Kubernetes object, so nothing collects the Pod with
+it. The record is unowned and names the exact Identity incarnation: acting as an Identity confers no
+authority over a box, so boxes last until `dispose`, and deleting the Identity only revokes their
+credentials. The caller labels, including the Identity UID, keep records and boxes from following a
+same-named successor; a new Identity never adopts them. Retained ServiceAccount-keyed boxes and
+records are left intact and are not adopted by matching names. The record precedes its Pod because
+the Pod names the record's Secret when it is created.
 
 **Its own template set.** A caller names a template, but only one the group's reviewed configuration
 offers, at the same operator cadence as `action_groups`, with the description an agent chooses it

@@ -49,6 +49,10 @@ inductive Val where
   | wellKnownSymbol (sym : WellKnownSymbol)
   /-- An uninspectable identity reserved by the object allocator. -/
   | symbol (identity : Addr)
+  /-- The symbol the GlobalSymbolRegistry holds for `key` (ECMA-262 § Symbol.for). The registry is one per agent,
+  shared by every realm and module, and never drops an entry, so the key determines the symbol: `Symbol.for` reads
+  and writes no state, and which unit registered a key first is not observable. -/
+  | registeredSymbol (key : JSString)
   | obj (a : Addr)
   | error (kind : ErrorKind) (msg : String)
   | host (name : String)
@@ -58,6 +62,7 @@ inductive PropertyKey where
   | str (name : String)
   | wellKnownSymbol (sym : WellKnownSymbol)
   | symbol (identity : Addr)
+  | registeredSymbol (key : JSString)
   deriving DecidableEq, Hashable, Repr
 
 instance : Coe String PropertyKey :=
@@ -70,13 +75,14 @@ theorem PropertyKey.str_beq (a b : String) : (PropertyKey.str a == .str b) = (a 
 
 def PropertyKey.string? : PropertyKey → Option String
   | .str name => some name
-  | .wellKnownSymbol _ | .symbol _ => none
+  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => none
 
 instance : ToString PropertyKey where
   toString
     | .str name => name
     | .wellKnownSymbol sym => sym.description
     | .symbol _ => "symbol"
+    | .registeredSymbol key => s!"Symbol.for({key.quote})"
 
 inductive Property where
   | data (value : Val) (writable enumerable configurable : Bool)
@@ -151,6 +157,38 @@ inductive PromiseSlot where
   | rejected (reason : Val)
   deriving DecidableEq
 
+/-- The keyed collections (ECMA-262 § 24.1–24.4). -/
+inductive CollectionKind where
+  | map
+  | set
+  | weakMap
+  | weakSet
+  deriving DecidableEq, BEq, Repr
+
+namespace CollectionKind
+
+def all : List CollectionKind :=
+  [.map, .set, .weakMap, .weakSet]
+
+/-- The standard global binding that holds the constructor. -/
+def global : CollectionKind → String
+  | .map => "Map"
+  | .set => "Set"
+  | .weakMap => "WeakMap"
+  | .weakSet => "WeakSet"
+
+/-- The host identity of the intrinsic constructor, such as `%WeakMap%`. -/
+def identity (k : CollectionKind) : String :=
+  "%" ++ k.global ++ "%"
+
+def ofIdentity? (name : String) : Option CollectionKind :=
+  all.find? (·.identity == name)
+
+theorem ofIdentity?_identity (k : CollectionKind) : ofIdentity? k.identity = some k := by
+  cases k <;> decide
+
+end CollectionKind
+
 structure Obj where
   proto : Option Addr
   props : List (PropertyKey × Property)
@@ -189,7 +227,7 @@ def Val.primitive? : Val → Option Primitive
   | .bool b => some (.bool b)
   | .num n => some (.num n)
   | .str s => some (.str s)
-  | .wellKnownSymbol _ | .symbol _ | .obj _ | .error .. | .host _ => none
+  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ | .obj _ | .error .. | .host _ => none
 
 /-- What the world holds of a value: an object only as its position in the list of the objects it was handed
 (`Host.handed`), so the world can name no other object. -/
@@ -244,6 +282,10 @@ inductive HostResult where
 inductive HostRef where
   | binding (name : String)
   | property (receiver key : String)
+  /-- `import.meta.<key>`: one observation for every module, so lowering it is
+  faithful only under a promise that makes every module's read agree
+  (`HostPromise.importMetaAbsent`). -/
+  | importMeta (key : String)
   deriving DecidableEq, Repr
 
 /-- A direct host read can return an opaque identity or the exact bits of a Number.
@@ -251,11 +293,13 @@ Neither result grants a handle to a CoreJS heap object. -/
 inductive HostValue where
   | identity (name : String)
   | number (bits : UInt64)
+  | undef
   deriving DecidableEq
 
 def HostValue.val : HostValue → Val
   | .identity name => .host name
   | .number bits => .num (Float.ofBits bits)
+  | .undef => .undef
 
 /-- **The world**: the host functions that work on primitives, without their definitions. It has a state of its own
 and one deterministic step: the host function `fn`, called with the receiver `this` and the arguments `args` in a
@@ -273,6 +317,16 @@ structure World where
   /-- **Stage two**: opaque code, a conversation. Told what to run, or how its last request ended, the world makes its
   next request. It sees the program's objects only through what it was handed, and its own state. -/
   talk : Told → σ → Request × σ
+  /-- Region-0 objects the bundle promises no code modifies, by index, each with the id of
+  the promise a modification breaks (`writeObj`). -/
+  sealed : List (Nat × String) := []
+
+/-- The promise a modification of the object at `a` breaks. Sealed objects are in region 0. -/
+def World.sealedBy (W : World) (a : Addr) : Option String :=
+  if a.region = 0 then W.sealed.lookup a.index else none
+
+theorem World.sealedBy_of_region {W : World} {a : Addr} (h : a.region ≠ 0) : W.sealedBy a = none := by
+  simp [World.sealedBy, h]
 
 /-- The concrete world the linker check runs in. `LinkWorld` transports a checked
 link to every world. -/
@@ -299,12 +353,15 @@ structure State (W : World) where
   /-- How binding-derived names read, fixed when the run starts (`initialState`). Nothing writes it. -/
   display : Display
 
-/-- How a computation ends. `unknown`: it reached code the model does not define. `fuel`: the bound ran out. -/
+/-- How a computation ends. `unknown`: it reached code the model does not define. `fuel`: the bound ran out.
+`violated`: it modified an object the world seals (`World.sealed`), breaking the promise `promise`; like
+`fuel`, such a run is outside what is modeled and constrains nothing. -/
 inductive Res (W : World) (α : Type) where
   | ok (a : α) (s : State W)
   | throw (v : Val) (s : State W)
   | unknown (why : String) (s : State W)
   | fuel
+  | violated (promise : String)
 
 def M (W : World) (α : Type) : Type :=
   State W → Res W α
@@ -319,6 +376,7 @@ instance : Monad (M W) where
     | .throw v s' => .throw v s'
     | .unknown why s' => .unknown why s'
     | .fuel => .fuel
+    | .violated promise => .violated promise
 
 def getState : M W (State W) := fun s => .ok s s
 
@@ -332,6 +390,8 @@ def throwErr {α : Type} (kind : ErrorKind) (msg : String) : M W α :=
 def unknown {α : Type} (why : String) : M W α := fun s => .unknown why s
 
 def outOfFuel {α : Type} : M W α := fun _ => .fuel
+
+def violate {α : Type} (promise : String) : M W α := fun _ => .violated promise
 
 /-- Why an operation on values does not give a value. -/
 inductive Abort where
@@ -366,10 +426,74 @@ def alloc (o : Obj) : M W Addr := fun s =>
 def modifyObj (a : Addr) (f : Obj → Obj) : M W Unit := fun s =>
   .ok () { s with heap := s.heap.modify a.region (·.modify a.index f) }
 
+/-- Modify an object that existed before the current operation. Every such modification
+(`defineOwn`, property deletion, `[[SetPrototypeOf]]`) goes through here; `modifyObj` alone only
+initializes objects the same operation allocated. -/
+def writeObj (a : Addr) (f : Obj → Obj) : M W Unit := fun s =>
+  match W.sealedBy a with
+  | some promise => violate promise s
+  | none => modifyObj a f s
+
+theorem writeObj_ok {a : Addr} {f : Obj → Obj} {s t : State W} {x : Unit}
+    (h : (writeObj a f : M W Unit) s = .ok x t) : W.sealedBy a = none ∧ modifyObj a f s = .ok x t := by
+  cases hs : W.sealedBy a with
+  | some p => simp [writeObj, hs, violate] at h
+  | none =>
+    simp only [writeObj, hs] at h
+    exact ⟨rfl, h⟩
+
+theorem writeObj_of_region {a : Addr} (h : a.region ≠ 0) (f : Obj → Obj) :
+    (writeObj a f : M W Unit) = modifyObj a f := by
+  funext s
+  simp [writeObj, World.sealedBy_of_region h]
+
 def newCell (b : Binding) : M W Addr := fun s =>
   match s.cells[s.region]? with
   | some bs => .ok ⟨s.region, bs.size⟩ { s with cells := s.cells.set! s.region (bs.push b) }
   | none => .unknown "model: no such region" s
+
+private theorem modify_push {α : Type} (rows : Array (Array α)) (r : Nat) (h : r < rows.size)
+    (x : α) : rows.modify r (·.push x) = rows.set! r (rows[r].push x) := by
+  refine Array.ext_getElem? fun j => ?_
+  rw [Array.getElem?_modify, Array.set!_eq_setIfInBounds, Array.getElem?_setIfInBounds]
+  by_cases hrj : r = j
+  · subst hrj; simp [h]
+  · simp [hrj]
+
+/-- `alloc`, pushing onto the region's row in place. Reading the row out of the
+heap first shares it, so each allocation would copy the whole row. -/
+def allocInPlace (o : Obj) : M W Addr := fun s =>
+  if h : s.region < s.heap.size then
+    let index := s.heap[s.region].size
+    .ok ⟨s.region, index⟩ { s with heap := s.heap.modify s.region (·.push o) }
+  else
+    .unknown "model: no such region" s
+
+@[csimp] theorem alloc_eq_inPlace : @alloc = @allocInPlace := by
+  funext W o s
+  unfold alloc allocInPlace
+  by_cases h : s.region < s.heap.size
+  · simp only [h, ↓reduceDIte]
+    rw [Array.getElem?_eq_getElem h, modify_push _ _ h]
+  · simp only [h, ↓reduceDIte]
+    rw [Array.getElem?_eq_none (by omega)]
+
+/-- `newCell`, pushing onto the region's row in place (`allocInPlace`). -/
+def newCellInPlace (b : Binding) : M W Addr := fun s =>
+  if h : s.region < s.cells.size then
+    let index := s.cells[s.region].size
+    .ok ⟨s.region, index⟩ { s with cells := s.cells.modify s.region (·.push b) }
+  else
+    .unknown "model: no such region" s
+
+@[csimp] theorem newCell_eq_inPlace : @newCell = @newCellInPlace := by
+  funext W b s
+  unfold newCell newCellInPlace
+  by_cases h : s.region < s.cells.size
+  · simp only [h, ↓reduceDIte]
+    rw [Array.getElem?_eq_getElem h, modify_push _ _ h]
+  · simp only [h, ↓reduceDIte]
+    rw [Array.getElem?_eq_none (by omega)]
 
 def setCell (a : Addr) (v : Val) : M W Unit := fun s =>
   .ok ()
@@ -563,11 +687,13 @@ inductive RealmSlot where
   | errorConstructor
   | globalObject
   | promisePrototype
+  | collectionPrototype (k : CollectionKind)
   deriving DecidableEq, BEq, Repr
 
 /-- The same ordered list determines addresses and materializes the corresponding objects. -/
 def realmSlots : List RealmSlot :=
-  [.errorPrototype, .errorConstructor, .globalObject, .promisePrototype]
+  [.errorPrototype, .errorConstructor, .globalObject, .promisePrototype] ++
+    CollectionKind.all.map .collectionPrototype
 
 def realmSlotAddr (slot : RealmSlot) (_present : realmSlots.contains slot = true) : Addr :=
   ⟨0, arrayIteratorProto.index + 1 + realmSlots.idxOf slot⟩
@@ -584,6 +710,9 @@ def globalObject : Addr :=
 
 def promiseProto : Addr :=
   realmSlotAddr .promisePrototype (by decide)
+
+def collectionProto (k : CollectionKind) : Addr :=
+  realmSlotAddr (.collectionPrototype k) (by cases k <;> decide)
 
 def arrayIteratorPrototype : Obj :=
   { proto := some iteratorProto,
@@ -636,12 +765,40 @@ def promisePrototype : Obj :=
       (PropertyKey.str "constructor", Property.data (.host "%Promise%") true false true) ::
         (hostMembers "Promise.prototype" ["then", "catch", "finally"] ++ [stringTag "Promise"]) }
 
+/-- An intrinsic collection prototype (ECMA-262 § 24.1.3, 24.2.4, 24.3.3, 24.4.3).
+Every method is a host value; `size` has no setter. `Map.prototype[@@iterator]`
+is `entries`, and `Set.prototype.keys` and `[@@iterator]` are `values`. -/
+def collectionPrototype (k : CollectionKind) : Obj :=
+  let owner := k.global ++ ".prototype"
+  let size : PropertyKey × Property :=
+    ("size", .accessor (.host s!"get {owner}.size") .undef false true)
+  let members :=
+    match k with
+    | .map =>
+      hostMembers owner ["clear", "delete", "entries", "forEach", "get", "has", "keys", "set"] ++
+        [size] ++ hostMembers owner ["values"] ++ [hostIterator "Map.prototype.entries"]
+    | .set =>
+      hostMembers owner
+          ["add", "clear", "delete", "difference", "entries", "forEach", "has", "intersection",
+            "isDisjointFrom", "isSubsetOf", "isSupersetOf"] ++
+        [(PropertyKey.str "keys", Property.data (.host "Set.prototype.values") true false true),
+          size] ++
+        hostMembers owner ["symmetricDifference", "union", "values"] ++
+        [hostIterator "Set.prototype.values"]
+    | .weakMap => hostMembers owner ["delete", "get", "has", "set"]
+    | .weakSet => hostMembers owner ["add", "delete", "has"]
+  { proto := some objectProto,
+    props :=
+      (PropertyKey.str "constructor", Property.data (.host k.identity) true false true) ::
+        (members ++ [stringTag k.global]) }
+
 /-- Materialize the reserved slots in the same order used by `realmSlotAddr`. -/
 def realmSlotObject : RealmSlot → Obj
   | .errorPrototype => errorPrototype
   | .errorConstructor => errorConstructorObject
   | .globalObject => { proto := none, props := [] }
   | .promisePrototype => promisePrototype
+  | .collectionPrototype k => collectionPrototype k
 
 /-- The intrinsic prototypes, with every member a value of the host. `Function.prototype` is itself callable. -/
 def builtins : Array Obj :=
@@ -754,15 +911,26 @@ def fromWorld (s : State W) : HostResult → Res W Val
   | .error kind msg => .throw (.error kind msg) s
   | .unknown why => .unknown why s
 
-/-- A call of the host function `name`: the world's step, if the world answers for it. -/
-def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
-  if name == "%ThrowTypeError%" then throwErr .type "strict arguments callee"
-  else
-    match worldArgs name this args with
-    | none => unknown s!"host function {name} is called"
-    | some (this, args) => fun s =>
-      let (result, state) := W.step name this args s.world.state
-      fromWorld { s with world := { s.world with state } } result
+/-- The object `new X()` creates for the intrinsic collection constructor `%X%`
+with no arguments: empty, with the intrinsic prototype. Its internal slot is
+not represented. That is sound only because every operation that could tell it
+from an ordinary object with the same prototype (the collection methods, brand
+checks such as `Object.prototype.toString`) is a host call that ends unknown. -/
+def collectionObject (k : CollectionKind) : Obj :=
+  { proto := some (collectionProto k), props := [] }
+
+/-- Construct the host value `name` as its own new target. `new X()` of an
+intrinsic collection constructor with no iterable reads only `%X%.prototype`,
+which is non-writable and non-configurable (ECMA-262 § 24.1.1.1), so it creates
+`collectionObject`. Every other host construct is not modeled. -/
+def constructHost (name : String) (newTarget : Val) (args : List Val) : M W Val :=
+  match CollectionKind.ofIdentity? name, newTarget, args with
+  | some k, .host target, [] =>
+    if target == name then do
+      let a ← alloc (collectionObject k)
+      pure (.obj a)
+    else unknown s!"host value {name} is constructed"
+  | _, _, _ => unknown s!"host value {name} is constructed"
 
 /-- What the world answers to a dynamic import request. HostLoadImportedModule reports
 load failures through the request's Promise, never synchronously. -/
@@ -789,7 +957,7 @@ def toBoolean : Val → Except Abort Bool
   | .bool b => pure b
   | .num n => pure (!(n == 0.0 || n.isNaN))
   | .str s => pure (!s.isEmpty)
-  | .wellKnownSymbol _ | .symbol _ | .obj _ | .error .. => pure true
+  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ | .obj _ | .error .. => pure true
   | .host name => inspectsHost name
 
 def toNumber : Val → Except Abort Float
@@ -798,7 +966,7 @@ def toNumber : Val → Except Abort Float
   | .bool b => pure (if b then 1.0 else 0.0)
   | .num n => pure n
   | .str s => pure ((Num.ofString <$> s.toString?).getD Num.nan)
-  | .wellKnownSymbol _ | .symbol _ => .error (.error .type "cannot convert a symbol to a number")
+  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => .error (.error .type "cannot convert a symbol to a number")
   | .obj _ | .error .. => needsPrimitive
   | .host name => inspectsHost name
 
@@ -808,9 +976,37 @@ def toStr : Val → Except Abort JSString
   | .bool b => pure (if b then "true" else "false")
   | .num n => pure (Num.toString n : String)
   | .str s => pure s
-  | .wellKnownSymbol _ | .symbol _ => .error (.error .type "cannot convert a symbol to a string")
+  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => .error (.error .type "cannot convert a symbol to a string")
   | .obj _ | .error .. => needsPrimitive
   | .host name => inspectsHost name
+
+/-- `Symbol.for(key)` (ECMA-262 § Symbol.for): ToString of `key`, then the registry's symbol for that string. A key
+that needs user code to convert (an object) ends the run, as every such conversion does (`needsPrimitive`). -/
+def symbolFor (key : Val) : M W Val := do
+  let key ← lift (toStr key)
+  pure (.registeredSymbol key)
+
+/-- `Symbol.keyFor(sym)` (ECMA-262 § Symbol.keyFor): the key of a registered symbol; `undefined` for any other symbol,
+the well-known ones included. -/
+def symbolKeyFor : Val → M W Val
+  | .registeredSymbol key => pure (.str key)
+  | .wellKnownSymbol _ | .symbol _ => pure .undef
+  | .host name => unknown s!"host value {name} is inspected"
+  | .undef | .null | .bool _ | .num _ | .str _ | .obj _ | .error .. =>
+    throwErr .type "Symbol.keyFor needs a symbol"
+
+/-- A call of the host function `name`: ECMAScript's own definition for the intrinsic `Symbol.for` and
+`Symbol.keyFor`, otherwise the world's step, if the world answers for it. -/
+def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
+  if name == "%ThrowTypeError%" then throwErr .type "strict arguments callee"
+  else if name == "intrinsic.Symbol.for" then symbolFor (args.headD .undef)
+  else if name == "intrinsic.Symbol.keyFor" then symbolKeyFor (args.headD .undef)
+  else
+    match worldArgs name this args with
+    | none => unknown s!"host function {name} is called"
+    | some (this, args) => fun s =>
+      let (result, state) := W.step name this args s.world.state
+      fromWorld { s with world := { s.world with state } } result
 
 def isCallable (s : State W) : Val → Bool
   | .obj a => ((s.objAt a).bind (·.code)).isSome
@@ -822,7 +1018,7 @@ def typeOf (s : State W) : Val → Except Abort String
   | .bool _ => pure "boolean"
   | .num _ => pure "number"
   | .str _ => pure "string"
-  | .wellKnownSymbol _ | .symbol _ => pure "symbol"
+  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => pure "symbol"
   | .obj a => pure (if isCallable s (.obj a) then "function" else "object")
   | .error .. => pure "object"
   | .host name => inspectsHost name
@@ -837,6 +1033,7 @@ def strictEq : Val → Val → Except Abort Bool
   | .num a, .num b => pure (a == b)
   | .str a, .str b => pure (a == b)
   | .symbol a, .symbol b => pure (a == b)
+  | .registeredSymbol a, .registeredSymbol b => pure (a == b)
   | .obj a, .obj b => pure (a == b)
   | _, _ => pure false
 
@@ -859,13 +1056,15 @@ def looseEq (a b : Val) : Except Abort Bool :=
   | .str x, .str y => pure (x == y)
   | .wellKnownSymbol a, .wellKnownSymbol b => pure (a == b)
   | .symbol x, .symbol y => pure (x == y)
+  | .registeredSymbol x, .registeredSymbol y => pure (x == y)
   | _, _ =>
     if isNullish a || isNullish b then pure (isNullish a && isNullish b)
     else
       match a, b with
       | .obj _, .error .. | .error .., .obj _ => pure false
       | .obj _, _ | _, .obj _ | .error .., _ | _, .error .. => needsPrimitive
-      | .wellKnownSymbol _, _ | _, .wellKnownSymbol _ | .symbol _, _ | _, .symbol _ => pure false
+      | .wellKnownSymbol _, _ | _, .wellKnownSymbol _ | .symbol _, _ | _, .symbol _
+      | .registeredSymbol _, _ | _, .registeredSymbol _ => pure false
       | _, _ => do
         pure ((← toNumber a) == (← toNumber b))
 
@@ -874,8 +1073,9 @@ primitive operands to numbers. IEEE comparisons all return false for an unordere
 def relational (num : Float → Float → Bool) (str : Ordering → Bool) : Val → Val → Except Abort Bool
   | .str a, .str b => pure (str (compare a b))
   | .wellKnownSymbol _, .obj _ | .wellKnownSymbol _, .error .. | .symbol _, .obj _ | .symbol _,
-    .error .. => needsPrimitive
-  | .wellKnownSymbol _, .host name | .symbol _, .host name => inspectsHost name
+    .error .. | .registeredSymbol _, .obj _ | .registeredSymbol _, .error .. => needsPrimitive
+  | .wellKnownSymbol _, .host name | .symbol _, .host name | .registeredSymbol _, .host name =>
+    inspectsHost name
   | a, b => do
     pure (num (← toNumber a) (← toNumber b))
 
@@ -900,7 +1100,8 @@ def binop (op : BinOp) (a b : Val) : Except Abort Val :=
   | .add =>
     match a, b with
     | .obj _, _ | _, .obj _ | .error .., _ | _, .error .. => needsPrimitive
-    | .wellKnownSymbol _, .host name | .symbol _, .host name => inspectsHost name
+    | .wellKnownSymbol _, .host name | .symbol _, .host name | .registeredSymbol _, .host name =>
+      inspectsHost name
     | .str x, _ => do
       pure (.str (x ++ (← toStr b)))
     | _, .str y => do
@@ -985,6 +1186,7 @@ def toKey (k : Val) : M W PropertyKey :=
     (match k with
     | .wellKnownSymbol sym => .ok (.wellKnownSymbol sym)
     | .symbol identity => .ok (.symbol identity)
+    | .registeredSymbol key => .ok (.registeredSymbol key)
     | k => do
       match (← toStr k).toString? with
       | some name => .ok (.str name)
@@ -1106,7 +1308,7 @@ def defineOwn (a : Addr) (k : PropertyKey) (d : Desc) : M W Unit := do
     else
       match ← lift (applyDesc (original.props.lookup k) d) with
       | some p =>
-        modifyObj a fun o =>
+        writeObj a fun o =>
             { o with props := defineOwnProps ((ownIndexWrite original k).getD none) o k p }
       | none =>
         throwErr .type s!"cannot redefine property: {k}"
@@ -1123,7 +1325,7 @@ abbrev Call (W : World) :=
 /-- String own properties are `length` and canonical indices into its UTF-16 code units.
 An indexed property exists even when its value is an isolated surrogate. -/
 def stringOwn (s : JSString) : PropertyKey → Option (Except Abort Val)
-  | .wellKnownSymbol _ | .symbol _ => none
+  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => none
   | .str k =>
     if k == "length" then some (.ok (.num (Float.ofNat s.length)))
     else do
@@ -1161,6 +1363,7 @@ abbrev protoPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W �
       sync (unknown "String.prototype[Symbol.iterator] is a host method")
     else getFromWith sync call objectProto base (.wellKnownSymbol sym)
   | .symbol identity => getFromWith sync call objectProto base (.symbol identity)
+  | .registeredSymbol key => getFromWith sync call objectProto base (.registeredSymbol key)
 
 def protoProp (call : Call W) (owner : String) (names : List String) (base : Val)
     (key : PropertyKey) : M W Val :=
@@ -1174,13 +1377,15 @@ def readHostRef (ref : HostRef) : M W Val := fun s =>
       match ref with
       | .binding n => n
       | .property receiver key => s!"{receiver}.{key}"
+      | .importMeta key => s!"import.meta.{key}"
     .unknown s!"unsupported host reference {name}" s
 
 /-- Receivers whose property lookup can be answered by a host observation.
 The portable Object contract exposes only the saved method reference. -/
 def observedHostProperty (owner key : String) : Bool :=
   owner == "window" || owner.startsWith "window." || owner == "intrinsic.Array" ||
-    (owner == "intrinsic.Object" && key == "defineProperty")
+    (owner == "intrinsic.Object" && key == "defineProperty") ||
+    (owner == "intrinsic.Symbol" && (key == "for" || key == "keyFor"))
 
 /-- A well-known symbol read from the intrinsic `Symbol`. One in every realm needs no host
 observation. The host answers whether its intrinsic has a newer one. -/
@@ -1234,7 +1439,7 @@ abbrev getPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α 
     protoPropWith sync call "Number.prototype" numberProtoNames base (← sync (toKey key))
   | .bool _ =>
     protoPropWith sync call "Boolean.prototype" booleanProtoNames base (← sync (toKey key))
-  | .wellKnownSymbol _ | .symbol _ =>
+  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ =>
     sync (unknown "a property of a symbol primitive")
   | .error .. =>
     sync (unknown "a property of an engine error")
@@ -1242,7 +1447,7 @@ abbrev getPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α 
     match ← sync (toKey key) with
     | .str k =>
       sync (hostMember name k)
-    | .wellKnownSymbol _ | .symbol _ =>
+    | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ =>
       sync (unknown s!"a symbol property of host value {name}")
 
 /-- State-only instantiation for existing callers. -/
@@ -1295,7 +1500,7 @@ def setProp (call : Call W) (base key v : Val) : M W Unit := do
       throwErr .type s!"cannot assign to read only property {k}"
     else
       unknown "a property is set on a primitive"
-  | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ =>
+  | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ =>
     unknown "a property is set on a primitive"
   | .error .. =>
     unknown "a property of an engine error"
@@ -1314,7 +1519,7 @@ def deleteProp (base key : Val) : M W Val := do
       pure (.bool true)
     | some p =>
       if p.configurable then
-        modifyObj a fun o => { o with props := o.props.filter (·.1 != k) }
+        writeObj a fun o => { o with props := o.props.filter (·.1 != k) }
         pure (.bool true)
       else
         throwErr .type s!"cannot delete property {k}"
@@ -1324,7 +1529,7 @@ def deleteProp (base key : Val) : M W Val := do
       throwErr .type s!"cannot delete property {k}"
     else
       pure (.bool true)
-  | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ =>
+  | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ =>
     unknown "a property of a primitive is deleted"
   | .error .. =>
     unknown "a property of an engine error"
@@ -1391,7 +1596,7 @@ def toDesc (call : Call W) (v : Val) : M W Desc := do
 /-- How `console.log` writes a primitive. An object is written by the host. -/
 def logArg : Val → Except Abort String
   | .num n => pure (if Num.isNegZero n then "-0" else Num.toString n)
-  | .wellKnownSymbol _ | .symbol _ => .error (.unknown "console.log writes a symbol")
+  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => .error (.unknown "console.log writes a symbol")
   | .obj _ | .error .. => .error (.unknown "console.log writes an object")
   | v => do
     match (← toStr v).toString? with
@@ -1635,6 +1840,8 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     observeGlobalTypeof name
   | .globalRef name =>
     readHostRef (.binding name)
+  | .importMeta key =>
+    readHostRef (.importMeta key)
   | .wellKnownSymbol sym =>
     let value ← readHostRef (.property "Symbol" sym.member)
     if value == .host sym.description then
@@ -1756,7 +1963,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
               (if object.frozen then "cannot change the prototype of a frozen object"
               else "cyclic __proto__ value")
         else
-          modifyObj a fun o => { o with proto := parent }
+          writeObj a fun o => { o with proto := parent }
           pure (arg 0)
       | .host name =>
         unknown s!"host value {name} is inspected"
@@ -1797,6 +2004,7 @@ def toW (v : Val) : M W WVal :=
   | .str x => pure (.prim (.str x))
   | .wellKnownSymbol sym => unknown s!"{sym.description} crosses the opaque host boundary"
   | .symbol _ => unknown "a fresh symbol crosses the opaque host boundary"
+  | .registeredSymbol _ => unknown "a registered symbol crosses the opaque host boundary"
 
 /-- The value the world names. -/
 def fromW : WVal → M W Val
@@ -1820,6 +2028,7 @@ def attempt {α : Type} (m : M W α) : M W (Except Val α) := fun s =>
   | .throw v s' => .ok (.error v) s'
   | .unknown why s' => .unknown why s'
   | .fuel => .fuel
+  | .violated promise => .violated promise
 
 /-- The binding at position `i` of what the code was handed. A name that the program does not declare is the host's,
 and the world holds it itself. -/
@@ -1867,7 +2076,7 @@ def copySpread (call : Call W) (target : Addr) (excluded : List Name) : Val → 
   | .obj source => do
     let keys ← ownKeys (.obj source)
     copySpreadKeys call target source (keys.filter fun k => !k.string?.any excluded.contains)
-  | .undef | .null | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ => pure ()
+  | .undef | .null | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => pure ()
   | .str s => do
     for (unit, i) in s.units.zipIdx.filter (fun item => !excluded.contains (toString item.2)) do
       createData target (toString i) (.str (JSString.ofUnits [unit]))

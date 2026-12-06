@@ -1,0 +1,23 @@
+load("//devinfra/python:defs.bzl", "py_test")
+
+# A measurement (lean/docs/import_cycles.md § Depth): run it by label.
+py_test(
+    name = "test_browser_module_depth",
+    size = "large",
+    srcs = ["test_browser_module_depth.py"],
+    tags = [
+        "bench",
+        "manual",
+    ],
+    deps = [
+        "//:conftest",
+        "//devinfra/testing:undeclared_outputs",
+        "//testing:asgi",
+        "//testing/frontend_visual:context",
+        "//testing/frontend_visual:fixtures",
+        "@pypi//playwright",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//starlette",
+    ],
+)

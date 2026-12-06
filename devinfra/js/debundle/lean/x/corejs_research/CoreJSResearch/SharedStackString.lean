@@ -21,8 +21,9 @@ includes repeated reads; it does not justify replacing an arbitrary getter. -/
 def SharedRead (read : Nat → M W Val) (stack : String) : Prop :=
   ∀ site state, read site state = .ok (.str stack) state
 
+/-- Outside region 0, which holds the intrinsics a world may seal (`World.sealed`). -/
 def registry : Addr :=
-  ⟨0, 0⟩
+  ⟨1, 0⟩
 
 def marker : Addr :=
   ⟨0, 0⟩
@@ -30,7 +31,7 @@ def marker : Addr :=
 /-- An ordinary null-prototype registry makes every string, including
 `__proto__`, a plain own data key. The cell is independent of the registry. -/
 def initial (W : World) : State W where
-  heap := #[#[{ proto := none, props := [] }]]
+  heap := #[#[], #[{ proto := none, props := [] }]]
   cells := #[#[{ value := some (.bool false), mutable := true }]]
   region := 0
   out := #[]
@@ -38,7 +39,7 @@ def initial (W : World) : State W where
   display := []
 
 def final (W : World) (key : String) (v : Val) : State W where
-  heap := #[#[{ proto := none, props := [(.str key, .data v true true true)] }]]
+  heap := #[#[], #[{ proto := none, props := [(.str key, .data v true true true)] }]]
   cells := #[#[{ value := some (.bool true), mutable := true }]]
   region := 0
   out := #[]
@@ -85,7 +86,7 @@ theorem movedWrite (stack : String) (left right : Nat → M W Val) (hl : SharedR
   rw [leftEq, rightEq]
   simp [original, moved, write, bind, pure, setCell, marker, setProp, setFrom, setOnReceiver,
     stringKey, registry, lift, lookupProp, getState, State.objectCount, findProp, State.objAt, getObj, defineOwn,
-    ownIndexWrite, applyDesc, modifyObj, defineOwnProps, setOwn, initial, final, Except.pure]
+    ownIndexWrite, applyDesc, writeObj, World.sealedBy, modifyObj, defineOwnProps, setOwn, initial, final, Except.pure]
 
 /-- Reading back the written own data property exposes the changed value. -/
 theorem mutantLookup (stack : String) :
@@ -134,7 +135,7 @@ theorem protoKeyExample :
 
 def getterState (W : World) : State W where
   heap :=
-    #[#[{ proto := none, props := [(.str "stack", .accessor (.host "getter") .undef true true)] }]]
+    #[#[], #[{ proto := none, props := [(.str "stack", .accessor (.host "getter") .undef true true)] }]]
   cells := #[]
   region := 0
   out := #[]

@@ -1,6 +1,6 @@
 # Sandbox Controller
 
-Reconciles Agentplane's own `Sandbox` (`agentplane/crds/manifests/crd-sandboxes.yaml`) into Pods,
+Reconciles each Sandbox, a row of the Environments database, into Pods,
 a KubeVirt VirtualMachine, or a Firecracker launcher Pod, and the state PVC. A Sandbox is its state,
 running or not; an **incarnation** is one Pod, or one run of the VM. The template it names, a record in the
 Environments database, sets exactly one of `pod`, `vm`, or `firecracker`.
@@ -172,7 +172,7 @@ without proxy support, remove the setting and verify its ConfigMap and rollout.
 - Before starting a new workload, the controller requests the Sandbox's `WorkloadCredential`, named
   after and controlled by the Sandbox, with the Identity the Sandbox acts as as subject and no
   binding, and waits until the Policy Controller has issued it
-  ([workload credentials](../docs/workload_authentication.md#workloadcredentials)). The leaf URI SAN
+  ([workload credentials](../docs/workload_authentication.md#workload-registrations)). The leaf URI SAN
   is `spiffe://agentplane/<namespace>/<Sandbox name>/<credential-id>`, with digital-signature,
   server-authentication and client-authentication usages. Server auth serves Runner control;
   client auth lets the egress sidecar authenticate to the central proxy's forward listener. The

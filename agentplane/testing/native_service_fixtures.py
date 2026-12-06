@@ -22,6 +22,7 @@ from agentplane.history_service.testing.fixtures import (
     service_history_db_url,
 )
 from agentplane.history_service.testing.go_service import GoHistoryService, go_history_service
+from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.testing.gateway_process import GatewayProcess
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
@@ -33,7 +34,6 @@ from agentplane.testing.native_gateway_fixtures import (
     database_names,
     dispatcher,
     dispatcher_database_url,
-    environments_database_url,
     gateway_service,
     kubeconfig,
     policy_controllers,
@@ -54,7 +54,6 @@ __all__ = [
     "dispatcher",
     "dispatcher_database_url",
     "endpoint",
-    "environments_database_url",
     "gateway_service",
     "history_certificate_crd",
     "history_service",
@@ -88,6 +87,7 @@ async def history_service(
     api_server: KubernetesApiServer,
     sandbox: SandboxCluster,
     gateway_service: GatewayProcess,
+    policy_controllers: PolicyControllers,
     history_certificate_crd: None,
     tmp_path: Path,
 ) -> AsyncIterator[GoHistoryService]:
@@ -95,6 +95,7 @@ async def history_service(
         service_history_db_url,
         api=api_server,
         policy_controller=gateway_service.policy_controller,
+        policy_controllers=policy_controllers,
         directory=tmp_path,
         writer_namespaces=(sandbox.namespace,),
         svid_ca=gateway_service.environment_service.ca,

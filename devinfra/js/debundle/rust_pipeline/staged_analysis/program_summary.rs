@@ -70,7 +70,7 @@ pub struct ProgramSummary {
     pub imported_callables: BTreeMap<String, BTreeMap<String, CallableSummary>>,
     /// Source-derived native mutation census shared by every analyzed chunk.
     pub native_integrity: Option<NativeIntegrity>,
-    /// The whole-program bundle-owned globals (SPEC.md § Bundle-owned globals).
+    /// The whole-program bundle-owned globals (rust_pipeline/SPEC.md § Bundle-owned globals).
     pub bundle_globals: analysis_vocabulary::inputs::BundleGlobalNames,
     /// Source-resolved author inputs for the provider's own local analysis.
     pub value_inputs: BTreeMap<String, Vec<ResolvedBindingValueInput>>,

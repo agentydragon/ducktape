@@ -98,10 +98,6 @@ class RecordStore(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     database_max_connections: int = Field(ge=1, le=100, description="Bounds the database pool.")
-    # CLEANUP(added 2026-12-05): Drop serve_reads and authoritative once the staging image pin includes the
-    #   Environments binary that records Sandboxes only as rows; the binary before it needs both set.
-    serve_reads: Literal[True] = Field(default=True, description="EnvironmentService reads Sandboxes from the rows.")
-    authoritative: Literal[True] = Field(default=True, description="The rows are the Sandbox records.")
 
 
 class Settings(BaseModel):
@@ -116,12 +112,6 @@ class Settings(BaseModel):
     environment_service: EnvironmentService | None = Field(default=None, exclude_if=lambda value: value is None)
     policy_service: PolicyServicePeer = Field(
         description="Where the reconciler and EnvironmentService follow Identities through PolicyService."
-    )
-
-    policy_service_workload_writer: bool = Field(
-        default=False,
-        exclude_if=lambda value: not value,
-        description="Manage Sandbox registrations through PolicyService using the Sandbox Controller SVID.",
     )
 
     identity_claims: IdentityClaimsDisabled | IdentityClaimsEnabled = Field(

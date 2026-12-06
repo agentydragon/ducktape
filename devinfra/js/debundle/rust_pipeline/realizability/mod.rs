@@ -78,7 +78,7 @@ pub struct SccDiagnosis {
 }
 
 /// How the realizability gate decided an SCC is unrealizable. See
-/// docs/design.md "Lemma 2: entry-side import ordering" for the
+/// rust_pipeline/docs/design.md "Lemma 2: entry-side import ordering" for the
 /// two-pass gating rule.
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, serde::Serialize)]
 #[serde(rename_all = "snake_case")]

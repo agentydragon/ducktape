@@ -121,7 +121,7 @@ enum DebundleCommand {
     /// Module-level spec verbs (list, merge, delete, propose, check, apply, comment).
     Modules(ModulesNs),
     /// List atomic groups (source-unit-level SCCs of the constraining-edge
-    /// graph; per docs/design.md § "Two classes of atom").
+    /// graph; per rust_pipeline/docs/design.md § "Two classes of atom").
     Atoms(AtomicGroupsArgs),
     /// Report spec coverage against atomic groups: which groups are claimed,
     /// which fall through to residual.

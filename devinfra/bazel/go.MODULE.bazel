@@ -633,7 +633,6 @@ use_repo(
     "com_github_zitadel_oidc_v3",
     "dev_dny_code_ssrf",
     "in_gopkg_yaml_v3",
-    "in_yaml_go_yaml_v4",
     "io_etcd_go_bbolt",
     "io_k8s_api",
     "io_k8s_apimachinery",
@@ -732,6 +731,13 @@ session_go_deps.module(
     sum = "h1:zcDfvjXEqTQmpjniUBLc91xYJMB2c4QOFxEF/LCEckM=",
     version = "v3.0.6",
 )
+
+# grpc-gateway's descriptor package imports yaml/v4.
+session_go_deps.module(
+    path = "go.yaml.in/yaml/v4",
+    sum = "h1:/LG1pNO84Z4l603j/xMn69CcS5OYhMQ/f7l2LoQUGuw=",
+    version = "v4.0.0",
+)
 session_go_deps.module(
     path = "golang.org/x/net",
     sum = "h1:HCoTmNh9EpD1PpK8gBNFY4gcTY4N+KQEO8ylfIKqFJ0=",
@@ -765,6 +771,7 @@ use_repo(
     "com_github_gorilla_securecookie",
     "com_github_grpc_ecosystem_grpc_gateway_v2",
     "in_yaml_go_yaml_v3",
+    "in_yaml_go_yaml_v4",
     "org_golang_google_genproto_googleapis_api",
     "org_golang_google_genproto_googleapis_rpc",
     "org_golang_google_grpc",

@@ -96,7 +96,7 @@ pub struct DependencyGraphReport {
     pub imported_callable_summaries: Vec<ImportedCallableSummaryReport>,
     pub edges: Vec<DependencyEdgeReport>,
     /// Author `commuting_statements` premises the graph build applied and
-    /// what each one bought (SPEC.md § Commuting statements).
+    /// what each one bought (rust_pipeline/SPEC.md § Commuting statements).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commuting_statements: Vec<CommutingStatementsReport>,
     #[serde(rename = "module_graph")]

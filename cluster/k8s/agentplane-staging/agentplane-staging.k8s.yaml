@@ -6927,14 +6927,6 @@ metadata:
   namespace: agentplane-staging
 rules:
   - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - sandboxtemplates
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
       - ""
     resources:
       - pods
@@ -6951,17 +6943,6 @@ rules:
       - pods/proxy
     verbs:
       - get
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - workloadcredentials
-    verbs:
-      - get
-      - list
-      - watch
-      - create
-      - update
-      - delete
   - apiGroups:
       - ""
     resources:
@@ -7543,7 +7524,6 @@ data:
         cert_file: /run/agentplane/environments-client-tls/tls.crt
         key_file: /run/agentplane/environments-client-tls/tls.key
         client_uri: spiffe://agentplane/sandbox-controller
-    policy_service_workload_writer: true
     identity_claims:
       mode: enabled
       request_timeout_s: 5
@@ -7554,8 +7534,6 @@ data:
     runner_gateway_target: environments.agentplane-staging.svc.cluster.local:8082
     record_store:
       database_max_connections: 4
-      serve_reads: true
-      authoritative: true
 immutable: false
 ---
 apiVersion: cilium.io/v2
@@ -8200,7 +8178,6 @@ data:
         cert_file: /run/agentplane/workload-tls/tls.crt
         key_file: /run/agentplane/workload-tls/tls.key
         client_uri: spiffe://agentplane/actions
-    policy_service_workload_writer: true
     caller_service_account_namespaces:
       - agentplane-staging
       - haku-sandbox
@@ -9159,15 +9136,6 @@ rules:
       - serviceaccounts
     verbs:
       - get
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - workloadcredentials
-    verbs:
-      - get
-      - create
-      - update
-      - delete
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -12653,7 +12621,6 @@ data:
       - agentplane-staging
       - haku-ci
       - haku-sandbox
-    workload_registrations: database
     environment_service:
       target: environments.agentplane-staging.svc.cluster.local:8082
       request_timeout_s: 15
@@ -13107,27 +13074,6 @@ metadata:
   namespace: agentplane-staging
 rules:
   - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - workloadcredentials
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - workloadcredentials/status
-    verbs:
-      - update
-      - patch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - workloadcredentials/finalizers
-    verbs:
-      - update
-  - apiGroups:
       - cert-manager.io
     resources:
       - certificates
@@ -13144,14 +13090,6 @@ rules:
     verbs:
       - get
       - list
-      - delete
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - workloadcredentials
-    verbs:
-      - create
-      - update
       - delete
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -13175,27 +13113,6 @@ metadata:
   name: policy-controller-workload-credentials
   namespace: haku-ci
 rules:
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - workloadcredentials
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - workloadcredentials/status
-    verbs:
-      - update
-      - patch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - workloadcredentials/finalizers
-    verbs:
-      - update
   - apiGroups:
       - cert-manager.io
     resources:
@@ -13236,27 +13153,6 @@ metadata:
   name: policy-controller-workload-credentials
   namespace: haku-sandbox
 rules:
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - workloadcredentials
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - workloadcredentials/status
-    verbs:
-      - update
-      - patch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - workloadcredentials/finalizers
-    verbs:
-      - update
   - apiGroups:
       - cert-manager.io
     resources:
@@ -14303,13 +14199,6 @@ metadata:
   name: claude-ai-sandbox-reader
   namespace: agentplane-staging
 rules:
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - sandboxtemplates
-    verbs:
-      - get
-      - list
   - apiGroups:
       - agentplane.m.allegedly.works
     resources:

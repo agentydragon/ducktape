@@ -1,6 +1,6 @@
 //! `spec lint` decides `chunk_analysis_options.<chunk>.trusted_dataflow_summaries`
 //! from the havoc causes it discharged (`StatementFacts::trusted_summary_discharged`,
-//! docs/premise_provenance.md): a chunk where it discharged nothing is
+//! rust_pipeline/docs/premise_provenance.md): a chunk where it discharged nothing is
 //! `inferable`; a consumed one is `inconclusive` until `--probe-analysis`
 //! reruns without it.
 

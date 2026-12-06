@@ -453,12 +453,12 @@ theorem checkedVar_noThrow {w : World} {ready : State w} {pre crossed : List Lin
     (fun u hu => checks.scope u (List.mem_append_left _ hu)) ready t checks.access run)
 
 /-- A lexical declaration whose initializer evaluates without touching state. -/
-def pureDecl (intrinsics : List StableIntrinsic) : Stmt → Bool
-  | .decl kind _ e => kind != .var && (pureInitializer? intrinsics e).isSome
+def pureDecl (promises : List HostPromise) : Stmt → Bool
+  | .decl kind _ e => kind != .var && (pureInitializer? promises e).isSome
   | _ => false
 
-theorem pureDecl_noThrow {intrinsics : List StableIntrinsic} {st : Stmt}
-    (h : pureDecl intrinsics st = true) {w : World} (hw : StableIntrinsic.Worlds intrinsics w)
+theorem pureDecl_noThrow {promises : List HostPromise} {st : Stmt}
+    (h : pureDecl promises st = true) {w : World} (hw : HostPromise.Worlds promises w)
     (n : Nat) (env : Env) (s : State w) : (execStmt n env st s).NoThrow := by
   cases st <;> simp only [pureDecl, Bool.false_eq_true] at h
   rename_i kind x e

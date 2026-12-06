@@ -108,7 +108,7 @@ pub struct CycleReport {
 /// set, so the wire entry carries the modules, cut, and one bounded
 /// Pass-1 closed walk instead of all SCC edges. Consumers that need
 /// every edge re-derive it via
-/// `debundle gate describe <id>` (see `devinfra/js/debundle/docs/cli.md`).
+/// `debundle gate describe <id>` (see `devinfra/js/debundle/rust_pipeline/docs/cli.md`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BlockingSccEntry {
     /// Position of the entry in `cycles.json`. Stable per build —
@@ -119,7 +119,7 @@ pub struct BlockingSccEntry {
     /// [`ModulePath`] — the same value as the dependency graph module
     /// table's `path`, so consumers join `cycles.json` against
     /// `dependency_graph.json.gz` by resolving destination keys through the
-    /// table (see `docs/wire_format.md` §"one canonical module
+    /// table (see `rust_pipeline/docs/wire_format.md` §"one canonical module
     /// identity").
     pub modules: Vec<ModulePath>,
     /// The actionable subset for spec authors: removing any of these

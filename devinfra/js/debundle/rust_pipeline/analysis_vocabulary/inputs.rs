@@ -155,7 +155,7 @@ pub struct ForeignCallSummary {
     pub native_constructions: BTreeSet<NativeIntrinsic>,
     /// The vendor swap's replacement package when the emitted program runs it
     /// instead of this body; the summary then rests on the swap's equivalence
-    /// promise (SPEC.md § Vendor swap equivalence).
+    /// promise (rust_pipeline/SPEC.md § Vendor swap equivalence).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replacement_package: Option<String>,
     /// Trusted provider judgment; deliberately absent from report JSON.
@@ -575,7 +575,7 @@ pub struct ImportedPrimitiveRead {
 pub use saved_purity_proto::debundle::saved_purity::ProgramPremiseKey;
 
 /// Global properties that hold only fresh ordinary objects created by
-/// analyzed code (SPEC.md § Bundle-owned globals).
+/// analyzed code (rust_pipeline/SPEC.md § Bundle-owned globals).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BundleGlobalNames {
     pub names: BTreeSet<String>,
@@ -604,7 +604,7 @@ pub struct ResolvedNoAccessorInstall {
     pub function_span: Span,
 }
 
-/// One `host_behavior` assertion consumed by a proof (SPEC.md § Host behavior).
+/// One `host_behavior` assertion consumed by a proof (rust_pipeline/SPEC.md § Host behavior).
 /// The value is not repeated: a key enters a proof only with the one value its
 /// reader accepts, which the spec echo in the same report shows.
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
@@ -963,7 +963,7 @@ pub struct AnalysisAssumptions {
     /// `host_behavior.predefined_globals`: whether the host predefines only
     /// standard global properties.
     pub predefined_globals: spec::PredefinedGlobals,
-    /// The whole-program bundle-owned global properties (SPEC.md §
+    /// The whole-program bundle-owned global properties (rust_pipeline/SPEC.md §
     /// Bundle-owned globals); empty unless `predefined_globals: standard`.
     pub bundle_globals: BundleGlobalNames,
     /// Exact author-certified browser-global slots whose stored capabilities
@@ -981,7 +981,7 @@ pub struct AnalysisAssumptions {
     /// calls the spec author asserts are pure. The classifier consults
     /// this to admit `<recv>.<prop>(args)` as pure when `recv` is the
     /// keyed binding and `<prop>` is in the value set.
-    /// See <docs/purity_soundness.md> "Declared purity".
+    /// See <rust_pipeline/docs/purity_soundness.md> "Declared purity".
     pub declared_pure_members: BTreeMap<String, BTreeSet<String>>,
     /// Member names on a binding whose calls may receive callback-like
     /// arguments but do not synchronously invoke them. The call itself is

@@ -70,7 +70,7 @@ func TestUnauthorizedExecutorCallerCannotReadEnvironmentFailureState(t *testing.
 	sandbox := f.sandbox.DeepCopy()
 	sandbox.Status.OperatingMode = sandboxapi.OperatingModeSuspended
 	sandbox.Status.Incarnation = nil
-	if err := f.objects.Status().Update(t.Context(), sandbox); err != nil {
+	if err := f.rows.WriteStatus(t.Context(), sandbox); err != nil {
 		t.Fatal(err)
 	}
 	g := f.newServer(t, peertls.CentralSamplerURI)

@@ -1,4 +1,4 @@
-//! Derived foreign call summaries (SPEC.md § Derived foreign call summaries):
+//! Derived foreign call summaries (rust_pipeline/SPEC.md § Derived foreign call summaries):
 //! a provider export whose body only allocates is no unknown callee at the
 //! importer; anything that can run other code stays conservative.
 

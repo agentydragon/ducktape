@@ -25,8 +25,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
-	workloadidentitytesting "github.com/agentydragon/ducktape/agentplane/identity/credentials/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
@@ -70,16 +68,21 @@ var (
 	readerToken   string
 )
 
-// actionsPolicyForTest gives the receiver the same namespace-scoped workload lookup as staging.
-// Tests and the Action Service share its PolicyService identity store.
+// actionsPolicyForTest gives the receiver the same namespace-scoped workload lookup as staging, and lets it register
+// boxes in boxNamespaces. Tests and the Action Service share its PolicyService identity store. The test's first call
+// names the box namespaces.
 var actionTestPolicy *policyservice.Fixture
 
-func actionsPolicyForTest(t *testing.T) *policyservice.Fixture {
+func actionsPolicyForTest(t *testing.T, boxNamespaces ...string) *policyservice.Fixture {
 	t.Helper()
 	if actionTestPolicy == nil {
-		actionTestPolicy, _ = workloadauthtesting.PolicyWithWorkloadReader(
-			t, kube, policyNamespace, peertls.ActionsURI, peertls.ActionsURI, []string{readerAccount.Namespace},
-		)
+		if len(boxNamespaces) == 0 {
+			actionTestPolicy, _ = workloadauthtesting.PolicyWithWorkloadReader(
+				t, kube, policyNamespace, peertls.ActionsURI, peertls.ActionsURI, []string{readerAccount.Namespace},
+			)
+		} else {
+			actionTestPolicy = policyservice.NewWithActionBoxes(t, kubeObjects(t), policyNamespace, []string{readerAccount.Namespace}, boxNamespaces)
+		}
 		t.Cleanup(func() { actionTestPolicy = nil })
 	}
 	return actionTestPolicy
@@ -349,14 +352,14 @@ func TestTheServiceFailsAnActionNoExecutorRuns(t *testing.T) {
 // A sandbox group's Action runs through the worker, holding its lease, to a box on the API server.
 func TestTheServiceRunsASandboxGroupsActions(t *testing.T) {
 	namespace := sandboxNamespace(t, kube, true)
-	objects := workloadCredentials(t)
-	live := actionsPolicyForTest(t).CreateIdentityAndWait(t, "box-"+uuid.NewString())
+	policy := actionsPolicyForTest(t, namespace)
+	live := policy.CreateIdentityAndWait(t, "box-"+uuid.NewString())
 	service := start(t, kube.Config, sandboxGroups(t, namespace, "null"))
 	caller := store.IdentityPrincipal{Identity: store.Identity{Name: live.Name, UID: live.UID}}
 	id := service.allow(t, caller, store.ActionIdentity{Group: "test-sandbox", Name: "create"},
 		`{"name": "test-box", "template": "test-template"}`)
 	// The box waits for its credential, which the Policy Controller and cert-manager would issue.
-	issuance := workloadidentitytesting.Issuance{Objects: objects, CA: transporttesting.NewCA(t), Namespace: namespace}
+	issuance := policy.Issuance(kubeObjects(t), transporttesting.NewCA(t), namespace)
 	var request store.ActionRequest
 	if err := wait.PollUntilContextTimeout(t.Context(), 50*time.Millisecond, callDeadline, true, func(ctx context.Context) (bool, error) {
 		issuance.Settle(t)
@@ -373,26 +376,22 @@ func TestTheServiceRunsASandboxGroupsActions(t *testing.T) {
 	if err != nil || len(pods.Items) != 1 || pods.Items[0].Spec.ServiceAccountName != "default" {
 		t.Fatalf("the namespace holds %v, %v; want one box using the tokenless default account", pods, err)
 	}
-	var records workloadapi.WorkloadCredentialList
-	if err := objects.List(t.Context(), &records, client.InNamespace(namespace)); err != nil {
-		t.Fatal(err)
-	}
-	if len(records.Items) != 1 || records.Items[0].Spec.Subject.Identity == nil ||
-		records.Items[0].Spec.Subject.Identity.Name != live.Name || records.Items[0].Spec.Subject.Identity.UID != types.UID(live.UID) {
-		t.Fatalf("box credentials = %v; want the caller's exact Identity incarnation", records.Items)
+	if subject := policy.Workload(t, namespace, pods.Items[0].Name).Spec.Subject.Identity; subject == nil ||
+		subject.Name != live.Name || subject.UID != types.UID(live.UID) {
+		t.Fatalf("the box's registration names %+v; want the caller's exact Identity incarnation", subject)
 	}
 }
 
-// workloadCredentials reads and writes WorkloadCredentials and their Secrets on the test API server.
-func workloadCredentials(t *testing.T) client.Client {
+// kubeObjects reads and writes the policy objects, Certificates and Secrets on the test API server.
+func kubeObjects(t *testing.T) client.WithWatch {
 	t.Helper()
 	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, policyapi.AddToScheme, workloadapi.AddToScheme} {
+	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, policyapi.AddToScheme} {
 		if err := add(scheme); err != nil {
 			t.Fatal(err)
 		}
 	}
-	objects, err := client.New(kube.Config, client.Options{Scheme: scheme})
+	objects, err := client.NewWithWatch(kube.Config, client.Options{Scheme: scheme})
 	if err != nil {
 		t.Fatal(err)
 	}

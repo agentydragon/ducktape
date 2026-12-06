@@ -66,6 +66,7 @@ theorem SharedProvider.run_eq_after_prefix {source candidate : Program}
   | throw
   | unknown
   | fuel => rfl
+  | violated _ => rfl
 
 /-- Preserve a consumer suffix whose units and their scopes agree in order. -/
 theorem SharedProvider.run_eq {source candidate : Program}

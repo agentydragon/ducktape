@@ -250,7 +250,7 @@ def pod_spec(
     """`workload` and additional workloads as uid 1000, with no automatically mounted ServiceAccount
     token (agentplane/action_service/sandbox/README.md).
     The Sandbox controller sets the Sandbox's ServiceAccount. Command boxes use the namespace's
-    default ServiceAccount and carry their effective Identity only in the WorkloadCredential.
+    default ServiceAccount and carry their effective Identity only in their workload registration.
     `additional_workloads` are other workload containers. `sidecar_settings` is the sidecar's
     settings file (`add_sidecar_settings`). `workload_volumes`
     are Pod volumes the workload mounts beyond the trust and tool-config

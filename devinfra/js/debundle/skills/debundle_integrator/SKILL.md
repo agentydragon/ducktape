@@ -10,7 +10,7 @@ checkout of the receiving revision. Obtain each worker's starting identity,
 relative YAML patch and check results, plus the adapter's conflict and push
 policy.
 
-Integrate the reviewed patches. A saved [placement plan](references/docs/module_proposals.md)
+Integrate the reviewed patches. A saved [placement plan](references/rust_pipeline/docs/module_proposals.md)
 binds its starting graph and cannot be replayed against another worker's edited
 tree. Validate the combined spec and emitted behavior. Isolate failing patches
 and return semantic conflicts to their authors.

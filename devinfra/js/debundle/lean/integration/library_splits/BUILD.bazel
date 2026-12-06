@@ -18,13 +18,13 @@ js_test(
         ":node_modules/acorn",
         ":node_modules/eslint-scope",
         ":node_modules/lodash-es",
-        "//devinfra/js/debundle/lean:linked_input_test_runner",
         "//devinfra/js/debundle/lean/translation:annotated_estree",
         "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/x/ordered_plan:linked_input_test_runner",
     ],
     entry_point = "lodash_sorted_uniq_test.mjs",
     env = {
-        "LINKED_INPUT_CHECKER": "$(rootpath //devinfra/js/debundle/lean:linked_input_test_runner)",
+        "LINKED_INPUT_CHECKER": "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:linked_input_test_runner)",
     },
 )
 
@@ -63,13 +63,13 @@ js_test(
     data = _ZOD_V3_DATA + [
         "zod_v3_static_graph/diagnostic.mjs",
         ":node_modules/eslint-scope",
-        "//devinfra/js/debundle/lean:linked_input_test_runner",
         "//devinfra/js/debundle/lean/translation:annotated_estree",
         "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/x/ordered_plan:linked_input_test_runner",
     ],
     entry_point = "zod_v3_static_graph_test.mjs",
     env = {
-        "LINKED_INPUT_CHECKER": "$(rootpath //devinfra/js/debundle/lean:linked_input_test_runner)",
+        "LINKED_INPUT_CHECKER": "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:linked_input_test_runner)",
     },
     tags = ["manual"],
 )
@@ -98,12 +98,12 @@ js_test(
     data = [
         ":node_modules/acorn",
         ":node_modules/eslint-scope",
-        "//devinfra/js/debundle/lean:linked_input_test_runner",
         "//devinfra/js/debundle/lean/translation:annotated_estree",
         "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/x/ordered_plan:linked_input_test_runner",
     ],
     entry_point = "static_star_exports_test.mjs",
-    env = {"LINKED_INPUT_CHECKER": "$(rootpath //devinfra/js/debundle/lean:linked_input_test_runner)"},
+    env = {"LINKED_INPUT_CHECKER": "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:linked_input_test_runner)"},
 )
 
 js_binary(
@@ -227,13 +227,13 @@ js_test(
         ":node_modules/acorn",
         ":node_modules/eslint-scope",
         ":real_bundles/acorn.mjs",
-        "//devinfra/js/debundle/lean:linked_input_test_runner",
         "//devinfra/js/debundle/lean/translation:annotated_estree",
         "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/x/ordered_plan:linked_input_test_runner",
     ],
     entry_point = "acorn_consumer.mjs",
     env = {
-        "LINKED_INPUT_CHECKER": "$(rootpath //devinfra/js/debundle/lean:linked_input_test_runner)",
+        "LINKED_INPUT_CHECKER": "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:linked_input_test_runner)",
     },
     tags = ["manual"],
 )
@@ -246,12 +246,12 @@ js_test(
         ":node_modules/acorn",
         ":node_modules/eslint-scope",
         ":real_bundles/acorn.mjs",
-        "//devinfra/js/debundle/lean:acorn_hoisted_cycle_test_runner",
         "//devinfra/js/debundle/lean/translation:annotated_estree",
         "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/x/ordered_plan:acorn_hoisted_cycle_test_runner",
     ],
     entry_point = "acorn_hoisted_cycle_test.mjs",
-    env = {"CYCLE_CHECKER": "$(rootpath //devinfra/js/debundle/lean:acorn_hoisted_cycle_test_runner)"},
+    env = {"CYCLE_CHECKER": "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:acorn_hoisted_cycle_test_runner)"},
 )
 
 js_test(
@@ -303,13 +303,13 @@ js_test(
         ":node_modules/acorn",
         ":node_modules/eslint-scope",
         ":real_bundles/acorn.mjs",
-        "//devinfra/js/debundle/lean:linked_input_test_runner",
         "//devinfra/js/debundle/lean/translation:annotated_estree",
         "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/x/ordered_plan:linked_input_test_runner",
     ],
     entry_point = "acorn_line_info.mjs",
     env = {
-        "LINKED_INPUT_CHECKER": "$(rootpath //devinfra/js/debundle/lean:linked_input_test_runner)",
+        "LINKED_INPUT_CHECKER": "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:linked_input_test_runner)",
     },
 )
 
@@ -337,15 +337,15 @@ js_test(
         "$(rootpath @d3_shape_source//:src/noop.js)",
     ],
     data = [
-        "//devinfra/js/debundle/lean:basis_closed_graph_test_runner",
         "//devinfra/js/debundle/lean/translation:module_io",
+        "//devinfra/js/debundle/lean/x/ordered_plan:basis_closed_graph_test_runner",
         "@d3_shape_source//:src/curve/basis.js",
         "@d3_shape_source//:src/curve/basisClosed.js",
         "@d3_shape_source//:src/noop.js",
     ],
     entry_point = "d3_basis_closed_graph_test.mjs",
     env = {
-        "BASIS_CLOSED_CHECKER": "$(rootpath //devinfra/js/debundle/lean:basis_closed_graph_test_runner)",
+        "BASIS_CLOSED_CHECKER": "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:basis_closed_graph_test_runner)",
         "MODULE_IO": "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
     },
     no_copy_to_bin = [
@@ -365,17 +365,17 @@ js_test(
     data = [
         ":node_modules/acorn",
         ":node_modules/eslint-scope",
-        "//devinfra/js/debundle/lean:basis_placement_test_runner",
-        "//devinfra/js/debundle/lean:linked_input_test_runner",
         "//devinfra/js/debundle/lean/translation:annotated_estree",
         "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/x/ordered_plan:basis_placement_test_runner",
+        "//devinfra/js/debundle/lean/x/ordered_plan:linked_input_test_runner",
         "@d3_shape_source//:src/curve/basis.js",
         "@d3_shape_source//:src/curve/bundle.js",
     ],
     entry_point = "d3_basis_test.mjs",
     env = {
-        "PLACEMENT_CHECKER": "$(rootpath //devinfra/js/debundle/lean:basis_placement_test_runner)",
-        "LINKED_INPUT_CHECKER": "$(rootpath //devinfra/js/debundle/lean:linked_input_test_runner)",
+        "PLACEMENT_CHECKER": "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:basis_placement_test_runner)",
+        "LINKED_INPUT_CHECKER": "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:linked_input_test_runner)",
     },
     no_copy_to_bin = [
         "@d3_shape_source//:src/curve/basis.js",
@@ -398,7 +398,7 @@ js_test(
     entry_point = "retrier_pending_test.mjs",
     env = {
         "RETRIER_PENDING": "$(rootpath //devinfra/js/debundle/lean:retrier_pending_runner)",
-        "SPLIT_PROOF_MODULE_IO": "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
+        "DEBUNDLE_LEAN_MODULE_IO": "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
     },
 )
 
@@ -411,14 +411,14 @@ js_test(
         "retrier/split.json",
         "//:pinned_retrier_package",
         "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean:retrier_baseline_runner",
         "//devinfra/js/debundle/lean/translation:module_io",
+        "//devinfra/js/debundle/lean/x/ordered_plan:retrier_baseline_runner",
     ],
     entry_point = "retrier_baseline_test.mjs",
     env = {
         "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
-        "RETRIER_BASELINE": "$(rootpath //devinfra/js/debundle/lean:retrier_baseline_runner)",
-        "SPLIT_PROOF_MODULE_IO": "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
+        "RETRIER_BASELINE": "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:retrier_baseline_runner)",
+        "DEBUNDLE_LEAN_MODULE_IO": "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
     },
 )
 
@@ -428,14 +428,14 @@ js_test(
     args = ["$(rootpath //:pinned_retrier_package)"],
     data = [
         "//:pinned_retrier_package",
-        "//devinfra/js/debundle/lean:retrytask_class_runner",
         "//devinfra/js/debundle/lean/translation:module_io",
         "//devinfra/js/debundle/lean/translation:parser",
+        "//devinfra/js/debundle/lean/x/ordered_plan:retrytask_class_runner",
     ],
     entry_point = "retrytask_class_test.mjs",
     env = {
-        "RETRYTASK_CLASS": "$(rootpath //devinfra/js/debundle/lean:retrytask_class_runner)",
-        "SPLIT_PROOF_MODULE_IO": "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
+        "RETRYTASK_CLASS": "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:retrytask_class_runner)",
+        "DEBUNDLE_LEAN_MODULE_IO": "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
     },
 )
 
@@ -496,11 +496,11 @@ js_test(
         ":real_bundles/acorn.map",
         ":real_bundles/acorn.meta.json",
         ":real_bundles/acorn.mjs",
-        "//devinfra/js/debundle/lean:linked_input_test_runner",
+        "//devinfra/js/debundle/lean/x/ordered_plan:linked_input_test_runner",
     ],
     entry_point = "source_ownership_test.mjs",
     env = _OWNERSHIP_TEST_ENV | {
-        "LINKED_INPUT_CHECKER": "$(rootpath //devinfra/js/debundle/lean:linked_input_test_runner)",
+        "LINKED_INPUT_CHECKER": "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:linked_input_test_runner)",
         "NODE_OPTIONS": "--experimental-vm-modules",
     },
 )
@@ -522,13 +522,13 @@ js_test(
         ":node_modules/acorn",
         ":node_modules/eslint-scope",
         ":real_bundles/zod.mjs",
-        "//devinfra/js/debundle/lean:linked_input_test_runner",
         "//devinfra/js/debundle/lean/translation:annotated_estree",
         "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/x/ordered_plan:linked_input_test_runner",
     ],
     entry_point = "zod_object_spread_test.mjs",
     env = {
-        "LINKED_INPUT_CHECKER": "$(rootpath //devinfra/js/debundle/lean:linked_input_test_runner)",
+        "LINKED_INPUT_CHECKER": "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:linked_input_test_runner)",
     },
 )
 
@@ -548,11 +548,11 @@ js_test(
     name = "lodash_join_test",
     size = "small",
     data = _LODASH_JOIN_DATA + [
-        "//devinfra/js/debundle/lean:linked_input_test_runner",
+        "//devinfra/js/debundle/lean/x/ordered_plan:linked_input_test_runner",
     ],
     entry_point = "lodash_join_test.mjs",
     env = {
-        "LINKED_INPUT_CHECKER": "$(rootpath //devinfra/js/debundle/lean:linked_input_test_runner)",
+        "LINKED_INPUT_CHECKER": "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:linked_input_test_runner)",
     },
 )
 
@@ -564,14 +564,14 @@ js_test(
         ":node_modules/eslint-scope",
         ":real_bundles/acorn.mjs",
         "//devinfra/js/debundle/lean:corejs",
-        "//devinfra/js/debundle/lean:linked_input_test_runner",
         "//devinfra/js/debundle/lean/translation:annotated_estree",
         "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/x/ordered_plan:linked_input_test_runner",
     ],
     entry_point = "label_origin_probe.mjs",
     env = {
         "COREJS": "$(rootpath //devinfra/js/debundle/lean:corejs)",
-        "LINKED_INPUT_CHECKER": "$(rootpath //devinfra/js/debundle/lean:linked_input_test_runner)",
+        "LINKED_INPUT_CHECKER": "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:linked_input_test_runner)",
     },
 )
 

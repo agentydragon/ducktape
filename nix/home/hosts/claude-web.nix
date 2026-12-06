@@ -59,5 +59,8 @@ in
   # profile adds localOnlyPackages; this Home Manager profile stays narrower.
   home.packages = webDevTools;
 
-  home.file = mkSkills { prefix = ".claude"; };
+  home.file = mkSkills {
+    agent = "claude";
+    prefix = ".claude";
+  };
 }

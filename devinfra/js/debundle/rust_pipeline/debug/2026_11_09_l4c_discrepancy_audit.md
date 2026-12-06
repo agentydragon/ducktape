@@ -119,7 +119,7 @@ cross-module purity oracle classified `peek` as `Pure` because its body
 writes nothing, and the importer's graph has no node for `count`, so nothing
 ordered `second` against `first`. The same held for a direct read of an
 imported live binding (`import { count }`), which the classifier treats as a
-pure identifier read. Rule and fixtures: <../../docs/design.md> § Reads of
+pure identifier read. Rule and fixtures: <../docs/design.md> § Reads of
 another chunk's cells, `e2e/foreign_cell_read_order_test.rs`.
 
 Shapes the legacy gate accepted unsoundly before that rule, each with a Node
@@ -191,7 +191,7 @@ the _assembled_ candidate, not of the authored split.
 validation gate's definition accepts a swapped pair "covered by a
 `commuting_statements` premise". Decided 2026-11-09: the premise is an axiom
 and discharges the pair; L4d makes this arm an acceptance
-(<../../plans/convergence_landing.md> § Wave 4, L4d).
+(<../plans/convergence_landing.md> § Wave 4, L4d).
 
 ### Uncovered havoc, by missing rule (350 e2e)
 

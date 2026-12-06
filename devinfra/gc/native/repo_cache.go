@@ -12,7 +12,6 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/sync/errgroup"
 	"golang.org/x/sys/unix"
 )
 
@@ -28,9 +27,15 @@ var (
 	repoEntryName = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 )
 
+// cacheEvent is emitted by the repo-cache lane and consumed by the coordinator.
+// Only the lane owns closing the event stream.
+type cacheEvent interface{ cacheEvent() }
+
 type repoCachePlan struct {
 	outputRoot, sessionRoot string
 	eraseCacheEntry         func(context.Context, *os.File, removalResult) removalResult
+	scanEntries             func(context.Context, *os.File, hostState) ([]repoCacheFinding, error)
+	scanReferences          func(context.Context, string) (map[string][]string, error)
 }
 
 func (p repoCachePlan) contents() string {
@@ -56,6 +61,22 @@ type repoCacheInventory struct {
 
 type repoCacheProblem struct{ err error }
 
+func (repoCacheActivity) cacheEvent()  {}
+func (repoCacheInventory) cacheEvent() {}
+func (repoCacheFinding) cacheEvent()   {}
+func (repoCacheOutcome) cacheEvent()   {}
+func (repoCacheProblem) cacheEvent()   {}
+
+type repoCacheScanResult struct {
+	items []repoCacheFinding
+	err   error
+}
+
+type repoCacheReferencesResult struct {
+	refs map[string][]string
+	err  error
+}
+
 // openRepoCache resolves configuration symlinks once. Mutation uses directory
 // descriptors rooted at the resulting cache and rechecks its identity.
 func openRepoCache(path string) (*os.File, error) {
@@ -68,6 +89,14 @@ func openRepoCache(path string) (*os.File, error) {
 		return nil, err
 	}
 	return openDirectory(path)
+}
+
+func openRepoCacheScanDirectory(contents *os.File) (*os.File, error) {
+	fd, err := unix.Openat(int(contents.Fd()), ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(fd), contents.Name()), nil
 }
 
 func inspectRepoCacheEntry(hash *os.File, name string, host hostState) repoCacheFinding {
@@ -306,7 +335,7 @@ type deferredRepoCacheEntry struct {
 	remaining int
 }
 
-func runRepoCache(ctx context.Context, plan repoCachePlan, prune bool, removedBases <-chan string, events chan<- any) {
+func runRepoCache(ctx context.Context, plan repoCachePlan, prune bool, removedBases <-chan string, events chan<- cacheEvent) {
 	contents, err := openRepoCache(plan.contents())
 	if errors.Is(err, os.ErrNotExist) {
 		events <- repoCacheInventory{}
@@ -322,75 +351,95 @@ func runRepoCache(ctx context.Context, plan repoCachePlan, prune bool, removedBa
 		events <- repoCacheProblem{err}
 		return
 	}
-	var items []repoCacheFinding
-	var refs map[string][]string
-	var refsErr error
-	scans, scanCtx := errgroup.WithContext(ctx)
-	inventoryReady, referencesReady := make(chan struct{}), make(chan struct{})
-	recoveryDone := make(chan struct{})
-	defer func() { <-recoveryDone }()
-	events <- repoCacheActivity("Scanning cache entries and checking Bazel references")
-	scans.Go(func() error {
-		defer close(referencesReady)
-		refs, refsErr = plan.references(scanCtx, contents.Name())
-		// A reference scan failure leaves cache entries for review.
-		return nil
-	})
-	scans.Go(func() error {
-		var err error
-		items, err = scanRepoCache(scanCtx, contents, host)
-		close(inventoryReady)
-		if err != nil {
-			close(recoveryDone)
-			return err
-		}
-		inventory := repoCacheInventory{total: len(items)}
-		if prune {
-			inventory.filesystems = measureFilesystems([]string{filepath.Join(contents.Name(), repoCacheLock)})
-		}
-		events <- inventory
-		// Already-detached entries have left Bazel's lookup namespace.
-		// Their erasure can proceed while references to live entries are scanned.
-		var recovery []repoCacheFinding
-		active := items[:0]
-		for _, item := range items {
-			if !item.recovery {
-				active = append(active, item)
-				continue
-			}
-			events <- item
-			if prune && item.verdict == candidate {
-				recovery = append(recovery, item)
-			}
-		}
-		items = active
-		if prune && len(recovery) != 0 {
-			go func() {
-				defer close(recoveryDone)
-				plan.resumeCacheEntries(ctx, contents, recovery, events)
-			}()
-		} else {
-			close(recoveryDone)
-		}
-		return nil
-	})
-	activity, remaining := "Scanning cache entries", inventoryReady
-	select {
-	case <-inventoryReady:
-		activity, remaining = "Checking Bazel references", referencesReady
-	case <-referencesReady:
+	scanEntries := plan.scanEntries
+	if scanEntries == nil {
+		scanEntries = scanRepoCache
 	}
-	select {
-	case <-remaining:
-	default:
-		events <- repoCacheActivity(activity)
-		<-remaining
-	}
-	events <- repoCacheActivity("")
-	if err := scans.Wait(); err != nil {
+	scanCtx, cancelScans := context.WithCancel(ctx)
+	defer cancelScans()
+	scanContents, err := openRepoCacheScanDirectory(contents)
+	if err != nil {
 		events <- repoCacheProblem{err}
 		return
 	}
+	contentsPath := contents.Name()
+	inventoryResults := make(chan repoCacheScanResult, 1)
+	referencesResults := make(chan repoCacheReferencesResult, 1)
+	var recovery sync.WaitGroup
+	defer recovery.Wait()
+	events <- repoCacheActivity("Scanning cache entries and checking Bazel references")
+	go func() {
+		defer scanContents.Close()
+		items, err := scanEntries(scanCtx, scanContents, host)
+		inventoryResults <- repoCacheScanResult{items: items, err: err}
+	}()
+	scanReferences := plan.scanReferences
+	if scanReferences == nil {
+		scanReferences = plan.references
+	}
+	go func() {
+		refs, err := scanReferences(scanCtx, contentsPath)
+		// A reference scan failure leaves cache entries for review.
+		referencesResults <- repoCacheReferencesResult{refs: refs, err: err}
+	}()
+	var items []repoCacheFinding
+	var refs map[string][]string
+	var refsErr error
+	inventoryReady, referencesReady := false, false
+	for !inventoryReady || !referencesReady {
+		select {
+		case result := <-inventoryResults:
+			inventoryReady = true
+			if result.err != nil {
+				cancelScans()
+				events <- repoCacheActivity("")
+				events <- repoCacheProblem{result.err}
+				return
+			}
+			items = result.items
+			inventory := repoCacheInventory{total: len(items)}
+			if prune {
+				inventory.filesystems = measureFilesystems([]string{filepath.Join(contentsPath, repoCacheLock)})
+			}
+			events <- inventory
+			// Already-detached entries have left Bazel's lookup namespace.
+			// Their erasure can proceed while references to live entries are scanned.
+			var recoveryItems []repoCacheFinding
+			active := items[:0]
+			for _, item := range items {
+				if !item.recovery {
+					active = append(active, item)
+					continue
+				}
+				events <- item
+				if prune && item.verdict == candidate {
+					recoveryItems = append(recoveryItems, item)
+				}
+			}
+			items = active
+			if prune && len(recoveryItems) != 0 {
+				recovery.Add(1)
+				go func() {
+					defer recovery.Done()
+					plan.resumeCacheEntries(ctx, contents, recoveryItems, events)
+				}()
+			}
+			if !referencesReady {
+				events <- repoCacheActivity("Checking Bazel references")
+			}
+		case result := <-referencesResults:
+			referencesReady = true
+			refs, refsErr = result.refs, result.err
+			if !inventoryReady {
+				events <- repoCacheActivity("Scanning cache entries")
+			}
+		case <-ctx.Done():
+			cancelScans()
+			events <- repoCacheActivity("")
+			return
+		}
+	}
+	events <- repoCacheActivity("")
 	var ready []repoCacheFinding
 	waiting := map[string][]*deferredRepoCacheEntry{}
 	for _, item := range items {

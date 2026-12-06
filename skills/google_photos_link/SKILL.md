@@ -13,11 +13,11 @@ description: >-
 
 A Google Photos share link does **not** point at an image file. It points at a
 JavaScript web app. Calling `web_fetch` on the link returns only the album
-_shell_: a title, an `og:image` thumbnail, and a list of links to per-photo
-pages. It does **not** give you the photos themselves. To actually see the
-images you have to walk one extra layer: open each photo's page, pull out its
-direct `lh3.googleusercontent.com` image URL, and download the bytes. This skill
-encodes that walk so you don't rediscover it each time.
+_shell_: a title, an `og:image` thumbnail, and links to the first ~30 per-photo
+pages. It does **not** give you the photos themselves, and the links miss the rest
+of a larger album. The full item list, with each photo's direct
+`lh3.googleusercontent.com` image URL, sits in a data block embedded in the album
+page. This skill encodes reading it so you don't rediscover it each time.
 
 ## Quickest path: run the script
 
@@ -35,12 +35,16 @@ Other modes:
 
 ```bash
 python3 scripts/fetch_google_photos.py "<url>" --original   # full-resolution originals (=d)
-python3 scripts/fetch_google_photos.py "<url>" --list       # print direct image URLs, download nothing
+python3 scripts/fetch_google_photos.py "<url>" --list       # print share link + direct image URL per photo, download nothing
 ```
 
 The script accepts the short link, the full album link, or a single-photo link.
 After it finishes, **view the downloaded files** — downloading is not the goal;
 seeing the images is. Report what you see.
+
+**Refer to photos by link, never by number.** A person cannot open "photo 71" in their album.
+The script writes `links.tsv` (file name → per-photo share link) beside the downloads, and
+`--list` prints each share link; put those links in anything you send the person.
 
 ## What the link looks like (so you can sanity-check it)
 
@@ -61,18 +65,16 @@ Do this by hand only when the script fails and you need to see where.
    `goo.gl` link 302-redirects to `photos.google.com/share/<ALBUM_ID>?key=<KEY>`.
    The returned HTML's `og:title` tells you the album name and photo count.
 
-2. **Collect photo IDs from the album page.** The album HTML contains one link
-   per photo of the form `/share/<ALBUM_ID>/photo/<PHOTO_ID>?key=<KEY>`. Extract
-   every `<PHOTO_ID>` and de-duplicate while preserving order:
-   `grep -oE '/photo/[A-Za-z0-9_-]+'`. (The album page does **not** contain the
-   full-size image URLs — only the cover, via `og:image`. That's why step 3 is
-   needed.)
+2. **Read the item list from the album page's `ds:1` data block.** The HTML links only
+   the first ~30 photos (`/share/<ALBUM_ID>/photo/<PHOTO_ID>`), so scraping those links
+   silently drops the rest. The full list is in the
+   `AF_initDataCallback({key: 'ds:1', ... data:[null, [items...], <token>, ...]})` block:
+   each item is `[photo_id, [lh3_base_url, width, height, ...], timestamp_ms, ...]`. A
+   non-empty `<token>` means a further page the script does not fetch; it stops with an
+   error.
 
-3. **Get each photo's direct image URL.** Fetch each photo page. Its HTML embeds
-   the real image at a thumbnail size, e.g.
-   `https://lh3.googleusercontent.com/pw/<TOKEN>=s250-k-no`. Grab the base
-   (everything before `=`):
-   `grep -oE 'https://lh3\.googleusercontent\.com/[A-Za-z0-9_/-]+' | head -1`.
+3. **Single-photo links:** take the first `https://lh3.googleusercontent.com/pw/...` URL on
+   the page. Not just any `lh3` URL: the first one is often the owner's avatar.
 
 4. **Resize via the URL suffix, then download.** The `lh3` base URL is a
    resizer. Append a suffix and `curl` the result:

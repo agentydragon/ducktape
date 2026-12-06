@@ -12,5 +12,5 @@ var (
 )
 
 func init() {
-	SchemeBuilder.Register(&Sandbox{}, &SandboxList{}, &SandboxTemplate{}, &SandboxTemplateList{})
+	SchemeBuilder.Register(&Sandbox{}, &SandboxList{})
 }

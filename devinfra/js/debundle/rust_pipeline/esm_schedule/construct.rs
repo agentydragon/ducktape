@@ -1,5 +1,5 @@
 //! Derive an actual ESM traversal, committing successful subtrees rather than
-//! enumerating import-list permutations. See docs/polynomial_esm_scheduling.md
+//! enumerating import-list permutations. See rust_pipeline/docs/polynomial_esm_scheduling.md
 //! for the exact-trial proof and why failed retries can still be exponential.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};

@@ -1,3 +1,4 @@
+import EsmSplit.ESTree.ClassSelf
 import EsmSplit.ESTree.Map
 import EsmSplit.ESTree.Node
 import EsmSplit.ESTreeUnits
@@ -61,22 +62,32 @@ structure Original where
   private source : Source
   private renames : Array Edit
 
-private partial def renameEdits (renames : List (String × String)) (node : Node)
+/-- `classSelf` is `ClassSelf.reference` of the unit holding `node`. -/
+private partial def renameEdits (renames : List (String × String)) (classSelf : Identifier → Bool) (node : Node)
     (edits : Std.TreeMap Nat Edit) : Except String (Std.TreeMap Nat Edit) := do
   if let .identifier id := node then
-    if id.binding == some .module then
+    if id.binding == some .module || classSelf id then
       if let some text := renames.lookup id.name then
         let some span := id.span | throw s!"missing source range for binding {id.name}"
         return edits.insert span.start ⟨span, text⟩
-  node.children.foldlM (init := edits) fun edits child => renameEdits renames child edits
+  node.children.foldlM (init := edits) fun edits child => renameEdits renames classSelf child edits
 
-def original (source : String) (renames : List (String × String)) : Except String Original := do
+/-- The parse of an original source that `original` needs for binding renames. -/
+def parseOriginal (source : String) : Except String NativeJs.ResolvedProgram :=
+  NativeJs.resolveSource source (identifierSpans := true)
+
+/-- `original`, with `parsed` giving `parseOriginal source` when renames need it. -/
+def originalOf (source : String) (renames : List (String × String))
+    (parsed : Unit → Except String NativeJs.ResolvedProgram) : Except String Original := do
   let index := Source.ofText source
   if renames.isEmpty then return ⟨index, #[]⟩
-  let resolved ← NativeJs.resolveSource source (identifierSpans := true)
+  let resolved ← parsed ()
   let edits ← resolved.program.body.foldlM (init := {}) fun edits unit =>
-    renameEdits renames (Node.ofModuleItem unit.item) edits
+    renameEdits renames (ClassSelf.reference unit.item) (Node.ofModuleItem unit.item) edits
   return ⟨index, edits.toArray.map Prod.snd⟩
+
+def original (source : String) (renames : List (String × String)) : Except String Original :=
+  originalOf source renames fun _ => parseOriginal source
 
 private def callableRange : Node → Option (Option Span)
   | .stmt (.declaration (.function_ f)) | .expr (.function_ f) | .expr (.arrow f) => some f.span

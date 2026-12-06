@@ -72,7 +72,6 @@ def vm_test(
             "--durations=0",
         ],
         data = [
-            "//agentplane/crds",
             K3S_BINARY,
             "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
             image_manifest,

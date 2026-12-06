@@ -37,6 +37,10 @@ for (const count of [1, 2, 3]) {
     const out = path.join(root, "out");
     const verdict = move(path.join(fixture, "entry.mjs"), log, out, 0);
     assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", ...moved.map((op) => op.target)].toSorted());
+    assert.deepEqual(
+      verdict.guarantees.map((g) => g.level),
+      moved.map(() => "up-to-stop")
+    );
     copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
     assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
   });

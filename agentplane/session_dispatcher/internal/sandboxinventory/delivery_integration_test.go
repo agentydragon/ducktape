@@ -17,7 +17,6 @@ import (
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
@@ -31,7 +30,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/migrations"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
-	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -39,20 +37,18 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-var (
-	deliveryDatabase *postgres.Database
-	deliveryAPI      *kubeapiserver.Server
-)
+var deliveryDatabase *postgres.Database
 
 func TestMain(m *testing.M) {
-	os.Exit(policyservicetesting.RunTests(func() int {
-		return postgres.RunIntegrationTests(func() int {
-			return kubeapiserver.Run(m, func(server *kubeapiserver.Server) error { deliveryAPI = server; return nil })
-		}, migrations.Up, &deliveryDatabase)
+	os.Exit(servicetest.RunTests(func() int {
+		return policyservicetesting.RunTests(func() int {
+			return postgres.RunIntegrationTests(m.Run, migrations.Up, &deliveryDatabase)
+		})
 	}))
 }
 
@@ -92,7 +88,7 @@ type deliveryFixture struct {
 	ctx        context.Context
 	queueStore *store.Store
 	dsn        string
-	objects    client.Client
+	records    servicetest.Records
 	sandbox    *sandboxapi.Sandbox
 	identity   *identitypb.Identity
 	runtime    *deliveryRuntime
@@ -105,30 +101,24 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	t.Cleanup(cancel)
 	scheme := runtime.NewScheme()
-	for _, register := range []func(*runtime.Scheme) error{corev1.AddToScheme, sandboxapi.AddToScheme, policyapi.AddToScheme} {
-		if err := register(scheme); err != nil {
-			t.Fatal(err)
-		}
-	}
-	objects, err := client.NewWithWatch(deliveryAPI.Config, client.Options{Scheme: scheme})
-	if err != nil {
+	if err := corev1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
+	// The inventory reads Sandbox records and their Identities; no Pod or ServiceAccount exists here.
+	objects := fake.NewClientBuilder().WithScheme(scheme).Build()
 	namespace := "test-delivery-" + uuid.NewString()
-	if err := objects.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}}); err != nil {
-		t.Fatal(err)
-	}
 	policy := policyservicetesting.New(t, objects, namespace, peertls.SessionDispatcherURI)
 	identity := policy.CreateIdentityAndWait(t, "test-execution")
-	sandbox := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: "test-delivery", Namespace: namespace}, Spec: sandboxapi.SandboxSpec{Template: "test-template", Running: true, Identity: &sandboxapi.IdentityRef{Name: identity.Name}}}
-	if err := objects.Create(ctx, sandbox); err != nil {
-		t.Fatal(err)
+	sandbox := &sandboxapi.Sandbox{
+		ObjectMeta: metav1.ObjectMeta{Name: "test-delivery", Namespace: namespace},
+		Spec:       sandboxapi.SandboxSpec{Template: "test-template", Running: true, Identity: &sandboxapi.IdentityRef{Name: identity.Name}},
+		Status: sandboxapi.SandboxStatus{Conditions: []metav1.Condition{{
+			Type: sandboxapi.ConditionReady, Status: metav1.ConditionTrue, Reason: "TestReady", LastTransitionTime: metav1.Now(),
+		}}},
 	}
-	sandbox.Status.Conditions = []metav1.Condition{{Type: sandboxapi.ConditionReady, Status: metav1.ConditionTrue, Reason: "TestReady", LastTransitionTime: metav1.Now()}}
-	if err := objects.Status().Update(ctx, sandbox); err != nil {
-		t.Fatal(err)
-	}
-	catalog, err := New(servicetest.Sessions(t, namespace, objects, policy, nil), namespace, policy.View())
+	records := servicetest.NewRecords(t)
+	records.Record(t, sandbox)
+	catalog, err := New(servicetest.Sessions(t, namespace, objects, policy, records, nil), namespace, policy.View())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +147,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	senderCertificate := ca.Issue(t, peertls.SessionsURI)
 	dsn := deliveryDatabase.Clone(t)
 	return &deliveryFixture{
-		ctx: ctx, queueStore: store.NewStore(postgres.Open(t, dsn), 256), dsn: dsn, objects: objects, sandbox: sandbox,
+		ctx: ctx, queueStore: store.NewStore(postgres.Open(t, dsn), 256), dsn: dsn, records: records, sandbox: sandbox,
 		identity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}, runtime: receiver,
 		catalog: &observedCatalog{Inventory: catalog}, sender: &dispatcher.HarnessHostClient{Namespace: namespace, Timeout: 5 * time.Second, TargetTemplate: target, GatewayTLS: &peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.SessionDispatcherURI, ClientURI: peertls.SessionsURI, CertFile: senderCertificate.CertFile, KeyFile: senderCertificate.KeyFile}},
 	}
@@ -366,9 +356,7 @@ func TestClaimErrorsRetryWithoutRescan(t *testing.T) {
 func TestSandboxDeletionCleansQueuedWorkAndFencesReplacement(t *testing.T) {
 	f := newDeliveryFixture(t)
 	f.sandbox.Status.Conditions[0].Status = metav1.ConditionFalse
-	if err := f.objects.Status().Update(f.ctx, f.sandbox); err != nil {
-		t.Fatal(err)
-	}
+	f.records.WriteStatus(t, f.sandbox)
 	f.until(t, func(ctx context.Context) (bool, error) {
 		view, found, err := f.catalog.GetSandbox(ctx, f.sandbox.Name)
 		return found && view.Blocker != "", err
@@ -381,13 +369,8 @@ func TestSandboxDeletionCleansQueuedWorkAndFencesReplacement(t *testing.T) {
 		return err == nil && s.Reason != "", err
 	})
 	scans := f.catalog.scans.Load()
-	if err := f.objects.Delete(f.ctx, f.sandbox); err != nil {
-		t.Fatal(err)
-	}
-	replacement := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: f.sandbox.Name, Namespace: f.sandbox.Namespace}, Spec: f.sandbox.Spec}
-	if err := f.objects.Create(f.ctx, replacement); err != nil {
-		t.Fatal(err)
-	}
+	f.records.Remove(t, types.NamespacedName{Namespace: f.sandbox.Namespace, Name: f.sandbox.Name})
+	f.records.Record(t, &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: f.sandbox.Name, Namespace: f.sandbox.Namespace}, Spec: f.sandbox.Spec})
 	f.until(t, func(ctx context.Context) (bool, error) {
 		row, err := f.queueStore.GetDispatch(ctx, command)
 		return err == nil && row.State == store.FailedState && row.Reason == "sandbox_deleted" && row.SandboxUID == string(f.sandbox.UID), err

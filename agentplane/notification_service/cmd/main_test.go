@@ -33,7 +33,6 @@ import (
 	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -41,10 +40,8 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const (
@@ -169,27 +166,7 @@ func acceptanceIdentityWorkloads(t *testing.T) *acceptanceWorkloadSet {
 		return acceptanceWorkloads
 	}
 	create := func(name string) *workloadauthtesting.IdentityWorkload {
-		ctx := context.Background()
-		existing := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: name}}
-		if err := client.IgnoreNotFound(apiClient.Delete(ctx, existing)); err != nil {
-			t.Fatal(err)
-		}
 		result := newIdentityWorkload(t, name)
-		identity := result.Identity
-		sandbox := result.Sandbox.DeepCopy()
-		sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: identity.Name}
-		if err := result.Objects.Update(t.Context(), sandbox); err != nil {
-			t.Fatal(err)
-		}
-		result.Sandbox = sandbox
-		t.Cleanup(func() {
-			cleanup := context.Background()
-			for _, object := range []client.Object{result.Record, result.Sandbox} {
-				if err := client.IgnoreNotFound(result.Objects.Delete(cleanup, object)); err != nil {
-					t.Error(err)
-				}
-			}
-		})
 		return &result
 	}
 	acceptanceWorkloads = &acceptanceWorkloadSet{sandbox: create(sandboxName), other: create(otherName)}

@@ -1,5 +1,5 @@
 //! What an accepted `commuting_statements` pair buys the realizability gate,
-//! and the source facts that reject one (SPEC.md § Commuting statements):
+//! and the source facts that reject one (rust_pipeline/SPEC.md § Commuting statements):
 //!
 //! - a `sequenced`-only cycle between two modules is cleared by asserting the
 //!   pair, and the emitted bundle preserves the original entry output;

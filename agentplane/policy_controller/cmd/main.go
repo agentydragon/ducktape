@@ -33,7 +33,6 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
 	"github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -45,7 +44,6 @@ import (
 	policyrpc "github.com/agentydragon/ducktape/agentplane/policy_controller/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/workloadprovisioner"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 )
 
 func main() {
@@ -100,18 +98,14 @@ func run(c config) error {
 	if err := store.Listen(ctx); err != nil {
 		return err
 	}
-	var registrationChanges <-chan struct{}
-	if c.WorkloadRegistrations == databaseWorkloadRegistrations {
-		if err := store.StartPostgresWorkloadRegistrations(ctx); err != nil {
-			return fmt.Errorf("start PostgreSQL workload registrations: %w", err)
-		}
-		changes, unsubscribe, err := store.SubscribeRegistrations()
-		if err != nil {
-			return err
-		}
-		defer unsubscribe()
-		registrationChanges = changes
+	if err := store.StartPostgresWorkloadRegistrations(ctx); err != nil {
+		return fmt.Errorf("start PostgreSQL workload registrations: %w", err)
 	}
+	registrationChanges, unsubscribe, err := store.SubscribeRegistrations()
+	if err != nil {
+		return err
+	}
+	defer unsubscribe()
 	var environments policyrpc.EnvironmentReader
 	if peer := c.EnvironmentService; peer != nil {
 		connection, err := bearer.Dial(peer.Target, "", time.Duration(peer.RequestTimeoutSeconds*float64(time.Second)), &peer.TLS)
@@ -122,19 +116,15 @@ func run(c config) error {
 		environments = environmentpb.NewEnvironmentServiceClient(connection)
 	}
 	var mgr manager.Manager
-	var objects client.WithWatch
 	if c.KubernetesEnabled {
-		mgr, objects, environments, err = setupKubernetes(c, store, environments, registrationChanges)
+		mgr, err = setupKubernetes(c, store, environments, registrationChanges)
 		if err != nil {
 			return err
 		}
 	}
-	api, err := policyrpc.New(c.PolicyNamespace, c.WorkloadNamespaces, objects, environments, c.ReaderServices, c.WriterServices, c.PolicyManagerServices, c.ClaimOwners, store)
+	api, err := policyrpc.New(c.PolicyNamespace, c.WorkloadNamespaces, environments, c.ReaderServices, c.WriterServices, c.PolicyManagerServices, c.ClaimOwners, store)
 	if err != nil {
 		return err
-	}
-	if c.WorkloadRegistrations == databaseWorkloadRegistrations {
-		api.EnableWorkloadAuthoritySelection()
 	}
 	if err := api.ConfigureWorkloadWriters(c.WorkloadWriterNamespaces); err != nil {
 		return err
@@ -197,21 +187,17 @@ func run(c config) error {
 	return group.Wait()
 }
 
-// setupKubernetes builds the manager and its controllers. It returns environments, or without it, the reader of
-// Sandbox custom resources that stands in for EnvironmentService. registrationChanges wakes the PostgreSQL
-// registration provisioner; it is nil for native registrations.
+// setupKubernetes builds the manager and its controllers, whose owner checks read environments. registrationChanges
+// wakes the registration provisioner.
 func setupKubernetes(
 	c config, store *identitystore.Store, environments policyrpc.EnvironmentReader, registrationChanges <-chan struct{},
-) (manager.Manager, client.WithWatch, policyrpc.EnvironmentReader, error) {
+) (manager.Manager, error) {
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
-		return nil, nil, nil, err
+		return nil, err
 	}
 	if err := policyapi.AddToScheme(scheme); err != nil {
-		return nil, nil, nil, err
-	}
-	if err := sandboxapi.AddToScheme(scheme); err != nil {
-		return nil, nil, nil, err
+		return nil, err
 	}
 	ours := labels.SelectorFromSet(labels.Set{
 		policycontroller.ManagedByLabel:     policycontroller.FieldManager,
@@ -231,23 +217,13 @@ func setupKubernetes(
 		&rbacv1.RoleBinding{}:        {Label: ours},
 		&rbacv1.ClusterRoleBinding{}: {Label: ours},
 	}
-	if len(c.WorkloadNamespaces) != 0 {
-		if err := workloadapi.AddToScheme(scheme); err != nil {
-			return nil, nil, nil, err
-		}
-	}
-	issuesWorkloadCredentials := c.WorkloadIssuer != ""
-	databaseRegistrations := c.WorkloadRegistrations == databaseWorkloadRegistrations
-	if issuesWorkloadCredentials {
-		// Its records and the Certificates it creates for them, in the namespaces it issues for.
+	if c.WorkloadIssuer != "" {
+		// The Certificates it creates for registrations, in the namespaces it issues for.
 		byObject[issuer.NewCertificate()] = cache.ByObject{Namespaces: only(c.WorkloadNamespaces...)}
-		if !databaseRegistrations {
-			byObject[&workloadapi.WorkloadCredential{}] = cache.ByObject{Namespaces: only(c.WorkloadNamespaces...)}
-		}
 	}
 	config, err := ctrl.GetConfig()
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, err
 	}
 	config.WrapTransport = observability.WrapHTTPTransport(config.WrapTransport)
 	mgr, err := ctrl.NewManager(config, ctrl.Options{
@@ -262,14 +238,7 @@ func setupKubernetes(
 		Cache:                   cache.Options{ByObject: byObject},
 	})
 	if err != nil {
-		return nil, nil, nil, err
-	}
-	objects, err := client.NewWithWatch(config, client.Options{Scheme: scheme})
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	if environments == nil {
-		environments = policyrpc.KubernetesEnvironments(objects)
+		return nil, err
 	}
 	sweepInterval := time.Duration(c.BindingSweepIntervalSeconds) * time.Second
 	reconciler := &policycontroller.Reconciler{
@@ -283,26 +252,21 @@ func setupKubernetes(
 		Environments:        environments,
 	}
 	if err := reconciler.SetupWithManager(mgr); err != nil {
-		return nil, nil, nil, err
+		return nil, err
 	}
-	if issuesWorkloadCredentials && databaseRegistrations {
+	if c.WorkloadIssuer != "" {
 		open := func(ctx context.Context) (workloadprovisioner.AuthorityRecords, error) {
 			return policyrpc.OpenPostgresIssuerRecords(ctx, store)
 		}
 		provisioner, err := workloadprovisioner.NewDriver(open, sweepInterval, registrationChanges, c.WorkloadNamespaces, mgr.GetClient(), mgr.GetAPIReader(), c.WorkloadIssuer)
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, err
 		}
 		if err := mgr.Add(provisioner); err != nil {
-			return nil, nil, nil, err
-		}
-	} else if issuesWorkloadCredentials {
-		workloadCredentials := &issuer.Reconciler{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Issuer: c.WorkloadIssuer}
-		if err := workloadCredentials.SetupWithManager(mgr); err != nil {
-			return nil, nil, nil, err
+			return nil, err
 		}
 	}
-	return mgr, objects, environments, nil
+	return mgr, nil
 }
 
 // healthProbeServer serves /healthz and /readyz, with per-check subpaths, the way the manager's own probe server does.

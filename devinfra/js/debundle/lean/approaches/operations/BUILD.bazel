@@ -40,6 +40,13 @@ js_test(
 )
 
 js_test(
+    name = "reference_stop_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "reference_stop_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "batch_move_test",
     data = [
         "fixtures/batch_moves/entry.mjs",
@@ -574,6 +581,33 @@ js_test(
 )
 
 js_test(
+    name = "const_initializer_test",
+    data = [
+        "fixtures/const_initializer/consumer.mjs",
+        "fixtures/const_initializer/entry.mjs",
+        "fixtures/const_member_read/consumer.mjs",
+        "fixtures/const_member_read/entry.mjs",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "const_initializer_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
+    name = "intrinsic_collection_test",
+    data = [
+        "fixtures/intrinsic_collection/consumer.mjs",
+        "fixtures/intrinsic_collection/entry.mjs",
+        "fixtures/intrinsic_collection/setup.mjs",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "intrinsic_collection_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "host_profile_test",
     data = [
         "fixtures/host_profile/consumer.mjs",
@@ -582,6 +616,30 @@ js_test(
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "host_profile_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
+    name = "symbol_registry_test",
+    data = [
+        "fixtures/symbol_registry/consumer.mjs",
+        "fixtures/symbol_registry/entry.mjs",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "symbol_registry_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
+    name = "import_meta_env_test",
+    data = [
+        "fixtures/import_meta_env/consumer.mjs",
+        "fixtures/import_meta_env/entry.mjs",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "import_meta_env_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
