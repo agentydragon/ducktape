@@ -1,0 +1,137 @@
+[
+  {
+    "chunk": "main",
+    "owner": "vendor/jotai/esm/vanilla",
+    "units": [
+      22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48
+    ]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/zustand/esm/vanilla",
+    "units": [572, 573]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/history",
+    "units": [1196, 1197, 1198]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/colorpicker/colorpickerutils",
+    "units": [875, 876]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/constants",
+    "units": [
+      385, 386, 387, 388, 389, 390, 391, 392, 393, 394, 395, 396, 397, 398, 399, 400, 401, 402, 403, 404, 405, 406, 407,
+      408, 409, 410, 411, 412, 413, 414, 415, 416, 417, 418, 419, 420, 421, 424, 425, 427, 428, 429, 430, 431, 432, 433,
+      434, 435, 436, 437, 438, 439, 440, 441, 442, 443, 444, 445, 446, 447, 448, 449, 450, 451, 452, 453, 454, 455, 456,
+      457, 458, 460, 461, 462, 464, 465, 466, 467, 468, 469, 470, 471
+    ]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/math/vector",
+    "units": [492, 493, 494, 495, 496, 497, 498, 499, 500, 501]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/math/utils",
+    "units": [482, 483, 484, 485, 486, 487]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/math/point",
+    "units": [502, 503, 504, 505, 506, 507, 508, 509, 510, 511, 512, 513]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/math/line",
+    "units": [514, 515]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/math/segment",
+    "units": [516, 517, 518, 519]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/math/rectangle",
+    "units": [520, 521]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/math/curve",
+    "units": [522, 523, 524, 525, 526, 527, 528, 529]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/math/polygon",
+    "units": [530, 531, 532, 533, 534, 535]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/math/ellipse",
+    "units": [1147, 1148, 1149]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/math/triangle",
+    "units": [540]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/math/range",
+    "units": [536, 537, 538, 539]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/emitter",
+    "units": [1467]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/groups",
+    "units": [1344, 1345, 1346, 1348, 1351, 1352, 1353, 1354, 1358]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/element/typechecks",
+    "units": [
+      607, 608, 609, 610, 611, 612, 613, 614, 615, 616, 617, 618, 619, 620, 621, 622, 623, 624, 625, 626, 627, 628, 629,
+      630, 631, 632, 633, 634, 635
+    ]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/scene/normalize",
+    "units": [1339, 1340, 1341]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/scene/shape",
+    "units": [1237, 1238, 1239, 1240]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/utils/geometry/shape",
+    "units": [1132]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/element/bounds",
+    "units": [1253, 1254, 1255, 1256, 1262, 1271, 1273]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/math/angle",
+    "units": [488, 489, 490, 491]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/scene/comparisons",
+    "units": [1218, 1219, 1220, 1221, 1223, 1224]
+  }
+]
