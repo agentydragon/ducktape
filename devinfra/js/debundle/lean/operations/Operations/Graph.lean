@@ -609,10 +609,11 @@ private def backEdges (parts : Array GraphPart) (original : CoreJS.Module) (afte
     let readers := after.modules.filterMap fun m =>
       let locals := (m.imports.filter (·.source == original.name)).flatMap fun req =>
         (req.names.filter (·.1 == publicName)).map (·.2)
-      match m.body.filterMap fun (id, stmt) =>
-          if stmt.free.any locals.contains then some (localUnit m.name id) else none with
-      | [] => none
-      | units => some (m.name, units)
+      if locals.isEmpty then none else
+        match m.body.filterMap fun (id, stmt) =>
+            if stmt.free.any locals.contains then some (localUnit m.name id) else none with
+        | [] => none
+        | units => some (m.name, units)
     return { module := original.name, publicName, binding, declaring, readers }
 
 private def named (result : Except String α) : Except Refused α :=
