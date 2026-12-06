@@ -112,4 +112,3 @@ def main : IO Unit := do
     | .error _ => true
     | .ok _ => false
   check rejectedCanonical "ambiguous outcomes must not produce a partial canonical placement"
-

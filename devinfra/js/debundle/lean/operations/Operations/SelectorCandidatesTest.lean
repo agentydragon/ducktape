@@ -126,4 +126,3 @@ def main : IO Unit := do
   match generate #[guardedInput] with
   | .error _ => pure ()
   | .ok _ => throw (IO.userError "an unresolved binding guard must fail closed before producing candidate rows")
-
