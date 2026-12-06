@@ -65,7 +65,7 @@ private theorem add_fresh {s t : State W} (ho : s.objAt a = some (record xs))
   have modify := (writeObj_ok h).2
   constructor
   · have hm := modifyObj_self ho modify
-    simp only [record, setOwn, ha, Bool.false_eq_true, ite_false] at hm
+    simp only [record, Obj.withWrite, setOwn, ha, Bool.false_eq_true, ite_false] at hm
     simpa [record, dataProps] using hm
   · cases modify
     intro b o different atObj

@@ -183,7 +183,7 @@ inductive Prim where
   | checkArrayFrom
   | templateIterable
   | forInKeys
-  | checkForInWrite
+  | checkForInKeys
   | log
   | defineProperty
   | getOwnPropertyDescriptor

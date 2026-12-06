@@ -70,7 +70,7 @@ private theorem own_exports {W : World} {s t : State W} {moduleObj exportsObj : 
             props := setOwn o.props (.str "exports") (.data (.obj exportsObj) true true true) })
         s =
       .ok () t at write
-  simpa [emptyObject, moduleObject, setOwn] using modifyObj_self empty (writeObj_ok write).2
+  simpa [emptyObject, moduleObject, Obj.withWrite, setOwn] using modifyObj_self empty (writeObj_ok write).2
 
 /-- At callback dispatch the cache is already initialized, and both arguments
 name distinct fresh objects. The first property read is an own data read,

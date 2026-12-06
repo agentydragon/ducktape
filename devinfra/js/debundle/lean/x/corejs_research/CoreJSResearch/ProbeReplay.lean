@@ -624,7 +624,7 @@ private theorem replay_writeObj {source target : World} (addr : Addr) (ha : addr
     (f : Obj → Obj) :
     ReplayEquivalent (writeObj addr f : M source Unit) (writeObj addr f : M target Unit) := by
   simp only [writeObj_of_region ha]
-  exact replay_modifyObj addr f
+  exact replay_modifyObj addr (Obj.withWrite f)
 
 private theorem replay_newCell {source target : World} (binding : Binding) :
     ReplayEquivalent (newCell binding : M source Addr) (newCell binding : M target Addr) := by
