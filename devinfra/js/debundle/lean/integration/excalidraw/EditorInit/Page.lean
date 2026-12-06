@@ -326,7 +326,7 @@ def page (origin : String) (deployment : Deployment) : World where
         (TypedArrays.Kind.ofName? n).isSome then some (.ret (.str "function"), s)
     else (Dom.globalTypeof n).map fun value => (.ret (.str value), s)
   hostObject := fun name =>
-    if ["window", "document", "root", "location", "navigator", "performance", "intrinsic.Object",
+    if ["window", "document", "root", "location", "navigator", "performance", "Math.clz32", "intrinsic.Object",
         CollectionKind.set.identity, CollectionKind.map.identity].contains name then
       some { identity := name }
     else (Channels.identity? name).orElse fun _ => Dom.hostObject name
