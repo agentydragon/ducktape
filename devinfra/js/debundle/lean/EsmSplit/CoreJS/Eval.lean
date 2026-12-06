@@ -559,6 +559,12 @@ abbrev hostInvoke {m : Type → Type} [Monad m] (sync : {α : Type} → M W α �
   else do
     opaqueBody hostCode [] (.host name (← sync (toW this)) (← sync (args.mapM toW)) false)
 
+/-- `new` of the host value `name`: a conversation in which the world is handed the new target as `this`, and the
+arguments. -/
+abbrev hostNew (opaqueBody : Nat → List (Option Addr) → Told → M W Val) (name : String) (newTarget : Val)
+    (args : List Val) : M W Val := do
+  hostConstructed name (← opaqueBody hostCode [] (.host name (← toW newTarget) (← args.mapM toW) true))
+
 /-- The dispatch table for a resolved call. Capability checks, object lookup
 and host conversions are the same in each observation of the evaluator.
 The callbacks supply execution at the caller's already decremented fuel. -/
@@ -1055,10 +1061,10 @@ def constructTarget : Nat → Val → Val → List Val → M W Val
           | _ =>
             pure (.obj this)
       | some (.host name) =>
-        unknown s!"host function {name} is constructed"
+        hostNew (converse n) name newTarget args
       | none =>
         throwErr .type "not a constructor"
-    | .host name => constructHost name newTarget args
+    | .host name => constructHost (hostNew (converse n) name newTarget args) name newTarget args
     | _ => throwErr .type "not a constructor"
 def bindPattern : Nat → Env → DeclKind → BindingPattern → Val → M W Unit
   | 0, _, _, _, _ => outOfFuel

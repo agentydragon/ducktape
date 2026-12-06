@@ -26,7 +26,7 @@ theorem evalNew {w : World} {k : CollectionKind}
         M w Val) =
       _
   rw [binding, M.pure_bind]
-  change constructHost k.identity (.host k.identity) [] = _
+  change constructHost _ k.identity (.host k.identity) [] = _
   unfold constructHost
   rw [ofIdentity?_identity]
   simp

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -304,6 +305,8 @@ func (c foreignClone) snapshot(ctx context.Context, known []gitWorktree) (cloneS
 func inspectForeignClone(ctx context.Context, source gitRepository, clone cloneSnapshot, prs map[string]pullRequestStatus, bases []baseFinding) (verdict, string) {
 	clone.repo.mergeBatch = new(mergeProofBatch)
 	defer clone.repo.mergeBatch.close()
+	source.mergeBatch = new(mergeProofBatch)
+	defer source.mergeBatch.close()
 	for _, base := range bases {
 		if base.verdict != candidate && !base.waitsForWorkspace {
 			return keep, fmt.Sprintf("associated output base %q is in use or needs review", base.location.path)
@@ -341,15 +344,36 @@ func inspectForeignClone(ctx context.Context, source gitRepository, clone cloneS
 	}
 
 	// Unlike worktree removal, removing the clone also destroys its local refs.
+	sourcePRDefault := sync.OnceValues(func() (string, error) {
+		return source.githubDefault(ctx, clone.repo.githubRepository)
+	})
 	for _, ref := range clone.refs {
 		switch {
 		case strings.HasPrefix(ref.ref, "refs/heads/"):
 			if proven[ref] {
 				continue
 			}
-			finding := classifyGitItem(ctx, clone.repo, gitTarget{branch: ref}, prs[ref.ref], nil)
-			if finding.verdict != candidate {
-				return finding.verdict, fmt.Sprintf("%s: %s", ref.ref, finding.reason)
+			status := prs[ref.ref]
+			if blocked, reason := status.block(); blocked != "" {
+				return blocked, fmt.Sprintf("%s: %s", ref.ref, reason)
+			}
+			// The clone can prove containment in the PR head even after a squash
+			// when the source checkout has never had the original commits.
+			if clone.repo.githubRepository != "" && slices.ContainsFunc(status.prs, func(pr pullRequest) bool { return pr.State == "MERGED" }) {
+				base, err := sourcePRDefault()
+				if err != nil {
+					return review, fmt.Sprintf("%s: %v", ref.ref, err)
+				}
+				if base != "" && clone.repo.mergedPRLanding(ctx, ref.tip, base, status.prs) != "" {
+					continue
+				}
+			}
+			preserved, err := source.provesCloneBranch(ctx, ref)
+			if err != nil {
+				return review, fmt.Sprintf("%s: %v", ref.ref, err)
+			}
+			if !preserved {
+				return review, fmt.Sprintf("%s: branch tip is unshared and not proven landed in the source checkout", ref.ref)
 			}
 		case strings.HasPrefix(ref.ref, "refs/remotes/"):
 			continue
@@ -362,7 +386,64 @@ func inspectForeignClone(ctx context.Context, source gitRepository, clone cloneS
 			}
 		}
 	}
-	return candidate, "clean, idle checkouts and local work proven landed"
+	return candidate, "clean, idle checkouts and local work proven safe"
+}
+
+func (r gitRepository) githubDefault(ctx context.Context, repository string) (string, error) {
+	remotes, err := remoteURLs(ctx, r.path)
+	if err != nil {
+		return "", err
+	}
+	matches := func(urls []string) bool {
+		if len(urls) == 0 {
+			return false
+		}
+		slug, ok := githubRepositoryIdentity(urls[0])
+		return ok && slug == repository
+	}
+	if matches(remotes[r.remote]) {
+		return r.name(), nil
+	}
+	var defaultName string
+	for remote, urls := range remotes {
+		if !matches(urls) {
+			continue
+		}
+		upstream, err := openGitRepositoryWithRemote(ctx, r.path, remote)
+		if err != nil {
+			continue
+		}
+		if defaultName != "" && defaultName != upstream.name() {
+			return "", nil
+		}
+		defaultName = upstream.name()
+	}
+	return defaultName, nil
+}
+
+func (r gitRepository) provesCloneBranch(ctx context.Context, branch gitBranch) (bool, error) {
+	// Cached refs in the clone can outlive the upstream history they point to.
+	// Require the source to have the object before considering retention or landing.
+	if _, err := r.read(ctx, "cat-file", "-e", branch.tip+"^{commit}"); err != nil {
+		return false, fmt.Errorf("cannot verify the tip in the source checkout: %w", err)
+	}
+	cmd := gitCommand(ctx, r.path, "for-each-ref", "--format=%(refname)%00%(objectname)", branch.ref)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	output, err := cmd.Output()
+	if err != nil {
+		return false, fmt.Errorf("cannot inspect source ref: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	// Git can warn and omit a broken ref while still exiting successfully.
+	if stderr.Len() != 0 {
+		return false, fmt.Errorf("cannot inspect source ref: %s", strings.TrimSpace(stderr.String()))
+	}
+	for line := range strings.SplitSeq(string(output), "\n") {
+		if line == branch.ref+"\x00"+branch.tip {
+			return true, nil
+		}
+	}
+	return r.landed(ctx, branch.tip, nil) != "", nil
 }
 
 type clonePRResult struct {
@@ -613,6 +694,9 @@ func (c foreignClone) revalidate(ctx context.Context, source gitRepository, orig
 			return gitSkip("cannot confirm the associated output base's workspace")
 		}
 		associated = append(associated, current)
+	}
+	if !source.defaultUnchanged(ctx) {
+		return gitSkip("source default branch changed since inspection")
 	}
 	if verdict, reason := inspectForeignClone(ctx, source, fresh, prs, associated); verdict != candidate {
 		return gitSkip(reason)

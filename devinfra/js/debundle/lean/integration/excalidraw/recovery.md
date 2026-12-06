@@ -145,8 +145,8 @@ construct with that same new target allocates an empty object with the
 intrinsic prototype, and the pivot check accepts the declaration
 ([IntrinsicCollection.lean](../../EsmSplit/CoreJS/IntrinsicCollection.lean)).
 [WeakMapBoundary.lean](../../x/corejs_research/CoreJSResearch/WeakMapBoundary.lean)
-proves that without the fact a stable read of any other identity still ends
-unknown, and that the object record cannot carry the native brand. That is
+proves that the object record cannot carry the native brand; without the fact,
+`new` of any other identity is world talk (`Told.host` with `construct`). That is
 sound because collection methods and brand checks are host calls that end
 unknown. `new WeakMap([])` processes an iterable and stays unknown.
 

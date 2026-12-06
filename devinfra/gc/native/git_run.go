@@ -142,12 +142,19 @@ func findLandedGitItem(ctx context.Context, repo gitRepository, target gitTarget
 	return classifyGitItem(ctx, repo, target, pullRequestStatus{prs: prs}, nil)
 }
 
-func classifyGitItem(ctx context.Context, repo gitRepository, target gitTarget, prs pullRequestStatus, ancestry map[string]bool) gitFinding {
-	if number := openPR(prs.prs); number != 0 {
-		return target.finding(keep, fmt.Sprintf("PR #%d is open", number))
+func (status pullRequestStatus) block() (verdict, string) {
+	if number := openPR(status.prs); number != 0 {
+		return keep, fmt.Sprintf("PR #%d is open", number)
 	}
-	if prs.unknown {
-		return target.finding(review, "GitHub PR status is unknown")
+	if status.unknown {
+		return review, "GitHub PR status is unknown"
+	}
+	return "", ""
+}
+
+func classifyGitItem(ctx context.Context, repo gitRepository, target gitTarget, prs pullRequestStatus, ancestry map[string]bool) gitFinding {
+	if blocked, reason := prs.block(); blocked != "" {
+		return target.finding(blocked, reason)
 	}
 	tip := target.revision().tip
 	var reason string

@@ -154,12 +154,12 @@ The default scan reports other clones of the same project discovered through Baz
 metadata. Run `workspace-gc all --prune --delete-foreign-clones` to remove eligible clones.
 Both flags are required.
 
-The tool checks the primary checkout, linked worktrees, and local refs before removing
-a clone. Stashes and unshared local refs block deletion. The Go CLI checks each local
-branch for landing proof. The Python fallback requires proof from the source checkout
-for unchecked-out branches. Both treat remote-tracking refs as cached remote state,
-so removing a clone can delete older remote-tracking history absent from the source
-checkout. Go can also make the clone's output bases and cache entries eligible in the
+Both CLIs check the primary checkout, linked worktrees, and local refs before removing a
+clone. Stashes and unshared local refs block deletion. Unchecked-out branches need proof from
+the source checkout. Go also accepts a PR merged into the matching source upstream's default
+branch when the PR covers the clone's branch tip. Remote-tracking refs are cached remote state.
+Removing an eligible clone can delete older remote-tracking history absent from the source checkout.
+In the Go CLI, removing a clone can make its output bases and cache entries eligible in the
 same run.
 
 ## Bazel Output Bases

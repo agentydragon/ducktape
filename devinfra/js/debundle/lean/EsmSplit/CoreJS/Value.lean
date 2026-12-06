@@ -325,6 +325,9 @@ structure World where
   /-- Region-0 objects the bundle promises no code modifies, by index, each with the id of
   the promise a modification breaks (`writeObj`). -/
   sealed : List (Nat × String) := []
+  /-- `typeof` of the host value with this name, if the world says. ECMAScript `typeof` runs no code and an object's
+  type never changes, so the answer depends on the value alone; a value whose type would change is another value. -/
+  hostTypeof : String → Option String := fun _ => none
 
 /-- The promise a modification of the object at `a` breaks. Sealed objects are in region 0. -/
 def World.sealedBy (W : World) (a : Addr) : Option String :=
@@ -340,7 +343,8 @@ def World.probe : World where
   init := ()
   step := fun _ _ _ st => (.ret .undef, st)
   talk := fun
-    | .host fn .., st => (.unknown s!"host function {fn} is called", st)
+    | .host fn _ _ false, st => (.unknown s!"host function {fn} is called", st)
+    | .host fn _ _ true, st => (.unknown s!"host value {fn} is constructed", st)
     | _, st => (.unknown "unexpected opaque code in a closed linked program", st)
 
 /-- The world's side of the state: its own state, and the objects it was handed, in the order it got them. -/
@@ -922,22 +926,31 @@ def fromWorld (s : State W) : HostResult → Res W Val
 with no arguments: empty, with the intrinsic prototype. Its internal slot is
 not represented. That is sound only because every operation that could tell it
 from an ordinary object with the same prototype (the collection methods, brand
-checks such as `Object.prototype.toString`) is a host call that ends unknown. -/
+checks such as `Object.prototype.toString`) is a host call that ends unknown or
+hands the object to the world as a handle, whose answers are the world's. -/
 def collectionObject (k : CollectionKind) : Obj :=
   { proto := some (collectionProto k), props := [] }
 
 /-- Construct the host value `name` as its own new target. `new X()` of an
 intrinsic collection constructor with no iterable reads only `%X%.prototype`,
 which is non-writable and non-configurable (ECMA-262 § 24.1.1.1), so it creates
-`collectionObject`. Every other host construct is not modeled. -/
-def constructHost (name : String) (newTarget : Val) (args : List Val) : M W Val :=
+`collectionObject`. Every other host construct is `other`, the world's. -/
+def constructHost (other : M W Val) (name : String) (newTarget : Val) (args : List Val) : M W Val :=
   match CollectionKind.ofIdentity? name, newTarget, args with
   | some k, .host target, [] =>
     if target == name then do
       let a ← alloc (collectionObject k)
       pure (.obj a)
-    else unknown s!"host value {name} is constructed"
-  | _, _, _ => unknown s!"host value {name} is constructed"
+    else other
+  | _, _, _ => other
+
+/-- What `new` of the host value `name` gives: the object the world made, which is a program object it was handed or
+made, a host value, or an engine error. -/
+def hostConstructed (name : String) : Val → M W Val
+  | .obj a => pure (.obj a)
+  | .host h => pure (.host h)
+  | .error kind msg => pure (.error kind msg)
+  | _ => unknown s!"host value {name} constructed a primitive"
 
 /-- What the world answers to a dynamic import request. HostLoadImportedModule reports
 load failures through the request's Promise, never synchronously. -/
@@ -1034,7 +1047,10 @@ def typeOf (s : State W) : Val → Except Abort String
   | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => pure "symbol"
   | .obj a => pure (if isCallable s (.obj a) then "function" else "object")
   | .error .. => pure "object"
-  | .host name => inspectsHost name
+  | .host name =>
+    match W.hostTypeof name with
+    | some t => pure t
+    | none => inspectsHost name
 
 /-- `===`. Whether two error objects of the engine are one object is not recorded. -/
 def strictEq : Val → Val → Except Abort Bool

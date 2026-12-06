@@ -144,6 +144,27 @@ private theorem reachFrame_hostInvoke {r R cells A n}
     intro argv _
     exact (conversation hostCode [] (.host name receiver argv false) roots).withCells roots
 
+/-- `new` of a host value: a conversation that hands the world the new target and the arguments. -/
+private theorem reachFrame_hostNew {r R cells A n}
+    (conversation :
+      ∀ code inner told,
+        (∀ a, some a ∈ inner → A (.cell a)) →
+          ReachFrame G r R inner A (SafeVal A) (converse n code inner told : M W Val))
+    (name : String) (target : Val) (args : List Val) (ht : SafeVal A target) (ha : ∀ a ∈ args, SafeVal A a) :
+    ReachFrame G r R cells A (SafeVal A) (hostNew (converse n) name target args : M W Val) := by
+  have roots : ∀ a, some a ∈ ([] : List (Option Addr)) → A (.cell a) := by simp
+  apply (reachFrame_toW r R cells A target ht).bind
+  intro receiver _
+  apply (ReachFrame.mapM args fun a h => reachFrame_toW r R cells A a (ha a h)).bind
+  intro argv _
+  apply ((conversation hostCode [] (.host name receiver argv true) roots).withCells roots).bind
+  intro result hs
+  unfold hostConstructed
+  cases result <;>
+    first
+    | exact reachFrame_pure r R cells A _ hs
+    | exact reachFrame_unknown r R cells A _ _
+
 private theorem objectCode_safe {A : HeapNode → Prop} {o : Obj} (safe : ∀ n ∈ o.nodes, A n)
     {code : Code} (hc : o.code = some code) : ∀ n ∈ code.nodes, A n := fun node hn =>
   safe node
@@ -279,8 +300,9 @@ theorem reachFrame_constructHost {r R cells A} (collectionRoot : ∀ k, A (.obj 
       ∀ o : Obj,
         (∀ node ∈ o.nodes, A node) →
           ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
+    {other : M W Val} (hother : ReachFrame G r R cells A (SafeVal A) other)
     (name : String) (target : Val) (args : List Val) :
-    ReachFrame G r R cells A (SafeVal A) (constructHost name target args : M W Val) := by
+    ReachFrame G r R cells A (SafeVal A) (constructHost other name target args : M W Val) := by
   unfold constructHost
   split
   · split
@@ -290,8 +312,8 @@ theorem reachFrame_constructHost {r R cells A} (collectionRoot : ∀ k, A (.obj 
         List.flatMap_nil, Option.toList_none, List.append_nil, List.mem_singleton] at h
       subst h
       exact collectionRoot _
-    · exact reachFrame_unknown r R cells A _ _
-  · exact reachFrame_unknown r R cells A _ _
+    · exact hother
+  · exact hother
 
 /-- Constructor dispatch preserves reachability through allocation, argument evaluation and smaller calls. -/
 theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
@@ -341,7 +363,10 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
     (safeCallee : SafeVal A callee) (safeArgs : ∀ a ∈ args, SafeVal A a) :
     ReachFrame G r R cells A (SafeVal A) (constructTarget (n + 1) target callee args : M W Val) := by
   cases callee
-  case host name => exact reachFrame_constructHost collectionRoot allocate name target args
+  case host name =>
+    exact
+      reachFrame_constructHost collectionRoot allocate
+        (reachFrame_hostNew conversation name target args safeTarget safeArgs) name target args
   case obj a =>
     simp only [constructTarget]
     apply (reachFrame_getObj away (safeVal_obj.1 safeCallee)).bind
@@ -366,7 +391,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
           · exact smaller target (.obj p) vs safeTarget parent hvs
       have active := reachFrame_getObj (W := W) (G := G) (cells := cells) away (safeVal_obj.1 safeCallee)
       cases code with
-      | host name => exact reachFrame_unknown r R cells A _ _
+      | host name => exact reachFrame_hostNew conversation name target args safeTarget safeArgs
       | derived =>
         exact active.bind fun original safeObj => parentRun original safeObj args safeArgs
       | derivedFields closed fs =>
