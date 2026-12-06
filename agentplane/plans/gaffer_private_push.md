@@ -115,9 +115,11 @@ placeholder. The pilot write credential must be usable only through the typed ha
 
 ### Proposed configuration
 
-Add two typed rules to `PolicySet`: `gitRepository` for HTTPS Git and `githubPullRequests` for the
-GitHub REST API. A Git rule can be granted on its own for a non-GitHub host; a PR rule can be
-granted without Git access. Each rule specifies its upstream directly and references an
+Add two typed rules to `PolicySet`: `gitSmartHttp` for Git's smart HTTP protocol over HTTPS and
+`githubPullRequests` for the GitHub REST API. The Git rule covers smart service discovery,
+`git-upload-pack` for clone and fetch, and `git-receive-pack` for push. It does not cover SSH,
+`git://`, or dumb HTTP. A Git rule can be granted on its own for a non-GitHub host; a PR rule can
+be granted without Git access. Each rule specifies its upstream directly and references an
 `EgressCredential`. Reuse `PolicyBinding` to grant sets to Identities. These examples illustrate
 the proposed schema; they are not deployable manifests.
 
@@ -130,7 +132,7 @@ metadata:
 spec:
   forProvider:
     rules:
-      - type: gitRepository
+      - type: gitSmartHttp
         repositoryUrl: https://github.com/agentydragon/gaffer-private.git
         credentialRef: gaffer-private-reader
         fetch: true
@@ -148,7 +150,7 @@ metadata:
 spec:
   forProvider:
     rules:
-      - type: gitRepository
+      - type: gitSmartHttp
         repositoryUrl: https://github.com/agentydragon/gaffer-private.git
         credentialRef: gaffer-private-bot
         fetch: true
