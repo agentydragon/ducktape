@@ -59,11 +59,12 @@ python314Packages.buildPythonApplication {
   ];
   postInstall = ''
     uuid="aiquota@allegedly.works"
-    extDir="$out/share/gnome-shell/extensions/$uuid"
-    mkdir -p "$extDir"
-    unzip -o ${extensionZip} -d "$extDir"
-    if [ -d "$extDir/schemas" ]; then
-      glib-compile-schemas "$extDir/schemas"
+    extensionDir="$out/share/gnome-shell/extensions/$uuid"
+    mkdir -p "$extensionDir"
+    unzip -o ${extensionZip} -d "$extensionDir"
+    ${import ./gnome-extension-compat.nix { inherit lib pkgs; }}
+    if [ -d "$extensionDir/schemas" ]; then
+      glib-compile-schemas "$extensionDir/schemas"
     fi
   '';
 

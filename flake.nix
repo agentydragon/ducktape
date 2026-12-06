@@ -456,6 +456,11 @@
         gemini-cli-integration = import ./nix/home/tests/gemini-cli-integration.nix {
           inherit pkgs;
         };
+
+        gnome-extension-compat = import ./nix/flake/gnome-extension-compat-check.nix {
+          inherit pkgs artifacts;
+          packages = self.packages.${system};
+        };
       }
       // import ./nix/flake/artifact-checks.nix {
         inherit pkgs artifacts;
