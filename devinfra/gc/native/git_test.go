@@ -68,9 +68,9 @@ exec "$GC_REAL_GIT" "$@"
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	for name, output := range map[string]string{
 		"empty record":    `\n`,
-		"missing tip":     `refs/heads/topic\000\n`,
-		"extra field":     `refs/heads/topic\000123\000extra\n`,
-		"missing newline": `refs/heads/topic\000123`,
+		"missing tip":     `refs/heads/topic\0000\n`,
+		"extra field":     `refs/heads/topic\0000123\0000extra\n`,
+		"missing newline": `refs/heads/topic\0000123`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("GC_FAKE_REFS", output)
