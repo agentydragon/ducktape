@@ -441,13 +441,17 @@ async def smoke(
         assert [url for url, response in responses.items() if response.status >= 400] == []
         required_files = {name: source.parent / name for name in ["main.js", editor, *providers]}
         imported_files: dict[str, Path] = {}
+        file_system_requests: list[str] = []
         if trace_startup:
             for prefix in FILE_SYSTEM_FAMILIES:
                 candidates = list(source.parent.glob(f"{prefix}*.js"))
                 assert len(candidates) == 2
                 (selected,) = (path for path in candidates if f"{origin}/{path.name}" in responses)
                 imported_files[selected.name] = selected
-            startup["fileSystemImports"] = [name for name in requested_files if name in imported_files]
+            file_system_requests = [name for name in requested_files if name in imported_files]
+            # Network dispatch can reorder independent import() calls. Preserve the
+            # raw request order separately and compare fetched routes here.
+            startup["fileSystemFetches"] = sorted(file_system_requests)
         expected_files = required_files | imported_files | (served_files or {})
         for name in required_files:
             assert f"{origin}/{name}" in responses, name
@@ -473,7 +477,13 @@ async def smoke(
             f"/{editor}",
         )
         assert probe == [True, True, True, 8, 8, "nw", True, True, "nw", False, "e", "e", True]
-        return {"startup": startup, "namespace": namespace, "probe": probe, "fetched": sorted(responses)}
+        return {
+            "startup": startup,
+            "namespace": namespace,
+            "probe": probe,
+            "fetched": sorted(responses),
+            "fileSystemNetworkOrder": file_system_requests,
+        }
 
 
 async def test_original_editor_replacement_routes(tmp_path: Path) -> None:
@@ -773,6 +783,10 @@ async def test_operations_split_editor(
     assert split["namespace"] == original["namespace"]
     assert split["probe"] == original["probe"]
     save_startup_observations(original["startup"], split["startup"])
+    (undeclared_outputs_dir() / "file-system-network-order.json").write_text(
+        json.dumps({"original": original["fileSystemNetworkOrder"], "split": split["fileSystemNetworkOrder"]}, indent=2)
+        + "\n"
+    )
     assert split["startup"] == original["startup"]
     # This comparison is evidence about the emitted files, not only a CLI verdict.
     fetched = split["fetched"]
@@ -789,7 +803,9 @@ async def test_operations_split_editor(
     assert source_model["output"] == emitted_model["output"]
     assert source_model["imports"] == emitted_model["imports"]
     selected = [name for name in source_model["imports"] if name.startswith(FILE_SYSTEM_FAMILIES)]
-    assert selected == original_startup["fileSystemImports"]
+    # The model observes import() calls; Playwright observes later network dispatch.
+    # Each pinned file-system route is imported once, so route multiplicity is comparable.
+    assert sorted(selected) == original_startup["fileSystemFetches"]
     for move in moves:
         source = move["source"]
         missing = set(move["units"]) - set(source_model["evaluated"].get(source, []))
