@@ -33,17 +33,6 @@ lean_library(
 )
 
 lean_library(
-    name = "editor_init_deployment",
-    srcs = ["EditorInit/Deployment.lean"],
-)
-
-executable_test(
-    name = "editor_init_deployment_test",
-    src = "EditorInit/DeploymentTest.lean",
-    deps = [":editor_init_deployment"],
-)
-
-lean_library(
     name = "editor_init_dom",
     srcs = ["EditorInit/Dom.lean"],
     deps = [
@@ -56,6 +45,17 @@ executable_test(
     name = "editor_init_dom_test",
     src = "EditorInit/DomTest.lean",
     deps = [":editor_init_dom"],
+)
+
+lean_library(
+    name = "editor_init_deployment",
+    srcs = ["EditorInit/Deployment.lean"],
+)
+
+executable_test(
+    name = "editor_init_deployment_test",
+    src = "EditorInit/DeploymentTest.lean",
+    deps = [":editor_init_deployment"],
 )
 
 lean_library(
