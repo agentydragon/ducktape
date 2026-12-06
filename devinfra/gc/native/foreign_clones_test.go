@@ -148,7 +148,12 @@ func TestForeignCloneCleanupCLI(t *testing.T) {
 	writeFixture(t, filepath.Join(unique, "unique"), []byte("unlanded"))
 	fixtureGit(t, unique, "add", "unique")
 	fixtureGit(t, unique, "commit", "-m", "private work")
+	uniqueTip := fixtureGit(t, unique, "rev-parse", "HEAD")
+	fixtureGit(t, unique, "update-ref", "refs/remotes/origin/devel", uniqueTip)
 	fixtureGit(t, unique, "switch", "devel")
+	if _, err := gitOutput(gitCommand(t.Context(), source, "cat-file", "-e", uniqueTip)); err == nil {
+		t.Fatal("source unexpectedly contains the commit from the independent clone")
+	}
 	stashed := fixtureClone(t, source, remote)
 	writeFixture(t, filepath.Join(stashed, "scratch"), []byte("local stash"))
 	fixtureGit(t, stashed, "stash", "--include-untracked")
@@ -211,7 +216,182 @@ func TestForeignCloneCleanupCLI(t *testing.T) {
 	for _, path := range []string{source, dirty, unique, stashed, unrelated, outer, inner} {
 		assertClonePath(t, path, true)
 	}
+	if tip := fixtureGit(t, unique, "rev-parse", "refs/heads/private"); tip != uniqueTip {
+		t.Fatalf("unchecked-out clone branch tip = %s, want %s", tip, uniqueTip)
+	}
 	assertCacheEntry(t, cacheEntry, false)
+}
+
+func TestForeignCloneSourceBranchProof(t *testing.T) {
+	path := createGitRepository(t)
+	remote := "https://github.example/acme/widgets"
+	root := fixtureClone(t, path, remote)
+	const ref = "refs/heads/topic"
+	fixtureGit(t, root, "switch", "-c", "topic")
+	writeFixture(t, filepath.Join(root, "feature"), []byte("new feature"))
+	fixtureGit(t, root, "add", "feature")
+	fixtureGit(t, root, "commit", "-m", "topic work")
+	tip := fixtureGit(t, root, "rev-parse", "HEAD")
+	fixtureGit(t, root, "switch", "devel")
+	// Make the object available in the source without adding a retained ref.
+	fixtureGit(t, path, "fetch", "--no-tags", root, ref)
+	source, err := openGitRepository(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clone := foreignClone{root: root, upstream: "origin", remoteURL: normalizeRemote(root, remote)}
+	item, err := clone.snapshot(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	classify := func(repo gitRepository, prs pullRequestStatus, want verdict) {
+		t.Helper()
+		if got, reason := inspectForeignClone(t.Context(), repo, item, map[string]pullRequestStatus{ref: prs}, nil); got != want {
+			t.Fatalf("clone classification = %s (%s), want %s", got, reason, want)
+		}
+	}
+	merged := pullRequestStatus{prs: []pullRequest{{Number: 7, State: "MERGED", Head: tip, Base: "devel"}}}
+	classify(source, merged, review)
+
+	fixtureGit(t, path, "update-ref", ref, tip)
+	classify(source, pullRequestStatus{}, candidate)
+	classify(source, pullRequestStatus{prs: []pullRequest{{Number: 8, State: "OPEN"}}}, keep)
+	classify(source, pullRequestStatus{unknown: true}, review)
+
+	fixtureGit(t, path, "update-ref", "-d", ref)
+	var skip gitSkip
+	if err := clone.remove(t.Context(), source, item, nil, t.TempDir(), path); !errors.As(err, &skip) {
+		t.Fatalf("expected removal to skip after the retained source ref was deleted, got %v", err)
+	}
+	if got := fixtureGit(t, root, "rev-parse", ref); got != tip {
+		t.Fatalf("retained clone ref = %s, want %s", got, tip)
+	}
+
+	// A different commit on the source default can still contain the work.
+	originalDefault := source.mainTip
+	fixtureGit(t, path, "commit", "--allow-empty", "-m", "advance source default")
+	fixtureGit(t, path, "cherry-pick", tip)
+	setFixtureDefault(t, path)
+	source, err = openGitRepository(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	classify(source, pullRequestStatus{}, candidate)
+	fixtureGit(t, path, "update-ref", source.defaultRef, originalDefault)
+	if err := clone.remove(t.Context(), source, item, nil, t.TempDir(), path); !errors.As(err, &skip) {
+		t.Fatalf("expected removal to skip after the source default moved, got %v", err)
+	}
+	fixtureGit(t, path, "update-ref", source.defaultRef, source.mainTip)
+
+	// Ref listing can report a broken source ref while exiting with status 0.
+	writeFixture(t, filepath.Join(path, ".git", ref), []byte("broken ref\n"))
+	classify(source, pullRequestStatus{}, review)
+}
+
+func TestForeignCloneRetainsUnsharedBranchAfterLinkedCheckoutRemoval(t *testing.T) {
+	path := createGitRepository(t)
+	remote := "https://github.example/acme/widgets"
+	root := fixtureClone(t, path, remote)
+	linked := fixtureWorktree(t, root, "topic")
+	writeFixture(t, filepath.Join(linked, "feature"), []byte("new feature"))
+	fixtureGit(t, linked, "add", "feature")
+	fixtureGit(t, linked, "commit", "-m", "topic work")
+	tip := fixtureGit(t, linked, "rev-parse", "HEAD")
+	fixtureGit(t, root, "update-ref", "refs/remotes/origin/devel", tip)
+	source, err := openGitRepository(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clone := foreignClone{root: root, upstream: "origin", remoteURL: normalizeRemote(root, remote)}
+	item, err := clone.snapshot(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, reason := inspectForeignClone(t.Context(), source, item, nil, nil); got != candidate {
+		t.Fatalf("clone with topic checked out = %s (%s), want candidate", got, reason)
+	}
+	var skip gitSkip
+	if err := clone.remove(t.Context(), source, item, nil, t.TempDir(), path); !errors.As(err, &skip) {
+		t.Fatalf("expected removal to skip when the topic became unchecked out, got %v", err)
+	}
+	assertClonePath(t, linked, false)
+	if got := fixtureGit(t, root, "rev-parse", "refs/heads/topic"); got != tip {
+		t.Fatalf("retained linked checkout branch = %s, want %s", got, tip)
+	}
+}
+
+func TestForeignCloneCleanupWithMergedPRIntoSourceUpstream(t *testing.T) {
+	path := createGitRepository(t)
+	remote := "https://github.com/test-owner/test-project.git"
+	fixtureGit(t, path, "remote", "add", "origin", "https://github.com/test-owner/test-fork.git")
+	fixtureGit(t, path, "remote", "add", "upstream", remote)
+	root := fixtureClone(t, path, remote)
+	baseTip := fixtureGit(t, root, "rev-parse", "HEAD")
+	fixtureGit(t, root, "update-ref", "refs/remotes/origin/clone-default", baseTip)
+	fixtureGit(t, root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/clone-default")
+	fixtureGit(t, root, "switch", "-c", "topic")
+	writeFixture(t, filepath.Join(root, "feature"), []byte("new feature"))
+	fixtureGit(t, root, "add", "feature")
+	fixtureGit(t, root, "commit", "-m", "topic work")
+	tip := fixtureGit(t, root, "rev-parse", "HEAD")
+	fixtureGit(t, root, "commit", "--allow-empty", "-m", "advance PR head")
+	head := fixtureGit(t, root, "rev-parse", "HEAD")
+	fixtureGit(t, root, "switch", "-c", "squash", "devel")
+	fixtureGit(t, root, "merge", "--squash", head)
+	fixtureGit(t, root, "commit", "-m", "squash topic")
+	fixtureGit(t, path, "fetch", "--no-tags", root, "refs/heads/squash:refs/remotes/upstream/main")
+	fixtureGit(t, path, "symbolic-ref", "refs/remotes/upstream/HEAD", "refs/remotes/upstream/main")
+	fixtureGit(t, root, "switch", "devel")
+	fixtureGit(t, root, "branch", "-f", "topic", tip)
+	fixtureGit(t, root, "branch", "-D", "squash")
+	fixtureGit(t, root, "update-ref", "refs/remotes/origin/pr-7", head)
+	if _, err := gitOutput(gitCommand(t.Context(), path, "cat-file", "-e", tip)); err == nil {
+		t.Fatal("source unexpectedly contains the original topic commit after fetching the squash")
+	}
+	plan := newCacheFixture(t)
+	base := inspectBase(createBase(t, plan.outputRoot, root), hostState{})
+	run := func(pr pullRequest, want verdict, wantOutcome removalStatus) {
+		t.Helper()
+		bases := make(chan baseFinding, 1)
+		bases <- base
+		close(bases)
+		var got verdict
+		var outcome removalStatus
+		for event := range startGitCleanup(t.Context(), gitPlan{
+			path: path, cloneBases: bases, deleteForeignClones: true, cloneRecoveryDir: t.TempDir(),
+			lookup: func(_ context.Context, _ gitRepository, refs []string, batches chan<- pullRequestBatch) {
+				statuses := make(map[string]pullRequestStatus, len(refs))
+				for _, ref := range refs {
+					statuses[ref] = pullRequestStatus{}
+					if ref == "refs/heads/topic" {
+						statuses[ref] = pullRequestStatus{prs: []pullRequest{pr}}
+					}
+				}
+				batches <- pullRequestBatch{refs: refs, results: statuses}
+			},
+		}) {
+			switch item := event.(type) {
+			case gitFinding:
+				if item.item == root {
+					got = item.verdict
+				}
+			case gitOutcome:
+				if item.item == root {
+					outcome = item.status
+				}
+			case gitProblem:
+				t.Errorf("cleanup problem: %v", item.err)
+			}
+		}
+		if got != want || outcome != wantOutcome {
+			t.Fatalf("clone classification/removal = %s/%s, want %s/%s", got, outcome, want, wantOutcome)
+		}
+	}
+	run(pullRequest{Number: 7, State: "MERGED", Head: head, Base: "clone-default"}, review, "")
+	run(pullRequest{Number: 7, State: "MERGED", Head: baseTip, Base: "main"}, review, "")
+	assertClonePath(t, root, true)
+	run(pullRequest{Number: 7, State: "MERGED", Head: head, Base: "main"}, candidate, removed)
+	assertClonePath(t, root, false)
 }
 
 func TestForeignCloneDeletionWaitsOnlyForItsOwnPRs(t *testing.T) {

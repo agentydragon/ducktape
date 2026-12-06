@@ -167,9 +167,10 @@ metadata. Run `workspace-gc all --prune --delete-foreign-clones` to remove eligi
 Both flags are required.
 
 Both CLIs check the primary checkout, linked worktrees, and local refs before removing a
-clone. Stashes and unshared local refs block deletion. Python requires proof from the source
-checkout for unchecked-out branches. Remote-tracking refs are cached remote state. Removing
-an eligible clone can delete older remote-tracking history absent from the source checkout.
+clone. Stashes and unshared local refs block deletion. Unchecked-out branches need proof from
+the source checkout. Go also accepts a merged PR into the source default when the PR covers
+the clone tip. Remote-tracking refs are cached remote state. Removing an eligible clone can
+delete older remote-tracking history absent from the source checkout.
 In the Go CLI, removing a clone can make its output bases and cache entries eligible in the
 same run.
 
