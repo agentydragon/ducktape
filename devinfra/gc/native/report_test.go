@@ -52,12 +52,7 @@ func TestNonTerminalSummaryUsesInventoryOrderAndPreservesCleanupCounts(t *testin
 func TestCleanupDetailsSurviveUnavailableDetailLog(t *testing.T) {
 	var output bytes.Buffer
 	report := newReport(&output, &output, true, false, false, nil)
-	report.addGitInventory(gitInventory{kind: gitBranches, total: 4})
-	for _, item := range []string{"review-a", "review-b", "review-c"} {
-		report.gitInspected(gitFinding{
-			kind: gitBranches, item: item, verdict: review, reason: "needs operator review",
-		})
-	}
+	report.addGitInventory(gitInventory{kind: gitBranches, total: 5})
 
 	stateHome := filepath.Join(t.TempDir(), "not-a-directory")
 	if err := os.WriteFile(stateHome, nil, 0o600); err != nil {
@@ -68,12 +63,21 @@ func TestCleanupDetailsSurviveUnavailableDetailLog(t *testing.T) {
 		t.Fatal("openLog succeeded with a file in place of XDG_STATE_HOME")
 	}
 
+	for _, item := range []string{"review-a", "review-b", "review-c", "review-d", "review-e"} {
+		report.gitInspected(gitFinding{
+			kind: gitBranches, item: item, verdict: review, reason: "needs operator review",
+		})
+	}
 	report.gitFinished(gitOutcome{
 		kind: gitBranches, item: "refs/heads/advanced", status: failed, reason: "expected SHA changed",
 	})
 	report.finished(removalResult{
 		path: "/bases/needs-recovery", status: pending, reason: "recovery receipt retained", trash: "/trash/needs-recovery",
 	})
+	report.addInventory(repoCacheEntries, 1, nil)
+	report.cacheFinished(repoCacheOutcome{removalResult: removalResult{
+		path: "/cache/needs-recovery", status: failed, reason: "quarantine could not be removed", trash: "/trash/cache-entry",
+	}})
 	report.finish(false)
 
 	got := output.String()
@@ -85,10 +89,14 @@ func TestCleanupDetailsSurviveUnavailableDetailLog(t *testing.T) {
 		"Cleanup details (detail log unavailable):",
 		`failed "refs/heads/advanced": expected SHA changed`,
 		`pending "/bases/needs-recovery": recovery receipt retained ("/trash/needs-recovery")`,
+		`failed "/cache/needs-recovery": quarantine could not be removed ("/trash/cache-entry")`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("report output missing %q:\n%s", want, got)
 		}
+	}
+	if strings.Contains(got, `Review branches "review-d"`) || strings.Contains(got, `Review branches "review-e"`) {
+		t.Fatalf("report exceeded the warning limit:\n%s", got)
 	}
 }
 

@@ -156,15 +156,14 @@ func (r *baseReport) warn(message string) {
 }
 
 func (r *baseReport) logUnavailable(err error) {
-	message := "Cannot open detail log: " + err.Error()
-	r.logOpenFailure = message
-	r.warn(message)
+	r.logOpenFailure = "Cannot open detail log: " + err.Error()
 }
 
-// Keep overflowed cleanup outcomes visible when their detail log could not be created.
+// Keep cleanup failures visible when the detail log is unavailable.
 func (r *baseReport) warnCleanup(message string) {
-	if r.logOpenFailure != "" && len(r.warnings) >= 3 {
+	if r.logOpenFailure != "" {
 		r.cleanupFallback = append(r.cleanupFallback, message)
+		return
 	}
 	r.warn(message)
 }
@@ -357,14 +356,10 @@ func (r *baseReport) printDetails() {
 	if r.cacheLockSkips > 0 {
 		fmt.Fprintf(r.out, "Bazel's repo cache was busy. Skipped %d entries.\n", r.cacheLockSkips)
 	}
-	logFailureShown := false
 	for _, warning := range r.warnings {
 		fmt.Fprintln(r.out, warning)
-		if warning == r.logOpenFailure {
-			logFailureShown = true
-		}
 	}
-	if r.logOpenFailure != "" && !logFailureShown {
+	if r.logOpenFailure != "" {
 		fmt.Fprintln(r.out, r.logOpenFailure)
 	}
 	if len(r.cleanupFallback) > 0 {
