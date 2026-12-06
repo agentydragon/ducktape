@@ -243,8 +243,9 @@ private inductive BodyFormat where
   /-- `path` is the module's path. A unit whose only location uses are literal relative `import()` requests
   (`ModuleLocation.relocatable`) lowers concretely with each request resolved against `path`
   (`FromESTree`'s `location`), so it can move. `pinned`: the module is an original one that keeps its path,
-  so other units using `import()` or `import.meta` may stay in it. Such a unit is an opaque unit, or, when that
-  refuses its method context, lowers concretely with its `import.meta.url` reads resolved against `path` too.
+  so other units using `import()` or `import.meta` may stay in it. A class containing only fixed-key methods can
+  lower its definition concretely with each supported location read resolved against `path`. Other units retain
+  their opaque unit fallback, or lower concretely at `path` when the fallback refuses their method context.
   A relocatable unit that does not lower concretely is retained there the same way. `absent`: the `import.meta`
   keys a host promise makes absent in this module (`ModuleLocation.absentImportMetaKeys`); their reads are no
   location use (`FromESTree`'s `Lowering.absent`). -/
@@ -302,6 +303,18 @@ private def constCallInitializer : ESTree.Stmt → Bool
     | _ => false
   | _ => false
 
+/-- Evaluating this class creates its constructor and fixed-key methods.
+The location-dependent statements in the methods run only when called. -/
+private def simpleClassDefinition (stmt : ESTree.Stmt) : Bool := Id.run do
+  let classDecl := match stmt with
+    | .declaration (.class_ c) => some c
+    | .declaration (.variable { declarations := #[{ id := .identifier _, init := some (.class_ c), .. }], .. }) => some c
+    | _ => none
+  let some c := classDecl | return false
+  return c.superClass.isNone && c.body.all fun
+    | .method { key := .identifier _, .. } | .method { key := .literal _, .. } => true
+    | _ => false
+
 /-- `declaring` is as for `FromESTree.linkedUnit`. -/
 private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (imports : List Name)
     (declaring : Std.HashMap Name Nat) (origin : Nat) (providerSite : Option (String × Nat)) (j : ESTree.Stmt) (exported : Bool) :
@@ -355,6 +368,12 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
           return concrete
         located := none
     if pinned && located.isNone && ModuleLocation.dependent absent (.stmt j) then
+      if simpleClassDefinition j && !ModuleLocation.unresolved absent path (.stmt j) then
+        -- Pinning still keeps the class at this path. Only its methods use the location.
+        let concrete := do
+          checkOperationsDeclarationContext (.stmt j) "class declaration" (some path) absent
+          lowerConcrete' (some path)
+        if let .ok lowered := concrete then return lowered
       -- The world runs top-level reads of the module's location in a retained unit.
       match retain (some []) with
       | .ok retained => return retained
@@ -377,7 +396,12 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
         if let .ok stmt := FromESTree.linkedUnit imports declaring ast profile none format.absent then
           return (stmt, [], [])
       return ← retain none
-    if !exported && j matches .switch .. | .labeled .. | .throw _ then
+    -- An if, try or for without a module-scoped var uses the module block scope.
+    -- Other compound units retain their module-scoped var declarations.
+    let simpleControl := (match j with | .if_ .. | .try_ .. | .for_ .. => true | _ => false) &&
+      (Lower.topDefs (.statement j)).isEmpty &&
+      (checkOperationsDeclarationContext (.stmt j) (ESTree.Node.stmt j).type located format.absent).toBool
+    if !exported && (simpleControl || (j matches .switch .. | .labeled .. | .throw _)) then
       -- Concrete lowering gives the planner a precise footprint. A statement it
       -- cannot express runs as a world request with every name it can mean.
       checkOperationsDeclarationContext (.stmt j) (ESTree.Node.stmt j).type located format.absent
