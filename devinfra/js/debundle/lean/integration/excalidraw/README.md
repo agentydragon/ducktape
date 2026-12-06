@@ -44,9 +44,10 @@ route proves normal completion and uncaught exceptions under the
 | + math owners, #22239 ([bbr](https://app.buildbuddy.io/invocation/ba3d1c59-e461-4e6a-af62-af8dceac2f44))                                |              20 |   188 |      49 |
 | + constants/Shape/bounds/average, #22242 ([bbr](https://app.buildbuddy.io/invocation/9142da0a-bfce-4d69-b530-0f183db308c6))             |              22 |   207 |      49 |
 | + remaining proposals, helpers, App contexts, #22255 ([bbr](https://app.buildbuddy.io/invocation/62648d61-49a8-4707-858b-b924291051d7)) |              23 |   209 |      57 |
+| devel `1236801812` ([bbr](https://app.buildbuddy.io/invocation/c79ea413-84be-4669-ad21-664f1a3fd097))                                   |              25 |   238 |      61 |
 | selected, every row                                                                                                                     |              46 |   366 |       0 |
 
-The 8 extra refusals in the last row are new owners that are placed
+The 8 extra refusals in the #22255 row are new owners that are placed
 semantically and wait on the checker items below.
 
 #22310 groups owners into runs and refuses a run as a whole. With the

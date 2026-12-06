@@ -1,11 +1,8 @@
 # Plan: one template language
 
 Scope: collapse the template holes to a minimal set. Every selector is a template, a
-name pin (`selector.binding.name`, debt) or a reference. Landed: relational member
-selectors retired (#22057, #22120, #22140), `claim_statement` as the one
-template entry form (#22117, #22126, #22187), strict resolution without CP-SAT
-(#22236, #22247). Not started: § 2, which awaits owner review. § 3 is the
-language work beyond this plan.
+name pin (`selector.binding.name`, debt) or a reference. § 2 awaits owner
+review; § 3 is the language work beyond it.
 
 Constraints: skeletons, never unit ordinals; nothing bakes output-module
 contiguity in (<../lean/SPEC.md> § "Contiguous modules are not a requirement");
