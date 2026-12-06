@@ -75,7 +75,7 @@ def construct {source request} (placement : Placement source request) (requested
   | ⟨.allOutcomes, _, .preservedOrder, ⟨equivalent, exports, _⟩⟩ =>
     have runs (w : World) (display : Display) (fuel : Nat) :
         runProgram w display fuel source = runProgram w display fuel output :=
-      equivalent w (by simp [StableIntrinsic.Worlds]) display fuel
+      equivalent w (by simp [HostPromise.Worlds]) display fuel
     return ⟨output, places, exports, forRequest requested runs⟩
   | _ =>
     throw "sparse construction requires an order-preserved all-outcomes schedule"

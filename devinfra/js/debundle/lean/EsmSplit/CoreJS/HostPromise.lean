@@ -92,6 +92,14 @@ theorem intrinsics_worlds {ps : List HostPromise} {w : World} (h : Worlds ps w) 
     exact closure_worlds h _ hp
   | importMetaAbsent _ | standardGlobals => cases found
 
+/-- Stable intrinsics given as promises hold where the intrinsics do. -/
+theorem ofIntrinsics_worlds {ds : List StableIntrinsic} {w : World} (h : StableIntrinsic.Worlds ds w) :
+    Worlds (ds.map .intrinsic) w := by
+  intro p hp
+  simp only [List.mem_map] at hp
+  obtain ⟨d, hd, rfl⟩ := hp
+  exact h d hd
+
 /-- The `import.meta` keys some promise in `ps` makes absent in every module. -/
 def importMetaAbsentKeys (ps : List HostPromise) : List String :=
   (closure ps).filterMap fun
@@ -151,5 +159,16 @@ def add (a : HostPromises) (p : HostPromise) : Except String HostPromises := do
   p.implies.foldlM (fun acc q => acc.insert q (some p.id)) (← a.insert p none)
 
 end HostPromises
+
+namespace LinkedBehavior
+
+theorem ScheduleEquivalent.mono {level : Guarantee} {worlds worlds' : World → Prop} {a b : Program}
+    (h : ScheduleEquivalent level worlds a b) (sub : ∀ w, worlds' w → worlds w) :
+    ScheduleEquivalent level worlds' a b := by
+  cases level with
+  | allOutcomes => exact fun w hw => h w (sub w hw)
+  | normalCompletion => exact fun w hw => h w (sub w hw)
+
+end LinkedBehavior
 
 end CoreJS

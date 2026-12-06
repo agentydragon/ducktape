@@ -127,11 +127,11 @@ Promise `unreplaced-WeakMap` (and `Map`, `Set`, `WeakSet`): reading the global b
 - Proof: `Expr.allocOnly` arm for `.prim (.newCollection k) []`; `alloc` lemmas give `Local` and completion. `WeakMapBoundary.sameShape_sameObservation` is restated for the new slot.
 
 ```lean
-theorem newCollection_ok (hw : HostPremise.Worlds ps w) (hk : premiseFor k ∈ ps) :
+theorem newCollection_ok (hw : HostPromise.Worlds ps w) (hk : unreplacedCollection k ∈ HostPromise.closure ps) :
     ∃ a t, evalExpr (n + 2) env (.prim (.newCollection k) []) s = .ok (.obj a) t ∧ a.region = s.region
 ```
 
-Size: ~550 lines, 9 files (`Syntax`, `Value`, `Eval`, `FromESTree`, `Fragment`, `HostPremise`, new `IntrinsicCollection.lean`, `WeakMapBoundary`, fixture + test). D2 (array-literal arguments) adds promises on `Array.prototype[Symbol.iterator]`, `%ArrayIteratorPrototype%.next`, `Set.prototype.add`, `Map.prototype.set` (all writable): +250 lines. Owner decision.
+Size: ~550 lines, 9 files (`Syntax`, `Value`, `Eval`, `FromESTree`, `Fragment`, `HostPromise`, new `IntrinsicCollection.lean`, `WeakMapBoundary`, fixture + test). D2 (array-literal arguments) adds promises on `Array.prototype[Symbol.iterator]`, `%ArrayIteratorPrototype%.next`, `Set.prototype.add`, `Map.prototype.set` (all writable): +250 lines. Owner decision.
 
 ### E. `__publicField` static fields (proof-internal + B, value via D)
 

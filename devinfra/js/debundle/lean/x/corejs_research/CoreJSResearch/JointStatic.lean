@@ -86,10 +86,10 @@ def certifyDeployment (entry : String) (parts : List LinkedInput.StaticSplit) (s
       let ⟨cells⟩ ←
         (checkPublicCells a.linked b.linked paths).mapError StructuralRefusal.unclassified
       let used := usedIntrinsics offered before
-      let ⟨level, _, method, ⟨equivalent, exports, _⟩⟩ ← checkLinkedSchedules used a b recordPivots
+      let ⟨level, _, method, ⟨equivalent, exports, _⟩⟩ ← checkLinkedSchedules (used.map .intrinsic) a b recordPivots
       return ⟨used, level, method,
           ⟨usedIntrinsics_subset offered before, hints, deployment, paths, decoded, publicPaths,
-            placed, equivalent, exports, fun w display => ⟨a.forWorld w display, b.forWorld w display, cells⟩⟩⟩
+            placed, equivalent.mono fun _ => HostPromise.ofIntrinsics_worlds, exports, fun w display => ⟨a.forWorld w display, b.forWorld w display, cells⟩⟩⟩
   match check primary with
   | .ok result =>
     return result

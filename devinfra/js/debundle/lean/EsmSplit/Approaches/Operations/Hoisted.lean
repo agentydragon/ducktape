@@ -89,7 +89,7 @@ proof relates normal completions only, so a unit run ahead must not throw: that
 would suppress output the source produces before an uncaught exception. This is
 only a fast pre-filter over the check's own predicates; the check proves each
 unit run ahead does not throw, or refuses the move. -/
-private def throwingAdvance? (intrinsics : List StableIntrinsic) (source candidate : List LinkedUnit) :
+private def throwingAdvance? (promises : List HostPromise) (source candidate : List LinkedUnit) :
     Option Nat := Id.run do
   let position : Std.HashMap Nat Nat := source.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
   let mut seen : Std.HashSet Nat := {}
@@ -97,7 +97,7 @@ private def throwingAdvance? (intrinsics : List StableIntrinsic) (source candida
   let mut done := 0
   for u in candidate do
     let i := position.getD u.id 0
-    if done < i && !runsAhead intrinsics u then
+    if done < i && !runsAhead promises u then
       return some u.id
     seen := seen.insert i
     while seen.contains done do
@@ -130,7 +130,6 @@ def checkLinkedMoveNaming (promises : List HostPromise) {source candidate : Prog
     (incoming : Thunk (Option (IncomingRegions pair.before.ready)) :=
       Thunk.mk fun _ => IncomingRegions.prepare? pair.before.ready) :
     Except ExactProjectedSwap.ExchangeRefusal (Checked promises source candidate) :=
-  let intrinsics := HostPromise.intrinsics promises
   -- Both checks compare the two linked heaps, whose closures carry their whole
   -- function bodies: compare them once.
   let initial := Thunk.mk fun _ => StateMatch.probe pair.before.ready pair.after.ready
@@ -146,22 +145,19 @@ def checkLinkedMoveNaming (promises : List HostPromise) {source candidate : Prog
       { reason := if ids.isEmpty then why else s!"{why} ({describeUnits source candidate before after ids})"
         units := ids.eraseDups }
     unless allowInitializerSwap do throw (located refusal.units exact)
-    if let some id := throwingAdvance? intrinsics before after then
+    if let some id := throwingAdvance? promises before after then
       throw (located (refusal.units ++ [id]) s!"{exact}; unit {id} may throw ahead of units it follows in the source")
-    match checkLinkedSchedules intrinsics pair.before pair.after {} (incoming := incoming)
+    match checkLinkedSchedules promises pair.before pair.after {} (incoming := incoming)
         (initial := initial) with
     | .ok ⟨level, stops, _, ⟨equivalent, exports, throws, stopped⟩⟩ =>
-      let worlds : ∀ w, HostPromise.Worlds promises w → StableIntrinsic.Worlds intrinsics w :=
-        fun _ => HostPromise.intrinsics_worlds
       match level, equivalent with
       | .allOutcomes, runs =>
-        return ⟨.runs, exports, fun w hw => runs w (worlds w hw)⟩
+        return ⟨.runs, exports, runs⟩
       | .normalCompletion, normal =>
         if h : stops = true then
-          return ⟨.stops, exports,
-            Strength.Holds.mono (s := .stops) ⟨⟨normal, throws⟩, stopped h⟩ worlds⟩
+          return ⟨.stops, exports, ⟨⟨normal, throws⟩, stopped h⟩⟩
         else
-          return ⟨.endings, exports, Strength.Holds.mono (s := .endings) ⟨normal, throws⟩ worlds⟩
+          return ⟨.endings, exports, ⟨normal, throws⟩⟩
     | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}")
 
 def checkLinkedMove (promises : List HostPromise) {source candidate : Program}
