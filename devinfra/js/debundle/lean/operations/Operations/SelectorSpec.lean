@@ -687,7 +687,11 @@ def parseAuthoringConfig (source : String) : Except String AuthoringConfig := do
     | none => pure #[("", mainChunkId)]
     | some (.mapping #[]) | some (.scalar "") | some (.scalar "null") | some (.scalar "~") =>
       pure #[("", mainChunkId)]
-    | some value => parseStringMap value
+    | some value => do
+      let roots ← parseStringMap value
+      if roots.any (fun (root, _) => root.isEmpty) then
+        throw "module_roots: explicit root must not be empty"
+      pure roots
   let importOrder ← match ← Yaml.find? raw "import_order" with
     | none => pure #[]
     | some value => parseStringListMap value

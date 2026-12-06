@@ -1,0 +1,62 @@
+import Operations.SelectorSpec
+
+/-! Load authored module files by their configured chunk roots. The returned
+order is deterministic and matches the Rust spec tree's chunk/module ordering. -/
+namespace EsmSplit.Approaches.Operations.AuthoredSpec
+
+structure TreeModule where
+  chunk : String
+  path : String
+  contents : Module
+  deriving Repr
+
+structure Tree where
+  config : AuthoringConfig
+  modules : Array TreeModule
+  deriving Repr
+
+/-- Explicit roots must be normalized, non-overlapping relative directories. An
+empty root is the parser's representation of an omitted root map. -/
+def validateRoots (roots : Array (String × String)) : Except String Unit := do
+  for (root, chunk) in roots do
+    if chunk.isEmpty then throw "module root names an empty chunk"
+    if root.isEmpty then
+      unless roots.size == 1 do throw "empty module root overlaps another root"
+    else
+      let parts := root.splitOn "/"
+      if parts.any (fun part => part.isEmpty || part == "." || part == "..") then
+        throw s!"module root is not a normalized relative path: {root}"
+  for (root, _) in roots do
+    for (other, _) in roots do
+      if root != other && (root.isEmpty || other.startsWith (root ++ "/")) then
+        throw s!"overlapping module roots: {root}, {other}"
+
+private partial def yamlFiles (dir : System.FilePath) (parentPath : String) : IO (Array (String × System.FilePath)) := do
+  let mut files := #[]
+  for entry in ← dir.readDir do
+    let name := parentPath ++ entry.fileName
+    if (← entry.path.metadata).type == .dir then
+      files := files ++ (← yamlFiles entry.path (name ++ "/"))
+    else if name.endsWith ".yaml" then
+      files := files.push (name, entry.path)
+  return files
+
+/-- Load the configured module tree, rejecting duplicate logical module paths
+within a chunk even if they came from different physical roots. -/
+def loadTree (configPath modulesRoot : System.FilePath) : IO Tree := do
+  let config ← IO.ofExcept (parseAuthoringConfig (← IO.FS.readFile configPath))
+  IO.ofExcept (validateRoots config.moduleRoots)
+  let mut modules : Array TreeModule := #[]
+  for (root, chunk) in config.moduleRoots do
+    let directory := if root.isEmpty then modulesRoot else modulesRoot / root
+    for (relative, file) in ← yamlFiles directory "" do
+      let name := (relative.dropEnd 5).toString
+      if modules.any (fun old => old.chunk == chunk && old.path == name) then
+        throw (IO.userError s!"duplicate logical module {chunk}::{name}")
+      let contents ← IO.ofExcept ((parseModule (← IO.FS.readFile file)).mapError fun why => s!"{file}: {why}")
+      modules := modules.push { chunk, path := name, contents }
+  let sorted := modules.toList.mergeSort fun a b =>
+    a.chunk < b.chunk || (a.chunk == b.chunk && a.path ≤ b.path)
+  return { config, modules := sorted.toArray }
+
+end EsmSplit.Approaches.Operations.AuthoredSpec

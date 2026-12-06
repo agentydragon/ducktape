@@ -954,3 +954,16 @@ executable_test(
     src = "Operations/MoveTest.lean",
     deps = [":operations_move"],
 )
+
+lean_library(
+    name = "operations_selector_spec_tree",
+    testonly = False,
+    srcs = ["Operations/SelectorSpecTree.lean"],
+    deps = [":operations_selector_spec"],
+)
+
+executable_test(
+    name = "operations_selector_spec_tree_test",
+    src = "Operations/SelectorSpecTreeTest.lean",
+    deps = [":operations_selector_spec_tree"],
+)
