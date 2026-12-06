@@ -642,7 +642,7 @@ func removeForeignClone(ctx context.Context, repo gitRepository, job cloneRemova
 	if outcome.status == removed {
 		for _, base := range job.clone.bases {
 			if _, err := os.Lstat(base.workspace); errors.Is(err, os.ErrNotExist) {
-				events <- gitRemovedCloneWorkspace(base.workspace)
+				events <- workspaceResolved{base.workspace, cloneReleased}
 			}
 		}
 	}

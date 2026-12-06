@@ -19,6 +19,7 @@ go_library(
         "repo_cache_removal.go",
         "report.go",
         "run.go",
+        "workspace_dependencies.go",
     ],
     importpath = "github.com/agentydragon/ducktape/devinfra/gc/native",
     visibility = ["//visibility:private"],
@@ -60,6 +61,7 @@ go_test(
         "github_test.go",
         "repo_cache_test.go",
         "report_test.go",
+        "workspace_dependencies_test.go",
     ],
     embed = [":native_lib"],
     deps = [

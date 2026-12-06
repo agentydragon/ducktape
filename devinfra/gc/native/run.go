@@ -120,20 +120,13 @@ func runCleanup(
 	// Forward dependencies without making the producer wait for another lane.
 	var waiting, cloneOffers []baseFinding
 	var cacheOffers []string
-	waitingForWorkspace := map[string][]baseFinding{}
-	removedWorkspaces := map[string]string{}
+	workspaces := newWorkspaceDependencies()
 	var cleanupErr error
-	releaseBases := func(path, reason string) {
-		removedWorkspaces[path] = reason
-		for _, base := range waitingForWorkspace[path] {
-			base.verdict, base.reason = candidate, reason
-			report.rows[bazelBases].verdicts[keep]--
-			report.inspected(ctx, base)
-			if prune && ctx.Err() == nil {
-				waiting = append(waiting, base)
-			}
+	recordBase := func(finding baseFinding) {
+		report.inspected(ctx, finding)
+		if prune && ctx.Err() == nil && finding.verdict == candidate {
+			waiting = append(waiting, finding)
 		}
-		delete(waitingForWorkspace, path)
 	}
 	update := time.NewTicker(250 * time.Millisecond)
 	defer update.Stop()
@@ -187,16 +180,27 @@ func runCleanup(
 			if cloneBases != nil && finding.workspace != "" {
 				cloneOffers = append(cloneOffers, finding)
 			}
-			if finding.waitsForWorkspace {
-				if reason := removedWorkspaces[finding.workspace]; reason != "" {
-					finding.verdict, finding.reason = candidate, reason
-				} else if gitEvents != nil {
-					waitingForWorkspace[finding.workspace] = append(waitingForWorkspace[finding.workspace], finding)
-				}
+			if !finding.waitsForWorkspace {
+				recordBase(finding)
+				continue
 			}
-			report.inspected(ctx, finding)
-			if prune && finding.verdict == candidate {
-				waiting = append(waiting, finding)
+			if _, known := workspaces.resolved[finding.workspace]; gitEvents == nil && !known {
+				recordBase(finding)
+				continue
+			}
+			provisional := false
+			provisional = workspaces.afterAll([]string{finding.workspace}, func(outcome workspaceDisposition) {
+				if provisional {
+					report.rows[bazelBases].verdicts[keep]--
+				}
+				finding.verdict, finding.reason = candidate, "eligible after worktree cleanup"
+				if outcome == cloneReleased {
+					finding.reason = "eligible after independent clone cleanup"
+				}
+				recordBase(finding)
+			})
+			if provisional {
+				recordBase(finding)
 			}
 		case event, ok := <-gitEvents:
 			if !ok {
@@ -216,16 +220,10 @@ func runCleanup(
 				}
 			case gitFinding:
 				report.gitInspected(item)
-				if !prune && item.kind == gitWorktrees && item.verdict == candidate {
-					releaseBases(item.item, "eligible after worktree cleanup")
-				}
 			case gitOutcome:
 				report.gitFinished(item)
-				if item.kind == gitWorktrees && item.status == removed {
-					releaseBases(item.item, "eligible after worktree cleanup")
-				}
-			case gitRemovedCloneWorkspace:
-				releaseBases(string(item), "eligible after independent clone cleanup")
+			case workspaceResolved:
+				workspaces.resolve(item)
 			case gitProblem:
 				report.log.Warn("Git cleanup", "error", item.err)
 				if item.fatal {

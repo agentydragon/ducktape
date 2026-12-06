@@ -810,7 +810,7 @@ func TestForeignCloneRemovalReleasesWaitingBaseAndCache(t *testing.T) {
 		defer close(events)
 		select {
 		case finding := <-provenance:
-			events <- gitRemovedCloneWorkspace(finding.workspace)
+			events <- workspaceResolved{finding.workspace, cloneReleased}
 		case <-ctx.Done():
 		}
 	}()

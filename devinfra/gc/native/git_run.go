@@ -59,14 +59,11 @@ type gitProblem struct {
 
 type gitCheckingPRs struct{ active bool }
 
-type gitRemovedCloneWorkspace string
-
-func (gitInventory) gitEvent()             {}
-func (gitFinding) gitEvent()               {}
-func (gitOutcome) gitEvent()               {}
-func (gitProblem) gitEvent()               {}
-func (gitCheckingPRs) gitEvent()           {}
-func (gitRemovedCloneWorkspace) gitEvent() {}
+func (gitInventory) gitEvent()   {}
+func (gitFinding) gitEvent()     {}
+func (gitOutcome) gitEvent()     {}
+func (gitProblem) gitEvent()     {}
+func (gitCheckingPRs) gitEvent() {}
 
 func inspectWorktree(ctx context.Context, tree gitWorktree, primary bool, use worktreeUse) gitFinding {
 	result := func(status verdict, reason string) gitFinding {
@@ -429,37 +426,39 @@ func runGitPipeline(
 		}
 	}
 
-	holders := map[string]int{}
+	workspaces := newWorkspaceDependencies()
+	checkouts := map[string][]string{}
 	for _, tree := range trees {
-		holders[tree.ref]++
+		checkouts[tree.ref] = append(checkouts[tree.ref], tree.path)
+		if inspections == nil {
+			workspaces.resolve(workspaceResolved{tree.path, workspaceRetained})
+		}
 	}
-	waitingForWorktree := map[string]gitTarget{}
 	for _, branch := range branches {
 		target := gitTarget{branch: branch}
-		switch {
-		case branch.ref == "refs/heads/"+repo.name():
+		if branch.ref == "refs/heads/"+repo.name() {
 			events <- target.finding(keep, "default branch")
-		case holders[branch.ref] != 0 && inspections == nil:
-			events <- target.finding(keep, "checked out in a retained worktree")
-		case holders[branch.ref] != 0:
-			waitingForWorktree[branch.ref] = target
-		default:
-			queueProof(target)
+			continue
 		}
+		workspaces.afterAll(checkouts[branch.ref], func(outcome workspaceDisposition) {
+			if outcome == workspaceRetained {
+				events <- target.finding(keep, "checked out in a retained worktree")
+			} else {
+				queueProof(target)
+			}
+		})
 	}
-	resolveWorktree := func(tree *gitWorktree, retained bool) {
-		ref := tree.ref
-		branch, waiting := waitingForWorktree[ref]
-		if !waiting {
-			return
+	resolveWorktree := func(tree *gitWorktree, released bool) {
+		disposition := workspaceRetained
+		if released {
+			disposition = worktreeReleased
 		}
-		holders[ref]--
-		if retained {
-			events <- branch.finding(keep, "checked out in a retained worktree")
-			delete(waitingForWorktree, ref)
-		} else if holders[ref] == 0 {
-			queueProof(branch)
-			delete(waitingForWorktree, ref)
+		event := workspaceResolved{tree.path, disposition}
+		if released {
+			events <- event
+		}
+		if ctx.Err() == nil {
+			workspaces.resolve(event)
 		}
 	}
 	handleFinding := func(scan gitInspection) {
@@ -471,7 +470,7 @@ func runGitPipeline(
 				branchQueue = append(branchQueue, scan.target)
 			}
 		} else if scan.target.worktree != nil {
-			resolveWorktree(scan.target.worktree, scan.finding.verdict != candidate)
+			resolveWorktree(scan.target.worktree, scan.finding.verdict == candidate)
 		}
 	}
 
@@ -556,8 +555,8 @@ func runGitPipeline(
 		case result := <-removedItems:
 			inFlight--
 			events <- result.outcome
-			if result.target.worktree != nil && ctx.Err() == nil {
-				resolveWorktree(result.target.worktree, result.outcome.status != removed)
+			if result.target.worktree != nil {
+				resolveWorktree(result.target.worktree, result.outcome.status == removed)
 			}
 		}
 	}
