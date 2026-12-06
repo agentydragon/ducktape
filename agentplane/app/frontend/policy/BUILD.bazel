@@ -76,6 +76,13 @@ ts_library(
     ],
 )
 
+ts_library(
+    name = "metadata",
+    srcs = ["metadata.ts"],
+    tsconfig = TSCONFIG,
+    deps = [],
+)
+
 agentplane_vitest_test(
     name = "state_test",
     srcs = ["state.test.ts"],
@@ -92,6 +99,7 @@ ts_library(
     srcs = ["table.tsx"],
     tsconfig = TSCONFIG,
     deps = [
+        ":metadata",
         ":state",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@mantine/core",
@@ -113,6 +121,7 @@ agentplane_vitest_test(
     name = "table_test",
     srcs = ["table.test.tsx"],
     deps = [
+        ":metadata",
         ":table",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@mantine/core",

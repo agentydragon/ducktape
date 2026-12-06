@@ -244,6 +244,7 @@ ts_library(
         ":clock",
         ":policies",
         "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/app/frontend/policy:metadata",
         "//agentplane/policy/v1:policy_service_pb",
     ],
 )

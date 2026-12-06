@@ -132,10 +132,11 @@ show. [Grant and revoke contract](../policy_controller/SPEC.md#grants)
 ## Where a binding came from, and what ends it
 
 A grant made through a Sandbox has a Sandbox owner reference. A grant made directly to an
-Identity at launch has an Identity owner reference. These lifetimes matter when several Sandboxes
-share an Identity. The Sandbox revoke operation also checks the binding's UID and refuses
-Flux-managed bindings, which GitOps would restore. Authorization continues independently of the
-app's availability. [Revocation timing](../policy_controller/SPEC.md#revocation-timing)
+Identity at launch has the `identity-uid` label and is deleted with that Identity incarnation.
+These lifetimes matter when several Sandboxes share an Identity. The Sandbox revoke operation also
+checks the binding's UID and refuses Flux-managed bindings, which GitOps would restore.
+Authorization continues independently of the app's availability.
+[Revocation timing](../policy_controller/SPEC.md#revocation-timing)
 
 ### Rejected: the app renewing a grant like a lease
 

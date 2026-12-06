@@ -236,7 +236,7 @@ func testSet(name string, rules int) *policyapi.PolicySet {
 	return set
 }
 
-func TestIdentityOwnedBindingDoesNotGrantToASameNamedSuccessorBeforeGC(t *testing.T) {
+func TestRetiredIdentityOwnerReferenceDoesNotGrantByName(t *testing.T) {
 	index := NewIndex(testRuleType, parseHosts)
 	index.PutPolicySet(testSet("test-own", 1))
 	original := Identity{Name: "test-agent", UID: "first-identity"}
@@ -251,18 +251,13 @@ func TestIdentityOwnedBindingDoesNotGrantToASameNamedSuccessorBeforeGC(t *testin
 		},
 	}
 	index.PutBinding(binding)
-	if len(index.Grants(original)) != 1 {
-		t.Fatal("original Identity did not receive its grant")
+	if len(index.Grants(original)) != 0 {
+		t.Fatal("a retired Identity owner reference granted access")
 	}
 	replacement := Identity{Name: original.Name, UID: "replacement-identity"}
 	index.PutIdentity(auth.Identity{Name: replacement.Name, UID: string(replacement.UID)})
-	if len(index.Grants(original)) != 0 || len(index.Grants(replacement)) != 0 || len(index.Bindings(replacement)) != 0 {
-		t.Fatal("a retained binding granted after its owning Identity was replaced")
-	}
-	binding.OwnerReferences[1].UID = replacement.UID
-	index.PutBinding(binding)
-	if len(index.Grants(replacement)) != 1 {
-		t.Fatal("an explicit grant to the replacement was not applied")
+	if len(index.Grants(replacement)) != 0 || len(index.Bindings(replacement)) != 0 {
+		t.Fatal("a same-named successor inherited a grant through a retired Identity owner reference")
 	}
 }
 

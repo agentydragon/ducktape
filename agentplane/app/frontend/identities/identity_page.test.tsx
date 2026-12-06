@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
 import { IdentitySchema, PolicyBindingSchema, type Identity } from "../../../policy/v1/policy_service_pb";
+import { IDENTITY_UID_LABEL } from "../policy/metadata";
 import { IdentityPage } from "./identity_page";
 
 const mocks = vi.hoisted(() => ({ identities: vi.fn(), resources: vi.fn(), remove: vi.fn(), check: vi.fn() }));
@@ -32,7 +33,7 @@ function identity(name: string, labels: Record<string, string> = {}): Identity {
 function binding(name: string, subject: string, ownerUid: string | null) {
   return create(PolicyBindingSchema, {
     identity: { namespace: "fake-policies", name, uid: `uid-${name}` },
-    ownerReferences: ownerUid ? [{ kind: "Identity", name: subject, uid: ownerUid }] : [],
+    labels: ownerUid ? { [IDENTITY_UID_LABEL]: ownerUid } : {},
     spec: { subject: { identity: { name: subject } }, policySets: ["base"] },
   });
 }

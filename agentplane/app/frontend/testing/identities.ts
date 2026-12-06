@@ -8,6 +8,7 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { clone, create } from "@bufbuild/protobuf";
 import { HOUR, ago } from "./clock";
 import { BINDINGS } from "./policies";
+import { IDENTITY_UID_LABEL } from "../policy/metadata";
 
 function identityFixture(name: string, description: string, gitOrigin = false): Identity {
   return create(IdentitySchema, {
@@ -49,18 +50,12 @@ export let identityBindings: PolicyBinding[] = [
     create(PolicyBindingSchema, {
       identity: { namespace: "agentplane-visual", name, uid: `binding-${name}` },
       generation: 1n,
-      labels: source === "git" ? { "kustomize.toolkit.fluxcd.io/name": "harness" } : {},
-      ownerReferences:
-        source === "identity"
-          ? [
-              {
-                apiVersion: "agentplane.allegedly.works/v1alpha1",
-                kind: "Identity",
-                name: identity,
-                uid: `identity-${identity}`,
-              },
-            ]
-          : [],
+      labels:
+        source === "git"
+          ? { "kustomize.toolkit.fluxcd.io/name": "harness" }
+          : source === "identity"
+            ? { [IDENTITY_UID_LABEL]: `identity-${identity}` }
+            : {},
       spec: {
         subject: { identity: { name: identity } },
         policySets: sets,
@@ -97,7 +92,7 @@ export function deleteIdentity(name: string, uid: string | null, validateOnly: b
     return Response.json({ code: 10, message: "Identity changed; refresh the identities view" }, { status: 409 });
   if ("kustomize.toolkit.fluxcd.io/name" in identity.labels)
     return Response.json({ code: 9, message: "Identity is managed by Flux" }, { status: 400 });
-  const owned = (binding: PolicyBinding): boolean => binding.ownerReferences.some((owner) => owner.uid === uid);
+  const owned = (binding: PolicyBinding): boolean => !!uid && binding.labels[IDENTITY_UID_LABEL] === uid;
   const referencing = identityBindings.filter(
     (binding) => binding.spec?.subject?.identity?.name === name && !owned(binding)
   );
