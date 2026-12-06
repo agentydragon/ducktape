@@ -44,7 +44,7 @@ func providerFailureReason(reason string) string {
 }
 
 func budgetExhaustedReason(frontier *sessionstore.ProviderAttempt) string {
-	reason := fmt.Sprintf("provider attempt budget exhausted after %d attempts", frontier.Number)
+	reason := fmt.Sprintf("provider attempt budget exhausted after %d attempts (budget: %d)", frontier.Number, frontier.Budget)
 	if frontier.FailureReason == "" {
 		return reason
 	}
