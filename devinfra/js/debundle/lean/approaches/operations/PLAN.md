@@ -10,16 +10,17 @@
 **Remaining / where we're going.**
 
 - The owner's agent grows the Tana spec toward most of the main chunk (~9.7k units).
-- [Guarantee audit](../../debug/guarantee_audit/README.md) D: host member reads, host calls and host constructors become world requests (#22338 stack); then a stand-in world that replays stand-ins faithfully.
+- [Guarantee audit](../../debug/guarantee_audit/README.md) D: remaining steps in its § 5 (next: #22419, draft); then a stand-in world that replays stand-ins faithfully.
+- Define the end-to-end guarantee. The owner noted on 2026-12-06 that it is still weaker than the original. Plan the target statement, how it is given, the delta from today (stops, stand-in reading, world talk), and how bad that delta is. A planning task for a later agent; not started.
 - C/E: [setup-time initializers](plans/setup_time_initializers.md).
 - [Schedule-check scaling](plans/schedule_check_scaling.md).
-- Proven vendor function summaries (React factories): #22315, design only, awaiting review.
+- Proven function facts over app and vendor code together, with no new promise: #22315, design only, awaiting review.
 - Rust deletion gate: not yet defined concretely. Remaining Lean/skill consumers of `rust_pipeline/` carry `CLEANUP` tombstones at their edges (`debundle_cases`, `integration/library_splits`, `rust_pipeline/skills/shared/{defs.bzl,examples}`); the skill examples need porting to Operations or deleting.
 - [Code structure](../../plans/code_structure.md): remaining renames and moves from the 2026-12-05 review.
 
 **Open owner decisions.**
 
-- Vendor summaries design (#22315).
+- Proven function facts design (#22315).
 - `WorkerPool.create` (Excalidraw editor units 871–880, unclaimed): `if (!import.meta.url || t.toString() === import.meta.url) throw …`, `t` from the lazily loaded `subset-worker.chunk.js`. A moved reader reads another module's URL, so `create(<old or new URL>)` changes behavior. **2c:** keep `workers.ts` and its readers in the chunk; no new trust. **2a:** emit a moved `import.meta.url` as `new URL("<source path from target>", import.meta.url).href`, like rewritten `import()` specifiers; needs promises `URL` (global `URL` is the intrinsic, no effects) and `module-url-plain` (source module URL has no query or fragment); output keeps a bundling artifact instead of the source's own-URL check. Rejected: a per-site promise about `create`'s argument, which the checker cannot validate.
 - Reference-run budget (audit B): wall-clock `--reference-budget-ms` (today) vs a deterministic bound.
 - Dev-loop proposals P1–P5 ([dev-loop speed](../../../../../debug/2026_12_05_dev_loop_speed/README.md)).
