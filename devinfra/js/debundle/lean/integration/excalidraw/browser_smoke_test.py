@@ -129,6 +129,20 @@ async def smoke(
                 const registrations = globalThis.__debundleStartupRegistrations = [];
                 const removals = globalThis.__debundleStartupRemovals = [];
                 const apply = Reflect.apply;
+                const api = navigator.clipboard;
+                globalThis.__debundleStartupFeatures = {
+                    platform: navigator.platform,
+                    userAgent: navigator.userAgent,
+                    workerType: typeof Worker,
+                    clipboard: {
+                        available: 'clipboard' in navigator,
+                        readText: !!api && 'readText' in api,
+                        writeText: !!api && 'writeText' in api,
+                        write: !!api && 'write' in api,
+                        item: 'ClipboardItem' in window,
+                        toBlob: 'toBlob' in HTMLCanvasElement.prototype,
+                    },
+                };
                 const randomDescriptor = Object.getOwnPropertyDescriptor(Math, 'random');
                 const nowDescriptor = Object.getOwnPropertyDescriptor(Date, 'now');
                 const randomBytes = new DataView(new ArrayBuffer(8));
@@ -360,6 +374,7 @@ async def smoke(
                 contexts: globalThis.__debundleStartupContexts ?? null,
                 imageSources: globalThis.__debundleStartupImageSources ?? null,
                 inputs: globalThis.__debundleStartupInputs ?? null,
+                features: globalThis.__debundleStartupFeatures ?? null,
                 scheduler: globalThis.__debundleStartupScheduler ?? null,
                 reactRootAtReturn: globalThis.__debundleStartupRoot ?? null,
                 registrations: globalThis.__debundleStartupRegistrations ?? null,
@@ -587,6 +602,11 @@ async def test_operations_split_editor(
     split_startup = split["startup"]
     assert isinstance(split_startup, dict)
     assert split_startup["inputs"] == startup_inputs
+    features = startup["features"]
+    assert isinstance(features, dict)
+    assert features["userAgent"]
+    assert features["workerType"] == "function"
+    assert features["clipboard"]["available"]
     assert startup["contexts"] == [{"canvas": 0, "kind": "2d", "filter": True}]
     sources = startup["imageSources"]
     assert len(sources) == 4
