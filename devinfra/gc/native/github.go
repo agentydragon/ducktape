@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -89,7 +90,7 @@ func pullRequestRepositoryIdentity(ctx context.Context, repo gitRepository) (str
 	if err != nil {
 		return "", false, fmt.Errorf("cannot inspect Git remotes: %w", err)
 	}
-	if !containsString(strings.Fields(remotes), remote) {
+	if !slices.Contains(strings.Fields(remotes), remote) {
 		if repo.githubRepository != "" {
 			return "", false, fmt.Errorf("selected GitHub remote %q is missing", remote)
 		}
@@ -140,15 +141,6 @@ func githubRepositoryIdentity(remote string) (string, bool) {
 		return "", false
 	}
 	return strings.ToLower(owner + "/" + name), true
-}
-
-func containsString(values []string, match string) bool {
-	for _, value := range values {
-		if value == match {
-			return true
-		}
-	}
-	return false
 }
 
 func unresolvedPullRequestBatch(refs []string, err error) pullRequestBatch {
@@ -298,10 +290,7 @@ func unknownPullRequestStatuses(names []string) map[string]pullRequestStatus {
 func markUnknownOpenStatuses(statuses map[string]pullRequestStatus, aliases map[string]pullRequestQueryAlias, err error) {
 	var graphQLError *api.GraphQLError
 	if !errors.As(err, &graphQLError) {
-		for ref, status := range statuses {
-			status.unknown = true
-			statuses[ref] = status
-		}
+		markAllOpenStatusesUnknown(statuses)
 		return
 	}
 
