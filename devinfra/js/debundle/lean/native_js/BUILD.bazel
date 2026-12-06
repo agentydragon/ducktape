@@ -1,5 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_test")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
+load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test")
 
 package(default_visibility = ["//visibility:private"])
 
@@ -43,6 +44,12 @@ lean_library(
 lean_library(
     name = "sha256",
     srcs = ["NativeJs/Sha256.lean"],
+)
+
+executable_test(
+    name = "sha256_test",
+    src = "NativeJs/Sha256Test.lean",
+    deps = [":sha256"],
 )
 
 lean_library(
