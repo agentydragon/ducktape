@@ -177,6 +177,93 @@ func TestRepoCacheReferenceScanWhenExternalTreeDisappears(t *testing.T) {
 	}
 }
 
+func TestRepoCacheCancellationAbandonsBlockedReadOnlyScans(t *testing.T) {
+	plan := newCacheFixture(t)
+	entry := createCacheEntry(t, plan, 1)
+	inventoryStarted := make(chan struct{})
+	referencesStarted := make(chan struct{})
+	releaseInventory := make(chan struct{})
+	releaseReferences := make(chan struct{})
+	inventoryDone := make(chan struct{})
+	referencesDone := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() {
+		releaseOnce.Do(func() {
+			close(releaseInventory)
+			close(releaseReferences)
+		})
+	}
+	defer release()
+	plan.scanEntries = func(ctx context.Context, contents *os.File, host hostState) ([]repoCacheFinding, error) {
+		items, err := scanRepoCache(ctx, contents, host)
+		if err != nil {
+			return nil, err
+		}
+		close(inventoryStarted)
+		<-releaseInventory
+		close(inventoryDone)
+		return items, nil
+	}
+	plan.scanReferences = func(ctx context.Context, contents string) (map[string][]string, error) {
+		refs, err := plan.references(ctx, contents)
+		if err != nil {
+			return nil, err
+		}
+		close(referencesStarted)
+		<-releaseReferences
+		close(referencesDone)
+		return refs, nil
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	report := newReport(io.Discard, io.Discard, true, false, false, nil)
+	coordinatorDone := make(chan error, 1)
+	go func() {
+		coordinatorDone <- runCleanup(ctx, nil, 1, true, report, nil, &plan, nil)
+	}()
+	for _, started := range []struct {
+		name string
+		ch   <-chan struct{}
+	}{
+		{name: "inventory", ch: inventoryStarted},
+		{name: "reference", ch: referencesStarted},
+	} {
+		select {
+		case <-started.ch:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("repo-cache %s scan did not start", started.name)
+		}
+	}
+
+	cancel()
+	select {
+	case err := <-coordinatorDone:
+		if err != nil {
+			t.Fatalf("cleanup returned an error after cancellation: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("cleanup waited for the blocked read-only inventory scan")
+	}
+
+	// The abandoned scans may finish later. Their buffered results must not
+	// send to the closed event stream or touch the coordinator's closed descriptors.
+	release()
+	for _, finished := range []struct {
+		name string
+		ch   <-chan struct{}
+	}{
+		{name: "inventory", ch: inventoryDone},
+		{name: "reference", ch: referencesDone},
+	} {
+		select {
+		case <-finished.ch:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("repo-cache %s scan did not leave after release", finished.name)
+		}
+	}
+	assertCacheEntry(t, entry, true)
+}
+
 func TestRepoCachePrunesBeforeAndAfterOutputBaseDetachment(t *testing.T) {
 	plan := newCacheFixture(t)
 	base := createBase(t, plan.outputRoot, filepath.Join(plan.outputRoot, "gone"))
