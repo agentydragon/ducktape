@@ -840,6 +840,7 @@ lean_library(
         ":corejs_link_world",
         ":corejs_linked_cells",
         ":corejs_record_origin",
+        ":corejs_string_initializer",
     ],
 )
 

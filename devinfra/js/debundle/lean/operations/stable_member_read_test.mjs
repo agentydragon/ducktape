@@ -98,3 +98,35 @@ test("refuse arithmetic over an object operand", () => {
   const verdict = checkMove(`report(0); var spacing = {}; ${scaled}`, [1, 2], 1);
   assert.match(verdict.reason, /unit 2 is not a local allocating declaration/);
 });
+
+test("move a template and a concatenation of initialized const strings", () => {
+  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "derived-strings-"));
+  const entry = path.join(tmp, "entry.mjs");
+  const operation = path.join(tmp, "move.json");
+  const out = path.join(tmp, "out");
+  writeFileSync(
+    entry,
+    [
+      'report("before");',
+      'const prefix = "item";',
+      "const key = `[${prefix}]`;",
+      'const label = key + ":" + prefix;',
+      "export { label };",
+    ].join("\n")
+  );
+  writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target: "labels.mjs", units: [1, 2, 3] }]));
+  assert.equal(run([entry, operation, out], 0).status, "accepted");
+  const original = observeModule(entry, host);
+  assert.deepEqual(original, { output: '["before"]\n', exports: { label: "[item]:item" } });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);
+});
+
+for (const [name, source, units] of [
+  ["a late const", 'report(0); const key = `[${prefix}]`; const prefix = "item"; export { key };', [1, 2]],
+  ["a mutable binding", 'report(0); let prefix = "item"; const key = `[${prefix}]`; export { key };', [1, 2]],
+  ["object coercion", "report(0); const prefix = {}; const key = `[${prefix}]`; export { key };", [1, 2]],
+]) {
+  test(`refuse a template over ${name}`, () => {
+    assert.equal(checkMove(source, units, 1).status, "rejected");
+  });
+}

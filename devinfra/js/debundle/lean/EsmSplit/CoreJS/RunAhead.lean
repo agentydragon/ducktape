@@ -13,11 +13,18 @@ def PrefixProjection.numericShape : Expr → Bool
   | .binary op left right => op.numberArithmetic && numericShape left && numericShape right
   | _ => false
 
+/-- A string addition or untagged template whose leaves may be known string cells. -/
+def PrefixProjection.stringShape : Expr → Bool
+  | .str _ | .var _ => true
+  | .unary .toString e => stringShape e
+  | .binary .add left right => stringShape left && stringShape right
+  | _ => false
+
 /-- `PrefixProjection` can replace this initializer by a pure stand-in: a
-member read, Number arithmetic, or a literal holding member reads among
+member read, string expression, Number arithmetic, or a literal holding member reads among
 allocation-only values. -/
 def PrefixProjection.rewritable (e : Expr) : Bool :=
-  memberRead e || nestedReads e || numericShape e
+  memberRead e || nestedReads e || numericShape e || stringShape e
 
 namespace LinkedBehavior
 

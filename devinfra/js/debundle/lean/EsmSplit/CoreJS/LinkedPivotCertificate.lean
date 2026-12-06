@@ -825,6 +825,7 @@ def checkLinkedSchedules (promises : List HostPromise) {source candidate : Progr
                       (field matches .init (.var _) _) || (field matches .init _ (.var _)))
               | .decl _ _ e@(.arr _) => PrefixProjection.nestedReads e
               | .decl _ _ (.binary op _ _) => op.numberArithmetic
+              | .decl _ _ (.unary .toString _) => true
               | _ => false) do
           throw why
         let ⟨beforeUnits, ⟨left⟩⟩ :=
