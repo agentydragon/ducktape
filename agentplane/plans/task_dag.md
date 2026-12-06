@@ -4169,7 +4169,6 @@ flowchart LR
     PROTO_PACKAGE_ALIGNMENT[Future: align protobuf packages with their directories]
     RUNNER_LAYERING_VM[Paused: layered VM guest, section 7] --> K3S_TEST_GUEST_RETIRE[Blocked: delete the k3s test guest]
     HISTORY_SERVICE_RENAME[Decision, section 8] -. takes its name .-> HISTORY_DATABASE_RENAME[Deferred: rename the sandbox_service database and role]
-    POLICY_IDENTITY_OWNERREF_ADAPTER[Blocked: retire the Identity ownerReference wire adapter]
 ```
 
 ### Unblocked
@@ -4229,15 +4228,6 @@ which would settle the name instead; check that before dispatch.
 ### Blocked
 
 Grouped by the node, PR or merge each waits for.
-
-- **`POLICY_IDENTITY_OWNERREF_ADAPTER` (blocked on app rollout):** remove the PolicyService's
-  synthetic Identity `ownerReference` once every deployed app replica classifies owned bindings and
-  identity-delete references from the `identity-uid` label. Verify the running app image and ready
-  replicas use the label, then remove the adapter and its compatibility test. `gaffer-private`
-  `origin/main` has no source or configuration consumer of the old field (checked 2026-12-05).
-  Source: [`bindingMessage`](../policy_controller/internal/rpc/watches.go),
-  [`references.ts`](../app/frontend/identities/references.ts), and
-  [`table.tsx`](../app/frontend/policy/table.tsx).
 
 #### By gate
 

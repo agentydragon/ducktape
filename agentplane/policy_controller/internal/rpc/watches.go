@@ -24,7 +24,6 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -249,17 +248,6 @@ func bindingMessage(obj *policyapi.PolicyBinding) (*policypb.PolicyBinding, erro
 	result := &policypb.PolicyBinding{Identity: identity(obj.ObjectMeta), Generation: obj.Generation, Labels: obj.Labels, Spec: spec, Status: state, ResourceVersion: obj.ResourceVersion}
 	for _, owner := range obj.OwnerReferences {
 		result.OwnerReferences = append(result.OwnerReferences, &kubernetespb.OwnerReference{ApiVersion: owner.APIVersion, Kind: owner.Kind, Name: owner.Name, Uid: string(owner.UID), Controller: owner.Controller != nil && *owner.Controller})
-	}
-	// Keep older app replicas working during their independent rollout. Identity ownership is the label;
-	// newer readers consume it directly.
-	if uid := obj.Labels[policyapi.IdentityUIDLabel]; uid != "" {
-		owner := metav1.OwnerReference{APIVersion: policyapi.SchemeGroupVersion.String(), Kind: "Identity", UID: types.UID(uid)}
-		if obj.Spec.Subject.Identity != nil {
-			owner.Name = obj.Spec.Subject.Identity.Name
-		}
-		if !slices.ContainsFunc(obj.OwnerReferences, func(known metav1.OwnerReference) bool { return known.UID == owner.UID }) {
-			result.OwnerReferences = append(result.OwnerReferences, &kubernetespb.OwnerReference{ApiVersion: owner.APIVersion, Kind: owner.Kind, Name: owner.Name, Uid: string(owner.UID)})
-		}
 	}
 	return result, nil
 }

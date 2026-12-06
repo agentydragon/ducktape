@@ -281,5 +281,7 @@ can watch all bindings. Consumers can probe a proxy to check which grants it has
 The Kubernetes Go resource types and their validation markers remain authoritative. Explicit `proto`
 field numbers on those types generate the resource protobuf messages at build time. Do not renumber
 or reuse a field number. Kubernetes metadata carried by the public policy resource envelope is a
-projection; policy specs and status come from the generated schema. PolicySet rules name credential
-references; this API neither exposes credential values nor resolves EgressCredential metadata.
+projection. PolicyBinding responses carry Identity ownership in the `identity-uid` label and pass
+through stored Kubernetes owner references. Policy specs and status come from the generated schema.
+PolicySet rules name credential references. This API neither exposes credential values nor resolves
+EgressCredential metadata.
