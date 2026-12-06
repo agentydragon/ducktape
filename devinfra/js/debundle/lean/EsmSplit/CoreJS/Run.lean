@@ -182,7 +182,7 @@ def replay (calls : List Recorded) (scripts : Scripts := [])
   talk := Replay.told
   hostTypeof name := hostTypes.lookup name
   hostRef ref st := (refs.lookup ref).map fun identity => (.identity identity, st)
-  hostInObjects := hostInObjects
+  hostInObject := hostInObjects.contains
   hostIn name key st := (hostIn.lookup (name, key)).map fun present => (present, st)
   step fn this args st :=
     let stop (why : String) : HostResult × Replay :=

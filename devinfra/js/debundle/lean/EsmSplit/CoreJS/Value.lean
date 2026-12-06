@@ -370,8 +370,9 @@ structure World where
   /-- `typeof` of the host value with this name, if the world says. ECMAScript `typeof` runs no code and an object's
   type never changes, so the answer depends on the value alone; a value whose type would change is another value. -/
   hostTypeof : String → Option String := fun _ => none
-  /-- Host identities whose `in` operation the world explicitly models. -/
-  hostInObjects : List String := []
+  /-- Identities whose host property presence the world models. A predicate also classifies
+  identities allocated during evaluation. -/
+  hostInObject : String → Bool := fun _ => false
   /-- The actual `in` result and next private host state for a classified object.
   An absent answer is unknown; it does not mean the property is absent. -/
   hostIn : String → String → σ → Option (Bool × σ) := fun _ _ _ => none
@@ -1680,7 +1681,7 @@ def readHostRef (ref : HostRef) : M W Val := fun s =>
 /-- A world observation for `key in host`, available only for explicitly classified identities.
 `in` tests presence through the prototype chain without reading a property value. -/
 def observeHostIn (name key : String) : M W Val := fun s =>
-  if W.hostInObjects.contains name then
+  if W.hostInObject name then
     match W.hostIn name key s.world.state with
     | some (present, state) => .ok (.bool present) { s with world := { s.world with state } }
     | none => .unknown s!"unsupported host in {key} in {name}" s

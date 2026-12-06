@@ -2,11 +2,14 @@ import EsmSplit.CoreJS.Eval
 
 open CoreJS
 
+private def isWindowIdentity (name : String) : Bool :=
+  name == "window" || name.startsWith "window:"
+
 private def observed : World :=
   { World.probe with
-    hostInObjects := ["window"]
+    hostInObject := isWindowIdentity
     hostIn := fun name key state =>
-      if name != "window" then none
+      if !isWindowIdentity name then none
       else if key == "top" || key == "ResizeObserver" then some (true, state)
       else if key == "showOpenFilePicker" then some (false, state)
       else none }
@@ -38,6 +41,7 @@ def main : IO Unit := do
       hasProp (.str "showOpenFilePicker") (.host "window"),
       hasProp (.str "ResizeObserver") (.host "window"),
       inherited, accessor,
+      hasProp (.str "top") (.host "window:element:7"),
       hasProp (.str "unrelated") (.host "window"),
       hasProp (.str "top") (.host "other"),
       hasProp (.host "key with side effects") (.num 3)]
