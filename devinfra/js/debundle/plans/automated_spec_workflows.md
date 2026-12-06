@@ -36,7 +36,7 @@ reviewable first spec. Keep the generated output explicit about low-confidence
 names, unaddressable anonymous statements, and candidates needing manual
 context. The workflow must not make semantic ownership decisions on the
 author's behalf. Module proposal follow-ups are in
-<explicit_import_order.md>; naming conventions are in <../docs/naming.md>.
+<../rust_pipeline/plans/explicit_import_order.md>; naming conventions are in <../docs/naming.md>.
 
 ### Bulk stabilization follow-through
 

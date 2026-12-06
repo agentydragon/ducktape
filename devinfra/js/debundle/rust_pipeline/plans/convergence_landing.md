@@ -3,7 +3,7 @@
 How the semantic-convergence refactor reaches `devel`. The destination is
 <target_architecture.md>; the gate migration is <translation_validation_gate.md>;
 the interpreter migration is <abstract_interpreter.md>. This file owns gate-migration
-dependencies, debt and exit gates. <../TODO.md#remaining-dispatch-order> owns active
+dependencies, debt and exit gates. <../../TODO.md#remaining-dispatch-order> owns active
 priority and dispatch; <analysis_consolidation.md> owns analysis algorithms and
 stage dependencies. This file burns down as slices land and is deleted with the last one.
 
@@ -43,7 +43,7 @@ half of row 5. Three findings since then change the order of work.
 The precision yardstick is now explicit: what the real specs need to split
 into reasonable modules (<target_architecture.md> § Contract).
 
-Current priority is maintained in <../TODO.md#remaining-dispatch-order>.
+Current priority is maintained in <../../TODO.md#remaining-dispatch-order>.
 The remaining responsibilities are:
 
 - **Soundness:** keep repairs independent of cost and coverage work, with causal
@@ -95,7 +95,7 @@ Every PR in this plan:
    typed refusal, and fails with "capability landed, convert to a positive"
    once the assertion passes. A test asserting that the debundler lacks a
    capability does not land. Exact `emitted_order` arrays, example-row ranking
-   and receipt span pins are change detectors (<../../../../STYLE.md> § Testing)
+   and receipt span pins are change detectors (<../../../../../STYLE.md> § Testing)
    and do not land either.
 4. Has no stage mocks or forced-target overrides in production modules
    (`AGENTS.md` § Testing). Use real-pipeline fixtures for behavior; test-local
@@ -158,7 +158,7 @@ Two halves: a public corpus every session can run, and the private corpus.
 ### Public: Excalidraw
 
 `//devinfra/js/debundle/rust_pipeline/excalidraw:canonical_summary` reduces the Excalidraw
-corpus's accepted tree (<../excalidraw/README.md>) to one JSON file: per chunk,
+corpus's accepted tree (<../../excalidraw/README.md>) to one JSON file: per chunk,
 the ordinary gate verdict and the translation-validation verdict and counts;
 per emitted file, its SHA-256. Build it at the slice's head and at its `devel`
 base, and diff the two. Cloud sessions use `bbr`; `bbapi artifact download`
@@ -277,7 +277,7 @@ when their disposition has landed on `devel`.
 | `roots/`                   | `execute_owner` as named phases: operands, body, assignment/export, owner finalization.                                                                     |
 | `legacy/`                  | Whatever is not yet deleted, each item with a `CLEANUP` tombstone naming its last caller.                                                                   |
 
-AR4 tracks the remaining execution-index interface in [the work queue](../TODO.md#architecture-review-follow-ups).
+AR4 tracks the remaining execution-index interface in [the work queue](../../TODO.md#architecture-review-follow-ups).
 `value_model/`, `world/` (with the allocation, array and effect-coverage
 transfers), `kernel/` (with `Family`; it reads `ExecutionIndex` through
 `kernel::context::IndexReads`) and `execution_index/` are Bazel crates below
@@ -289,7 +289,7 @@ Slices are independent within a wave unless a `needs` is stated. `src` names
 the #14552 code to port by reference (tag `debundle-reference-14552`; the PR
 is closed, never merged).
 
-Waves 0–2 are on `devel`. The [synchronous execution kernel](../docs/design.md#the-synchronous-execution-kernel)
+Waves 0–2 are on `devel`. The [synchronous execution kernel](../../docs/design.md#the-synchronous-execution-kernel)
 owns the context traits, world state, observations and fork/join contracts.
 [kernel_design.md](kernel_design.md) tracks the remaining fork and provider work.
 The dependencies carried into the later waves are:
@@ -341,7 +341,7 @@ slice may recover more or fewer cases than its row says.
 |     8 | Downstream naming, CLI and audit fixtures that fail at the gate before their feature runs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |    26 |                   8 / 8 | re-measure after 1–5; not a slice       |
 
 Rows 9–12 have no red target at the reference head. They come from the L4c
-audit's missing-coverage classes (<../rust_pipeline/debug/2026_11_09_l4c_discrepancy_audit.md>
+audit's missing-coverage classes (<../debug/2026_11_09_l4c_discrepancy_audit.md>
 § Uncovered havoc, by missing rule) and from slice 2's finding, and they block
 the flip as much as rows 2–7 do. "Evaluations" is the audit's e2e count
 touching the rule.
@@ -380,7 +380,7 @@ parity tests green.
   needs L1f.
 - L4c. Discrepancy audit (<translation_validation_gate.md> § Migration
   step 1). First pass on `fa49ae5ed1`:
-  <../rust_pipeline/debug/2026_11_09_l4c_discrepancy_audit.md>. It found no unsafe legacy
+  <../debug/2026_11_09_l4c_discrepancy_audit.md>. It found no unsafe legacy
   acceptance and no gate defect. Every legacy-accepted / effect-refused case
   is uncovered havoc. Rerun with `--test_env=DEBUNDLE_TV_AUDIT=1` after
   each Wave 3 slice. Left: the canonical conflict export, aggregated by
@@ -413,7 +413,7 @@ parity tests green.
   no attribution (edges come from purity and effect summaries; proof
   dependencies never reach `graph/` or `gate.rs`), so
   "was this annotation needed for this acceptance" has no answer today beyond
-  recorded uses (<../docs/premise_provenance.md>). The effect verdict already
+  recorded uses (<../../docs/premise_provenance.md>). The effect verdict already
   records `covered_owner_dependencies` and `relocation_dependencies`; once it
   decides, `spec lint` reports from them which premises an accepted candidate
   rests on, and an annotation that no accepted relocation depends on is
@@ -559,7 +559,7 @@ this does not require deleting a useful ordered interpreter.
   reviews every diff for the deleted path and the restored tests, and runs the
   oracle on the result.
 - Wave 1 and Wave 3 slices are bounded and verifiable: default worker tier
-  (Luna `xhigh` in Codex terms; <../../../../docs/agent_delegation/README.md>).
+  (Luna `xhigh` in Codex terms; <../../../../../docs/agent_delegation/README.md>).
   Each dispatch names the immutable `devel` base, the #14552 source files, the
   path to delete, the test targets, the oracle check and the stop condition
   ("stop if the deletion needs a second evaluator; report instead").

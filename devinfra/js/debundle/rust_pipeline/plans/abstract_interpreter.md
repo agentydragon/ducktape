@@ -5,13 +5,13 @@ table of builtin summaries. The rules in § 1 use shared value/effect semantics;
 checked specific recognizers can supply input facts and preconditions without
 duplicating operation execution. The iterative substrate stays: typed facts,
 program points, worklist, proof dependencies and `AnalysisAssumptions` axioms
-(`inference/iterative.rs`, <../docs/inference.md>).
+(`inference/iterative.rs`, <../../docs/inference.md>).
 
-Ownership and dispatch: <../TODO.md#active-work-queue>.
+Ownership and dispatch: <../../TODO.md#active-work-queue>.
 
 Choose between general interpretation, a sound sufficient-condition recognizer
 and an audited annotation by downstream payoff and total cost, following the
-[orchestration workflow](../skills/shared/workflow.md#choose-the-solution-depth).
+[orchestration workflow](../../skills/shared/workflow.md#choose-the-solution-depth).
 Narrow recognition and annotations can remain the right solutions; broad
 interpretation is not a prerequisite for every new bundle shape. All routes
 retain common semantics and the distinction between inferred facts and author
@@ -350,7 +350,7 @@ gaffer-private; migrating the certificate families in step 5 requires
 canonical comparisons before landing. Performance work follows
 <analysis_performance.md> and § 6 below.
 
-Pipeline order and its forward-only dependencies: <../docs/design.md> § Purity
+Pipeline order and its forward-only dependencies: <../../docs/design.md> § Purity
 and synchronous execution share one context. A step that derives from the
 interpreter a fact that per-body heap-content cells or function effects consume
 owns that reorder and measures its cost.
@@ -359,7 +359,7 @@ owns that reorder and measures its cost.
 
 - Project statement _n_'s purity from executing it. Migrate `fact_roots`,
   `closed_local_record_factory_result` and `private_callback_factory_result` off
-  `prepared_statement_is_pure` ([admission prerequisite audit](../docs/prepared_purity_prerequisites.md))
+  `prepared_statement_is_pure` ([admission prerequisite audit](../../docs/prepared_purity_prerequisites.md))
   without introducing a dependency on the current completed verdict.
   `Purity::Pure` requires no observable write, invocation, unresolved coercion,
   possible throw or havoc;
@@ -516,7 +516,7 @@ owns that reorder and measures its cost.
 ## 6. Scale and performance
 
 The historical sizing evidence is in
-<../rust_pipeline/perf/abstract_interpreter_step0_baseline.md>. It is not a current gate or
+<../perf/abstract_interpreter_step0_baseline.md>. It is not a current gate or
 performance result. Use the same source/spec/engine identities when comparing
 runs; canonical fixtures live in gaffer-private.
 
@@ -529,7 +529,7 @@ runs; canonical fixtures live in gaffer-private.
 - Keep memory and runtime reasonable as the domain grows. Use representative
   scale controls and the workflow in <analysis_performance.md> for changes
   affecting cost. Profiling uses the real tools and artifacts described in
-  <../AGENTS.md>; do not require a new profiling campaign for every migration.
+  <../../AGENTS.md>; do not require a new profiling campaign for every migration.
 
 ### 6.2 Constraints on the remaining domain migration
 
@@ -537,7 +537,7 @@ The migration implements <analysis_consolidation.md> §§ 2–5; callback-pool
 replay and count-preserving hypothetical traces are not required compatibility
 behavior. Keep heap barriers linear in the live frontier.
 
-See <../docs/inference.md> for the current execution and memoization contracts.
+See <../../docs/inference.md> for the current execution and memoization contracts.
 
 ### 6.3 Risks
 

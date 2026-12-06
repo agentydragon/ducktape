@@ -11,10 +11,10 @@ shared corpus preparation are on `devel`. This plan owns the remaining adoption,
 resource, consumer and final-surface acceptance work. Remove completed items;
 keep contracts and proofs in maintained docs:
 
-- <../docs/module_proposals.md>: supported CLI workflow and refusal semantics.
-- <../docs/placement_algorithm.md>: constructive proposal family and proof.
-- <../docs/polynomial_esm_scheduling.md>: ordering complexity and rejected reductions.
-- <../docs/design.md>: realizability and emitted-program correctness.
+- <../../docs/module_proposals.md>: supported CLI workflow and refusal semantics.
+- <../../docs/placement_algorithm.md>: constructive proposal family and proof.
+- <../../docs/polynomial_esm_scheduling.md>: ordering complexity and rejected reductions.
+- <../../docs/design.md>: realizability and emitted-program correctness.
 
 ## Remaining landing sequence
 
@@ -105,6 +105,6 @@ keep contracts and proofs in maintained docs:
   emitted behavior. An interrupted analysis is inconclusive, not a completed
   negative. No report-only or graph-only success replaces the normal gate.
 
-Wider placement families stay deferred as W10 in <../TODO.md>; the grouped
+Wider placement families stay deferred as W10 in <../../TODO.md>; the grouped
 chunk-configuration refactor stays AR9 and generated-module authoring/order
 redesign stays AR10. Those deferrals do not weaken the acceptance above.

@@ -13,7 +13,7 @@ validation of the candidate emit:
 Neither pass survives as a verdict. The author-supplied chunk import priority
 remains required; this migration adds no schedule-existence search and
 revives no retired refinement/decomposition command (residual extraction stays
-the bounded constructive workflow in <../docs/module_proposals.md>).
+the bounded constructive workflow in <../../docs/module_proposals.md>).
 The ESM loader model becomes a plain, exact component: it
 evaluates the emitted import lists as ECMA-262 does, cyclic or not, and it
 always runs on the real emitted order, never on a fallback order.
@@ -38,8 +38,8 @@ through the graph encoding even when a candidate order could preserve all
 actual conflicts. Translation validation checks the reordered pairs directly;
 it still needs conservative effect coverage and an acceptable candidate order.
 
-Historical investigations live in <../rust_pipeline/debug/tana_scc/README.md>
-and <../rust_pipeline/debug/tana_scc/2026_10_31_pure_call_heap_frontier.md>. Their counts describe the
+Historical investigations live in <../debug/tana_scc/README.md>
+and <../debug/tana_scc/2026_10_31_pure_call_heap_frontier.md>. Their counts describe the
 recorded inputs and engines, not current canonical outcomes.
 
 ## Semantics
@@ -154,7 +154,7 @@ the effect-set check must judge.
 
 The interpreter judges an order; it never searches. The order is the schedule
 the supplied chunk `import_order` induces
-(<../docs/design.md#lemma-2-entry-side-import-ordering>). Validation rejects
+(<../../docs/design.md#lemma-2-entry-side-import-ordering>). Validation rejects
 with the conflicting pairs as evidence, never with a cycle. Hard edges are
 binding reads, rebinds and definite cell conflicts; heap-frontier `cell_order`
 and `binding_timeline` edges with a `fallback` side are soft.
@@ -196,7 +196,7 @@ swapped conflicting pairs, not only the first.
     not to every `Sequenced` edge.
   - The purity migration preserves one per-chunk context. TV reads the
     settled per-statement result and adds no constraint on it.
-- **Staged pipeline** (<../docs/bazel_integration.md>):
+- **Staged pipeline** (<../../docs/bazel_integration.md>):
   - TV runs in `debundle_apply` on the saved `debundle_analysis` facts,
     which must carry the effect sets. They already carry `StatementFacts`.
   - Commuting resolution already sits in `debundle_apply`.

@@ -3,7 +3,7 @@
 Wave 2 of <convergence_landing.md> landed as L2a–L2d. The contracts that
 landed (the five context traits, observations returned rather than recorded,
 one `World` for both adapters, the `facts/sync_effects/` layout) are in
-<../docs/design.md> § The synchronous execution kernel. This file holds the
+<../../docs/design.md> § The synchronous execution kernel. This file holds the
 kernel work that has no caller or no construct on devel yet. Each entry
 leaves when its slice lands. `Outcome.complete` stays until the authority
 flip: see <convergence_landing.md> § Wave 4, L4d.
@@ -16,7 +16,7 @@ implementation being ported.
 
 Conditional and logical operators fork the body and `alternatives/` joins
 the family when every leaf has completed; the contract is in
-<../docs/design.md> § The synchronous execution kernel. Left:
+<../../docs/design.md> § The synchronous execution kernel. Left:
 
 - **Path-relative call receipts.** `EffectCoverageFragment::join_alternatives`
   keeps the lexical receipt only when every leaf selected the same call
@@ -103,7 +103,7 @@ approved in principle. Starting points:
   interval from the recognizer's premise (`dependencies_for_constructor`,
   `native_iterable_operand`). A kernel row needs
   `PrototypeProperty(Set, "add")` and the Array iterator slots, in the row
-  (`analysis_domain/builtins.rs`, after <../docs/purity_soundness.md>) or
+  (`analysis_domain/builtins.rs`, after <../../docs/purity_soundness.md>) or
   checked by the adapter.
 - **Open callee read.** The application adapter's `read_binding` gives the
   global `Set` open coverage and `construct()` admits only local classes, so
@@ -125,7 +125,7 @@ Landed with Wave 3 slice 3: the provider adapter is the one place a
 provider body runs (`ProviderContext::seal_{callable,class}`), summary
 substitution is the fast path with an effect receipt, and a callback passed to
 a summarized call or retained by a summarized factory is a deferred effect
-(<../docs/design.md> § The synchronous execution kernel).
+(<../../docs/design.md> § The synchronous execution kernel).
 
 What remains is running a provider body inside a caller transfer, for bodies
 without a summary (a body that calls another export, writes a provider cell or

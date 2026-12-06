@@ -2,20 +2,20 @@
 
 ## Current boundary
 
-The [Bazel integration guide](../docs/bazel_integration.md#explicit-analysis-and-apply-stages)
+The [Bazel integration guide](../../docs/bazel_integration.md#explicit-analysis-and-apply-stages)
 owns the existing reuse rules. Native-premise identity is specified in the
-[spec](../SPEC.md#native-integrity-inputs) and
-[wire format](../docs/wire_format.md#native-input-identity-in-saved-analysis).
+[spec](../../SPEC.md#native-integrity-inputs) and
+[wire format](../../docs/wire_format.md#native-input-identity-in-saved-analysis).
 
-[`analyze_program`](../rust_pipeline/staged_analysis/mod.rs) already separates source preparation,
+[`analyze_program`](../staged_analysis/mod.rs) already separates source preparation,
 the static-import closure and program join, and per-chunk facts. The apply path
 prepares source again for selector resolution and AST-context reconstruction.
 
-The [saved codec](../rust_pipeline/staged_analysis/analysis_artifact.rs) remaps context ordinals
+The [saved codec](../staged_analysis/analysis_artifact.rs) remaps context ordinals
 onto freshly parsed ASTs. A persistent cache must bind both source identity and
 context order before reusing ordinals. Keep raw SWC ASTs, process-local marks,
 `Id`s and spans out of persistent cache keys and values. In-process
-[`SourceWithAst`](../artifacts/js_chunk.rs) invalidates its source pairing on
+[`SourceWithAst`](../../artifacts/js_chunk.rs) invalidates its source pairing on
 mutable AST access.
 
 ## Next architecture

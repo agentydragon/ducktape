@@ -3,7 +3,7 @@
 Why analysis averages few cores on large inputs, where its serial time goes,
 and what each measured change did. Measurement protocol:
 <../../docs/bazel_integration.md#public-performance-workflow>. Open tasks:
-<../../plans/analysis_performance.md>. Raw receipts cited as `/tmp/agents/...`
+<../plans/analysis_performance.md>. Raw receipts cited as `/tmp/agents/...`
 in earlier revisions of this file were local scratch; BuildBuddy invocations
 and the revisions named here are the durable record.
 

@@ -1,6 +1,6 @@
 # Native receiver identity
 
-Design follow-up for the [dispatch queue](../TODO.md). This is reconstruction
+Design follow-up for the [dispatch queue](../../TODO.md). This is reconstruction
 precision work, separate from call purity. Preserve the native-integrity census
 and its conservative fallback while adding evidence upstream of its consumers.
 

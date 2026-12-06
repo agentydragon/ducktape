@@ -2,7 +2,7 @@
 
 Mechanisms behind past slowdowns and memory growth, kept so the same shapes
 are recognized early. Measurement discipline is in <../bazel_integration.md>
-§ Profiling; open candidates are in <../../plans/analysis_performance.md>.
+§ Profiling; open candidates are in <../../rust_pipeline/plans/analysis_performance.md>.
 
 ## Callback analysis (2026-10-24)
 
