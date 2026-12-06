@@ -88,6 +88,19 @@ js_test(
 )
 
 test_runner(
+    name = "regexp_word_replace_test_runner",
+    src = "RegExpWordReplaceTest.lean",
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
+js_test(
+    name = "regexp_word_replace_differential_test",
+    data = [":regexp_word_replace_test_runner"],
+    entry_point = "regexp_word_replace_differential_test.mjs",
+    env = {"REGEXP_WORD_REPLACE_TEST": "$(rootpath :regexp_word_replace_test_runner)"},
+)
+
+test_runner(
     name = "host_in_test_runner",
     src = "HostInTest.lean",
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],

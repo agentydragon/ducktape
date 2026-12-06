@@ -557,9 +557,11 @@ def hostCode : Nat := 0
 handed the receiver and the arguments. -/
 abbrev hostInvoke {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
     (opaqueBody : Nat → List (Option Addr) → Told → m Val) (name : String) (this : Val) (args : List Val) : m Val :=
-  if hostAnswers name this args then sync (hostCall name this args)
-  else do
-    opaqueBody hostCode [] (.host name (← sync (toW this)) (← sync (args.mapM toW)) false)
+  do
+    let state ← sync getState
+    if hostAnswers state name this args then sync (hostCall name this args)
+    else
+      opaqueBody hostCode [] (.host name (← sync (toW this)) (← sync (args.mapM toW)) false)
 
 /-- `new` of the host value `name`: a conversation in which the world is handed the new target as `this`, and the
 arguments. -/
