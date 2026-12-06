@@ -1,0 +1,52 @@
+load("@rules_lean//lean:defs.bzl", "lean_library")
+load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test")
+
+package(default_visibility = ["//devinfra/js/debundle/lean:__subpackages__"])
+
+lean_library(
+    name = "resolution",
+    srcs = ["Selector/Resolution.lean"],
+)
+
+executable_test(
+    name = "resolution_test",
+    src = "Selector/ResolutionTest.lean",
+    deps = [":resolution"],
+)
+
+lean_library(
+    name = "alpha",
+    srcs = ["Selector/Alpha.lean"],
+)
+
+executable_test(
+    name = "alpha_test",
+    src = "Selector/AlphaTest.lean",
+    deps = [":alpha"],
+)
+
+lean_library(
+    name = "align",
+    srcs = ["Selector/Align.lean"],
+)
+
+executable_test(
+    name = "align_test",
+    src = "Selector/AlignTest.lean",
+    deps = [":align"],
+)
+
+lean_library(
+    name = "match",
+    srcs = ["Selector/Match.lean"],
+    deps = [
+        ":align",
+        ":alpha",
+    ],
+)
+
+executable_test(
+    name = "match_test",
+    src = "Selector/MatchTest.lean",
+    deps = [":match"],
+)

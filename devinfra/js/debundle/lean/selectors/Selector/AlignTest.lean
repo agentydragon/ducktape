@@ -1,0 +1,24 @@
+import Selector.Align
+
+open Selector.Align
+
+private def check (condition : Bool) (message : String) : IO Unit := do
+  unless condition do throw (IO.userError message)
+
+/-- A fresh variable records one subject; another occurrence must agree. -/
+private def bind (name : String) (value : Nat) (state : List (String × Nat)) : Option (List (String × Nat)) :=
+  match state.lookup name with
+  | some old => if old == value then some state else none
+  | none => some ((name, value) :: state)
+
+def main : IO Unit := do
+  let some result := align bind #[.gap, .item "x", .gap, .item "x"] #[1, 2, 2] [] |
+    throw (IO.userError "failed backtracking alignment")
+  check (result.positions == #[none, some 1, none, some 2]) "wrong backtracking alignment"
+  check (result.state.lookup "x" == some 2) "failed branch leaked its binding"
+  check ((align bind #[.item "x"] #[1, 2] []).isNone) "unholed list was not anchored"
+  check ((align bind #[.item "x", .gap] #[1, 2] []).isSome) "trailing gap failed"
+  check ((align bind #[.gap, .item "x"] #[1, 2] []).isSome) "leading gap failed"
+  check ((align bind #[.floating "x"] #[1, 2, 3] []).isSome) "floating item failed"
+  let some empty := align bind #[.gap] #[] [] | throw (IO.userError "empty gap failed")
+  check (empty.positions == #[none]) "empty gap alignment incorrect"
