@@ -1,3 +1,4 @@
+import EditorInit.Listeners
 import EsmSplit.CoreJS.HostPromise
 
 open CoreJS
@@ -12,6 +13,8 @@ def memberReads : List (String × List String) :=
    ("intrinsic.Object.prototype", ["hasOwnProperty"]), ("intrinsic.Array", ["isArray"])]
 
 def pageBinding : String → Option String
+  | "window" | "self" | "globalThis" => some "window"
+  | "document" => some "document"
   | "Object" => some "intrinsic.Object"
   | "Array" => some "intrinsic.Array"
   | name => if ["String", "Number", "Proxy", "reportError"].contains name then some name else none
@@ -21,6 +24,10 @@ def pageRead (r : HostRef) : Option HostValue :=
     match r with
     | .binding n => return .identity (← pageBinding n)
     | .property owner key =>
+      if owner == "window" && ["window","self","globalThis","document"].contains key then
+        return .identity (← pageBinding key)
+      if ["window","root","document"].contains owner && ["addEventListener","removeEventListener"].contains key then
+        return .identity s!"EventTarget.prototype.{key}"
       if owner == "intrinsic.Object.prototype" && key == "hasOwnProperty" then
         return .identity "Object.prototype.hasOwnProperty"
       if owner == "Object.prototype.hasOwnProperty" && key == "call" then
@@ -40,6 +47,7 @@ structure CopyProperties extends Copy where
 inductive Continuation where
   | forward
   | proxyType (target handler : WVal)
+  | eventOptions (read : OptionsRead)
   | ownNames
   | hasOwn (key : String)
   | copyKeys (source : WVal) (copy : Copy)
@@ -49,6 +57,7 @@ inductive Continuation where
   | written (copy : CopyProperties)
 
 structure PageState where
+  events : Events := {}
   /-- Each allocated proxy is distinct and keeps its target and handler alive. -/
   proxies : Array (WVal × WVal) := #[]
   /-- Outstanding primitive requests, including reentry through getters. -/
@@ -73,20 +82,29 @@ private def copyProperties (copy : CopyProperties) (s : PageState) : Request × 
     (.prim .getOwnPropertyDescriptor [copy.source, propertyName k],
       {s with pending := .descriptor k {copy with keys := rest} :: s.pending})
 
+private def eventRequest (s : PageState) (result : EventStep × Events) : Request × PageState :=
+  let s := {s with events := result.2}
+  match result.1 with
+  | .finish request => (request, s)
+  | .read r => (.get r.options (propertyName r.member), {s with pending := .eventOptions r :: s.pending})
+
 def page : World where
   σ := PageState
   init := {}
   hostRef := fun r s => (pageRead r).map (·, s)
   globalTypeof := fun n s =>
-    if n == "require" then some (.ret (.str "undefined"), s)
+    if ["window","self","globalThis","document"].contains n then some (.ret (.str "object"), s)
+    else if n == "require" then some (.ret (.str "undefined"), s)
     else if ["Proxy", "reportError"].contains n then some (.ret (.str "function"), s)
     else none
   hostTypeof := fun n =>
     if n.startsWith "callable proxy " || ["Proxy", "reportError"].contains n then some "function"
-    else if n.startsWith "object proxy " then some "object" else none
+    else if ["window","document","root"].contains n || n.startsWith "object proxy " then some "object" else none
   step := fun fn _ _ s => (.unknown s!"unimplemented host function {fn}", s)
   talk := fun msg s =>
     match msg with
+    | .host "EventTarget.prototype.addEventListener" self args false => eventRequest s (listenerCall false self args s.events)
+    | .host "EventTarget.prototype.removeEventListener" self args false => eventRequest s (listenerCall true self args s.events)
     | .host "Proxy" _ [target@(.handle _), handler@(.handle _)] true =>
       (.prim .valueTypeof [target], {s with pending := .proxyType target handler :: s.pending})
     | .host "intrinsic.Object.assign" _ (dst@(.handle _) :: sources) false => copySources dst s sources
@@ -107,6 +125,7 @@ def page : World where
       | none => (.unknown s!"unimplemented host function {fn}", s)
     | .value v =>
       match s.pending with
+      | .eventOptions r :: rest => eventRequest {s with pending := rest} (r.resume v s.events)
       | .descriptor k copy :: rest =>
         match v with
         | .prim .undef => copyProperties copy {s with pending := rest}
@@ -124,8 +143,8 @@ def page : World where
       | .proxyType target handler :: rest =>
         match v with
         | .prim (.str ty) =>
-          let prefix := if ty == "function" then "callable proxy" else "object proxy"
-          (.done (.host s!"{prefix} {s.proxies.size}"), {s with pending := rest, proxies := s.proxies.push (target, handler)})
+          let tag := if ty == "function" then "callable proxy" else "object proxy"
+          (.done (.host s!"{tag} {s.proxies.size}"), {s with pending := rest, proxies := s.proxies.push (target, handler)})
         | _ => (.unknown "typeof returned a non-string", s)
       | _ => (.unknown "unexpected host response", s)
     | .keys keys =>
@@ -134,7 +153,7 @@ def page : World where
       | .copyKeys source copy :: rest =>
         copyProperties {toCopy := copy, source, keys} {s with pending := rest}
       | .ownNames :: rest =>
-        (.prim (.sparseArray []) (keys.map fun k => .prim (.str k)), {s with pending := .forward :: rest})
+        (.prim (.sparseArray []) (keys.map propertyName), {s with pending := .forward :: rest})
       | _ => (.unknown "unexpected host keys", s)
     | .threw v =>
       match s.pending with
@@ -143,18 +162,23 @@ def page : World where
     | .run code part .. => (.unknown s!"opaque unit {code}, part {part}", s)
     | .host fn .. => (.unknown s!"unimplemented host constructor {fn}", s)
 
+private theorem stable {ref value} (read : pageRead ref = some value) : page.StableRead ref value := by
+  intro s
+  change (pageRead ref).map (·, s) = _
+  rw [read]
+  rfl
+
 /-- The evaluated page is among the worlds admitted by the two CLI promises.
 In particular these host reads stay stable across every host continuation. -/
 theorem page_satisfies : HostPromise.Worlds promises page := by
   intro p hp
   simp only [promises, List.mem_cons, List.not_mem_nil, or_false] at hp
   rcases hp with rfl | rfl
-  · refine ⟨⟨fun _ => rfl, ?_⟩, ⟨fun _ => rfl, fun _ _ => rfl⟩, ?_⟩
+  · refine ⟨⟨stable (by decide), ?_⟩, ⟨stable (by decide), fun _ => stable (by decide)⟩, ?_⟩
     · intro h
       contradiction
-    · intro k _ s
-      cases k <;> rfl
-  · intro s
-    rfl
+    · intro k _
+      cases k <;> exact stable (by decide)
+  · exact stable (by decide)
 
 end EditorInit

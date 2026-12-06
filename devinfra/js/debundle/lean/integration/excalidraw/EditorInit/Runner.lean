@@ -27,7 +27,7 @@ def run (path : System.FilePath) : IO Json := IO.FS.withTempDir fun work => do
   let mut count := 0
   let finish := fun (s : State page) (evaluated : Std.TreeMap String (Array Nat)) (count : Nat)
       (fields : List (String × Json)) => Json.mkObj (fields ++ [
-        ("units", Lean.toJson count), ("output", Lean.toJson s.out),
+        ("units", Lean.toJson count), ("output", Lean.toJson s.out), ("registrations", Lean.toJson s.world.state.events.calls),
         ("evaluated", Json.mkObj (evaluated.toList.map fun (m, ords) => (m, Lean.toJson ords)))])
   for unit in unitsOf link.linked do
     let place := state.parts.toList.find? fun p => p.base ≤ unit.id && unit.id < p.base + p.file.nodes.size
