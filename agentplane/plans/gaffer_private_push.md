@@ -9,6 +9,14 @@ holding the shared bot credential; per-Sandbox or per-session separation is not 
 operator would like agents to edit and close only PRs opened by their shared bot identity.
 The operator does not want to rely on a protection bypass to merge their own PRs.
 
+## Current direction
+
+The operator currently leans toward GitHub API and Git proxies that enforce the desired restrictions
+while retaining the standard client interfaces. Keep the repo personal and private unless another
+choice proves useful. GitHub protections may still add an independent boundary. This is a design
+preference, not an implementation decision. Make the Git restriction somewhat configurable
+eventually; the configuration surface and timing remain open.
+
 ## Today
 
 - `github` Action group runs GitHub MCP as the operator's linked account
@@ -121,6 +129,27 @@ This is separate from the PR-ownership gate. For a private repo, the options inc
 
 See [ruleset availability](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets)
 and [branch push restrictions](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#restrict-who-can-push-to-matching-branches).
+
+### Git push gateway: rough size estimate
+
+Estimate **600–1,200 added lines** for a narrow gateway integrated into the existing Agentplane
+egress proxy, including tests and configuration; not measured implementation work:
+
+| Work | Lines |
+| --- | ---: |
+| Parse and validate push commands; reject unsupported forms | 150–300 |
+| Proxy integration and repo/ref policy configuration | 100–250 |
+| Tests, including real Git pushes and refusal cases | 350–650 |
+
+Assumes one GitHub repo, HTTPS Git, shared identity, and allowing updates only under
+`refs/heads/agent/`. It excludes the API/PR-ownership gate. The existing egress proxy supplies
+authentication, credential substitution, and HTTP forwarding; inspect every ref command before
+forwarding, then stream the packfile. Reject unsupported encodings and protocol forms. Test create,
+update, delete, tags, malformed input, and a mixed allowed/disallowed push that changes no refs.
+
+The estimate assumes alternate ref writes through GitHub APIs and other credentials can be closed
+with existing policy mechanisms. A new policy primitive or separate service would raise it; verify
+the integration before treating the estimate as a commitment.
 
 ## Other access models
 
