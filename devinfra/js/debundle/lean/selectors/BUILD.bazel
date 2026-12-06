@@ -49,6 +49,26 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "project",
+    srcs = ["Selector/Project.lean"],
+    deps = [
+        ":match",
+        "//devinfra/js/debundle/lean:estree_syntax",
+        "//devinfra/js/debundle/lean/selector_regex",
+    ],
+)
+
+executable_test(
+    name = "project_test",
+    src = "Selector/ProjectTest.lean",
+    deps = [
+        ":match",
+        ":project",
+        "//devinfra/js/debundle/lean/native_js:parser",
+    ],
+)
+
 executable_test(
     name = "match_test",
     src = "Selector/MatchTest.lean",

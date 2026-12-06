@@ -174,7 +174,10 @@ lean_proof_test(
 lean_library(
     name = "estree_syntax",
     srcs = ["EsmSplit/ESTree/Syntax.lean"],
-    visibility = ["//devinfra/js/debundle/lean/native_js:__pkg__"],
+    visibility = [
+        "//devinfra/js/debundle/lean/native_js:__pkg__",
+        "//devinfra/js/debundle/lean/selectors:__pkg__",
+    ],
 )
 
 lean_library(
