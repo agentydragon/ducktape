@@ -379,6 +379,7 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
   | log => exact reachFrame_prim_log call args
   | create => exact reachFrame_create call args (safe_arg safe 0) objects
   | getPrototypeOf => exact reachFrame_prim_getPrototypeOf away call args safe
+  | getOwnPropertyDescriptor => exact reachFrame_getOwnPropertyDescriptor away objects root _ _ (safe_arg safe 0)
   | setPrototypeOf => exact reachFrame_prim_setPrototypeOf away call args safe
   | defineProperty => exact reachFrame_prim_defineProperty away call hf.getter root args safe
 

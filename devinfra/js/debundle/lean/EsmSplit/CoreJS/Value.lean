@@ -1872,6 +1872,43 @@ def sparseArrayObject (holes : List Nat) (values : List Val) : Obj :=
         [(PropertyKey.str "length",
             Property.data (.num (Float.ofNat values.length)) true false false)] }
 
+/-- `FromPropertyDescriptor` creates writable, enumerable and configurable fields on a
+fresh ordinary object. `shown` is the current name when the property is display-dependent. -/
+def Property.descriptorObject (p : Property) (shown : Val) : Obj :=
+  let fields := match p with
+    | .data v writable .. => [("value", v), ("writable", .bool writable)]
+    | .accessor getter setter .. => [("get", getter), ("set", setter)]
+    | .named _ writable .. => [("value", shown), ("writable", .bool writable)]
+  let fields := fields ++ [("enumerable", .bool p.enumerable), ("configurable", .bool p.configurable)]
+  { proto := some objectProto, props := fields.map fun (k, v) => (.str k, .data v true true true) }
+
+def fromPropertyDescriptor : Option Property → M W Val
+  | none => pure .undef
+  | some p => do
+    let shown ← match p with
+      | .named key .. => do return Val.str ((← getState).display.render key)
+      | _ => pure Val.undef
+    .obj <$> alloc (p.descriptorObject shown)
+
+/-- An own descriptor read consults no prototype and calls no getter. Host objects and
+engine errors have no modeled property records. -/
+def getOwnPropertyDescriptor (receiver key : Val) : M W Val := do
+  match receiver with
+  | .undef | .null => throwErr .type "cannot convert undefined or null to object"
+  | .obj a =>
+    let k ← toKey key
+    fromPropertyDescriptor ((← getObj a).props.lookup k)
+  | .str s =>
+    let k ← toKey key
+    match stringOwn s k with
+    | some v => fromPropertyDescriptor (some (.data (← lift v) false (k != .str "length") false))
+    | none => pure .undef
+  | .host name => unknown s!"host value {name} is inspected"
+  | .error .. => unknown "an engine error is inspected"
+  | _ =>
+    let _ ← toKey key
+    pure .undef
+
 def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   let arg (i : Nat) : Val := args.getD i .undef
   match p with
@@ -1980,6 +2017,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
             | none => .null)
     | _ =>
       unknown "the prototype of a primitive or a host value"
+  | .getOwnPropertyDescriptor => getOwnPropertyDescriptor (arg 0) (arg 1)
   | .setPrototypeOf =>
     do
       match arg 0 with
