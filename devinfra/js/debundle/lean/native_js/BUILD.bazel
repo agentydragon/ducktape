@@ -45,7 +45,10 @@ lean_library(
 lean_library(
     name = "parser",
     srcs = ["NativeJs/Parser.lean"],
-    visibility = ["//devinfra/js/debundle/lean/selectors:__pkg__"],
+    visibility = [
+        "//devinfra/js/debundle/lean/operations:__pkg__",
+        "//devinfra/js/debundle/lean/selectors:__pkg__",
+    ],
     deps = [
         ":lexer",
         "//devinfra/js/debundle/lean:estree_syntax",

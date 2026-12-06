@@ -962,6 +962,25 @@ lean_library(
     deps = [":operations_selector_spec"],
 )
 
+lean_library(
+    name = "operations_selector_candidates",
+    testonly = False,
+    srcs = ["Operations/SelectorCandidates.lean"],
+    deps = [
+        ":operations_selector_spec",
+        "//devinfra/js/debundle/lean:estree_units",
+        "//devinfra/js/debundle/lean:lower_module",
+        "//devinfra/js/debundle/lean/native_js:parser",
+        "//devinfra/js/debundle/lean/selectors:align",
+        "//devinfra/js/debundle/lean/selectors:alpha",
+        "//devinfra/js/debundle/lean/selectors:globals",
+        "//devinfra/js/debundle/lean/selectors:match",
+        "//devinfra/js/debundle/lean/selectors:project",
+        "//devinfra/js/debundle/lean/selectors:resolution",
+        "//devinfra/js/debundle/lean/selectors:source",
+    ],
+)
+
 executable_test(
     name = "operations_selector_spec_tree_test",
     src = "Operations/SelectorSpecTreeTest.lean",
