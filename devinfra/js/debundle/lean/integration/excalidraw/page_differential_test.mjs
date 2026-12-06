@@ -588,6 +588,21 @@ const includes = run(
 );
 assertNormalObservations(includes, ["truetruetruetruefalse"]);
 
+const clz32 = run(
+  "math-clz32",
+  `window.addEventListener("clz32:" + typeof Math.clz32 + ":" + Math.clz32() + ":" +
+    Math.clz32(0) + ":" + Math.clz32(1) + ":" + Math.clz32(-1) + ":" +
+    Math.clz32(0x80000000) + ":" + Math.clz32(4294967297) + ":" +
+    Math.clz32("4") + ":" + Math.clz32(0.75), () => {});`
+);
+assertNormalObservations(clz32, ["clz32:function:32:32:31:0:0:31:29:32"]);
+
+const reactDevtools = run(
+  "react-devtools-absent",
+  `window.addEventListener(typeof __REACT_DEVTOOLS_GLOBAL_HOOK__, () => {});`
+);
+assertNormalObservations(reactDevtools, ["undefined"]);
+
 const channel = runModel(
   "message-channel",
   `

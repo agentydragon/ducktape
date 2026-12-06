@@ -46,6 +46,7 @@ def pageRead (origin : String) (deployment : Deployment) (r : HostRef) : Option 
     | .property "Date" "now" => return .identity "Date.now"
     | .property "Math" "LN2" => return .number 0x3fe62e42fefa39ef
     | .property "Math" "PI" => return .number 0x400921fb54442d18
+    | .property "Math" "clz32" => return .identity "Math.clz32"
     | .property "document" "getElementById" => return .identity "Document.prototype.getElementById"
     | .property "root" "nodeType" => return .number 0x3ff0000000000000
     | .property "document" "nodeType" => return .number 0x4022000000000000
@@ -263,6 +264,18 @@ private def deploymentCall (deployment : Deployment) (fn : String) (self : Primi
     match deployment.random[s.randomConsumed]? with
     | some draw => (.ret (.num (Float.ofBits draw.bits)), {s with randomConsumed := s.randomConsumed + 1})
     | none => (.unknown "Math.random exhausted the deployment input", s)
+  | "Math.clz32", _, args =>
+    let value := match args with
+      | [] => Except.ok (0.0 : Float)
+      | arg :: _ => toNumber arg.val
+    match value with
+    | .ok n =>
+      let word := Num.toUint32 n
+      let leading := (List.range 32).foldl (fun count i =>
+        if word < 2 ^ (31 - i) then count + 1 else count) 0
+      (.ret (.num (Float.ofNat leading)), s)
+    | .error (.error kind msg) => (.error kind msg, s)
+    | .error (.unknown why) => (.unknown why, s)
   | "Number.prototype.toString", .num n, [.num radix] =>
     if radix == 36 then
       match deployment.random.find? (fun draw => draw.bits == n.toBits) with
@@ -306,7 +319,8 @@ def page (origin : String) (deployment : Deployment) : World where
   globalTypeof := fun n s =>
     if n == "Worker" then deployment.workerType.map fun t => (.ret (.str t), s)
     else if ["window","self","globalThis","document","navigator","performance"].contains n then some (.ret (.str "object"), s)
-    else if ["require", "DO_NOT_EXPORT_CRC", "Buffer", "define", "exports", "module", "global", "setImmediate"].contains n then
+    else if ["require", "DO_NOT_EXPORT_CRC", "Buffer", "define", "exports", "module", "global", "setImmediate",
+        "__REACT_DEVTOOLS_GLOBAL_HOOK__"].contains n then
       some (.ret (.str "undefined"), s)
     else if ["Proxy", "reportError", "setTimeout", "clearTimeout", "queueMicrotask", "MessageChannel", "Error", "DOMException"].contains n ||
         (TypedArrays.Kind.ofName? n).isSome then some (.ret (.str "function"), s)
@@ -318,7 +332,7 @@ def page (origin : String) (deployment : Deployment) : World where
     else (Channels.identity? name).orElse fun _ => Dom.hostObject name
   hostTypeof := fun n =>
     if n.startsWith "callable proxy " || ["Proxy", "reportError", "setTimeout", "clearTimeout", "queueMicrotask", "MessageChannel",
-        "Performance.prototype.now", "intrinsic.Object.is", "Error.captureStackTrace", "Error.isError", "Error.prototype.toString",
+        "Math.clz32", "Performance.prototype.now", "intrinsic.Object.is", "Error.captureStackTrace", "Error.isError", "Error.prototype.toString",
         "get DOMException.prototype.code", "get DOMException.prototype.name", "get DOMException.prototype.message"].contains n || (TypedArrays.Kind.ofName? n).isSome then some "function"
     else if ["window","document","root","navigator","performance"].contains n || n.startsWith "object proxy " ||
         (Channels.identity? n).isSome then some "object"

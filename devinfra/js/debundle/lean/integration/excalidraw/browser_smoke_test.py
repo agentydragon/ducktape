@@ -873,6 +873,93 @@ async def test_pinned_react_root_expandos(
     (undeclared_outputs_dir() / "expando-before-after.json").write_text(json.dumps(observed, indent=2))
 
 
+@pytest.fixture
+def react_startup_overlay(editor_app: Starlette, editor_source: Path, runfiles: Runfiles, tmp_path: Path) -> Starlette:
+    """Copy only the pinned React and ReactDOM client modules into an entry."""
+    source = editor_source.read_text()
+    main = (editor_source.parent / "main.js").read_text()
+    helper = editor_source.parent / "chunk-BLPUKQJE.js"
+    assert source.count("var po=") == source.count("var mo=") == source.count("var oU=") == 1
+    assert main.count("var V_=") == main.count("var Q9=") == main.count("});var ig=") == 1
+    react = tmp_path / "react.mjs"
+    react.write_text(
+        'import{b as Ve}from"./chunk-BLPUKQJE.mjs";'
+        + source[source.index("var po=") : source.index("var oU=")]
+        + "export{mo as R};\n"
+    )
+    startup = tmp_path / "react-startup.mjs"
+    startup.write_text(
+        'import{R}from"./react.mjs";import{b as kn,c as T}from"./chunk-BLPUKQJE.mjs";'
+        + main[main.index("var V_=") : main.index("});var ig=", main.index("var Q9=")) + 3]
+        + '\nvar kS=T(R()),W9=T(Q9());var root=globalThis.document.getElementById("root");'
+        + 'W9.createRoot(root).render(kS.createElement("div",{id:"probe"},"hello"));'
+        + "globalThis.__reactProbe={rootKeys:Object.keys(root),documentKeys:Object.keys(document),"
+        + "rendered:root.innerHTML};\n"
+    )
+    (tmp_path / "chunk-BLPUKQJE.mjs").write_text(helper.read_text())
+    index = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "chunks") / "index.html"
+    html = index.read_text()
+    entry = '<script type="module" src="./main.js"></script>'
+    assert html.count(entry) == 1
+    wrapper = tmp_path / "react-startup.html"
+    wrapper.write_text(html.replace(entry, '<script type="module" src="./react-startup.mjs"></script>'))
+    for file in [react, startup, tmp_path / "chunk-BLPUKQJE.mjs"]:
+        editor_app.router.routes.insert(0, serve_file(file.name, file))
+    editor_app.router.routes.insert(0, serve_file("", wrapper))
+    return editor_app
+
+
+async def test_pinned_react_startup_isolated(playwright_driver: Playwright, react_startup_overlay: Starlette) -> None:
+    """Run the real pinned createRoot/render path in Chromium."""
+    async with (
+        serve_app_in_loop(react_startup_overlay) as origin,
+        deterministic_browser_context(
+            playwright_driver, viewport={"width": 1280, "height": 800}, frozen_now_ms=None
+        ) as context,
+    ):
+        page = await context.new_page()
+        errors: list[str] = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        await page.add_init_script("""(() => {
+            const random = [];
+            const native = Math.random;
+            const bytes = new DataView(new ArrayBuffer(8));
+            Math.random = function() {
+                const value = Reflect.apply(native, this, arguments);
+                bytes.setFloat64(0, value);
+                random.push({bits: bytes.getBigUint64(0).toString(16).padStart(16, '0'),
+                    radix36: value.toString(36)});
+                return value;
+            };
+            const host = Object.fromEntries(['Promise', 'WeakSet', 'requestAnimationFrame', 'event'].map(key => {
+                const descriptor = Object.getOwnPropertyDescriptor(window, key);
+                return [key, {present: key in window,
+                    ownKind: !descriptor ? 'absent' : 'value' in descriptor ? 'data' : 'accessor',
+                    dataType: descriptor && 'value' in descriptor ? typeof descriptor.value : null}];
+            }));
+            globalThis.__reactProbeInput = {random, host,
+                hookType: typeof __REACT_DEVTOOLS_GLOBAL_HOOK__,
+                platform: navigator.platform, userAgent: navigator.userAgent};
+        })()""")
+        await page.goto(origin)
+        await expect(page.locator("#probe")).to_have_text("hello")
+        observed = await page.evaluate("({input: window.__reactProbeInput, sync: window.__reactProbe})")
+    assert not errors, errors
+    assert observed["input"]["hookType"] == "undefined"
+    assert observed["input"]["host"] == {
+        key: {"present": True, "ownKind": "data", "dataType": "function"}
+        for key in ("Promise", "WeakSet", "requestAnimationFrame")
+    } | {"event": {"present": True, "ownKind": "accessor", "dataType": None}}
+    assert len(observed["input"]["random"]) == 2
+    assert observed["sync"]["rendered"] == ""
+    assert len([key for key in observed["sync"]["rootKeys"] if key.startswith("__reactContainer$")]) == 1
+    assert len([key for key in observed["sync"]["rootKeys"] if key.startswith("_reactListening")]) == 1
+    assert observed["sync"]["rootKeys"][1] in observed["sync"]["documentKeys"]
+    await asyncio.to_thread(
+        (undeclared_outputs_dir() / "react-startup-native.json").write_text, json.dumps(observed, indent=2)
+    )
+
+
 async def test_bare_import(playwright_driver: Playwright, editor_app: Starlette, tmp_path: Path) -> None:
     name = "@fixture/diagram"
     entry = tmp_path / "entry.mjs"
