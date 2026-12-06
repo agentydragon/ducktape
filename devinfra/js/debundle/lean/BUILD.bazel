@@ -760,6 +760,12 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_string_code_units",
+    srcs = ["EsmSplit/CoreJS/StringCodeUnits.lean"],
+    deps = [":corejs_value"],
+)
+
+lean_library(
     name = "corejs_string_initializer",
     srcs = ["EsmSplit/CoreJS/StringInitializer.lean"],
     deps = [":corejs_scope"],
