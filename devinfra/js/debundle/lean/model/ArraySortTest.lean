@@ -2,7 +2,7 @@ import EsmSplit.CoreJS.Eval
 
 open CoreJS
 
-private def pinnedKeys : List String := ["\uE000", "\u{10000}", "a"]
+private def pinnedKeys : List String := ["\uE000", "𐀀", "a"]
 
 private def pinnedKeyUnits : List (List Nat) := [[0xe000], [0xd800, 0xdc00], [0x61]]
 
