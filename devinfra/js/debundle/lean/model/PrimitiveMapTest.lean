@@ -31,7 +31,7 @@ private def scenario : M World.probe (List Bool) := do
   let badGetReceiver := match branded with
     | .error (.error .type _) => true
     | _ => false
-  let badSet := attempt (setMap lookalike (.str "z") (.str "value"))
+  let badSet ← attempt (setMap lookalike (.str "z") (.str "value"))
   let badSetReceiver := match badSet with
     | .error (.error .type _) => true
     | _ => false
