@@ -321,8 +321,14 @@ initialization, execution of all the accepted units and equality with the ordere
 Chromium registration targets and event types. `startup-observations.json`,
 `corejs-original.json` and `corejs-emitted.json` retain the recorded evidence.
 
+**Deployment assumptions.** The entry is the pinned browser `main.js`. Its static imports share one ES-module registry and one unmodified ECMAScript realm. The Operations check uses `--lower-all` and the `standard-globals` and `import-meta-absent-env` promises. The former covers the Math, Symbol and collection bindings it lists. The latter says that reading `import.meta.env` gives `undefined` throughout initialization. The [page model](EditorInit/Page.lean) specifies each additional host binding and method it answers. Its `page_satisfies` theorem checks the two CLI promises for every state of that world.
+
+The native comparison uses the pinned page with an empty `div#root`, its original assets, and `window.EXCALIDRAW_ASSET_PATH = "/"`. Each run gets a fresh Chromium context on the same origin. A wrapper imports the entry and ends the registration trace when the static module graph returns. The model records a registration only when the program actually calls the method. It reads option getters through CoreJS, including the getter used by React to detect passive event support. Drawing and rendering exercise later browser work. The checked startup observation consists of the ordered synchronous registration targets and event types, together with the comparison of modeled output between the two graphs.
+
+An unsupported request, reached opaque body, exhausted evaluation budget, throw, or violated promise fails the normal-completion gate. The partial traces identify the source module and declaration ordinal at the first stop. A passing native browser comparison alone establishes the observed behavior of the emitted files in that browser run.
+
 ```sh
-bbr test //devinfra/js/debundle/lean/integration/excalidraw:{excalidraw_original_editor_browser_smoke,bare_import_browser_test,native_metadata_browser_test}
+bbr test //devinfra/js/debundle/lean/integration/excalidraw:{excalidraw_operations_split_browser_smoke,excalidraw_original_editor_browser_smoke,bare_import_browser_test,native_metadata_browser_test}
 ```
 
 ### Direct AST lowering for negated initializers

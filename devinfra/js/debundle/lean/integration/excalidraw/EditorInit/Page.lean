@@ -15,13 +15,18 @@ def memberReads : List (String × List String) :=
 def pageBinding : String → Option String
   | "window" | "self" | "globalThis" => some "window"
   | "document" => some "document"
+  | "Math" => some "Math"
+  | "Symbol" => some "intrinsic.Symbol"
   | "Object" => some "intrinsic.Object"
   | "Array" => some "intrinsic.Array"
-  | name => if ["String", "Number", "Proxy", "reportError"].contains name then some name else none
+  | name => if ["String", "Number", "Proxy", "reportError"].contains name then some name
+    else (CollectionKind.all.find? (fun k => k.global == name)).map CollectionKind.identity
 
-def pageRead (r : HostRef) : Option HostValue :=
-  ((HostPromise.closure promises).flatMap HostPromise.reads).lookup r <|> (do
+def pageRead (r : HostRef) : Option HostValue := do
     match r with
+    | .importMeta "env" => return .undef
+    | .property "intrinsic.Symbol" "for" => return .identity "intrinsic.Symbol.for"
+    | .property "Math" "PI" => return .number 0x400921fb54442d18
     | .binding n => return .identity (← pageBinding n)
     | .property owner key =>
       if owner == "window" && ["window","self","globalThis","document"].contains key then
@@ -34,7 +39,7 @@ def pageRead (r : HostRef) : Option HostValue :=
         return .identity "Function.prototype.call"
       guard (((memberReads.lookup owner).getD []).contains key)
       return .identity s!"{owner}.{key}"
-    | .importMeta _ => none)
+    | .importMeta _ => none
 
 structure Copy where
   target : WVal
@@ -174,11 +179,9 @@ theorem page_satisfies : HostPromise.Worlds promises page := by
   intro p hp
   simp only [promises, List.mem_cons, List.not_mem_nil, or_false] at hp
   rcases hp with rfl | rfl
-  · refine ⟨⟨stable (by decide), ?_⟩, ⟨stable (by decide), fun _ => stable (by decide)⟩, ?_⟩
-    · intro h
-      contradiction
-    · intro k _
-      cases k <;> exact stable (by decide)
+  · refine ⟨⟨stable (by decide), fun _ => stable (by decide)⟩, ⟨stable (by decide), fun _ => stable (by decide)⟩, ?_⟩
+    intro k _
+    cases k <;> exact stable (by decide)
   · exact stable (by decide)
 
 end EditorInit

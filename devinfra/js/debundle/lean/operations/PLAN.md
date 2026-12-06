@@ -10,6 +10,7 @@
 **Remaining / where we're going.**
 
 - The owner's agent grows the Tana spec toward most of the main chunk (~9.7k units).
+- Reach all 25 accepted owners on both sides of the pinned Excalidraw split, complete static initialization in the documented page world, and check synchronous behavior against the emitted JavaScript. The [paired Chromium and CoreJS gate](../integration/excalidraw/README.md#browser-deployment-replay) retains both execution traces.
 - [Guarantee audit](../debug/guarantee_audit/README.md) D: remaining steps in its § 5 (next: #22419, draft); then a stand-in world that replays stand-ins faithfully.
 - Define the end-to-end guarantee. The owner noted on 2026-12-06 that it is still weaker than the original. Plan the target statement, how it is given, the delta from today (stops, stand-in reading, world talk), and how bad that delta is. A planning task for a later agent; not started.
 - C/E: [setup-time initializers](plans/setup_time_initializers.md).
