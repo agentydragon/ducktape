@@ -175,7 +175,13 @@ function ProviderCard({ provider, now }: { provider: ProviderView; now: number }
       {quota.extraSpend && (
         <>
           <p className="aiquota-extra-usage">
-            {formatExtraSpend(quota.extraSpend.used_usd, quota.extraSpend.monthly_limit_usd, overPlan)}
+            {formatExtraSpend(quota.extraSpend.used_usd, quota.extraSpend.monthly_limit_usd, false)}
+            {overPlan && (
+              <>
+                {" "}
+                · <strong className="aiquota-extra-enabled">extra usage enabled</strong>
+              </>
+            )}
           </p>
           {extraSpendHasHiddenFraction(quota.extraSpend.used_usd, quota.extraSpend.monthly_limit_usd) && (
             <details className="aiquota-details">

@@ -224,6 +224,11 @@
   padding: 8px 10px;
 }
 
+.aiquota-extra-enabled {
+  color: var(--aiquota-text);
+  font-weight: 700;
+}
+
 .aiquota-readings {
   display: grid;
   gap: 8px;
@@ -413,8 +418,8 @@
 }
 
 .aiquota-forecast {
-  color: var(--aiquota-tint);
-  font-weight: 650;
+  color: var(--aiquota-text);
+  font-weight: 500;
 }
 
 .aiquota-exhausted {
@@ -430,16 +435,14 @@
  * and so a single fact is never split between a status pill and a loose line of grey text.
  */
 .aiquota-strip {
-  background: var(--aiquota-surface-sunken);
-  border-radius: 10px;
   display: grid;
   gap: 3px;
-  padding: 8px 11px;
 }
 
 .aiquota-strip-line {
+  color: var(--aiquota-muted);
   font-size: 0.8rem;
-  font-weight: 650;
+  font-weight: 500;
   margin: 0;
 }
 
@@ -451,11 +454,26 @@
   white-space: pre-wrap;
 }
 
-/* Credits in hand are headroom, so their headline is set in the text color only when there are actually some. */
-.aiquota-strip-resets .aiquota-strip-line {
+/* An active peak changes current usage cost; make it stand out from future schedule context. */
+.aiquota-strip-peak .aiquota-strip-line {
   color: var(--aiquota-text);
+  font-weight: 650;
 }
 
-.aiquota-strip-peak {
-  background: color-mix(in srgb, var(--aiquota-warn) 14%, transparent);
+@media (max-width: 560px) {
+  .aiquota-board {
+    gap: 18px;
+  }
+
+  .aiquota-provider-grid {
+    gap: 10px;
+  }
+
+  .aiquota-card {
+    gap: 8px;
+  }
+
+  .aiquota-reading-row {
+    padding: 6px 0;
+  }
 }

@@ -116,6 +116,12 @@ def _render_provider(pv: ProviderView, now: datetime, tz: tzinfo | None, details
         urgent = pv.stale_since is None and not any(window.reset_pending for window in pv.display_windows)
         lines.append(Text(f"  {pv.status}", style="red" if urgent else "yellow"))
 
+    if pv.display_windows:
+        lines.extend(
+            Text(_format_window_line(window, widths, details), style=_TINTS[window.tint])
+            for window in pv.display_windows
+        )
+
     lines.extend(_credit_lines(pv, now, tz, details))
 
     if (
@@ -149,12 +155,7 @@ def _render_provider(pv: ProviderView, now: datetime, tz: tzinfo | None, details
         if details and extra_spend_has_hidden_fraction(extra.used_usd, extra.monthly_limit_usd):
             lines.append(Text(f"    exact spend: {exact}"))
 
-    if pv.display_windows:
-        lines.extend(
-            Text(_format_window_line(window, widths, details), style=_TINTS[window.tint])
-            for window in pv.display_windows
-        )
-    elif not substantive and pv.error_summary is None:
+    if not substantive and pv.error_summary is None:
         lines.append(Text("  No quota or credit data available"))
 
     return Text("\n").join(lines)

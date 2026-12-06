@@ -311,6 +311,14 @@ def test_claude_reset_grants(session: GnomeSession) -> None:
     assert "Fable resets: 2 left" in grants
     assert "Full resets: 1 left" in grants
     assert "paused" in grants
+    session.open_menu()
+    try:
+        rows = json.loads(string_reply(session.call("GetGrantColumnPositions", "claude")))
+        assert len(rows) == 2
+        for column in ("amount", "context"):
+            assert abs(rows[0][column] - rows[1][column]) <= 1
+    finally:
+        session.close_menu()
 
 
 def test_claude_prepaid_balance_unavailable(session: GnomeSession) -> None:
@@ -337,7 +345,7 @@ def test_stale_fallback(session: GnomeSession) -> None:
     assert "HTTP 503 Service Unavailable" in popup.details
 
 
-def test_warnings_precede_readings_and_spend_precedes_windows(session: GnomeSession) -> None:
+def test_warnings_precede_windows_and_spend_follows_them(session: GnomeSession) -> None:
     _reload_fixture(session, "stale_fallback")
     session.open_menu()
     try:
@@ -360,7 +368,7 @@ def test_warnings_precede_readings_and_spend_precedes_windows(session: GnomeSess
         assert "Extra spend" not in popup.status
         assert "Extra spend this month: $2,325" in popup.text("GetSpendText")
         positions = json.loads(popup.text("GetRowPositions"))
-        assert positions["spend"] < positions["window"]
+        assert positions["window"] < positions["spend"]
     finally:
         session.close_menu()
 
@@ -378,7 +386,7 @@ def test_monthly_spend_is_history_even_when_disabled_or_refresh_failed(
         session.open_menu()
         try:
             positions = json.loads(popup.text("GetRowPositions"))
-            assert positions["spend"] < positions["window"]
+            assert positions["window"] < positions["spend"]
         finally:
             session.close_menu()
     if fixture_name == "extra_spend_fallback":
@@ -505,6 +513,22 @@ def test_binding_summary(session: GnomeSession) -> None:
     assert "+18 pp" in _ProviderPopup(session, "codex").panel
     assert "-15 pp" in _ProviderPopup(session, "zai").panel
     assert "Forecasts use average usage since the window started." in _ProviderPopup(session, "claude").details
+
+
+def test_reset_and_forecast_columns_align_across_providers(session: GnomeSession) -> None:
+    _reload_fixture(session, "binding_summary")
+    session.open_menu()
+    try:
+        positions = [
+            position
+            for provider in ("claude", "codex", "zai")
+            for position in json.loads(string_reply(session.call("GetWindowColumnPositions", provider)))
+        ]
+        assert len(positions) == 6
+        for column in ("reset", "forecast"):
+            assert max(row[column] for row in positions) - min(row[column] for row in positions) <= 1
+    finally:
+        session.close_menu()
 
 
 def test_peak_burn_identifies_affected_models_in_compact_menu(session: GnomeSession) -> None:
@@ -698,6 +722,47 @@ def test_disconnected_fallback_uses_provider_and_balance_age_deadlines(
     assert "Stale" in popup.status
 
 
+def test_quota_row_escapes_markup_and_keeps_plain_text(
+    session: GnomeSession, fixture_json_dir: Path, capture_menu: GnomeMenuCapture
+) -> None:
+    _reload_fixture(session, "hot")
+    data = json.loads((fixture_json_dir / "hot.json").read_text())
+    claude = next(provider for provider in data["providers"] if provider["provider"] == "claude")
+    claude["display_windows"][0]["label"] = "Very long window <work & test>"
+    claude["display_windows"][0]["forecast"] = "0% left in ~1h <estimate>"
+    session.call("SetViewForTest", json.dumps(data))
+    row = _ProviderPopup(session, "claude").windows[0]
+    assert "Very long window <work & test>: 50%" in row
+    assert "0% left in ~1h <estimate>" in row
+    menu = session.open_menu()
+    try:
+        capture_menu.capture(menu, label="Long quota label", checkpoint="long-label")
+    finally:
+        session.close_menu()
+
+
+def test_first_window_moves_above_balance_and_back(session: GnomeSession, fixture_json_dir: Path) -> None:
+    _reload_fixture(session, "claude_prepaid_balance_stale")
+    data = json.loads((fixture_json_dir / "claude_prepaid_balance_stale.json").read_text())
+    claude = next(provider for provider in data["providers"] if provider["provider"] == "claude")
+    windows = claude["display_windows"][:1]
+    assert len(windows) == 1
+    claude["display_windows"] = []
+    session.close_menu()
+    session.call("SetViewForTest", json.dumps(data))
+    claude["display_windows"] = windows
+    session.call("SetViewForTest", json.dumps(data))
+    session.open_menu()
+    try:
+        positions = json.loads(_ProviderPopup(session, "claude").text("GetRowPositions"))
+        assert positions["window"] < positions["balance"]
+    finally:
+        session.close_menu()
+    claude["display_windows"] = []
+    session.call("SetViewForTest", json.dumps(data))
+    assert _ProviderPopup(session, "claude").windows == []
+
+
 def test_render_distinct_prepaid_and_quota_staleness(
     session: GnomeSession, fixture_json_dir: Path, capture_menu: GnomeMenuCapture
 ) -> None:
@@ -718,7 +783,7 @@ def test_render_distinct_prepaid_and_quota_staleness(
     geometry = session.open_menu()
     try:
         positions = json.loads(popup.text("GetRowPositions"))
-        assert positions["status"] < positions["balance"] < positions["window"]
+        assert positions["status"] < positions["window"] < positions["balance"]
         capture_menu.capture(geometry, label="Claude distinct staleness")
     finally:
         session.close_menu()
@@ -836,7 +901,7 @@ def test_client_freshness_deadline_suppresses_cached_projections(session: GnomeS
     session.call("SetViewForTest", json.dumps(data))
     codex = _ProviderPopup(session, "codex")
     rows = "\n".join(codex.windows)
-    assert "0% in" not in rows
+    assert "0% left in" not in rows
     assert "on pace" not in rows
     assert " pace:" not in codex.details
 

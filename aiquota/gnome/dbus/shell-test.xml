@@ -98,6 +98,14 @@
     <method name="SetPresentationTime">
       <arg name="now" type="d" direction="in"/>
     </method>
+    <method name="GetWindowColumnPositions">
+      <arg name="provider" type="s" direction="in"/>
+      <arg name="positions" type="s" direction="out"/>
+    </method>
+    <method name="GetGrantColumnPositions">
+      <arg name="provider" type="s" direction="in"/>
+      <arg name="positions" type="s" direction="out"/>
+    </method>
     <method name="GetMeterAccessibility">
       <arg name="provider" type="s" direction="in"/>
       <arg name="meters" type="s" direction="out"/>
