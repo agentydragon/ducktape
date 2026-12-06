@@ -1875,6 +1875,7 @@ def sparseArrayObject (holes : List Nat) (values : List Val) : Obj :=
 def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   let arg (i : Nat) : Val := args.getD i .undef
   match p with
+  | .valueTypeof => lift (unop (← getState) .typeof (arg 0))
   | .regExpGet getter =>
     readRegExp call getter (arg 0)
   | .globalTypeof name =>

@@ -267,6 +267,7 @@ def primName : String → Except String Prim
   | "log" => pure .log
   | "defineProperty" => pure .defineProperty
   | "create" => pure .create
+  | "valueTypeof" => pure .valueTypeof
   | "getPrototypeOf" => pure .getPrototypeOf
   | "setPrototypeOf" => pure .setPrototypeOf
   | p => throw s!"not a standard function of the model: {p}"

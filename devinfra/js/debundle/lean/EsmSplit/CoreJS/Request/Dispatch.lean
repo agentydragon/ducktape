@@ -1,3 +1,4 @@
+import EsmSplit.CoreJS.ExpressionFrame
 import EsmSplit.CoreJS.InvocationFrame
 import EsmSplit.CoreJS.Request.Allocation
 
@@ -286,6 +287,7 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
     (promiseRoot : A (.obj promiseProto)) (p : Prim) (args : List Val)
     (safe : ∀ x ∈ args, SafeVal A x) : ReachFrame G r R cells A (SafeVal A) (prim call p args) := by
   cases p with
+  | valueTypeof => exact reachFrame_unop away .typeof _ (safe_arg safe 0)
   | regExpGet getter => exact reachFrame_readRegExp away call hf root getter _ (safe_arg safe 0)
   | globalTypeof name => exact reachFrame_observeGlobalTypeof r R cells A name
   | globalRef name => exact reachFrame_readHostRef r R cells A (.binding name)

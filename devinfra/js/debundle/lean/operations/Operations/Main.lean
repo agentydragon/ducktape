@@ -1,3 +1,4 @@
+import Operations.Discover
 import Operations.Graph
 import Operations.Move
 import Operations.Reference
@@ -252,66 +253,6 @@ private def publish (parts : List OutputPart) (nodes : CoreJS.LinkedInput.Origin
         return ()
       pure (verified.mapError fun reason => { reason })
   if let .error refusal := result then throw (IO.userError refusal.reason)
-
-/-- Read a layer of newly encountered dependencies at a time. Requests come
-from the parsed modules. A shared dependency or cycle never causes a reread.
-The frontend parses the next layer while this one decodes; a decoding refusal
-stops it. With `standIns`, a dependency that no operation names as its source
-is summarized and becomes an opaque stand-in instead. The frontend refuses a
-module whose bytes differ from its SHA-256 in `digests`. -/
-private def discover (entry : GraphModule) (deps : List String) (root work : System.FilePath)
-    (standIns : Bool) (sources : List String) (digests : List (String × String)) (absentKeys : List String) :
-    IO GraphInput := do
-  let mut result : GraphInput := { absentKeys }
-  let mut seen := ({} : Std.HashSet String).insert entry.name
-  let mut layer := #[entry]
-  let mut pending := deps
-  repeat
-    let mut names := #[]
-    let mut summarized := #[]
-    for name in pending do
-      unless seen.contains name do
-        seen := seen.insert name
-        if standIns && !sources.contains name then summarized := summarized.push name
-        else names := names.push name
-    let reading ← if names.isEmpty then pure none else some <$> startReadModules root work names digests
-    let summarizing ← if summarized.isEmpty then pure none
-      else some <$> startSummarizeModules root work summarized
-    let cancel := do
-      if let some read := reading then read.cancel
-      if let some read := summarizing then read.cancel
-    try
-      for file in layer do
-        result ← IO.ofExcept (result.push file)
-    catch error =>
-      cancel
-      throw error
-    if reading.isNone && summarizing.isNone then break
-    layer := #[]
-    pending := []
-    if let some read := summarizing then
-      -- The summary run has ended, so only the parse run may still need stopping.
-      try
-        let summaries ← read.finishSummaries
-        for name in summarized do
-          let some summary := summaries[name]? |
-            throw (IO.userError s!"missing summarized module {name}")
-          let summary ← IO.ofExcept (summary.mapError fun why => s!"{name}: {why}")
-          let (next, dependencies) ← IO.ofExcept (result.pushStandIn name summary)
-          result := next
-          pending := dependencies ++ pending
-      catch error =>
-        if let some read := reading then read.cancel
-        throw error
-    if let some read := reading then
-      let files ← read.finish
-      for name in names do
-        let some parsed := files.get? name | throw (IO.userError s!"missing parsed module {name}")
-        let file ← IO.ofExcept (GraphModule.fromAST name parsed.program parsed.writtenImports)
-        let dependencies ← IO.ofExcept (file.dependencies.mapError fun why => s!"{name}: {why}")
-        pending := dependencies ++ pending
-        layer := layer.push file
-  return result
 
 /-- Publish a checked graph to `out`. -/
 private def publishGraph (graph : CheckedGraph) (out work : System.FilePath) (maxImportDepth : Option Nat)

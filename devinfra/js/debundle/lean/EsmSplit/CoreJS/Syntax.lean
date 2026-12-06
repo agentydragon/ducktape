@@ -158,6 +158,8 @@ inductive PrivateOp where
 
 /-- Primitive operations and opaque ambient references used by the interpreter. -/
 inductive Prim where
+  /-- The typeof of a value already passed to the host. A proxy inherits callability from its target. -/
+  | valueTypeof
   | regExpGet (getter : RegExpGetter)
   | globalTypeof (binding : String)
   | globalRef (binding : String)

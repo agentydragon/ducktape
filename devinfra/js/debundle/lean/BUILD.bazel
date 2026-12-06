@@ -911,6 +911,7 @@ lean_library(
     name = "corejs_request_dispatch",
     srcs = ["EsmSplit/CoreJS/Request/Dispatch.lean"],
     deps = [
+        ":corejs_expression_frame",
         ":corejs_invocation_frame",
         ":corejs_request_allocation",
     ],

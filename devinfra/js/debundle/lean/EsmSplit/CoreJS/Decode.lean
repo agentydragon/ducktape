@@ -147,6 +147,7 @@ def primOf : String → D Prim
   | "log" => pure .log
   | "defineProperty" => pure .defineProperty
   | "create" => pure .create
+  | "valueTypeof" => pure .valueTypeof
   | "getPrototypeOf" => pure .getPrototypeOf
   | "setPrototypeOf" => pure .setPrototypeOf
   | "instanceof" => pure .instanceOf
