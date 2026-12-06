@@ -3,10 +3,12 @@
 - [ ] Consider an entry cap and retention for Session mailboxes; they start unbounded
       ([`DISPATCHER_MAILBOX_LIMITS`](plans/task_dag.md)).
 - [ ] Decide the CI credential boundary before granting agents write access to `gaffer-private`.
-      Same-repo PR CI executes branch-controlled code with some CI credentials; the operator already
-      accepts some such access. Separately assess workflow dispatch and the automation App private
-      key, decide what access and effects are acceptable, and test the chosen boundary while keeping
-      normal CI and publishing working ([workflow audit](plans/gaffer_private_push.md#private-repository-workflow-audit)).
+      Same-repo PR CI executes branch-controlled code with CI credentials; agents already have
+      BuildBuddy access, which the operator accepts; the tested repo-fetch PAT has limited authority
+      in the checks recorded below. Assess any extra authority from raw credentials, workflow
+      dispatch and the automation App private key; decide and test the accepted boundary while
+      keeping CI and publishing working
+      ([workflow audit](plans/gaffer_private_push.md#private-repository-workflow-audit)).
 - [ ] Consider an auto-approval rule allowing public-coder agents to add `parsimony` to their
       own PRs in `agentydragon/ducktape`. Verify PR authorship against the caller’s GitHub
       identity; allow only adding that label, preserving existing labels and forbidding other

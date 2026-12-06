@@ -71,8 +71,16 @@ untrusted workflow was run and no Secret value was read. The repo is private and
 - `bazel-ci.yml` runs on same-repo PRs, checks out PR code, and passes `BUILDBUDDY_API_KEY` and
   `REPO_TOKEN` to a local composite action from that checkout. A PR can change that action even if
   its credential cannot edit `.github/workflows/`; it could access those secrets before review.
-  Recent same-repo PR workflow runs exist. The workflow sets `GITHUB_TOKEN` to `contents: read`;
-  that limit does not constrain the separately supplied secrets.
+  Agents already have BuildBuddy access, which the operator accepts. Recent same-repo PR workflow
+  runs exist. The workflow sets `GITHUB_TOKEN` to `contents: read`; that limit does not constrain the
+  separately supplied secrets.
+- `REPO_TOKEN` is the `gaffer-repo-fetch-pat` fine-grained PAT for the operator's account
+  (`tf/gitops/github-secrets-sync/main.tf`). A live token probe on 2026-12-05 could read
+  gaffer-private contents; GitHub returned 403 for PR, issue, Actions and Actions-secret reads, a
+  syntactically valid ref-create request with an impossible all-zero object ID, and a workflow
+  dispatch request. Listing accessible repositories returned gaffer-private as the only private
+  repository. No credential value was printed or stored; probes did not create or change resources.
+  These checks do not enumerate every token permission or other ways to use a leaked token.
 - `pre-commit.yml` also runs on PRs and executes repo-controlled pre-commit configuration. It does
   not explicitly supply repository secrets; repo workflow-token default is `read`, as observed via
   GitHub API. Check checkout-persisted credentials and caches when designing isolation.
