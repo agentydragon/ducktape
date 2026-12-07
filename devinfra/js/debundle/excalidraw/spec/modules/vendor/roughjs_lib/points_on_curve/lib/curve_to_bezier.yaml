@@ -1,0 +1,17 @@
+# Upstream: points-on-curve@0.2.0/lib/curve-to-bezier.js.
+source_matches:
+  - match: |
+      function clone(p) {
+        return [...p];
+      }
+    bindings: [clone]
+
+  - match: |
+      function curveToBezier(pointsIn, curveTightness = 0) {
+        let len = pointsIn.length;
+        if (len < 3) throw new Error("A curve must have at least three points.");
+        let out = [];
+        STMT_LIST;
+        return out;
+      }
+    bindings: [curveToBezier]

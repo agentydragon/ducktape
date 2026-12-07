@@ -1456,6 +1456,123 @@
     "units": [0, 1]
   },
   {
+    "chunk": "vendor/roughjs_lib",
+    "owner": "hachure_fill/bin/hachure",
+    "units": [0, 1, 2, 3, 4]
+  },
+  {
+    "chunk": "vendor/roughjs_lib",
+    "owner": "roughjs/bin/fillers/scan_line_hachure",
+    "units": [5]
+  },
+  {
+    "chunk": "vendor/roughjs_lib",
+    "owner": "roughjs/bin/fillers/hachure_filler",
+    "units": [6]
+  },
+  {
+    "chunk": "vendor/roughjs_lib",
+    "owner": "roughjs/bin/geometry",
+    "units": [7]
+  },
+  {
+    "chunk": "vendor/roughjs_lib",
+    "owner": "roughjs/bin/fillers/zigzag_filler",
+    "units": [8]
+  },
+  {
+    "chunk": "vendor/roughjs_lib",
+    "owner": "roughjs/bin/fillers/hatch_filler",
+    "units": [9]
+  },
+  {
+    "chunk": "vendor/roughjs_lib",
+    "owner": "roughjs/bin/fillers/dot_filler",
+    "units": [10]
+  },
+  {
+    "chunk": "vendor/roughjs_lib",
+    "owner": "roughjs/bin/fillers/dashed_filler",
+    "units": [11]
+  },
+  {
+    "chunk": "vendor/roughjs_lib",
+    "owner": "roughjs/bin/fillers/zigzag_line_filler",
+    "units": [12]
+  },
+  {
+    "chunk": "vendor/roughjs_lib",
+    "owner": "roughjs/bin/fillers/filler",
+    "units": [13, 14]
+  },
+  {
+    "chunk": "vendor/roughjs_lib",
+    "owner": "roughjs/bin/math",
+    "units": [15, 16]
+  },
+  {
+    "chunk": "vendor/roughjs_lib",
+    "owner": "path_data_parser/lib/parser",
+    "units": [17, 18, 19, 20]
+  },
+  {
+    "chunk": "vendor/roughjs_lib",
+    "owner": "path_data_parser/lib/absolutize",
+    "units": [21]
+  },
+  {
+    "chunk": "vendor/roughjs_lib",
+    "owner": "path_data_parser/lib/normalize",
+    "units": [22, 23, 24, 25]
+  },
+  {
+    "chunk": "vendor/roughjs_lib",
+    "owner": "roughjs/bin/renderer",
+    "units": [
+      26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53
+    ]
+  },
+  {
+    "chunk": "vendor/roughjs_lib",
+    "owner": "points_on_curve/lib/curve_to_bezier",
+    "units": [54, 55]
+  },
+  {
+    "chunk": "vendor/roughjs_lib",
+    "owner": "points_on_curve/lib/index",
+    "units": [56, 57, 58, 59, 60, 61, 62, 63, 64]
+  },
+  {
+    "chunk": "vendor/roughjs_lib",
+    "owner": "points_on_path/lib/index",
+    "units": [65]
+  },
+  {
+    "chunk": "vendor/roughjs_lib",
+    "owner": "roughjs/bin/generator",
+    "units": [66, 67]
+  },
+  {
+    "chunk": "vendor/roughjs_lib",
+    "owner": "roughjs/bin/canvas",
+    "units": [68]
+  },
+  {
+    "chunk": "vendor/roughjs_lib",
+    "owner": "roughjs/bin/core",
+    "units": [69]
+  },
+  {
+    "chunk": "vendor/roughjs_lib",
+    "owner": "roughjs/bin/svg",
+    "units": [70]
+  },
+  {
+    "chunk": "vendor/roughjs_lib",
+    "owner": "roughjs/bin/rough",
+    "units": [71]
+  },
+  {
     "chunk": "main",
     "owner": "vendor/_excalidraw/laser_pointer/dist/src/index",
     "units": [782, 783]

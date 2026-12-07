@@ -5,6 +5,7 @@ module_roots:
   editor: editor
   main: main
   vendor/clsx_lib: vendor/clsx_lib
+  vendor/roughjs_lib: vendor/roughjs_lib
   locale_percentages: locale_percentages
   locale_en: locale_en
   build_environment: build_environment
@@ -316,6 +317,30 @@ import_order:
     - packages/excalidraw/polyfill
   vendor/clsx_lib:
     - clsx
+  vendor/roughjs_lib:
+    - hachure_fill/bin/hachure
+    - roughjs/bin/fillers/scan_line_hachure
+    - roughjs/bin/fillers/hachure_filler
+    - roughjs/bin/geometry
+    - roughjs/bin/fillers/zigzag_filler
+    - roughjs/bin/fillers/hatch_filler
+    - roughjs/bin/fillers/dot_filler
+    - roughjs/bin/fillers/dashed_filler
+    - roughjs/bin/fillers/zigzag_line_filler
+    - roughjs/bin/fillers/filler
+    - roughjs/bin/math
+    - path_data_parser/lib/parser
+    - path_data_parser/lib/absolutize
+    - path_data_parser/lib/normalize
+    - roughjs/bin/renderer
+    - points_on_curve/lib/curve_to_bezier
+    - points_on_curve/lib/index
+    - points_on_path/lib/index
+    - roughjs/bin/generator
+    - roughjs/bin/canvas
+    - roughjs/bin/core
+    - roughjs/bin/svg
+    - roughjs/bin/rough
   locale_percentages:
     - packages/excalidraw/locales/percentages
   locale_en:
