@@ -112,6 +112,7 @@ import_order:
     - packages/excalidraw/change
     - packages/excalidraw/data/filesystem
     - packages/excalidraw/components/hyperlink/helpers
+    - packages/excalidraw/element/transformhandles
     - packages/excalidraw/data/url
   main:
     - vendor/react-dom/cjs/react-dom.production

@@ -35,3 +35,19 @@ source_matches:
         return value !== void 0 ? value : defaults[key];
       };
     bindings: [coalesceAppStateValue]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getFontFamilyByName = (fontFamilyName) =>
+          Object.keys(FONT_FAMILY).includes(fontFamilyName)
+            ? FONT_FAMILY[fontFamilyName]
+            : DEFAULT_FONT_FAMILY,
+        repairBinding = (element, binding) => {
+          STMT_LIST;
+        },
+        restoreElementWithProperties = (element, extra) => {
+          STMT_LIST;
+        },
+        restoreElement = AST_CONTAINS_STRING("text"),
+        DECLARATORS_AFTER = null;
+    bindings: [restoreElementWithProperties]

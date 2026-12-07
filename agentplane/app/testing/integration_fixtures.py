@@ -11,7 +11,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from agentplane.app.testing.gateway_fixtures import (
     dispatcher_database_url,
     gateway_service,
-    sandbox,
     sandbox_control,
     session_dispatcher,
 )
@@ -36,6 +35,7 @@ from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.electric_role import ensure_electric_role
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.kubernetes_apiserver_fixtures import api_server, kubeconfig
+from agentplane.testing.sandbox_fixtures import sandbox
 from testing.postgres import DatabaseClones, PostgresDatabaseTemplate
 from testing.postgres_fixtures import (
     database_clones,
