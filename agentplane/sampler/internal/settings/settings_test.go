@@ -319,7 +319,7 @@ func TestSettingsRejectProviderPhaseLeaseOverflow(t *testing.T) {
 	halfMax := int(maxExecutorInitializeTimeoutSeconds / 2)
 	settings.ProviderResponseHeaderTimeoutSeconds = &halfMax
 	settings.ProviderIdleTimeoutSeconds = &halfMax
-	if err := settings.Validate(); err == nil || !strings.Contains(err.Error(), "three RPC journal slack intervals") {
+	if err := settings.Validate(); err == nil || !strings.Contains(err.Error(), "three RPC or database slack intervals") {
 		t.Fatalf("provider lease overflow validation error=%v", err)
 	}
 }
