@@ -1,0 +1,10 @@
+# Original home: packages/excalidraw/element/utils.ts
+source_matches:
+  - match: |
+      function selected(element, offset = 0) {
+        let radius = EXPR(Math.min(element.width, element.height), element);
+        STMT_LIST;
+      }
+    bindings:
+      - local: selected
+        name: deconstructRectanguloidElement

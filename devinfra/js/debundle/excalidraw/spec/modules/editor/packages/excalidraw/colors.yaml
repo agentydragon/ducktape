@@ -6,3 +6,11 @@ source_matches:
   - match: |
       var rgbToHex = (r, g, b) => `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
     bindings: [rgbToHex]
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        ELEMENTS_PALETTE_SHADE_INDEXES = [0, 2, 4, 6, 8],
+        getSpecificColorShades = (color, indices) => indices.map(index => oc[color][index]),
+        COLOR_PALETTE = AST_CONTAINS_STRING("#1e1e1e"),
+        DECLARATORS_AFTER = null;
+    bindings:
+      - getSpecificColorShades

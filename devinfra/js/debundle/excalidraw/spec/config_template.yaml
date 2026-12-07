@@ -41,6 +41,12 @@ import_order:
     - packages/excalidraw/renderer/staticsvgscene
     - packages/excalidraw/groups
     - packages/excalidraw/scene/comparisons
+    - packages/excalidraw/element/textmeasurements
+    - packages/excalidraw/element/newelement
+    - packages/excalidraw/element/resizetest
+    - packages/excalidraw/element/cropelement
+    - packages/excalidraw/data/json
+    - packages/excalidraw/element/utils
     - packages/excalidraw/fonts/fontmetadata
     - packages/excalidraw/element/heading
   main:

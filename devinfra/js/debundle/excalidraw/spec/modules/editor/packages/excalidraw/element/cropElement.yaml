@@ -1,0 +1,26 @@
+# Original home: packages/excalidraw/element/cropElement.ts
+source_matches:
+  - match: |
+      var selected = (element, natural = !1) => {
+        let crop = element.crop;
+        if (!crop) return null;
+        let isFlippedByX = element.scale[0] === -1,
+          isFlippedByY = element.scale[1] === -1,
+          cropX = crop.x,
+          cropY = crop.y;
+        if (
+          isFlippedByX &&
+          (cropX = crop.naturalWidth - crop.width - crop.x),
+          isFlippedByY &&
+          (cropY = crop.naturalHeight - crop.height - crop.y),
+          natural
+        ) return { x: cropX, y: cropY };
+        let { width, height } = getUncroppedWidthAndHeight(element);
+        return {
+          x: cropX / (crop.naturalWidth / width),
+          y: cropY / (crop.naturalHeight / height),
+        };
+      };
+    bindings:
+      - local: selected
+        name: getFlipAdjustedCropPosition

@@ -104,7 +104,7 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/colors",
-    "units": [365, 375]
+    "units": [365, 366, 375]
   },
   {
     "chunk": "editor",
@@ -248,6 +248,36 @@
     "chunk": "main",
     "owner": "packages/excalidraw/renderer/rendersnaps",
     "units": [1470, 1471]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/element/textmeasurements",
+    "units": [641, 642, 644]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/element/newelement",
+    "units": [1438]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/element/resizetest",
+    "units": [1716]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/element/cropelement",
+    "units": [1190]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/data/json",
+    "units": [1508, 1509]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/element/utils",
+    "units": [1150]
   },
   {
     "chunk": "editor",
