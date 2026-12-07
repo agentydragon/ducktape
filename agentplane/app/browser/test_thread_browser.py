@@ -2215,10 +2215,9 @@ async def expect_pending_message_bubble(page: Page, text: str) -> None:
     await expect(bubble).to_have_css("font-style", "italic")
 
 
-async def test_streamed_admission_survives_a_lost_http_reply_and_reload(thread_browser: ThreadBrowser) -> None:
-    page, source = thread_browser.page, thread_browser.source
-    await thread_browser.start_replay()
-    await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
+@asynccontextmanager
+async def held_submit_reply(page: Page) -> AsyncIterator[tuple[asyncio.Queue[APIResponse], asyncio.Event]]:
+    """Commit the submission upstream and withhold its reply until the test drops it."""
     replies: asyncio.Queue[APIResponse] = asyncio.Queue()
     drop_reply = asyncio.Event()
     reply_started = asyncio.Event()
@@ -2237,6 +2236,20 @@ async def test_streamed_admission_survives_a_lost_http_reply_and_reload(thread_b
 
     await route_once(page, "**/upstream/dispatcher/v1/sessions/*:submitInput", hold_reply)
     try:
+        yield replies, drop_reply
+    finally:
+        drop_reply.set()
+        if reply_started.is_set():
+            async with asyncio.timeout(15):
+                await reply_finished.wait()
+        await page.unroute_all(behavior="wait")
+
+
+async def test_streamed_admission_survives_a_lost_http_reply_and_reload(thread_browser: ThreadBrowser) -> None:
+    page, source = thread_browser.page, thread_browser.source
+    await thread_browser.start_replay()
+    await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
+    async with held_submit_reply(page) as (replies, drop_reply):
         composer = message_composer(page)
         await composer.fill("Test input saved without its HTTP reply")
         await composer.press("Enter")
@@ -2257,12 +2270,6 @@ async def test_streamed_admission_survives_a_lost_http_reply_and_reload(thread_b
         await page.reload()
         await expect_pending_message_bubble(page, command.submit_input.text)
         await expect(page.get_by_role("button", name="Retry", exact=True)).to_have_count(0)
-    finally:
-        drop_reply.set()
-        if reply_started.is_set():
-            async with asyncio.timeout(15):
-                await reply_finished.wait()
-        await page.unroute_all(behavior="wait")
 
 
 async def test_lost_runner_receipt_reconciles_from_thread_without_retry(thread_browser: ThreadBrowser) -> None:
@@ -2365,13 +2372,6 @@ async def test_unobserved_committed_admission_reconciles_once_after_reload(threa
     page, source, app = thread_browser.page, thread_browser.source, thread_browser.app
     await thread_browser.start_replay()
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
-    replies: asyncio.Queue[APIResponse] = asyncio.Queue()
-    drop_reply = asyncio.Event()
-
-    async def lose_committed_reply(route: Route) -> None:
-        replies.put_nowait(await route.fetch())
-        await drop_reply.wait()
-        await route.abort()
 
     # This case exercises the individual recovery lookup. The independent ownership
     # observer can otherwise recover the batch receipt before the conversation mounts.
@@ -2379,8 +2379,7 @@ async def test_unobserved_committed_admission_reconciles_once_after_reload(threa
         await route.fulfill(status=503)
 
     await page.route("**/upstream/dispatcher/v1/sessions/*/dispatches:batchGet?*", unavailable_batch)
-    await route_once(page, "**/upstream/dispatcher/v1/sessions/*:submitInput", lose_committed_reply)
-    try:
+    async with held_submit_reply(page) as (replies, drop_reply):
         composer = message_composer(page)
         await composer.fill("Test input whose admission neither browser channel observed")
         await composer.press("Enter")
@@ -2434,9 +2433,6 @@ async def test_unobserved_committed_admission_reconciles_once_after_reload(threa
         assert source.runner.commands.empty(), "the runner must receive the Command once"
         archived = await expect_archived_events(thread_browser.event_logs, thread.id, source.entries)
         assert [entry for entry in archived if entry.event.HasField("command_admitted")] == [admission]
-    finally:
-        drop_reply.set()
-        await page.unroute_all(behavior="wait")
 
 
 @pytest.mark.parametrize("replay_after", [4])
@@ -2492,67 +2488,59 @@ async def test_electric_reconnects_unconfirmed_command_without_reloading(thread_
             submissions.append(request)
 
     page.on("request", record_submission)
-    replies: asyncio.Queue[APIResponse] = asyncio.Queue()
-    drop_reply = asyncio.Event()
-
-    async def lose_committed_reply(route: Route) -> None:
-        replies.put_nowait(await route.fetch())
-        await drop_reply.wait()
-        await route.abort()
-
-    await route_once(page, "**/upstream/dispatcher/v1/sessions/*:submitInput", lose_committed_reply)
     try:
-        composer = message_composer(page)
-        await composer.fill("Test input pending across Electric reconnect")
-        await composer.press("Enter")
-        async with asyncio.timeout(15):
-            response = await replies.get()
-            command = await source.runner.commands.get()
-            assert (await app.replay_held()).cursor >= 5
-        assert response.status == 200
-        assert dispatched_command_id(await response.text()) == command.command_id
-        assert source.entries[4].event.command_admitted.command == command
-        async with page.expect_event("requestfailed", predicate=lambda request: request.url == response.url):
-            drop_reply.set()
-        pending = page.get_by_role("region", name="Input messages")
-        # The lost reply leaves the admission unconfirmed until the thread's history shows it.
-        await expect(pending.locator('[data-stage="unconfirmed"]')).to_be_visible()
+        async with held_submit_reply(page) as (replies, drop_reply):
+            composer = message_composer(page)
+            await composer.fill("Test input pending across Electric reconnect")
+            await composer.press("Enter")
+            async with asyncio.timeout(15):
+                response = await replies.get()
+                command = await source.runner.commands.get()
+                assert (await app.replay_held()).cursor >= 5
+            assert response.status == 200
+            assert dispatched_command_id(await response.text()) == command.command_id
+            assert source.entries[4].event.command_admitted.command == command
+            async with page.expect_event("requestfailed", predicate=lambda request: request.url == response.url):
+                drop_reply.set()
+            pending = page.get_by_role("region", name="Input messages")
+            # The lost reply leaves the admission unconfirmed until the thread's history shows it.
+            await expect(pending.locator('[data-stage="unconfirmed"]')).to_be_visible()
 
-        # Interrupt real shape delivery. The published Electric client must retry its own
-        # handle/offset, without a document reload or an Agentplane event replay reducer.
-        async with page.expect_request(lambda request: "/sync/entities?" in request.url) as reconnecting:
-            app.disconnect_replay()
-            for text in (" and disconnected delta A", " and disconnected delta B"):
-                source.append(event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="test-browser-item", text=text)))
-        reconnect = await reconnecting.value
-        continuation = parse_qs(urlsplit(reconnect.url).query)
-        assert continuation["handle"]
-        assert continuation["offset"] != ["-1"]
-        async with asyncio.timeout(15):
-            assert (await app.replay_held()).cursor >= 5
-        assert await document.evaluate("original => original === document")
-        await expect(pending.locator("[data-command-id]")).to_have_attribute("data-command-id", command.command_id)
-        await expect(pending.locator('[data-stage="unconfirmed"]')).to_be_visible()
-        await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
+            # Interrupt real shape delivery. The published Electric client must retry its own
+            # handle/offset, without a document reload or an Agentplane event replay reducer.
+            async with page.expect_request(lambda request: "/sync/entities?" in request.url) as reconnecting:
+                app.disconnect_replay()
+                for text in (" and disconnected delta A", " and disconnected delta B"):
+                    source.append(
+                        event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="test-browser-item", text=text))
+                    )
+            reconnect = await reconnecting.value
+            continuation = parse_qs(urlsplit(reconnect.url).query)
+            assert continuation["handle"]
+            assert continuation["offset"] != ["-1"]
+            async with asyncio.timeout(15):
+                assert (await app.replay_held()).cursor >= 5
+            assert await document.evaluate("original => original === document")
+            await expect(pending.locator("[data-command-id]")).to_have_attribute("data-command-id", command.command_id)
+            await expect(pending.locator('[data-stage="unconfirmed"]')).to_be_visible()
+            await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
 
-        app.release_replay()
-        await expect(
-            page.get_by_text("Test retained prefix and disconnected delta A and disconnected delta B", exact=True)
-        ).to_have_count(1)
-        await expect_pending_message_bubble(page, command.submit_input.text)
-        source.confirm_input(command, message_id="test-input-after-electric-reconnect")
-        await expect(page.locator(".transcript-user-bubble .transcript-verbatim")).to_have_text(
-            command.submit_input.text
-        )
-        await expect(pending).to_have_count(0)
-        assert await document.evaluate("original => original === document")
-        assert len(submissions) == 1
-        assert source.runner.commands.empty()
-        (thread,) = await thread_browser.store.list_threads(sandbox=SANDBOX)
-        await expect_archived_events(thread_browser.event_logs, thread.id, source.entries)
+            app.release_replay()
+            await expect(
+                page.get_by_text("Test retained prefix and disconnected delta A and disconnected delta B", exact=True)
+            ).to_have_count(1)
+            await expect_pending_message_bubble(page, command.submit_input.text)
+            source.confirm_input(command, message_id="test-input-after-electric-reconnect")
+            await expect(page.locator(".transcript-user-bubble .transcript-verbatim")).to_have_text(
+                command.submit_input.text
+            )
+            await expect(pending).to_have_count(0)
+            assert await document.evaluate("original => original === document")
+            assert len(submissions) == 1
+            assert source.runner.commands.empty()
+            (thread,) = await thread_browser.store.list_threads(sandbox=SANDBOX)
+            await expect_archived_events(thread_browser.event_logs, thread.id, source.entries)
     finally:
-        drop_reply.set()
-        await page.unroute_all(behavior="wait")
         await document.dispose()
 
 
