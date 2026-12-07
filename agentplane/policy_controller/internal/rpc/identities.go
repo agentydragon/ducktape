@@ -194,6 +194,36 @@ func (s *Service) GrantIdentityPolicyBinding(ctx context.Context, request *polic
 	return &policypb.GrantIdentityPolicyBindingResponse{Binding: message}, nil
 }
 
+func (s *Service) RevokeIdentityPolicyBinding(ctx context.Context, request *policypb.RevokeIdentityPolicyBindingRequest) (*policypb.RevokeIdentityPolicyBindingResponse, error) {
+	if request.GetIdentityName() == "" || request.GetIdentityUid() == "" || request.GetBindingName() == "" || request.GetBindingUid() == "" {
+		return nil, status.Error(codes.InvalidArgument, "Identity and PolicyBinding names and UIDs are required")
+	}
+	identity, err := s.getIdentity(ctx, request.GetIdentityName(), errIdentityNotFound)
+	if err != nil {
+		return nil, err
+	}
+	if identity.UID != request.GetIdentityUid() || identity.DeletionRequested != nil {
+		return nil, status.Error(codes.NotFound, "Identity not found")
+	}
+	binding, err := s.getBinding(ctx, request.GetBindingName())
+	if err != nil {
+		return nil, err
+	}
+	if string(binding.UID) != request.GetBindingUid() || binding.ResourceVersion == "" {
+		return nil, status.Error(codes.Aborted, "PolicyBinding changed; refresh the Identity view")
+	}
+	if _, managed := binding.Labels[policyapi.FluxKustomizationNameLabel]; managed {
+		return nil, status.Error(codes.Aborted, "PolicyBinding is managed by Flux")
+	}
+	if binding.Labels[policyapi.IdentityUIDLabel] != identity.UID || binding.Spec.Subject.Identity == nil || binding.Spec.Subject.Identity.Name != identity.Name || len(binding.OwnerReferences) != 0 {
+		return nil, status.Error(codes.Aborted, "PolicyBinding is not owned by this Identity")
+	}
+	if err := s.removeBinding(ctx, binding, true); err != nil {
+		return nil, err
+	}
+	return &policypb.RevokeIdentityPolicyBindingResponse{}, nil
+}
+
 // keyedBindingName is the one name a grant keyed by key on identity takes, so that a retry meets the binding the
 // first call created. It derives from the Identity's UID as well, so a same-named successor's grants never collide
 // with a predecessor's that garbage collection has yet to remove.

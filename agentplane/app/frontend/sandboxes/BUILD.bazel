@@ -170,25 +170,6 @@ ts_library(
 )
 
 ts_library(
-    name = "policy_bindings",
-    srcs = ["policy_bindings.tsx"],
-    tsconfig = TSCONFIG,
-    deps = [
-        ":client",
-        "//:node_modules/@mantine/core",
-        "//:node_modules/@types/react",
-        "//:node_modules/react",
-        "//agentplane/app/frontend/app_config:client",
-        "//agentplane/app/frontend/policy:table",
-        "//agentplane/app/frontend/policy:watch",
-        "//agentplane/app/frontend/transport:client",
-        "//agentplane/policy/v1:policy_service_pb",
-        "//agentplane/proto:identity_pb",
-        "//util/frontend:help_tooltip",
-    ],
-)
-
-ts_library(
     name = "sandbox_console",
     srcs = ["sandbox_console.tsx"],
     tsconfig = TSCONFIG,
@@ -256,7 +237,6 @@ ts_library(
         ":identity",
         ":lifecycle",
         ":live",
-        ":policy_bindings",
         ":sandbox_console",
         ":sandbox_status_view",
         "//:node_modules/@bufbuild/protobuf",
@@ -272,6 +252,7 @@ ts_library(
         "//agentplane/app/frontend/observability:trace_search",
         "//agentplane/app/frontend/observability:tracing",
         "//agentplane/app/frontend/policy:effective_sets",
+        "//agentplane/app/frontend/policy:table",
         "//agentplane/app/frontend/policy:watch",
         "//agentplane/app/frontend/sandboxes:sandbox_status",
         "//agentplane/app/frontend/sessions:client",

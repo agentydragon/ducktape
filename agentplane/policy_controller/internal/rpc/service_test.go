@@ -902,6 +902,36 @@ func TestGrantIdentityPolicyBindingRefusesAnotherIncarnationAndUnknownSets(t *te
 	}
 }
 
+func TestRevokeIdentityPolicyBindingChecksIncarnations(t *testing.T) {
+	identity := testIdentity("launch-a")
+	api, _ := fixture(t, identity, policySet("base"))
+	grant, err := api["app"].GrantIdentityPolicyBinding(testContext(t), &policypb.GrantIdentityPolicyBindingRequest{
+		IdentityName: identity.Name, IdentityUid: string(identity.UID), PolicySets: []string{"base"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := &policypb.RevokeIdentityPolicyBindingRequest{
+		IdentityName: identity.Name, IdentityUid: string(identity.UID), BindingName: grant.Binding.Identity.Name, BindingUid: grant.Binding.Identity.Uid,
+	}
+	request.IdentityUid = "previous"
+	if _, err := api["app"].RevokeIdentityPolicyBinding(testContext(t), request); status.Code(err) != codes.NotFound {
+		t.Fatalf("stale identity: %v", err)
+	}
+	request.IdentityUid = string(identity.UID)
+	request.BindingUid = "previous"
+	if _, err := api["app"].RevokeIdentityPolicyBinding(testContext(t), request); status.Code(err) != codes.Aborted {
+		t.Fatalf("stale binding: %v", err)
+	}
+	request.BindingUid = grant.Binding.Identity.Uid
+	if _, err := api["app"].RevokeIdentityPolicyBinding(testContext(t), request); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api["app"].RevokeIdentityPolicyBinding(testContext(t), request); status.Code(err) != codes.NotFound {
+		t.Fatalf("already deleted: %v", err)
+	}
+}
+
 type bindingFrames struct {
 	grpc.ServerStream
 	frames []*policypb.WatchPolicyBindingsResponse
