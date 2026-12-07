@@ -8,6 +8,8 @@ import EditorInit.Numbers
 import EditorInit.Text
 import EsmSplit.CoreJS.ApplyArrayLike
 import EsmSplit.CoreJS.ArrayCallbacks
+import EsmSplit.CoreJS.ArrayConcat
+import EsmSplit.CoreJS.ArrayPush
 import EsmSplit.CoreJS.ArrayFlat
 import EsmSplit.CoreJS.ArrayIncludes
 import EsmSplit.CoreJS.MessageChannels
@@ -35,6 +37,8 @@ inductive Continuation where
   | optionKind (receiver : WVal) (args : List WVal) (kind : String)
   | ownEnumeration (pending : OwnEnumeration.Pending)
   | arrayCallbacks (p : ArrayCallbacks.Pending)
+  | arrayConcat (p : ArrayConcat.Pending)
+  | arrayPush (p : ArrayPush.Pending)
   | arrayFlat (p : ArrayFlat.Pending)
   | arrayIncludes (p : ArrayIncludes.Pending)
   | setIteration (p : SetMethods.Pending)
@@ -310,6 +314,8 @@ def page (origin : String) (deployment : Deployment) : World where
         | some result => continueWith .arrayIncludes s result
         | none => (.unknown "unsupported Array.prototype.includes arguments", s)
       else if let some next := ArrayCallbacks.start fn self args then continueWith .arrayCallbacks s next
+      else if let some next := ArrayConcat.start fn self args then continueWith .arrayConcat s next
+      else if let some next := ArrayPush.start fn self args then continueWith .arrayPush s next
       else if let some next := ArrayFlat.start fn self args then continueWith .arrayFlat s next else
       match ([("intrinsic.Object.create", Prim.create),
               ("intrinsic.Object.defineProperty", Prim.defineProperty),
@@ -346,6 +352,8 @@ def page (origin : String) (deployment : Deployment) : World where
       | .ownEnumeration pending :: rest =>
         continueWith .ownEnumeration {s with pending := rest} (OwnEnumeration.resume pending (.value v))
       | .arrayCallbacks p :: rest => continueWith .arrayCallbacks {s with pending := rest} (ArrayCallbacks.resume p v)
+      | .arrayConcat p :: rest => continueWith .arrayConcat {s with pending := rest} (ArrayConcat.resume p v)
+      | .arrayPush p :: rest => continueWith .arrayPush {s with pending := rest} (ArrayPush.resume p v)
       | .arrayFlat p :: rest => continueWith .arrayFlat {s with pending := rest} (ArrayFlat.resume p v)
       | .arrayIncludes p :: rest => continueWith .arrayIncludes {s with pending := rest} (ArrayIncludes.resume p (.value v))
       | .setIteration p :: rest => continueWith .setIteration {s with pending := rest} (SetMethods.resume p (.value v))
