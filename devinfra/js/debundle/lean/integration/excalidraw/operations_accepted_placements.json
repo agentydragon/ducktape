@@ -1386,5 +1386,20 @@
     "chunk": "vendor/clsx_lib",
     "owner": "clsx",
     "units": [0, 1]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/_excalidraw/laser_pointer/dist/src/index",
+    "units": [782, 783]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/_excalidraw/laser_pointer/dist/src/math",
+    "units": [785, 786, 787, 788, 789, 790, 791, 792, 793, 794, 795, 796, 797]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/_excalidraw/laser_pointer/dist/src/simplify",
+    "units": [798]
   }
 ]
