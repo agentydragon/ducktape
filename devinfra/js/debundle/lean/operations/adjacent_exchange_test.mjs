@@ -131,20 +131,35 @@ test("refuse the same assignment when the receiver inherits from Object.prototyp
   assert.equal(existsSync(out), false);
 });
 
-test("advance a string enum IIFE returning its own null-prototype receiver across a log", () => {
+for (const fallback of ["{ __proto__: null }", "Kind || { __proto__: null }"]) {
+  test(`advance a string enum returning its fresh ${fallback} receiver across a log`, () => {
+    const source = [
+      'console.log("before");',
+      `var Kind = (e => (e.enumMember = "label", e))(${fallback});`,
+      'console.log(Object.hasOwn(Kind, "enumMember"), Object.getPrototypeOf(Kind) === null);',
+      "export { Kind };",
+    ].join("\n");
+    const { entry, out, run } = split(source, [1]);
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    const host = path.join(path.dirname(entry), "setter.mjs");
+    writeFileSync(host, 'Object.defineProperty(Object.prototype, "enumMember", { set() { throw Error(); } });');
+    const before = observeModule(entry, host);
+    assert.deepEqual(before, { output: "before\ntrue true\n", exports: { Kind: { enumMember: "label" } } });
+    assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), before);
+  });
+}
+
+test("a prior write to the enum cell can select an existing receiver", () => {
   const source = [
+    "Kind = { set enumMember(v) { console.log(v); } };",
     'console.log("before");',
-    'var Kind = (e => (e.enumMember = "label", e))({ __proto__: null });',
-    'console.log(Object.hasOwn(Kind, "enumMember"), Object.getPrototypeOf(Kind) === null);',
-    "export { Kind };",
+    'var Kind = (e => (e.enumMember = "label", e))(Kind || { __proto__: null });',
   ].join("\n");
-  const { entry, out, run } = split(source, [1]);
-  assert.equal(run.status, 0, run.stdout + run.stderr);
-  const host = path.join(path.dirname(entry), "setter.mjs");
-  writeFileSync(host, 'Object.defineProperty(Object.prototype, "enumMember", { set() { throw Error(); } });');
-  const before = observeModule(entry, host);
-  assert.deepEqual(before, { output: "before\ntrue true\n", exports: { Kind: { enumMember: "label" } } });
-  assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), before);
+  const { entry, out, run } = split(source, [0, 2]);
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.equal(JSON.parse(run.stdout).status, "rejected");
+  assert.equal(existsSync(out), false);
+  assert.deepEqual(observeModule(entry), { output: "before\nlabel\n", exports: {} });
 });
 
 test("reject an enum arrow writing a different receiver even with a null-prototype argument", () => {
