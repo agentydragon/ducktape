@@ -22,6 +22,76 @@
     "units": [875, 876]
   },
   {
+    "chunk": "main",
+    "owner": "packages/excalidraw/element/sortelements",
+    "units": [859, 860, 861]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/scene/zoom",
+    "units": [957]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/renderer/roundrect",
+    "units": [1002]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/align",
+    "units": [1010, 1011]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/distribute",
+    "units": [1020]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/queue",
+    "units": [1069]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/dialog",
+    "units": [1150]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/deburr",
+    "units": [1156, 1157, 1158, 1162, 1163]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/gesture",
+    "units": [1205, 1206, 1207]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/scene/scrollbars",
+    "units": [1242, 1243, 1244, 1246]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/ttddialog/common",
+    "units": [1351]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/stats/utils",
+    "units": [1381, 1382, 1383]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/animation-frame-handler",
+    "units": [1517]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/mermaid",
+    "units": [1523]
+  },
+  {
     "chunk": "editor",
     "owner": "packages/excalidraw/constants",
     "units": [
@@ -153,5 +223,30 @@
     "chunk": "editor",
     "owner": "packages/excalidraw/scene/comparisons",
     "units": [1218, 1219, 1220, 1221, 1222, 1223, 1224]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/scene/export",
+    "units": [1545]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/renderer/helpers",
+    "units": [1525]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/element/embeddable",
+    "units": [1476, 1477, 1478, 1479, 1480, 1481, 1482, 1483, 1484, 1485, 1486, 1487, 1490]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/data/url",
+    "units": [1413]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/renderer/rendersnaps",
+    "units": [1470, 1471]
   }
 ]

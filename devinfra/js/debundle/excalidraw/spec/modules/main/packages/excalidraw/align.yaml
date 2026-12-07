@@ -1,0 +1,23 @@
+# Upstream owner: packages/excalidraw/align.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var alignElements = (elements, elementsMap, alignment, scene) => {
+        STMT_LIST;
+        return EXPR.flatMap(group => {
+          let translation = calculateTranslation(group, EXPR, alignment);
+          return group.map(element => {
+            STMT_LIST;
+            return (EXPR(element, scene.getNonDeletedElementsMap(), { simultaneouslyUpdated: group }), EXPR);
+          });
+        });
+      };
+    bindings:
+      - alignElements
+
+  - match: |
+      var calculateTranslation = (group, selectionBoundingBox, { axis: axis, position: position }) => {
+        let DECLARATORS, [min, max] = axis === "x" ? ["minX", "maxX"] : ["minY", "maxY"], DECLARATORS_AFTER;
+        return EXPR;
+      };
+    bindings:
+      - calculateTranslation

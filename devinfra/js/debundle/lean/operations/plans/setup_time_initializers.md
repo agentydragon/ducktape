@@ -124,12 +124,27 @@ Size: ~450 lines, 5 files (`StandIn.lean`, `StandInSummary`, `WrapperMove.lean`,
 Check the inline callee, argument and writes at both positions in the linked schedule. A generated string enum such as `var Kind = (e => (e.flag = "on", e))(Kind || {})` needs all of the following:
 
 - `Kind` is falsy on entry, so the argument allocates in the pivot's region. A truthy value reuses an existing receiver.
-- Every assignment targets that fresh object with a primitive key. On the first write of each key, ordinary assignment consults the prototype chain. An inherited setter can call the host and an inherited read-only property can throw. An existing writable own data slot or an established absence of an interfering inherited property discharges this lookup.
+- Every assignment targets that fresh object with a primitive key. On the first write of each key, ordinary assignment consults the prototype chain. An inherited setter can call the host and an inherited read-only property can throw. An existing writable own data slot, a null prototype, or an established absence of an interfering inherited property discharges this lookup. An empty ordinary object needs the prototype fact in both schedules. Sealing modeled writes alone does not establish the initial host realm's properties or preserve the premise across host calls.
 - The callee returns the receiver and completes normally above a checked fuel bound. Its call frame and allocations stay in the pivot's region.
 
-The [initializer effects test](../initializer_effects_test.mjs) installs an inherited setter for an ordinary enum key and observes its call before or after a log depending on schedule. The setter keeps every global binding promised by `standard-globals`. The same test exercises a computed class key, a heritage call, array iteration, inherited enumerable keys and a replaced `Map.prototype.set`.
+The [initializer effects test](../initializer_effects_test.mjs) observes reordered output with an inherited setter installed by the host or the bundle, an inherited read-only property, and a truthy enum binding whose own setter runs. These cases satisfy `standard-globals`. The same test exercises a computed class key, a heritage call, array iteration, inherited enumerable keys and a replaced `Map.prototype.set`.
 
 Plug into `localPivotOk`/`completionChecked` (enum reads its own `var`: `varPivot` path). Fuel: per-unit fuel is unchanged by moves (`runUnits` gives each unit the same `n`); below `bound` the result is `.fuel` in both orders. Size: ~400 lines, 4 files. Excalidraw editor: `Dn` (`charWidth`), `O8`, enum `H8`, memoizers `DM`, `K_`; `nn` (`self`/`top`) and main `hw` (React version) read the host and stay out.
+
+### Array spread of dense tables
+
+Own array indices establish its entries. Spread still reads the array's
+`[Symbol.iterator]` and the iterator's `next`, which are writable, and a custom
+iterator can run code or yield other values. `standard-globals` supplies
+neither iterator fact. Advancing a dense array spread would need to check its
+source and iterator state in the linked prefixes at both positions.
+
+The [array spread fixture](../fixtures/array_spread/) extracts a dense extension
+table and a spread into separate modules. The worker depends on the module
+that patches its iterator, preserving the patch before the spread. The
+[initializer effects test](../initializer_effects_test.mjs) checks the resulting
+log and exports in Node, then requests an import order that runs the spread
+before the patch and checks that Operations refuses it.
 
 ### D2. Intrinsic collections with an array-literal argument (host promises)
 

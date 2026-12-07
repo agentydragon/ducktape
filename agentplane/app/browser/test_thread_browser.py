@@ -163,10 +163,11 @@ async def test_archived_thread_page_survives_deleted_sandbox_and_reload(
         assert scope == f"{ingress.url}/"
         await expect(
             page.get_by_text(
-                "Sandbox no longer exists. Showing archived Thread history; controls are disabled.", exact=True
+                "Sandbox no longer exists. Showing archived Thread history; sending and runtime controls are unavailable.",
+                exact=True,
             )
         ).to_be_visible()
-        await expect(message_composer(page)).to_be_disabled()
+        await expect(message_composer(page)).to_be_enabled()
         await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_disabled()
         await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_disabled()
         await expect(page.get_by_role("img", name="Streaming", exact=True)).to_have_count(0)
@@ -177,7 +178,8 @@ async def test_archived_thread_page_survives_deleted_sandbox_and_reload(
         await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
         await expect(
             page.get_by_text(
-                "Sandbox no longer exists. Showing archived Thread history; controls are disabled.", exact=True
+                "Sandbox no longer exists. Showing archived Thread history; sending and runtime controls are unavailable.",
+                exact=True,
             )
         ).to_be_visible()
         await expect(page.get_by_role("navigation").get_by_text("Test archived thread", exact=True)).to_be_visible()
@@ -1138,6 +1140,51 @@ async def test_browser_replays_streams_and_reloads_one_exact_thread(thread_brows
     await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_disabled()
     (thread,) = await thread_browser.store.list_threads(sandbox=SANDBOX)
     assert await thread_browser.event_logs.events(thread.id, limit=100) == source.entries
+
+
+async def test_composer_drafts_fork_across_tabs_and_restore_offline(thread_browser: ThreadBrowser) -> None:
+    page = thread_browser.page
+    await thread_browser.start_replay()
+    composer = message_composer(page)
+    drafts = page.get_by_role("button", name=re.compile(r"^Drafts"))
+    path = "**/upstream/app/v1/threads/*/drafts"
+
+    def saved(response: Response) -> bool:
+        return response.request.method == "POST" and response.url.endswith("/drafts") and response.ok
+
+    await expect(drafts).to_be_visible()
+    async with page.expect_response(saved):
+        await composer.fill("Original draft from the first tab")
+
+    second = await page.context.new_page()
+    try:
+        await second.goto(page.url)
+        second_composer = message_composer(second)
+        second_drafts = second.get_by_role("button", name=re.compile(r"^Drafts"))
+        await expect(second_drafts).to_contain_text("(1)")
+        await second_drafts.click()
+        await second.get_by_role("menuitem", name=re.compile("Original draft")).click()
+        await expect(second_composer).to_have_value("Original draft from the first tab")
+
+        async with page.expect_response(saved):
+            await composer.fill("Online edit in the first tab")
+        await expect(second_composer).to_have_value("Original draft from the first tab")
+
+        await second.route(path, lambda route: route.abort())
+        await second_composer.fill("Independent edit in the second tab")
+        await expect(second.get_by_text("Draft sync unavailable", exact=False)).to_be_visible()
+        await second.unroute(path)
+        async with second.expect_response(saved):
+            await second.evaluate("window.dispatchEvent(new Event('online'))")
+        await expect(second.get_by_text("Saved as a separate draft", exact=True)).to_be_visible()
+        await expect(second_drafts).to_contain_text("(2)")
+        await expect(composer).to_have_value("Online edit in the first tab")
+
+        await second.reload()
+        await expect(second_composer).to_have_value("Independent edit in the second tab")
+        await expect(second_drafts).to_contain_text("(2)")
+    finally:
+        await second.close()
 
 
 async def test_history_updates_do_not_reload_thread_metadata(thread_browser: ThreadBrowser) -> None:
@@ -2582,7 +2629,10 @@ async def test_ahead_snapshot_is_not_a_thread_or_effective_model(thread_browser:
     page = thread_browser.page
     await expect(page.get_by_role("status")).to_have_text("Loading thread…")
     await expect(page.locator('[aria-label="Model"]:enabled')).to_have_count(0)
-    await expect(page.locator("textarea:enabled")).to_have_count(0)
+    composer = message_composer(page)
+    await expect(composer).to_be_editable()
+    await composer.fill("Draft while the thread loads")
+    await expect(page.get_by_role("button", name="Send", exact=True)).to_be_disabled()
     await expect(page.locator('[aria-label="Interrupt"]:enabled')).to_have_count(0)
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(0)
     (thread,) = await thread_browser.store.list_threads(sandbox=SANDBOX)
@@ -2593,7 +2643,7 @@ async def test_ahead_snapshot_is_not_a_thread_or_effective_model(thread_browser:
     await expect(page.get_by_role("status")).to_have_count(0)
     await expect(page.get_by_role("combobox", name="Model", exact=True)).to_have_value("Test Model Before")
     await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_enabled()
-    await expect(message_composer(page)).to_be_enabled()
+    await expect(composer).to_have_value("Draft while the thread loads")
     await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_enabled()
     assert await thread_browser.event_logs.events(thread.id, limit=100) == thread_browser.source.entries
 
@@ -2613,7 +2663,7 @@ async def test_an_unfoldable_suffix_stops_browser_without_replacing_verified_his
     await expect(page.get_by_role("alert")).to_contain_text("Showing verified history through event 4")
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
     await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_disabled()
-    await expect(message_composer(page)).to_be_disabled()
+    await expect(message_composer(page)).to_be_enabled()
     await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_disabled()
     (thread,) = await thread_browser.store.list_threads(sandbox=SANDBOX)
     assert await thread_browser.event_logs.last_cursor(thread.id) == 4
@@ -2656,7 +2706,7 @@ async def test_unknown_projection_failure_keeps_verified_history_and_stops_brows
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
     await expect(composer).to_have_value(draft)
     await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_disabled()
-    await expect(composer).to_be_disabled()
+    await expect(composer).to_be_enabled()
     await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_disabled()
     await page.screenshot(path=undeclared_outputs_dir() / "unknown-projection-failure-retained.png")
 
@@ -2666,7 +2716,7 @@ async def test_unknown_projection_failure_keeps_verified_history_and_stops_brows
     await expect(failure).not_to_contain_text("Rejected event")
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
     await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_disabled()
-    await expect(composer).to_be_disabled()
+    await expect(composer).to_be_enabled()
     await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_disabled()
     assert await thread_browser.event_logs.events(thread.id, limit=100) == source.entries
 

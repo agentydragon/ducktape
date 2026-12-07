@@ -515,7 +515,7 @@ async def test_session_suspended_sandbox(view: VisualPage, app: AgentplaneFixtur
     await app.mount_thread(SUSPENDED_THREAD)
     await view.page.wait_for_selector('[aria-label="Environment down · Sandbox suspended"]', state="attached")
     field = view.page.get_by_role("textbox", name="Message")
-    await expect(field).to_be_disabled()
+    await expect(field).to_be_editable()
     await expect(field).to_have_attribute(
         "placeholder",
         "Sandbox is suspended. Wake on message is off; submitted commands stay queued until you resume it manually.",
@@ -525,6 +525,9 @@ async def test_session_suspended_sandbox(view: VisualPage, app: AgentplaneFixtur
     await expect(view.page.get_by_role("button", name="Send")).to_have_count(0)
     await expect(view.page.get_by_role("button", name="Resume Sandbox")).to_be_visible()
     await view.page.wait_for_selector('[data-thread-anchor="34"]', state="attached")
+    await field.fill("Pick up the rollout review after resuming.")
+    await field.press("Enter")
+    await expect(field).to_have_value("Pick up the rollout review after resuming.")
     await view.capture()
 
 

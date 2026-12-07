@@ -357,10 +357,24 @@ ts_library(
 )
 
 ts_library(
+    name = "composer_drafts",
+    srcs = ["composer_drafts.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/app:app_service_pb",
+        "//agentplane/app/frontend/transport:client",
+    ],
+)
+
+ts_library(
     name = "composer",
     srcs = ["composer.tsx"],
     tsconfig = TSCONFIG,
     deps = [
+        ":composer_drafts",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
@@ -439,6 +453,7 @@ ts_library(
         ":client",
         ":command_delivery_history",
         ":composer",
+        ":composer_drafts",
         ":conversation",
         ":conversation_css",
         ":harness_behavior",

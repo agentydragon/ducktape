@@ -464,7 +464,7 @@ private def deferredClosureMove? (promises : List HostPromise) (ready : State Wo
 inert body step, even a crossed unit that calls the function commutes with it.
 An allocating initializer uses the region and capture checks, with one narrow
 deferred-closure case for a closure that cannot run during the crossed window. -/
-private def checkMove (promises : List HostPromise) (ready : State World.probe)
+private def checkDirectMove (promises : List HostPromise) (ready : State World.probe)
     (incoming : Thunk (Option (IncomingRegions ready)))
     (pre crossed suffix : List PreparedUnit) (pivot : PreparedUnit) :
     Except StructuralRefusal
@@ -521,6 +521,51 @@ private def checkMove (promises : List HostPromise) (ready : State World.probe)
     match deferredClosureMove? promises ready incoming pre crossed suffix pivot localStep region0 with
     | some ⟨agreed⟩ => return ⟨agreed⟩
     | none => throw refusal
+
+/-- A prefix declaration captures the pivot, but may itself be postponed.
+For prefix `left ++ [observer] ++ rest`, postpone the observer after the entire
+exchange in both orders. Each temporary move checks completion and isolation
+of the observer against all intervening units, including the pivot. Thus an
+early call, escaped alias, or eager read cannot disappear from the check. -/
+private def postponePrefixCapture? (promises : List HostPromise) (ready : State World.probe)
+    (incoming : Thunk (Option (IncomingRegions ready))) (pre crossed suffix : List PreparedUnit)
+    (pivot : PreparedUnit) (id : Nat) :
+    Option (PLift (Agrees true promises ready (original (pre ++ crossed ++ [pivot] ++ suffix))
+      (original (pre ++ [pivot] ++ crossed ++ suffix)))) := do
+  let other := fun u : PreparedUnit => u.unit.id != id
+  let left := pre.takeWhile other
+  match tail : pre.dropWhile other with
+  | [] => none
+  | observer :: rest => do
+    guard (observer.unit.stmt matches .decl _ _ (.func _) | .decl _ _ (.cls ..))
+    have split : pre = left ++ observer :: rest := by
+      rw [← tail]
+      exact (List.takeWhile_append_dropWhile (p := other) (l := pre)).symm
+    let ⟨source⟩ ← (checkDirectMove promises ready incoming left (rest ++ crossed ++ [pivot])
+      suffix observer).toOption
+    let ⟨exchange⟩ ← (checkDirectMove promises ready incoming (left ++ rest) crossed
+      (observer :: suffix) pivot).toOption
+    let ⟨candidate⟩ ← (checkDirectMove promises ready incoming left (rest ++ [pivot] ++ crossed)
+      suffix observer).toOption
+    return ⟨by
+      rw [split]
+      simp only [original, List.map_append, List.map_cons, List.map_nil, List.append_assoc,
+        List.cons_append, List.nil_append] at source exchange candidate ⊢
+      exact source.symm.trans (exchange.trans candidate)⟩
+
+private def checkMove (promises : List HostPromise) (ready : State World.probe)
+    (incoming : Thunk (Option (IncomingRegions ready))) (pre crossed suffix : List PreparedUnit)
+    (pivot : PreparedUnit) :
+    Except StructuralRefusal (PLift (Agrees true promises ready (original (pre ++ crossed ++ [pivot] ++ suffix))
+      (original (pre ++ [pivot] ++ crossed ++ suffix)))) := do
+  match checkDirectMove promises ready incoming pre crossed suffix pivot with
+  | .ok proof => return proof
+  | .error why =>
+    if let some ⟨.movedAllocation .., .windowScope ⟨id, .alreadyEvaluated⟩ (.captures ..)⟩ :=
+        why.regionWitness? then
+      if let some proof := postponePrefixCapture? promises ready incoming pre crossed suffix pivot id then
+        return proof
+    throw why
 
 /-- Move an ordered run across the same crossed code one declaration at a time.
 Each check sees the prefix produced by the previous one. -/
