@@ -207,7 +207,7 @@
   {
     "chunk": "editor",
     "owner": "packages/utils/geometry/shape",
-    "units": [1132]
+    "units": [1132, 1137, 1138, 1139]
   },
   {
     "chunk": "editor",
@@ -232,7 +232,7 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/renderer/helpers",
-    "units": [1525]
+    "units": [1524, 1525, 1526]
   },
   {
     "chunk": "editor",
@@ -242,7 +242,7 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/data/url",
-    "units": [1413]
+    "units": [1413, 1414]
   },
   {
     "chunk": "main",
@@ -318,5 +318,80 @@
     "chunk": "main",
     "owner": "packages/excalidraw/components/helpdialog",
     "units": [1256, 1257]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/utils/collision",
+    "units": [1141]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/points",
+    "units": [1245, 1246]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/element/containercache",
+    "units": [1390, 1391, 1392, 1393]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/element/image",
+    "units": [1512, 1513, 1514, 1515, 1516]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/binaryheap",
+    "units": [1551]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/utils/withinbounds",
+    "units": [1638, 1639, 1640, 1641, 1642, 1643]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/utils/bbox",
+    "units": [1645, 1646, 1647, 1648, 1649, 1650, 1651]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/scene/selection",
+    "units": [1680, 1684, 1686]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/actions/register",
+    "units": [1415, 1416]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/cursor",
+    "units": [1422, 1423]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/element/binding",
+    "units": [1278, 1279, 1320]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/element/textelement",
+    "units": [1401, 1403]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/frame",
+    "units": [1658, 1659, 1660, 1679]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/element/showselectedshapeactions",
+    "units": [1743]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/element/elementlink",
+    "units": [1527, 1528, 1529, 1530, 1531]
   }
 ]

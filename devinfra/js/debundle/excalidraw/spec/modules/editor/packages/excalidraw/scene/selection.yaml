@@ -1,0 +1,20 @@
+# Upstream owner: packages/excalidraw/scene/selection.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var excludeElementsInFramesFromSelection = selected => {
+        let frames = new Set;
+        return selected.forEach(element => { isFrameLikeElement(element) && frames.add(element.id); }), selected.filter(element => !(element.frameId && frames.has(element.frameId)));
+      };
+    bindings:
+      - excludeElementsInFramesFromSelection
+  - match: |
+      var getCommonAttributeOfSelectedElements = (elements, state, getAttribute) => {
+        let attributes = Array.from(new Set(EXPR(elements, state).map(element => getAttribute(element))));
+        return attributes.length === 1 ? attributes[0] : null;
+      };
+    bindings:
+      - getCommonAttributeOfSelectedElements
+  - match: |
+      var getTargetElements = (elements, state) => state.editingTextElement ? [state.editingTextElement] : state.newElement ? [state.newElement] : EXPR(elements, state, {includeBoundTextElement: !0});
+    bindings:
+      - getTargetElements

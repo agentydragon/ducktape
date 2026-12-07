@@ -1,0 +1,15 @@
+# Upstream owner: packages/utils/collision.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var isPointInShape = (point, shape) => {
+        switch (shape.type) {
+          case CASE_REST:
+          case "line": return !1;
+          case "curve": return !1;
+          case CASE_REST:
+          case "polycurve": return !1;
+          default: throw Error(`shape ${shape} is not implemented`);
+        }
+      };
+    bindings:
+      - isPointInShape

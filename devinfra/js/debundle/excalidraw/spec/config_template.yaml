@@ -43,6 +43,21 @@ import_order:
     - packages/excalidraw/scene/comparisons
     - packages/excalidraw/fonts/fontmetadata
     - packages/excalidraw/element/heading
+    - packages/utils/collision
+    - packages/excalidraw/points
+    - packages/excalidraw/element/containercache
+    - packages/excalidraw/element/image
+    - packages/excalidraw/binaryheap
+    - packages/utils/withinbounds
+    - packages/utils/bbox
+    - packages/excalidraw/scene/selection
+    - packages/excalidraw/actions/register
+    - packages/excalidraw/cursor
+    - packages/excalidraw/element/binding
+    - packages/excalidraw/element/textelement
+    - packages/excalidraw/frame
+    - packages/excalidraw/element/showselectedshapeactions
+    - packages/excalidraw/element/elementlink
   main:
     - packages/excalidraw/renderer/rendersnaps
     - vendor/jotai/esm/vanilla

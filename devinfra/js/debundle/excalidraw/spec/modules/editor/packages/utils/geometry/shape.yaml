@@ -8,3 +8,24 @@ source_matches:
       };
     bindings:
       - getCurvePathOps
+
+  - match: |
+      var distanceToEllipse = (point, ellipse) => {
+        let {angle, halfWidth, halfHeight, center} = ellipse, DECLARATORS_REST = null;
+        STMT_LIST;
+      };
+    bindings:
+      - distanceToEllipse
+
+  - match: |
+      var pointOnEllipse = (point, ellipse, threshold = 1e-4) => distanceToEllipse(point, ellipse) <= threshold;
+    bindings:
+      - pointOnEllipse
+
+  - match: |
+      var pointInEllipse = (point, ellipse) => {
+        let {center, angle, halfWidth, halfHeight} = ellipse, DECLARATORS_REST = null;
+        STMT_LIST;
+      };
+    bindings:
+      - pointInEllipse

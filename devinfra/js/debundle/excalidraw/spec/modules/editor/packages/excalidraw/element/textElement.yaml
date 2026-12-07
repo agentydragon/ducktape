@@ -1,0 +1,15 @@
+# Upstream owner: packages/excalidraw/element/textElement.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var getContainerCenter = (element, text, elementsMap) => {
+        if (!isArrowElement(element)) return {x: element.x + element.width / 2, y: element.y + element.height / 2};
+        let points = EXPR.getPointsGlobalCoordinates(element, elementsMap);
+        STMT_LIST;
+      };
+    bindings:
+      - getContainerCenter
+
+  - match: |
+      var getTextElementAngle = (text, container) => !container || isArrowElement(container) ? text.angle : container.angle;
+    bindings:
+      - getTextElementAngle

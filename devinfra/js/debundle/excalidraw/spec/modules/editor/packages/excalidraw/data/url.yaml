@@ -3,3 +3,11 @@ source_matches:
   - match: |
       var isLocalLink = (link) => !!(link?.includes(location.origin) || link?.startsWith("/"));
     bindings: [isLocalLink]
+
+  - match: |
+      var toValidURL = link => {
+        if (link = EXPR(link), link.startsWith("/")) return `${location.origin}${link}`;
+        STMT_LIST;
+      };
+    bindings:
+      - toValidURL

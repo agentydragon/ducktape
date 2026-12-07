@@ -1,0 +1,11 @@
+# Upstream owner: packages/excalidraw/cursor.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var resetCursor = canvas => { canvas && (canvas.style.cursor = ""); };
+    bindings:
+      - resetCursor
+
+  - match: |
+      var setCursor = (canvas, cursor) => { canvas && (canvas.style.cursor = cursor); };
+    bindings:
+      - setCursor

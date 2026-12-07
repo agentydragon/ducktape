@@ -1,0 +1,25 @@
+# Upstream owner: packages/excalidraw/element/image.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var loadHTMLImageElement = dataURL => new Promise((resolve, reject) => {
+        let image = new Image;
+        image.onload = () => { resolve(image); }, image.onerror = error => { reject(error); }, image.src = dataURL;
+      });
+    bindings:
+      - loadHTMLImageElement
+  - match: |
+      var updateImageCache = AST_CONTAINS_STRING("Only images can be added to ImageCache");
+    bindings:
+      - updateImageCache
+  - match: |
+      var getInitializedImageElements = elements => elements.filter(element => isInitializedImageElement(element));
+    bindings:
+      - getInitializedImageElements
+  - match: |
+      var isHTMLSVGElement = node => node?.nodeName.toLowerCase() === "svg";
+    bindings:
+      - isHTMLSVGElement
+  - match: |
+      var normalizeSVG = AST_CONTAINS_STRING("Invalid SVG");
+    bindings:
+      - normalizeSVG
