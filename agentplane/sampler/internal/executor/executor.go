@@ -236,11 +236,12 @@ func (e *Executor) outcomeToolError(ctx context.Context, err error) error {
 				return fmt.Errorf("record unknown process %s outcome after %s transport failure: %w", transportFailure.ProcessID, transportFailure.Method, abandonErr)
 			}
 		}
-		message, encodeErr := executionFailureMessage(executionFailureProjection(transportFailure))
+		failure := executionFailureProjection(transportFailure)
+		message, encodeErr := executionFailureMessage(failure)
 		if encodeErr != nil {
 			return fmt.Errorf("encode observed process failure: %w", encodeErr)
 		}
-		return &ToolOutcomeError{rejection: &toolcontract.Rejection{Message: message}, evidence: executionFailureProjection(transportFailure).intentEvidence()}
+		return &ToolOutcomeError{rejection: &toolcontract.Rejection{Message: message}, evidence: failure.intentEvidence()}
 	}
 	if rejected := transport.FindFailure(err, transport.FailureRejected); rejected != nil {
 		if rejected.Method == transport.MethodProcessRead {
