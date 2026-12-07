@@ -1092,12 +1092,12 @@
   {
     "chunk": "main",
     "owner": "vendor/radix_ui/react_focus_guards/v1_1_1/src/focusguards",
-    "units": [148]
+    "units": [145, 146, 147, 148]
   },
   {
     "chunk": "main",
     "owner": "vendor/radix_ui/react_focus_scope/v1_1_2/src/focus_scope",
-    "units": [151, 152, 153, 154, 157, 158, 159, 160, 161, 162, 163, 165, 166, 167]
+    "units": [149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167]
   },
   {
     "chunk": "main",
@@ -1491,5 +1491,15 @@
     "chunk": "chunk-BLPUKQJE",
     "owner": "generated/esbuild_runtime",
     "units": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_id/v1_1_0/src/id",
+    "units": [168, 169, 170, 171, 172, 173]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_popper/v1_2_2/src/initialization",
+    "units": [174]
   }
 ]

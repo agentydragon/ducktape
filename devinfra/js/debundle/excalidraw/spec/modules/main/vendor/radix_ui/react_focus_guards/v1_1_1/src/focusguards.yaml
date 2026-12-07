@@ -7,3 +7,13 @@ source_matches:
       }
     bindings:
       - createFocusGuard
+
+  - match: |
+      var focusGuardsReact = toESM(requireReact(), 1), focusGuardCount = 0;
+      function useFocusGuards() {
+        focusGuardsReact.useEffect(() => {
+          let guards = document.querySelectorAll("[data-radix-focus-guard]");
+          STMT_LIST;
+        }, []);
+      }
+    bindings: [focusGuardsReact, focusGuardCount, useFocusGuards]
