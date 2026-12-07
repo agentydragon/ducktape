@@ -1,6 +1,12 @@
 # Source: @radix-ui/react-slot/src/slot.tsx (1.1.2).
 source_matches:
   - match: |
+      var dismissableLayerReact = toESM(requireReact(),1);
+      var primitiveReact = toESM(requireReact(),1), primitiveReactDOM = toESM(requireReactDom(),1);
+      var slotReact = toESM(requireReact(),1);
+      var slotJsx = toESM(N(),1), Slot = EXPR;
+    bindings: [slotReact, slotJsx]
+  - match: |
       function mergeProps(slotProps, childProps) {
         let overrideProps = { ...childProps };
         STMT_LIST;
