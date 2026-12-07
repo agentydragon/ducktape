@@ -10,19 +10,14 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { parse } from "yaml";
+import { readChunkPaths } from "./chunk_paths.mjs";
 
 // The resolver reads chunks staged under stable IDs (`gen_inputs.py`); the
 // esbuild output keeps the hashed names its imports use, so it is the graph.
 const bundle = process.env.EXCALIDRAW_OUTPUTS.split(" ").find((file) => file.endsWith("/bundle"));
 assert(bundle, "missing esbuild output directory");
-const jsList = process.env.EXCALIDRAW_INPUTS.split(" ").find((file) => file.endsWith("/js-files.txt"));
-const original = new Map(
-  readFileSync(jsList, "utf8")
-    .trimEnd()
-    .split("\n")
-    .map((line) => line.split("\t"))
-    .map(([staged, built = staged]) => [staged.replace(/\.js$/, ""), built])
-);
+const original = readChunkPaths(process.env.EXCALIDRAW_INPUTS);
 const specFiles = process.env.EXCALIDRAW_SPEC_FILES.split(" ").map((file) => path.resolve(file));
 const specConfig = process.env.EXCALIDRAW_INPUTS.split(" ").find((file) => file.endsWith("/config.yaml"));
 assert(specConfig, "missing generated authoring config");
@@ -52,7 +47,10 @@ const args = [
   "--modules-root",
   modulesRoot,
   ...resolvedOptions,
-  ...["main", "editor"].flatMap((chunk) => ["--chunk", `${chunk}=${original.get(chunk)}`]),
+  ...Object.keys(parse(readFileSync(specTemplate, "utf8")).module_roots).flatMap((chunk) => [
+    "--chunk",
+    `${chunk}=${original.get(chunk)}`,
+  ]),
   path.join(bundle, "main.js"),
   path.join(process.env.TEST_TMPDIR, "split"),
 ];

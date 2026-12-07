@@ -10,6 +10,8 @@ import { dumpParsed } from "../../translation/annotated_estree.mjs";
 import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
 import { walk } from "../../translation/syntax_inventory.mjs";
 
+import { readChunkPaths } from "./chunk_paths.mjs";
+
 const chunks = process.env.EXCALIDRAW_INPUTS.split(" ").find((file) => file.endsWith("/chunks"));
 assert(chunks);
 const bundle = process.env.EXCALIDRAW_OUTPUTS.split(" ").find((file) => file.endsWith("/bundle"));
@@ -90,17 +92,19 @@ function linkedInventory(parsed, units, layout, entry) {
     },
   };
 }
-for (const chunk of ["editor", "main"]) {
+const sourcePaths = readChunkPaths(process.env.EXCALIDRAW_INPUTS);
+for (const full of authored) {
+  const chunk = full.chunk_id;
   const dir = path.join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, chunk);
   mkdirSync(dir, { recursive: true });
-  const filename = chunk === "editor" ? "chunk-PN7KOLDJ.js" : "main.js";
+  const filename = sourcePaths.get(chunk);
+  assert(filename);
   const raw = path.join(bundle, filename);
   const source = readFileSync(raw, "utf8");
   assert.equal(source, readFileSync(path.join(chunks, chunk + ".js"), "utf8"));
   const digest = createHash("sha256").update(source).digest("hex");
   const selection = selected.find(({ chunk_id }) => chunk_id === chunk);
   const ownerView = canonical.find(({ chunk_id }) => chunk_id === chunk);
-  const full = authored.find(({ chunk_id }) => chunk_id === chunk);
   for (const view of [selection, ownerView, full]) assert.equal(view.source_sha256, digest);
   joint.push({ path: filename, source: path.resolve(raw), chunk_id: chunk, placement: selection });
   const parsed = parseModule(source, acorn.parse, eslintScope);
@@ -220,7 +224,8 @@ for (const chunk of ["editor", "main"]) {
   write("owners", { fullOwners, selectedOwners });
   write("placements", { classification, selection, canonical: ownerView, authored: full });
   function diagnostic(name, layout, input) {
-    const destination = path.join(process.env.TEST_TMPDIR, chunk + "-" + name);
+    const chunkLabel = chunk.replaceAll("/", "_");
+    const destination = path.join(process.env.TEST_TMPDIR, chunkLabel + "-" + name);
     const planFile = path.join(dir, name + "-plan.json");
     const moveFile = path.join(dir, name + "-moves.json");
     const result = spawnSync(

@@ -1381,5 +1381,10 @@
     "chunk": "editor",
     "owner": "packages/excalidraw/element/transformhandles",
     "units": [1707, 1711, 1712]
+  },
+  {
+    "chunk": "vendor/clsx_lib",
+    "owner": "clsx",
+    "units": [0, 1]
   }
 ]
