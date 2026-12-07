@@ -55,6 +55,7 @@ func (s *sidecar) prepareWorkloadRoutes() error {
 		route.handler = &httputil.ReverseProxy{
 			Transport: route.transport,
 			ModifyResponse: func(response *http.Response) error {
+				response.Header.Del("X-Agentplane-Egress")
 				response.Header.Del("X-Agentplane-Egress-Detail")
 				return nil
 			},
@@ -141,8 +142,10 @@ func (s *sidecar) exchangeWorkloadConnectRoute(w http.ResponseWriter, route *wor
 
 func refuseWorkloadRoute(w http.ResponseWriter, err error) {
 	var failure *routeFailure
-	if errors.As(err, &failure) && failure.detail != "" {
-		w.Header().Set("X-Agentplane-Egress-Detail", failure.detail)
+	if errors.As(err, &failure) {
+		for name, values := range failure.headers {
+			w.Header()[name] = append([]string(nil), values...)
+		}
 	}
 	refuse(w, http.StatusBadGateway, workloadRouteReason(err))
 }

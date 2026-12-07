@@ -46,8 +46,9 @@ var (
 	// ErrInterrupted means SIGINT or SIGTERM ended the command; the exit status is 128 plus the signal.
 	ErrInterrupted = errors.New("interrupted")
 
-	reasonPattern        = regexp.MustCompile(`reason=([^;\s\\]+)`)
-	connectDetailPattern = regexp.MustCompile(`(?i)x-agentplane-egress-detail:\s*stage=(policy-check|destination-resolution|admission-or-identity-check|identity-check|destination-connect|client-handoff);\s*cause=(unavailable|failed|connection-refused|timed-out|canceled|network-unreachable)`)
+	sidecarReasonPattern = regexp.MustCompile(`(?i)x-agentplane-egress-sidecar:\s*reason=([^;\s\\]+)`)
+	egressReasonPattern  = regexp.MustCompile(`(?i)x-agentplane-egress:\s*denied;\s*reason=([^;\s\\]+)`)
+	connectDetailPattern = regexp.MustCompile(`(?i)x-agentplane-egress-detail:\s*stage=([a-z0-9-]+);\s*cause=([a-z0-9-]+)`)
 )
 
 // Outcome is a nonzero exit whose answer the command has already printed on stdout.
@@ -123,12 +124,12 @@ func GRPCFailure(ctx context.Context, err error) error {
 	switch {
 	case strings.Contains(message, "x-agentplane-egress-sidecar:"):
 		f.Source = sourceSidecar
-		if match := reasonPattern.FindStringSubmatch(f.Message); match != nil {
+		if match := sidecarReasonPattern.FindStringSubmatch(f.Message); match != nil {
 			f.Reason = &match[1]
 		}
 	case strings.Contains(message, "x-agentplane-egress:"):
 		f.Source = sourceEgress
-		if match := reasonPattern.FindStringSubmatch(f.Message); match != nil {
+		if match := egressReasonPattern.FindStringSubmatch(f.Message); match != nil {
 			f.Reason = &match[1]
 		}
 	case transportStatus(st.Code(), f.Message):

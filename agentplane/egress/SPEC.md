@@ -180,7 +180,7 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   Causes are `unavailable`, `failed`, `connection-refused`, `timed-out`, `canceled`, or
   `network-unreachable`. These describe only the attempted tunnel setup, before the proxy returns
   CONNECT success; raw errors, resolved addresses and credentials stay out of the response. The
-  sidecar forwards only these known categories and strips this header from service responses.
+  sidecar forwards the central proxy's headers and strips them from service responses.
 
 ## Upstream address
 

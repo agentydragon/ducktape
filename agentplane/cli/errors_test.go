@@ -243,13 +243,14 @@ func TestGRPCConnectRefusalExposesSafeEgressStageAndCause(t *testing.T) {
 	if os.Getenv("AGENTPLANE_CLI_PROXY_CHILD") == "1" {
 		code, _, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_ACTIONS_URL")), "actions", "groups", "--json")
 		got := errorOf(t, stderr)
-		if code != invocation.ExitTransient || got.Source != "sidecar" || got.Stage == nil || *got.Stage != "destination-connect" || got.Cause == nil || *got.Cause != "connection-refused" {
+		if code != invocation.ExitTransient || got.Source != "sidecar" || got.Reason == nil || *got.Reason != "workload-central-proxy-unavailable" || got.Stage == nil || *got.Stage != "destination-connect" || got.Cause == nil || *got.Cause != "connection-refused" {
 			t.Fatalf("exit %d, error %+v; want sidecar stage and cause", code, got)
 		}
 		return
 	}
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("x-agentplane-egress-sidecar", "reason=workload-central-proxy-unavailable")
+		w.Header().Set("x-agentplane-egress", "denied; reason=unavailable")
 		w.Header().Set("x-agentplane-egress-detail", "stage=destination-connect; cause=connection-refused")
 		w.WriteHeader(http.StatusBadGateway)
 	}))
