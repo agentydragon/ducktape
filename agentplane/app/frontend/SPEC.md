@@ -128,8 +128,7 @@ wrapping badges. A badge shows when the last binding expires and omits the count
 binding is permanent. Hover or focus previews the rules and the active bindings that provide
 the set. Activating a badge opens a read-only rules dialog, with links to the contributing rows
 in **Bindings**. Binding rows show the same badge and dialog with their own rule diagnostics;
-the binding row shows the expiry. The Sandbox Policies tab links to the Identity view and
-keeps controls for grants tied to that Sandbox's lifecycle.
+the binding row shows the expiry. The Sandbox Identity tab shows the Identity's bindings read-only and links to the Identity view, where operators grant and revoke policies. All workloads using the Identity share its grants.
 
 The New thread form places editable **Thread settings** first. Its separate **Sandbox identity**
 section shows the same policy set summary and links to the Identity's **Bindings** tab. It distinguishes an unassigned Identity from a missing Identity resource and keeps

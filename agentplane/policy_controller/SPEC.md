@@ -92,6 +92,10 @@ its owned grants in one transaction. Other bindings referencing the Identity blo
 PolicyBinding responses carry the `identity-uid` label so readers can verify the incarnation while
 composing effective grants. They pass through stored Kubernetes owner references.
 
+`RevokeIdentityPolicyBinding` removes an Identity-owned grant, after checking the live Identity UID,
+the observed binding UID and revision, its subject and ownership. It refuses Flux-managed records
+and records with other owners. Sandbox-owned grants remain revocable through the Sandbox operation.
+
 Both creates take an optional `idempotency_key` of 1 to 200 characters of UTF-8 (AIP-155). Without
 one, behavior is as above. With one, an identical retry answers with the original result: the same
 Identity incarnation, or the same binding. The key reused for a different request is

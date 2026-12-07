@@ -20,7 +20,7 @@ import { useEnvironmentWatch, sandboxInventoryFresh, useRequiredSandboxesLive } 
 import { ConfirmDelete, deletable, DELETE_NEEDS_SUSPENDED, SuspendResume } from "./lifecycle";
 import { identityBindingsPath } from "../policy/effective_sets";
 import { useIdentities, usePolicyResources } from "../policy/watch";
-import { PolicyBindingsSection } from "./policy_bindings";
+import { BindingsTable } from "../policy/table";
 import { SandboxConsole } from "./sandbox_console";
 import { StatusView } from "./sandbox_status_view";
 import { containerStatuses, hasVmConsole, sandboxReady, sandboxSummary, sandboxSuspended } from "./sandbox_status";
@@ -61,7 +61,7 @@ function sessionStateLabel(state: SessionStatus_Materialization | undefined): st
 }
 
 // The page's tabs, named in the URL (`?tab=`) so a tab can be linked to and survives a reload.
-const TABS = ["threads", "egress_log", "policy", "status", "console"] as const;
+const TABS = ["threads", "egress_log", "identity", "status", "console"] as const;
 type Tab = (typeof TABS)[number];
 const DEFAULT_TAB: Tab = "threads";
 
@@ -99,7 +99,7 @@ export function SandboxPage({
   const langfuseSearch = frontendConfig?.langfuseSearch ?? null;
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
-  const requestedTab = searchParams.get("tab");
+  const requestedTab = searchParams.get("tab") === "policy" ? "identity" : searchParams.get("tab");
   const [error, setError] = useState<string | null>(null);
   const [creatingThread, setCreatingThread] = useState(false);
   const [pendingCreate, setPendingCreate] = useState<PendingCreate | null>(() => {
@@ -168,12 +168,6 @@ export function SandboxPage({
       ? `${target.uid}\0${identity.identity.uid}`
       : target.uid
     : undefined;
-  const policySubjectKey = policySelector
-    ? policySelector.case === "identity"
-      ? `identity:${policySelector.value}`
-      : `subject:${policySelector.value.namespace}/${policySelector.value.name}`
-    : "none";
-  const policySectionKey = `${policyFence ?? ""}\0${policySubjectKey}`;
   const policy = usePolicyResources(policySelector, policyFence);
   const deleted = sandboxInventoryFresh(inventory) && !candidate;
   const vmConsoleAvailable = hasVmConsole(sandbox);
@@ -506,7 +500,7 @@ export function SandboxPage({
         <Tabs.List>
           <Tabs.Tab value="threads">Threads</Tabs.Tab>
           <Tabs.Tab value="egress_log">Egress log</Tabs.Tab>
-          <Tabs.Tab value="policy">Policies</Tabs.Tab>
+          <Tabs.Tab value="identity">Identity</Tabs.Tab>
           <Tabs.Tab value="status">Status</Tabs.Tab>
           {vmConsoleAvailable && <Tabs.Tab value="console">Console</Tabs.Tab>}
         </Tabs.List>
@@ -520,21 +514,22 @@ export function SandboxPage({
             </Text>
           )}
         </Tabs.Panel>
-        <Tabs.Panel value="policy" pt="sm">
+        <Tabs.Panel value="identity" pt="sm">
           <Stack gap="md">
             {identityName && (
               <Text size="sm">
-                Policies apply to the Sandbox&apos;s Identity, <strong>{identityName}</strong>.{" "}
+                Policies apply to the Sandbox&apos;s Identity, <strong>{identityName}</strong>, and all workloads using
+                it.{" "}
                 <Anchor component={Link} to={identityBindingsPath(identityName)}>
-                  View full bindings
+                  Manage Identity bindings
                 </Anchor>
               </Text>
             )}
-            {target && policySelector && (
-              <PolicyBindingsSection
-                key={policySectionKey}
-                target={target}
-                resources={policy.resources}
+            {target && policySelector && policy.resources && (
+              <BindingsTable
+                bindings={policy.resources.bindings}
+                policySets={policy.resources.sets}
+                onRevoke={null}
                 subjectKind={identityName ? "identity" : "ServiceAccount"}
               />
             )}

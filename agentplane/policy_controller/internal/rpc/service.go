@@ -170,6 +170,7 @@ var (
 		policypb.PolicyService_DeleteIdentity_FullMethodName,
 		policypb.PolicyService_CreateIdentity_FullMethodName,
 		policypb.PolicyService_GrantIdentityPolicyBinding_FullMethodName,
+		policypb.PolicyService_RevokeIdentityPolicyBinding_FullMethodName,
 	}
 	claimServiceMethods = []string{
 		policypb.PolicyService_RegisterIdentityClaim_FullMethodName,

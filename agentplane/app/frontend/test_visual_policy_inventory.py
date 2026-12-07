@@ -64,8 +64,8 @@ async def test_identity_dense_grants(view: VisualPage, app: AgentplaneFixture) -
 async def test_sandbox_dense_grants(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.add_realistic_policy_grants()
     await app.bind_sandbox_identity("ready-sandbox", "coder-identity")
-    await app.mount_app("/sandboxes/ready-sandbox?tab=policy")
-    panel = view.page.get_by_role("tabpanel", name="Policies")
+    await app.mount_app("/sandboxes/ready-sandbox?tab=identity")
+    panel = view.page.get_by_role("tabpanel", name="Identity")
     await expect(panel.get_by_text("ready-sandbox-coder-grant")).to_be_visible()
     for name in ["github-agent", "rerun-failed-jobs"]:
         await expect(panel.get_by_text(name).filter(visible=True).first).to_be_visible()
