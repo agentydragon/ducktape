@@ -429,13 +429,6 @@ func must2[T, U any](first T, second U, err error) func(*testing.T) (T, U) {
 	}
 }
 
-func (h *harness) exec(t *testing.T, query string, args ...any) {
-	t.Helper()
-	if _, err := h.db.ExecContext(t.Context(), query, args...); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // request is an authorization request a client makes.
 type request struct {
 	clientID, redirectURI, verifier, state string

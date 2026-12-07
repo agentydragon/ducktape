@@ -4,6 +4,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
@@ -75,9 +77,9 @@ func TestAnIdentitysExecutionCarriesItsIdentity(t *testing.T) {
 // A newer release may record a kind of caller this one does not know, after its migration widens the constraint.
 func TestARequestOfAnUnknownKindOfCallerIsNoCallersOwn(t *testing.T) {
 	f := newFixture(t)
-	f.exec(t, `ALTER TABLE action_request DROP CONSTRAINT action_request_one_caller`)
+	postgres.Exec(t, f.db, `ALTER TABLE action_request DROP CONSTRAINT action_request_one_caller`)
 	id := uuid.New()
-	f.exec(t, `INSERT INTO action_request (id, idempotency_key, action_group, action_name, arguments, title, state, version,
+	postgres.Exec(t, f.db, `INSERT INTO action_request (id, idempotency_key, action_group, action_name, arguments, title, state, version,
 		created_at, updated_at) VALUES ($1, 'unknown-caller', 'test-group', 'test-action', '{}', 'test title', 'decision_pending', 1,
 		now(), now())`, id)
 

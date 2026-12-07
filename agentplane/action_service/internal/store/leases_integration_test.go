@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
@@ -77,7 +79,7 @@ func TestHeartbeatRenewsOnlyTheOwnersLeaseOfAnExecutionInFlight(t *testing.T) {
 	if !f.heartbeat(t, allowed.ID, claim.Lease) {
 		t.Fatal("the owner's heartbeat was refused")
 	}
-	if f.count(t, `SELECT count(*) FROM action_execution WHERE request_id = $1 AND lease_expires_at > now()`, allowed.ID) != 1 {
+	if postgres.Count(t, f.db, `SELECT count(*) FROM action_execution WHERE request_id = $1 AND lease_expires_at > now()`, allowed.ID) != 1 {
 		t.Error("the lease was not renewed")
 	}
 	if expired := f.expire(t); len(expired) != 0 || f.get(t, allowed.ID).State != action_servicepb.ActionState_ACTION_STATE_RUNNING {
@@ -147,7 +149,7 @@ func TestFinishWithoutAResultOrAnErrorStoresNull(t *testing.T) {
 		ExecutionOutcome{State: ExecutionSucceeded, Result: json.RawMessage(`null`)}); err != nil {
 		t.Fatal(err)
 	}
-	if f.count(t, `SELECT count(*) FROM action_execution WHERE state = 'succeeded' AND result IS NULL AND error IS NULL`) != 2 {
+	if postgres.Count(t, f.db, `SELECT count(*) FROM action_execution WHERE state = 'succeeded' AND result IS NULL AND error IS NULL`) != 2 {
 		t.Error("an absent result or error is not NULL")
 	}
 }
@@ -261,7 +263,7 @@ func TestTheSweepEndsALapsedLeaseAsUnknownAndNeverReplaysIt(t *testing.T) {
 				if err := f.RecordExecutorHeartbeat(t.Context(), testExecutor); err != nil {
 					t.Fatal(err)
 				}
-				f.exec(t, `UPDATE action_executor_heartbeat SET heartbeat_at = heartbeat_at - make_interval(secs => $1)`, test.heartbeat.Seconds())
+				postgres.Exec(t, f.db, `UPDATE action_executor_heartbeat SET heartbeat_at = heartbeat_at - make_interval(secs => $1)`, test.heartbeat.Seconds())
 			}
 
 			if expired := f.expire(t); !slices.Equal(expired, []uuid.UUID{allowed.ID}) {
@@ -314,11 +316,11 @@ func TestAnExecutorHeartbeatIsRecordedOnceAndRenewed(t *testing.T) {
 	if err := f.RecordExecutorHeartbeat(t.Context(), testExecutor); err != nil {
 		t.Fatal(err)
 	}
-	f.exec(t, `UPDATE action_executor_heartbeat SET started_at = started_at - interval '1 hour', heartbeat_at = heartbeat_at - interval '1 hour'`)
+	postgres.Exec(t, f.db, `UPDATE action_executor_heartbeat SET started_at = started_at - interval '1 hour', heartbeat_at = heartbeat_at - interval '1 hour'`)
 	if err := f.RecordExecutorHeartbeat(t.Context(), testExecutor); err != nil {
 		t.Fatal(err)
 	}
-	if f.count(t, `SELECT count(*) FROM action_executor_heartbeat WHERE started_at < now() - interval '59 minutes' AND heartbeat_at > now() - interval '1 minute'`) != 1 {
+	if postgres.Count(t, f.db, `SELECT count(*) FROM action_executor_heartbeat WHERE started_at < now() - interval '59 minutes' AND heartbeat_at > now() - interval '1 minute'`) != 1 {
 		t.Error("the second heartbeat did not renew the first row alone")
 	}
 	if err := f.RecordExecutorHeartbeat(t.Context(), ""); !errors.Is(err, ErrInvalid) {

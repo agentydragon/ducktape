@@ -163,7 +163,7 @@ func newHarness(t *testing.T) *harness {
 	db := postgres.Open(t, database.URL)
 	h := &harness{t: t, db: db, mailbox: &mailboxtesting.Fake{}, fake: fixture.NewFake(t), world: &world{t: t, head: fixture.SHA, base: fixture.BaseSHA}}
 	h.fake.Handler = h.world.serve
-	h.exec(`TRUNCATE subscription, github_installation, github_repository, github_delivery CASCADE`)
+	postgres.Exec(h.t, h.db, `TRUNCATE subscription, github_installation, github_repository, github_delivery CASCADE`)
 	h.restart()
 	return h
 }
@@ -177,22 +177,6 @@ func (h *harness) restart() {
 	settings.AppID = fixture.AppID
 	sharedState := githubstate.New(h.db, runner, time.Duration(settings.FreshnessSeconds)*time.Second, publication.Adapter{})
 	h.provider = NewProvider(newTestClient(h.t, h.fake), fanout.New(h.db, runner, h.store, h.mailbox), sharedState, settings)
-}
-
-func (h *harness) exec(query string, args ...any) {
-	h.t.Helper()
-	if _, err := h.db.ExecContext(h.t.Context(), query, args...); err != nil {
-		h.t.Fatal(err)
-	}
-}
-
-func (h *harness) count(query string, args ...any) int {
-	h.t.Helper()
-	var n int
-	if err := h.db.QueryRowContext(h.t.Context(), query, args...).Scan(&n); err != nil {
-		h.t.Fatal(err)
-	}
-	return n
 }
 
 func (h *harness) text(query string, args ...any) string {

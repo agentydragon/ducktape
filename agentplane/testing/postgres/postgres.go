@@ -318,6 +318,15 @@ func Exec(t testing.TB, db *sql.DB, query string, args ...any) {
 	}
 }
 
+// RequireIntegrityViolation checks that PostgreSQL rejected invalid data.
+func RequireIntegrityViolation(t testing.TB, err error) {
+	t.Helper()
+	var refused *pq.Error
+	if !errors.As(err, &refused) || refused.Code.Class() != "23" {
+		t.Fatalf("error = %v, want an integrity constraint violation", err)
+	}
+}
+
 // Count runs a query that selects one integer, and returns it.
 func Count(t testing.TB, db *sql.DB, query string, args ...any) int {
 	t.Helper()

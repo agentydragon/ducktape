@@ -422,17 +422,10 @@ func (s testServer) recreateSandbox(t *testing.T) {
 	t.Cleanup(func() { _ = connection.Close() })
 }
 
-func (s testServer) exec(t *testing.T, query string, args ...any) {
-	t.Helper()
-	if _, err := s.db.ExecContext(t.Context(), query, args...); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // record sets the subscription's Action source as read through the given sequence.
 func (s testServer) record(t *testing.T, subscription *notificationspb.Subscription, through int64) {
 	t.Helper()
-	s.exec(t, `UPDATE subscription SET actions_after_sequence = $2 WHERE id = $1`, subscription.GetId(), through)
+	postgres.Exec(t, s.db, `UPDATE subscription SET actions_after_sequence = $2 WHERE id = $1`, subscription.GetId(), through)
 }
 
 // subscribedSessionIDs are the IDs of the Sessions with subscriptions the execution Identity incarnation owns.

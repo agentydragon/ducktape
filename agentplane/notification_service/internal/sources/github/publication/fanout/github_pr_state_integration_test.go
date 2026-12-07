@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	githubtesting "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/testing"
@@ -42,7 +44,7 @@ func (g githubFixture) pollReviews(t *testing.T, subject githubstate.SubjectKey,
 		t.Fatal(err)
 	}
 	if lease == nil {
-		g.exec(t, `UPDATE github_review_refresh SET last_success_at = now() - interval '11 minutes',
+		postgres.Exec(t, g.db, `UPDATE github_review_refresh SET last_success_at = now() - interval '11 minutes',
 			next_attempt = NULL, claim = NULL, claim_until = NULL
 			WHERE app_id = $1 AND installation_id = $2 AND repository_id = $3 AND subject_key = $4`,
 			g.app, g.installation, subject.RepositoryID, subject.Key)
@@ -100,7 +102,7 @@ func TestGitHubPRReviewPollAndWebhookDeduplicateInEitherOrderAndSnapshotLateSubs
 				g.ingest(t, reviewDelivery(g, 7, review, "submitted"))
 			}
 
-			if got := g.count(t, `SELECT count(*) FROM github_pr_state_event WHERE app_id = $1 AND event = 'pull_request_review'`, g.app); got != 1 {
+			if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_pr_state_event WHERE app_id = $1 AND event = 'pull_request_review'`, g.app); got != 1 {
 				t.Fatalf("normalized review transitions = %d, want one", got)
 			}
 			g.reconcileSubscription(t, first)
@@ -216,7 +218,7 @@ func TestGitHubPRLifecyclePollRecoveryPreservesRealActions(t *testing.T) {
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
 	})
-	if got := g.count(t, `SELECT count(*) FROM github_pr_state_event WHERE repository_id = $1 AND pull_request_number = 7`, g.repository); got != 0 {
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_pr_state_event WHERE repository_id = $1 AND pull_request_number = 7`, g.repository); got != 0 {
 		t.Fatalf("initial API OPEN state emitted %d lifecycle events, want quiet baseline", got)
 	}
 
@@ -304,7 +306,7 @@ func TestGitHubReviewLeaseIsFencedByPRChangeAndInstallationRevocation(t *testing
 			if !errors.As(err, &deferred) {
 				t.Fatalf("stale review success error = %v, want deferred write fence", err)
 			}
-			if got := g.count(t, `SELECT count(*) FROM github_pr_state_event
+			if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_pr_state_event
 				WHERE app_id = $1 AND repository_id = $2 AND pull_request_number = $3 AND event = 'pull_request_review'`,
 				g.app, g.repository, 7); got != 0 {
 				t.Errorf("stale review observation events = %d, want none", got)
@@ -331,12 +333,12 @@ func TestGitHubPRStateRetentionKeepsCurrentAndMailboxCopies(t *testing.T) {
 	if err := g.coordinator.Cleanup(t.Context(), now().Add(24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if got := g.count(t, `SELECT count(*) FROM github_pr_state_event
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_pr_state_event
 		WHERE app_id = $1 AND repository_id = $2 AND pull_request_number = $3 AND sequence = $4`,
 		g.app, g.repository, 7, sequence); got != 0 {
 		t.Errorf("expired PR state log rows = %d, want zero", got)
 	}
-	if got := g.count(t, `SELECT count(*) FROM github_pr_state_current
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_pr_state_current
 		WHERE app_id = $1 AND repository_id = $2 AND pull_request_number = $3 AND event = 'pull_request_review'`,
 		g.app, g.repository, 7); got != 1 {
 		t.Errorf("retained review current rows = %d, want one", got)
