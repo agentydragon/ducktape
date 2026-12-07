@@ -1,0 +1,34 @@
+# Source: @radix-ui/react-dismissable-layer/src/dismissable-layer.tsx (1.1.5).
+source_matches:
+  - match: |
+      var import_jsx_runtime = toESM(N(), 1),
+        DISMISSABLE_LAYER_NAME = "DismissableLayer",
+        CONTEXT_UPDATE = "dismissableLayer.update",
+        POINTER_DOWN_OUTSIDE = "dismissableLayer.pointerDownOutside",
+        FOCUS_OUTSIDE = "dismissableLayer.focusOutside",
+        originalBodyPointerEvents,
+        DismissableLayerContext = externalReact.createContext({
+          layers: new Set(),
+          layersWithOutsidePointerEventsDisabled: new Set(),
+          branches: new Set(),
+        }),
+        DismissableLayer = EXPR;
+    bindings:
+      - DISMISSABLE_LAYER_NAME
+      - CONTEXT_UPDATE
+      - POINTER_DOWN_OUTSIDE
+      - FOCUS_OUTSIDE
+
+  - match: |
+      var BRANCH_NAME = "DismissableLayerBranch",
+        DismissableLayerBranch = EXPR;
+    bindings:
+      - BRANCH_NAME
+
+  - match: |
+      function dispatchUpdate() {
+        let event = new CustomEvent(externalCONTEXT_UPDATE);
+        document.dispatchEvent(event);
+      }
+    bindings:
+      - dispatchUpdate

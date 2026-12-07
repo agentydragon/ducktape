@@ -1,0 +1,11 @@
+# Source: @radix-ui/react-presence/dist/packages/react/presence/src/Presence.tsx (1.0.0).
+source_matches:
+  - match: |
+      function getAnimationName(styles) {
+        return styles?.animationName || "none";
+      }
+      var tabsName = "Tabs",
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: getAnimationName
+        name: radixReactPresenceV1_0_0GetAnimationName

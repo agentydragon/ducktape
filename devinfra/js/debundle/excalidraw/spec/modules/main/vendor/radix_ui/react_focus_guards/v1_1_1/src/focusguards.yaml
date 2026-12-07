@@ -1,0 +1,9 @@
+# Source: @radix-ui/react-focus-guards/src/FocusGuards.tsx (1.1.1).
+source_matches:
+  - match: |
+      function createFocusGuard() {
+        let element = document.createElement("span");
+        STMT_LIST;
+      }
+    bindings:
+      - createFocusGuard

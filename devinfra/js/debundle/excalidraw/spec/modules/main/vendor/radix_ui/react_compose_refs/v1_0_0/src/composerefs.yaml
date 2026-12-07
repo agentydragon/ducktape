@@ -1,0 +1,14 @@
+# Source: @radix-ui/react-compose-refs/dist/packages/react/compose-refs/src/composeRefs.tsx (1.0.0).
+source_matches:
+  - match: |
+      function setRef(ref, value) {
+        typeof ref == "function" ? ref(value) : ref != null && (ref.current = value);
+      }
+      function composeRefs(...refs) {
+        return (node) => refs.forEach((ref) => setRef(ref, node));
+      }
+    bindings:
+      - local: setRef
+        name: radixReactComposeRefsV1_0_0SetRef
+      - local: composeRefs
+        name: radixReactComposeRefsV1_0_0ComposeRefs
