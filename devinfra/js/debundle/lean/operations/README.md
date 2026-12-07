@@ -306,6 +306,12 @@ It checks that the fresh record omits the key, that its prototype is the
 null-terminated intrinsic root, and that the root lacks the key. The explicit
 `object-prototype-own-absent:<key>` promise preserves that last fact through
 the crossed prefix. A promise for another key cannot justify the read.
+The same receiver facts decide `"key" in record`. A known own primitive
+field, including one containing `undefined`, proves presence without a host
+promise. A missing field needs the matching prototype-key promise. In
+`"key" in record ? a : b`, a primitive literal in the selected branch
+suffices. The other branch can contain a throwing call. The projected guard
+and result preserve the source evaluator's fuel boundaries.
 The
 [stable member read fixture](fixtures/stable_member_read/) moves
 `chosen = sizes.large` past a host call.

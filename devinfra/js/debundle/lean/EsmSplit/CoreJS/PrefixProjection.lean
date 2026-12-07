@@ -17,6 +17,8 @@ namespace CoreJS.PrefixProjection
 
 /-- A fixed one- or two-hop member read that may have a primitive value. -/
 def memberRead : Expr → Bool
+  | .hasProp (.str (.text _)) (.var _)
+  | .cond (.hasProp (.str (.text _)) (.var _)) _ _
   | .get (.var _) (.str (.text _))
   | .get (.get (.var _) (.str (.text _))) (.str (.text _)) => true
   | _ => false
@@ -298,11 +300,76 @@ private def literalLeaf (p : Facts) (env : Env) (e : Expr) (lit : e.literalValue
       | succ n => exact Or.inr (by rw [evalExpr_literalValue lit]; rfl),
     fun _ _ _ => rfl⟩
 
+/-- Evaluate a literal membership test against the linked receiver. An own
+undefined field is present. A miss needs evidence for the prototype too. -/
+private structure Membership (p : Facts) (env : Env) (key : String) (x : Name) where
+  present : Bool
+  run : ∀ {w} n (s : State w), Holds p s →
+    evalExpr (n + 2) env (.hasProp (.str (.text key)) (.var x)) s = .ok (.bool present) s
+
+private theorem evalMembership {key : String} {s : State w} (read : readVar env x s = .ok (.obj a) s)
+    (test : hasProp (.str key) (.obj a) s = .ok (.bool b) s) (n : Nat) :
+    evalExpr (n + 2) env (.hasProp (.str (.text key)) (.var x)) s = .ok (.bool b) s := by
+  have name : evalExpr (n + 1) env (.str (.text key)) s = .ok (.str key) s := rfl
+  have base : evalExpr (n + 1) env (.var x) s = .ok (.obj a) s := read
+  rw [evalExpr]
+  simp only [M.bind_apply, name, base, test]
+
+private def membership? (p : Facts) (env : Env) (key : String) (x : Name) :
+    Option (Membership p env key x) := do
+  let ⟨c, ⟨lk⟩⟩ ← found? (env.vars.lookup x)
+  let ⟨.fields fs missing, ⟨fact⟩⟩ ← found? (p.entries.lookup c) | none
+  if absent : key ∈ missing ∧ key ∈ p.absentKeys then
+    return ⟨false, by
+      intro w n s h
+      obtain ⟨_, read, a, o, rfl, obj, proto, own, _, _⟩ := h.read lk fact
+      have miss : AbsentProperty s a objectProto key :=
+        ⟨⟨o, obj, proto, own key absent.1⟩, (h.roots key absent.2).1⟩
+      exact evalMembership read (miss.observe (callFn (n + 1))).2 n⟩
+  let ⟨literal, ⟨field⟩⟩ ← found? (fs.lookup key)
+  let ⟨v, ⟨lit⟩⟩ ← found? literal.literalValue?
+  return ⟨true, by
+    intro w n s h
+    obtain ⟨_, read, a, o, rfl, obj, _, _, fields, _⟩ := h.read lk fact
+    have own := fields _ _ _ field lit
+    have present : hasProp (.str key) (.obj a) s = .ok (.bool true) s := by
+      change Res.ok (Val.bool (findProp s s.objectCount a (.str key)).isSome) s = _
+      have enough := State.objectCount_pos_of_objAt obj
+      cases count : s.objectCount with
+      | zero => simp [count] at enough
+      | succ n => simp [findProp, obj, own]
+    exact evalMembership read present n⟩
+
 private def leaf? (p : Facts) (env : Env) : (e : Expr) → Option (Leaf p env e)
   | .undef => literalLeaf p env .undef rfl rfl rfl
   | .null => literalLeaf p env .null rfl rfl rfl
   | .bool b => literalLeaf p env (.bool b) rfl rfl rfl
   | .num x => literalLeaf p env (.num x) rfl rfl rfl
+  | .hasProp (.str (.text key)) (.var x) => do
+    let m ← membership? p env key x
+    return ⟨.seq .undef (.bool m.present), .bool m.present, rfl, rfl, fun n s => by
+      match n with
+      | 0 | 1 => exact Or.inl rfl
+      | n + 2 => exact Or.inr rfl, fun n s h => by
+      match n with
+      | 0 | 1 => rfl
+      | n + 2 => exact m.run n s h⟩
+  | .cond (.hasProp (.str (.text key)) (.var x)) yes no => do
+    let m ← membership? p env key x
+    let selected := if m.present then yes else no
+    let ⟨v, ⟨lit⟩⟩ ← found? selected.literalValue?
+    return ⟨.seq .undef (.seq .undef selected), v, by
+      change (selected.isLiteral || selected.padded) = true
+      simp [literal_isLiteral lit], rfl, fun n s => by
+      match n with
+      | 0 | 1 | 2 => exact Or.inl rfl
+      | n + 3 => exact Or.inr (by rw [evalExpr_doublePadded lit]; rfl), fun n s h => by
+      match n with
+      | 0 | 1 | 2 => rfl
+      | n + 3 =>
+        rw [evalExpr_cond, m.run n s h, evalExpr_doublePadded lit]
+        change evalExpr (n + 2) env selected s = _
+        rw [evalExpr_literalValue lit]⟩
   | .get (.var x) (.str (.text key)) => do
     let ⟨c, ⟨lk⟩⟩ ← found? (env.vars.lookup x)
     let ⟨.fields fs missing, ⟨fact⟩⟩ ← found? (p.entries.lookup c) | none
@@ -806,6 +873,8 @@ private def infer? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p env e
         intro w n s t v hs run
         rw [same n s hs] at run
         exact ⟨(basic.result n s t v hs run).1, by simp⟩⟩
+  | .hasProp (.str (.text _)) (.var _)
+  | .cond (.hasProp (.str (.text _)) (.var _)) _ _
   | .get (.var _) (.str (.text _))
   | .get (.get (.var _) (.str (.text _))) (.str (.text _)) =>
     let read ← leaf? p env e
