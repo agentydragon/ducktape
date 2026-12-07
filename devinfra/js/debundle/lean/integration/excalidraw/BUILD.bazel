@@ -667,8 +667,10 @@ lean_library(
         ":editor_init_text",
         "//devinfra/js/debundle/lean:corejs_apply_array_like",
         "//devinfra/js/debundle/lean:corejs_array_callbacks",
+        "//devinfra/js/debundle/lean:corejs_array_concat",
         "//devinfra/js/debundle/lean:corejs_array_flat",
         "//devinfra/js/debundle/lean:corejs_array_includes",
+        "//devinfra/js/debundle/lean:corejs_array_push",
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_message_channels",
         "//devinfra/js/debundle/lean:corejs_object_assign",
@@ -676,6 +678,15 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_set_methods",
         "//devinfra/js/debundle/lean:corejs_string_code_units",
         "//devinfra/js/debundle/lean:corejs_typed_arrays",
+    ],
+)
+
+executable_test(
+    name = "editor_init_array_registration_test",
+    src = "ArrayRegistrationTest.lean",
+    deps = [
+        ":editor_init_page",
+        "//devinfra/js/debundle/lean:corejs_run",
     ],
 )
 
