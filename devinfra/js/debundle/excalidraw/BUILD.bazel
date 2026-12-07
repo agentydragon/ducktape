@@ -134,6 +134,7 @@ _ACTIVE_CHUNKS = [
     "main",
     "editor",
     "vendor/clsx_lib",
+    "vendor/roughjs_lib",
     "build_environment",
     "locale_en",
     "locale_percentages",

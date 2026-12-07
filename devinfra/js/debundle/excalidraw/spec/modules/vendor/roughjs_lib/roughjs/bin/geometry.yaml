@@ -1,0 +1,9 @@
+# Upstream: roughjs@4.6.4/bin/geometry.js.
+source_matches:
+  - match: |
+      function lineLength(line) {
+        let p1 = line[0],
+          p2 = line[1];
+        return Math.sqrt(Math.pow(p1[0] - p2[0], 2) + Math.pow(p1[1] - p2[1], 2));
+      }
+    bindings: [lineLength]

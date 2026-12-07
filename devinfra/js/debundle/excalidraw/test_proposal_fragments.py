@@ -28,6 +28,7 @@ def test_proposal_fragments(runfiles: Runfiles) -> None:
         "package_runtime": {"defineProperty": "generated/package_runtime"},
         "chunk-BLPUKQJE": {"createObject": "generated/esbuild_runtime"},
         "vendor/clsx_lib": {"toVal": "clsx"},
+        "vendor/roughjs_lib": {"lineLength": "roughjs/bin/geometry"},
         "main": {
             "calculateContrast": "packages/excalidraw/components/colorpicker/colorpickerutils",
             "getContrastYIQ": "packages/excalidraw/components/colorpicker/colorpickerutils",

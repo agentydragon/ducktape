@@ -21,6 +21,11 @@
       "bindings": ["toVal"]
     },
     {
+      "chunk": "vendor/roughjs_lib",
+      "module": "roughjs/bin/geometry",
+      "bindings": ["lineLength"]
+    },
+    {
       "chunk": "build_environment",
       "module": "generated/environment",
       "bindings": ["buildEnvironment"]

@@ -1,0 +1,18 @@
+# Upstream: roughjs@4.6.4/bin/fillers/zigzag-line-filler.js.
+source_matches:
+  - match: |
+      var ZigZagLineFiller = class {
+        constructor(helper) {
+          STMT_LIST;
+        }
+        ANYTHING;
+        fillPolygons(polygonList, o) {
+          STMT_LIST;
+        }
+        ANYTHING;
+        zigzagLines(lines, zo, o) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [ZigZagLineFiller]
