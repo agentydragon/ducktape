@@ -452,15 +452,6 @@ theorem safeOn_defineOwn {proto c : Addr} (static : Bool) (name : String)
     obtain ⟨openP', _, others⟩ := after s' h
     exact ⟨distinct, openP', openC.of_eq (others c (fun h => distinct h.symm))⟩
 
-theorem toKey_str_cases (k : JSString) (s : State W) :
-    (∃ why, toKey (.str k) s = .unknown why s) ∨
-      ∃ name, k.toString? = some name ∧ toKey (.str k) s = .ok (.str name) s := by
-  unfold toKey
-  simp only [toStr, bind, Except.bind, pure, Except.pure]
-  cases h : k.toString? with
-  | none => exact Or.inl ⟨_, rfl⟩
-  | some name => exact Or.inr ⟨name, rfl, rfl⟩
-
 /-- A literal key evaluates to its string, then a property key, or gives up. -/
 theorem safeOn_literalKey {α : Type} {P : State W → Prop} (n : Nat) (env : Env) (k : JSString)
     {g : PropertyKey → M W α} (hg : ∀ name, k.toString? = some name → SafeOn P (g (.str name))) :

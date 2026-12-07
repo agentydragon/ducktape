@@ -500,10 +500,13 @@ theorem local_evalMembers_literal (n : Nat) (env : Env) (proto c : Addr) (ms : L
         · exact (local_pure _).bind' fun _ => (ih ms h).bind' fun _ => local_pure _
       | staticBlock _ => simp [literalClassMembers] at h
 
-/-- Once its prototype parents are known, an anonymous class with plain members is local. -/
-theorem local_finishDerived_plain (n : Nat) (env : Env) (name : DisplayName) (members : List ClassMember)
-    (parents : Addr × Option Addr) (h : plainClassMembers members = true) :
-    Local r R (finishDerived (evalMembers n) env name false members parents : M W Val) := by
+/-- Once the parents are known, a class with plain members allocates locally.
+The constructor body is deferred. The caller proves locality of the self binding. -/
+theorem local_finishDerived_plain (n : Nat) (env : Env) (name : DisplayName) (self : Bool)
+    (members : List ClassMember) (parents : Addr × Option Addr)
+    (ctor : Option (List Stmt × SuperCall × Func)) (h : plainClassMembers members = true)
+    (selfLocal : ∀ v, Local r R (initSelf env self name.spelling v : M W Unit)) :
+    Local r R (finishDerived (evalMembers n) env name self members parents ctor : M W Val) := by
   unfold finishDerived
   simp only [plainClassMembers_fieldInits h, List.zip_nil_right, List.filterMap_nil,
     List.isEmpty_nil]
@@ -513,7 +516,8 @@ theorem local_finishDerived_plain (n : Nat) (env : Env) (name : DisplayName) (me
   have hc : c.region = r := (alloc_region h2).trans hr2
   refine (local_initializeObj hp _).bind' fun _ => ?_
   refine (local_evalMembers_plain n env proto c members h hp hc).bind' fun _ => ?_
-  exact (local_pure ()).bind' fun _ => local_pure _
+  refine (local_pure ()).bind' fun _ => ?_
+  exact (selfLocal (.obj c)).bind' fun _ => (local_pure ()).bind' fun _ => local_pure _
 
 end local_
 
