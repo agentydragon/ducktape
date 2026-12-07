@@ -15,7 +15,10 @@ func TestStackAuthorization(t *testing.T) {
 	const root = DefaultGitHubAPIBaseURL + "/repos/test-owner/repo"
 	p := PullRequestPolicy{
 		Repository: "test-owner/repo", CredentialPrincipalID: 42,
-		Stacks: &StackPolicy{Read: true, Create: true, Append: true, HeadRefs: []string{"refs/heads/agent/*"}},
+		Stacks: &StackPolicy{
+			Read: true, Create: true, Append: true,
+			MemberPullRequests: &StackMemberSelector{Author: "credentialPrincipal", HeadRefs: []string{"refs/heads/agent/*"}},
+		},
 	}
 	fixture := map[string]string{
 		"/stacks/8": `{"number":8,"pull_requests":[{"number":1}]}`,
@@ -62,6 +65,28 @@ func TestStackAuthorization(t *testing.T) {
 			}
 			if test.want && test.method == http.MethodPost && string(body) != test.body {
 				t.Fatalf("forwarded body = %s", body)
+			}
+		})
+	}
+}
+
+func TestStackWriteRequiresExplicitMemberSelector(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		stacks StackPolicy
+		want   bool
+	}{
+		{"read-only", StackPolicy{Read: true}, true},
+		{"create without selector", StackPolicy{Create: true}, false},
+		{"append without selector", StackPolicy{Append: true}, false},
+		{"missing author", StackPolicy{Append: true, MemberPullRequests: &StackMemberSelector{HeadRefs: []string{"refs/heads/agent/*"}}}, false},
+		{"unknown author selector", StackPolicy{Append: true, MemberPullRequests: &StackMemberSelector{Author: "any", HeadRefs: []string{"refs/heads/agent/*"}}}, false},
+		{"missing head refs", StackPolicy{Create: true, MemberPullRequests: &StackMemberSelector{Author: "credentialPrincipal"}}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			p := PullRequestPolicy{Repository: "test-owner/repo", CredentialPrincipalID: 42, Stacks: &test.stacks}
+			if _, err := p.Endpoint(); (err == nil) != test.want {
+				t.Fatalf("policy validation = %v, want valid %v", err, test.want)
 			}
 		})
 	}

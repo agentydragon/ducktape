@@ -413,7 +413,10 @@ func parseProtocolRule(raw policyapi.Rule) (Rule, error) {
 			p.EditOwn, p.CloseOwn = pr.Edit != nil, pr.Close != nil
 		}
 		if stacks := cfg.Stacks; stacks != nil {
-			p.Stacks = &githubapi.StackPolicy{Read: stacks.Read, Create: stacks.Create, Append: stacks.Append, HeadRefs: stacks.HeadRefs}
+			p.Stacks = &githubapi.StackPolicy{Read: stacks.Read, Create: stacks.Create, Append: stacks.Append}
+			if members := stacks.MemberPullRequests; members != nil {
+				p.Stacks.MemberPullRequests = &githubapi.StackMemberSelector{Author: members.Author, HeadRefs: members.HeadRefs}
+			}
 		}
 		rule.Endpoint, err = p.Endpoint()
 		if err != nil {

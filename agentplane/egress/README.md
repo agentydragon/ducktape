@@ -37,14 +37,24 @@ target. GitHub uses an Authorization Bearer target and defaults to `https://api.
 For PR edits and closures, set the rule's `credentialPrincipalId` to the credential's GitHub
 account ID and configure a lookup timeout. See the [policy examples](../plans/gaffer_private_push.md#proposed-configuration).
 
-GitHub native stack access is opt-in under `githubApi.stacks`. Grant `read`, `create`,
-and `append` separately. For writes, set `headRefs` (for example,
-`["refs/heads/agent/*"]`) and the rule's `credentialPrincipalId`. The proxy independently
-checks every affected PR, including existing stack members for an append. Each must be open,
-authored by the credential principal, have a matching head branch in the same repository, and
-have auto-merge disabled.
-GitHub's append API has no expected-membership precondition; avoid editing the same stack
-concurrently across identities.
+GitHub native stack access is opt-in under `githubApi.stacks`. Grant `read`, `create`, and
+`append` separately. Stack writes require an explicit member selector and the rule's
+`credentialPrincipalId`:
+
+```yaml
+stacks:
+  read: true
+  create: true
+  append: true
+  memberPullRequests:
+    author: credentialPrincipal
+    headRefs: ["refs/heads/agent/*"]
+```
+
+The selector applies to every affected PR, including existing stack members for an append. Each
+must be open, have the configured author and a matching head branch in the same repository, and
+have auto-merge disabled. Read-only policies do not need a selector. GitHub's append API has no
+expected-membership precondition; avoid editing the same stack concurrently across identities.
 
 The [published stack REST API](https://docs.github.com/en/rest/pulls/stacks) does not expose stack
 reorder or rebase operations. The proxy does not forward undocumented endpoints, stack removal,

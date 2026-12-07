@@ -108,11 +108,19 @@ type GitHubAPIRule struct {
 
 // GitHubStackRule grants native stack operations. Writes require the credential principal
 // to have authored every member PR and each head to be a matching branch in the repository.
+// +kubebuilder:validation:XValidation:rule="!(has(self.create) && self.create || has(self.append) && self.append) || has(self.memberPullRequests)",message="Stack writes require memberPullRequests."
 type GitHubStackRule struct {
-	Read     bool     `json:"read,omitempty" proto:"1"`
-	Create   bool     `json:"create,omitempty" proto:"2"`
-	Append   bool     `json:"append,omitempty" proto:"3"`
-	HeadRefs []string `json:"headRefs,omitempty" proto:"4"`
+	Read               bool                       `json:"read,omitempty" proto:"1"`
+	Create             bool                       `json:"create,omitempty" proto:"2"`
+	Append             bool                       `json:"append,omitempty" proto:"3"`
+	MemberPullRequests *GitHubStackMemberSelector `json:"memberPullRequests,omitempty" proto:"5"`
+}
+
+type GitHubStackMemberSelector struct {
+	// +kubebuilder:validation:Enum=credentialPrincipal
+	Author string `json:"author" proto:"1"`
+	// +kubebuilder:validation:MinItems=1
+	HeadRefs []string `json:"headRefs" proto:"2"`
 }
 
 type GitHubPullRequestRule struct {
