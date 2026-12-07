@@ -19,8 +19,11 @@ import (
 	"testing"
 	"time"
 
+	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestGitSmartHTTPWorkflows(t *testing.T) {
@@ -117,8 +120,8 @@ func TestGitSmartHTTPWorkflows(t *testing.T) {
 	}))
 	origin := "https://" + fixtureHost + ":" + portOf(server) + "/" + repo
 	credential := resources.Credential{
-		Name: "scm", Source: resources.SecretKey{Name: "scm", Key: "token"},
-		Targets: []resources.Target{resources.BasicPassword{Header: "Authorization"}},
+		Name: "scm", Source: &policypb.EgressCredentialSpec_Source{Source: &policypb.EgressCredentialSpec_Source_SecretRef{SecretRef: &policypb.EgressCredentialSpec_Source_SecretKeyRef{Name: "scm", Key: "token"}}},
+		Targets: []*egressrulespb.Target{{Method: egressrulespb.Target_METHOD_BASIC_PASSWORD, Header: proto.String("Authorization")}},
 	}
 	l.index.PutCredential(credential)
 	l.index.PutSecret(resources.NewSecret("scm", map[string]string{"token": "fixture-token"}))
