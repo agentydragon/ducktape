@@ -2,57 +2,36 @@ package view
 
 import (
 	"testing"
-	"time"
 
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 const namespace = "test-sandboxes"
 
-func testSandbox(name, uid string, mode sandboxapi.OperatingMode) *sandboxapi.Sandbox {
+func testSandbox(name string, mode sandboxapi.OperatingMode) *sandboxapi.Sandbox {
 	return &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{
-			Namespace: namespace, Name: name, UID: types.UID(uid),
-			CreationTimestamp: metav1.NewTime(time.Date(2026, 10, 20, 1, 2, 3, 0, time.UTC)),
-		},
-		Spec:   sandboxapi.SandboxSpec{Template: "pod", Running: mode == sandboxapi.OperatingModeRunning},
-		Status: sandboxapi.SandboxStatus{OperatingMode: mode},
+		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name, UID: "sandbox-uid"},
+		Status:     sandboxapi.SandboxStatus{OperatingMode: mode},
 	}
 }
 
 func TestSandboxPodViewIncludesEmptyStatus(t *testing.T) {
-	resource := testSandbox("empty", "sandbox-uid", sandboxapi.OperatingModeRunning)
+	resource := testSandbox("empty", sandboxapi.OperatingModeRunning)
 	resource.Status.Incarnation = &sandboxapi.Incarnation{Name: "empty", UID: "pod-uid"}
 	snapshot, err := View(resource, &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "empty", Namespace: namespace, UID: "pod-uid"}})
-	view := snapshot.GetKubernetesDiagnostics().GetPod()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if view.Status == nil {
+	if snapshot.GetKubernetesDiagnostics().GetPod().GetStatus() == nil {
 		t.Fatal("empty Kubernetes Pod status lost its Struct presence")
 	}
 }
 
-func TestViewProjectsSandboxIdentity(t *testing.T) {
-	resource := testSandbox("agent", "sandbox-uid", sandboxapi.OperatingModeSuspended)
-	resource.Spec.Identity = &sandboxapi.IdentityRef{Name: "reader"}
-	view, err := View(resource, nil)
-	if err != nil || view.IdentityName == nil || view.GetIdentityName() != "reader" {
-		t.Fatalf("View identity = %q, %v; want reader", view.GetIdentityName(), err)
-	}
-	resource.Spec.Identity = nil
-	view, err = View(resource, nil)
-	if err != nil || view.IdentityName != nil {
-		t.Fatalf("View unbound identity = %q, %v; want empty", view.GetIdentityName(), err)
-	}
-}
-
 func TestViewProjectsOptionalIdentityName(t *testing.T) {
-	resource := testSandbox("worker", "sandbox-uid", sandboxapi.OperatingModeRunning)
+	resource := testSandbox("worker", sandboxapi.OperatingModeRunning)
 	withoutIdentity, err := View(resource, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +69,7 @@ func TestSandboxPodViewPreservesOwnerReferences(t *testing.T) {
 }
 
 func TestViewUsesOnlyTheReportedPodIncarnation(t *testing.T) {
-	resource := testSandbox("worker", "sandbox-uid", sandboxapi.OperatingModeRunning)
+	resource := testSandbox("worker", sandboxapi.OperatingModeRunning)
 	resource.Status.Incarnation = &sandboxapi.Incarnation{Name: "worker", UID: "current-pod"}
 	current := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "worker", Namespace: namespace, UID: "current-pod"}}
 	stale := current.DeepCopy()
@@ -128,7 +107,7 @@ func TestPhaseFollowsControllerModeIncarnationAndDeletionProgress(t *testing.T) 
 		{name: "deleting workload", deleting: true, stopStage: sandboxapi.StopStageDeleting, want: environmentpb.SandboxPhase_SANDBOX_PHASE_TEARING_DOWN},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			resource := testSandbox("worker", "sandbox-uid", test.mode)
+			resource := testSandbox("worker", test.mode)
 			resource.Status.StopStage = test.stopStage
 			if test.incarnated {
 				resource.Status.Incarnation = &sandboxapi.Incarnation{Name: "worker", UID: "pod-uid"}
