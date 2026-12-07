@@ -543,13 +543,35 @@ structure CheckedGraph where
   parts : List GraphPart
   nodes : Array ESTree.TopLevel
 
+/-- In the linked graph, each original module's public names resolve to its
+original live cells, including when a generated module now owns a cell. -/
+def PreservesPublicExports (originals : List CoreJS.Module) (source candidate : Program) : Prop :=
+  ∀ {w : World} {display : Display} (before : CheckedLink source w display)
+    (after : CheckedLink candidate w display) (original : CoreJS.Module),
+    original ∈ originals →
+    ∀ cells, EntryExports.resolve original.name before.linked = .ok cells →
+      ∃ published, EntryExports.resolve original.name after.linked = .ok published ∧ cells.Perm published
+
+private theorem linkedScopes_eq {p : Program} {w : World} {display : Display}
+    (a b : CheckedLink p w display) : a.linked = b.linked := by
+  have same := a.equation.symm.trans b.equation
+  simp only [Res.ok.injEq] at same
+  exact same.1
+
+private theorem preservesPublicExports_refl (originals : List CoreJS.Module) (program : Program) :
+    PreservesPublicExports originals program program := by
+  intro w display before after original _ cells resolved
+  exact ⟨cells, by rwa [linkedScopes_eq after before], .refl _⟩
+
 /-- A checked layout of the graph and its guarantee against `baseline` in every
 world that satisfies `promises` (`checkLinkedMove`). Both programs include
 the template objects' provider. -/
-structure CheckedLayout (promises : List HostPromise) (baseline : Program) where
+structure CheckedLayout (promises : List HostPromise) (baseline : Program)
+    (originals : List CoreJS.Module) where
   installed : Program
   strength : Strength
   holds : strength.Holds (HostPromise.Worlds promises) baseline installed
+  publicExports : PreservesPublicExports originals baseline installed
 
 /-- The link of the original graph, and its incoming-region index once a check
 needs it: every check links the same original program. -/
@@ -575,7 +597,7 @@ structure GraphState where
   originalLink : Except String (OriginalLink installed)
   /-- Source declarations shared by candidate links. Each link allocates its own cells. -/
   bindings : Thunk BindingCache
-  layout : CheckedLayout promises installed
+  layout : CheckedLayout promises installed before.modules
 
 /-- The source file, local ordinal, and node for a graph-wide unit. -/
 structure GraphUnitSource where
@@ -605,6 +627,12 @@ def GraphState.locateUnitSource (state : GraphState) (unit : GraphUnitId) : Exce
 theorem GraphState.preservesBaseline (state : GraphState) :
     Preserves (HostPromise.Worlds state.promises) state.installed state.layout.installed :=
   state.layout.holds.preserves
+
+/-- Generated modules can export internal binding cells. Every original
+module retains its public export names and the live cell of each name. -/
+theorem GraphState.preservesPublicExports (state : GraphState) :
+    PreservesPublicExports state.before.modules state.installed state.layout.installed :=
+  state.layout.publicExports
 
 private def GraphState.together (state : GraphState) (parts : Array GraphPart) : Program :=
   ⟨state.entry, parts.toList.flatMap (·.modules)⟩
@@ -640,7 +668,8 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
            originalLink := (checkLink installed).map fun link =>
              ⟨link, Thunk.mk fun _ => IncomingRegions.prepare? link.ready⟩
            bindings := Thunk.mk fun _ => BindingCache.ofProgram before
-           layout := { installed, strength := .runs, holds := Strength.Holds.refl .runs _ installed } }
+           layout := { installed, strength := .runs, holds := Strength.Holds.refl .runs _ installed
+                       publicExports := preservesPublicExports_refl before.modules installed } }
 
 /-- Apply a rename to the part that holds its module. `facts` gives an
 original module's rename facts, so a caller renaming many bindings can scan
@@ -720,10 +749,39 @@ private def backEdges (parts : Array GraphPart) (original : CoreJS.Module) (afte
 private def named (result : Except String α) : Except Refused α :=
   result.mapError fun reason => { reason }
 
+private def checkedExportCells (resolution : Except String EntryExports.Bindings) :
+    Except Refused { cells // resolution = .ok cells } :=
+  match resolution with
+  | .ok cells => .ok ⟨cells, rfl⟩
+  | .error reason => .error { reason }
+
+/-- Check each original namespace once and retain both resolutions and their
+permutation. A name in a generated module is outside this comparison. -/
+private def checkPublicExports (parts : Array GraphPart) (candidate : Program)
+    (before after : List (CoreJS.Module × Env)) : (originals : List CoreJS.Module) →
+    Except Refused (PLift (∀ original ∈ originals, ∃ a b,
+      EntryExports.resolve original.name before = .ok a ∧
+      EntryExports.resolve original.name after = .ok b ∧ a.Perm b))
+  | [] => .ok ⟨by simp⟩
+  | original :: rest => do
+    let ⟨a, ha⟩ ← checkedExportCells (EntryExports.resolve original.name before)
+    let ⟨b, hb⟩ ← checkedExportCells (EntryExports.resolve original.name after)
+    if same : a.Perm b then
+      let ⟨tail⟩ ← checkPublicExports parts candidate before after rest
+      return ⟨by
+        intro m hm
+        rcases List.mem_cons.mp hm with rfl | hm
+        · exact ⟨a, b, ha, hb, same⟩
+        · exact tail m hm⟩
+    else
+      throw { reason := s!"{original.name}: {EntryExports.mismatch a b}"
+              units := exportUnits original candidate a b
+              backEdges := backEdges parts original candidate a b }
+
 /-- Check the layout `parts` against the original graph: the linked schedules
 and every original module's public live cells. A refusal names graph-wide units. -/
 private def GraphState.check (state : GraphState) (parts : Array GraphPart) :
-    Except Refused (CheckedLayout state.promises state.installed) := do
+    Except Refused (CheckedLayout state.promises state.installed state.before.modules) := do
   let after := state.together parts
   named (checkGraph after)
   let candidate ← named (LinkedInput.installTemplates after state.templates)
@@ -742,13 +800,21 @@ private def GraphState.check (state : GraphState) (parts : Array GraphPart) :
     fun (refused : MoveRefusal) =>
       ({ reason := refused.reason, units := refused.units.map GraphUnitId.ofNat, backEdges := edges (),
          scheduleFailure := refused.scheduleFailure } : Refused)
-  for original in state.before.modules do
-    let a ← named (EntryExports.resolve original.name pair.before.linked)
-    let b ← named (EntryExports.resolve original.name pair.after.linked)
-    unless decide (a.Perm b) do
-      throw { reason := s!"{original.name}: {EntryExports.mismatch a b}", units := exportUnits original after a b
-              backEdges := backEdges parts original after a b }
-  return { installed := candidate, strength, holds }
+  let ⟨matched⟩ ← checkPublicExports parts after pair.before.linked pair.after.linked state.before.modules
+  return {
+    installed := candidate
+    strength
+    holds
+    publicExports := by
+      intro w display sourceLink candidateLink m hm cells resolved
+      have beforeScopes : sourceLink.linked = pair.before.linked :=
+        linkedScopes_eq sourceLink (pair.before.forWorld w display)
+      have afterScopes : candidateLink.linked = pair.after.linked :=
+        linkedScopes_eq candidateLink (pair.after.forWorld w display)
+      obtain ⟨a, b, ha, hb, same⟩ := matched m hm
+      rw [beforeScopes, ha] at resolved
+      cases resolved
+      exact ⟨b, by rwa [afterScopes], same⟩ }
 
 /-- Apply `request` to `parts` without checking the layout. Also returns the
 graph-wide units it selects. `existing` is as for `GraphState.apply`. -/

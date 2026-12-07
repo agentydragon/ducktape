@@ -8,14 +8,14 @@ const fixtures = path.join(import.meta.dirname, "fixtures", "import_cycles");
 const tmp = process.env.TEST_TMPDIR;
 
 /** `edit` may change the copied input before the split. */
-function split(name, run = name, edit = () => {}) {
+function split(name, run = name, edit = () => {}, source = "entry.mjs") {
   const input = path.join(tmp, `${run}-input`);
   cpSync(path.join(fixtures, name), input, { recursive: true, dereference: true });
   edit(input);
   const out = path.join(tmp, `${run}-out`);
   const result = spawnSync(
     process.env.OPERATIONS,
-    [path.join(input, "entry.mjs"), path.join(input, "operations.json"), out],
+    [path.join(input, source), path.join(input, "operations.json"), out],
     { encoding: "utf8" }
   );
   return { input, out, result };
@@ -61,6 +61,62 @@ test("refuse a lazy read of a binding the entry does not export", () => {
   assert.match(
     JSON.parse(result.stdout).reason,
     /operation 1: .*import cycle between describe\.mjs and entry\.mjs; entry exports do not resolve/
+  );
+  assert.equal(existsSync(out), false);
+});
+
+test("keep the public facade and use a private live import across startup phases", () => {
+  const { input, out, result } = split("partial_facade");
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const verdict = JSON.parse(result.stdout);
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.deepEqual(verdict.modules.sort(), ["entry.mjs", "reader.mjs", "startup.mjs"]);
+  assert.match(readFileSync(path.join(out, "reader.mjs"), "utf8"), /import\s*\{\s*value\s*\} from "\.\/startup\.mjs"/);
+  assert.match(readFileSync(path.join(out, "entry.mjs"), "utf8"), /console\.log\("retained", read\(\)\)/);
+
+  const consumer = path.join(input, "consumer.mjs");
+  const emittedConsumer = path.join(out, "consumer.mjs");
+  cpSync(consumer, emittedConsumer);
+  const run = (file) => execFileSync(process.execPath, [file], { encoding: "utf8" });
+  const original = run(consumer);
+  assert.equal(original, "ReferenceError\nretained 1\nbump,read,readAlias true 1\n2 2\n");
+  assert.equal(run(emittedConsumer), original);
+});
+
+test("refuse a private provider that would initialize before a retained TDZ read", () => {
+  const { out, result } = split("partial_facade", "early-private-provider", (input) => {
+    const operationPath = path.join(input, "operations.json");
+    const [batch] = JSON.parse(readFileSync(operationPath, "utf8"));
+    batch.moves[0].units = [2, 3];
+    writeFileSync(operationPath, JSON.stringify([batch]));
+  });
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  const verdict = JSON.parse(result.stdout);
+  assert.match(verdict.reason, /move changes executable source order/);
+  assert.equal(verdict.refusal.scheduleFailure.regionWitness.pivotUnit, 2);
+  assert.equal(existsSync(out), false);
+});
+
+test("refuse a private reader that would expand another original module's namespace", () => {
+  const { out, result } = split(
+    "partial_facade",
+    "extra-dependency-export",
+    (input) => {
+      writeFileSync(path.join(input, "driver.mjs"), 'import { read } from "./entry.mjs"; export { read };\n');
+      const operationPath = path.join(input, "operations.json");
+      const [batch] = JSON.parse(readFileSync(operationPath, "utf8"));
+      const reader = { ...batch.moves[1], importOrder: ["entry.mjs"] };
+      writeFileSync(
+        operationPath,
+        JSON.stringify([{ op: "batch", imports: { "entry.mjs": ["reader.mjs"] }, moves: [reader] }])
+      );
+    },
+    "driver.mjs"
+  );
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(
+    JSON.parse(result.stdout).reason,
+    /entry\.mjs: entry exports resolve to different linked cells; extra 1: "value"/
   );
   assert.equal(existsSync(out), false);
 });
