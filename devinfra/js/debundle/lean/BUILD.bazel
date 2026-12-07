@@ -1092,6 +1092,7 @@ lean_library(
         ":corejs_state_match",
         ":corejs_structural_refusal",
         ":corejs_throw_pivot",
+        ":hoisted_function_link",
     ],
 )
 
