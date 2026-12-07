@@ -366,6 +366,10 @@
   background: var(--mantine-color-orange-light-color);
 }
 
+.agentplane-drafts-sync-dot[data-problem] {
+  background: var(--mantine-color-red-light-color);
+}
+
 @media (max-width: 760px) {
   .agentplane-composer-drafts {
     width: var(--button-height);

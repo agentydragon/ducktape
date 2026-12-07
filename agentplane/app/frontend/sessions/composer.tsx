@@ -73,6 +73,9 @@ export function ThreadComposer({
       : drafts.pendingSync === "unconfirmed-local"
         ? "Waiting to sync · local save may be incomplete"
         : undefined;
+  const syncStatus = [drafts.problem, drafts.pendingSync === "unconfirmed-local" && drafts.problem ? null : syncHint]
+    .filter(Boolean)
+    .join(" · ");
   const draftPicker = (
     <Menu position="top-start" shadow="md" width={320} middlewares={{ flip: true, shift: true }}>
       <Menu.Target>
@@ -82,18 +85,24 @@ export function ThreadComposer({
           size="sm"
           fw={400}
           variant="default"
-          aria-label={syncHint ? `${draftLabel}: ${syncHint}` : draftLabel}
-          title={syncHint ?? draftLabel}
+          aria-label={syncStatus ? `${draftLabel}: ${syncStatus}` : draftLabel}
+          title={syncStatus || draftLabel}
           rightSection={<IconChevronDown size={14} aria-hidden="true" color="var(--mantine-color-dimmed)" />}
         >
           <span className="agentplane-drafts-label">{draftLabel}</span>
           <IconFileText className="agentplane-drafts-icon" size={18} aria-hidden="true" />
-          {syncHint && <span className="agentplane-drafts-sync-dot" aria-hidden="true" />}
+          {syncStatus && (
+            <span
+              className="agentplane-drafts-sync-dot"
+              data-problem={drafts.problem ? "true" : undefined}
+              aria-hidden="true"
+            />
+          )}
         </Button>
       </Menu.Target>
       <Menu.Dropdown className="agentplane-drafts-dropdown">
         <Menu.Label>Drafts in this conversation</Menu.Label>
-        {syncHint && <Menu.Label>{syncHint}</Menu.Label>}
+        {syncStatus && <Menu.Label>{syncStatus}</Menu.Label>}
         {drafts.drafts.map((item) => {
           const current = item.revisionId === drafts.editor?.revisionId;
           return (
@@ -140,7 +149,7 @@ export function ThreadComposer({
         maxRows={12}
         onKeyDown={composerKey}
       />
-      {(drafts.undo || drafts.notice || (drafts.problem && draft)) && (
+      {(drafts.undo || drafts.notice) && (
         <Group gap="xs" role="status">
           {drafts.undo && (
             <>
@@ -155,11 +164,6 @@ export function ThreadComposer({
           {drafts.notice && (
             <Text size="xs" c="dimmed">
               {drafts.notice}
-            </Text>
-          )}
-          {drafts.problem && draft && (
-            <Text size="xs" c="dimmed">
-              {drafts.problem}
             </Text>
           )}
         </Group>
