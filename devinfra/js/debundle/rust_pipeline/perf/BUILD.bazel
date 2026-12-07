@@ -1,40 +1,4 @@
-load("@image_pins//:pins.bzl", "BUILDBUDDY_REMOTE_RUNNER_DIGEST", "BUILDBUDDY_REMOTE_RUNNER_IMAGE")
-load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
-
-_INPUT_RUNFILES = {
-    "DEBUNDLE_BENCH_CLSX": "//devinfra/js/debundle/excalidraw:node_modules/clsx/dir",
-    "DEBUNDLE_BENCH_CONFIG": "//devinfra/js/debundle/rust_pipeline/excalidraw:config.yaml",
-    "DEBUNDLE_BENCH_ROUGHJS": "//devinfra/js/debundle/excalidraw:node_modules/roughjs/dir",
-    "DEBUNDLE_BENCH_SPEC_MARKER": "//devinfra/js/debundle/rust_pipeline/excalidraw:spec/vendor_marks.yaml",
-}
-
-_BENCH_BINARIES = {
-    "DEBUNDLE_BENCH_CANDIDATE_ANALYZER": "//devinfra/js/debundle/rust_pipeline:debundle_analyze",
-    "DEBUNDLE_BENCH_CANDIDATE_RUNNER": "//devinfra/js/debundle/rust_pipeline:debundle-run",
-    "DEBUNDLE_BENCH_CANDIDATE_PROJECTOR": "//devinfra/js/debundle/rust_pipeline:debundle_project_analysis",
-}
-
-_INPUT_DATA = _INPUT_RUNFILES.values() + [
-    "//devinfra/js/debundle/rust_pipeline/excalidraw:source",
-    "//devinfra/js/debundle/rust_pipeline/excalidraw:spec",
-]
-
-_INPUT_ENV = {
-    variable: "$(rlocationpath {})".format(label)
-    for variable, label in _INPUT_RUNFILES.items()
-}
-
-# The KVM test action uses the tools image for GNU time, perf and Heaptrack.
-_BENCH_TOOLS_IMAGE = "docker://" + BUILDBUDDY_REMOTE_RUNNER_IMAGE + "@" + BUILDBUDDY_REMOTE_RUNNER_DIGEST
-
-_BENCH_EXEC_PROPERTIES = {
-    "test.Pool": "kvm-vm",
-    "test.container-image": _BENCH_TOOLS_IMAGE,
-    "test.init-dockerd": "false",
-    "test.recycle-runner": "false",
-    "test.use-self-hosted-executors": "true",
-    "test.workload-isolation-type": "docker",
-}
+load("//devinfra/python:defs.bzl", "py_binary", "py_library")
 
 exports_files(
     ["contract_audit.md"],
@@ -49,57 +13,6 @@ py_binary(
     name = "gen_synth_corpus_bin",
     main_module = "devinfra.js.debundle.rust_pipeline.perf.gen_synth_corpus",
     deps = [":gen_synth_corpus"],
-)
-
-py_library(
-    name = "excalidraw_pipeline",
-    testonly = True,
-    srcs = ["excalidraw_pipeline.py"],
-    deps = [
-        ":run_benchmark",
-        "@rules_python//python/runfiles",
-    ],
-)
-
-py_test(
-    name = "excalidraw_pipeline_bench",
-    size = "large",
-    timeout = "eternal",
-    data = _INPUT_DATA + _BENCH_BINARIES.values(),
-    env = _INPUT_ENV | {
-        variable: "$(rlocationpath {})".format(label)
-        for variable, label in _BENCH_BINARIES.items()
-    },
-    env_inherit = ["PATH"],
-    exec_properties = _BENCH_EXEC_PROPERTIES | {
-        "test.EstimatedCPU": "4",
-        "test.EstimatedFreeDiskBytes": "50GB",
-        "test.EstimatedMemory": "7GiB",
-    },
-    main_module = "devinfra.js.debundle.rust_pipeline.perf.excalidraw_pipeline",
-    tags = [
-        "bench",
-        "manual",
-    ],
-    deps = [":excalidraw_pipeline"],
-)
-
-py_test(
-    name = "excalidraw_pipeline_test",
-    srcs = ["excalidraw_pipeline_test.py"],
-    data = _INPUT_DATA,
-    env = _INPUT_ENV,
-    env_inherit = ["PATH"],
-    exec_properties = _BENCH_EXEC_PROPERTIES | {"test.EstimatedComputeUnits": "1"},
-    deps = [
-        ":excalidraw_pipeline",
-        ":run_benchmark",
-        "//:conftest",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-        "@pypi//pyyaml",
-        "@rules_python//python/runfiles",
-    ],
 )
 
 py_library(

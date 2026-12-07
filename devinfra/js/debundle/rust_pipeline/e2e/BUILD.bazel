@@ -456,10 +456,7 @@ rust_library(
         "@nodejs_linux_amd64//:bin/node",
     ],
     edition = "2024",
-    visibility = [
-        "//devinfra/js/debundle/rust_pipeline/e2e/bench:__pkg__",
-        "//devinfra/js/debundle/rust_pipeline/excalidraw:__pkg__",
-    ],
+    visibility = ["//devinfra/js/debundle/rust_pipeline/e2e/bench:__pkg__"],
     deps = [
         "//devinfra/js/debundle/artifacts:output_layout",
         "//devinfra/js/debundle/artifacts:paths",

@@ -362,55 +362,16 @@ captured command, stdout/stderr and profiler artifacts.
 
 ## Public performance workflow
 
-Run the public Excalidraw workload directly with Bazel:
+The [Debundle performance workflow](https://github.com/agentydragon/ducktape/actions/workflows/debundle-performance.yml)
+runs the tests tagged `bench` in optimized mode. `suite=bench` selects the Rust
+end-to-end benchmarks in `e2e/bench/`. `suite=all` queries the entire Debundle
+tree. The runner queries explicit labels to include manual targets, caps each
+process at 16 GiB of address space and sets a 512 MiB limit per file.
+`additional_test_flags` passes standard Bazel arguments such as `--runs_per_test`
+and `--test_timeout`. Scheduled runs select `all` with `--runs_per_test=3`.
 
-```sh
-bbr test -c opt --nocache_test_results --remote_build_event_upload=all \
-  --runs_per_test=3 \
-  //devinfra/js/debundle/rust_pipeline/perf:excalidraw_pipeline_bench
-```
-
-Bazel sends the Excalidraw test action to the self-hosted `kvm-vm` pool. Its
-pinned tools image supplies GNU time, perf and Heaptrack. Each run reads the
-corpus from runfiles, writes intermediate outputs to `TEST_TMPDIR`, and
-executes project, analyze and apply in order. Each phase has a 30-minute timeout,
-a 16 GiB address-space limit per process and a 512 MiB limit per file. Look in
-the test outputs under each phase name for `gnu-time.txt`, `stdout.txt` and
-`stderr.txt`. Compare those outputs across runs of the revisions of interest.
-
-Use `profile=none` for native timings. Run CPU and heap profiles separately
-because Heaptrack affects CPU cost. The workflow adds Rust line tables, frame
-pointers and both Rust and Bazel strip overrides. For direct profiling, append
-these flags to the test command (substitute `heap` for an allocation profile):
-
-```sh
---@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=1 \
---@rules_rust//rust/settings:extra_rustc_flag=-Cstrip=none \
---@rules_rust//rust/settings:extra_rustc_flag=-Cforce-frame-pointers=yes \
---strip=never --test_env=DEBUNDLE_BENCH_PROFILE=cpu
-```
-
-CPU profiles attach compressed records in `analyze/perf.data`. Heap profiles
-attach `analyze/heaptrack.raw.zst` (or `.raw.gz`). Both attach the matching
-`analyze/debundle_analyze` for symbolization. Restore that executable at its
-recorded path before running `heaptrack --interpret`. In both modes each phase
-also writes raw OpenTelemetry data to its own `metrics.jsonl` with
-`OTEL_METRIC_EXPORT_INTERVAL=1000`.
-
-The optional
-[Debundle performance workflow](https://github.com/agentydragon/ducktape/actions/workflows/debundle-performance.yml)
-selects targets and runs the same Bazel test command. `suite=excalidraw` selects
-Excalidraw, `suite=bench` selects the synthetic `e2e/bench/` tests, and
-`suite=all` queries all Debundle tests tagged `bench`. Explicit query results
-include manual tests, which wildcard test expansion would omit.
-`additional_test_flags` passes standard Bazel arguments, including
-`--runs_per_test` and `--test_timeout`. Scheduled runs select `all` with
-`--runs_per_test=3`.
-
-Find these invocations in BuildBuddy's build history using the `debundle-bench`
-tag. Additional tags identify `suite=excalidraw|bench|all` and
-`profile=none|cpu|heap`. The runner uses additive `TAG_` build metadata,
-preserving existing session tags.
+Find invocations by the `debundle-bench` tag and filter by `suite=bench` or
+`suite=all`. The runner preserves existing session tags.
 
 ```sh
 bbapi invocation list --tag debundle-bench
@@ -418,6 +379,6 @@ bbapi invocation list --tag debundle-bench
 
 ```sh
 gh workflow run debundle-performance.yml --ref devel \
-  -f candidate_ref="$revision" -f suite=excalidraw \
-  -f additional_test_flags=--runs_per_test=3 -f profile=none
+  -f candidate_ref="$revision" -f suite=bench \
+  -f additional_test_flags=--runs_per_test=3
 ```

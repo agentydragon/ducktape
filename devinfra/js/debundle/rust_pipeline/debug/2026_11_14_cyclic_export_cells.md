@@ -158,5 +158,5 @@ The contract boundary and the separate false-author-premise control are in
 <../docs/design.md#soundness-boundary-and-regressions>; follow-up ownership is
 <../TODO.md#cyclic-export-cell-observation-soundness>.
 
-Close those lanes with behavioral CLI refusals and unchanged frozen canonical
-acceptance; do not certify arbitrary opaque execution from this bounded repair.
+The [Rust gate plan](../plans/convergence_landing.md#canonical-spec-check)
+records the current canonical validation procedure.

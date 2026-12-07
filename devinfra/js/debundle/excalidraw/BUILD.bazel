@@ -68,7 +68,7 @@ esbuild(
         "//devinfra/js/debundle/lean/debug/guarantee_audit:__pkg__",
         "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
         "//devinfra/js/debundle/lean/native_js:__pkg__",
-        "//devinfra/js/debundle/rust_pipeline/excalidraw:__pkg__",
+        "//devinfra/js/debundle/rust_pipeline:__pkg__",
     ],
     deps = [":app"],
 )
@@ -85,13 +85,7 @@ py_library(
 py_binary(
     name = "gen_inputs_bin",
     main_module = "devinfra.js.debundle.excalidraw.gen_inputs",
-    visibility = ["//devinfra/js/debundle/rust_pipeline/excalidraw:__pkg__"],
     deps = [":gen_inputs"],
-)
-
-exports_files(
-    ["app/index.html"],
-    visibility = ["//devinfra/js/debundle/rust_pipeline/excalidraw:__pkg__"],
 )
 
 run_binary(
@@ -168,8 +162,7 @@ filegroup(
     ],
 )
 
-# The Lean spec, read only by the resolver; the Rust pipeline reads its own
-# frozen copy in //devinfra/js/debundle/rust_pipeline/excalidraw.
+# Authored inputs for resolving Lean Operations placements.
 filegroup(
     name = "spec",
     srcs = glob(["spec/**"]),
