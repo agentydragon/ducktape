@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/resourcemetrics"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxreader"
@@ -61,6 +62,8 @@ type Service struct {
 	templateWriters        sets.Set[string]
 	collectionAuthInterval time.Duration
 	runtimeDiagnostics     RuntimeDiagnostics
+	resourceMetrics        *resourcemetrics.Client
+	guestResources         GuestResources
 	workloadInspector      requester.Inspector
 }
 
@@ -87,6 +90,8 @@ func New(
 		sandboxObjects: sandboxObjects, sandboxes: sandboxes, runtime: runtime,
 		lifecycle:              lifecycleManager,
 		runtimeDiagnostics:     options.RuntimeDiagnostics,
+		resourceMetrics:        options.ResourceMetrics,
+		guestResources:         options.GuestResources,
 		workloadInspector:      options.WorkloadInspector,
 		serviceReaders:         options.ServiceReaders,
 		serviceManagers:        options.ServiceManagers,
@@ -104,6 +109,8 @@ type Options struct {
 	// Records holds the Sandbox records and the templates; required, and listening.
 	Records            *recordstore.Store
 	RuntimeDiagnostics RuntimeDiagnostics
+	ResourceMetrics    *resourcemetrics.Client
+	GuestResources     GuestResources
 	// WorkloadInspector reads Sandbox registrations from PolicyService; nil answers GetEnvironmentIdentityRecord
 	// with Unavailable.
 	WorkloadInspector requester.Inspector
@@ -132,25 +139,27 @@ func Methods(resolver *auth.SVIDResolver) auth.Methods {
 		identityRead = auth.AnySubject(resolver)
 	}
 	return auth.Methods{
-		environmentpb.EnvironmentService_GetRuntimeDiagnostics_FullMethodName:        diagnostics,
-		environmentpb.EnvironmentService_ListEnvironmentTemplates_FullMethodName:     rule,
-		environmentpb.EnvironmentService_CreateEnvironment_FullMethodName:            rule,
-		environmentpb.EnvironmentService_ListEnvironments_FullMethodName:             identityRead,
-		environmentpb.EnvironmentService_WatchEnvironments_FullMethodName:            identityRead,
-		environmentpb.EnvironmentService_GetEnvironment_FullMethodName:               identityRead,
-		environmentpb.EnvironmentService_GetEnvironmentIdentityRecord_FullMethodName: rule,
-		environmentpb.EnvironmentService_WatchEnvironment_FullMethodName:             identityRead,
-		environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName:            identityRead,
-		environmentpb.EnvironmentService_WakeEnvironment_FullMethodName:              rule,
-		environmentpb.EnvironmentService_SuspendEnvironment_FullMethodName:           rule,
-		environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName:            rule,
-		environmentpb.EnvironmentService_SetEnvironmentWakeOnSend_FullMethodName:     rule,
-		environmentpb.EnvironmentService_SetEnvironmentIdleSuspend_FullMethodName:    rule,
-		environmentpb.EnvironmentService_SetEnvironmentIdentity_FullMethodName:       rule,
-		environmentpb.EnvironmentService_GetEnvironmentTemplate_FullMethodName:       rule,
-		environmentpb.EnvironmentService_CreateEnvironmentTemplate_FullMethodName:    rule,
-		environmentpb.EnvironmentService_UpdateEnvironmentTemplate_FullMethodName:    rule,
-		environmentpb.EnvironmentService_DeleteEnvironmentTemplate_FullMethodName:    rule,
+		environmentpb.EnvironmentService_GetEnvironmentResources_FullMethodName:              diagnostics,
+		environmentpb.EnvironmentService_BatchGetEnvironmentResourceSummaries_FullMethodName: diagnostics,
+		environmentpb.EnvironmentService_GetRuntimeDiagnostics_FullMethodName:                diagnostics,
+		environmentpb.EnvironmentService_ListEnvironmentTemplates_FullMethodName:             rule,
+		environmentpb.EnvironmentService_CreateEnvironment_FullMethodName:                    rule,
+		environmentpb.EnvironmentService_ListEnvironments_FullMethodName:                     identityRead,
+		environmentpb.EnvironmentService_WatchEnvironments_FullMethodName:                    identityRead,
+		environmentpb.EnvironmentService_GetEnvironment_FullMethodName:                       identityRead,
+		environmentpb.EnvironmentService_GetEnvironmentIdentityRecord_FullMethodName:         rule,
+		environmentpb.EnvironmentService_WatchEnvironment_FullMethodName:                     identityRead,
+		environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName:                    identityRead,
+		environmentpb.EnvironmentService_WakeEnvironment_FullMethodName:                      rule,
+		environmentpb.EnvironmentService_SuspendEnvironment_FullMethodName:                   rule,
+		environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName:                    rule,
+		environmentpb.EnvironmentService_SetEnvironmentWakeOnSend_FullMethodName:             rule,
+		environmentpb.EnvironmentService_SetEnvironmentIdleSuspend_FullMethodName:            rule,
+		environmentpb.EnvironmentService_SetEnvironmentIdentity_FullMethodName:               rule,
+		environmentpb.EnvironmentService_GetEnvironmentTemplate_FullMethodName:               rule,
+		environmentpb.EnvironmentService_CreateEnvironmentTemplate_FullMethodName:            rule,
+		environmentpb.EnvironmentService_UpdateEnvironmentTemplate_FullMethodName:            rule,
+		environmentpb.EnvironmentService_DeleteEnvironmentTemplate_FullMethodName:            rule,
 	}
 }
 

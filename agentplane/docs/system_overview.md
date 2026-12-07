@@ -155,6 +155,7 @@ flowchart LR
     k8s -->|declared Identities, policy records and EnvironmentTemplates| xprovider
     xprovider -->|PolicyService declarations: provider SVID mTLS| policy
     xprovider -->|EnvironmentService template RPCs: provider SVID mTLS via environments:8082| sandboxctl
+    sandboxctl -->|optional Prometheus instant queries for Sandbox resources| resource_metrics[Prometheus-compatible metrics endpoint]
     sandboxctl --> k8s
     sandboxctl -->|Sandbox records: EnvironmentService writes them, the controller writes status, all read them, woken by NOTIFY| environmentsdb
     sandboxctl -->|Quiesce and suspend admission: service SVID mTLS to every-replica proxy| sandboxctl
@@ -598,6 +599,10 @@ Runtime exit requires the outer container fence before replacement. Local tools 
 mode. See [executor isolation](../env/runtime/execution/docs/codex_executor.md).
 
 ## Telemetry
+
+The App reads current Sandbox resource diagnostics through EnvironmentService. When configured,
+EnvironmentService queries a Prometheus-compatible endpoint for cAdvisor and kubelet samples;
+it does not require the metrics endpoint for lifecycle operations.
 
 ```mermaid
 flowchart LR

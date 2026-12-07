@@ -3,6 +3,7 @@ package runtimeproxy
 import (
 	"context"
 
+	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"google.golang.org/grpc/codes"
@@ -60,4 +61,13 @@ func runtimeDiagnostics(snapshot *sessionpb.EnvironmentRuntimeStatus) *sessionpb
 		EnvironmentRuntimeBootId: snapshot.GetEnvironmentRuntimeBootId(),
 		Lifecycle:                snapshot.GetLifecycle(),
 	}
+}
+
+// ResourceSample returns the most recent authenticated observation on this replica.
+func (g *Server) ResourceSample(target *identitypb.EnvironmentTarget, incarnationUID string) (*environmentruntimepb.RuntimeResources, string) {
+	connection, err := g.connections.holder(target.GetUid())
+	if err != nil || connection.podUID != incarnationUID || !proto.Equal(connection.identity, target) {
+		return nil, ""
+	}
+	return connection.resources.Load(), connection.bootID
 }

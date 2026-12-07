@@ -262,7 +262,7 @@ func (g *Server) observeRuntime(ctx context.Context, destination runtimeDestinat
 		_ = conn.Close()
 	}()
 	watch, err := environmentruntimepb.NewEnvironmentRuntimeClient(conn).WatchState(ctx, &environmentruntimepb.WatchStateRequest{
-		SandboxUid: destination.identity.Uid, IncarnationUid: destination.podUID,
+		SandboxUid: destination.identity.Uid, IncarnationUid: destination.podUID, IncludeResources: true,
 	})
 	if err != nil {
 		return err
@@ -304,6 +304,9 @@ func (g *Server) observeRuntime(ctx context.Context, destination runtimeDestinat
 					attribute.String("sandbox.incarnation_uid", destination.podUID),
 					attribute.String("runtime.boot_id", response.EnvironmentRuntimeBootId),
 				))
+			}
+			if err == nil {
+				connection.resources.Store(response.Resources)
 			}
 			release()
 			return err

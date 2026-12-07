@@ -5,6 +5,11 @@ import { fetchJson, HttpError } from "../transport/client";
 import { createIdentity, deleteIdentity, grantIdentityPolicyBinding } from "../identities/client";
 import { EnvironmentTargetSchema, type EnvironmentTarget } from "../../../proto/identity_pb";
 import {
+  BatchGetEnvironmentResourceSummariesRequestSchema,
+  BatchGetEnvironmentResourceSummariesResponseSchema,
+  EnvironmentResourcesSchema,
+  type EnvironmentResources,
+  type EnvironmentResourceSummary,
   CreateEnvironmentRequestSchema,
   type CreateEnvironmentRequest,
   EnvironmentMutationRequestSchema,
@@ -19,6 +24,46 @@ import {
   SetEnvironmentWakeOnSendRequestSchema,
 } from "../../../environments/v1/environment_service_pb";
 import type { EnvironmentRuntimeStatus } from "../../../proto/session_pb";
+
+export async function getEnvironmentResources(
+  target: EnvironmentTarget,
+  signal: AbortSignal
+): Promise<EnvironmentResources> {
+  const result = fromJson(
+    EnvironmentResourcesSchema,
+    await environmentJSON(`${environmentPath(target)}:resources?target.uid=${encodeURIComponent(target.uid)}`, {
+      signal,
+    })
+  );
+  if (
+    result.target?.namespace !== target.namespace ||
+    result.target.name !== target.name ||
+    result.target.uid !== target.uid
+  ) {
+    throw new Error("EnvironmentService returned mismatched resource readings");
+  }
+  return result;
+}
+
+export async function getResourceSummaries(
+  targets: EnvironmentTarget[],
+  signal: AbortSignal
+): Promise<EnvironmentResourceSummary[]> {
+  const result = [];
+  for (let offset = 0; offset < targets.length; offset += 100) {
+    const batch = targets.slice(offset, offset + 100);
+    const request = create(BatchGetEnvironmentResourceSummariesRequestSchema, { targets: batch });
+    const { items } = fromJson(
+      BatchGetEnvironmentResourceSummariesResponseSchema,
+      await environmentJSON("/upstream/environments/v1/environments:batchGetResourceSummaries", {
+        ...environmentPost("POST", toJsonString(BatchGetEnvironmentResourceSummariesRequestSchema, request)),
+        signal,
+      })
+    );
+    result.push(...items);
+  }
+  return result;
+}
 
 export async function getRuntimeDiagnostics(target: EnvironmentTarget): Promise<EnvironmentRuntimeStatus> {
   if (!target.namespace || !target.name || !target.uid) throw new Error("Complete Environment target is required");

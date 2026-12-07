@@ -2,6 +2,7 @@ package runtimeproxy
 
 import (
 	"sync"
+	"sync/atomic"
 
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxreader"
@@ -15,6 +16,7 @@ const runtimeConnectionUnavailable = "Environment Runtime connection is not avai
 var errSupersededConnection = status.Error(codes.Aborted, "superseded by a newer connection")
 
 type runtimeConnection struct {
+	resources   atomic.Pointer[environmentruntimepb.RuntimeResources]
 	identity    *sandboxreader.Identity
 	podUID      string
 	bootID      string

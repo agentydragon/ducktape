@@ -16,7 +16,7 @@ import (
 
 const (
 	EnvironmentBackendLabel        = "agentplane.allegedly.works/environment-backend"
-	FirecrackerRunningAnnotation   = "agentplane.allegedly.works/firecracker-running"
+	FirecrackerRunningAnnotation   = sandboxapi.FirecrackerRunningAnnotation
 	FirecrackerIntentMountPath     = "/run/agentplane/firecracker-intent"
 	FirecrackerStateMountPath      = "/var/lib/agentplane/state"
 	FirecrackerWorkspaceMountPath  = "/var/lib/agentplane/workspace"

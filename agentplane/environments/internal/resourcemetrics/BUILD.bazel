@@ -1,0 +1,15 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+package(default_visibility = ["//agentplane/environments:__subpackages__"])
+
+go_library(
+    name = "resourcemetrics",
+    srcs = ["prometheus.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/environments/internal/resourcemetrics",
+)
+
+go_test(
+    name = "resourcemetrics_test",
+    srcs = ["prometheus_test.go"],
+    embed = [":resourcemetrics"],
+)
