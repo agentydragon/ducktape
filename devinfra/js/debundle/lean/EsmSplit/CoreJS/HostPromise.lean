@@ -27,6 +27,9 @@ inductive HostPromise where
   /-- In any ECMAScript host, the standard global bindings the implied
   descriptors name still hold their intrinsics when the bundle initializes. -/
   | standardGlobals
+  /-- The host starts with the native Array iterator and next descriptors.
+  These two intrinsic prototype records stay unchanged during initialization. -/
+  | nativeArrayIteration
   deriving DecidableEq
 
 namespace HostPromise
@@ -36,6 +39,7 @@ def id : HostPromise → String
   | .importMetaAbsent key => s!"import-meta-absent-{key}"
   | .unreplacedBinding name _ => s!"unreplaced-{name}"
   | .standardGlobals => "standard-globals"
+  | .nativeArrayIteration => "native-array-iteration"
 
 /-- The global binding of the intrinsic collection constructor `k` is unreplaced. -/
 def unreplacedCollection (k : CollectionKind) : HostPromise :=
@@ -51,6 +55,9 @@ def Satisfied : HostPromise → World → Prop
   | .intrinsic d, w => d.Satisfied w
   | .importMetaAbsent key, w => w.StableRead (.importMeta key) .undef
   | .unreplacedBinding name identity, w => w.StableRead (.binding name) (.identity identity)
+  | .nativeArrayIteration, w =>
+    w.sealedBy arrayProto = some "native-array-iteration" ∧
+      w.sealedBy arrayIteratorProto = some "native-array-iteration"
   | .standardGlobals, w =>
     StableIntrinsic.standardMathPI.Satisfied w ∧ StableIntrinsic.unreplacedSymbol.Satisfied w ∧
       ∀ k ∈ CollectionKind.all, w.StableRead (.binding k.global) (.identity k.identity)
@@ -64,7 +71,7 @@ theorem implied_satisfied {p q : HostPromise} {w : World} (hp : p.Satisfied w) (
     · exact hp.1
     · exact hp.2.1
     · exact hp.2.2 k hk
-  | intrinsic _ | importMetaAbsent _ | unreplacedBinding _ _ => simp [implies] at hq
+  | intrinsic _ | importMetaAbsent _ | unreplacedBinding _ _ | nativeArrayIteration => simp [implies] at hq
 
 abbrev Worlds (ps : List HostPromise) (w : World) : Prop :=
   ∀ p ∈ ps, p.Satisfied w
@@ -75,6 +82,8 @@ def text : HostPromise → String
     s!"import-meta-absent-{key}: Throughout the run, no module's import.meta object has an own property {key}; its prototype is null (ECMA-262), so import.meta.{key} evaluates to undefined with no observable effects in every module. HTML hosts provide only url and resolve."
   | .unreplacedBinding name identity =>
     s!"unreplaced-{name}: Throughout initialization, reading the global binding {name} returns the unreplaced intrinsic {identity} and has no observable effects."
+  | .nativeArrayIteration =>
+    "native-array-iteration: Initialization starts with the native %Array.prototype%[Symbol.iterator] and %ArrayIteratorPrototype%.next own data properties. Neither prototype object changes during initialization."
   | .standardGlobals =>
     "standard-globals: In any ECMAScript host, the standard global bindings that the promises it implies name still hold their intrinsics when the bundle initializes."
 
@@ -104,7 +113,7 @@ theorem intrinsics_worlds {ps : List HostPromise} {w : World} (h : Worlds ps w) 
   | intrinsic d' =>
     cases found
     exact closure_worlds h _ hp
-  | importMetaAbsent _ | unreplacedBinding _ _ | standardGlobals => cases found
+  | importMetaAbsent _ | unreplacedBinding _ _ | standardGlobals | nativeArrayIteration => cases found
 
 /-- Stable intrinsics given as promises hold where the intrinsics do. -/
 theorem ofIntrinsics_worlds {ds : List StableIntrinsic} {w : World} (h : StableIntrinsic.Worlds ds w) :
@@ -128,12 +137,12 @@ def reads : HostPromise → List (HostRef × HostValue)
       (if d.constant then [] else [(.property d.owner d.key, d.value)])
   | .importMetaAbsent key => [(.importMeta key, .undef)]
   | .unreplacedBinding name identity => [(.binding name, .identity identity)]
-  | .standardGlobals => []
+  | .standardGlobals | .nativeArrayIteration => []
 
 /-- Every promise the CLI accepts by name. The facts a bundle implies are listed
 in the verdict but are not promises of their own. -/
 def catalog : List HostPromise :=
-  [.standardGlobals, .importMetaAbsent "env"]
+  [.standardGlobals, .importMetaAbsent "env", .nativeArrayIteration]
 
 def ofId (name : String) : Except String HostPromise :=
   match catalog.find? (·.id == name) with

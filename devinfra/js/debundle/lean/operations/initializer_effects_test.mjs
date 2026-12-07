@@ -48,7 +48,7 @@ const cases = [
   ],
 ];
 
-function checkReordering({ source, candidate, setup, units }) {
+function checkReordering({ source, candidate, setup, units, promises = ["standard-globals"] }) {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "initializer-effects-"));
   const entry = path.join(dir, "entry.mjs");
   const reordered = path.join(dir, "reordered.mjs");
@@ -63,9 +63,13 @@ function checkReordering({ source, candidate, setup, units }) {
   writeFileSync(entry, source);
   writeFileSync(reordered, candidate);
   writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "early.mjs", units }]));
-  const result = spawnSync(process.env.OPERATIONS, ["--host-promise", "standard-globals", entry, log, out], {
-    encoding: "utf8",
-  });
+  const result = spawnSync(
+    process.env.OPERATIONS,
+    [...promises.flatMap((id) => ["--host-promise", id]), entry, log, out],
+    {
+      encoding: "utf8",
+    }
+  );
   assert.ifError(result.error);
   assert.equal(result.status, 1, result.stdout + result.stderr);
   const verdict = JSON.parse(result.stdout);
@@ -171,3 +175,73 @@ test("extract a dense extension table spread with the iterator patch still ahead
   assert.match(refused.verdict.reason, /cannot exchange units 2 and 3/);
   assert.equal(existsSync(refused.out), false);
 });
+
+test("advance two dense string-array spread initializers under native array iteration", () => {
+  const fixture = path.join(import.meta.dirname, "fixtures", "array_spread");
+  const entry = path.join(fixture, "advance.mjs");
+  const operations = path.join(fixture, "advance.json");
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "advance-array-spread-"));
+  const out = path.join(dir, "split");
+  const refused = spawnSync(process.env.OPERATIONS, ["--host-promise", "standard-globals", entry, operations, out], {
+    encoding: "utf8",
+  });
+  assert.ifError(refused.error);
+  assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+  assert.equal(JSON.parse(refused.stdout).status, "rejected");
+  assert.equal(existsSync(out), false);
+
+  const accepted = spawnSync(
+    process.env.OPERATIONS,
+    ["--host-promise", "native-array-iteration", entry, operations, out],
+    { encoding: "utf8" }
+  );
+  assert.ifError(accepted.error);
+  assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
+  assert.equal(JSON.parse(accepted.stdout).status, "accepted");
+  const expected = {
+    output: "",
+    exports: {
+      formats: ["mp4", "webm", "png", "jpeg"],
+      prefixes: ["date:", "name:", "path:"],
+      marker: ":",
+      version: 7,
+    },
+  };
+  assert.deepEqual(observeModule(entry), expected);
+  assert.deepEqual(observeModule(path.join(out, path.basename(entry))), expected);
+});
+
+for (const [name, mutation, spreadUnit] of [
+  [
+    "Array.prototype iterator",
+    `const original = Array.prototype[Symbol.iterator];
+    Array.prototype[Symbol.iterator] = function () {
+      return this === extensions ? original.call(["other"]) : original.call(this);
+    };`,
+    3,
+  ],
+  [
+    "array iterator next",
+    `const cursorProto = Object.getPrototypeOf([][Symbol.iterator]());
+    const original = cursorProto.next;
+    cursorProto.next = function () {
+      const step = original.call(this);
+      if (step.value === "example-format") step.value = "other";
+      return step;
+    };`,
+    4,
+  ],
+  ["intervening index assignment", 'extensions[0] = "other";', 2],
+  ["intervening index accessor", `Object.defineProperty(extensions, "0", { get() { return "other"; } });`, 2],
+]) {
+  test(`refuse advancing a dense spread across an ${name} change`, () => {
+    const array = 'const extensions = ["example-format"];';
+    const spread = "const formats = [...extensions];";
+    const visible = "export { formats };";
+    const source = [array, mutation, spread, visible].join("\n");
+    const candidate = [array, spread, mutation, visible].join("\n");
+    const result = checkReordering({ source, candidate, units: [0, spreadUnit], promises: ["native-array-iteration"] });
+    assert.deepEqual(result.before, { output: "", exports: { formats: ["other"] } });
+    assert.deepEqual(result.after, { output: "", exports: { formats: ["example-format"] } });
+  });
+}

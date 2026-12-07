@@ -1246,6 +1246,23 @@ to its metadata object. Otherwise its readers stay pinned. The
 for an `import.meta.url` reader, and when the module writes, destructures
 into, updates, deletes or leaks its metadata.
 
+### Native array iteration
+
+`native-array-iteration` promises that initialization starts with the native
+own data properties on `%Array.prototype%[Symbol.iterator]` and
+`%ArrayIteratorPrototype%.next`, and both prototype objects stay unchanged.
+The promise is independent of `standard-globals`.
+
+The scheduler can advance an array literal whose elements are strings or
+spreads of bindings holding dense string arrays. It checks the native
+descriptors and the linked source-array records at both positions. An
+unproved prefix step discards these facts, including a call or a write that
+might replace a descriptor or mutate an array. A proof-only flat literal
+needs the same evaluator fuel as the original, so an eligible initializer must produce
+at least one element and the original fuel must accommodate the flattened
+list. Emitted JavaScript retains the spreads.
+[Array spread fixtures](fixtures/array_spread/)
+
 The verdict adds `hostPromises`: every promise in force, each with `id`,
 `text` and `impliedBy` (the given promise that implies it, or `null` for a
 given one). It lists the promises offered to every move, not which moves

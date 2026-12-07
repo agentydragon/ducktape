@@ -1068,6 +1068,7 @@ def checkLinkedSchedules (promises : List HostPromise) {source candidate : Progr
       pure ok
     | .error why =>
       do
+        let arraySpread := promises.contains .nativeArrayIteration
         unless
           sourceUnits.any
             (fun u =>
@@ -1079,15 +1080,16 @@ def checkLinkedSchedules (promises : List HostPromise) {source candidate : Progr
                   fields.any
                     (fun field =>
                       (field matches .init (.var _) _) || (field matches .init _ (.var _)))
-              | .decl _ _ e@(.arr _) => PrefixProjection.nestedReads e
+              | .decl _ _ e@(.arr _) => PrefixProjection.nestedReads e ||
+                  (arraySpread && PrefixProjection.variableSpread e)
               | .decl _ _ (.binary op _ _) => op.numberArithmetic
               | .decl _ _ (.unary .toString _) => true
               | _ => false) do
           throw why
         let ⟨beforeUnits, ⟨left⟩⟩ :=
-          PrefixProjection.prepareExact recordPivots before.ready sourceUnits
+          PrefixProjection.prepareExact recordPivots before.ready sourceUnits (arraySpread := arraySpread)
         let ⟨afterUnits, ⟨right⟩⟩ :=
-          PrefixProjection.prepareExact recordPivots before.ready candidateUnits
+          PrefixProjection.prepareExact recordPivots before.ready candidateUnits (arraySpread := arraySpread)
         let ⟨count, stops, ⟨middle⟩⟩ ← checkRuns promises before.ready incoming beforeUnits afterUnits
         pure
             ⟨count, stops,
