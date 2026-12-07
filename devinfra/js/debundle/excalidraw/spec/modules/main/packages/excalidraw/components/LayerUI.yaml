@@ -1,0 +1,25 @@
+# Original home: packages/excalidraw/components/LayerUI.tsx
+source_matches:
+  - match: |
+      var ANYTHING = ANYTHING,
+        stripIrrelevantAppStateProps = (appState) => {
+          let { suggestedBindings, startBoundElement, cursorButton, scrollX, scrollY, ...rest } = appState;
+          return rest;
+        },
+        ANYTHING = ANYTHING;
+    bindings:
+      - stripIrrelevantAppStateProps
+
+  - match: |
+      var ANYTHING = ANYTHING,
+        areEqual = (previous, next) => {
+          if (previous.children !== next.children) return !1;
+          STMT_LIST;
+          return ANYTHING(ANYTHING, ANYTHING, {
+            selectedElementIds: ANYTHING,
+            selectedGroupIds: ANYTHING
+          }) && ANYTHING;
+        },
+        ANYTHING = ANYTHING;
+    bindings:
+      - areEqual

@@ -254,3 +254,6 @@ source_matches:
         DECLARATORS_AFTER = null;
     bindings:
       - SHIFT_LOCKING_ANGLE
+  - match: |
+      var isBrave = () => navigator.brave?.isBrave?.name === "isBrave";
+    bindings: [isBrave]

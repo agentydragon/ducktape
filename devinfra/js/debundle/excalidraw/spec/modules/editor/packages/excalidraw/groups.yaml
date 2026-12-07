@@ -82,3 +82,6 @@ source_matches:
       };
     bindings:
       - getNewGroupIdsForDuplication
+  - match: |
+      var isElementInGroup = (element, groupId) => element.groupIds.includes(groupId);
+    bindings: [isElementInGroup]

@@ -315,9 +315,7 @@ func (e *Transport) watchSession(streamCtx context.Context, stream grpc.ServerSt
 		}
 		// Reconnect cancels streamCtx while this watcher may already be recording a
 		// received notification. Keep that evidence write alive for a bounded time.
-		journalCtx, cancelJournal := context.WithTimeout(context.WithoutCancel(streamCtx), 5*time.Second)
-		err = e.recordNativeFrames(journalCtx, operationID, sessionID, MethodSessionNotice, response.NativeFrames)
-		cancelJournal()
+		err = e.recordNativeFrames(streamCtx, operationID, sessionID, MethodSessionNotice, response.NativeFrames)
 		if err != nil {
 			e.sessionStateMu.Lock()
 			if e.sessionGeneration == generation {
@@ -357,7 +355,7 @@ func (e *Transport) watchSession(streamCtx context.Context, stream grpc.ServerSt
 func (e *Transport) recordNativeFrames(ctx context.Context, operationID, sessionID string, method Method, frames []*executorpb.ExecutionNativeFrame) error {
 	// The RPC deadline bounds receiving the response, not committing its evidence.
 	// Store writes still verify the Session lease after caller or stream cancellation.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), e.effectJournalTimeout)
 	defer cancel()
 	for _, frame := range frames {
 		if frame == nil {

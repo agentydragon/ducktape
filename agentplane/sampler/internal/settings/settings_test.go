@@ -255,6 +255,27 @@ func TestShutdownDrainTimeoutIsBoundedAndConfigurable(t *testing.T) {
 	}
 }
 
+func TestEffectJournalTimeoutDefaultAndValidation(t *testing.T) {
+	settings := fixtureSettings()
+	if got := settings.EffectJournalTimeout(); got != 5*time.Second {
+		t.Fatalf("default effect journal timeout = %s, want 5s", got)
+	}
+	configured := 30
+	settings.EffectJournalTimeoutSeconds = &configured
+	if err := settings.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if got := settings.EffectJournalTimeout(); got != 30*time.Second {
+		t.Fatalf("configured effect journal timeout = %s, want 30s", got)
+	}
+	for _, invalid := range []int{0, -1} {
+		settings.EffectJournalTimeoutSeconds = &invalid
+		if err := settings.Validate(); err == nil {
+			t.Fatalf("accepted effect_journal_timeout_seconds = %d", invalid)
+		}
+	}
+}
+
 func TestProviderLeasesCoverConfiguredPhasesAndDatabaseSlack(t *testing.T) {
 	settings := fixtureSettings()
 	if got, want := settings.ProviderAttemptLease(ModelConfig{}), 750*time.Second; got != want {

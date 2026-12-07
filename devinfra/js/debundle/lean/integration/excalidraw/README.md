@@ -228,9 +228,10 @@ bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_scroll_ce
 bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_scroll_single_certificate
 ```
 
-The deferred scroll proposal assigns `isOutsideViewPort` (unit 1336) and the two
-exported helpers (1337 and 1338) to `packages/excalidraw/scene/scroll.mjs`.
-CI keeps the two exported helpers as the strict namespace-refusal replay. The
+The active Operations spec places `isOutsideViewPort` (1336) and
+`centerScrollOn` (1337) in `packages/excalidraw/scene/scroll.mjs`. The legacy
+proposal adds `calculateScrollCenter` (1338). CI keeps the two exported
+helpers as the ordered-plan namespace-refusal replay. The
 on-demand single trial moves only `#1337`. Each keeps the other units in source
 order in `chunk-PN7KOLDJ.js`. The replay resolves the stable `editor.js` alias
 via the generated JS roster and submits an explicit plan to the splitter
@@ -297,7 +298,7 @@ supports one declaration source chunk.
 
 The mandatory smoke runs the authored Operations split against the pinned Excalidraw bundle. It records the original Chromium startup inputs, reruns Operations with full lowering, and checks that the accepted moves, renames, and emitted bytes match the stock CLI's materialized split. Chromium loads the certified output at the original routes. The test checks fetched bytes, editor startup, drawing, namespace, and geometry. [Pinned placements](operations_accepted_placements.json)
 
-The pinned original must complete 3,531 CoreJS initialization units, and the emitted trace must match that count. The published owner set must equal the active module YAMLs. The pinned unit ordinals also set a regression floor. The test checks each emitted move at its original source ordinal and in its published owner. The current split moves 238 declarations into 25 owners. The fully lowered verdict must record `certificateStartup.candidateCertifiedNormal = true` for the reconstructed candidate. The theorem applies in the modeled page world under the `standard-globals` and `import-meta-absent-env` promises. [Runner](EditorInit/Runner.lean) · [Page world](EditorInit/Page.lean)
+The pinned original must complete 3,531 CoreJS initialization units, and the emitted trace must match that count. The published owner set must equal the active module YAMLs. The pinned unit ordinals also set a regression floor. The test checks each emitted move at its original source ordinal and in its published owner. The fully lowered verdict must record `certificateStartup.candidateCertifiedNormal = true` for the reconstructed candidate. The theorem applies in the modeled page world under the `standard-globals` and `import-meta-absent-env` promises. [Runner](EditorInit/Runner.lean) · [Page world](EditorInit/Page.lean)
 
 The browser comparison covers the recorded effects through synchronous module return, including listener registration and removal, clock and random inputs, scheduler calls, DOM markers, and detached image sources. Separate browser checks exercise the rendered editor after that return. Test outputs retain the deployment inputs, paired startup observations and CoreJS traces, and the fully lowered certificate verdict.
 

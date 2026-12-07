@@ -164,8 +164,11 @@ Handling ideas below are untested sketches, not decisions.
       (`may let crossed code write the binding of unit N that unit M reads`).
       Observer masking (`checkMaskedMove?`) does not yet apply to read
       regions. Classes whose definition reads a binding (a subclass of a
-      local class or of `Error`, `[Symbol.iterator]` keys) are not yet
-      exercised on this path. A class with private names allocates their
+      local class or of `Error`, or a computed key that reads a local binding)
+      are not yet exercised on this path. Base classes with literal method
+      keys and ambient `[Symbol.iterator]` use the
+      [stable Symbol binding](README.md#host-promises) rule. A class with
+      private names allocates their
       tables in a call, so it never crosses an effect. Sketch: frame only the read cells, not whole
       regions, which needs an evaluator lemma that initialized `const` cells
       are never written.

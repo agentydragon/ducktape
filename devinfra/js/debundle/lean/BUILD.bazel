@@ -877,9 +877,19 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_class_initializer",
+    srcs = ["EsmSplit/CoreJS/ClassInitializer.lean"],
+    deps = [
+        ":corejs_host_promise",
+        ":corejs_ready_completion",
+    ],
+)
+
+lean_library(
     name = "corejs_intrinsic_initializer",
     srcs = ["EsmSplit/CoreJS/IntrinsicInitializer.lean"],
     deps = [
+        ":corejs_class_initializer",
         ":corejs_host_promise",
         ":corejs_ready_completion",
     ],

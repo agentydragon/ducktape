@@ -1,0 +1,16 @@
+# Original home: packages/excalidraw/components/HelpDialog.tsx
+source_matches:
+  - match: |
+      function* intersperse(items, delimiter) {
+        let first = !0;
+        for (let item of items) first || (yield delimiter), first = !1, yield item;
+      }
+    bindings:
+      - intersperse
+
+  - match: |
+      var ANYTHING = ANYTHING,
+        upperCaseSingleChars = (str) => str.replace(/\b[a-z]\b/, (char) => char.toUpperCase()),
+        ANYTHING = ANYTHING;
+    bindings:
+      - upperCaseSingleChars

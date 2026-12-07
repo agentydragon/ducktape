@@ -12,6 +12,9 @@ import_order:
     - packages/excalidraw/element/embeddable
     - packages/excalidraw/data/url
     - packages/excalidraw/constants
+    - packages/excalidraw/colors
+    - packages/excalidraw/keys
+    - packages/excalidraw/charts
     - packages/math/vector
     - packages/math/utils
     - packages/math/point
@@ -25,20 +28,30 @@ import_order:
     - packages/math/range
     - packages/excalidraw/emitter
     - packages/excalidraw/element/typechecks
+    - packages/excalidraw/clipboard
     - packages/excalidraw/scene/shape
     - packages/utils/geometry/shape
     - packages/excalidraw/element/bounds
+    - packages/excalidraw/scene/scroll
     - packages/excalidraw/scene/normalize
     - packages/excalidraw/data/restore
     - packages/excalidraw/data/blob
+    - packages/excalidraw/data/encode
+    - packages/excalidraw/renderer/renderelement
     - packages/math/angle
+    - packages/excalidraw/renderer/staticscene
+    - packages/excalidraw/renderer/staticsvgscene
     - packages/excalidraw/groups
     - packages/excalidraw/scene/comparisons
+    - packages/excalidraw/fonts/fontmetadata
+    - packages/excalidraw/element/heading
   main:
     - packages/excalidraw/renderer/rendersnaps
     - vendor/jotai/esm/vanilla
     - vendor/zustand/esm/vanilla
     - packages/excalidraw/element/sortelements
+    - packages/excalidraw/renderer/interactivescene
+    - packages/excalidraw/data/library
     - packages/excalidraw/components/colorpicker/colorpickerutils
     - packages/excalidraw/scene/zoom
     - packages/excalidraw/renderer/roundrect
@@ -49,9 +62,14 @@ import_order:
     - packages/excalidraw/deburr
     - packages/excalidraw/history
     - packages/excalidraw/data/transform
+    - packages/excalidraw/i18n
     - packages/excalidraw/gesture
     - packages/excalidraw/scene/scrollbars
     - packages/excalidraw/components/ttddialog/common
     - packages/excalidraw/components/stats/utils
     - packages/excalidraw/animation-frame-handler
     - packages/excalidraw/mermaid
+    - packages/excalidraw/components/searchmenu
+    - packages/excalidraw/components/actions
+    - packages/excalidraw/components/layerui
+    - packages/excalidraw/components/helpdialog
