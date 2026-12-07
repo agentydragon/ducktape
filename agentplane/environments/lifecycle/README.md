@@ -8,8 +8,8 @@ caller reserved the attempt first, so it accepts no budget and writes only at th
 
 Both use `lifecycle.Policy` for read-only eligibility and the shared guarded-write loop, preserving
 one implementation of authorization, optimistic conflict retry and uncertain patch outcomes. The
-shared package neither handles RPC requests nor owns a budget. Both owners reread the exact Sandbox
-UID and current execution binding through an uncached Kubernetes client. Explicit Identity grants
+shared package neither handles RPC requests nor owns a budget. Environments rereads the exact Sandbox
+record and checks its current execution binding before updating it. Explicit Identity grants
 come from the consumer's typed policy reader and require healthy, synchronized watches.
 
 Ordinary ServiceAccount self-resume is retired. Explicit resume accepts an Identity with a current

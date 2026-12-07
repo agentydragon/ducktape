@@ -15,7 +15,7 @@ so one reservation covers at most one advance. Budget keys and reservation execu
 Dispatcher; the shared package has no budget dependency. Neither reconciles Sandboxes or determines
 readiness; those stay with the Sandbox Controller.
 
-The Kubernetes client is uncached. Every operation identifies a target by namespace, name and UID,
+Environments reads the current Sandbox record by namespace and name, verifies its UID,
 and reads the current controller-owned execution ServiceAccount or Identity. Explicit resume accepts
 either an Identity with a live `environment` grant for `resume`, or an exact service-SPIFFE
 operator. Automatic wake accepts a live Identity matching the Sandbox's current Identity binding or

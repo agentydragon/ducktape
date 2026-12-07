@@ -165,7 +165,7 @@ the stream; a successful review leaves it open. A stalled send is bounded by fiv
   `UNAVAILABLE`. Deleting environments remain visible to broad readers without resume eligibility
   or a token. Idle watches refresh caller-specific facts at the credential recheck interval.
 - Automatic wake eligibility remains a separate assessment using `wakeOnSend` and Environments'
-  configured wake-caller policy. Dispatcher configures its own policy for its in-process wake manager.
+  configured wake-caller policy. Dispatcher reserves budget for the requester before calling `WakeEnvironment`.
 - The descriptor's wake generation and opaque resume token bind an ordinary resume precondition to
   the observed Sandbox UID and generation. The token is not authority; the manager rechecks current
   identity, policy and state at mutation time.
