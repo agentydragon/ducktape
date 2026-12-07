@@ -241,6 +241,18 @@ async def test_composer_drafts(view: VisualPage, app: AgentplaneFixture, viewpor
     await page.get_by_role("menuitem", name="+ New draft").click()
     await composer.fill("Check the staging logs before we merge.")
     await expect(drafts).to_have_accessible_name("Drafts (1)")
+    count = drafts.locator(".mantine-Indicator-indicator").filter(has_text="1")
+    await expect(count).to_be_visible()
+    assert await count.evaluate("""badge => {
+        const bounds = badge.getBoundingClientRect();
+        for (let parent = badge.parentElement; parent; parent = parent.parentElement) {
+            const style = getComputedStyle(parent);
+            const box = parent.getBoundingClientRect();
+            if (style.overflowX !== 'visible' && (bounds.left < box.left || bounds.right > box.right)) return false;
+            if (style.overflowY !== 'visible' && (bounds.top < box.top || bounds.bottom > box.bottom)) return false;
+        }
+        return true;
+    }""")
     synced_box = await drafts.bounding_box()
     assert synced_box
     await view.capture("composer")
