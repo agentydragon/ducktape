@@ -21,10 +21,11 @@ private def flatWorld : World where
     | .value value, [] => (.done value, [])
     | _, pending => (.unknown "unexpected Array.flat conversation", pending)
 
-private def flatWorldWithArrayIsArrayReplacement : World :=
+private def flatWorldWithArrayIsArrayReadFailure : World :=
   { flatWorld with
-    hostSet := fun owner key value state =>
-      if owner == "intrinsic.Array" && key == "isArray" then some (.ret value, state) else none }
+    hostRef := fun
+      | .property "intrinsic.Array" "isArray", _ => none
+      | ref, state => flatWorld.hostRef ref state }
 
 private def eval (expr : Expr) : M flatWorld Val :=
   evalExpr 1000 ⟨[], .undef, none⟩ expr
@@ -79,10 +80,9 @@ private def unsupportedSpecies : M flatWorld Val := do
 private def unmodeledSpeciesSymbol : M flatWorld Val :=
   getProp call (.host "intrinsic.Symbol") (.str "species")
 
-private def publicArrayIsArrayDoesNotAffectFlat : M flatWorldWithArrayIsArrayReplacement Bool := do
+private def flatDoesNotReadPublicArrayIsArray : M flatWorldWithArrayIsArrayReadFailure Bool := do
   let eval := evalExpr 1000 ⟨[], .undef, none⟩
   let call := callFn 1000
-  setProp call (.host "intrinsic.Array") (.str "isArray") (.bool false)
   let array ← eval (.arr [.num 1, .arr [.num 2]])
   let flattened ← flattenWith call array
   return (← getProp call flattened (.str "length")) == .num 2 &&
@@ -110,18 +110,16 @@ def main : IO Unit := do
   checkUnknown (unmodeledSpeciesSymbol (initialState flatWorld 1 []))
     "a property of host value intrinsic.Symbol"
 
-  let internalBrand ← match publicArrayIsArrayDoesNotAffectFlat
-      (initialState flatWorldWithArrayIsArrayReplacement 1 []) with
+  let internalBrand ← match flatDoesNotReadPublicArrayIsArray
+      (initialState flatWorldWithArrayIsArrayReadFailure 1 []) with
     | .ok result _ => pure result
     | .unknown reason _ => throw (IO.userError s!"Array.flat internal brand check failed: {reason.message}")
     | .throw _ _ => throw (IO.userError "Array.flat internal brand check unexpectedly threw")
     | .fuel => throw (IO.userError "Array.flat internal brand check exhausted fuel")
     | .violated promise => throw (IO.userError s!"Array.flat internal brand check violated {promise}")
   unless internalBrand do
-    throw (IO.userError "Array.flat used the replaced Array.isArray property")
+    throw (IO.userError "Array.flat read the public Array.isArray property")
 
   for result in results do
     IO.println (toString result)
   IO.println (toString internalBrand)
-  IO.println "true"
-  IO.println "true"

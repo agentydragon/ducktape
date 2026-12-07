@@ -24,8 +24,7 @@ const node = Array.from(
 ).map(String);
 
 const model = execFileSync(process.env.ARRAY_FLAT_TEST, { encoding: "utf8" }).trimEnd().split("\n");
-assert.deepEqual(model.slice(0, node.length), node);
-assert.deepEqual(model.slice(node.length), ["true", "true"]);
+assert.deepEqual(model, node);
 assert(node.every((result) => result === "true"));
 
 const conservativeCases = Array.from(
