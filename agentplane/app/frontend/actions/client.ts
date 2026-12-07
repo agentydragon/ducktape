@@ -285,7 +285,7 @@ export function followActionRequests(handlers: {
 
 export function followActionGroups(handlers: {
   onOpen: () => void;
-  onFrame: (frame: WatchActionGroupsResponse) => void;
+  onFrame: (frame: WatchActionGroupsResponse["frame"]) => void;
   onConnection: (connection: StreamConnection) => void;
 }): () => void {
   return followWatch(`${ACTIONS_PATH}/v1/action-groups:watch`, {
@@ -293,7 +293,7 @@ export function followActionGroups(handlers: {
     onFrame: (result) => {
       const message = fromJson(WatchActionGroupsResponseSchema, result);
       if (message.frame.case === undefined) throw new Error("The Action Service returned an empty group watch frame.");
-      handlers.onFrame(message);
+      handlers.onFrame(message.frame);
     },
   });
 }

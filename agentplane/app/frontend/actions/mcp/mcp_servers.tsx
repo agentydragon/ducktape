@@ -2,12 +2,7 @@ import { Alert, Badge, Box, Button, Group, Paper, Stack, Text } from "@mantine/c
 import { type JSX, type ReactNode, useState } from "react";
 import { toJson } from "@bufbuild/protobuf";
 import { TimestampSchema, type Timestamp } from "@bufbuild/protobuf/wkt";
-import {
-  useWatchCollection,
-  type CollectionConfig,
-  type CollectionFrame,
-  type CollectionWatchHandlers,
-} from "../../transport/watch_collection";
+import { useWatchCollection, type CollectionConfig } from "../../transport/watch_collection";
 
 import { displayableError } from "../../transport/client";
 import {
@@ -57,21 +52,9 @@ const LINKAGES: CollectionConfig<McpServerLinkage, never> = {
   key: (linkage) => linkage.serverId,
 };
 
-function followLinkages(
-  handlers: CollectionWatchHandlers<CollectionFrame<McpServerLinkage, McpServerLinkageChunk, never>>
-): () => void {
-  return followMcpLinkages({ ...handlers, onFrame: ({ frame }) => handlers.onFrame(frame) });
-}
-
 const linkageChunk = (chunk: McpServerLinkageChunk): McpServerLinkage[] => chunk.linkages;
 
 const GROUPS: CollectionConfig<ActionGroup, never> = { kind: "ActionGroup", key: (group) => group.key };
-
-function followGroups(
-  handlers: CollectionWatchHandlers<CollectionFrame<ActionGroup, ActionGroupChunk, never>>
-): () => void {
-  return followActionGroups({ ...handlers, onFrame: ({ frame }) => handlers.onFrame(frame) });
-}
 
 const groupChunk = (chunk: ActionGroupChunk): ActionGroup[] => chunk.actionGroups;
 
@@ -212,8 +195,8 @@ function HealthDetail({ health }: { health: McpHealth }): JSX.Element | null {
 }
 
 export function McpServers(): JSX.Element {
-  const linkages = useWatchCollection(LINKAGES, followLinkages, linkageChunk);
-  const health = useWatchCollection(GROUPS, followGroups, groupChunk);
+  const linkages = useWatchCollection(LINKAGES, followMcpLinkages, linkageChunk);
+  const health = useWatchCollection(GROUPS, followActionGroups, groupChunk);
   const [busy, setBusy] = useState<{ serverId: string; operation: "link" | "disconnect" } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
