@@ -233,6 +233,37 @@ test("advance two dense string-array spread initializers under native array iter
   assert.deepEqual(observeModule(path.join(out, path.basename(entry))), expected);
 });
 
+test("advance two native spreads that finish before their flattened literal", () => {
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "unequal-spread-depths-"));
+  const entry = path.join(dir, "entry.mjs");
+  const operations = path.join(dir, "moves.json");
+  const out = path.join(dir, "out");
+  const first = Array.from({ length: 5 }, (_, i) => `a${i}`);
+  const second = Array.from({ length: 10 }, (_, i) => `b${i}`);
+  const declarations = [`const first = ${JSON.stringify(first)};`, `const second = ${JSON.stringify(second)};`];
+  const spread = "const combined = [...first, ...second];";
+  const visible = "export { combined };";
+  writeFileSync(entry, [...declarations, '["retained"];', spread, visible].join("\n"));
+  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "combined.mjs", units: [0, 1, 3] }]));
+  const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "native-array-iteration", entry, operations, out], {
+    encoding: "utf8",
+  });
+  assert.ifError(run.error);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const expected = { output: "", exports: { combined: [...first, ...second] } };
+  assert.deepEqual(observeModule(entry), expected);
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), expected);
+  const mutate = 'first[Symbol.iterator] = function* () { yield "changed"; };';
+  const refused = checkReordering({
+    source: [...declarations, mutate, spread, visible].join("\n"),
+    candidate: [...declarations, spread, mutate, visible].join("\n"),
+    units: [0, 1, 3],
+    promises: ["native-array-iteration"],
+  });
+  assert.deepEqual(refused.before, { output: "", exports: { combined: ["changed", ...second] } });
+  assert.deepEqual(refused.after, expected);
+});
+
 for (const [name, mutation, spreadUnit] of [
   [
     "Array.prototype iterator",
