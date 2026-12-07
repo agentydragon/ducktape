@@ -276,6 +276,11 @@ class Store:
             )
         return bool(found)
 
+    async def unblocked_intents(self, session_id: str) -> list[IntentSnapshot]:
+        """Inspect the intents in a single-Session test after confirming it can continue."""
+        assert not (await self.get_session(session_id)).blocked
+        return await self.intents()
+
     async def intents(self) -> list[IntentSnapshot]:
         async with self.engine.connect() as connection:
             rows = (

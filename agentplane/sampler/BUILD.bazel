@@ -58,7 +58,6 @@ live_openai_py_test(
         "//agentplane/sampler/api:sampler_pb2",
         "//agentplane/testing:codex_fixtures",
         "//devinfra/testing:undeclared_outputs",
-        "//testing:sqlalchemy_engines",
         "@pypi//grpcio",  # keep: mypy follows generated gRPC interfaces
         "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@pypi//pydantic",
@@ -93,7 +92,6 @@ live_openai_py_test(
         "//agentplane/sampler/api:sampler_pb2",
         "//agentplane/testing:codex_fixtures",
         "//devinfra/testing:undeclared_outputs",
-        "//testing:sqlalchemy_engines",
         "@pypi//grpcio",  # keep: mypy follows generated gRPC interfaces
         "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@pypi//pydantic",
