@@ -42,6 +42,8 @@ In the pinned editor, `getElementBounds` (1264) calls the `ElementBounds` alias 
 
 The combined trial included the cache write, the two private dependencies, their coordinate helpers, the wrapper and three callers. Lean still refused the cache initialization because it could throw ahead of earlier source units. It then refused `hitElementBoundingBox` (1154), `elementsOverlappingBBox` (1644) and `getElementsWithinSelection` (1681), each of which reads the refused wrapper. Retry these three together once the initializer can keep its original order or its exchange can be proved safe. [Trial verdict](https://app.buildbuddy.io/invocation/20e767ad-4c01-4c38-868b-8ae428cf3284)
 
+Two other bounds helpers hit earlier readers. Moving `getCenterForBounds` (1272) with `headingForPointFromElement` (1235) still brought the producer ahead of that reader in the candidate. Moving `getArrowheadPoints` (1261) with `getArrowheadShapes` (1242) created imports in both directions: the shapes module needs the points helper, and the bounds module already needs `generateRoughOptions` from shapes. Reversing the two modules in each trial's import order still failed the exchange check. The arrowhead size and angle lookups passed independently. [Accepted bounds helpers](https://github.com/agentydragon/ducktape/pull/22665)
+
 ## editor
 
 | Module YAML                                            | Recovery and blocker                                                                                                                |
