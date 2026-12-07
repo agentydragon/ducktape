@@ -925,7 +925,7 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/subset/subset-main",
-    "units": [875, 877]
+    "units": [875, 876, 877, 878]
   },
   {
     "chunk": "editor",
