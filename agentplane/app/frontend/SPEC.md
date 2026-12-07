@@ -179,13 +179,13 @@ Check status and retain their original input.
   the edit is saved as a separate draft.
 - A dot on the Drafts button marks changes waiting for App confirmation. Its tooltip and accessible
   label explain whether the changes are saved locally. The dot clears once the App confirms the last
-  pending change.
+  pending change. The dot does not change the button width.
 - Emptying the editor discards its revision and offers Undo. Send transfers the text to the durable
   command outbox and retires only the sent revision; the composer stays blank until the next edit
   or draft selection. The Dispatcher still owns delivery.
 
 On phones, the composer has one toolbar below the textbox. The current model and reasoning
-effort share a button that opens a dialog with both selectors. Drafts, Send, and Interrupt stay
+effort share a button that opens a dialog with both selectors. A Drafts icon, Send, and Interrupt stay
 in that toolbar; Resume Sandbox replaces the two send controls when needed.
 
 ## Composer activity

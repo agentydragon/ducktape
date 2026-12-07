@@ -348,14 +348,38 @@
 .agentplane-composer-drafts {
   flex-shrink: 0;
   margin-right: auto;
+  padding-inline: var(--mantine-spacing-sm);
+  position: relative;
+}
+
+.agentplane-drafts-icon {
+  display: none;
 }
 
 .agentplane-drafts-sync-dot {
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-end: 4px;
   width: 7px;
   height: 7px;
-  margin-inline-start: 6px;
   border-radius: 50%;
   background: var(--mantine-color-orange-light-color);
+}
+
+@media (max-width: 760px) {
+  .agentplane-composer-drafts {
+    width: var(--button-height);
+    padding-inline: 0;
+  }
+
+  .agentplane-composer-drafts .agentplane-drafts-chevron,
+  .agentplane-drafts-label {
+    display: none;
+  }
+
+  .agentplane-drafts-icon {
+    display: block;
+  }
 }
 
 .agentplane-drafts-dropdown {
