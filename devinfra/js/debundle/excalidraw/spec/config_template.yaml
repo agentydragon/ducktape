@@ -48,6 +48,9 @@ import_order:
     - packages/math/triangle
     - packages/excalidraw/utils
     - packages/excalidraw/element/typechecks
+    - packages/excalidraw/element/textmeasurements
+    - packages/excalidraw/element/textwrapping
+    - packages/excalidraw/scene/shapecache
     - packages/excalidraw/components/icons
     - packages/excalidraw/scene/export
     - packages/excalidraw/renderer/helpers
@@ -71,7 +74,6 @@ import_order:
     - packages/excalidraw/renderer/staticsvgscene
     - packages/excalidraw/groups
     - packages/excalidraw/scene/comparisons
-    - packages/excalidraw/element/textmeasurements
     - packages/excalidraw/element/newelement
     - packages/excalidraw/element/resizetest
     - packages/excalidraw/element/cropelement
@@ -93,8 +95,6 @@ import_order:
     - packages/excalidraw/frame
     - packages/excalidraw/element/showselectedshapeactions
     - packages/excalidraw/element/elementlink
-    - packages/excalidraw/element/textwrapping
-    - packages/excalidraw/scene/shapecache
     - packages/excalidraw/workers
     - packages/excalidraw/subset/subset-main
     - packages/excalidraw/fonts/cascadia/index
