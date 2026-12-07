@@ -150,23 +150,15 @@ before the patch and checks that Operations refuses it.
 
 No-argument `new X()` runs ahead under `standard-globals` (`unreplaced-{WeakMap,Map,Set,WeakSet}`, [`IntrinsicInitializer.lean`](../../EsmSplit/CoreJS/IntrinsicInitializer.lean)). `new X([…])` iterates its argument: promises on `Array.prototype[Symbol.iterator]`, `%ArrayIteratorPrototype%.next`, `Set.prototype.add`, `Map.prototype.set` (all writable), and a model of the entries. ~250 lines. Owner decision.
 
-### E. `__publicField` static fields (proof-internal + B)
+### E. `__publicField` static fields
 
-`T(Qs,"boundsCache",new WeakMap)`: pinned `__publicField` → `__defNormalProp`: `k in C ? Object.defineProperty(C,k,{…}) : C[k]=v`.
+Editor unit 1248 calls the pinned esbuild helper with the class from 1247, the string `"boundsCache"` and a new `WeakMap`. The inner helper tests `key in receiver`. When the test returns false in the live state, strict assignment installs a writable, enumerable, configurable own data property on the ordinary extensible receiver. [GuardedPropertyWrite.lean](../../EsmSplit/CoreJS/GuardedPropertyWrite.lean) proves normal completion and the exact heap update for that conditional branch, including a write to a receiver from an earlier unit.
 
-- Fresh key (checked on the probe state: no own or inherited `k` on `C`'s modeled chain `C → functionProto → objectProto`): the assignment branch, no host call, no promise.
-- Writes `C`'s region, not the unit's own: not `PivotLocal`. Needs window-local writes: `Local R` for a set `R` of regions all owned by units moved in the same window (`KeptPivot` envelope `K`), and `C`'s declaring unit in the window ahead of the field statement.
+Remaining obligations for the linked move:
 
-```lean
--- KeptPivot.lean
-def PivotLocalIn (rs : List Nat) (w n) (u : LinkedUnit) : Prop := LocalSet rs (fun _ => False) (execStmt n u.env u.stmt)
-theorem keptPivot_moveIn (k : KeptPivot ready pre crossed pivot A) (hl : PivotLocalIn K w n pivot)
-    (hK : ∀ r ∈ K, Admits A r) : … same conclusion as `keptPivot_move`
--- PublicField.lean (new): fresh-key branch is an ordinary define on an extensible class object.
-theorem publicField_fresh (hfresh : ¬ HasProperty s C k) : … = .ok v (s.setOwnData C k v)
-```
-
-Size: ~700 lines, 5 files. Its `boundsCache` value `new WeakMap` already runs ahead under `standard-globals`; alloc-only values (`rebindAffected`) need B + E alone.
+- Establish the imported helper and its captured bindings from the runtime source. The runtime currently links as an opaque stand-in.
+- Prove the branch taken in each reachable prefix, or prove both branches for the admitted worlds. An inherited `boundsCache` selects the captured `Object.defineProperty`. Even the native function reads inherited `get` and `set` on the ordinary descriptor object. A getter can throw under `standard-globals`. The [pinned cache test](../../integration/excalidraw/bounds_cache_write_test.mjs) observes this throw and a successful installation of the actual `WeakMap`.
+- Protect the class cell, its reachable receiver and the new value while the class, field write and alias move past the crossed units. A reader of the receiver can observe its own keys before the write. The current `PivotLocal` proof protects a single allocation region. This initialization writes the class owner's region and allocates the value in the field statement's region.
 
 ### F. `__toESM` of a cached thunk (host promises)
 
