@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { runInNewContext } from "node:vm";
@@ -156,3 +157,46 @@ const memo = duringShapeCache(
 const hasNewName = memo.memoNames.map((name, index) => name === "late-memo" && name !== normal.memoNames[index]);
 assert.equal(hasNewName.filter(Boolean).length, 17);
 assert.ok(hasNewKey.every((changed, index) => changed !== hasNewName[index]));
+
+// Reuse the input in source order, place the original SVG initializers after
+// ShapeCache, and observe the actual emitted entry under all three hosts.
+wholeIcons(false);
+const entry = path.join(tmp, "icons.mjs");
+const operations = path.join(tmp, "phases.json");
+const out = path.join(tmp, "phases");
+const items = topLevelStatements(parseModule(readFileSync(entry, "utf8"), acorn.parse).ast);
+const fields = items.findIndex(({ node }) => node.type === "ExpressionStatement");
+assert.equal(items[fields].node.expression.expressions[0].arguments[1].value, "rg");
+const lastIcon = items.findIndex(({ node }) => node.declarations?.[0].id.name === icons.at(-1));
+assert.equal(lastIcon - fields, iconInitializers.length);
+const ordinals = (start, end) => Array.from({ length: end - start + 1 }, (_, index) => start + index);
+writeFileSync(
+  operations,
+  JSON.stringify([
+    {
+      op: "phases",
+      source: "icons.mjs",
+      phases: [
+        { target: "editor_setup.mjs", units: ordinals(imports.length, fields) },
+        { target: "icon_elements.mjs", units: ordinals(fields + 1, lastIcon) },
+      ],
+    },
+  ])
+);
+const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "standard-globals", entry, operations, out], {
+  encoding: "utf8",
+});
+assert.ifError(run.error);
+assert.equal(run.status, 0, run.stdout + run.stderr);
+const emitted = path.join(out, "icons.mjs");
+for (const [preloads, expected] of [
+  [[], normal],
+  [["mirror"], mirrored],
+  [["element-key"], keyed],
+  [["memo"], memo],
+]) {
+  assert.deepEqual(observeModule(emitted, ...preloads.map((name) => path.join(tmp, name + ".mjs"))), {
+    output: "",
+    exports: expected,
+  });
+}
