@@ -16,16 +16,13 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
-	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func TestSVIDResolvesTheRecordsSubjectAndPod(t *testing.T) {
@@ -163,15 +160,6 @@ func mustURL(t *testing.T, raw string) *url.URL {
 		t.Fatal(err)
 	}
 	return parsed
-}
-
-func accountUID(t *testing.T, objects client.Client, sandbox *sandboxapi.Sandbox) string {
-	t.Helper()
-	var account corev1.ServiceAccount
-	if err := objects.Get(t.Context(), client.ObjectKeyFromObject(sandbox), &account); err != nil {
-		t.Fatal(err)
-	}
-	return string(account.UID)
 }
 
 func svidWorkload(t *testing.T) (*policyservice.Fixture, workloadauthtesting.Workload, *x509.Certificate) {
