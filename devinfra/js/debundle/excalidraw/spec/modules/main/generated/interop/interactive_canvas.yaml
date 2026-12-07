@@ -1,0 +1,31 @@
+# Esbuild namespace initializers, in the order used by the bundled editor controls.
+source_matches:
+  - match: |
+      var newElementCanvasReact = toESM(requireReact()),
+        newElementCanvasJsx = toESM(requireJsxRuntime()),
+        appJsx = toESM(requireJsxRuntime());
+      var footerCenterJsx = toESM(requireJsxRuntime()),
+        excalidrawLogoJsx = toESM(requireJsxRuntime()),
+        welcomeScreenCenterJsx = toESM(requireJsxRuntime()),
+        welcomeScreenHintsJsx = toESM(requireJsxRuntime()),
+        welcomeScreenJsx = toESM(requireJsxRuntime());
+      var liveCollaborationTriggerJsx = toESM(requireJsxRuntime()),
+        reconcileDebounce = toESM(requireDebounce()),
+        ttdDialogTriggerJsx = toESM(requireJsxRuntime()),
+        diagramToCodePluginReact = toESM(requireReact()),
+        excalidrawJsx = toESM(requireJsxRuntime()),
+        DECLARATORS_AFTER = null;
+    bindings:
+      - newElementCanvasReact
+      - newElementCanvasJsx
+      - appJsx
+      - footerCenterJsx
+      - excalidrawLogoJsx
+      - welcomeScreenCenterJsx
+      - welcomeScreenHintsJsx
+      - welcomeScreenJsx
+      - liveCollaborationTriggerJsx
+      - reconcileDebounce
+      - ttdDialogTriggerJsx
+      - diagramToCodePluginReact
+      - excalidrawJsx

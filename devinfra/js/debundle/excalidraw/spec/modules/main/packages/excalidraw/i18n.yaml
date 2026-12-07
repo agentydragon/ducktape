@@ -11,12 +11,31 @@ source_matches:
         COMPLETION_THRESHOLD = EXPR,
         defaultLang = {code:"en",label:"English"},
         DECLARATORS_AFTER = null;
-    bindings:
-      - local: COMPLETION_THRESHOLD
-        name: COMPLETION_THRESHOLD
+    bindings: [COMPLETION_THRESHOLD]
 
   - match: |
       var findPartsForData = (data, parts) => { STMT_LIST; if(typeof data=="string")return data; };
-    bindings:
-      - local: findPartsForData
-        name: findPartsForData
+    bindings: [findPartsForData]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        defaultLang = { code: "en", label: "English" },
+        languages = EXPR,
+        testLangCode = "__test__";
+    bindings: [languages]
+
+  - match: |
+      env.DEV && languages.unshift({ code: testLangCode, label: "test language" }, { code: EXPR, label: EXPR, rtl: !0 });
+    claim_statement: true
+
+  - match: |
+      var currentLang = defaultLang,
+        currentLangData = {},
+        setLanguage = EXPR,
+        getLanguage = () => currentLang,
+        findPartsForData = EXPR,
+        translate = EXPR,
+        editorLangCodeAtom = atom(defaultLang.code),
+        useI18n = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [currentLang, currentLangData, setLanguage, getLanguage, translate, editorLangCodeAtom, useI18n]

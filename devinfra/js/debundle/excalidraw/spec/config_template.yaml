@@ -243,11 +243,17 @@ import_order:
     - vendor/radix_ui/react_presence/v1_0_0/src/usestatemachine
     - vendor/radix_ui/react_presence/v1_0_0/src/presence
     - vendor/radix_ui/react_tabs/v1_0_2/src/tabs
+    - generated/interop/sidebar_and_canvas
     - vendor/_excalidraw/laser_pointer/dist/src/index
     - vendor/_excalidraw/laser_pointer/dist/src/math
     - vendor/_excalidraw/laser_pointer/dist/src/simplify
+    - generated/interop/interactive_canvas
+    - packages/excalidraw/editor-jotai
+    - generated/locales/loader
     - packages/excalidraw/i18n
     - packages/excalidraw/components/spinner
+    - packages/excalidraw/components/loadingmessage
+    - packages/excalidraw/components/initializeapp/bootstrap
     - packages/excalidraw/zindex
     - packages/excalidraw/element/sortelements
     - packages/excalidraw/components/colorpicker/colorpickerutils

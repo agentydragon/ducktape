@@ -16,3 +16,12 @@ source_matches:
         name: laserPointerDefineExport
       - local: laserPointerExports
         name: laserPointerExports
+
+  - match: |
+      var wU = {};
+      xU(wU, "LaserPointer", () => LaserPointer);
+    claim_statement: true
+
+  - match: |
+      var LaserPointer = AST_CONTAINS_STRING("Not implemented yet");
+    bindings: [LaserPointer]
