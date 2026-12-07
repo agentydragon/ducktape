@@ -59,8 +59,9 @@ const emptyMap = ["--browser-empty-import-map"];
 for (const graph of [false, true]) {
   test(`move a bare import with an empty browser import map (${graph ? "graph" : "standalone"})`, () => {
     const source = `${graph ? 'import "./provider.mjs";' : ""}
-export function load() { return import("@fixture/diagram"); }
+function load() { return import("@fixture/diagram"); }
 export const visible = 2;
+export { load };
 `;
     const { out, result } = run(
       "bare-import",
