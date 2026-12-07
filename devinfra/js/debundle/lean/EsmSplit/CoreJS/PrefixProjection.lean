@@ -4,6 +4,7 @@ import EsmSplit.CoreJS.EvaluatorFrame
 import EsmSplit.CoreJS.HostPromise
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.LinkedCells
+import EsmSplit.CoreJS.LinkedPivotReads
 import EsmSplit.CoreJS.Move
 import EsmSplit.CoreJS.PropertyReadFootprint
 import EsmSplit.CoreJS.RecordOrigin
@@ -763,7 +764,7 @@ private def infer? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p env e
             cases shapeEq
             have allocs := property_allocs (by rw [← eq]; exact r.allocs)
             rw [eq] at run
-            obtain ⟨a, o, rfl, _, obj, proto, absent, fields⟩ := RecordOrigin.literalRecord_origin fs fresh.1 allocs run
+            obtain ⟨a, o, rfl, _, _, obj, proto, absent, fields⟩ := RecordOrigin.literalRecord_origin fs fresh.1 allocs run
             refine ⟨a, o, rfl, obj, proto, ?_, ?_, ?_⟩
             · intro k hk
               apply absent
@@ -777,7 +778,7 @@ private def infer? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p env e
               obtain ⟨value, descriptor, n, start, mid, parent, parentAt, evaluated, keeps⟩ :=
                 fields k e member
               have childAllocs := property_allocs (allocs _ member)
-              obtain ⟨b, child, rfl, fresh, atChild, _, _, children⟩ :=
+              obtain ⟨b, child, rfl, _, fresh, atChild, _, _, children⟩ :=
                 RecordOrigin.literalRecord_origin inner unique childAllocs evaluated
               have different : b ≠ a := by
                 intro same
@@ -1035,23 +1036,173 @@ private def projectionStep (bounded : Bool) (limit : Nat) (p : Facts) (recordPiv
     | none => ⟨0, by simpa using step limit p recordPivots u⟩
   else ⟨0, by simpa using step limit p recordPivots u⟩
 
-private def normalize (bounded : Bool) (limit : Nat) (recordPivots keepOriginal : Std.HashSet Nat) (p : Facts)
+/-- A one-hop record fact only depends on its binding and its record object.
+The region equality is what allows both to survive the same isolated step. -/
+private def LocalRecord (c : Addr) (fs : List (String × Expr)) (s : State w) : Prop :=
+  ∃ a o m, s.cellAt c = some ⟨some (.obj a), m⟩ ∧ a.region = c.region ∧
+    s.objAt a = some o ∧ o.proto = some objectProto ∧ OwnLiterals fs o
+
+private theorem LocalRecord.transfer (h : LocalRecord c fs s)
+    (heap : t.heap[c.region]? = s.heap[c.region]?) (cells : t.cells[c.region]? = s.cells[c.region]?) :
+    LocalRecord c fs t := by
+  obtain ⟨a, o, m, bound, same, obj, proto, own⟩ := h
+  exact ⟨a, o, m, by simpa only [State.cellAt, cells] using bound, same,
+    by simpa only [State.objAt, same, heap] using obj, proto, own⟩
+
+private theorem localRecord_created {id : Nat} {env : Env} {s t : State w} {c : Addr} (fs : List (String × Expr)) (distinct : (fs.map Prod.fst).Nodup)
+    (allocs : allocOnlyProps (fs.map RecordOrigin.property) = true) (bound : env.vars.lookup name = some c)
+    (region : id + 1 = c.region) (present : s.cellAt c = some b)
+    (run : runUnit n env id (.decl kind name (.obj (fs.map RecordOrigin.property))) s = .ok f t) :
+    LocalRecord c fs t := by
+  obtain ⟨mid, executed, rfl⟩ := runUnit_ok run
+  cases n with
+  | zero => cases executed
+  | succ n =>
+    rw [execDecl] at executed
+    obtain ⟨v, evaluated, eval, rest⟩ := bind_ok executed
+    obtain ⟨_, assignedState, assign, done_⟩ := bind_ok rest
+    cases done_
+    obtain ⟨rfl, _⟩ := assigned bound kind assign
+    obtain ⟨a, o, rfl, place, _, obj, proto, _, fields⟩ :=
+      RecordOrigin.literalRecord_origin fs distinct (property_allocs allocs) eval
+    have base := (allocOnly_keeps n).1 env (.obj (fs.map RecordOrigin.property))
+      { s with region := id + 1 } _ allocs (Extends.refl _)
+    rw [eval] at base
+    refine ⟨a, o, b.mutable, ?_, place.trans region, obj, proto, ?_⟩
+    · change (evaluated.assign c (.obj a)).cellAt c = _
+      simp [State.cellAt_assign_self, base.cells c b present]
+    · intro k e x found lit
+      obtain ⟨value, descriptor, evaluated⟩ := fields k e (lookup_mem found)
+      simpa only [evaluated.literal lit] using descriptor
+
+/-- One region selected by a refused read. Before the owner runs its binding
+is still the linked binding. Afterwards the record and binding are in the
+same region; an isolated unit preserves both rows and closedness. -/
+private inductive Watch where
+  | off
+  | pending (cell : Addr) (binding : Binding)
+  | record (cell : Addr) (fields : List (String × Expr)) (primitives : ∀ f ∈ fields, f.2.literalValue?.isSome)
+
+open LinkedBehavior in
+private def Watch.Holds (s : State w) : Watch → Prop
+  | .off => True
+  | .pending c b => Access [] (Outside c.region) s ∧ s.cellAt c = some b
+  | .record c fs _ => Access [] (Outside c.region) s ∧ LocalRecord c fs s
+
+open LinkedBehavior in
+private structure WatchStep (watch : Watch) (u : LinkedUnit) where
+  after : Watch
+  post : ∀ {w} n (s t : State w) f, watch.Holds s → runUnit n u.env u.id u.stmt s = .ok f t → after.Holds t
+
+private def WatchStep.off : WatchStep watch u := ⟨.off, fun _ _ _ _ _ _ => trivial⟩
+
+open LinkedBehavior in
+private def watchStep (watch : Watch) (u : PreparedUnit) : WatchStep watch u.unit := Id.run do
+  match hwatch : watch with
+  | .off => return .off
+  | .pending c b =>
+    if positive : c.region ≠ 0 then
+      if safe : unitEnvOk c.region u then
+        return ⟨.pending c b, by
+          intro w n s t f h run
+          rw [hwatch] at h
+          have isolated := isolatedUnits_of_check (units := [u]) (by simpa using safe) u.unit (by simp)
+          obtain ⟨closed, _, cells⟩ := isolated_rows positive isolated h.1 run
+          exact ⟨closed, by simpa only [State.cellAt, cells] using h.2⟩⟩
+      if owner : u.unit.id + 1 = c.region then
+        if let some ⟨owns⟩ := ownsRegion? u.unit then
+          match unitEq : u.unit with
+          | ⟨id, .decl kind name (.obj props), env⟩ =>
+            if let some ⟨fs, ⟨eq⟩⟩ := staticRecord? props then
+              if valid : (fs.map Prod.fst).Nodup ∧ fs.all (fun p => p.2.literalValue?.isSome) ∧
+                  allocOnlyProps props ∧ env.vars.lookup name = some c then
+                return ⟨.record c fs (List.all_eq_true.mp valid.2.1), by
+                  intro w n s t f h run
+                  rw [hwatch] at h
+                  have closed := owns.access (owner.symm ▸ h.1) run
+                  refine ⟨owner ▸ closed, localRecord_created (n := n) (f := f) (kind := kind) (s := s) fs valid.1 (eq ▸ valid.2.2.1)
+                    valid.2.2.2 (by simpa [unitEq, LinkedUnit.id] using owner) h.2 ?_⟩
+                  simpa [unitEq, eq, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] using run⟩
+          | _ => pure ()
+    return .off
+  | .record c fs primitives =>
+    if positive : c.region ≠ 0 then
+      if safe : unitEnvOk c.region u then
+        return ⟨.record c fs primitives, by
+          intro w n s t f h run
+          rw [hwatch] at h
+          have isolated := isolatedUnits_of_check (units := [u]) (by simpa using safe) u.unit (by simp)
+          obtain ⟨closed, heap, cells⟩ := isolated_rows positive isolated h.1 run
+          exact ⟨closed, h.2.transfer heap cells⟩⟩
+    return .off
+
+/-- Restore a cleared fact only while the previous bounded table still contained it. -/
+private def restoreWatch (watch : Watch) (before after : Facts) :
+    (next : Facts) × PLift (∀ {w} (s : State w), watch.Holds s → Holds after s → Holds next s) :=
+  match watch with
+  | .record c fs primitives =>
+    if after.entries.isEmpty && ((before.entries.lookup c).any fun | .fields .. => true | _ => false) then
+      ⟨{ after with entries := [(c, .fields fs [])] }, ⟨by
+        intro w s protected_ hs
+        refine ⟨hs.live, ?_, hs.roots, hs.native⟩
+        intro d sh mem
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
+        obtain ⟨a, o, m, cell, _, obj, proto, own⟩ := protected_.2
+        refine ⟨.obj a, m, cell, a, o, rfl, obj, proto, by simp, own, ?_⟩
+        intro k inner found
+        have primitive := primitives _ (lookup_mem found)
+        contradiction⟩⟩
+    else ⟨after, ⟨fun _ _ h => h⟩⟩
+  | _ => ⟨after, ⟨fun _ _ h => h⟩⟩
+
+open LinkedBehavior in
+/-- The one receiver of a refused initializer, if the actual linked heap has
+no edge from outside its binding region and the host has no handle into it. -/
+structure RecordReceiver (ready : State World.probe) where
+  cell : Addr
+  binding : Binding
+  bound : ready.cellAt cell = some binding
+  closed : Access [] (Outside cell.region) ready
+
+open LinkedBehavior in
+def recordReceiver? (ready : State World.probe) (incoming : Thunk (Option (IncomingRegions ready)))
+    (units : List LinkedUnit) (pivot : Nat) : Option (RecordReceiver ready) := do
+  let u ← units.find? (fun u => u.id == pivot)
+  let .decl _ _ e := u.stmt | none
+  guard (memberRead e || nestedReads e)
+  let [name] := e.free.eraseDups | none
+  let c ← u.env.vars.lookup name
+  let ⟨b, ⟨bound⟩⟩ ← found? (ready.cellAt c)
+  let ⟨access⟩ ← outsideAccess? ready incoming c.region
+  return ⟨c, b, bound, access⟩
+
+open LinkedBehavior in
+private def initialWatch (receiver : Option (RecordReceiver ready)) :
+    (watch : Watch) × PLift (∀ w display, watch.Holds (linkState w display ready)) :=
+  match receiver with
+  | none => ⟨.off, ⟨fun _ _ => trivial⟩⟩
+  | some r => ⟨.pending r.cell r.binding, ⟨fun _ _ => ⟨Access.linkState r.closed, r.bound⟩⟩⟩
+
+open LinkedBehavior in
+private def normalize (watch : Watch) (bounded : Bool) (limit : Nat) (recordPivots keepOriginal : Std.HashSet Nat) (p : Facts)
     (units : List LinkedUnit) :
     (result : List LinkedUnit) × (bound : Nat) ×
-      PLift
-        (∀ {w} n (s : State w), Holds p s → (if bounded then bound else 0) ≤ n → runUnits n units s = runUnits n result s) :=
+      PLift (∀ {w} n (s : State w), watch.Holds s → Holds p s → (if bounded then bound else 0) ≤ n →
+        runUnits n units s = runUnits n result s) :=
   match units with
-  | [] => ⟨[], 0, ⟨fun _ _ _ _ => rfl⟩⟩
+  | [] => ⟨[], 0, ⟨fun _ _ _ _ _ => rfl⟩⟩
   | u :: rest =>
     let ⟨firstBound, inferred⟩ := projectionStep bounded limit p recordPivots u
     -- Facts describe the original step, even when its replacement is disabled.
     let a := if keepOriginal.contains u.id then
       { inferred with stmt := u.stmt, same := fun _ _ _ _ => rfl }
       else inferred
-    let ⟨tail, tailBound, ⟨ih⟩⟩ := normalize bounded limit recordPivots keepOriginal a.after rest
+    let region := watchStep watch (PreparedUnit.ofUnit u)
+    let ⟨next, ⟨restore⟩⟩ := restoreWatch region.after p a.after
+    let ⟨tail, tailBound, ⟨ih⟩⟩ := normalize region.after bounded limit recordPivots keepOriginal next rest
     ⟨(u.id, a.stmt, u.env) :: tail, max firstBound tailBound,
       ⟨by
-        intro w n s hs enough
+        intro w n s guarded hs enough
         have first : (if bounded then firstBound else 0) ≤ n := by cases bounded <;> simp_all [Nat.max_le]
         have later : (if bounded then tailBound else 0) ≤ n := by cases bounded <;> simp_all [Nat.max_le]
         obtain ⟨id, st, env⟩ := u
@@ -1060,9 +1211,11 @@ private def normalize (bounded : Bool) (limit : Nat) (recordPivots keepOriginal 
         simp only [LinkedUnit.id, LinkedUnit.env, runUnits, M.bind_apply, ← eqv]
         cases h : runUnit n env id st s with
         | ok f t =>
+          have protected_ := region.post n s t f guarded h
           obtain ⟨mid, exec, rfl⟩ := runUnit_ok h
-          exact ih n _ ((a.post n _ _ f rfl (hs.region _) exec).region 0) later
+          exact ih n _ protected_ (restore _ protected_ ((a.post n _ _ f rfl (hs.region _) exec).region 0)) later
         | _ => rfl⟩⟩
+
 
 /-- Default for bounded, opportunistic projection in certificate checking. -/
 def defaultFactLimit : Nat := 32
@@ -1098,14 +1251,16 @@ cell domains and checks the initial iterator descriptors when the host seals
 them. Every result, including abrupt completion, is preserved above the returned
 bound. Exact mode selects replacements that agree at every fuel. -/
 def prepareAtOrAbove (bounded : Bool) (promises : List HostPromise) (recordPivots : Std.HashSet Nat) (ready : State World.probe)
-    (units : List LinkedUnit) (limit := defaultFactLimit) (keepOriginal : Std.HashSet Nat := {}) :
+    (units : List LinkedUnit) (limit := defaultFactLimit) (keepOriginal : Std.HashSet Nat := {})
+    (receiver : Option (RecordReceiver ready) := none) :
     (result : List LinkedUnit) × (bound : Nat) × PLift (∀ w, HostPromise.Worlds promises w → ∀ display n, (if bounded then bound else 0) ≤ n →
       runUnits n units (LinkedBehavior.linkState w display ready) =
         runUnits n result (LinkedBehavior.linkState w display ready)) :=
   let native := if HostPromise.nativeArrayIteration ∈ promises then nativeArrayIteration? ready else none
   let p : Facts := ⟨fun c => (ready.cellAt c).isSome, fun c => (ready.cellAt c).any (!·.mutable), [], native.isSome, absentKeys promises ready⟩
-  let ⟨result, bound, ⟨proof⟩⟩ := normalize bounded limit recordPivots keepOriginal p units
-  ⟨result, bound, ⟨fun w hw display n enough => proof n _ ⟨fun _ h => h, by simp [p], linkedRootFacts hw, fun enabled => by
+  let ⟨watch, ⟨initial⟩⟩ := initialWatch receiver
+  let ⟨result, bound, ⟨proof⟩⟩ := normalize watch bounded limit recordPivots keepOriginal p units
+  ⟨result, bound, ⟨fun w hw display n enough => proof n _ (initial w display) ⟨fun _ h => h, by simp [p], linkedRootFacts hw, fun enabled => by
     have offered : HostPromise.nativeArrayIteration ∈ promises := by
       by_cases offered : HostPromise.nativeArrayIteration ∈ promises
       · exact offered

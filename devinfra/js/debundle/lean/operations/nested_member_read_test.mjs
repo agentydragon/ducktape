@@ -31,13 +31,18 @@ test("move object and array literals reading record properties ahead of a host c
   assert.deepEqual(observeModule(emittedConsumer, host), original);
 });
 
-function checkMove(source, units, expectedExit) {
+function stageMove(source, units) {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "nested-"));
   const entry = path.join(tmp, "entry.mjs");
   const operation = path.join(tmp, "move.json");
   const out = path.join(tmp, "out");
   writeFileSync(entry, source);
   writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
+  return { entry, operation, out };
+}
+
+function checkMove(source, units, expectedExit) {
+  const { entry, operation, out } = stageMove(source, units);
   const verdict = run([entry, operation, out], expectedExit);
   if (expectedExit === 1) {
     assert.equal(verdict.refusal.operation, 1);
@@ -146,4 +151,40 @@ test("refuse to move a two-hop read ahead of a call that mutates the child", () 
 test("refuse an inherited property on the child", () => {
   const source = `${variants} report("setup"); const labels = ['plain', variants.large.toString]; export { labels };`;
   assert.equal(checkMove(source, [0, 2], 1).status, "rejected");
+});
+
+const flatTable = "const table = { first: 'one', second: 'two' };";
+const readRows = "const rows = [[table.first], [table.second]]; export { rows };";
+
+test("a nested own read crosses a host call isolated from the table", () => {
+  const { entry, operation, out } = stageMove(`${flatTable} report(0); ${readRows}`, [0, 2]);
+  const verdict = run([entry, operation, out], 0);
+  assert.equal(verdict.status, "accepted");
+  const original = observeModule(entry, host);
+  assert.deepEqual(original, { output: "[0]\n", exports: { rows: [["one"], ["two"]] } });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);
+});
+
+test("a host call can invoke an escaped closure that changes the table", () => {
+  const source = `${flatTable} remember(() => { table.second = "changed"; }); notify(); ${readRows}`;
+  const { entry, operation, out } = stageMove(source, [0, 3]);
+  const preload = path.join(path.dirname(entry), "callback.mjs");
+  writeFileSync(
+    preload,
+    "let saved; globalThis.remember = callback => { saved = callback; }; globalThis.notify = () => saved();"
+  );
+  assert.deepEqual(observeModule(entry, preload), { output: "", exports: { rows: [["one"], ["changed"]] } });
+  assert.equal(run([entry, operation, out], 1).status, "rejected");
+  assert.equal(existsSync(out), false);
+});
+
+test("a host call can reach the table through a closure installed at link time", () => {
+  const source = `function change() { table.second = "changed"; } ${flatTable} report(change); ${readRows}`;
+  const { entry, operation, out } = stageMove(source, [1, 3]);
+  const preload = path.join(path.dirname(entry), "invoke.mjs");
+  writeFileSync(preload, "globalThis.report = callback => callback();");
+  assert.deepEqual(observeModule(entry, preload), { output: "", exports: { rows: [["one"], ["changed"]] } });
+  const refusal = run([entry, operation, out], 1);
+  assert.equal(refusal.refusal.scheduleFailure.obligationCode, "structural_non_local_allocation");
+  assert.equal(existsSync(out), false);
 });

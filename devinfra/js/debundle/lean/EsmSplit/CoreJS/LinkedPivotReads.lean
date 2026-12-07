@@ -56,6 +56,19 @@ theorem isolated_access {w : World} {q n : Nat} (hq : q ≠ 0) {u : LinkedUnit}
   obtain ⟨_, frame⟩ := isolatedFrame (w := w) hq n safe
   exact frame.runUnit_access ⟨safe.1, trivial⟩ access run
 
+/-- A successful isolated unit leaves the protected region's existing objects
+and cells at exactly the same addresses, and keeps it inaccessible. -/
+theorem isolated_rows {w : World} {q n : Nat} (hq : q ≠ 0) {u : LinkedUnit}
+    (safe : IsolatedUnit q u) {s t : State w} {f : Flow} (access : Access [] (Outside q) s)
+    (run : runUnit n u.env u.id u.stmt s = .ok f t) :
+    Access [] (Outside q) t ∧ t.heap[q]? = s.heap[q]? ∧ t.cells[q]? = s.cells[q]? := by
+  obtain ⟨_, frame⟩ := isolatedFrame (w := w) hq n safe
+  have closed := frame.runUnit_access ⟨safe.1, trivial⟩ access run
+  obtain ⟨mid, executed, rfl⟩ := runUnit_ok run
+  have kept := frame.preserves { s with region := u.id + 1 } (Access.withRegion access _) ⟨safe.1, trivial⟩
+  rw [executed] at kept
+  exact ⟨closed, kept.heap, kept.cells⟩
+
 /-- Bindings the initializer reads outside its own region, with the names
 as resolved in the pivot's scope. -/
 def foreignReadBindings : LinkedUnit → List RegionBinding

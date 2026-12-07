@@ -287,8 +287,13 @@ ahead when Lean knows the value in both schedules
 to its own data property, and the last lookup must return a primitive literal.
 For a two-hop read, the first property must hold a second record literal with
 distinct static keys. The proof substitutes the same value at the same evaluator
-depth in both schedules. A write or call between the record and the read
-invalidates the recorded facts. A getter or a prototype lookup supplies no
+depth in both schedules. A write or call that can reach the receiver invalidates
+the recorded facts. For a refused read with one receiver, the checker can
+keep a flat record's primitive fields across an effectful call. It checks
+that the binding and new record belong to the same region, that the initial
+heap and host have no references into it from outside, and that intervening
+units cannot access it. A closure that escapes with the binding prevents this
+proof. A getter or a prototype lookup supplies no
 own data descriptor. A lexical declaration also needs an allocated binding cell. Every statement
 preserves the presence of cells allocated by linking, including across opaque calls.
 The proof uses replacements that match by unit identity, syntax and linked
