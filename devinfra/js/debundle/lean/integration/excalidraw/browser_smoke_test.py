@@ -18,6 +18,7 @@ from starlette.responses import FileResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
+from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.asgi import serve_app_in_loop
 from testing.frontend_visual.context import deterministic_browser_context
 
@@ -581,7 +582,7 @@ def operations_overlay(editor_source: Path, runfiles: Runfiles) -> dict[str, Pat
 
 
 def save_startup_observations(original: object, split: object) -> None:
-    output = Path(os.environ["TEST_UNDECLARED_OUTPUTS_DIR"]) / "startup-observations.json"
+    output = undeclared_outputs_dir() / "startup-observations.json"
     output.write_text(json.dumps({"original": original, "split": split}, indent=2) + "\n")
 
 
@@ -779,6 +780,16 @@ async def test_operations_split_editor(
     assert features["userAgent"]
     assert features["workerType"] == "function"
     assert features["clipboard"]["available"]
+    deployment = {
+        "random": startup_inputs["random"],
+        "now": startup_inputs["now"],
+        "platform": features["platform"],
+        "userAgent": features["userAgent"],
+        "workerType": features["workerType"],
+        "clipboard": features["clipboard"],
+        "arraySorts": array_sorts,
+    }
+    (undeclared_outputs_dir() / "deployment.json").write_text(json.dumps(deployment, indent=2) + "\n")
     assert startup["contexts"] == [{"canvas": 0, "kind": "2d", "filter": True}]
     sources = startup["imageSources"]
     assert len(sources) == 4

@@ -455,6 +455,7 @@ _EXCALIDRAW_BROWSER_ENV = {
 
 _EXCALIDRAW_BROWSER_DEPS = [
     "//:conftest",
+    "//devinfra/testing:undeclared_outputs",
     "//testing:asgi",
     "//testing/frontend_visual:context",
     "//testing/frontend_visual:fixtures",
