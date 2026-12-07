@@ -1287,10 +1287,12 @@ The scheduler can advance an array literal whose elements are strings or
 spreads of bindings holding dense string arrays. It checks the native
 descriptors and the linked source-array records at both positions. An
 unproved prefix step discards these facts, including a call or a write that
-might replace a descriptor or mutate an array. A proof-only flat literal
-needs the same evaluator fuel as the original, so an eligible initializer must produce
-at least one element and the original fuel must accommodate the flattened
-list. Emitted JavaScript retains the spreads.
+might replace a descriptor or mutate an array. For a nonempty result, the
+proof uses a flat literal that allocates the same array. An all-outcomes check requires both expressions to agree at every
+evaluator depth. A normal-completion check can also advance two spreads that
+finish earlier than their flat literal. It compares executions above the depth
+needed by both projections and the schedule exchange. Raising the depth preserves
+a completed, throwing, or stopped execution. Emitted JavaScript retains the spreads.
 [Array spread fixtures](fixtures/array_spread/)
 
 The verdict adds `hostPromises`: every promise in force, each with `id`,
