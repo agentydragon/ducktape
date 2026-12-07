@@ -649,11 +649,22 @@ inductive DeclaredImport where
   | qualified (id path : String)
   deriving Repr, Inhabited, BEq
 
+/-- Claim the remaining executable units of a pinned source interval after
+structural selectors have resolved. The expected ordinals pin coverage as
+well as count. -/
+structure ResidualInterval where
+  sourceSha256 : String
+  start : Nat
+  endExclusive : Nat
+  expectedUnits : Array Nat
+  deriving Repr, Inhabited, BEq
+
 structure Module where
   members : Array Member := #[]
   sourceMatches : Array SourceMatch := #[]
   annotations : Yaml := .mapping #[]
   imports : Option (Array DeclaredImport) := none
+  residualInterval : Option ResidualInterval := none
   comment : Option String := none
   note : Option String := none
   deriving Repr, Inhabited, BEq
@@ -795,9 +806,22 @@ private def parseImportList (context : String) (value : Yaml) : Except String (A
       throw s!"{context}: duplicate entry {repr entry}"
   return imports
 
+private def parseResidualInterval (value : Yaml) : Except String ResidualInterval := do
+  knownKeys value "residual_interval" ["source_sha256", "start", "end", "expected_units"]
+  let sourceSha256 ← Yaml.getString value "source_sha256"
+  let natural (text : String) : Except String Nat :=
+    match text.toNat? with
+    | some ordinal => .ok ordinal
+    | none => .error "residual_interval ordinals must be natural numbers"
+  let start ← natural (← Yaml.getString value "start")
+  let endExclusive ← natural (← Yaml.getString value "end")
+  let expectedUnits ← (← Yaml.strings (← Yaml.find value "expected_units")).mapM natural
+  return { sourceSha256, start, endExclusive, expectedUnits }
+
 def parseModule (source : String) : Except String Module := do
   let raw ← Yaml.parse source
-  knownKeys raw "module spec" ["members", "source_matches", "annotations", "comment", "note", "imports"]
+  knownKeys raw "module spec"
+    ["members", "source_matches", "annotations", "comment", "note", "imports", "residual_interval"]
   let members ← match ← Yaml.find? raw "members" with
     | none => pure #[]
     | some rows => do
@@ -821,7 +845,8 @@ def parseModule (source : String) : Except String Module := do
       pure (some imports)
   let comment ← optionalString raw "comment"
   let note ← optionalString raw "note"
-  pure { members, sourceMatches, annotations, imports, comment, note }
+  let residualInterval ← (← Yaml.find? raw "residual_interval").mapM parseResidualInterval
+  pure { members, sourceMatches, annotations, imports, residualInterval, comment, note }
 
 structure AuthoringConfig where
   mainChunkId : String

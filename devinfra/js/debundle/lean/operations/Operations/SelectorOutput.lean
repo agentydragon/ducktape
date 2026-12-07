@@ -357,6 +357,37 @@ private def settledInfos (settled : SettledChunk) : Array Selector.Export.Entity
 private def settledResults (settled : SettledChunk) : Array Selector.Resolution.Result :=
   settled.sourceResults ++ settled.pinResults
 
+private def executableUnit (chunk : ChunkCandidates) (ordinal : Nat) : Bool := Id.run do
+  let some unit := chunk.sourceIndex.units[ordinal]? | return false
+  let some statement := chunk.program.body[unit.statement.toNat]? | return false
+  return statement.item matches .statement _ | .exportNamed { declaration := some _, .. } | .exportDefault _
+
+/-- Resolve intervals against the full structural placement, before any
+ownership subset can make another owner's units appear unclaimed. -/
+private def applyResidualIntervals (settled : SettledChunk) (placement : Selector.Export.Placement) :
+    Except String Selector.Export.Placement := do
+  if !settled.candidates.modules.any (·.residualInterval.isSome) then return placement
+  let mut units := placement.units
+  for module in settled.candidates.modules do
+    let some interval := module.residualInterval | continue
+    let label := s!"{placement.chunkId}::{module.canonicalPath}: residual_interval"
+    unless interval.sourceSha256 == settled.sourceSha256 do
+      throw s!"{label}: stale source_sha256"
+    unless interval.start < interval.endExclusive && interval.endExclusive ≤ units.size do
+      throw s!"{label}: interval must be nonempty and inside the source's {units.size} units"
+    let mut remaining := #[]
+    for ordinal in [interval.start:interval.endExclusive] do
+      if (placement.units[ordinal]!).owner.isNone && executableUnit settled.candidates ordinal then
+        remaining := remaining.push ordinal
+    unless !remaining.isEmpty && remaining == interval.expectedUnits do
+      throw s!"{label}: unclaimed executable units differ from expected_units ({remaining.size} actual, {interval.expectedUnits.size} expected)"
+    for ordinal in remaining do
+      if let some previous := (units[ordinal]!).owner then
+        throw s!"{label}: source-unit ordinal {ordinal} is already claimed by residual_interval in {previous}"
+      units := units.modify ordinal fun unit => { unit with owner := some module.canonicalPath }
+  Selector.Export.placementFromUnits placement.chunkId placement.sourceSha256
+    settled.candidates.importOrder (settled.candidates.modules.map owner) units placement.chunkImports
+
 private def settleChunk (input : ChunkProgram) : Except String SettledChunk := do
   let chunks ← SelectorCandidates.generate #[input]
   let candidates ← match chunks[0]? with
@@ -439,7 +470,8 @@ private def selectedResolvedTarget (subset : OwnershipSubset) (entity : Selector
   }
   return some (selectedEntity, selectedInfo, selectedResult)
 
-private def exportSelectedPlacement (settled : SettledChunk) (subset : OwnershipSubset) :
+private def exportSelectedPlacement (settled : SettledChunk) (canonical : Selector.Export.Placement)
+    (subset : OwnershipSubset) :
     Except String Selector.Export.Placement := do
   validateSubset settled.candidates subset
   let mut entities := #[]
@@ -455,9 +487,19 @@ private def exportSelectedPlacement (settled : SettledChunk) (subset : Ownership
       entities := entities.push entity
       infos := infos.push info
       results := results.push result
-  Selector.Export.buildPlacement settled.candidates.chunk settled.sourceSha256
+  let placement ← Selector.Export.buildPlacement settled.candidates.chunk settled.sourceSha256
     settled.candidates.importOrder (settled.candidates.modules.map owner)
     settled.candidates.sourceIndex entities infos results (settled.candidates.chunkImports.map (·.map exportImport))
+  let mut units := placement.units
+  for module in settled.candidates.modules do
+    let some interval := module.residualInterval | continue
+    let some selection := subset.modules.find? (fun selection =>
+        selection.chunk == placement.chunkId && selection.module == module.canonicalPath) | continue
+    unless selection.bindings.isNone && selection.anonymousStatements.isNone do continue
+    for ordinal in interval.expectedUnits do
+      units := units.set! ordinal canonical.units[ordinal]!
+  Selector.Export.placementFromUnits placement.chunkId placement.sourceSha256
+    settled.candidates.importOrder (settled.candidates.modules.map owner) units placement.chunkImports
 
 /-- Build selector diagnostics independently from canonical placement. A
 duplicate binding claim is included as a Rust-shaped outcome row here; callers
@@ -472,11 +514,12 @@ def resolveReport (input : ChunkProgram) : Except String Selector.Export.Outcome
   | none => pure report
   | some duplicate => return { report with outcomes := report.outcomes.push duplicate }
 
-private def exportPlacement (settled : SettledChunk) : Except String Selector.Export.Placement :=
-  Selector.Export.buildPlacement settled.candidates.chunk settled.sourceSha256
+private def exportPlacement (settled : SettledChunk) : Except String Selector.Export.Placement := do
+  let structural ← Selector.Export.buildPlacement settled.candidates.chunk settled.sourceSha256
     settled.candidates.importOrder (settled.candidates.modules.map owner)
     settled.candidates.sourceIndex (settledEntities settled) (settledInfos settled)
     (settledResults settled) (settled.candidates.chunkImports.map (·.map exportImport))
+  applyResidualIntervals settled structural
 
 private def exportPlacementWithDiagnostics (settled : SettledChunk) :
     Except SelectorRefusal Selector.Export.Placement := do
@@ -512,7 +555,7 @@ def resolveChunkWithDiagnostics (input : ChunkProgram) (subset : Option Ownershi
   let placement ← match subset with
     | none => pure canonical
     | some subset =>
-      (exportSelectedPlacement settled subset).mapError fun reason => { reason }
+      (exportSelectedPlacement settled canonical subset).mapError fun reason => { reason }
   (EsmSplit.Approaches.Operations.Resolved.Placement.fromSelector placement).mapError fun reason => { reason }
 
 /-- Return a typed placement suitable for direct move construction. -/

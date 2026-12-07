@@ -1182,6 +1182,19 @@ pub struct LogicalModule {
     /// [`validate_module_imports`]; whether it covers the module's dependencies
     /// is the consumer's check.
     pub imports: Option<Vec<ModuleImport>>,
+    /// Digest-bound claim of the executable units left after structural selection.
+    pub residual_interval: Option<ResidualInterval>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResidualInterval {
+    pub source_sha256: String,
+    pub start: usize,
+    /// Exclusive end of the source-unit interval.
+    pub end: usize,
+    /// Exact unclaimed executable ordinals in the interval, in source order.
+    pub expected_units: Vec<usize>,
 }
 
 /// One entry of a logical module or chunk entry's static import list.
@@ -1279,6 +1292,7 @@ impl LogicalModule {
             && self.source_matches.is_empty()
             && self.annotations.is_empty()
             && self.anonymous_statements.is_empty()
+            && self.residual_interval.is_none()
     }
 
     /// Automatic cleanup must also preserve authored module metadata, including

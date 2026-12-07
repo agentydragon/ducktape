@@ -515,6 +515,7 @@ fn logical_module_entry(
             comment,
             note: None,
             imports: None,
+            residual_interval: None,
         }
     })
 }

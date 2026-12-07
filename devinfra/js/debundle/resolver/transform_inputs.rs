@@ -27,7 +27,7 @@ pub fn load_transform_spec_source(source: &TransformSpecSource) -> Result<Transf
     Ok(load_transform_spec_with_roots(source)?.0)
 }
 
-/// Loads a spec for the transform pipeline and rejects Operations import declarations.
+/// Loads a spec for the transform pipeline and refuses Operations-only fields.
 pub fn load_transform_spec_with_roots(
     source: &TransformSpecSource,
 ) -> Result<(TransformSpec, BTreeMap<String, Vec<PathBuf>>)> {
@@ -41,10 +41,17 @@ pub fn load_transform_spec_with_roots(
         );
     }
     for (chunk, modules) in &spec.logical_modules {
-        if let Some((module, _)) = modules.iter().find(|(_, module)| module.imports.is_some()) {
-            bail!(
-                "{chunk}::{module}: `imports:` lists need the operations CLI; the transform pipeline cannot honour them"
-            );
+        for (module, spec) in modules {
+            if spec.imports.is_some() {
+                bail!(
+                    "{chunk}::{module}: `imports:` lists need the operations CLI; the transform pipeline cannot honour them"
+                );
+            }
+            if spec.residual_interval.is_some() {
+                bail!(
+                    "{chunk}::{module}: `residual_interval` needs the operations CLI; the transform pipeline cannot honour it"
+                );
+            }
         }
     }
     Ok((spec, roots))

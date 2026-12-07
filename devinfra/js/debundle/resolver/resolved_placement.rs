@@ -7,10 +7,10 @@ use parse_chunks::{ParsedChunks, parse_js_chunks};
 use paths::normalize_module_path;
 use selector_outcome::SelectorOutcome;
 use selector_ownership::{
-    CanonicalOwnership, ClaimSelector, FrontendChunkInput, resolve_ownership,
+    CanonicalOwnership, ClaimSelector, FrontendChunkInput, OwnershipClaim, resolve_ownership,
 };
 use serde::{Deserialize, Serialize};
-use source_identity::ChunkId;
+use source_identity::{ChunkId, SourceUnitOrdinal};
 use spec::annotations::SourceMatchClaim;
 use spec::{LogicalModule, ModuleImport, ModulePath, PlacementSpec};
 use std::collections::{BTreeMap, BTreeSet};
@@ -367,6 +367,11 @@ fn resolve_placements_inner(
         }
     }
     // Hash the actual bytes supplied to SWC. SourceMap can normalize a UTF-8 BOM.
+    let source_file = spec
+        .file
+        .as_deref()
+        .map(normalize_module_path)
+        .transpose()?;
     let mut source_hashes = BTreeMap::new();
     for chunk in chunks {
         let id = loaded
@@ -376,7 +381,7 @@ fn resolve_placements_inner(
         let source = loaded.chunks.get(id.0).context("missing chunk input")?;
         let hash = graph_provenance::sha256(
             source
-                .get_file(&source.entry_file)
+                .get_file(source_file.as_deref().unwrap_or(&source.entry_file))
                 .and_then(|f| f.source())
                 .context("missing chunk source")?
                 .as_bytes(),
@@ -424,7 +429,7 @@ fn resolve_placements_inner(
     let mut canonical = include_canonical.then(|| Vec::with_capacity(chunks.len()));
     let mut gaps = Vec::new();
     for chunk in chunks {
-        let ownership = resolved
+        let mut ownership = resolved
             .remove(chunk)
             .with_context(|| format!("chunk {chunk} lacks canonical ownership"))?;
         let source_sha256 = source_hashes
@@ -437,6 +442,7 @@ fn resolve_placements_inner(
             .unwrap_or_default();
         let added = added.get(chunk).map(Vec::as_slice).unwrap_or_default();
         let modules = spec.logical_modules.get(chunk);
+        apply_residual_intervals(&mut ownership, chunk, &source_sha256, modules)?;
         let (mut selection, cycles) = placement_view(
             &ownership,
             chunk,
@@ -487,6 +493,61 @@ fn write_json<T: Serialize>(path: &Path, value: &T, fresh: bool) -> Result<()> {
         .with_context(|| format!("write resolved placement {}", path.display()))
 }
 
+/// Check the complete structural placement before a subset can hide claims.
+fn apply_residual_intervals(
+    canonical: &mut CanonicalOwnership,
+    chunk: &str,
+    source_sha256: &str,
+    modules: Option<&BTreeMap<String, LogicalModule>>,
+) -> Result<()> {
+    let intervals = modules.into_iter().flatten().filter_map(|(module, spec)| {
+        spec.residual_interval
+            .as_ref()
+            .map(|interval| (module, interval))
+    });
+    let structural: BTreeSet<_> = canonical
+        .claims
+        .iter()
+        .map(|claim| claim.ordinal.0)
+        .collect();
+    let mut claimed = BTreeMap::new();
+    for (raw, interval) in intervals {
+        let module = ModulePath::parse(raw, "")?;
+        let label = format!("{chunk}::{module}: residual_interval");
+        ensure!(
+            interval.source_sha256 == source_sha256,
+            "{label}: stale source_sha256"
+        );
+        ensure!(
+            interval.start < interval.end && interval.end <= canonical.unit_count,
+            "{label}: interval must be nonempty and inside the source's {} units",
+            canonical.unit_count
+        );
+        let remaining = (interval.start..interval.end)
+            .filter(|&ordinal| canonical.executable[ordinal] && !structural.contains(&ordinal))
+            .collect::<Vec<_>>();
+        ensure!(
+            !remaining.is_empty() && remaining == interval.expected_units,
+            "{label}: unclaimed executable units differ from expected_units ({} actual, {} expected)",
+            remaining.len(),
+            interval.expected_units.len()
+        );
+        for ordinal in remaining {
+            if let Some(previous) = claimed.insert(ordinal, module.clone()) {
+                anyhow::bail!(
+                    "{label}: source-unit ordinal {ordinal} is already claimed by residual_interval in {previous}"
+                );
+            }
+            canonical.claims.push(OwnershipClaim {
+                ordinal: SourceUnitOrdinal(ordinal),
+                module: module.clone(),
+                selector: ClaimSelector::Residual,
+            });
+        }
+    }
+    Ok(())
+}
+
 /// `(authored, added)`: the tree's import priority and the owners only
 /// fragments create, placed by who reads whom in this view.
 fn placement_view(
@@ -524,6 +585,9 @@ fn placement_view(
                     .anonymous_statements
                     .as_ref()
                     .is_none_or(|indices| indices.contains(i)),
+                ClaimSelector::Residual => {
+                    module.bindings.is_none() && module.anonymous_statements.is_none()
+                }
             };
             if !selected {
                 continue;
@@ -743,5 +807,58 @@ mod declared_imports_tests {
             error.to_string().contains("unknown chunk `vendor`"),
             "{error}"
         );
+    }
+}
+
+#[cfg(test)]
+mod residual_interval_tests {
+    use super::*;
+    use spec::ResidualInterval;
+
+    #[test]
+    fn checks_exact_executable_coverage_against_full_structural_placement() {
+        let owner = |name| ModulePath::parse(name, "").unwrap();
+        let modules = BTreeMap::from([(
+            "residual".to_owned(),
+            LogicalModule {
+                residual_interval: Some(ResidualInterval {
+                    source_sha256: "source-fingerprint".to_owned(),
+                    start: 0,
+                    end: 4,
+                    expected_units: vec![1],
+                }),
+                ..LogicalModule::default()
+            },
+        )]);
+        let placement = |claimed| CanonicalOwnership {
+            unit_count: 4,
+            executable: vec![false, true, true, false],
+            claims: vec![OwnershipClaim {
+                ordinal: SourceUnitOrdinal(claimed),
+                module: owner("pinned"),
+                selector: ClaimSelector::Anonymous(0),
+            }],
+            references: None,
+        };
+
+        let mut canonical = placement(2);
+        apply_residual_intervals(&mut canonical, "main", "source-fingerprint", Some(&modules))
+            .unwrap();
+        assert!(matches!(
+            canonical.claims[1].selector,
+            ClaimSelector::Residual
+        ));
+        assert_eq!(canonical.claims[1].ordinal, SourceUnitOrdinal(1));
+        assert_eq!(canonical.claims[1].module, owner("residual"));
+
+        for (claimed, digest, message) in [
+            (2, "different", "stale source_sha256"),
+            (1, "source-fingerprint", "unclaimed executable units differ"),
+        ] {
+            let error =
+                apply_residual_intervals(&mut placement(claimed), "main", digest, Some(&modules))
+                    .unwrap_err();
+            assert!(error.to_string().contains(message), "{error}");
+        }
     }
 }

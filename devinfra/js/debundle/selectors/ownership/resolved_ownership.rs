@@ -13,6 +13,7 @@ use swc_ecma_ast::{ModuleDecl, ModuleItem};
 pub enum ClaimSelector {
     Member { binding: String, readable: String },
     Anonymous(usize),
+    Residual,
 }
 
 pub struct OwnershipClaim {
@@ -30,6 +31,7 @@ pub struct UnitReferences {
 
 pub struct CanonicalOwnership {
     pub unit_count: usize,
+    pub executable: Vec<bool>,
     pub claims: Vec<OwnershipClaim>,
     /// For requested chunks, one entry per source unit in ordinal order.
     pub references: Option<Vec<UnitReferences>>,
@@ -70,6 +72,7 @@ pub fn resolve_ownership(
         );
         let mut bindings = BTreeMap::<String, BTreeSet<SourceUnitOrdinal>>::new();
         let mut statements = BTreeMap::<_, Vec<_>>::new();
+        let mut executable = Vec::with_capacity(facts.len());
         for (i, (unit, location)) in facts.iter().zip(locations).enumerate() {
             ensure!(
                 unit.ordinal.0 == i && unit.ordinal == location.ordinal,
@@ -85,9 +88,17 @@ pub fn resolve_ownership(
                     .or_default()
                     .insert(unit.ordinal);
             }
-            if let ModuleItem::ModuleDecl(ModuleDecl::Import(import)) =
-                &chunk.runtime_ast.module.body[location.statement.0]
-            {
+            let item = &chunk.runtime_ast.module.body[location.statement.0];
+            executable.push(matches!(
+                item,
+                ModuleItem::Stmt(_)
+                    | ModuleItem::ModuleDecl(
+                        ModuleDecl::ExportDecl(_)
+                            | ModuleDecl::ExportDefaultDecl(_)
+                            | ModuleDecl::ExportDefaultExpr(_)
+                    )
+            ));
+            if let ModuleItem::ModuleDecl(ModuleDecl::Import(import)) = item {
                 for specifier in &import.specifiers {
                     bindings
                         .entry(specifier.local().sym.to_string())
@@ -99,6 +110,7 @@ pub fn resolve_ownership(
         let mut owners = BTreeMap::new();
         let mut canonical = CanonicalOwnership {
             unit_count: facts.len(),
+            executable,
             claims: Vec::new(),
             references: None,
         };

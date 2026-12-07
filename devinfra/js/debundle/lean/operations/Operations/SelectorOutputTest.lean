@@ -192,3 +192,25 @@ def main : IO Unit := do
   let unresolvedSelected : OwnershipSubset := { modules := #[{ chunk := "main", module := "unresolved" }] }
   expectSubsetFailure unresolvedSubsetInput unresolvedSelected "rejected"
   expectSubsetFailure unresolvedSubsetInput goodSelected "rejected"
+
+  -- The interval spans an import, its own executable unit, a structural
+  -- claim, and a bare export. Only its unclaimed executable unit moves.
+  let interval : ResidualInterval := {
+    sourceSha256 := "source-fingerprint", start := 0, endExclusive := 4, expectedUnits := #[1]
+  }
+  let residualInput ← mkInput "import { dep } from './dep.js'; const first = dep; const second = 2; export { first };" #[
+    moduleSpec "pinned" { members := #[pin "Second" "second"] },
+    moduleSpec "residual" { residualInterval := some interval }
+  ]
+  let onlyResidual : OwnershipSubset := { modules := #[{ chunk := "main", module := "residual" }] }
+  let residualPlacement ← IO.ofExcept
+    (EsmSplit.Approaches.Operations.SelectorOutput.resolveChunkSubset residualInput onlyResidual)
+  check (residualPlacement.ownership.units.map (·.owner) == #[none, some "residual", none, none])
+    "whole-owner subset changed the interval's structural coverage"
+  expectSubsetFailure { residualInput with sourceSha256 := some "different" } onlyResidual
+    "stale source_sha256"
+  let changedCoverage ← mkInput "import { dep } from './dep.js'; const first = dep; const second = 2; export { first };" #[
+    moduleSpec "pinned" { members := #[pin "First" "first"] },
+    moduleSpec "residual" { residualInterval := some interval }
+  ]
+  expectSubsetFailure changedCoverage onlyResidual "unclaimed executable units differ"

@@ -115,6 +115,7 @@ structure ModuleMetadata where
   path : String
   canonicalPath : String
   imports : Option (Array DeclaredImport)
+  residualInterval : Option ResidualInterval := none
   annotations : Yaml
   comment : Option String
   note : Option String
@@ -724,6 +725,7 @@ private def generateChunk (input : ChunkProgram) (budget : Nat) (useIndex : Bool
     path := module.path
     canonicalPath := module.canonicalPath.getD module.path
     imports := module.spec.imports
+    residualInterval := module.spec.residualInterval
     annotations := module.spec.annotations
     comment := module.spec.comment
     note := module.spec.note

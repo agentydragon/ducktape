@@ -91,6 +91,22 @@ requires a nonempty list. Both declaration sites reject repeated entries
 and unknown keys. The Lean operations checker verifies dependency coverage and
 evaluation order. [Operations import order](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/lean/operations/README.md#import-order)
 
+### Residual source intervals
+
+A module YAML may claim a `residual_interval` with the chunk's
+`source_sha256`, a zero-based `start` ordinal, an exclusive `end` ordinal,
+and the ordered list of `expected_units`. The Operations CLI and the Rust
+placement exporter resolve the complete structural spec first. They claim
+only the unowned executable units in the interval, with their original local
+names. Imports, export lists and reexports cannot be claimed this way.
+The interval must match the exact source digest and a nonempty list of
+ordinals. Two residual intervals cannot claim the same unit.
+
+A whole-owner subset can include these claims. A subset selecting individual
+bindings or anonymous statements does not include them. All subsets validate
+the same full-spec residual coverage. The Rust transform pipeline refuses
+this field.
+
 ## Unassigned source
 
 Every configured chunk selects one `unassigned_mode` destination policy:

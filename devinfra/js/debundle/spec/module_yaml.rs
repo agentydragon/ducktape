@@ -13,7 +13,7 @@ use crate::annotations::{
     AnonymousStatement, BindingAnnotation, NoReentryCall, SourceMatchBinding, SourceMatchClaim,
 };
 use crate::member_selectors::Member;
-use crate::{LogicalModule, ModuleImport};
+use crate::{LogicalModule, ModuleImport, ResidualInterval};
 use crate::{SourceMatchIdentifierMode, deserialize_unique_annotations};
 
 #[derive(Deserialize, Serialize)]
@@ -35,6 +35,8 @@ pub struct LogicalModuleYaml {
     note: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     imports: Option<Vec<ModuleImport>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    residual_interval: Option<ResidualInterval>,
 }
 
 /// One authored `source_matches[]` entry.
@@ -86,6 +88,7 @@ impl TryFrom<LogicalModuleYaml> for LogicalModule {
             comment,
             note,
             imports,
+            residual_interval,
         } = yaml;
         if let Some(imports) = &imports {
             if imports.is_empty() {
@@ -153,6 +156,7 @@ impl TryFrom<LogicalModuleYaml> for LogicalModule {
             comment,
             note,
             imports,
+            residual_interval,
         })
     }
 }
@@ -167,6 +171,7 @@ impl From<LogicalModule> for LogicalModuleYaml {
             comment,
             note,
             imports,
+            residual_interval,
         } = module;
         let mut entries = source_matches
             .into_iter()
@@ -205,6 +210,7 @@ impl From<LogicalModule> for LogicalModuleYaml {
             comment,
             note,
             imports,
+            residual_interval,
         }
     }
 }
