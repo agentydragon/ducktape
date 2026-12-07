@@ -14,6 +14,11 @@
       "chunk": "main",
       "module": "packages/excalidraw/components/colorpicker/colorpickerutils",
       "bindings": ["calculateContrast", "getContrastYIQ"]
+    },
+    {
+      "chunk": "vendor/clsx_lib",
+      "module": "clsx",
+      "bindings": ["toVal"]
     }
   ]
 }

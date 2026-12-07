@@ -135,6 +135,7 @@ lean_debundle(
     chunk_modules = {
         "editor": "editor.js",
         "main": "main.js",
+        "vendor/clsx_lib": "vendor/clsx_lib.js",
     },
     entry_path = "main.js",
     host_promises = [
@@ -173,6 +174,7 @@ debundle_resolve_placements(
     chunks = [
         "main",
         "editor",
+        "vendor/clsx_lib",
     ],
     outcomes_out = "spec_placements.outcomes.json",
     spec_gaps_out = "spec_placements.spec_gaps.json",
@@ -214,6 +216,7 @@ debundle_resolve_placements(
     chunks = [
         "main",
         "editor",
+        "vendor/clsx_lib",
     ],
     ownership_subset = "deployment_smoke_subset.json",
     spec_gaps_out = "selected_deployment_placements.spec_gaps.json",
@@ -253,7 +256,7 @@ py_test(
 
 # Run the Lean selector resolver against the same generated source and authored
 # specs as the Rust placement target above. The test runner checks every
-# selector outcome and the full canonical placement for both active chunks.
+# selector outcome and the full canonical placement for all active chunks.
 sh_test(
     name = "selector_resolution_oracle_test",
     srcs = ["selector_resolution_oracle_test.sh"],
