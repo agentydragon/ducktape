@@ -135,6 +135,9 @@ func TestWorkloadRouteDoesNotRetryWrongServiceIdentityAsPlaintext(t *testing.T) 
 	if response.StatusCode != http.StatusBadGateway || calls.Load() != 0 {
 		t.Fatalf("wrong service identity reached handler: status=%d calls=%d", response.StatusCode, calls.Load())
 	}
+	if got := response.Header.Get(refusedHeader); got != "reason=workload-destination-tls-failed" {
+		t.Fatalf("wrong service identity reason = %q", got)
+	}
 	select {
 	case hop := <-observed:
 		if hop.Method != http.MethodConnect {
@@ -375,5 +378,23 @@ func TestWorkloadGRPCConnectRoutePresentsRunnerSVIDAndCarriesNativeMetadata(t *t
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("central proxy did not receive workload CONNECT")
+	}
+}
+
+func TestWorkloadRouteReasonKeepsCentralProxyFailureStage(t *testing.T) {
+	refused := func(header string) error {
+		return &httpconnect.RefusedError{Response: &http.Response{Status: "502 Bad Gateway", Header: http.Header{"X-Agentplane-Egress": []string{header}}}}
+	}
+	for _, tc := range []struct{ header, want string }{
+		{"denied; reason=unavailable", "workload-central-proxy-unavailable"},
+		{"denied; reason=host-unresolved", "workload-central-proxy-host-unresolved"},
+		{"private secret", "workload-central-proxy-connect-refused"},
+	} {
+		err := refused(tc.header)
+		// Exercise the same classification as the CONNECT path.
+		got := centralConnectFailure(err)
+		if reason := workloadRouteReason(got); reason != tc.want {
+			t.Errorf("%q: got %q, want %q", tc.header, reason, tc.want)
+		}
 	}
 }
