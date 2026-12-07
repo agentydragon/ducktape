@@ -39,6 +39,7 @@ import (
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/httptransport"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/bazelbuild/rules_go/go/runfiles"
 	"github.com/google/uuid"
@@ -194,12 +195,6 @@ type capturedRequest struct {
 	path    string
 	headers http.Header
 	body    []byte
-}
-
-type ingressTestRoundTripper func(*http.Request) (*http.Response, error)
-
-func (roundTrip ingressTestRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
-	return roundTrip(request)
 }
 
 type fakeLiteLLM struct {
@@ -735,7 +730,7 @@ func TestProxyTransportFailureWarnsWithSafeDiagnosticsWhenBodyLoggingIsDisabled(
 	})
 	handler.logger = slog.New(slog.NewJSONHandler(&logs, nil))
 	innerError := errors.New("dial tcp: lookup upstream.invalid: no such host")
-	handler.roundTripper = ingressTestRoundTripper(func(*http.Request) (*http.Response, error) {
+	handler.roundTripper = httptransport.RoundTripperFunc(func(*http.Request) (*http.Response, error) {
 		return nil, &url.Error{
 			Op:  "Post",
 			URL: "http://backend-user:backend-password@upstream.invalid/v1/responses?api_key=query-secret",
@@ -782,7 +777,7 @@ func TestRequestBodyStaysReadableAfterResponseHeadersReachCaller(t *testing.T) {
 	handler := newConfiguredIngressTestHandler(t, config{LiteLLMURL: "http://upstream.invalid", LiteLLMKey: testBackendKey})
 	headersReceived := make(chan struct{})
 	bodyRead := make(chan string, 1)
-	handler.roundTripper = ingressTestRoundTripper(func(request *http.Request) (*http.Response, error) {
+	handler.roundTripper = httptransport.RoundTripperFunc(func(request *http.Request) (*http.Response, error) {
 		reader, writer := io.Pipe()
 		go func() {
 			_, _ = io.WriteString(writer, "first\n")

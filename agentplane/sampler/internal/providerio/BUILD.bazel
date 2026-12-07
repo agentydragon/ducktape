@@ -22,5 +22,6 @@ go_test(
     deps = [
         "//agentplane/proto:event_go_proto",
         "//agentplane/sampler/protocol",
+        "//agentplane/testing/httptransport",
     ],
 )
