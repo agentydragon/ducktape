@@ -41,7 +41,7 @@ private def graphInput : GraphInput := Id.run do
       nodes }
   return { files := #[(file, sourceModule, [])] }
 
-private def testStoppedPrefix : IO Unit := do
+def test : IO Unit := do
   let graph ← IO.ofExcept (GraphState.init [] "trace.mjs" graphInput)
   let .ok original := graph.originalLink | throw (IO.userError "failed to link trace fixture")
   let link := original.link
@@ -66,6 +66,6 @@ private def testStoppedPrefix : IO Unit := do
         failure.declarations == ["failed"] && failure.node == failedNode do
       throw (IO.userError "failing source unit did not retain its module and node identity")
 
-def main : IO Unit := testStoppedPrefix
-
 end EsmSplit.Approaches.Operations
+
+def main : IO Unit := EsmSplit.Approaches.Operations.test
