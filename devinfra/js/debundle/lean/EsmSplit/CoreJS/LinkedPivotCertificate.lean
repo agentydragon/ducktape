@@ -1083,10 +1083,16 @@ def checkLinkedSchedules (promises : List HostPromise) {source candidate : Progr
               | .decl _ _ (.unary .toString _) => true
               | _ => false) do
           throw why
+        let project (units : List LinkedUnit) (keepOriginal : Std.HashSet Nat) :=
+          PrefixProjection.prepareExact recordPivots before.ready units (arraySpread := arraySpread)
+            (keepOriginal := keepOriginal)
+        let sourceProjection := project sourceUnits {}
+        let candidateProjection := project candidateUnits {}
+        let keepOriginal := unmatchedUnitIds sourceProjection.1 candidateProjection.1
         let ⟨beforeUnits, ⟨left⟩⟩ :=
-          PrefixProjection.prepareExact recordPivots before.ready sourceUnits (arraySpread := arraySpread)
+          if keepOriginal.isEmpty then sourceProjection else project sourceUnits keepOriginal
         let ⟨afterUnits, ⟨right⟩⟩ :=
-          PrefixProjection.prepareExact recordPivots before.ready candidateUnits (arraySpread := arraySpread)
+          if keepOriginal.isEmpty then candidateProjection else project candidateUnits keepOriginal
         let ⟨count, stops, ⟨middle⟩⟩ ← checkRuns promises before.ready incoming beforeUnits afterUnits
         pure
             ⟨count, stops,
