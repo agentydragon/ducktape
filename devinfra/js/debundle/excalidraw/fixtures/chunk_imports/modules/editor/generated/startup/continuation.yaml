@@ -1,3 +1,6 @@
-members:
-  - selector:
-      binding: { name: initial }
+# The qualified imports name an owner created solely by residual placement.
+residual_interval:
+  source_sha256: c81b590320a8f0fa9b62dc305bf76a724140b1a6ff4a82065e3e9b634ab1f070
+  start: 0
+  end: 2
+  expected_units: [0]
