@@ -212,26 +212,19 @@ async def _open_debug_history(page: Page) -> None:
 
 
 async def _assert_phone_composer_layout(page: Page) -> None:
-    send = page.locator('.agentplane-composer-send button[aria-label="Send"]')
-    model = page.locator(".agentplane-composer-model")
-    effort = page.locator(".agentplane-composer-effort")
     await expect(page.locator(".agentplane-topbar-title .agentplane-thread-status-indicator")).to_be_visible()
-    await expect(page.locator(".agentplane-composer-controls")).to_be_visible()
-    send_box = await send.bounding_box()
-    model_box = await model.bounding_box()
-    effort_box = await effort.bounding_box()
-    viewport = page.viewport_size
-    assert send_box is not None
-    assert model_box is not None
-    assert effort_box is not None
-    assert viewport is not None
-    assert send_box["width"] > 0
-    assert send_box["x"] >= 0
-    assert send_box["x"] + send_box["width"] <= viewport["width"]
-    assert model_box["width"] > 0
-    assert effort_box["width"] > 0
-    assert abs(model_box["y"] - send_box["y"]) < 8
-    assert abs(effort_box["y"] - send_box["y"]) < 8
+    controls = page.locator(".agentplane-composer-controls")
+    buttons = [
+        controls.get_by_role("button", name=name, exact=exact)
+        for name, exact in (("Model and effort:", False), ("Drafts", False), ("Interrupt", True), ("Send", True))
+    ]
+    centers = []
+    for button in buttons:
+        await expect(button).to_be_in_viewport(ratio=1)
+        box = await button.bounding_box()
+        assert box is not None
+        centers.append(box["y"] + box["height"] / 2)
+    assert max(centers) - min(centers) <= 1
 
 
 async def _open_tool_run(page: Page) -> None:
