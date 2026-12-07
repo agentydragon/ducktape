@@ -263,7 +263,12 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/element/collision",
-    "units": [1152, 1155, 1156]
+    "units": [1152, 1155, 1156, 1158]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/element/distance",
+    "units": [1275]
   },
   {
     "chunk": "editor",
