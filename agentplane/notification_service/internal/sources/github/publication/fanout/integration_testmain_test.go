@@ -1,7 +1,6 @@
 package fanout
 
 import (
-	"context"
 	"database/sql"
 	"os"
 	"reflect"
@@ -58,10 +57,6 @@ func fixtureForDatabase(t *testing.T, db *sql.DB, databaseURL string, quotas sub
 		identity:  model.Identity{Name: "identity-" + uuid.NewString(), UID: uuid.NewString()},
 		sessionID: uuid.NewString(),
 	}
-}
-
-func (f fixture) transaction(ctx context.Context, run func(transaction.Tx) error) error {
-	return f.runner.Run(ctx, run)
 }
 
 func (f fixture) incarnation() subscriptionstore.Owner {

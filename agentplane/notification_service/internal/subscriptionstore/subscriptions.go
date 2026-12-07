@@ -164,7 +164,7 @@ func (s *Store) Subscribe(ctx context.Context, owner Owner, body sourceadapter.S
 		return Subscription{}, err
 	}
 	var subscription Subscription
-	err = s.transaction(ctx, func(tx transaction.Tx) error {
+	err = s.runner.Run(ctx, func(tx transaction.Tx) error {
 		if err := sourceadapter.LockSubscriptionTx(ctx, tx, body.Source, authorization); err != nil {
 			return err
 		}
@@ -339,7 +339,7 @@ func (s *Store) Renew(ctx context.Context, owner Owner, id uuid.UUID, version, l
 		return Subscription{}, model.Invalid("lifetime_days must be 1 to 30")
 	}
 	var renewed Subscription
-	err := s.transaction(ctx, func(tx transaction.Tx) error {
+	err := s.runner.Run(ctx, func(tx transaction.Tx) error {
 		written := now()
 		current, err := lockSubscription(ctx, tx, owner, id, written)
 		if err != nil {
@@ -371,7 +371,7 @@ func (s *Store) Renew(ctx context.Context, owner Owner, id uuid.UUID, version, l
 // stay in the Session's mailbox.
 func (s *Store) Cancel(ctx context.Context, owner Owner, id uuid.UUID) (Subscription, error) {
 	var cancelled Subscription
-	err := s.transaction(ctx, func(tx transaction.Tx) error {
+	err := s.runner.Run(ctx, func(tx transaction.Tx) error {
 		written := now()
 		current, err := lockSubscription(ctx, tx, owner, id, written)
 		if err != nil {
