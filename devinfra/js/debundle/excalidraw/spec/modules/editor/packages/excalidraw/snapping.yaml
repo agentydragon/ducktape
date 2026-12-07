@@ -1,0 +1,19 @@
+# Upstream owner: packages/excalidraw/snapping.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        SNAP_DISTANCE = 8,
+        VISIBLE_GAPS_LIMIT_PER_AXIS = 99999,
+        getSnapDistance = (zoom) => SNAP_DISTANCE / zoom,
+        DECLARATORS_AFTER = null;
+    bindings: [SNAP_DISTANCE, VISIBLE_GAPS_LIMIT_PER_AXIS, getSnapDistance]
+  - match: |
+      var isGridModeEnabled = (app) => app.props.gridModeEnabled ?? app.state.gridModeEnabled;
+    bindings: [isGridModeEnabled]
+  - match: |
+      var areRoughlyEqual = (a, b, precision = .01) => Math.abs(a - b) <= precision;
+    bindings: [areRoughlyEqual]
+  - match: |
+      var getGridPoint = (x, y, size) =>
+        size ? [Math.round(x / size) * size, Math.round(y / size) * size] : [x, y];
+    bindings: [getGridPoint]

@@ -18,3 +18,18 @@ source_matches:
       var getTargetElements = (elements, state) => state.editingTextElement ? [state.editingTextElement] : state.newElement ? [state.newElement] : EXPR(elements, state, {includeBoundTextElement: !0});
     bindings:
       - getTargetElements
+  - match: |
+      var getSelectedElements = (elements, appState, options) => {
+        let added = new Set, selected = [];
+        for (let element of elements.values()) {
+          if (appState.selectedElementIds[element.id]) {
+            STMT_LIST;
+          }
+          STMT_LIST;
+        }
+        if (options?.includeElementsInFrames) {
+          STMT_LIST;
+        }
+        return selected;
+      };
+    bindings: [getSelectedElements]
