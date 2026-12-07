@@ -86,7 +86,7 @@ theorem movedWrite (stack : String) (left right : Nat → M W Val) (hl : SharedR
   rw [leftEq, rightEq]
   simp [original, moved, write, bind, pure, setCell, marker, setProp, setFrom, setOnReceiver,
     stringKey, registry, lift, lookupProp, getState, State.objectCount, findProp, State.objAt, getObj, defineOwn,
-    ownIndexWrite, applyDesc, writeObj, World.sealedBy, modifyObj, Obj.withWrite, defineOwnProps, setOwn,
+    ownIndexWrite, applyDesc, writeObj, World.sealedBy, State.rootWriteViolation, objectProto, modifyObj, Obj.withWrite, defineOwnProps, setOwn,
     initial, final, Except.pure]
 
 /-- Reading back the written own data property exposes the changed value. -/
