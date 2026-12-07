@@ -13,11 +13,12 @@ import (
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/testing/httptransport"
 )
 
 func TestProviderResponseHeaderTimeoutCoversHeaderWait(t *testing.T) {
 	started := make(chan struct{})
-	client := &http.Client{Transport: roundTripperFunc(func(request *http.Request) (*http.Response, error) {
+	client := &http.Client{Transport: httptransport.RoundTripperFunc(func(request *http.Request) (*http.Response, error) {
 		close(started)
 		<-request.Context().Done()
 		return nil, request.Context().Err()
@@ -153,7 +154,7 @@ func TestProviderResponseHeaderTimeoutLeavesStreamingBodyLive(t *testing.T) {
 
 func TestProviderTransportErrorsBeforeRequestWriteAreNotHeaderTimeouts(t *testing.T) {
 	want := errors.New("fixture connection failure")
-	client := &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) { return nil, want })}
+	client := &http.Client{Transport: httptransport.RoundTripperFunc(func(*http.Request) (*http.Response, error) { return nil, want })}
 	_, err := WithProviderResponseHeaderTimeout(client, time.Second).Get("https://fixture.invalid")
 	var timeout *protocol.ProviderPhaseTimeoutError
 	if !errors.Is(err, want) || errors.As(err, &timeout) {
@@ -164,7 +165,7 @@ func TestProviderTransportErrorsBeforeRequestWriteAreNotHeaderTimeouts(t *testin
 func TestProviderResponseHeaderTimeoutPreservesCallerCancellationCause(t *testing.T) {
 	want := errors.New("caller interrupted provider request")
 	started := make(chan struct{})
-	client := &http.Client{Transport: roundTripperFunc(func(request *http.Request) (*http.Response, error) {
+	client := &http.Client{Transport: httptransport.RoundTripperFunc(func(request *http.Request) (*http.Response, error) {
 		close(started)
 		<-request.Context().Done()
 		return nil, context.Cause(request.Context())
@@ -343,10 +344,4 @@ func TestProviderEvidenceAndCallerCancellationAreNotTransient(t *testing.T) {
 			t.Fatalf("caller cancellation became provider-transient: %v", got)
 		}
 	}
-}
-
-type roundTripperFunc func(*http.Request) (*http.Response, error)
-
-func (fn roundTripperFunc) RoundTrip(request *http.Request) (*http.Response, error) {
-	return fn(request)
 }

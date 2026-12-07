@@ -12,7 +12,7 @@
 
 - The owner's agent grows the Tana spec toward most of the main chunk (~9.7k units).
 - Exercise callbacks from a world that replays stand-ins faithfully. The [guarantee audit](../debug/guarantee_audit/README.md#d-remaining-work) tracks the remaining host operations.
-- Define the end-to-end guarantee. The owner noted on 2026-12-06 that it is still weaker than the original. Plan the target statement, how it is given, the delta from today (stops, stand-in reading, world talk), and how bad that delta is. A planning task for a later agent; not started.
+- Make the [success contract](../SPEC.md#what-success-must-mean) the publication default in both the CLI and the Bazel action. See [publication gates](#publication-gates).
 - C/E: [setup-time initializers](plans/setup_time_initializers.md).
 - [Schedule-check scaling](plans/schedule_check_scaling.md).
 - [Lean pipeline performance opportunities](plans/lean_pipeline_performance_2026_12_06.md): measured selector migration baseline and ranked experiments.
@@ -31,6 +31,13 @@
 **Decided, not open:** Excalidraw `utils`/`Scene` (first calls of the `ns`/`is` CommonJS require thunks) stay in the chunk, with notes that our modeling of them is imperfect.
 
 Use a checked-in JavaScript input, operation log and Node consumer for each new runtime behavior. The pinned [Retrier integration test](../integration/library_splits/retrier/README.md) checks a real package consumer. Retrier has one upstream implementation file. For multi-file packages, use the [public placement ladder](../integration/library_splits/COMPLEXITY_LADDER.md) to assess how closely the split recovers the upstream grouping of definitions.
+
+## Publication gates
+
+1. Enforce each existing certificate at the point of publication. The [Excalidraw startup runner](../integration/excalidraw/EditorInit/Runner.lean) requires normal completion in its modeled page world for `--check-authored`. Keep a positive run and an otherwise accepted split that reaches an unanswered host call; the latter must exit nonzero and leave no output tree. The trace-only command remains useful for diagnosing that call.
+2. Bring the same gate to the general CLI and materialization rule. Check evidence against the original, the actual final layout, the declared world and checkpoint, then reread the emitted files before publishing. A missing certificate, unsupported path or incomplete run must fail closed. Keep `reference` as a diagnostic: neither a normal reference run nor a particular `Strength` label is a substitute. Add paired CLI/action tests for success and refusal, including keep-going and batch paths.
+3. Migrate consumers one by one. Pin each consumer's promised checkpoint and host assumptions; keep a failing fixture for the first uncovered behavior and a native JS comparison. Once a consumer certifies, make any regression fail its build. Track remaining prefix-only consumers explicitly; close the gaps or narrow the stated contract with evidence.
+4. Flip the default once the supported consumers pass the gate. An exploratory run may report the stop and the moves it checked, but must not report ordinary success or publish through the production action. Retire prefix-only publication; retain stop diagnostics for unsupported inputs.
 
 ## Deployment-level evidence
 

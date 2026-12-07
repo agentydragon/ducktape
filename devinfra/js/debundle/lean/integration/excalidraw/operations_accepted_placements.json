@@ -160,7 +160,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/colorpicker/hotkeylabel",
-    "units": [90]
+    "units": [90, 877, 878]
   },
   {
     "chunk": "main",
@@ -175,7 +175,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/colorpicker/pickerheading",
-    "units": [96]
+    "units": [96, 886, 887]
   },
   {
     "chunk": "main",
@@ -1082,7 +1082,12 @@
   {
     "chunk": "main",
     "owner": "vendor/radix_ui/react_dismissable_layer/v1_1_5/src/dismissable_layer",
-    "units": [108, 130, 131, 132, 133, 138, 143]
+    "units": [108, 130, 131, 132, 133]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_dismissable_layer/v1_1_5/src/dismissable_layer/runtime",
+    "units": [121, 123, 125, 126, 127, 128, 129, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144]
   },
   {
     "chunk": "main",
@@ -1257,12 +1262,12 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/colorpicker/toppicks",
-    "units": [86]
+    "units": [86, 868]
   },
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/buttonseparator",
-    "units": [87]
+    "units": [87, 869]
   },
   {
     "chunk": "main",

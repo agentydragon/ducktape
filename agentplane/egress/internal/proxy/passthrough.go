@@ -37,9 +37,10 @@ func (p *Proxy) connectPassthrough(w http.ResponseWriter, request *http.Request,
 		}
 		slog.WarnContext(request.Context(), "egress passthrough CONNECT failed", attrs...)
 	}
+	var detail diagnostics.Refusal
 	refuse := func(reason decision.Reason, caller *authenticated) {
 		p.recordDenial(request, client, host, port, reason, caller)
-		deny(w, reason)
+		denyWithDetail(w, reason, detail)
 	}
 	caller, err := p.authenticate(request.Context(), client, supplied)
 	if err != nil {
@@ -49,7 +50,7 @@ func (p *Proxy) connectPassthrough(w http.ResponseWriter, request *http.Request,
 	}
 	if !p.options.Policy.Health.Available() {
 		logFailure("policy_before_pin", caller, nil)
-		setConnectDetail(w, diagnostics.PolicyCheck, diagnostics.Unavailable)
+		setConnectDetail(&detail, diagnostics.PolicyCheck, diagnostics.Unavailable)
 		refuse(decision.Unavailable, caller)
 		return
 	}
@@ -60,18 +61,18 @@ func (p *Proxy) connectPassthrough(w http.ResponseWriter, request *http.Request,
 		return
 	case errors.Is(err, upstream.ErrHostUnresolved):
 		logFailure("resolve_destination", caller, err)
-		setConnectDetail(w, diagnostics.DestinationResolution, diagnostics.Unavailable)
+		setConnectDetail(&detail, diagnostics.DestinationResolution, diagnostics.Unavailable)
 		refuse(decision.HostUnresolved, caller)
 		return
 	case err != nil:
 		logFailure("pin_destination", caller, err)
-		setConnectDetail(w, diagnostics.DestinationResolution, diagnostics.Failed)
+		setConnectDetail(&detail, diagnostics.DestinationResolution, diagnostics.Failed)
 		refuse(decision.Unavailable, caller)
 		return
 	}
 	if !p.options.Policy.Health.Available() {
 		logFailure("policy_after_pin", caller, nil)
-		setConnectDetail(w, diagnostics.PolicyCheck, diagnostics.Unavailable)
+		setConnectDetail(&detail, diagnostics.PolicyCheck, diagnostics.Unavailable)
 		refuse(decision.Unavailable, caller)
 		return
 	}
@@ -79,8 +80,8 @@ func (p *Proxy) connectPassthrough(w http.ResponseWriter, request *http.Request,
 		caller: caller, pin: pin, decision: policy.Allowed{ClusterInternal: true},
 	}) {
 		logFailure("commit_admission_or_recheck_identity", caller, request.Context().Err())
-		setConnectDetail(w, diagnostics.AdmissionOrIdentityCheck, diagnostics.Unavailable)
-		deny(w, decision.Unavailable)
+		setConnectDetail(&detail, diagnostics.AdmissionOrIdentityCheck, diagnostics.Unavailable)
+		denyWithDetail(w, decision.Unavailable, detail)
 		return
 	}
 	subject := policySubject(caller.subject)
@@ -89,35 +90,35 @@ func (p *Proxy) connectPassthrough(w http.ResponseWriter, request *http.Request,
 	}, client.abort)
 	if !ok {
 		logFailure("track_identity", caller, request.Context().Err())
-		setConnectDetail(w, diagnostics.IdentityCheck, diagnostics.Unavailable)
-		deny(w, decision.Unavailable)
+		setConnectDetail(&detail, diagnostics.IdentityCheck, diagnostics.Unavailable)
+		denyWithDetail(w, decision.Unavailable, detail)
 		return
 	}
 	defer stop()
 	upstream, err := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "tcp", net.JoinHostPort(pin.Address.String(), strconv.Itoa(port)))
 	if err != nil {
 		logFailure("dial_destination", caller, err)
-		setConnectDetail(w, diagnostics.DestinationConnect, connectCause(err))
+		setConnectDetail(&detail, diagnostics.DestinationConnect, connectCause(err))
 		refuse(decision.Unavailable, caller)
 		return
 	}
 	defer upstream.Close()
 	if !p.options.Policy.Health.Available() {
 		logFailure("policy_after_dial", caller, nil)
-		setConnectDetail(w, diagnostics.PolicyCheck, diagnostics.Unavailable)
+		setConnectDetail(&detail, diagnostics.PolicyCheck, diagnostics.Unavailable)
 		refuse(decision.Unavailable, caller)
 		return
 	}
 	if _, err := p.authenticate(ctx, client, false); err != nil {
 		logFailure("authenticate_after_dial", caller, nil)
-		setConnectDetail(w, diagnostics.IdentityCheck, diagnostics.Failed)
+		setConnectDetail(&detail, diagnostics.IdentityCheck, diagnostics.Failed)
 		refuse(authenticationFailure(request, host, port, err), nil)
 		return
 	}
 	incoming, buffered, err := http.NewResponseController(w).Hijack()
 	if err != nil {
 		logFailure("hijack_client", caller, err)
-		setConnectDetail(w, diagnostics.ClientHandoff, diagnostics.Failed)
+		setConnectDetail(&detail, diagnostics.ClientHandoff, diagnostics.Failed)
 		refuse(decision.Unavailable, caller)
 		return
 	}
@@ -150,8 +151,8 @@ func validatePassthroughTargets(targets []string) error {
 }
 
 // Only fixed categories leave the proxy; raw errors can contain internal addresses.
-func setConnectDetail(w http.ResponseWriter, stage, cause string) {
-	w.Header().Set(diagnostics.DetailHeader, diagnostics.EncodeDetail(stage, cause))
+func setConnectDetail(detail *diagnostics.Refusal, stage, cause string) {
+	detail.Stage, detail.Cause = stage, cause
 }
 
 func connectCause(err error) string {

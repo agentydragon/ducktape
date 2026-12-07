@@ -1,9 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Agentplane egress CONNECT failure detail",
+  "title": "Agentplane egress refusal",
   "type": "object",
-  "required": ["stage", "cause"],
+  "required": ["source", "reason"],
   "properties": {
+    "source": { "enum": ["egress", "sidecar"] },
+    "reason": { "type": "string", "minLength": 1 },
     "stage": { "type": "string", "minLength": 1 },
     "cause": { "type": "string", "minLength": 1 }
   },

@@ -798,7 +798,7 @@ func TestUnknownCommitAndRevocationDuringCommitNeverDial(t *testing.T) {
 			response := l.send(t, "GET", portOf(upstream), "/allowed", nil, nil)
 			defer response.Body.Close()
 			records := l.records.all()
-			if response.StatusCode != http.StatusBadGateway || response.Header.Get(deniedHeader) != "denied; reason=unavailable" ||
+			if response.StatusCode != http.StatusBadGateway || response.Header.Get(deniedHeader) != egressRefusal("unavailable") ||
 				counted.accepts.Load() != 0 || len(records) != 1 || records[0].Outcome != decision.Allow {
 				t.Fatalf("status=%d TCP accepts=%d history=%+v", response.StatusCode, counted.accepts.Load(), records)
 			}

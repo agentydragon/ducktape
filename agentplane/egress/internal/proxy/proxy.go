@@ -27,7 +27,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
@@ -377,7 +376,6 @@ func (p *Proxy) relay(w http.ResponseWriter, req *http.Request, admitted policy.
 		ModifyResponse: func(resp *http.Response) error {
 			// This header identifies a decision made by the proxy, never the upstream.
 			resp.Header.Del(deniedHeader)
-			resp.Header.Del(diagnostics.DetailHeader)
 			if scoped && resp.StatusCode >= 300 && resp.StatusCode < 400 && resp.Header.Get("Location") != "" {
 				return errors.New("protocol upstream redirects are not supported")
 			}
@@ -389,9 +387,9 @@ func (p *Proxy) relay(w http.ResponseWriter, req *http.Request, admitted policy.
 			}
 			return transport.RoundTrip(out)
 		}),
-		// Upstream errors can contain private URLs: report only the status.
+		// Upstream errors can contain private URLs: return only a bounded diagnostic.
 		ErrorLog:     log.New(io.Discard, "", 0),
-		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) { w.WriteHeader(http.StatusBadGateway) },
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) { deny(w, decision.Unavailable) },
 	}).ServeHTTP(w, req)
 }
 

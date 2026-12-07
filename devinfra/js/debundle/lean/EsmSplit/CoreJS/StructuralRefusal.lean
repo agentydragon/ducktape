@@ -1,3 +1,4 @@
+import EsmSplit.CoreJS.HostPromise
 import EsmSplit.CoreJS.Reachability
 
 namespace CoreJS
@@ -42,7 +43,7 @@ inductive StructuralRefusalCode where
   | movedRegionAccess
   | opaqueUnitContext
   | unsupportedSparseArrayHole
-  | initializerMayThrowAhead (pivot : Nat)
+  | initializerMayThrowAhead (pivot : Nat) (missingHostPromises : List HostPromise := [])
   deriving Repr, DecidableEq, Inhabited
 
 def StructuralRefusalCode.label : StructuralRefusalCode → String
@@ -50,7 +51,7 @@ def StructuralRefusalCode.label : StructuralRefusalCode → String
   | .movedRegionAccess => "structural_moved_region_access"
   | .opaqueUnitContext => "structural_opaque_unit_context"
   | .unsupportedSparseArrayHole => "structural_unsupported_sparse_array_hole"
-  | .initializerMayThrowAhead _ => "structural_initializer_may_throw_ahead"
+  | .initializerMayThrowAhead _ _ => "structural_initializer_may_throw_ahead"
 
 /-- The position of an implicated unit in this particular frame check. -/
 inductive MovedRegionAccessPosition where

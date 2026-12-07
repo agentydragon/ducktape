@@ -22,6 +22,7 @@ go_library(
         "//agentplane/env/runtime/execution:executor_go_proto",
         "//agentplane/environments/internal/recordstore",
         "//agentplane/environments/internal/sandboxreader",
+        "//agentplane/grpc/rpcerrors",
         "//agentplane/grpc/streaming",
         "//agentplane/harness_host",
         "//agentplane/harness_host:harness_host_go_proto",

@@ -154,6 +154,59 @@ test("refuse advancing an enum IIFE ahead of a bundle write to Object.prototype"
   );
 });
 
+const ordinaryEnumPromises = ["first", "second", "third"].map((key) => `object-prototype-own-absent:${key}`);
+
+test("advance a fresh ordinary string enum under the promises for its own first writes", () => {
+  const fixture = path.join(import.meta.dirname, "fixtures", "ordinary_enum");
+  const entry = path.join(fixture, "entry.mjs");
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "ordinary-enum-"));
+  function split(name, promises) {
+    const out = path.join(dir, name);
+    const run = spawnSync(
+      process.env.OPERATIONS,
+      [...promises.flatMap((p) => ["--host-promise", p]), entry, path.join(fixture, "operations.json"), out],
+      { encoding: "utf8" }
+    );
+    assert.ifError(run.error);
+    return { run, out, verdict: JSON.parse(run.stdout) };
+  }
+  const accepted = split("accepted", ordinaryEnumPromises);
+  assert.equal(accepted.run.status, 0, accepted.run.stdout + accepted.run.stderr);
+  assert.deepEqual(
+    accepted.verdict.hostPromises.map((p) => p.id),
+    ordinaryEnumPromises
+  );
+  const before = observeModule(entry);
+  assert.deepEqual(before, {
+    output: "before\nfirst,second,third true allowed\n",
+    exports: { Kind: { first: "one", second: "two", third: "three" } },
+  });
+  assert.deepEqual(observeModule(path.join(accepted.out, "entry.mjs")), before);
+  for (const key of ordinaryEnumPromises) {
+    const refused = split(
+      key.slice(key.indexOf(":") + 1),
+      ordinaryEnumPromises.filter((p) => p !== key)
+    );
+    assert.equal(refused.run.status, 1, refused.run.stdout + refused.run.stderr);
+    assert.equal(refused.verdict.status, "rejected");
+    assert.deepEqual(refused.verdict.refusal.scheduleFailure.missingHostPromises, [key]);
+    assert.equal(existsSync(refused.out), false);
+  }
+});
+
+test("promises on the prototype do not protect the enum cell from an earlier write", () => {
+  const existing = "Kind = { set first(value) { console.log(value); } };";
+  const init = 'var Kind = (e => (e.first = "own", e.second = "two", e.third = "three", e))(Kind || {});';
+  const result = checkReordering({
+    source: [existing, logBefore, init].join("\n"),
+    candidate: [existing, init, logBefore].join("\n"),
+    units: [0, 2],
+    promises: ordinaryEnumPromises,
+  });
+  assert.deepEqual(result.before, { output: "before\nown\n", exports: {} });
+  assert.deepEqual(result.after, { output: "own\nbefore\n", exports: {} });
+});
+
 test("extract a dense extension table spread with the iterator patch still ahead of it", () => {
   const fixture = path.join(import.meta.dirname, "fixtures", "array_spread");
   const entry = path.join(fixture, "entry.mjs");

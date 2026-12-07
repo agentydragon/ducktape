@@ -24,7 +24,7 @@ import (
 const proxyAuthorization = "Proxy-Authorization"
 
 // deniedHeader carries the machine-readable reason of a refusal.
-const deniedHeader = diagnostics.DecisionHeader
+const deniedHeader = diagnostics.Header
 
 // authenticated is the SVID a connection proved.
 type authenticated struct {
@@ -246,10 +246,15 @@ func truncate(s string, limit int) string {
 // deny refuses with the reason in a header. A request that could not be decided, or whose host did
 // not resolve, is the proxy's failure to reach a verdict rather than the client's to be refused.
 func deny(w http.ResponseWriter, reason decision.Reason) {
-	w.Header().Set(deniedHeader, diagnostics.DeniedMarker+string(reason))
+	denyWithDetail(w, reason, diagnostics.Refusal{})
+}
+
+func denyWithDetail(w http.ResponseWriter, reason decision.Reason, detail diagnostics.Refusal) {
+	detail.Source = diagnostics.Egress
+	detail.Reason = string(reason)
 	status := http.StatusForbidden
 	if reason == decision.Unavailable || reason == decision.HostUnresolved {
 		status = http.StatusBadGateway
 	}
-	w.WriteHeader(status)
+	diagnostics.WriteRefusal(w, status, detail)
 }

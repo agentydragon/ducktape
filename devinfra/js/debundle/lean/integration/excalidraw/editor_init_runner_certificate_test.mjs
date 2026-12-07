@@ -72,4 +72,15 @@ import_order:
   assert.equal(rejected.status, 1, rejected.stderr || rejected.stdout);
   assert.match(JSON.parse(rejected.stdout).reason, /requires the exact page host promises/);
   assert.equal(existsSync(rejectedOutput), false);
+
+  // The move still checks. Startup now requests a draw the modeled page
+  // cannot supply. An equal prefix cannot authorize publication.
+  writeFileSync(entry, "const answer = 42; Math.random(); export { answer };");
+  const stoppedOutput = path.join(certificateFixture, "stopped");
+  const stopped = certify(stoppedOutput, ["standard-globals", "import-meta-absent-env"]);
+  assert.equal(stopped.status, 1, stopped.stderr || stopped.stdout);
+  const refusal = JSON.parse(stopped.stdout);
+  assert.equal(refusal.status, "rejected");
+  assert.match(refusal.reason, /Math.random exhausted the deployment input/);
+  assert.equal(existsSync(stoppedOutput), false);
 }

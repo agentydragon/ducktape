@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
+
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/providertest"
 )
 
@@ -55,7 +57,7 @@ func TestStoreRecordSharesCompleteAnthropicBlocksAndPreservesProviderFields(t *t
 		if err != nil {
 			t.Fatal(err)
 		}
-		providertest.AssertJSONEqual(t, native.Content[index], block.Payload)
+		jsonassert.RequireEqual(t, block.Payload, native.Content[index])
 	}
 	if got := len(store); got != 1+len(native.Content) {
 		t.Fatalf("stored %d rows, want one message and %d complete blocks", got, len(native.Content))
@@ -77,13 +79,13 @@ func TestStoreRecordSharesCompleteAnthropicBlocksAndPreservesProviderFields(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	providertest.AssertJSONEqual(t, projected, projectedRecord)
+	jsonassert.RequireEqual(t, projectedRecord, projected)
 
 	restored, err := RestoreRecord(store, id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	providertest.AssertJSONEqual(t, record, restored)
+	jsonassert.RequireEqual(t, restored, record)
 }
 
 func TestStoreRequestSeparatesReusableProfileAndOrderedMessages(t *testing.T) {
@@ -158,7 +160,7 @@ func TestStoreRequestSeparatesReusableProfileAndOrderedMessages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	providertest.AssertJSONEqual(t, wantRequestA, restored)
+	jsonassert.RequireEqual(t, restored, wantRequestA)
 }
 
 func TestRestoreRecordChecksReferencedContent(t *testing.T) {

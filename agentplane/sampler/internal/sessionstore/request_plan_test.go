@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
+
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
@@ -437,7 +439,7 @@ func TestRequestRecipeReconstructsIndependentSuffix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	equivalentJSON(t, retained.Body, wire)
+	jsonassert.RequireEqual(t, retained.Body, wire)
 	if conversation.Context().RecordCount() != 1 {
 		t.Fatal("request suffix mutated conversation history")
 	}

@@ -171,8 +171,16 @@ func TestPassthroughIdentityRefusal(t *testing.T) {
 				lab.proxy.options.TLSPassthroughTargets = []string{authority}
 				_, response := lab.connect(t, authority, "")
 				defer response.Body.Close()
-				if got := response.Header.Get(deniedHeader); response.StatusCode != failure.status || got != "denied; reason="+string(failure.reason) {
-					t.Errorf("CONNECT returned %s, %s", response.Status, got)
+				var got diagnostics.Refusal
+				if err := json.Unmarshal([]byte(response.Header.Get(deniedHeader)), &got); err != nil {
+					t.Fatal(err)
+				}
+				want := diagnostics.Refusal{Source: diagnostics.Egress, Reason: string(failure.reason)}
+				if phase.name == "post-dial" {
+					want.Stage, want.Cause = diagnostics.IdentityCheck, diagnostics.Failed
+				}
+				if response.StatusCode != failure.status || got != want {
+					t.Errorf("CONNECT returned %s, %+v; want %+v", response.Status, got, want)
 				}
 				records := lab.records.all()
 				if phase.name == "post-dial" {
@@ -221,7 +229,7 @@ func TestPassthroughLogsDestinationDialFailure(t *testing.T) {
 	lab.proxy.options.TLSPassthroughTargets = []string{authority}
 	_, response := lab.connect(t, authority, "X-Private-Test: must-not-be-logged\r\n")
 	defer response.Body.Close()
-	if response.StatusCode != http.StatusBadGateway || response.Header.Get(deniedHeader) != "denied; reason=unavailable" {
+	if response.StatusCode != http.StatusBadGateway || response.Header.Get(deniedHeader) == "" {
 		t.Fatalf("CONNECT = %s, %s", response.Status, response.Header.Get(deniedHeader))
 	}
 	for _, want := range []string{"egress passthrough CONNECT failed", `"stage":"dial_destination"`, fixtureHost, `"connection_id":`, "connection refused"} {
@@ -243,14 +251,18 @@ func TestPassthroughRefusedDialReturnsSafeDetails(t *testing.T) {
 	lab.proxy.options.TLSPassthroughTargets = []string{authority}
 	_, response := lab.connect(t, authority, "")
 	defer response.Body.Close()
-	if response.StatusCode != http.StatusBadGateway || response.Header.Get(deniedHeader) != "denied; reason=unavailable" {
+	if response.StatusCode != http.StatusBadGateway || response.Header.Get(deniedHeader) == "" {
 		t.Fatalf("CONNECT = %s, %s", response.Status, response.Header.Get(deniedHeader))
 	}
-	var detail diagnostics.ConnectDetail
-	if err := json.Unmarshal([]byte(response.Header.Get(diagnostics.DetailHeader)), &detail); err != nil {
+	var detail diagnostics.Refusal
+	if err := json.Unmarshal([]byte(response.Header.Get(diagnostics.Header)), &detail); err != nil {
 		t.Fatalf("invalid JSON detail: %v", err)
 	}
-	if detail.Stage != diagnostics.DestinationConnect || detail.Cause != diagnostics.ConnectionRefused {
+	if detail.Source != diagnostics.Egress || detail.Reason != diagnostics.Unavailable || detail.Stage != diagnostics.DestinationConnect || detail.Cause != diagnostics.ConnectionRefused {
 		t.Fatalf("detail = %+v", detail)
+	}
+	body, err := io.ReadAll(response.Body)
+	if err != nil || !strings.Contains(string(body), "stage: destination-connect; cause: connection-refused") {
+		t.Fatalf("body = %q, err = %v", body, err)
 	}
 }

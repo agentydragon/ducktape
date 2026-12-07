@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
+
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
@@ -449,7 +451,7 @@ func TestTransformRequestRejectsRevokedInheritedToken(t *testing.T) {
 	if got := response.GetResponse().GetStatusCode(); got != http.StatusForbidden {
 		t.Errorf("revoked-token status = %d, want 403", got)
 	}
-	if got := response.GetResponse().GetHeaders()[egressReasonHeader].GetValues(); len(got) != 1 || got[0] != "denied; reason="+string(decision.TokenRejected) {
+	if got := response.GetResponse().GetHeaders()[egressReasonHeader].GetValues(); len(got) != 1 || got[0] != diagnostics.Encode(diagnostics.Refusal{Source: diagnostics.Egress, Reason: string(decision.TokenRejected)}) {
 		t.Errorf("revoked-token reason header = %v", got)
 	}
 	if got := lab.reviews.reviewCount(); got != 2 {

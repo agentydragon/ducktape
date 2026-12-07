@@ -46,5 +46,6 @@ go_test(
         "//agentplane/sampler/protocol",
         "//agentplane/sampler/testing/providertest",
         "//agentplane/sampler/testing/wiretest",
+        "//agentplane/testing/jsonassert",
     ],
 )

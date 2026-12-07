@@ -110,13 +110,6 @@ func tableRowCount(t *testing.T, store *Store, table string) int {
 	return postgres.Count(t, store.DB(), `SELECT COUNT(*) FROM `+table)
 }
 
-func equivalentJSON(t *testing.T, got, want []byte) {
-	t.Helper()
-	if !jsonassert.Equal(t, got, want) {
-		t.Fatalf("JSON differs:\n got: %s\nwant: %s", got, want)
-	}
-}
-
 func assertDispatchBoundaryUsesContentReferences(t *testing.T, store *Store, sessionID, requestID, prompt string) {
 	t.Helper()
 	entries, err := store.Events(t.Context(), sessionID, 0, 4096)
@@ -173,7 +166,7 @@ func TestProviderRequestStorageHasLinearContextGrowthAndFrozenProfile(t *testing
 		requestID, wire := dispatchStoredResponsesRequest(t, store, owner, request)
 		if turn == 0 {
 			firstID, firstWire, duplicateRequest = requestID, wire, request
-			equivalentJSON(t, wire, wiretest.MustMarshalJSON(t, request))
+			jsonassert.RequireEqual(t, wire, wiretest.MustMarshalJSON(t, request))
 		}
 		if turn == turns-1 {
 			lastID, lastWire = requestID, wire
@@ -186,23 +179,23 @@ func TestProviderRequestStorageHasLinearContextGrowthAndFrozenProfile(t *testing
 	if duplicateID == firstID {
 		t.Fatalf("identical requests reused intent ID %s", firstID)
 	}
-	equivalentJSON(t, duplicateWire, firstWire)
+	jsonassert.RequireEqual(t, duplicateWire, firstWire)
 
 	first, err := store.LoadProviderRequest(t.Context(), session.ID, session.OwnerKey, firstID)
 	if err != nil {
 		t.Fatalf("load original provider request: %v", err)
 	}
-	equivalentJSON(t, first.Body, firstWire)
+	jsonassert.RequireEqual(t, first.Body, firstWire)
 	duplicate, err := store.LoadProviderRequest(t.Context(), session.ID, session.OwnerKey, duplicateID)
 	if err != nil {
 		t.Fatalf("load duplicate provider request: %v", err)
 	}
-	equivalentJSON(t, duplicate.Body, firstWire)
+	jsonassert.RequireEqual(t, duplicate.Body, firstWire)
 	last, err := store.LoadProviderRequest(t.Context(), session.ID, session.OwnerKey, lastID)
 	if err != nil {
 		t.Fatalf("load last provider request: %v", err)
 	}
-	equivalentJSON(t, last.Body, lastWire)
+	jsonassert.RequireEqual(t, last.Body, lastWire)
 	var restored struct {
 		Instructions string          `json:"instructions"`
 		Tools        json.RawMessage `json:"tools"`
@@ -213,7 +206,7 @@ func TestProviderRequestStorageHasLinearContextGrowthAndFrozenProfile(t *testing
 	if restored.Instructions != storedRequestInstruction {
 		t.Fatalf("restored last request lost frozen profile: instructions=%q tools=%+v", restored.Instructions, restored.Tools)
 	}
-	equivalentJSON(t, restored.Tools, wiretest.MustMarshalJSON(t, baseTools))
+	jsonassert.RequireEqual(t, restored.Tools, wiretest.MustMarshalJSON(t, baseTools))
 
 	if got := tableRowCount(t, store, "sampler_context"); got != turns {
 		t.Fatalf("sampler_context rows=%d after %d append-only inputs, want linear count %d", got, turns, turns)
@@ -253,7 +246,7 @@ func TestProviderRequestContentSharesAcrossAccountsAndReadsAreAuthorized(t *test
 	if firstID == secondID {
 		t.Fatalf("separate sessions reused request ID %s", firstID)
 	}
-	equivalentJSON(t, secondWire, firstWire)
+	jsonassert.RequireEqual(t, secondWire, firstWire)
 	if got := tableRowCount(t, store, "sampler_content"); got != firstContentRows {
 		t.Fatalf("identical cross-account request added content rows: before=%d after=%d", firstContentRows, got)
 	}
@@ -275,8 +268,8 @@ func TestProviderRequestContentSharesAcrossAccountsAndReadsAreAuthorized(t *test
 	if first.ProfileID != second.ProfileID {
 		t.Fatalf("identical provider profiles did not share a content ID: %s != %s", first.ProfileID, second.ProfileID)
 	}
-	equivalentJSON(t, first.Body, firstWire)
-	equivalentJSON(t, second.Body, firstWire)
+	jsonassert.RequireEqual(t, first.Body, firstWire)
+	jsonassert.RequireEqual(t, second.Body, firstWire)
 	if _, err := store.LoadProviderRequest(t.Context(), firstSession.ID, secondSession.OwnerKey, firstID); !errors.Is(err, protocol.ErrMissing) {
 		t.Fatalf("foreign account request read error=%v, want ErrMissing", err)
 	}

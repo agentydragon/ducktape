@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerrors"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
@@ -57,7 +58,7 @@ func NewHandlerWithOptions(ctx context.Context, target string, unaryTimeout time
 	mux := runtime.NewServeMux(muxOptions...)
 	for _, register := range registrations {
 		dialOptions := []grpc.DialOption{
-			observability.GRPCClientOption(), grpc.WithTransportCredentials(credentials), grpc.WithDisableRetry(),
+			observability.GRPCClientOption(), rpcerrors.UnaryOption(), rpcerrors.StreamOption(), grpc.WithTransportCredentials(credentials), grpc.WithDisableRetry(),
 		}
 		if unaryTimeout > 0 {
 			dialOptions = append(dialOptions, grpc.WithUnaryInterceptor(unaryTimeoutInterceptor(unaryTimeout)))

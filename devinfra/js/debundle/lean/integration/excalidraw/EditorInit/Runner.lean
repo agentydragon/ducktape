@@ -33,18 +33,24 @@ private def traceGraph (origin : String) (deployment : Deployment) (state : Grap
   let units := unitsOf link.linked
   let traced := traceUnits referenceFuel 0 units link.ready
   let report ← IO.ofExcept (state.reportTrace units traced)
+  -- Diagnostic runs report a prefix. A request for a certificate may publish
+  -- only on the path that constructs normalEvidence below.
+  let incomplete (s : State world) (fields : List (String × Json)) : IO (State world × List (String × Json)) := do
+    if checkCertificate then
+      throw (IO.userError s!"startup did not certify normal completion: {(Json.mkObj fields).compress}")
+    pure (s, fields)
   let (s, ending) ← match trace : traced with
     | .normal _ s =>
       if s.world.state.nowConsumed != deployment.now.size then
-        pure (s, [("end", Json.str "unknown"), ("reason", Json.str "unused Date.now deployment inputs")])
+        incomplete s [("end", Json.str "unknown"), ("reason", Json.str "unused Date.now deployment inputs")]
       else if s.world.state.arraySortsConsumed != deployment.arraySorts.size then
-        pure (s, [("end", Json.str "unknown"), ("reason", Json.str "unused Array.sort deployment inputs")])
+        incomplete s [("end", Json.str "unknown"), ("reason", Json.str "unused Array.sort deployment inputs")]
       else if s.world.state.randomConsumed == deployment.random.size then
         let evidence := certificate.toList.map fun checked =>
           normalEvidence (certified_normal_of_trace checked.holds checked.admitted link trace)
         pure (s, ("end", Json.str "normal") :: evidence)
       else
-        pure (s, [("end", Json.str "unknown"), ("reason", Json.str "unused Math.random deployment inputs")])
+        incomplete s [("end", Json.str "unknown"), ("reason", Json.str "unused Math.random deployment inputs")]
     | .stopped _ s _ stop => do
       let fields := match stop with
         | .unknown reason => [("end", Json.str "unknown"), ("reason", Json.str reason)]
@@ -52,7 +58,7 @@ private def traceGraph (origin : String) (deployment : Deployment) (state : Grap
         | .fuel => [("end", Json.str "fuel")]
         | .violated promise => [("end", Json.str "violated"), ("promise", Json.str promise)]
       let some failed := report.failed | throw (IO.userError "trace omitted its failing source unit")
-      pure (s, fields ++ [("module", Json.str failed.module),
+      incomplete s (fields ++ [("module", Json.str failed.module),
         ("ordinal", Lean.toJson failed.ordinal.toNat)])
   let mut evaluated : Std.TreeMap String (Array Nat) := {}
   let mut declarations : Std.TreeMap String (List (String × Json)) := {}
@@ -95,8 +101,7 @@ def run (origin : String) (deployment : Deployment) (path : System.FilePath) : I
 is included in its verdict only once the independently read output has passed
 the CLI's existing identity check and been published. -/
 def withOperations (origin : String) (deployment : Deployment) (args : List String) : IO UInt32 :=
-  EsmSplit.Approaches.Operations.main args fun state => do
-    return some (← traceGraph origin deployment state true)
+  EsmSplit.Approaches.Operations.main args (some fun state => traceGraph origin deployment state true)
 
 end EditorInit
 

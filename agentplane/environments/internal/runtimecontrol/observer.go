@@ -9,6 +9,7 @@ import (
 	"time"
 
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerrors"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -61,7 +62,7 @@ func (w RuntimeWatcher) Watch(
 		grpc.WithTransportCredentials(credentials),
 		grpc.WithNoProxy(),
 		grpc.WithDisableRetry(),
-		observability.GRPCClientOption(),
+		observability.GRPCClientOption(), rpcerrors.UnaryOption(), rpcerrors.StreamOption(),
 	)
 	if err != nil {
 		return fmt.Errorf("create Environment Runtime connection: %w", err)

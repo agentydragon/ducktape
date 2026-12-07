@@ -10,6 +10,9 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import http.client
+import io
+import json
 import ssl
 from collections.abc import AsyncIterator, Iterator
 from contextlib import ExitStack, asynccontextmanager, contextmanager
@@ -588,7 +591,7 @@ async def test_svid_listener_maps_live_sandbox_and_ignores_forged_subject_header
             headers={"X-Agentplane-Subject": f"{SANDBOX_NAMESPACE}/{SANDBOX_B}"},
         )
     assert status == 403, headers
-    assert headers["x-agentplane-egress"] == "denied; reason=no-rule"
+    assert json.loads(headers["x-agentplane-egress"])["reason"] == "no-rule"
     assert [path for _, path, _ in egress.upstream.requests] == ["/public/svid"]
 
 
@@ -605,7 +608,7 @@ async def test_svid_listener_rejects_a_revoked_runner_credential(egress: Egress,
     async with aiohttp.ClientSession() as client:
         status, headers = await svid_request(client, egress, proxy_tls, "/public/revoked")
     assert status == 403, headers
-    assert headers["x-agentplane-egress"] == "denied; reason=token-rejected"
+    assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
     assert not egress.upstream.requests
 
 
@@ -628,7 +631,7 @@ async def test_svid_listener_keeps_a_deleting_sandboxs_credential_until_its_reco
     async with aiohttp.ClientSession() as client:
         status, headers = await svid_request(client, egress, proxy_tls, "/public/removed")
     assert status == 403, headers
-    assert headers["x-agentplane-egress"] == "denied; reason=token-rejected"
+    assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
 
     replacement = await records.create(
         SANDBOX_NAMESPACE, SANDBOX_A, {"template": "test", "running": True, "identity": {"name": SUBJECT_A}}
@@ -640,7 +643,7 @@ async def test_svid_listener_keeps_a_deleting_sandboxs_credential_until_its_reco
     async with aiohttp.ClientSession() as client:
         status, headers = await svid_request(client, egress, proxy_tls, "/public/replaced")
     assert status == 403, headers
-    assert headers["x-agentplane-egress"] == "denied; reason=token-rejected"
+    assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
     assert [path for _, path, _ in egress.upstream.requests] == ["/public/deleting"]
 
 
@@ -693,7 +696,7 @@ async def test_a_standing_registration_authenticates_its_subject_without_a_pod(e
             await provider.revoke_standing_registration(owner, record_uid=standing.record_uid)
         status, headers = await svid_request(client, egress, proxy_tls, "/public/pruned")
     assert status == 403, headers
-    assert headers["x-agentplane-egress"] == "denied; reason=token-rejected"
+    assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
     assert [path for _, path, _ in egress.upstream.requests] == [
         "/public/standing",
         "/public/standing-with-untrusted-token",
@@ -736,7 +739,7 @@ async def test_a_bound_registration_still_needs_its_pod(egress: Egress) -> None:
     async with aiohttp.ClientSession() as client:
         status, headers = await svid_request(client, egress, proxy_tls, "/public/no-pod")
     assert status == 403, headers
-    assert headers["x-agentplane-egress"] == "denied; reason=token-rejected"
+    assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
     assert not egress.upstream.requests
 
 
@@ -756,7 +759,7 @@ async def test_svid_certificate_expiry_denies_requests_inside_an_open_connect_tu
             client, egress, proxy_tls, "/public/after-expiry", target_url=egress.url("/public/after-expiry")
         )
     assert status == 403, headers
-    assert headers["x-agentplane-egress"] == "denied; reason=token-rejected"
+    assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
     assert [path for _, path, _ in egress.upstream.requests] == ["/public/before-expiry"]
 
 
@@ -830,7 +833,10 @@ async def send_http(
     async with asyncio.timeout(8):
         writer.write(f"{method} {target} HTTP/1.1\r\nHost: {authority}\r\n\r\n".encode())
         await writer.drain()
-        return await reader.readuntil(b"\r\n\r\n")
+        response = await reader.readuntil(b"\r\n\r\n")
+        headers = http.client.parse_headers(io.BytesIO(response.split(b"\r\n", 1)[1]))
+        length = int(headers.get("Content-Length", "0"))
+        return response + await reader.readexactly(length)
 
 
 async def test_admission_waits_for_history_commit_and_recovers_in_place(egress: Egress) -> None:
@@ -869,7 +875,7 @@ async def test_admission_waits_for_history_commit_and_recovers_in_place(egress: 
                 send_http(inner, "GET", path, authority),
             ):
                 assert response.startswith(b"HTTP/1.1 502 ")
-                assert b"x-agentplane-egress: denied; reason=unavailable" in response.lower()
+                assert b'"reason":"unavailable"' in response.lower()
             await egress.replica.process.health(serving=False)
             assert (http.accepts, opaque.accepts) == (1, 1)
             # A true policy refusal still gets its original status while history is unavailable.
@@ -1114,7 +1120,7 @@ async def test_two_process_replicas_diverge_fail_closed_and_share_decisions(
                     await response.read()
                     assert response.status == expected, dict(response.headers)
                     if denied_reason is not None:
-                        assert response.headers["x-agentplane-egress"] == f"denied; reason={denied_reason}"
+                        assert json.loads(response.headers["x-agentplane-egress"])["reason"] == denied_reason
 
             await get(first, first_tls, "first", 200)
             await get(second, second_tls, "second", 200)

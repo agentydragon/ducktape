@@ -285,7 +285,7 @@ with synchronous replication according to the server configuration.
 
 The admission write has a two-second budget including time waiting for a connection from the shared
 two-connection pool. An error, deadline or lost commit acknowledgement returns `502` with
-`x-agentplane-egress: denied; reason=unavailable`; the proxy does not send that attempt upstream or
+`X-Agentplane-Egress: {"source":"egress","reason":"unavailable"}`; the proxy does not send that attempt upstream or
 retry it. The record may still exist if the commit succeeded but its acknowledgement was lost, or
 if the proxy stopped after the commit. A record describes admission and is not proof of forwarding.
 

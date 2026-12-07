@@ -6,3 +6,9 @@ source_matches:
         buttonSeparatorJsx = toESM(requireJsx()),
         pickerReact = toESM(requireReact());
     bindings: [buttonSeparatorJsx]
+
+  - match: |
+      var NA = () => AST_CONTAINS_STRING("0 auto");
+    bindings:
+      - local: NA
+        name: ButtonSeparator

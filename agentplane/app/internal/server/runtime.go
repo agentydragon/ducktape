@@ -37,6 +37,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/app/internal/status"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/threads"
 	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerrors"
 	"github.com/agentydragon/ducktape/agentplane/kubeclient"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -160,7 +161,7 @@ func Run(ctx context.Context, config settings.Config) error {
 		return err
 	}
 	actionConnection, err := grpc.NewClient(actionTarget,
-		observability.GRPCClientOption(), grpc.WithTransportCredentials(actionCredentials), grpc.WithDisableRetry())
+		observability.GRPCClientOption(), rpcerrors.UnaryOption(), rpcerrors.StreamOption(), grpc.WithTransportCredentials(actionCredentials), grpc.WithDisableRetry())
 	if err != nil {
 		return fmt.Errorf("configure Action Service linkage gRPC client: %w", err)
 	}
@@ -251,7 +252,7 @@ func newSystemStatus(config settings.Config, httpClient *http.Client, samplerHea
 			return err
 		}
 		connection, err := grpc.NewClient(target,
-			observability.GRPCClientOption(), grpc.WithTransportCredentials(credentials))
+			observability.GRPCClientOption(), rpcerrors.UnaryOption(), rpcerrors.StreamOption(), grpc.WithTransportCredentials(credentials))
 		if err != nil {
 			return fmt.Errorf("configure %s health client: %w", name, err)
 		}

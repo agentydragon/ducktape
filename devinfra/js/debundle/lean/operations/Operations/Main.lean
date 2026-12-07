@@ -663,7 +663,7 @@ For authored or resolved placements, a caller may evaluate startup on the final
 checked graph before publication. The verdict includes that observation under
 `certificateStartup` only after output readback and publication succeed. -/
 def main (args : List String)
-    (inspectStartup : GraphState → IO (Option Json) := fun _ => pure none) : IO UInt32 := do
+    (inspectStartup : Option (GraphState → IO Json) := none) : IO UInt32 := do
   let startup ← IO.mkRef (none : Option Json)
   let moves ← IO.mkRef ([] : List Resolved.Move)
   let renamed ← IO.mkRef ([] : List Resolved.Rename)
@@ -681,7 +681,8 @@ def main (args : List String)
   let { standIns, keepGoing, host, .. } := flagged
   let guarantees : ReportSink :=
     { budgetMs := flagged.referenceBudgetMs, report := reported
-      inspectResolved := fun state => do startup.set (← inspectStartup state) }
+      inspectResolved := fun state => do
+        if let some inspect := inspectStartup then startup.set (some (← inspect state)) }
   let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
     let fields := if host.entries.isEmpty then fields else fields ++ [("hostPromises", hostPromisesJson host)]
@@ -757,6 +758,7 @@ def main (args : List String)
           runResolved promises entry outDir work chunks.toList chunkModules options standIns keepGoing
             flagged.maxImportDepth renameMembers moves renamed kept refusal batchRefusal guarantees
       return ← finish [("modules", Lean.toJson (program.modules.map (·.name)))]
+    if inspectStartup.isSome then throw (IO.userError "startup certification requires authored or resolved placements")
     if flagged.renames.isSome then throw (IO.userError "--renames applies only to --placements")
     let (sourcePath, operationPath, output) ←
       match args with
