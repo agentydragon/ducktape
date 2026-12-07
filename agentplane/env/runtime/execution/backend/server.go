@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -48,26 +49,18 @@ type Readiness struct {
 
 // Resolve supplies defaults for omitted windows and rejects invalid direct Go configuration.
 func (r Readiness) Resolve() (Readiness, error) {
-	if err := resolveDuration("execution backend readiness timeout", &r.Timeout, 20*time.Second); err != nil {
-		return Readiness{}, err
+	switch {
+	case r.Timeout < 0:
+		return Readiness{}, errors.New("execution backend readiness timeout must be positive")
+	case r.ProbeTimeout < 0:
+		return Readiness{}, errors.New("execution backend readiness probe timeout must be positive")
+	case r.ProbeInterval < 0:
+		return Readiness{}, errors.New("execution backend readiness probe interval must be positive")
 	}
-	if err := resolveDuration("execution backend readiness probe timeout", &r.ProbeTimeout, 2*time.Second); err != nil {
-		return Readiness{}, err
-	}
-	if err := resolveDuration("execution backend readiness probe interval", &r.ProbeInterval, 100*time.Millisecond); err != nil {
-		return Readiness{}, err
-	}
+	r.Timeout = cmp.Or(r.Timeout, 20*time.Second)
+	r.ProbeTimeout = cmp.Or(r.ProbeTimeout, 2*time.Second)
+	r.ProbeInterval = cmp.Or(r.ProbeInterval, 100*time.Millisecond)
 	return r, nil
-}
-
-func resolveDuration(name string, value *time.Duration, defaultValue time.Duration) error {
-	if *value < 0 {
-		return fmt.Errorf("%s must be positive", name)
-	}
-	if *value == 0 {
-		*value = defaultValue
-	}
-	return nil
 }
 
 // ErrExecutionBackendLost marks an established executor that stopped or became
