@@ -32,7 +32,7 @@ These are checker observations. A refusal can expose a real behavior change, a m
 | `packages/excalidraw/data/restore.yaml`                | `Wr` (unit 1335) has no owner.                                                                                                      |
 | `packages/excalidraw/element/collision.yaml`           | `ll` (unit 1140) has no owner.                                                                                                      |
 | `packages/excalidraw/element/cropElement.yaml`         | `wa` (unit 1267) has no owner.                                                                                                      |
-| `packages/excalidraw/element/heading.yaml`             | `compareHeading` and `flipHeading` placed. Lean refused the direction-array move. `getCenterForBounds` (1272) stays in the chunk.   |
+| `packages/excalidraw/element/heading.yaml`             | Nine placed. Two wrappers have a region-access refusal. `headingForPointFromElement` needs `getCenterForBounds` (1272).             |
 | `packages/excalidraw/element/index.yaml`               | cannot exchange units 2053 and 2054; unit 3007 has access to the moved region of unit 3414; unit 3414 would move ahead of unit 3007 |
 | `packages/excalidraw/element/linearElementEditor.yaml` | `Ku` (unit 1178) has no owner.                                                                                                      |
 | `packages/excalidraw/element/newElement.yaml`          | `Ee` (unit 459) has no owner.                                                                                                       |
