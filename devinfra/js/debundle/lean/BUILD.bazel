@@ -1649,6 +1649,12 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_object_assign",
+    srcs = ["EsmSplit/CoreJS/ObjectAssign.lean"],
+    deps = [":corejs_value"],
+)
+
+lean_library(
     name = "corejs_host_profile",
     srcs = ["EsmSplit/CoreJS/HostProfile.lean"],
     deps = [
