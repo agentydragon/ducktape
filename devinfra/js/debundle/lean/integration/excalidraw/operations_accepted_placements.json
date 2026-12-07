@@ -127,6 +127,36 @@
     "units": [1523]
   },
   {
+    "chunk": "main",
+    "owner": "generated/interop/color_picker",
+    "units": [88, 89]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/colorpicker/hotkeylabel",
+    "units": [90]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/colorpicker/pickercolorlist",
+    "units": [92, 93]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/colorpicker/customcolorlist",
+    "units": [94, 95]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/colorpicker/pickerheading",
+    "units": [96]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_context/v1_1_1/src/createcontext",
+    "units": [104, 105, 106, 107]
+  },
+  {
     "chunk": "editor",
     "owner": "packages/excalidraw/constants",
     "units": [
@@ -325,7 +355,7 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/data/url",
-    "units": [342, 1413, 1414]
+    "units": [1412, 1413, 1414]
   },
   {
     "chunk": "main",
@@ -380,7 +410,7 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/renderer/renderelement",
-    "units": [1191, 1193, 1194, 1195, 1196, 1197, 1199]
+    "units": [1191, 1193, 1194, 1195, 1196, 1197, 1199, 1214, 1215, 1216, 1217]
   },
   {
     "chunk": "editor",
@@ -861,7 +891,7 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/components/icons",
-    "units": [677, 678, 680, 681]
+    "units": [677, 678, 679, 680, 681]
   },
   {
     "chunk": "editor",
@@ -1035,22 +1065,22 @@
   {
     "chunk": "main",
     "owner": "vendor/radix_ui/react_compose_refs/v1_1_1/src/composerefs",
-    "units": [101, 102]
+    "units": [100, 101, 102, 103]
   },
   {
     "chunk": "main",
     "owner": "vendor/radix_ui/react_slot/v1_1_2/src/slot",
-    "units": [119, 120]
+    "units": [111, 112, 119, 120]
   },
   {
     "chunk": "main",
     "owner": "vendor/radix_ui/react_primitive/v2_0_2/src/primitive",
-    "units": [122]
+    "units": [109, 110, 122]
   },
   {
     "chunk": "main",
     "owner": "vendor/radix_ui/react_dismissable_layer/v1_1_5/src/dismissable_layer",
-    "units": [130, 131, 132, 133, 138, 143]
+    "units": [108, 130, 131, 132, 133, 138, 143]
   },
   {
     "chunk": "main",
@@ -1085,7 +1115,7 @@
   {
     "chunk": "main",
     "owner": "vendor/radix_ui/react_popover/v1_1_6/src/popover",
-    "units": [435, 441, 444, 447, 451, 457, 460, 463]
+    "units": [98, 435, 441, 444, 447, 451, 457, 460, 463]
   },
   {
     "chunk": "main",
@@ -1235,12 +1265,12 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/colorpicker/picker",
-    "units": [88]
+    "units": [97]
   },
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/colorpicker/shadelist",
-    "units": [89]
+    "units": [91]
   },
   {
     "chunk": "editor",
@@ -1331,6 +1361,16 @@
     "chunk": "editor",
     "owner": "generated/interop/editor_react",
     "units": [331, 332]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/data/filesystem",
+    "units": [1501, 1502, 1503]
+  },
+  {
+    "chunk": "editor",
+    "owner": "generated/interop/editor_url",
+    "units": [342]
   },
   {
     "chunk": "main",

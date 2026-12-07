@@ -1,0 +1,14 @@
+# Source: @radix-ui/react-context/src/createContext.tsx (1.1.1).
+source_matches:
+  - match: |
+      var React = toESM(requireReact(),1),
+        import_jsx_runtime = toESM(N(),1);
+      function createContextScope(scopeName,createContextScopeDeps=[]){ let defaultContexts=[]; STMT_LIST; }
+      function composeContextScopes(...scopes){ let baseScope=scopes[0]; STMT_LIST; }
+    bindings:
+      - local: React
+        name: radixReactContextV1_1_1React
+      - local: import_jsx_runtime
+        name: radixReactContextV1_1_1Import_jsx_runtime
+      - createContextScope
+      - composeContextScopes

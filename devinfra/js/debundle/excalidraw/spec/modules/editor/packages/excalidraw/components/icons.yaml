@@ -15,3 +15,11 @@ source_matches:
   - match: |
       var modifiedTablerIconProps = {width:20,height:20,fill:"none",stroke:"currentColor",strokeLinecap:"round",strokeLinejoin:"round"};
     bindings: [modifiedTablerIconProps]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        createIcon = (path, opts = 512) => {
+          STMT_LIST;
+        },
+        DECLARATORS_AFTER = null;
+    bindings: [createIcon]
