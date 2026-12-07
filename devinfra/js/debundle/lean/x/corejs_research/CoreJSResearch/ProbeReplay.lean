@@ -744,15 +744,7 @@ private theorem replay_addPrototype {source target : World} (addr : Addr) (kind 
           props :=
             if kind == .normal then [("constructor", .data (.obj addr) true false true)] else [] })
   intro prototype
-  apply
-    replay_bind
-      (replay_initializeObj addr fun obj =>
-        { obj with
-          props :=
-            obj.props ++
-              [(PropertyKey.str "prototype", Property.data (.obj prototype) true false false)] })
-  intro _
-  exact replay_pure ()
+  exact replay_initializeObj addr _
 
 private theorem replay_initSelf {source target : World} (env : Env) (self : Bool) (name : Name)
     (value : Val) :
