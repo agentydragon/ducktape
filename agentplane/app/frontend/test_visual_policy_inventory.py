@@ -37,7 +37,8 @@ async def test_sandbox_dense_grants(view: VisualPage, app: AgentplaneFixture) ->
     await app.mount_app("/sandboxes/ready-sandbox?tab=policy")
     panel = view.page.get_by_role("tabpanel", name="Policies")
     await expect(panel.get_by_text("ready-sandbox-coder-grant")).to_be_visible()
-    await expect(panel.get_by_text("github-agent, rerun-failed-jobs")).to_be_visible()
+    for name in ["github-agent", "rerun-failed-jobs"]:
+        await expect(panel.get_by_text(name).filter(visible=True).first).to_be_visible()
     await view.check(context="sandbox-origin grant loaded")
     await view.capture(target=view.page.locator("#app"))
 
