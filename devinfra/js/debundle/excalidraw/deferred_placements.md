@@ -4,6 +4,20 @@ These 61 upstream module placements were refused on the pinned bundle. Each row 
 
 TODO: restore a placement with its upstream selectors and order once the checker proves the move or a corrected spec gives the declarations a valid home. For an unclaimed binding, identify its source owner and which reads must cross the module boundary. For a refused prerequisite, repair its placement first. For order-sensitive initializers, establish that moving them preserves observable startup, including exceptions. Module-relative imports must still resolve to the original assets. Run the strict operations split and its browser replay with each restoration.
 
+## Shared causes in the original 61 proposals
+
+The counts below group whole-module requests by the first refusal Lean reported. Dependencies can overlap. The counts describe the original proposals even when a later spec recovers some of their declarations.
+
+| Primary refusal                                  | Owners | What a new placement needs                                                                                                                                                                                                             |
+| ------------------------------------------------ | -----: | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A dependency has no named owner                  |     45 | Locate the binding's original module, then try the producer and its readers together. The translation helper `w` (main unit 828) appears in 13 owners' missing-dependency reports.                                                     |
+| A dependency's own move was refused              |      4 | Recheck the producer before retrying its consumers. For example, Jotai's React utilities read `useStore` from the refused React placement.                                                                                             |
+| An initializer may throw earlier after the move  |     10 | Preserve the initialization order or establish a proof for the specific initializer. This affects the color palette, random and text-measurement initialization, and JSX setup in Card, PickerHeading, HotkeyLabel and ExcalidrawLogo. |
+| An earlier statement can observe the moved state |      1 | For `element/index`, identify the reader and the state it can observe before attempting to move the declaration.                                                                                                                       |
+| A declaration uses a module-relative import      |      1 | The App class (main unit 1566) contains dynamic imports. Preserve the original asset resolution when changing its module.                                                                                                              |
+
+These are checker observations. A refusal can expose a real behavior change, a missing proof, or an incomplete placement. When retrying a smaller group from the same file, record which declarations passed and the first remaining refusal. [Original verdict](https://app.buildbuddy.io/invocation/81997f3c-3f93-4485-842c-f4af7a53ba9e)
+
 ## editor
 
 | Module YAML                                            | First blocker                                                                                                                       |
