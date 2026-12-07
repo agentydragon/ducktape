@@ -461,11 +461,8 @@ async def test_sandbox_status_unmet_conditions(view: VisualPage, app: Agentplane
 
 
 @DESKTOP_AND_MOBILE
-async def test_sandbox_policy(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/sandboxes/ready-sandbox?tab=policy")
-    await expect(
-        view.page.get_by_text("Action policy details are unavailable for Identity-backed Sandboxes.", exact=True)
-    ).to_be_visible()
+async def test_identity_bindings(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.mount_app("/identities/sandbox-policy-identity?tab=bindings")
     await expect(view.page.get_by_role("img", name="Binding has issues", exact=True)).to_have_count(1)
     await expect(view.page.get_by_role("img", name="Diagnostics pending", exact=True)).to_have_count(1)
     stale = view.page.get_by_role("row").filter(has_text="ready-sandbox-stale-refusal")
@@ -474,17 +471,17 @@ async def test_sandbox_policy(view: VisualPage, app: AgentplaneFixture) -> None:
 
 
 @DESKTOP_AND_MOBILE
-async def test_sandbox_policy_stale_refusal_hover(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/sandboxes/ready-sandbox?tab=policy")
+async def test_identity_bindings_stale_refusal_hover(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.mount_app("/identities/sandbox-policy-identity?tab=bindings")
     await view.page.get_by_role("img", name="Diagnostics pending", exact=True).hover()
     await expect(view.page.get_by_role("tooltip")).to_contain_text("judged generation 1")
     await view.capture(target=view.page.locator("#app"))
 
 
 @DESKTOP_AND_MOBILE
-async def test_sandbox_policy_rules(view: VisualPage, app: AgentplaneFixture) -> None:
+async def test_identity_bindings_rules(view: VisualPage, app: AgentplaneFixture) -> None:
     open_rules = "ready-sandbox-k2m9x,ready-sandbox-github-public,ready-sandbox-push-afternoon"
-    await app.mount_app(f"/sandboxes/ready-sandbox?tab=policy&rules={open_rules}")
+    await app.mount_app(f"/identities/sandbox-policy-identity?tab=bindings&rules={open_rules}")
     await expect(view.page.get_by_role("button", name="Hide rules")).to_have_count(3)
     await expect(view.page.get_by_text("harness-release: missing PolicySet")).to_be_visible()
     await expect(view.page.get_by_text("rules[0] · egress · resolves for egress", exact=True)).to_be_visible()
@@ -492,8 +489,8 @@ async def test_sandbox_policy_rules(view: VisualPage, app: AgentplaneFixture) ->
 
 
 @DESKTOP_AND_MOBILE
-async def test_sandbox_policy_refused_binding_hover(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/sandboxes/ready-sandbox?tab=policy")
+async def test_identity_bindings_refused_binding_hover(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.mount_app("/identities/sandbox-policy-identity?tab=bindings")
     await view.page.get_by_role("img", name="Binding has issues", exact=True).hover()
     await expect(view.page.get_by_role("tooltip")).to_contain_text("harness-release")
     await view.capture(target=view.page.locator("#app"))

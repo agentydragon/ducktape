@@ -893,7 +893,8 @@ ts_library(
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//agentplane/app/frontend/policy:table",
+        "//:node_modules/react-router",
+        "//agentplane/app/frontend/policy:effective_sets",
         "//agentplane/app/frontend/policy:watch",
     ],
 )

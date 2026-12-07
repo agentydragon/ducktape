@@ -18,7 +18,7 @@ import {
   type TraceSearchSettings,
 } from "../../app_service_pb";
 import { FeedStatus, SessionSummarySchema } from "../../../history_service/api/history/history_service_pb";
-import { IdentitySchema } from "../../../policy/v1/policy_service_pb";
+import { IdentitySchema, PolicyBindingSchema, type PolicyBinding } from "../../../policy/v1/policy_service_pb";
 
 import { readySandbox as makeReadySandbox } from "../testing/sandbox";
 import { MantineProvider } from "@mantine/core";
@@ -70,6 +70,7 @@ const policyWatch = vi.hoisted(() => ({
   fence: undefined as string | undefined,
   identities: [] as unknown[] | null,
   identityError: null as string | null,
+  bindings: [] as PolicyBinding[],
 }));
 
 const live = vi.hoisted(
@@ -105,7 +106,7 @@ vi.mock("../policy/watch", () => ({
   usePolicyResources: (selector: unknown, fence?: string) => {
     policyWatch.selector = selector;
     policyWatch.fence = fence;
-    return { resources: { bindings: [], sets: [] }, error: null };
+    return { resources: { bindings: policyWatch.bindings, sets: [] }, error: null };
   },
   useIdentities: () => ({ identities: policyWatch.identities, error: policyWatch.identityError }),
 }));
@@ -204,6 +205,7 @@ afterEach(async () => {
   policyWatch.fence = undefined;
   policyWatch.identities = [policyIdentity];
   policyWatch.identityError = null;
+  policyWatch.bindings = [];
 });
 afterAll(() => vi.unstubAllGlobals());
 
@@ -441,10 +443,33 @@ it("watches and labels policy bindings for the selected Identity", async () => {
 
   expect(policyWatch.selector).toEqual({ case: "identity", value: "test-identity" });
   expect(policyWatch.fence).toBe(`${readySandbox.target!.uid}\0${policyIdentity.identity!.uid}`);
-  expect(container.textContent).toContain("No binding names this identity.");
+  expect(container.textContent).toContain("No grants from this Sandbox.");
+  expect(container.querySelector('a[href="/identities/test-identity?tab=bindings"]')?.textContent).toBe(
+    "View full bindings"
+  );
   expect(container.textContent).toContain("Grant policy sets");
-  expect(container.textContent).toContain("Action policy details are unavailable for Identity-backed Sandboxes.");
   expect(container.textContent).not.toContain("No binding names this ServiceAccount.");
+});
+
+it("offers revocation only for grants tied to this Sandbox incarnation", async () => {
+  policyWatch.bindings = [
+    ["local-grant", readySandbox.target!.uid],
+    ["other-grant", "other-uid"],
+  ].map(([name, uid]) =>
+    create(PolicyBindingSchema, {
+      identity: { name, uid: `uid-${name}` },
+      spec: { policySets: ["pypi"] },
+      ownerReferences: [
+        { apiVersion: "agentplane.allegedly.works/v1alpha1", kind: "Sandbox", name: readySandbox.target!.name, uid },
+      ],
+    })
+  );
+  await render(async () => Response.json([]));
+  await act(async () => tab("Policies").click());
+
+  expect(container.querySelector('[aria-label="Revoke local-grant"]')).not.toBeNull();
+  expect(container.querySelector('[aria-label="Revoke other-grant"]')).toBeNull();
+  expect(container.textContent).not.toContain("other-grant");
 });
 
 it("clears an unfinished grant when the bound Identity is recreated", async () => {
@@ -1365,6 +1390,20 @@ it("keeps the creation form closed until asked, and keeps what was entered when 
   await act(async () => newThread().click());
   expect(newThread().getAttribute("aria-expanded")).toBe("false");
   await act(async () => newThread().click());
+  expect(labeledInput("Reasoning effort").value).toBe("medium");
+});
+
+it("preserves the new Thread draft when switching Sandbox tabs", async () => {
+  presetDefaults = { ...DEFAULT_PRESET_DEFAULTS, reasoningEffort: "high" };
+  await render(async () => Response.json([]));
+  await act(async () => newThread().click());
+  expect(labeledInput("Reasoning effort").value).toBe("high");
+  await choose("Reasoning effort", "medium");
+
+  await act(async () => tab("Status").click());
+  expect(tab("Status").getAttribute("aria-selected")).toBe("true");
+  await act(async () => tab("Threads").click());
+  expect(newThread().getAttribute("aria-expanded")).toBe("true");
   expect(labeledInput("Reasoning effort").value).toBe("medium");
 });
 

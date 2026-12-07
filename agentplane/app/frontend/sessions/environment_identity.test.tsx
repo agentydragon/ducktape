@@ -8,6 +8,7 @@ import { cleanupMounted, type Mounted, mountWithMantine } from "../../../../util
 import {
   IdentitySchema,
   PolicyBindingSchema,
+  PolicySetSchema,
   type Identity,
   type PolicyBinding,
 } from "../../../policy/v1/policy_service_pb";
@@ -15,7 +16,6 @@ import { EnvironmentIdentity } from "./environment_identity";
 
 const mocks = vi.hoisted(() => ({ identities: vi.fn(), resources: vi.fn() }));
 vi.mock("../policy/watch", () => ({ useIdentities: mocks.identities, usePolicyResources: mocks.resources }));
-vi.mock("../egress/credential_watch", () => ({ useCredentialMetadata: () => new Map() }));
 
 let mounted: Mounted;
 let container: HTMLDivElement;
@@ -88,18 +88,22 @@ it("reports an environment reference whose identity is missing", async () => {
   expect(mocks.resources).toHaveBeenCalledWith(undefined, undefined);
 });
 
-it("shows the identity's watched bindings read-only", async () => {
+it("shows the identity's watched policy sets and links to full bindings", async () => {
   const subject = identity("fake-agent");
   const grants = [binding("fake-agent-base", "fake-agent")];
   mocks.identities.mockReturnValue({ identities: [subject], error: null });
-  mocks.resources.mockReturnValue({ resources: { bindings: grants, sets: [] }, error: null });
+  mocks.resources.mockReturnValue({
+    resources: { bindings: grants, sets: [create(PolicySetSchema, { identity: { name: "fake-base" } })] },
+    error: null,
+  });
   await render("fake-agent");
   expect(mocks.resources).toHaveBeenCalledWith({ case: "identity", value: "fake-agent" }, "uid-fake-agent");
   expect(container.textContent).toContain("Fake fake-agent");
-  expect(container.textContent).toContain("fake-agent-base");
-  expect([...container.querySelectorAll("button")].some((button) => button.textContent?.includes("Revoke"))).toBe(
-    false
-  );
+  const summary = container.querySelector('table[aria-label="Effective policy sets"]');
+  expect(summary?.textContent).toContain("fake-base");
+  expect(summary?.textContent).toContain("No expiry");
+  expect(container.textContent).not.toContain("fake-agent-base");
+  expect(container.querySelector("a")?.getAttribute("href")).toBe("/identities/fake-agent?tab=bindings");
 });
 
 it("keeps an incomplete binding snapshot in a loading state", async () => {

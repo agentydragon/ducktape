@@ -1,10 +1,13 @@
-import { Anchor, Alert, Button, Group, Stack, Text, Title } from "@mantine/core";
+import { Anchor, Alert, Button, Group, Stack, Tabs, Text, Title } from "@mantine/core";
 import { type JSX, useState } from "react";
+
+import { useSearchParams } from "react-router";
 
 import type { Identity } from "../../../policy/v1/policy_service_pb";
 import { HelpTooltip } from "../../../../util/frontend/help_tooltip";
 import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../sandboxes/live";
 import { useCredentialMetadata } from "../egress/credential_watch";
+import { EffectivePolicySets } from "../policy/effective_sets";
 import { BINDING_GRANT_HELP, BindingsTable } from "../policy/table";
 import { IconArrowLeft } from "../ui/icons";
 import { useIdentities, usePolicyResources } from "../policy/watch";
@@ -57,6 +60,8 @@ export function IdentityPage({
   onBack: () => void;
   onDeleted: () => void;
 }): JSX.Element {
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") === "bindings" ? "bindings" : "sets";
   const inventory = useRequiredSandboxesLive();
   const sandboxes = inventory.snapshot?.filter((box) => box.identityName === name);
   const { identities, error: identityError } = useIdentities();
@@ -119,22 +124,43 @@ export function IdentityPage({
             </Text>
             <AccountsReached reached={kubernetesAccounts(resources.bindings, sets, credentials)} />
           </Stack>
-          <Stack component="section" aria-label={`Grants for ${name}`} gap="xs">
-            <Group gap={4}>
-              <Title order={5}>Grants</Title>
-              <HelpTooltip topic="Bindings" description={BINDING_GRANT_HELP} />
-            </Group>
-            <Text size="sm" c="dimmed">
-              Policy bindings naming this identity. The Action Service&apos;s effective policy is not shown here: it is
-              looked up by ServiceAccount, not by identity.
-            </Text>
-            <BindingsTable
-              bindings={resources.bindings}
-              policySets={resources.sets}
-              onRevoke={null}
-              subjectKind="identity"
-            />
-          </Stack>
+          <Tabs
+            value={tab}
+            onChange={(value) => {
+              if (!value) return;
+              const next = new URLSearchParams(params);
+              if (value === "bindings") next.set("tab", value);
+              else next.delete("tab");
+              setParams(next, { replace: true });
+            }}
+          >
+            <Tabs.List>
+              <Tabs.Tab value="sets">Policy sets</Tabs.Tab>
+              <Tabs.Tab value="bindings">Bindings</Tabs.Tab>
+            </Tabs.List>
+            <Tabs.Panel value="sets" pt="sm">
+              <Stack gap="xs">
+                <Text size="sm" c="dimmed">
+                  Policy sets named by current bindings. Each service decides which rules apply to a request.
+                </Text>
+                <EffectivePolicySets bindings={resources.bindings} sets={resources.sets} />
+              </Stack>
+            </Tabs.Panel>
+            <Tabs.Panel value="bindings" pt="sm">
+              <Stack component="section" aria-label={`Bindings for ${name}`} gap="xs">
+                <Group gap={4}>
+                  <Title order={5}>Bindings</Title>
+                  <HelpTooltip topic="Bindings" description={BINDING_GRANT_HELP} />
+                </Group>
+                <BindingsTable
+                  bindings={resources.bindings}
+                  policySets={resources.sets}
+                  onRevoke={null}
+                  subjectKind="identity"
+                />
+              </Stack>
+            </Tabs.Panel>
+          </Tabs>
           <DeleteIdentity key={identity.identity?.uid} identity={identity} split={split} onDeleted={onDeleted} />
         </>
       )}

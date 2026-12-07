@@ -7,7 +7,7 @@ import { NotificationStatus } from "../notifications/notification_status";
 import { ActionIcon, Alert, Anchor, Button, Group, Menu, Stack, Switch, Tabs, Text, Title } from "@mantine/core";
 import { IconDotsVertical, IconPlus, IconTrash } from "../ui/icons";
 import { type JSX, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 
 import { displayableError } from "../transport/client";
 import { archiveThread, findThread, getThread, type ThreadView } from "../sessions/client";
@@ -18,6 +18,7 @@ import { EgressLog } from "../egress/egress";
 import { EnvironmentIdentity } from "./identity";
 import { useEnvironmentWatch, sandboxInventoryFresh, useRequiredSandboxesLive } from "./live";
 import { ConfirmDelete, deletable, DELETE_NEEDS_SUSPENDED, SuspendResume } from "./lifecycle";
+import { identityBindingsPath } from "../policy/effective_sets";
 import { useIdentities, usePolicyResources } from "../policy/watch";
 import { PolicyBindingsSection } from "./policy_bindings";
 import { SandboxConsole } from "./sandbox_console";
@@ -521,6 +522,14 @@ export function SandboxPage({
         </Tabs.Panel>
         <Tabs.Panel value="policy" pt="sm">
           <Stack gap="md">
+            {identityName && (
+              <Text size="sm">
+                Policies apply to the Sandbox&apos;s Identity, <strong>{identityName}</strong>.{" "}
+                <Anchor component={Link} to={identityBindingsPath(identityName)}>
+                  View full bindings
+                </Anchor>
+              </Text>
+            )}
             {target && policySelector && (
               <PolicyBindingsSection
                 key={policySectionKey}
@@ -551,13 +560,7 @@ export function SandboxPage({
             {target && policySelector && !policy.resources && !policy.error && (
               <Text role="status">Waiting for policy resources…</Text>
             )}
-            {identityName ? (
-              <Text size="sm" c="dimmed" role="status">
-                Action policy details are unavailable for Identity-backed Sandboxes.
-              </Text>
-            ) : (
-              <ActionPolicyWatch subject={account} fence={target?.uid} />
-            )}
+            {!identityName && <ActionPolicyWatch subject={account} fence={target?.uid} />}
           </Stack>
         </Tabs.Panel>
         <Tabs.Panel value="status" pt="sm">
@@ -602,7 +605,7 @@ export function SandboxPage({
                 target={sandbox?.target ?? null}
                 identityName={sandbox ? (sandbox.identityName ?? null) : undefined}
                 showIdentity={launching}
-                presetName={sandbox?.configuration?.preset ?? null}
+                presetName={sandbox ? (sandbox.configuration?.preset ?? null) : undefined}
                 unavailableReason={threadUnavailableReason}
                 creating={creatingThread}
                 onCreate={(spec, setupScript) => void createThread(spec, setupScript)}

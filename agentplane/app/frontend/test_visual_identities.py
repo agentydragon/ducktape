@@ -13,8 +13,8 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 async def _open_identity(view: VisualPage, app: AgentplaneFixture, name: str) -> None:
     await app.mount_app(f"/identities/{name}")
-    # Both the binding watch and the credential watch have answered once the grants table renders.
-    await expect(view.page.get_by_role("region", name=f"Grants for {name}")).to_be_visible()
+    # The tabs render after the binding and policy set watches have answered.
+    await expect(view.page.get_by_role("tab", name="Policy sets")).to_be_visible()
     await expect(view.page.get_by_role("region", name="Delete identity")).to_be_visible()
 
 
@@ -82,18 +82,32 @@ async def test_delete_dialog_shows_the_dry_run_refusal(
 
 @DESKTOP_AND_MOBILE
 async def test_session_form_shows_the_selected_environment_identity(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.bind_sandbox_identity("ready-sandbox", "referenced-identity")
+    await app.bind_sandbox_identity("ready-sandbox", "sandbox-policy-identity")
     await app.mount_app("/sandboxes/ready-sandbox")
     await view.page.get_by_role("button", name="New thread", exact=True).click()
     form = view.page.get_by_role("group", name="New thread")
+    settings = form.get_by_role("region", name="Thread settings")
+    for field in ("Harness", "Model", "Reasoning effort"):
+        await expect(settings.get_by_role("combobox", name=field, exact=True)).to_be_visible()
     identity = form.get_by_role("region", name="Environment identity")
     await expect(identity).to_be_visible()
-    await expect(identity.get_by_text("referenced-identity ·")).to_be_visible()
-    grants = identity.get_by_role("table")
-    await expect(grants.get_by_text("referenced-identity-operator-grant")).to_be_visible()
-    await expect(identity.get_by_role("button", name="Revoke")).to_have_count(0)
-    await view.check(context="existing environment identity and grants loaded read-only")
+    await expect(identity.get_by_text("sandbox-policy-identity ·")).to_be_visible()
+    sets = identity.get_by_role("table", name="Effective policy sets")
+    await expect(sets.get_by_role("row").filter(has_text="harness-push")).to_contain_text("in 3 h")
+    await expect(sets.get_by_role("row").filter(has_text="github-public")).to_contain_text("No expiry")
+    reviews = sets.get_by_role("row").filter(has_text="harness-reviews")
+    await expect(reviews).to_have_count(1)
+    await expect(reviews).to_contain_text("No expiry")
+    await expect(sets.get_by_text("pypi", exact=True)).to_have_count(0)
+    await expect(sets.get_by_text("harness-release", exact=True)).to_have_count(0)
     await view.capture(target=view.page.locator("#app"))
+    await identity.get_by_role("link", name="View full bindings").click()
+    bindings = view.page.get_by_role("region", name="Bindings for sandbox-policy-identity")
+    await expect(bindings.get_by_text("ready-sandbox-push-afternoon", exact=True)).to_be_visible()
+    await expect(bindings.get_by_role("button", name="Revoke")).to_have_count(0)
+    await view.page.get_by_role("tab", name="Policy sets").click()
+    await expect(view.page.get_by_role("table", name="Effective policy sets")).to_be_visible()
+    await view.capture(name="identity_policy_sets", target=view.page.locator("#app"))
 
 
 @DESKTOP_AND_MOBILE
