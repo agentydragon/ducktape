@@ -210,8 +210,10 @@ inductive Prim where
   the world to start the load. The model runs no load or reaction job, so the Promise
   stays pending for the rest of the evaluated run. -/
   | dynamicImport (target : String)
-  /-- A relative literal request outside the supplied module tree stops modeling if reached. -/
-  | unresolvedImport (importer specifier : String)
+  /-- A literal request the loader model cannot continue. With no `importer`, a native browser's
+  empty import map guarantees rejection independently of the referrer. Both cases stop modeling
+  at the call, before promise resolution or reactions. -/
+  | unresolvedImport (importer : Option String) (specifier : String)
   deriving DecidableEq, Repr
 
 /-- `normal` can be called and constructed, `methods and arrows only called, `classCtor` only constructed. -/

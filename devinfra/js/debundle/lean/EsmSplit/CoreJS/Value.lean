@@ -2756,8 +2756,10 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     let promise ← alloc { proto := some promiseProto, props := [], promise := some .pending }
     let _ ← requestImport target
     pure (.obj promise)
-  | .unresolvedImport importer specifier =>
+  | .unresolvedImport (some importer) specifier =>
     unknown s!"unresolved dynamic import {specifier} from {importer}"
+  | .unresolvedImport none specifier =>
+    unknown s!"browser rejects bare dynamic import {specifier} with an empty import map"
   | .forInKeys =>
     forInKeys (arg 0)
   | .checkForInKeys =>

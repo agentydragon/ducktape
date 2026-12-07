@@ -623,8 +623,8 @@ py_test(
         "-k",
         "test_bare_import",
     ],
-    data = _EXCALIDRAW_BROWSER_DATA,
-    env = _EXCALIDRAW_BROWSER_ENV,
+    data = ["//devinfra/js/debundle/lean:operations"],
+    env = {"OPERATIONS": "$(rlocationpath //devinfra/js/debundle/lean:operations)"},
     main = _EXCALIDRAW_BROWSER_PY,
     deps = _EXCALIDRAW_BROWSER_DEPS,
 )

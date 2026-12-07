@@ -476,7 +476,7 @@ private structure Lowering where
   beforeSuper : Bool := false
   /-- The path of the module a unit stays in when its `import()` requests and `import.meta.url` reads lower
   concretely: each literal request that resolves from it, and each non-optional `import.meta.url` read. -/
-  location : Option String := none
+  location : Option ModuleInput.Location := none
   /-- The `import.meta` keys that a host promise makes absent in every module (`HostPromise.importMetaAbsent`),
   for a module whose metadata object no code can reach otherwise (`ModuleLocation.importMetaSealed`). A read
   `import.meta.<key>` lowers to the host read `HostRef.importMeta key`, the same in every module. -/
@@ -702,7 +702,7 @@ private structure ContextQuery where
   /-- The instance private names of the enclosing classes: not context the code needs. -/
   privates : List String
   /-- See `Lowering.location`: the location reads that lower concretely there. -/
-  location : Option String := none
+  location : Option ModuleInput.Location := none
   /-- See `Lowering.absent`. -/
   absent : List String := []
   /-- The caller lowers every function that owns a `new.target` concretely, binding the `new.target` it was invoked
@@ -790,7 +790,7 @@ private partial def opaqueContext? (q : ContextQuery) (newTarget derived owned :
 retained, a direct super call within the body of its own derived constructor retains its class.
 `superMembers` admits `super.x` and `super[k]` for a caller whose lowering gives each method
 its home object. Direct eval can refer to cells absent from the static capture list in either case. -/
-private def needsContext (n : Node) (privates : List String) (location : Option String) (absent : List String)
+private def needsContext (n : Node) (privates : List String) (location : Option ModuleInput.Location) (absent : List String)
     (newTarget derived : Bool)
     (checkPrivateNames wholeUnit moduleLocationChecked superMembers loweredNewTarget : Bool) : Bool :=
   let query (wholeUnit moduleLocationChecked : Bool) : ContextQuery :=
@@ -804,13 +804,13 @@ private def needsContext (n : Node) (privates : List String) (location : Option 
 `location` admits the location reads that lower concretely at that module path (`Lowering.location`). -/
 def needsOpaqueContext (n : Node)
     (checkPrivateNames wholeUnit moduleLocationChecked superMembers newTarget : Bool := false)
-    (location : Option String := none) (absent : List String := []) : Bool :=
+    (location : Option ModuleInput.Location := none) (absent : List String := []) : Bool :=
   needsContext n [] location absent false false checkPrivateNames wholeUnit moduleLocationChecked superMembers newTarget
 
 /-- LinkedInput numbers each callable by its original unit and lexical site and checks emitted syntax.
 The scope resolver supplies references to cells outside the retained callable. `newTarget` and `derived` say
 what `new.target` and `this` read in the function, as in `opaqueContext?`. -/
-private def deferredFunction (privates : List String) (location : Option String) (absent : List String)
+private def deferredFunction (privates : List String) (location : Option ModuleInput.Location) (absent : List String)
     (newTarget derived : Bool)
     (f : ESTree.Function)
     (kind : FuncKind) (name : DisplayName) (self : Bool) (arity : Nat) (reason : String)
@@ -965,10 +965,10 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
     if let some key := cx.absent.find? (ModuleInput.isImportMetaKey · e) then
       -- The same host read in every module (`HostRef.importMeta`); a promise fixes its result.
       return .prim (.importMeta key) []
-    if let some path := cx.location then
+    if let some location := cx.location then
       if ModuleInput.isImportMetaUrl e then
         -- The module's URL, uninspectable: only the deployment knows its base.
-        return .host s!"import.meta.url {path}"
+        return .host s!"import.meta.url {location.path}"
     if let some sym := (ambientSymbolMember? e).bind WellKnownSymbol.ofMember? then
       if profile.observesSymbolMembers then
         return .prim (.wellKnownSymbol sym) []
@@ -1319,11 +1319,13 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
   | e =>
     if cx.newTarget && isNewTarget e then
       return .var newTargetName
-    if let some importer := cx.location then
+    if let some location := cx.location then
       if let some specifier := ModuleInput.literalImportSpecifier e then
-        match ModuleInput.resolve importer specifier with
+        if location.rejects specifier then
+          return .prim (.unresolvedImport none specifier) []
+        match ModuleInput.resolve location.path specifier with
         | .ok target => return .prim (.dynamicImport target) []
-        | .error _ => return .prim (.unresolvedImport importer specifier) []
+        | .error _ => return .prim (.unresolvedImport (some location.path) specifier) []
     let reason := s!"unsupported linked expression {exprType e}"
     match e with
     | .importCall .. => .error (.caused .unsupportedLinkedExpressionImport reason)
@@ -2226,7 +2228,7 @@ def primitiveMethodAwaitParts (name : Name) (f : ESTree.Function) :
 /-- Lower one module declaration and list its declared names in binding order.
 Function declarations initialize their cells at link time. `location` is as for `Lowering.location`. -/
 def linkedDeclaration (imports : List Name) (declaring : Std.HashMap Name Nat) (d : ESTree.Declaration)
-    (profile : HostProfile := .empty) (location : Option String := none)
+    (profile : HostProfile := .empty) (location : Option ModuleInput.Location := none)
     (absent : List String := []) : Except LoweringError (List Name × Stmt) := do
   (validateLabelTargets [] (.ofDeclaration d)).mapError LoweringError.unclassified
   let cx : Lowering := { profile, imports, declaring, location, absent }
@@ -2273,7 +2275,7 @@ function or class keeps its binding. Otherwise the binding is `default`, a reser
 source identifier can name: an anonymous function is hoisted, an anonymous class and an expression
 are initialized where they stand, and an anonymous definition is named `default`. -/
 def linkedDefaultExport (imports : List Name) (declaring : Std.HashMap Name Nat) (d : ESTree.DefaultExport)
-    (profile : HostProfile := .empty) (location : Option String := none)
+    (profile : HostProfile := .empty) (location : Option ModuleInput.Location := none)
     (absent : List String := []) : Except LoweringError (Name × Stmt) := do
   let cx : Lowering := { profile, imports, declaring, location, absent }
   match d with
@@ -2294,7 +2296,7 @@ def linkedDefaultExport (imports : List Name) (declaring : Std.HashMap Name Nat)
 
 /-- A top-level executable statement of the linked fragment. `location` is as for `Lowering.location`. -/
 def linkedUnit (imports : List Name) (declaring : Std.HashMap Name Nat) (s : ESTree.Stmt)
-    (profile : HostProfile := .empty) (location : Option String := none)
+    (profile : HostProfile := .empty) (location : Option ModuleInput.Location := none)
     (absent : List String := []) : Except LoweringError Stmt := do
   (validateLabelTargets [] (.stmt s)).mapError LoweringError.unclassified
   if let .declaration d := s then

@@ -244,9 +244,9 @@ private def Parsed.body {nodeCount : Nat} (p : Parsed nodeCount) (base : Nat) : 
 with a part-zero script and can script individual callable bodies. -/
 private inductive BodyFormat where
   | linked
-  /-- `path` is the module's path. A unit whose only location uses are literal relative `import()` requests
-  (`ModuleLocation.relocatable`) lowers concretely with each request resolved against `path`
-  (`FromESTree`'s `location`), so it can move. `pinned`: the module is an original one that keeps its path,
+  /-- A unit with only relocatable `import()` requests (`ModuleLocation.relocatable`) can move. Its requests
+  lower against `location.path`, or to a referrer-independent model stop for requests that the browser's
+  empty import map rejects. `pinned`: the module is an original one that keeps its path,
   so other units using `import()` or `import.meta` may stay in it. A unit whose only location reads are in a
   deferred function may lower concretely at `path`, with any unresolved literal import stopping the model only
   if called. Other units retain their opaque unit fallback, or lower concretely at `path` when the fallback
@@ -254,7 +254,7 @@ private inductive BodyFormat where
   A relocatable unit that does not lower concretely is retained there the same way. `absent`: the `import.meta`
   keys a host promise makes absent in this module (`ModuleLocation.absentImportMetaKeys`); their reads are no
   location use (`FromESTree`'s `Lowering.absent`). -/
-  | operations (path : String) (pinned : Bool) (absent : List String)
+  | operations (location : ModuleInput.Location) (pinned : Bool) (absent : List String)
   | deferredClass (ordinal : Nat)
   | structural (pivots : Std.HashSet Nat) (location : LinkedDeployment.Access) (fixed : ESTree.Files)
   | recorded (scripts : Std.HashSet (Nat × Nat))
@@ -285,7 +285,7 @@ private def unwrapExportedDeclaration : ESTree.ModuleItem → ESTree.ModuleItem
 
 /-- `location` is as for `FromESTree.linkedUnit`. -/
 private def checkOperationsDeclarationContext (n : ESTree.Node) (kind : String)
-    (location : Option String := none) (absent : List String := []) : Except StructuralRefusal Unit := do
+    (location : Option ModuleInput.Location := none) (absent : List String := []) : Except StructuralRefusal Unit := do
   if let some why := Lower.outsideModelNode false n then
     throw (.unclassified why)
   -- Concrete lowering reads and assigns `super.x` through the home object that class and
@@ -313,7 +313,7 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
     (declaring : Std.HashMap Name Nat) (origin : Nat) (providerSite : Option (String × Nat)) (j : ESTree.Stmt) (exported : Bool) :
     Except StructuralRefusal (Stmt × List Name × List TemplateSite) := do
   -- The scope-annotated unit, lowered by `FromESTree` at `located`.
-  let lowerConcrete' (located : Option String) : Except StructuralRefusal (Stmt × List Name × List TemplateSite) := do
+  let lowerConcrete' (located : Option ModuleInput.Location) : Except StructuralRefusal (Stmt × List Name × List TemplateSite) := do
     let (ast, sites) := numberSites origin format.scripts j
     if exported then
       let .declaration d := ast | throw (.unclassified "expected a module declaration")
@@ -332,7 +332,7 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
         (OpaqueInput.unit origin j loaderNames).mapError StructuralRefusal.unclassified
     return (s, (if exported then (Lower.topDefs (.statement j)).eraseDups else []), [])
   -- The pinned module path, once this unit's location reads lower concretely there.
-  let mut located : Option String := none
+  let mut located : Option ModuleInput.Location := none
   match format with
   | .structural pivots location _ =>
     if FromESTree.containsUnsupportedSparseArrayHole (.stmt j) then
@@ -351,30 +351,30 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
   | .recorded scripts =>
     if scripts.contains (origin, 0) then
       return ← retain none
-  | .operations path pinned absent =>
-    if ModuleLocation.relocatable absent path (.stmt j) then
-      -- Concretely, so that a move carries the resolved requests.
-      located := some path
+  | .operations location pinned absent =>
+    if ModuleLocation.relocatable absent location (.stmt j) then
+      -- Concretely, so that a move carries the same requests or model stops.
+      located := some location
       if pinned then
-        if let .ok concrete := (BodyFormat.operations path false absent).lower profile imports declaring origin providerSite j
+        if let .ok concrete := (BodyFormat.operations location false absent).lower profile imports declaring origin providerSite j
             exported then
           return concrete
         located := none
     if pinned && located.isNone && ModuleLocation.dependent absent (.stmt j) then
       if !ModuleLocation.dependent absent (.stmt j) (includeFunctionBodies := false) &&
-          !ModuleLocation.unresolved absent path (.stmt j) (stopAtUnresolvedLiterals := true) then
+          !ModuleLocation.unresolved absent location (.stmt j) (stopAtUnresolvedLiterals := true) then
         -- The closure retains its defining path. Concrete evaluation still runs any callback
         -- invoked by the initializer and stops if it reaches an unresolved request.
         let concrete := do
-          checkOperationsDeclarationContext (.stmt j) (ESTree.Node.stmt j).type (some path) absent
-          lowerConcrete' (some path)
+          checkOperationsDeclarationContext (.stmt j) (ESTree.Node.stmt j).type (some location) absent
+          lowerConcrete' (some location)
         if let .ok lowered := concrete then return lowered
       -- The world runs top-level reads of the module's location in a retained unit.
       match retain (some []) with
       | .ok retained => return retained
       | .error refusal =>
-        if ModuleLocation.unresolved absent path (.stmt j) then throw refusal
-        located := some path
+        if ModuleLocation.unresolved absent location (.stmt j) then throw refusal
+        located := some location
     if !exported && j matches .expression .. then
       let (ast, sites) := numberSites origin format.scripts j
       if located.isSome then
@@ -464,7 +464,7 @@ private def BodyFormat.lowerDefault (format : BodyFormat) (profile : HostProfile
     throw (.unclassified "unsupported opaque default export")
   let location :=
     match format with
-    | .operations path _ _ => some path
+    | .operations location _ _ => some location
     | _ => none
   if let .operations .. := format then
     let (node, kind) :=
@@ -664,9 +664,9 @@ the original unit at each ordinal. Only operations output may reference template
 sites, which keep their original bindings; the checker installs the registry. -/
 def parseLinkedModuleWithOrdinals (name : String) (nodes : Array ESTree.TopLevel) (ids : List Nat)
     (profile : HostProfile := .empty) (sourceNodes : Option OriginalUnits := none)
-    (pinned := false) (absentKeys : List String := []) : Except String Module := do
+    (pinned := false) (absentKeys : List String := []) (emptyMap := false) : Except String Module := do
   let format :=
-    if sourceNodes.isSome then BodyFormat.operations name pinned (ModuleLocation.absentImportMetaKeys absentKeys nodes)
+    if sourceNodes.isSome then BodyFormat.operations ⟨name, emptyMap⟩ pinned (ModuleLocation.absentImportMetaKeys absentKeys nodes)
     else .linked
   let parsed ←
     (parse format profile name nodes 0 (some ids.toArray)).mapError StructuralRefusal.reason
@@ -1052,19 +1052,19 @@ def decodeSingletonSourceNodes (nodes : Array ESTree.TopLevel) (entry : String) 
 
 /-- Operations lower eligible retained statements and const initializers as
 whole world requests. Other declarations use the linked lowering. Units that use
-`import()` or `import.meta` lower as in a graph member; the caller keeps them at `entry`. -/
-def decodeOperationsSourceNodes (nodes : Array ESTree.TopLevel) (entry : String) (absentKeys : List String) :
-    Except String DecodedSource :=
-  decodeSourceNodes (.operations entry true (ModuleLocation.absentImportMetaKeys absentKeys nodes)) .openWorldReferences
+`import()` or `import.meta` lower as in a graph member (`BodyFormat.operations`). -/
+def decodeOperationsSourceNodes (nodes : Array ESTree.TopLevel) (entry : String) (absentKeys : List String)
+    (emptyMap := false) : Except String DecodedSource :=
+  decodeSourceNodes (.operations ⟨entry, emptyMap⟩ true (ModuleLocation.absentImportMetaKeys absentKeys nodes)) .openWorldReferences
     nodes entry "bundle.mjs"
 
 /-- Decode an unchanged member of an operations input graph. Its source slots
 follow the preceding files in the graph-wide identity space. The graph checker
-pins units that use `import()` or `import.meta` (see `BodyFormat.operations`).
+pins units with nonrelocatable `import()` or `import.meta` uses (see `BodyFormat.operations`).
 The module's template sites are returned for `installTemplates`. -/
-def decodeOperationsModule (name : String) (nodes : Array ESTree.TopLevel) (base : Nat) (absentKeys : List String) :
-    Except String (Module × List TemplateSite) := do
-  let parsed ← (parse (.operations name true (ModuleLocation.absentImportMetaKeys absentKeys nodes)) .openWorldReferences
+def decodeOperationsModule (name : String) (nodes : Array ESTree.TopLevel) (base : Nat) (absentKeys : List String)
+    (emptyMap := false) : Except String (Module × List TemplateSite) := do
+  let parsed ← (parse (.operations ⟨name, emptyMap⟩ true (ModuleLocation.absentImportMetaKeys absentKeys nodes)) .openWorldReferences
     name nodes base).mapError StructuralRefusal.reason
   return (parsed.numbered name base, parsed.templates)
 
