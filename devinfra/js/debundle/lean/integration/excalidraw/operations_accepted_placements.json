@@ -1138,12 +1138,12 @@
   {
     "chunk": "main",
     "owner": "vendor/radix_ui/react_compose_refs/v1_0_0/src/composerefs",
-    "units": [643, 644]
+    "units": [643, 644, 645]
   },
   {
     "chunk": "main",
     "owner": "vendor/radix_ui/react_slot/v1_0_1/src/slot",
-    "units": [653]
+    "units": [647, 648, 649, 650, 651, 652, 653]
   },
   {
     "chunk": "main",
@@ -1153,17 +1153,17 @@
   {
     "chunk": "main",
     "owner": "vendor/radix_ui/react_roving_focus/v1_0_2/src/rovingfocusgroup",
-    "units": [673, 674, 675, 681, 684, 686, 687]
+    "units": [673, 674, 675, 676, 677, 678, 679, 680, 681, 682, 683, 684, 685, 686, 687, 688, 689]
   },
   {
     "chunk": "main",
     "owner": "vendor/radix_ui/react_presence/v1_0_0/src/presence",
-    "units": [696]
+    "units": [693, 694, 695, 696]
   },
   {
     "chunk": "main",
     "owner": "vendor/radix_ui/react_tabs/v1_0_2/src/tabs",
-    "units": [697, 702, 704, 706, 708, 709]
+    "units": [697, 698, 699, 700, 701, 702, 703, 704, 705, 706, 707, 708, 709, 710, 711, 712, 713]
   },
   {
     "chunk": "main",
@@ -1732,5 +1732,50 @@
       610, 611, 612, 613, 614, 615, 616, 617, 618, 619, 620, 621, 622, 623, 624, 625, 626, 627, 628, 629, 630, 631, 632,
       633
     ]
+  },
+  {
+    "chunk": "main",
+    "owner": "generated/interop/radix_tabs",
+    "units": [635, 637, 640, 641, 642, 646]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_context/v1_0_0/src/createcontext",
+    "units": [638, 639]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_collection/v1_0_1/src/collection",
+    "units": [654]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/primitive_runtime",
+    "units": [655, 656, 657, 658, 659, 660, 661, 662, 664, 665, 667, 670]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_use_callback_ref/v1_0_0/src/usecallbackref",
+    "units": [666]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_use_controllable_state/v1_0_0/src/usecontrollablestate",
+    "units": [668, 669]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_direction/v1_0_0/src/direction",
+    "units": [671, 672]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_presence/v1_0_0/src/runtime",
+    "units": [690, 691]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_presence/v1_0_0/src/usestatemachine",
+    "units": [692]
   }
 ]

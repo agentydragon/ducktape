@@ -1,0 +1,78 @@
+source_matches:
+  - match: |
+      function createCollection(name) {
+        STMT_LIST;
+      }
+      var tabsIdReact = toESM(requireReact());
+      var tabsLayoutEffectReact = toESM(requireReact()),
+        useLayoutEffect = globalThis?.document ? tabsLayoutEffectReact.useLayoutEffect : () => {};
+    bindings: [tabsIdReact]
+
+  - match: |
+      var tabsLayoutEffectReact = toESM(requireReact()),
+        useLayoutEffect = globalThis?.document ? tabsLayoutEffectReact.useLayoutEffect : () => {};
+    bindings: [tabsLayoutEffectReact, useLayoutEffect]
+
+  - match: |
+      var tabsLayoutEffectReact = toESM(requireReact()),
+        useLayoutEffect = globalThis?.document ? tabsLayoutEffectReact.useLayoutEffect : () => {};
+      var tabsUseReactId = tabsIdReact.useId || (() => {}),
+        count = 0;
+      function useId(deterministicId) {
+        let [id, setId] = tabsIdReact.useState(tabsUseReactId());
+        STMT_LIST;
+      }
+    bindings: [tabsUseReactId, count]
+
+  - match: |
+      var tabsUseReactId = tabsIdReact.useId || (() => {}),
+        count = 0;
+      function useId(deterministicId) {
+        let [id, setId] = tabsIdReact.useState(tabsUseReactId());
+        STMT_LIST;
+      }
+      var tabsPrimitiveReact = toESM(requireReact()),
+        primitiveReactDom = toESM(requireReactDom());
+    bindings: [useId]
+
+  - match: |
+      function useId(deterministicId) {
+        let [node, Node] = tabsIdReact.useState(tabsUseReactId());
+        STMT_LIST;
+      }
+      var tabsPrimitiveReact = toESM(requireReact()),
+        primitiveReactDom = toESM(requireReactDom());
+      var NODES = ["a", "button", "div", "h2", "h3", "img", "label", "li", "nav", "ol", "p", "span", "svg", "ul"],
+        tabsPrimitive = AST_CONTAINS_STRING("radix-ui");
+    bindings: [tabsPrimitiveReact, primitiveReactDom]
+
+  - match: |
+      var NODES = ["a", "button", "div", "h2", "h3", "img", "label", "li", "nav", "ol", "p", "span", "svg", "ul"],
+        tabsPrimitive = AST_CONTAINS_STRING("radix-ui");
+    bindings: [tabsPrimitive]
+
+  - match: |
+      var NODES = ["a", "button", "div", "h2", "h3", "img", "label", "li", "nav", "ol", "p", "span", "svg", "ul"],
+        tabsPrimitive = AST_CONTAINS_STRING("radix-ui");
+      var callbackRefReact = toESM(requireReact());
+      function useCallbackRef(callback) {
+        let node = (0, callbackRefReact.useRef)(callback);
+        STMT_LIST;
+      }
+    bindings: [callbackRefReact]
+
+  - match: |
+      function useCallbackRef(prop) {
+        let callbackRef = (0, callbackRefReact.useRef)(prop);
+        STMT_LIST;
+      }
+      var controllableStateReact = toESM(requireReact());
+      function useControllableState({ prop: prop, defaultProp: callbackRef, onChange: onChange = () => {} }) {
+        STMT_LIST;
+      }
+    bindings: [controllableStateReact]
+
+  - match: |
+      var directionReact = toESM(requireReact()),
+        DirectionContext = (0, directionReact.createContext)(void 0);
+    bindings: [directionReact]

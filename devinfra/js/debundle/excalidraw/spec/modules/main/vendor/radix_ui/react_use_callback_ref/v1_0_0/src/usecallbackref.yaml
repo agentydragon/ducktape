@@ -1,0 +1,7 @@
+source_matches:
+  - match: |
+      function tabsUseCallbackRef(callback) {
+        let callbackRef = (0, callbackRefReact.useRef)(callback);
+        STMT_LIST;
+      }
+    bindings: [tabsUseCallbackRef]

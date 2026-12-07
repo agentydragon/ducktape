@@ -29,3 +29,28 @@ source_matches:
         name: radixReactTabsV1_0_2CONTENT_NAME
       - makeTriggerId
       - makeContentId
+      - createTabsContext
+      - createTabsScope
+      - useRovingFocusGroupScope
+      - TabsProvider
+      - useTabsContext
+      - Tabs
+      - TabsList
+      - TabsTrigger
+      - TabsContent
+
+  - match: |
+      function makeContentId(baseId, value) {
+        return `${baseId}-content-${value}`;
+      }
+      var reactTabsRoot = Tabs,
+        List = TabsList,
+        Trigger = TabsTrigger,
+        Content = TabsContent;
+      var D8 = toESM(requireJsxRuntime());
+    bindings:
+      - reactTabsRoot
+      - List
+      - Trigger
+      - local: Content
+        name: tabsContentAlias

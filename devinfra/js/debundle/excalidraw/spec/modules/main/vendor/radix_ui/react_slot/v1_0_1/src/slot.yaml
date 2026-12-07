@@ -11,3 +11,38 @@ source_matches:
     bindings:
       - local: mergeProps
         name: radixReactSlotV1_0_1MergeProps
+
+  - match: |
+      var radixTabsSlotReact = toESM(requireReact());
+      var radixSlotV1_0_1Slot = EXPR;
+      radixSlotV1_0_1Slot.displayName = "Slot";
+    bindings: [radixSlotV1_0_1Slot]
+
+  - match: |
+      var radixSlotV1_0_1Slot = EXPR;
+      radixSlotV1_0_1Slot.displayName = "Slot";
+    claim_statement: true
+
+  - match: |
+      radixSlotV1_0_1Slot.displayName = "Slot";
+      var radixSlotV1_0_1SlotClone = EXPR;
+      radixSlotV1_0_1SlotClone.displayName = "SlotClone";
+    bindings: [radixSlotV1_0_1SlotClone]
+
+  - match: |
+      var radixSlotV1_0_1Slot = EXPR;
+      radixSlotV1_0_1Slot.displayName = "Slot";
+      var radixSlotV1_0_1SlotClone = EXPR;
+      radixSlotV1_0_1SlotClone.displayName = "SlotClone";
+    claim_statement: true
+
+  - match: |
+      var radixSlotV1_0_1Slottable = ({ children: children }) =>
+        (0, radixTabsSlotReact.createElement)(radixTabsSlotReact.Fragment, null, children);
+    bindings: [radixSlotV1_0_1Slottable]
+
+  - match: |
+      function radixSlotV1_0_1IsSlottable(child) {
+        return (0, radixTabsSlotReact.isValidElement)(child) && child.type === radixSlotV1_0_1Slottable;
+      }
+    bindings: [radixSlotV1_0_1IsSlottable]

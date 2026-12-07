@@ -227,11 +227,20 @@ import_order:
     - vendor/tunnel_rat/dist/index
     - generated/interop/editor_panels
     - vendor/babel/runtime/helpers/esm/extends
+    - generated/interop/radix_tabs
     - vendor/radix_ui/primitive/v1_0_0/src/primitive
+    - vendor/radix_ui/react_context/v1_0_0/src/createcontext
     - vendor/radix_ui/react_compose_refs/v1_0_0/src/composerefs
     - vendor/radix_ui/react_slot/v1_0_1/src/slot
+    - vendor/radix_ui/react_collection/v1_0_1/src/collection
+    - vendor/radix_ui/primitive_runtime
     - vendor/radix_ui/react_primitive/v1_0_1/src/primitive
+    - vendor/radix_ui/react_use_callback_ref/v1_0_0/src/usecallbackref
+    - vendor/radix_ui/react_use_controllable_state/v1_0_0/src/usecontrollablestate
+    - vendor/radix_ui/react_direction/v1_0_0/src/direction
     - vendor/radix_ui/react_roving_focus/v1_0_2/src/rovingfocusgroup
+    - vendor/radix_ui/react_presence/v1_0_0/src/runtime
+    - vendor/radix_ui/react_presence/v1_0_0/src/usestatemachine
     - vendor/radix_ui/react_presence/v1_0_0/src/presence
     - vendor/radix_ui/react_tabs/v1_0_2/src/tabs
     - vendor/_excalidraw/laser_pointer/dist/src/index
