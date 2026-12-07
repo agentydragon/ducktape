@@ -20,3 +20,30 @@ source_matches:
   - match: |
       var polyLineFromCurve = (curve, segments=10) => { STMT_LIST; };
     bindings: [polyLineFromCurve]
+
+  - match: |
+      var isPointOnShape = (point, shape, tolerance = 0) => {
+        switch (shape.type) {
+          case CASE_REST:
+          case "polyline": return pointOnPolyline(point, shape.data, tolerance);
+          case "curve": return pointOnCurve(point, shape.data, tolerance);
+          case "polycurve": return pointOnPolycurve(point, shape.data, tolerance);
+          default: throw Error(`shape ${shape} is not implemented`);
+        }
+      };
+    bindings: [isPointOnShape]
+
+  - match: |
+      var pointOnPolycurve = (point, polycurve, tolerance) =>
+        polycurve.some((curve) => pointOnCurve(point, curve, tolerance));
+    bindings: [pointOnPolycurve]
+
+  - match: |
+      var pointOnCurve = (point, curve, tolerance) =>
+        pointOnPolyline(point, polyLineFromCurve(curve), tolerance);
+    bindings: [pointOnCurve]
+
+  - match: |
+      var pointOnPolyline = (point, polyline, tolerance = 1e-4) =>
+        polyline.some((line) => pointOnLineSegment(point, line, tolerance));
+    bindings: [pointOnPolyline]
