@@ -49,23 +49,9 @@ func (g fixture) access() AccessKey {
 func (g fixture) subject(t *testing.T, number int64) SubjectKey {
 	t.Helper()
 	key := SubjectKey{RepositoryID: g.repository, Kind: "pull_request", Key: fmt.Sprint(number)}
-	g.exec(t, `INSERT INTO github_subject (repository_id, kind, subject_key, generation)
+	postgres.Exec(t, g.db, `INSERT INTO github_subject (repository_id, kind, subject_key, generation)
 		VALUES ($1, $2, $3, 0) ON CONFLICT DO NOTHING`, key.RepositoryID, key.Kind, key.Key)
 	return key
-}
-
-func (g fixture) exec(t *testing.T, query string, args ...any) {
-	t.Helper()
-	postgres.Exec(t, g.db, query, args...)
-}
-
-func (g fixture) count(t *testing.T, query string, args ...any) int64 {
-	t.Helper()
-	var count int64
-	if err := g.db.QueryRowContext(t.Context(), query, args...).Scan(&count); err != nil {
-		t.Fatal(err)
-	}
-	return count
 }
 
 func (g fixture) status(t *testing.T, subject SubjectKey) Status {

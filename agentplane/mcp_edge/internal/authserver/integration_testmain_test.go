@@ -429,11 +429,6 @@ func must2[T, U any](first T, second U, err error) func(*testing.T) (T, U) {
 	}
 }
 
-func (h *harness) exec(t *testing.T, query string, args ...any) {
-	t.Helper()
-	postgres.Exec(t, h.db, query, args...)
-}
-
 // request is an authorization request a client makes.
 type request struct {
 	clientID, redirectURI, verifier, state string

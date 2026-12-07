@@ -34,7 +34,7 @@ func TestAGitHubSubscriptionIsBoundToTheAccessItWasAuthorizedUnder(t *testing.T)
 	if _, err := f.Subscribe(t.Context(), f.incarnation(), f.body("actions"), sourceadapter.GitHubAuthorization{Access: access}); err == nil {
 		t.Error("an Actions subscription was created bound to GitHub access")
 	}
-	if subscriptions := f.count(t, `SELECT count(*) FROM subscription WHERE owner_identity_name = $1 AND owner_identity_uid = $2`, f.identity.Name, f.identity.UID); subscriptions != 0 {
+	if subscriptions := postgres.Count(t, f.db, `SELECT count(*) FROM subscription WHERE owner_identity_name = $1 AND owner_identity_uid = $2`, f.identity.Name, f.identity.UID); subscriptions != 0 {
 		t.Fatalf("%d subscriptions, want none", subscriptions)
 	}
 }
@@ -59,14 +59,14 @@ func TestSubscriptionsShareTheRowsOfTheirGrantAndSubject(t *testing.T) {
 			[]any{g.app, g.repository},
 		},
 	} {
-		if got := g.count(t, row.query, row.args...); got != 1 {
+		if got := postgres.Count(t, g.db, row.query, row.args...); got != 1 {
 			t.Errorf("%d %s rows, want 1", got, name)
 		}
 	}
-	if got := g.count(t, `SELECT count(*) FROM github_subject WHERE repository_id = $1`, g.repository); got != 2 {
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_subject WHERE repository_id = $1`, g.repository); got != 2 {
 		t.Errorf("%d subject rows, want 2", got)
 	}
-	if got := g.count(t, `SELECT count(*) FROM subscription WHERE github_app_id = $1`, g.app); got != 3 {
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM subscription WHERE github_app_id = $1`, g.app); got != 3 {
 		t.Errorf("%d subscriptions, want 3", got)
 	}
 
@@ -188,7 +188,7 @@ func TestADueSubscriptionCarriesTheGitHubAccessItWasAuthorizedUnder(t *testing.T
 	}
 
 	actions := g.subscribe(t, g.body("actions"))
-	g.exec(t, `UPDATE subscription SET cancelled = true WHERE id = $1`, subscription.ID)
+	postgres.Exec(t, g.db, `UPDATE subscription SET cancelled = true WHERE id = $1`, subscription.ID)
 	actionsClaim := g.claimSubscription(t, actions.ID)
 	if due, err = g.Source(t.Context(), actionsClaim); err != nil || due == nil {
 		t.Fatalf("sourceadapter.Source of an Actions subscription = %+v, %v", due, err)

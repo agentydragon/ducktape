@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	githubtesting "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/testing"
@@ -48,7 +50,7 @@ func (g githubFixture) pollCommitObservations(t *testing.T, subject githubstate.
 		t.Fatal(err)
 	}
 	if lease == nil {
-		g.exec(t, `UPDATE github_commit_refresh SET last_success_at = now() - interval '11 minutes', next_attempt = NULL, claim = NULL, claim_until = NULL
+		postgres.Exec(t, g.db, `UPDATE github_commit_refresh SET last_success_at = now() - interval '11 minutes', next_attempt = NULL, claim = NULL, claim_until = NULL
 			WHERE app_id = $1 AND installation_id = $2 AND repository_id = $3 AND subject_key = $4 AND event = $5`,
 			g.app, g.installation, subject.RepositoryID, subject.Key, string(event))
 		lease, err = g.state.Acquire(t.Context(), key)
@@ -120,7 +122,7 @@ func TestGitHubCheckRunPollWebhookDedupAndLateSnapshot(t *testing.T) {
 				g.pollCheckRuns(t, first.Subject, []githubmodel.CheckRun{pollRun})
 				g.ingest(t, normalizedCheckRunDelivery(g, run))
 			}
-			if got := g.count(t, `SELECT count(*) FROM github_commit_event WHERE app_id = $1 AND event = 'check_run'`, g.app); got != 1 {
+			if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_commit_event WHERE app_id = $1 AND event = 'check_run'`, g.app); got != 1 {
 				t.Fatalf("deduplicated transitions = %d, want one", got)
 			}
 			for _, sub := range []githubSubscription{first, second} {
@@ -316,7 +318,7 @@ func TestGitHubCommitStatusIDsContextsAndCheckRunReruns(t *testing.T) {
 	if currentID != 51 || currentState != string(githubmodel.CommitStatusSuccess) {
 		t.Errorf("current status = %d/%s, want 51/success", currentID, currentState)
 	}
-	if got := g.count(t, `SELECT count(*) FROM github_commit_current WHERE app_id = $1 AND event = 'status'`, g.app); got != 2 {
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_commit_current WHERE app_id = $1 AND event = 'status'`, g.app); got != 2 {
 		t.Errorf("current contexts = %d, want two", got)
 	}
 
@@ -328,7 +330,7 @@ func TestGitHubCommitStatusIDsContextsAndCheckRunReruns(t *testing.T) {
 	}{{githubmodel.CheckRunCompleted, "success"}, {githubmodel.CheckRunInProgress, ""}, {githubmodel.CheckRunCompleted, "failure"}} {
 		g.ingest(t, normalizedCheckRunDelivery(g, checkRunObservation(g, commitC, state.status, state.conclusion)))
 	}
-	if got := g.count(t, `SELECT count(*) FROM github_commit_event WHERE app_id = $1 AND repository_id = $2 AND event = 'check_run'`, g.app, g.repository); got != 3 {
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_commit_event WHERE app_id = $1 AND repository_id = $2 AND event = 'check_run'`, g.app, g.repository); got != 3 {
 		t.Errorf("same run A-B-A events = %d, want three", got)
 	}
 }
@@ -380,12 +382,12 @@ func TestGitHubCommitRefreshFencesAndCategoryIndependence(t *testing.T) {
 				t.Fatalf("other event category fenced the lease: %v", err)
 			}
 			if test.name == "same-category check-run webhook fences poll" {
-				if got := g.count(t, `SELECT count(*) FROM github_commit_event WHERE app_id = $1 AND event = 'check_run'`, g.app); got != 1 {
+				if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_commit_event WHERE app_id = $1 AND event = 'check_run'`, g.app); got != 1 {
 					t.Errorf("same-category events after stale poll = %d, want only the webhook fact", got)
 				}
 			}
 			if test.revoke {
-				if got := g.count(t, `SELECT count(*) FROM github_commit_event WHERE app_id = $1`, g.app); got != 0 {
+				if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_commit_event WHERE app_id = $1`, g.app); got != 0 {
 					t.Errorf("events after access revocation = %d, want none", got)
 				}
 			}
@@ -406,18 +408,18 @@ func TestGitHubCommitObservationRetentionKeepsCurrentAndMailboxCopies(t *testing
 	}
 	g.ingest(t, normalizedCheckRunDelivery(g, checkRunObservation(g, commitB, githubmodel.CheckRunCompleted, "success")))
 	cutoff := time.Now().Add(-24 * time.Hour)
-	g.exec(t, `UPDATE github_commit_event SET created_at = $2 WHERE app_id = $1`, g.app, cutoff.Add(-time.Hour))
-	g.exec(t, `UPDATE github_commit_current SET payload = jsonb_set(payload, '{observedAt}', to_jsonb($2::timestamptz)) WHERE app_id = $1`, g.app, cutoff.Add(-time.Hour))
+	postgres.Exec(t, g.db, `UPDATE github_commit_event SET created_at = $2 WHERE app_id = $1`, g.app, cutoff.Add(-time.Hour))
+	postgres.Exec(t, g.db, `UPDATE github_commit_current SET payload = jsonb_set(payload, '{observedAt}', to_jsonb($2::timestamptz)) WHERE app_id = $1`, g.app, cutoff.Add(-time.Hour))
 	if err := g.coordinator.Cleanup(t.Context(), cutoff); err != nil {
 		t.Fatal(err)
 	}
-	if got := g.count(t, `SELECT count(*) FROM github_commit_event WHERE app_id = $1`, g.app); got != 0 {
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_commit_event WHERE app_id = $1`, g.app); got != 0 {
 		t.Errorf("retained event log rows = %d", got)
 	}
-	if got := g.count(t, `SELECT count(*) FROM github_commit_current WHERE app_id = $1 AND head_sha = $2`, g.app, commitA); got != 1 {
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_commit_current WHERE app_id = $1 AND head_sha = $2`, g.app, commitA); got != 1 {
 		t.Errorf("current head rows = %d, want one", got)
 	}
-	if got := g.count(t, `SELECT count(*) FROM github_commit_current WHERE app_id = $1 AND head_sha = $2`, g.app, commitB); got != 0 {
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_commit_current WHERE app_id = $1 AND head_sha = $2`, g.app, commitB); got != 0 {
 		t.Errorf("obsolete head rows = %d, want none", got)
 	}
 	if got := len(commitObservationEntries(t, g.entries(t, sub.SessionID))); got != 1 {

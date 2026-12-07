@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/facts"
@@ -74,7 +76,7 @@ func (g githubFixture) links(t *testing.T, position int64) []string {
 
 func (g githubFixture) deliveries(t *testing.T) int {
 	t.Helper()
-	return g.count(t, `SELECT count(*) FROM github_delivery WHERE app_id = $1`, g.app)
+	return postgres.Count(t, g.db, `SELECT count(*) FROM github_delivery WHERE app_id = $1`, g.app)
 }
 
 func TestRedeliveryStoresNothingAndReusedIDIsRefused(t *testing.T) {
@@ -112,7 +114,7 @@ func TestLegacyReceiptIsSkippedButRetainedThroughBodyExpiry(t *testing.T) {
 		`{"action":"created","repository":{"id":%d,"full_name":%q,"private":true},"issue":{"number":7,"title":"Question","pull_request":{"url":"https://github.test/pr/7"}},"comment":{"id":99,"body":"original comment text","html_url":"https://github.test/comment/99","user":{"id":3,"login":"alice","email":"omit"}},"private_data":"omit"}`,
 		g.repository, testRepositoryName,
 	))
-	g.exec(t, `UPDATE github_delivery SET payload = $2::jsonb, fact = 'null'::jsonb WHERE app_id = $1 AND delivery_id = $3`,
+	postgres.Exec(t, g.db, `UPDATE github_delivery SET payload = $2::jsonb, fact = 'null'::jsonb WHERE app_id = $1 AND delivery_id = $3`,
 		g.app, string(raw), ingest.DeliveryID)
 	var originalPosition int64
 	var originalDigest []byte
@@ -120,7 +122,7 @@ func TestLegacyReceiptIsSkippedButRetainedThroughBodyExpiry(t *testing.T) {
 		g.app, ingest.DeliveryID).Scan(&originalPosition, &originalDigest); err != nil {
 		t.Fatal(err)
 	}
-	originalSubjects := g.count(t, `SELECT count(*) FROM github_delivery_subject WHERE delivery_position = $1`, originalPosition)
+	originalSubjects := postgres.Count(t, g.db, `SELECT count(*) FROM github_delivery_subject WHERE delivery_position = $1`, originalPosition)
 
 	if err := g.reconcile(t, g.claimSubscription(t, sub.ID), sub); err != nil {
 		t.Fatal("reconcile legacy receipt:", err)
@@ -140,7 +142,7 @@ func TestLegacyReceiptIsSkippedButRetainedThroughBodyExpiry(t *testing.T) {
 		t.Fatalf("matching changed receipt identity: position=%d (before %d), digest=%x (before %x)",
 			position, originalPosition, digest, originalDigest)
 	}
-	if got := g.count(t, `SELECT count(*) FROM github_delivery_subject WHERE delivery_position = $1`, position); got != originalSubjects {
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_delivery_subject WHERE delivery_position = $1`, position); got != originalSubjects {
 		t.Fatalf("matching changed subject links: got %d, want %d", got, originalSubjects)
 	}
 	jsonassert.RequireEqual(t, retainedBody, raw)
@@ -169,7 +171,7 @@ func TestLegacyReceiptIsSkippedButRetainedThroughBodyExpiry(t *testing.T) {
 			cleanupPosition, originalPosition, cleanupDigest, originalDigest)
 	}
 	jsonassert.RequireEqual(t, retainedFact, fact)
-	if got := g.count(t, `SELECT count(*) FROM github_delivery_subject WHERE delivery_position = $1`, position); got != originalSubjects {
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_delivery_subject WHERE delivery_position = $1`, position); got != originalSubjects {
 		t.Fatalf("body cleanup changed subject links: got %d, want %d", got, originalSubjects)
 	}
 }
@@ -264,7 +266,7 @@ func TestInstallationEventNamingNoRepositoryIsStoredWithoutOne(t *testing.T) {
 	if stored.repository.Valid {
 		t.Errorf("repository_id = %d, want none", stored.repository.Int64)
 	}
-	if got := g.count(t, `SELECT count(*) FROM github_installation WHERE app_id = $1 AND installation_id = $2`, g.app, g.installation); got != 1 {
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_installation WHERE app_id = $1 AND installation_id = $2`, g.app, g.installation); got != 1 {
 		t.Errorf("%d installation rows, want 1", got)
 	}
 }
@@ -309,8 +311,8 @@ func TestInstallationEventsInvalidateWhatWasLearnedUnderTheInstallation(t *testi
 			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
 			g.refreshSubject(t, sub.Subject, g.validate(t, g.access()))
 			// A refresh in flight holds a lease on each.
-			g.exec(t, `UPDATE github_repository_access SET claim = gen_random_uuid(), claim_until = now() + interval '30 seconds' WHERE app_id = $1`, g.app)
-			g.exec(t, `UPDATE github_subject SET claim = gen_random_uuid(), claim_until = now() + interval '30 seconds' WHERE repository_id = $1`, g.repository)
+			postgres.Exec(t, g.db, `UPDATE github_repository_access SET claim = gen_random_uuid(), claim_until = now() + interval '30 seconds' WHERE app_id = $1`, g.app)
+			postgres.Exec(t, g.db, `UPDATE github_subject SET claim = gen_random_uuid(), claim_until = now() + interval '30 seconds' WHERE repository_id = $1`, g.repository)
 			before := g.invalidationState(t, sub.Subject)
 			if before.accessValidUntil == nil || before.subjectLastSuccess == nil || before.claims != 2 {
 				t.Fatalf("state before = %+v, want a validated grant and a refreshed subject, both leased", before)
@@ -402,16 +404,16 @@ func TestIngestMakesTheAppsActiveSourcesDueAndLeavesOthersAlone(t *testing.T) {
 	otherApp := newGitHubFixtureWithStoreFixture(t, fixtureForDatabase(t, g.db, g.databaseURL, defaultQuotas()))
 	foreign := otherApp.follow(t, source, "other-app")
 
-	g.exec(t, `UPDATE subscription SET cancelled = true WHERE id = $1`, cancelled.ID)
-	g.exec(t, `UPDATE subscription SET expires_at = now() - interval '1 minute' WHERE id = $1`, expired.ID)
-	g.exec(t, `
+	postgres.Exec(t, g.db, `UPDATE subscription SET cancelled = true WHERE id = $1`, cancelled.ID)
+	postgres.Exec(t, g.db, `UPDATE subscription SET expires_at = now() - interval '1 minute' WHERE id = $1`, expired.ID)
+	postgres.Exec(t, g.db, `
 		UPDATE subscription SET error = 'rate limited', error_kind = 'rate_limited', error_since = now(), error_observed_at = now(),
 			next_attempt = now() + interval '1 hour' WHERE id = $1`, backedOff.ID)
 	later := time.Now().Add(24 * time.Hour)
 	for _, sub := range []githubSubscription{idle, cancelled, expired} {
-		g.exec(t, `UPDATE subscription SET next_attempt = $2 WHERE id = $1`, sub.ID, later)
+		postgres.Exec(t, g.db, `UPDATE subscription SET next_attempt = $2 WHERE id = $1`, sub.ID, later)
 	}
-	g.exec(t, `UPDATE subscription SET next_attempt = $2 WHERE id = $1`, foreign.ID, later)
+	postgres.Exec(t, g.db, `UPDATE subscription SET next_attempt = $2 WHERE id = $1`, foreign.ID, later)
 	backoff := g.wakeState(t, backedOff).nextAttempt
 	unaffected := map[string]githubSubscription{"cancelled": cancelled, "expired": expired, "another App's": foreign}
 	was := map[string]wakeState{}
@@ -460,12 +462,12 @@ func TestPublicationFailureRollsBackTheGitHubDeliveryAndWake(t *testing.T) {
 	g := newGitHubFixture(t)
 	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
 	before := g.wakeState(t, sub)
-	g.exec(t, `
+	postgres.Exec(t, g.db, `
 		CREATE FUNCTION reject_mailbox_publication() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN
 			RAISE EXCEPTION 'simulated source wake publication failure';
 		END $$`)
-	g.exec(t, fmt.Sprintf(`CREATE TRIGGER reject_mailbox_publication BEFORE UPDATE ON subscription
+	postgres.Exec(t, g.db, fmt.Sprintf(`CREATE TRIGGER reject_mailbox_publication BEFORE UPDATE ON subscription
 		FOR EACH ROW WHEN (OLD.id = '%s') EXECUTE FUNCTION reject_mailbox_publication()`, sub.ID))
 	t.Cleanup(func() {
 		for _, statement := range []string{"DROP TRIGGER reject_mailbox_publication ON subscription", "DROP FUNCTION reject_mailbox_publication()"} {
@@ -522,7 +524,7 @@ func TestStoredDeliveriesAreWhatPythonStores(t *testing.T) {
 			}
 			for _, subject := range ingest.Subjects {
 				for _, revision := range ingest.Revisions {
-					if got := g.count(t, `
+					if got := postgres.Count(t, g.db, `
 						SELECT count(*) FROM github_subject_revision
 						WHERE repository_id = $1 AND kind = $2 AND subject_key = $3 AND head_repository_id = $4 AND sha = $5`,
 						subject.RepositoryID, subject.Kind, subject.Key, revision.Repository.ID, revision.SHA); got != 1 {
@@ -548,13 +550,13 @@ func (g githubFixture) pythonStored(t *testing.T, ingest githubstate.Ingest) {
 	if err != nil {
 		t.Fatal("project compact fact:", err)
 	}
-	g.exec(t, `INSERT INTO github_installation (app_id, installation_id, generation) VALUES ($1, $2, 0) ON CONFLICT DO NOTHING`, ingest.AppID, ingest.InstallationID)
+	postgres.Exec(t, g.db, `INSERT INTO github_installation (app_id, installation_id, generation) VALUES ($1, $2, 0) ON CONFLICT DO NOTHING`, ingest.AppID, ingest.InstallationID)
 	var repository sql.NullInt64
 	if ingest.Repository != nil {
 		repository = sql.NullInt64{Int64: ingest.Repository.ID, Valid: true}
-		g.exec(t, `INSERT INTO github_repository (repository_id, full_name) VALUES ($1, $2) ON CONFLICT DO NOTHING`, ingest.Repository.ID, ingest.Repository.Name)
+		postgres.Exec(t, g.db, `INSERT INTO github_repository (repository_id, full_name) VALUES ($1, $2) ON CONFLICT DO NOTHING`, ingest.Repository.ID, ingest.Repository.Name)
 	}
-	g.exec(t, `
+	postgres.Exec(t, g.db, `
 		INSERT INTO github_delivery (app_id, delivery_id, installation_id, repository_id, event, action, head_sha, digest, payload, fact)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb)`,
 		ingest.AppID, ingest.DeliveryID, ingest.InstallationID, repository, ingest.Event, ingest.Action, ingest.HeadSHA, ingest.Digest,
@@ -599,11 +601,11 @@ func TestGitHubRetentionDeletesReceiptsAndLinksButPreservesMailboxCopies(t *test
 	}
 	_, position := g.storedDelivery(t, g.app, delivered.DeliveryID)
 	cutoff := time.Now().UTC().Add(-7 * 24 * time.Hour).Truncate(time.Microsecond)
-	g.exec(t, `UPDATE github_delivery SET received_at = $2 WHERE position = $1`, position, cutoff.Add(-time.Second))
+	postgres.Exec(t, g.db, `UPDATE github_delivery SET received_at = $2 WHERE position = $1`, position, cutoff.Add(-time.Second))
 	missed := g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("expired before matching"))
-	g.exec(t, `UPDATE github_delivery SET received_at = $2 WHERE delivery_id = $1`, missed.DeliveryID, cutoff.Add(-time.Second))
+	postgres.Exec(t, g.db, `UPDATE github_delivery SET received_at = $2 WHERE delivery_id = $1`, missed.DeliveryID, cutoff.Add(-time.Second))
 	boundary := g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("boundary"))
-	g.exec(t, `UPDATE github_delivery SET received_at = $2 WHERE delivery_id = $1`, boundary.DeliveryID, cutoff)
+	postgres.Exec(t, g.db, `UPDATE github_delivery SET received_at = $2 WHERE delivery_id = $1`, boundary.DeliveryID, cutoff)
 	g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("recent"))
 	if err := g.coordinator.Cleanup(t.Context(), cutoff); err != nil {
 		t.Fatal(err)
@@ -636,7 +638,7 @@ func TestGitHubRetentionDeletesReceiptsAndLinksButPreservesMailboxCopies(t *test
 func TestGitHubRetentionBoundsEachDeletionBatch(t *testing.T) {
 	g := newGitHubFixture(t)
 	seed := g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7))
-	g.exec(t, `INSERT INTO github_delivery
+	postgres.Exec(t, g.db, `INSERT INTO github_delivery
 		(app_id, delivery_id, installation_id, event, digest, payload, fact, received_at)
 		SELECT app_id, gen_random_uuid(), installation_id, event, digest, payload, fact, now() - interval '8 days'
 		FROM github_delivery CROSS JOIN generate_series(1,1001) WHERE delivery_id = $1`, seed.DeliveryID)

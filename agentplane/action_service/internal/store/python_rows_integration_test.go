@@ -7,6 +7,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
@@ -22,13 +24,13 @@ func (f fixture) insertRequest(t *testing.T, id uuid.UUID, owner ServiceAccount,
 	if err := json.Unmarshal(stored.Action, &action); err != nil {
 		t.Fatal(err)
 	}
-	f.exec(t, `
+	postgres.Exec(t, f.db, `
 		INSERT INTO action_request (id, idempotency_key, action_group, action_name, arguments, title, description,
 			caller_namespace, caller_name, state, version, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, 'decision_pending', 1, now(), now())`,
 		id, key, action.Group, action.Name, string(stored.Arguments), stored.Title, stored.Description, owner.Namespace,
 		owner.Name)
-	f.exec(t, `INSERT INTO action_event (request_id, sequence, state, at) VALUES ($1, 1, 'decision_pending', now())`, id)
+	postgres.Exec(t, f.db, `INSERT INTO action_event (request_id, sequence, state, at) VALUES ($1, 1, 'decision_pending', now())`, id)
 }
 
 var minimalRequest = storedRequest{
@@ -87,7 +89,7 @@ func TestRequestsPythonStoredAreReadAndWrittenBack(t *testing.T) {
 				t.Errorf("typed action identity = %q/%q, want %q/%q", group, name, sent.Action.Group, sent.Action.Name)
 			}
 			sameJSON(t, f.document(t, `SELECT arguments FROM action_request WHERE id = $1`, written.ID), vector.Stored.Arguments)
-			if f.count(t, `SELECT count(*) FROM action_request WHERE id = $1 AND title = $2 AND description IS NOT DISTINCT FROM $3`,
+			if postgres.Count(t, f.db, `SELECT count(*) FROM action_request WHERE id = $1 AND title = $2 AND description IS NOT DISTINCT FROM $3`,
 				written.ID, vector.Stored.Title, vector.Stored.Description) != 1 {
 				t.Errorf("the title and description were not stored as Python stored them")
 			}
@@ -107,12 +109,12 @@ func (f fixture) decideAsPython(t *testing.T, id uuid.UUID, evidence json.RawMes
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.exec(t, `
+	postgres.Exec(t, f.db, `
 		INSERT INTO action_decision (id, request_id, verdict, provider, idempotency_key, decided_at, reason_code, policy_evidence_proto)
 		VALUES ($1, $2, 'deny', 'action_policy_set', $3, now(), 'test_unnamed_reason', $4)`,
 		uuid.New(), id, "auto:"+id.String(), encoded)
-	f.exec(t, `UPDATE action_request SET state = 'denied', version = 2, updated_at = now(), history_at = now() WHERE id = $1`, id)
-	f.exec(t, `INSERT INTO action_event (request_id, sequence, state, at) VALUES ($1, 2, 'denied', now())`, id)
+	postgres.Exec(t, f.db, `UPDATE action_request SET state = 'denied', version = 2, updated_at = now(), history_at = now() WHERE id = $1`, id)
+	postgres.Exec(t, f.db, `INSERT INTO action_event (request_id, sequence, state, at) VALUES ($1, 2, 'denied', now())`, id)
 }
 
 func TestPolicyEvidencePythonStoredIsReadAndWrittenBack(t *testing.T) {
@@ -163,7 +165,7 @@ func TestAbsentValuesAreWrittenAsNull(t *testing.T) {
 			WHERE result IS NULL AND error IS NULL AND started_at IS NULL AND completed_at IS NULL AND executor_id IS NULL
 				AND lease_token IS NULL AND lease_expires_at IS NULL AND reconciled_at IS NULL`, 1},
 	} {
-		if got := f.count(t, test.query); got != test.rows {
+		if got := postgres.Count(t, f.db, test.query); got != test.rows {
 			t.Errorf("%s: %d rows hold only NULLs for what is absent, want %d", test.name, got, test.rows)
 		}
 	}
@@ -172,7 +174,7 @@ func TestAbsentValuesAreWrittenAsNull(t *testing.T) {
 func TestAJSONNullIsAnAbsentValue(t *testing.T) {
 	f := newFixture(t)
 	allowed := f.allowed(t, caller, "json-null")
-	f.exec(t, `UPDATE action_execution SET state = 'succeeded', result = 'null'::jsonb, error = 'null'::jsonb WHERE request_id = $1`, allowed.ID)
+	postgres.Exec(t, f.db, `UPDATE action_execution SET state = 'succeeded', result = 'null'::jsonb, error = 'null'::jsonb WHERE request_id = $1`, allowed.ID)
 
 	read := f.get(t, allowed.ID)
 	if read.Execution.Result != nil || read.Execution.Error != nil {
@@ -188,13 +190,13 @@ func TestAJSONNullIsAnAbsentValue(t *testing.T) {
 func (f fixture) insertAllowedAsPython(t *testing.T, key string) uuid.UUID {
 	t.Helper()
 	id := f.insertMinimalRequest(t, caller.Account, key)
-	f.exec(t, `
+	postgres.Exec(t, f.db, `
 		INSERT INTO action_decision (id, request_id, verdict, provider, operator_issuer, operator_subject, idempotency_key, decided_at)
 		VALUES ($1, $2, 'allow', 'human_operator', $3, $4, $5, now())`,
 		uuid.New(), id, operator.Issuer, operator.Subject, "python-decision-"+key)
-	f.exec(t, `UPDATE action_request SET state = 'allowed', version = 2, updated_at = now(), history_at = now() WHERE id = $1`, id)
-	f.exec(t, `INSERT INTO action_event (request_id, sequence, state, at) VALUES ($1, 2, 'allowed', now())`, id)
-	f.exec(t, `INSERT INTO action_execution (id, request_id, state, created_at) VALUES ($1, $2, 'pending_dispatch', now())`, uuid.New(), id)
+	postgres.Exec(t, f.db, `UPDATE action_request SET state = 'allowed', version = 2, updated_at = now(), history_at = now() WHERE id = $1`, id)
+	postgres.Exec(t, f.db, `INSERT INTO action_event (request_id, sequence, state, at) VALUES ($1, 2, 'allowed', now())`, id)
+	postgres.Exec(t, f.db, `INSERT INTO action_execution (id, request_id, state, created_at) VALUES ($1, $2, 'pending_dispatch', now())`, uuid.New(), id)
 	return id
 }
 
@@ -203,11 +205,11 @@ func (f fixture) insertInFlightAsPython(t *testing.T, key string, states []strin
 	t.Helper()
 	id := f.insertAllowedAsPython(t, key)
 	for i, state := range states {
-		f.exec(t, `INSERT INTO action_event (request_id, sequence, state, at) VALUES ($1, $2, $3, now())`, id, 3+i, state)
+		postgres.Exec(t, f.db, `INSERT INTO action_event (request_id, sequence, state, at) VALUES ($1, $2, $3, now())`, id, 3+i, state)
 	}
 	last := states[len(states)-1]
-	f.exec(t, `UPDATE action_request SET state = $2, version = $3, updated_at = now() WHERE id = $1`, id, last, 2+len(states))
-	f.exec(t, `
+	postgres.Exec(t, f.db, `UPDATE action_request SET state = $2, version = $3, updated_at = now() WHERE id = $1`, id, last, 2+len(states))
+	postgres.Exec(t, f.db, `
 		UPDATE action_execution
 		SET state = $2, executor_id = $3, lease_token = $4, lease_expires_at = now() - interval '1 minute',
 			error = $5::jsonb
@@ -276,13 +278,13 @@ func TestRequestsPythonWroteCanBeDecidedAndCancelled(t *testing.T) {
 func TestTypedReadersRejectInvalidPresentProtobuf(t *testing.T) {
 	f := newFixture(t)
 	actorRequest := f.submit(t, caller, "invalid-actor-proto")
-	f.exec(t, `UPDATE action_event SET actor_proto = $3 WHERE request_id = $1 AND sequence = $2`,
+	postgres.Exec(t, f.db, `UPDATE action_event SET actor_proto = $3 WHERE request_id = $1 AND sequence = $2`,
 		actorRequest.ID, 1, []byte{0x78, 0x01})
 	if _, err := f.Events(t.Context(), actorRequest.ID, operator, EventsFilter{}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("an actor protobuf without a principal: %v", err)
 	}
-	f.exec(t, `UPDATE action_event SET actor_proto = decode('', 'hex') WHERE request_id = $1 AND sequence = 1`, actorRequest.ID)
-	if f.count(t, `SELECT count(*) FROM action_event WHERE request_id = $1 AND sequence = 1
+	postgres.Exec(t, f.db, `UPDATE action_event SET actor_proto = decode('', 'hex') WHERE request_id = $1 AND sequence = 1`, actorRequest.ID)
+	if postgres.Count(t, f.db, `SELECT count(*) FROM action_event WHERE request_id = $1 AND sequence = 1
 		AND actor_proto IS NOT NULL AND octet_length(actor_proto) = 0`, actorRequest.ID) != 1 {
 		t.Fatal("fixture did not store an empty, non-NULL actor protobuf")
 	}
@@ -297,12 +299,12 @@ func TestTypedReadersRejectInvalidPresentProtobuf(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.exec(t, `UPDATE action_decision SET policy_evidence_proto = $2 WHERE request_id = $1`, evidenceRequest.ID, unknownEvidence)
+	postgres.Exec(t, f.db, `UPDATE action_decision SET policy_evidence_proto = $2 WHERE request_id = $1`, evidenceRequest.ID, unknownEvidence)
 	if _, err := f.Get(t.Context(), evidenceRequest.ID, operator); err == nil {
 		t.Fatal("an unknown policy-source enum was accepted")
 	}
-	f.exec(t, `UPDATE action_decision SET policy_evidence_proto = decode('', 'hex') WHERE request_id = $1`, evidenceRequest.ID)
-	if f.count(t, `SELECT count(*) FROM action_decision WHERE request_id = $1
+	postgres.Exec(t, f.db, `UPDATE action_decision SET policy_evidence_proto = decode('', 'hex') WHERE request_id = $1`, evidenceRequest.ID)
+	if postgres.Count(t, f.db, `SELECT count(*) FROM action_decision WHERE request_id = $1
 		AND policy_evidence_proto IS NOT NULL AND octet_length(policy_evidence_proto) = 0`, evidenceRequest.ID) != 1 {
 		t.Fatal("fixture did not store an empty, non-NULL policy evidence protobuf")
 	}

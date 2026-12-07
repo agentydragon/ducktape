@@ -133,7 +133,7 @@ func TestTheCallbackSendsACodeOnlyForASignInOfThePinnedOperator(t *testing.T) {
 			})
 		}, "access_denied", upstreamUnverified},
 		{"an expired authorization", func(t *testing.T, r request) {
-			h.exec(t, `UPDATE oauth_authorization SET expires_at = now() - interval '1 second'`)
+			postgres.Exec(t, h.db, `UPDATE oauth_authorization SET expires_at = now() - interval '1 second'`)
 		}, "access_denied", authorizationExpiry},
 	}
 	for _, refused := range refusals {

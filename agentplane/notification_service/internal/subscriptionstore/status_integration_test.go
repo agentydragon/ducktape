@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/google/uuid"
 )
@@ -22,7 +24,7 @@ func TestSessionSubscriptionsShowEachSubscriptionAndWhenItsSourceIsNextRead(t *t
 	cancelled := f.subscribeIn(t, "cancelled", session)
 	f.cancel(t, cancelled.ID)
 	for _, id := range []uuid.UUID{failing.ID, cancelled.ID} {
-		f.exec(t, `
+		postgres.Exec(t, f.db, `
 			UPDATE subscription SET error = 'Actions Service unavailable', error_kind = 'unavailable',
 				error_since = now() - interval '2 minutes', error_observed_at = now(), next_attempt = now() + interval '1 minute'
 			WHERE id = $1`, id)

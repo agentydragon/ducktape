@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
@@ -30,8 +32,8 @@ func TestReviewsRepairAMissedWebhookAfterRestartAndShareTheRead(t *testing.T) {
 		t.Fatalf("initial entries = %d, want no reviews", len(entries))
 	}
 	h.fake.Respond(reviewsPath, http.StatusOK, nil, reviewList("APPROVED"))
-	h.exec(`UPDATE github_review_refresh SET last_success_at = now() - interval '20 minutes'`)
-	h.exec(`UPDATE subscription SET next_attempt = now()`)
+	postgres.Exec(h.t, h.db, `UPDATE github_review_refresh SET last_success_at = now() - interval '20 minutes'`)
+	postgres.Exec(h.t, h.db, `UPDATE subscription SET next_attempt = now()`)
 	h.restart()
 	h.reconcileAll(claim)
 	entries := h.page(first.SessionID).Entries
@@ -54,8 +56,8 @@ func TestReviewsRepairAMissedWebhookAfterRestartAndShareTheRead(t *testing.T) {
 		t.Fatalf("review reads = %d, want initial plus one shared refresh", got)
 	}
 	h.fake.Respond(reviewsPath, http.StatusOK, nil, reviewList("DISMISSED"))
-	h.exec(`UPDATE github_review_refresh SET last_success_at = now() - interval '20 minutes'`)
-	h.exec(`UPDATE subscription SET next_attempt = now()`)
+	postgres.Exec(h.t, h.db, `UPDATE github_review_refresh SET last_success_at = now() - interval '20 minutes'`)
+	postgres.Exec(h.t, h.db, `UPDATE subscription SET next_attempt = now()`)
 	h.reconcileAll(claim)
 	if entries := h.page(first.SessionID).Entries; len(entries) != 2 {
 		t.Fatalf("entries = %d, want review plus dismissal", len(entries))
@@ -91,8 +93,8 @@ func TestLifecycleRepairsMissedCloseAndReopenWithActionFilters(t *testing.T) {
 	}
 	for i, state := range []string{"closed", "open"} {
 		h.fake.Respond("/repos/owner/repo/pulls/7", http.StatusOK, nil, fmt.Sprintf(`{"number":7,"state":%q,"merged":false,"base":{"ref":"main","sha":%q},"mergeable":null,"head":{"sha":%q,"repo":{"id":100,"full_name":"owner/repo"}}}`, state, fixture.BaseSHA, fixture.SHA))
-		h.exec(`UPDATE github_subject SET last_success_at = now() - interval '20 minutes', next_attempt = NULL`)
-		h.exec(`UPDATE subscription SET next_attempt = now()`)
+		postgres.Exec(h.t, h.db, `UPDATE github_subject SET last_success_at = now() - interval '20 minutes', next_attempt = NULL`)
+		postgres.Exec(h.t, h.db, `UPDATE subscription SET next_attempt = now()`)
 		h.restart()
 		h.reconcileAll(claim)
 		entries := h.page(subscription.SessionID).Entries
@@ -111,8 +113,8 @@ func TestMergedLifecycleRepairDeduplicatesALateWebhook(t *testing.T) {
 	claim := h.claim()
 	h.reconcileAll(claim)
 	h.fake.Respond("/repos/owner/repo/pulls/7", http.StatusOK, nil, fmt.Sprintf(`{"number":7,"state":"closed","merged":true,"base":{"ref":"main","sha":%q},"mergeable":null,"head":{"sha":%q,"repo":{"id":100,"full_name":"owner/repo"}}}`, fixture.BaseSHA, fixture.SHA))
-	h.exec(`UPDATE github_subject SET last_success_at = now() - interval '20 minutes', next_attempt = NULL`)
-	h.exec(`UPDATE subscription SET next_attempt = now()`)
+	postgres.Exec(h.t, h.db, `UPDATE github_subject SET last_success_at = now() - interval '20 minutes', next_attempt = NULL`)
+	postgres.Exec(h.t, h.db, `UPDATE subscription SET next_attempt = now()`)
 	h.restart()
 	h.reconcileAll(claim)
 	entries := h.page(subscription.SessionID).Entries

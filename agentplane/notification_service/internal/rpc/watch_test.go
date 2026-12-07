@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	pb "github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	"google.golang.org/grpc/codes"
 )
@@ -13,7 +15,7 @@ import (
 func TestSubscriptionWatchUpdatesWhenExpiryFallsDue(t *testing.T) {
 	s := newServer(t)
 	sub := s.subscribe(t, "expires")
-	s.exec(t, `UPDATE subscription SET expires_at = $2 WHERE id = $1`, sub.GetId(), time.Now().Add(2*time.Second))
+	postgres.Exec(t, s.db, `UPDATE subscription SET expires_at = $2 WHERE id = $1`, sub.GetId(), time.Now().Add(2*time.Second))
 	stream, err := s.client.WatchSubscriptions(bearing(t, operatorCaller), &pb.WatchSubscriptionsRequest{SessionId: testSession})
 	if err != nil {
 		t.Fatal(err)

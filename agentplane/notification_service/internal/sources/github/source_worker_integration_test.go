@@ -3,6 +3,8 @@ package github
 import (
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
 )
 
@@ -14,8 +16,8 @@ func TestSourceJobsPublishWithoutADestinationAndStayIdleAfterCacheExpiry(t *test
 		t.Fatalf("bootstrap = %v, %v; want one processed source job", worked, err)
 	}
 	// Cached access and observations becoming stale does not create new source work.
-	h.exec(`UPDATE github_repository_access SET valid_until = now() - interval '1 second'`)
-	h.exec(`UPDATE github_subject SET last_success_at = now() - interval '1 day'`)
+	postgres.Exec(h.t, h.db, `UPDATE github_repository_access SET valid_until = now() - interval '1 second'`)
+	postgres.Exec(h.t, h.db, `UPDATE github_subject SET last_success_at = now() - interval '1 day'`)
 	requests := h.fake.Total()
 	if worked, err := w.ProcessOne(t.Context()); err != nil || worked {
 		t.Fatalf("idle = %v, %v; want no source job", worked, err)

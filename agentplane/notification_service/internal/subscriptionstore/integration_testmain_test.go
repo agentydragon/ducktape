@@ -109,13 +109,3 @@ func (f fixture) get(t *testing.T, id uuid.UUID) Subscription {
 	}
 	return subscription
 }
-
-func (f fixture) exec(t *testing.T, query string, args ...any) {
-	t.Helper()
-	postgres.Exec(t, f.db, query, args...)
-}
-
-func (f fixture) count(t *testing.T, query string, args ...any) int {
-	t.Helper()
-	return postgres.Count(t, f.db, query, args...)
-}
