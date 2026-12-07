@@ -295,6 +295,11 @@ The proof uses replacements that match by unit identity, syntax and linked
 captures. When one schedule cannot establish the same replacement, the
 checker uses the original statement in both schedules and checks the move
 with the common replacements.
+For a single lookup, the checker can also prove the result is `undefined`.
+It checks that the fresh record omits the key, that its prototype is the
+null-terminated intrinsic root, and that the root lacks the key. The explicit
+`object-prototype-own-absent:<key>` promise preserves that last fact through
+the crossed prefix. A promise for another key cannot justify the read.
 The
 [stable member read fixture](fixtures/stable_member_read/) moves
 `chosen = sizes.large` past a host call.

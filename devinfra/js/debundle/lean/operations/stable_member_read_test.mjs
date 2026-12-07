@@ -32,13 +32,13 @@ test("move reads of a record literal's own data properties ahead of a host call"
   assert.deepEqual(observeModule(emittedConsumer, host), original);
 });
 
-function checkMove(source, units, expectedExit) {
+function checkMove(source, units, expectedExit, args = []) {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "reads-"));
   const ast = path.join(tmp, "input.json");
   const operation = path.join(tmp, "move.json");
   writeFileSync(ast, JSON.stringify(dump(source)));
   writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
-  return run([ast, operation], expectedExit);
+  return run([...args, ast, operation], expectedExit);
 }
 
 // Each case moves the record and the read `chosen` past `report`. The record
@@ -77,6 +77,40 @@ for (const [name, record] of Object.entries(refused)) {
     assert.match(verdict.reason, new RegExp(`unit ${units[1]} is not a local allocating declaration`));
   });
 }
+
+test("move a missing property read under the matching prototype-key promise", () => {
+  const source = `report(0); var sizes = { small: 1 }; ${read}`;
+  const promise = ["--host-promise", "object-prototype-own-absent:large"];
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "absent-field-"));
+  const entry = path.join(dir, "entry.mjs");
+  const operation = path.join(dir, "move.json");
+  const out = path.join(dir, "split");
+  writeFileSync(entry, source + " export const missing = chosen === undefined;");
+  writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units: [1, 2] }]));
+  assert.equal(run([...promise, entry, operation, out], 0).status, "accepted");
+  const original = observeModule(entry, host);
+  assert.deepEqual(original.exports, { missing: true });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);
+  assert.equal(
+    checkMove(source, [1, 2], 1, ["--host-promise", "object-prototype-own-absent:other"]).status,
+    "rejected"
+  );
+});
+
+test("a prototype-key promise cannot hide an own field or a custom prototype", () => {
+  for (const fields of [
+    "small: 1, get large() { throw 1; }",
+    "small: 1, large: () => 2",
+    "small: 1, large: { inner: 2 }",
+    "small: 1, __proto__: { get large() { throw 1; } }",
+  ]) {
+    const source = `report(0); var sizes = { ${fields} }; ${read}`;
+    assert.equal(
+      checkMove(source, [1, 2], 1, ["--host-promise", "object-prototype-own-absent:large"]).status,
+      "rejected"
+    );
+  }
+});
 
 // A getter record is not allocation-only, so the record itself cannot run
 // ahead and the read never reaches the projection.
