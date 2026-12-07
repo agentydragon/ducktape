@@ -61,6 +61,7 @@ import_order:
     - packages/utils/withinbounds
     - packages/utils/bbox
     - packages/excalidraw/scene/selection
+    - packages/excalidraw/snapping
     - packages/excalidraw/actions/register
     - packages/excalidraw/cursor
     - packages/excalidraw/element/binding

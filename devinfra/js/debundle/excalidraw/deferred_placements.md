@@ -1,6 +1,6 @@
 # Deferred Excalidraw placements
 
-The original full-spec trial refused 61 upstream module placements. The strict placement pin at `ad3e29a1` records 94 owners and 431 moved units. Of the original cohort, 23 owners have some accepted declarations and 38 still have none. The rows retain the remaining work for each owner. Recover the original selectors and ordering from the [pre-pruning spec](https://github.com/agentydragon/ducktape/tree/957926c0b9b54fa8a9868afc5f6ad31906cb8210/devinfra/js/debundle/excalidraw/spec). The [full verdict](https://app.buildbuddy.io/invocation/81997f3c-3f93-4485-842c-f4af7a53ba9e) records every dependency and the source and candidate schedules.
+The original full-spec trial refused 61 upstream module placements. The [strict placement pin](../lean/integration/excalidraw/operations_accepted_placements.json) records 104 owners and 682 moved units. Of the original cohort, 24 owners have some accepted declarations and 37 still have none. The rows retain the remaining work for each owner. Recover the original selectors and ordering from the [pre-pruning spec](https://github.com/agentydragon/ducktape/tree/957926c0b9b54fa8a9868afc5f6ad31906cb8210/devinfra/js/debundle/excalidraw/spec). The [full verdict](https://app.buildbuddy.io/invocation/81997f3c-3f93-4485-842c-f4af7a53ba9e) records every dependency and the source and candidate schedules.
 
 TODO: restore a placement with its upstream selectors and order once the checker proves the move or a corrected spec gives the declarations a valid home. For an unclaimed binding, identify its source owner and which reads must cross the module boundary. For a refused prerequisite, repair its placement first. For order-sensitive initializers, establish that moving them preserves observable startup, including exceptions. Module-relative imports must still resolve to the original assets. Run the strict operations split and its browser replay with each restoration.
 
@@ -66,6 +66,11 @@ After 422 declarations had placements across 92 modules, 39 of the historical pr
 
 The initial collision trial placed `shouldTestInside` (1152) and `hitElementBoundingBoxOnly` (1155). `hitElementBoundText` (1156) subsequently passed with its caller. The nine-declaration trial read four private bindings in the editor chunk (1129, 1140, 1151 and 1264). Unit 1264, `getElementBounds`, also blocks `elementsOverlappingBBox` and `getElementsWithinSelection` in two other modules. A placement for that producer would allow all three groups to be retried. [Bound-text placement](https://github.com/agentydragon/ducktape/pull/22666) [Collision checks](https://app.buildbuddy.io/invocation/8534d0de-5420-42a7-8567-7abd11582c45) · [Bounds and selection placements](https://github.com/agentydragon/ducktape/pull/22657)
 
+### Selection helper capture
+
+Adding editor unit 1685 (`getSelectedElements`) to the existing selection owner resolves its dependencies. In the linked schedule, already evaluated graph unit 3319 (`getCommonAttributeOfSelectedElements`) captures the moved binding at graph unit 3320. Trying the existing deferred-observer exchange on that direct linked-state capture still refused the full placement. A proof needs to preserve the capture and show that no earlier call or escape lets the window observe the new function.
+[Selection trial](https://app.buildbuddy.io/invocation/e056b50c-37b7-4d30-81ba-437811152981)
+
 ### The cache behind `getElementBounds`
 
 In the pinned editor, `getElementBounds` (1264) calls the `ElementBounds` alias (1249). The bundle constructs the class (1247), initializes its static `boundsCache` with a `WeakMap` (1248), then assigns the alias. A move of the class and alias crosses the intervening cache write. Claiming the write as well exposes two private class dependencies, `getBoundsFromPoints` (1257) and `getLinearElementRotatedBounds` (1263). [Upstream implementation](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/excalidraw/element/bounds.ts#L72-L111)
@@ -119,7 +124,7 @@ because it compares its own module URL with the worker URL.
 | `packages/excalidraw/renderer/staticSvgScene.yaml`     | Two helpers placed. `renderElementToSvg` needs the embed placeholder helper `Ec` (unit 1492).                                            |
 | `packages/excalidraw/scene/Scene.yaml`                 | `X0` (unit 1691) has no owner.                                                                                                           |
 | `packages/excalidraw/scene/scroll.yaml`                | Two helpers placed. `calculateScrollCenter` needs `getVisibleElements` (1745) and `getClosestElementBounds` (1269).                      |
-| `packages/excalidraw/snapping.yaml`                    | `getDraggedElementsBounds` (1266) is placed. The earlier trial also needs `Gc` (1682), `a0` (1360) and `Zr` (1361).                      |
+| `packages/excalidraw/snapping.yaml`                    | Six snapping declarations and `getDraggedElementsBounds` are placed. Gap search still needs `getVisibleAndNonSelectedElements` (1682).   |
 | `packages/excalidraw/store.yaml`                       | `d0` (unit 1466) has no owner.                                                                                                           |
 | `packages/excalidraw/utils.yaml`                       | `ns` (unit 307) has no owner.                                                                                                            |
 | `vendor/es6_promise_pool/es6-promise-pool.yaml`        | cannot exchange units 2053 and 2054; unit 1684 may throw ahead of units it follows in the source                                         |
