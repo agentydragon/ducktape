@@ -12,6 +12,7 @@ import {
 } from "../../../environments/v1/environment_service_pb";
 import { EnvironmentTargetSchema, type EnvironmentTarget } from "../../../proto/identity_pb";
 import { getEnvironmentResources, getResourceSummaries } from "./client";
+import { IconAlertTriangle, IconHardDrive, IconMemory } from "../ui/icons";
 import { TimeAgo } from "../ui/time_ago";
 
 const REFRESH_MS = 30_000;
@@ -53,16 +54,16 @@ export function useResourceWarnings(targets: EnvironmentTarget[]): Map<string, R
   return new Map(items?.flatMap(({ target, warnings }) => (target?.uid ? [[target.uid, warnings] as const] : [])));
 }
 
-function warningText(warning: ResourceWarning): string {
-  switch (warning.reason) {
+function warningPresentation(reason: ResourceWarning_Reason) {
+  switch (reason) {
     case ResourceWarning_Reason.LOW_MEMORY:
-      return "Low memory";
+      return { text: "Low memory", Icon: IconMemory };
     case ResourceWarning_Reason.LOW_DISK_SPACE:
-      return "Low disk space";
+      return { text: "Low disk space", Icon: IconHardDrive };
     case ResourceWarning_Reason.LOW_INODES:
-      return "Low inodes";
+      return { text: "Low inodes", Icon: IconHardDrive };
     default:
-      return "Resource pressure";
+      return { text: "Resource pressure", Icon: IconAlertTriangle };
   }
 }
 
@@ -73,10 +74,14 @@ export function ResourceWarningBadge({
   warning: ResourceWarning;
   scoped?: boolean;
 }): JSX.Element {
-  const text = warningText(warning);
+  const { text, Icon } = warningPresentation(warning.reason);
   return (
-    <Badge color={warning.critical ? "red" : "orange"} title={`${text} · ${warning.label}`}>
-      ⚠ {text}
+    <Badge
+      color={warning.critical ? "red" : "orange"}
+      title={`${text} · ${warning.label}`}
+      leftSection={<Icon size={14} aria-hidden="true" />}
+    >
+      {text}
       {scoped ? ` · ${warning.label}` : ""}
     </Badge>
   );
@@ -91,6 +96,12 @@ function formatBytes(bytes: bigint): string {
 
 function Reading({ reading }: { reading: ResourceReading }): JSX.Element {
   const { resource, warning, sampledAt } = reading;
+  const Icon =
+    resource.case === "containerMemory" || resource.case === "guestMemory" || reading.id === "guest/memory"
+      ? IconMemory
+      : resource.case === "backingFilesystem" || resource.case === "guestFilesystem"
+        ? IconHardDrive
+        : null;
   let fraction: number | null = null;
   let value = "No fresh reading";
   if (resource.case === "containerMemory") {
@@ -117,9 +128,12 @@ function Reading({ reading }: { reading: ResourceReading }): JSX.Element {
   return (
     <Stack gap={4}>
       <Group justify="space-between">
-        <Text fw={500} size="sm">
-          {reading.label}
-        </Text>
+        <Group gap={6} wrap="nowrap">
+          {Icon && <Icon size={16} aria-hidden="true" />}
+          <Text fw={500} size="sm">
+            {reading.label}
+          </Text>
+        </Group>
         {warning && <ResourceWarningBadge warning={warning} />}
       </Group>
       {fraction !== null && (
