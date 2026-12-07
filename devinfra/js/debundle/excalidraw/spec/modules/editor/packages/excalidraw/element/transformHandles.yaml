@@ -1,0 +1,18 @@
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        ROTATION_RESIZE_HANDLE_GAP = 16,
+        DEFAULT_OMIT_SIDES = { e: !0, s: !0, n: !0, w: !0 },
+        DECLARATORS_AFTER = null;
+    bindings: [DEFAULT_OMIT_SIDES]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        generateTransformHandle = (x, y, width, height, cx, cy, angle) => {
+          STMT_LIST;
+        },
+        canResizeFromSides = (device) =>
+          !(device.viewport.isMobile || (device.isTouchScreen && (isAndroid || isIOS))),
+        getOmitSidesForDevice = (device) => (canResizeFromSides(device) ? DEFAULT_OMIT_SIDES : {}),
+        DECLARATORS_AFTER = null;
+    bindings: [canResizeFromSides, getOmitSidesForDevice]
