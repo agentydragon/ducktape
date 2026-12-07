@@ -9,9 +9,6 @@ load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 package(default_visibility = ["//agentplane:__subpackages__"])
 
-# This target intentionally loads neutral pytest plugins instead of the App-backed package conftest.
-# gazelle:exclude test_gateway_continuity.py
-
 pkg_tar(
     name = "binary_layer",
     srcs = ["//agentplane/session_dispatcher/cmd:sessions"],
@@ -58,9 +55,9 @@ py_library(
 )
 
 py_library(
-    name = "conftest",
+    name = "runner_client_fixtures",
     testonly = True,
-    srcs = ["conftest.py"],
+    srcs = ["runner_client_fixtures.py"],
     deps = [
         "//agentplane/app/testing:gateway_fixtures",
         "//agentplane/app/testing:runtime_fixtures",
@@ -91,12 +88,12 @@ py_test(
     ],
     deps = [
         ":client",
-        ":conftest",
         "//:conftest",
         "//agentplane/env/e2e/testing:process",
         "//agentplane/grpc:calls",
         "//agentplane/proto:identity_pb2",
         "//agentplane/sandboxes/testing:kubernetes",
+        "//agentplane/session_dispatcher:runner_client_fixtures",
         "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -121,7 +118,6 @@ py_test(
     ],
     deps = [
         ":client",
-        ":conftest",
         "//:conftest",
         "//agentplane/env/e2e/testing:config",
         "//agentplane/env/e2e/testing:events",
@@ -140,6 +136,7 @@ py_test(
         "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/sandboxes/testing:kubernetes",
+        "//agentplane/session_dispatcher:runner_client_fixtures",
         "//agentplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2_grpc",
@@ -156,7 +153,6 @@ py_test(
     ],
 )
 
-# keep: excluded so the Backend continuity test can omit the App-backed package conftest.
 py_test(
     name = "test_gateway_continuity",
     size = "large",
@@ -173,8 +169,7 @@ py_test(
     ],
     deps = [
         ":client",
-        "//:conftest",  # keep: root pytest config without the package conftest
-        "//agentplane:subjects",
+        "//:conftest",
         "//agentplane/env/e2e/testing:config",
         "//agentplane/env/e2e/testing:fixtures",
         "//agentplane/env/e2e/testing:gateway",
@@ -188,6 +183,7 @@ py_test(
         "//agentplane/history_service/testing:fixtures",
         "//agentplane/history_service/testing:go_service",
         "//agentplane/net/peertls:config",
+        "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/proto:session_pb2",
         "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
@@ -223,7 +219,6 @@ py_test(
     name = "test_settings",
     srcs = ["test_settings.py"],
     deps = [
-        ":conftest",
         ":settings",
         "//:conftest",
         "@pypi//pydantic",

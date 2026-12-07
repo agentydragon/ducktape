@@ -35,6 +35,8 @@ from agentplane.testing.scripted_model import ScriptedModel, Text
 from testing.postgres import DatabaseNames
 
 # gazelle:include_dep @pypi//protobuf
+# gazelle:include_dep //agentplane/session_dispatcher:runner_client_fixtures
+pytest_plugins = ("agentplane.session_dispatcher.runner_client_fixtures",)
 
 
 @pytest.fixture
