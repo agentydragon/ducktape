@@ -87,3 +87,45 @@ for (const [label, input, units, reason] of [
     assert.equal(existsSync(out), false);
   });
 }
+
+for (const [label, observer, pivot, observation] of [
+  [
+    "a class method constructing a later class",
+    "class Reader { make() { return new Item(); } }",
+    "class Item { value = 17; }",
+    "const item = new Reader().make(); console.log(item instanceof Item, item.value, Reader.name);",
+  ],
+  [
+    "an arrow calling a later helper",
+    "const reader = (n) => helper(n);",
+    "const helper = (n) => n + 7;",
+    "console.log(reader(10), reader.name, helper.name);",
+  ],
+]) {
+  test(`move the initializer captured by ${label} across an independent effect`, () => {
+    const { entry, out, verdict } = split(`${observer} ${effect} ${pivot} ${observation}`, [0, 2], 0);
+    assert.equal(verdict.guarantee, "up-to-stop");
+    const original = observeModule(entry);
+    assert.match(original.output, /17/);
+    assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+  });
+}
+
+for (const [label, effects] of [
+  ["an early construction", ["new Reader().make();"]],
+  ["an opaque hand-off", ["register(Reader);"]],
+  ["an alias whose method reads the captured cell", ["const alias = Reader;", "new alias().make();"]],
+  ["a property write through the captured object", ["new Reader().make().value = 3;"]],
+]) {
+  test(`refuse to advance initialization across ${label}`, () => {
+    const observer = "class Reader { make() { return table; } }";
+    const pivot = "const table = { value: 17 };";
+    const { verdict, out } = split(
+      [observer, ...effects, pivot, "export { Reader, table };"].join("\n"),
+      [0, effects.length + 1],
+      1
+    );
+    assert.match(verdict.reason, /moved region|TDZ/);
+    assert.equal(existsSync(out), false);
+  });
+}
