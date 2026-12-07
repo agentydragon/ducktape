@@ -356,6 +356,11 @@
   flex-shrink: 0;
   width: var(--button-height);
   padding-inline: 0;
+  overflow: visible;
+}
+
+.agentplane-composer-drafts .mantine-Button-label {
+  overflow: visible;
 }
 
 .agentplane-drafts-icon {
