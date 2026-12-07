@@ -550,9 +550,8 @@ and readiness deadlines retain their existing per-Session delayed scheduling.
 
 A replica subscribes before its startup resync, which lists current Sandboxes, confirms deletion
 candidates with the API server, and seeds all Sessions with pending or in-flight work, including
-work without a lease row. `Ready` closes after the first successful complete resync. Listener loss
-invalidates `wakeups.Hub.Generation()`; after LISTEN is re-established, the generation change
-requests another full resync. Commits in the connection gap are recovered from PostgreSQL.
+work without a lease row. `Ready` closes after the first successful complete resync. Once LISTEN is
+re-established, the payload subscription signals the worker to run another full resync. Commits in the connection gap are recovered from PostgreSQL.
 Notifications delivered while listening are lossless in-process. There is no periodic delivery
 rescan and no recovery promise for a deliberately suppressed notification on a healthy connection.
 

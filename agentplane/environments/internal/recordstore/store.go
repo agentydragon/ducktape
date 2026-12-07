@@ -77,13 +77,12 @@ func (s *Store) Subscribe() (<-chan struct{}, func(), error) {
 }
 
 // SubscribeNames calls changed, synchronously and without dropping any, with the name of every changed row; changed
-// must return promptly. A connection gap loses names: reconnected is the Subscribe signal, and Generation tells a
-// connection change apart.
+// must return promptly. A connection gap loses names: reconnected signals connection changes.
 func (s *Store) SubscribeNames(changed func(types.NamespacedName)) (reconnected <-chan struct{}, stop func(), err error) {
 	if s.changes == nil {
 		return nil, nil, errors.New("Sandbox record store is not listening")
 	}
-	stopNames, err := s.changes.SubscribePayload(Channel, func(payload string) {
+	return s.changes.SubscribePayload(Channel, func(payload string) {
 		namespace, name, found := strings.Cut(payload, "/")
 		if !found {
 			slog.Error("ignore a Sandbox record change without a namespace", "payload", payload)
@@ -91,15 +90,6 @@ func (s *Store) SubscribeNames(changed func(types.NamespacedName)) (reconnected 
 		}
 		changed(types.NamespacedName{Namespace: namespace, Name: name})
 	})
-	if err != nil {
-		return nil, nil, err
-	}
-	signal, stopSignal, err := s.Subscribe()
-	if err != nil {
-		stopNames()
-		return nil, nil, err
-	}
-	return signal, func() { stopNames(); stopSignal() }, nil
 }
 
 // Generation changes each time the LISTEN connection drops or is re-established.

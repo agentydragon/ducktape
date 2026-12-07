@@ -28,8 +28,6 @@ func (testTemplates) SubscribeTemplateNames(func(string)) (<-chan struct{}, func
 	return nil, func() {}, nil
 }
 
-func (testTemplates) Generation() uint64 { return 0 }
-
 // hookedTemplates runs beforeRead ahead of each template read.
 type hookedTemplates struct {
 	testTemplates

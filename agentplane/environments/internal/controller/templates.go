@@ -2,7 +2,6 @@ package sandboxcontroller
 
 import (
 	"context"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/sethvargo/go-retry"
@@ -17,7 +16,6 @@ type TemplateRecords interface {
 	Template(ctx context.Context, name string) (recordstore.Template, error)
 	TemplateNames(ctx context.Context) ([]string, error)
 	SubscribeTemplateNames(changed func(name string)) (reconnected <-chan struct{}, stop func(), err error)
-	Generation() uint64
 }
 
 // templateChangeSource retries the Sandboxes naming a template after it is created, updated or deleted, and the
@@ -42,8 +40,7 @@ func (s templateChangeSource) Start(ctx context.Context) error {
 	defer stop()
 	go s.forward(ctx, names)
 	for {
-		generation := s.templates.Generation()
-		if err := retry.Do(ctx, templateListRetry(), func(ctx context.Context) error {
+		if err := retry.Do(ctx, sourceListRetry(), func(ctx context.Context) error {
 			current, err := s.templates.TemplateNames(ctx)
 			if err != nil {
 				ctrl.LoggerFrom(ctx).Error(err, "listing templates after a template notice gap failed; retrying")
@@ -56,12 +53,10 @@ func (s templateChangeSource) Start(ctx context.Context) error {
 		}); err != nil {
 			return nil // Every failure is retried, so only ctx ending stops it: the manager is stopping.
 		}
-		for s.templates.Generation() == generation {
-			select {
-			case <-ctx.Done():
-				return nil
-			case <-reconnected:
-			}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-reconnected:
 		}
 	}
 }
@@ -78,8 +73,4 @@ func (s templateChangeSource) forward(ctx context.Context, names workqueue.Typed
 		}
 		names.Done(name)
 	}
-}
-
-func templateListRetry() retry.Backoff {
-	return retry.WithCappedDuration(30*time.Second, retry.NewExponential(time.Second))
 }

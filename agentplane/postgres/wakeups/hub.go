@@ -29,7 +29,7 @@ type Hub struct {
 type channelSubscribers struct {
 	all      signals
 	byKey    map[string]signals
-	payloads map[*payloadSubscription]struct{}
+	payloads map[chan struct{}]func(string)
 }
 
 type signals map[chan struct{}]struct{}
@@ -49,7 +49,7 @@ func newHub(channels ...string) *Hub {
 		h.channels[name] = &channelSubscribers{
 			all:      make(signals),
 			byKey:    make(map[string]signals),
-			payloads: make(map[*payloadSubscription]struct{}),
+			payloads: make(map[chan struct{}]func(string)),
 		}
 	}
 	return h
@@ -98,25 +98,23 @@ func Listen(ctx context.Context, dsn string, channels ...string) (*Hub, error) {
 	return hub, nil
 }
 
-type payloadSubscription struct{ enqueue func(string) }
-
 // SubscribePayload calls enqueue synchronously for every committed payload on channel.
 // enqueue must return promptly (for example, workqueue.Add), and must not call Hub methods.
 // Unlike a bounded channel, this hands off every key without dropping distinct payloads.
-// Use Subscribe and Generation on the same channel to recover connection gaps.
-func (h *Hub) SubscribePayload(channel string, enqueue func(string)) (func(), error) {
+// The returned signal coalesces connection changes that may have lost payloads.
+func (h *Hub) SubscribePayload(channel string, enqueue func(string)) (<-chan struct{}, func(), error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	subs, err := h.channel(channel)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	sub := &payloadSubscription{enqueue: enqueue}
-	subs.payloads[sub] = struct{}{}
-	return func() {
+	gap := make(chan struct{}, 1)
+	subs.payloads[gap] = enqueue
+	return gap, func() {
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		delete(subs.payloads, sub)
+		delete(subs.payloads, gap)
 	}, nil
 }
 
@@ -223,8 +221,8 @@ func (h *Hub) notify(channel, key string) {
 	defer h.mu.Unlock()
 	if subs := h.channels[channel]; subs != nil {
 		subs.all.wake()
-		for sub := range subs.payloads {
-			sub.enqueue(key)
+		for _, enqueue := range subs.payloads {
+			enqueue(key)
 		}
 		subs.byKey[key].wake()
 	}
@@ -235,6 +233,12 @@ func (h *Hub) wakeAll() {
 	defer h.mu.Unlock()
 	for _, subs := range h.channels {
 		subs.all.wake()
+		for gap := range subs.payloads {
+			select {
+			case gap <- struct{}{}:
+			default:
+			}
+		}
 		for _, group := range subs.byKey {
 			group.wake()
 		}
