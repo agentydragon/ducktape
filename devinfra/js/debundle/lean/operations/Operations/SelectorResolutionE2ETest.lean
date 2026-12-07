@@ -97,7 +97,12 @@ def main : IO Unit := do
     Json.mkObj [("chunk", .str "vendor")],
     Json.mkObj [("module", .str "logic")]])
     "canonical placement changed import order or lost a qualified import"
-  let placement ← IO.ofExcept (Placement.fromSelector output.placement)
+  let placement := Placement.fromSelector output.placement
+  check (placement.chunkImports.isNone &&
+      (Placement.fromSelector empty.placement).chunkImports == some [] &&
+      (Placement.fromSelector ordered.placement).chunkImports ==
+        some [.qualified "vendor" "math/adapter", .chunk "vendor", .module "logic"])
+    "typed placement changed the authored chunk import declaration"
   let chunkPlacement ← IO.ofExcept (resolveChunk input)
   check (chunkPlacement.ownership.units.map (·.owner) == placement.ownership.units.map (·.owner))
     "resolveChunk did not return the exported typed placement"
