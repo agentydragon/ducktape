@@ -171,6 +171,22 @@ js_test(
 )
 
 js_test(
+    name = "icon_exception_order_test",
+    data = [
+        "//devinfra/js/debundle/excalidraw:bundle",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+        "//devinfra/js/debundle/lean/translation:parser",
+        "//devinfra/js/debundle/lean/translation:scope_metadata",
+    ],
+    entry_point = "icon_exception_order_test.mjs",
+    env = {
+        "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
+)
+
+js_test(
     name = "operations_browser_entry_test",
     size = "medium",
     data = [
