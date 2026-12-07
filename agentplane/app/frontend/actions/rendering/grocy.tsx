@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { Line } from "../../ui/line";
 import type { GrocyReferenceSummary } from "../../../../action_service/api/contracts/operator_action_service_pb";
+import { Disclosure, DisclosureBody } from "../../../../../util/frontend/disclosure";
 
 import { definePreview, defineReceiptPreview, type PreviewProps } from "./entry";
 import { type ActionPresentation, type CardDecisionProps, expandsForRejectedArguments } from "./presentation";
@@ -107,12 +108,13 @@ const systemInfoResult = defineResultPreview(systemInfo, ({ result }) => {
       {result.os && <Line>Operating system · {result.os}</Line>}
       {result.client && <Line>Client · {result.client}</Line>}
       {diagnostics.length > 0 && (
-        <details>
-          <summary>Dependency versions</summary>
-          {diagnostics.map((item) => (
-            <Line key={String(item)}>{item}</Line>
-          ))}
-        </details>
+        <Disclosure summary="Dependency versions">
+          <DisclosureBody>
+            {diagnostics.map((item) => (
+              <Line key={String(item)}>{item}</Line>
+            ))}
+          </DisclosureBody>
+        </Disclosure>
       )}
       {!result.grocy_version && !result.os && !result.client && diagnostics.length === 0 && (
         <Line>No system details returned.</Line>

@@ -1,4 +1,4 @@
-import { ActionIcon, Button, Group, Menu, Text, Textarea } from "@mantine/core";
+import { ActionIcon, Button, Group, Indicator, Menu, Notification, Text, Textarea } from "@mantine/core";
 import { type JSX, type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
 
 import { IconFiles, IconPlayerStop, IconSend } from "../ui/icons";
@@ -88,19 +88,50 @@ export function ThreadComposer({
             aria-label={syncStatus ? `${draftLabel}: ${syncStatus}` : draftLabel}
             title={syncStatus || draftLabel}
           >
-            <IconFiles className="agentplane-drafts-icon" size={18} aria-hidden="true" />
-            {otherDraftCount > 0 && (
-              <span className="agentplane-drafts-count" aria-hidden="true">
-                {otherDraftCount}
-              </span>
-            )}
-            {syncStatus && (
-              <span
-                className="agentplane-drafts-sync-dot"
-                data-problem={drafts.problem ? "true" : undefined}
-                aria-hidden="true"
-              />
-            )}
+            <span aria-hidden="true">
+              <Indicator
+                inline
+                disabled={!syncStatus}
+                position="top-end"
+                size={7}
+                offset={1}
+                withBorder
+                styles={{
+                  indicator: {
+                    backgroundColor: drafts.problem
+                      ? "var(--mantine-color-red-light-color)"
+                      : "var(--mantine-color-orange-light-color)",
+                    borderColor: "var(--mantine-color-body)",
+                  },
+                }}
+              >
+                <Indicator
+                  inline
+                  disabled={otherDraftCount === 0}
+                  label={otherDraftCount || undefined}
+                  position="bottom-end"
+                  size={14}
+                  offset={1}
+                  withBorder
+                  styles={{
+                    indicator: {
+                      minWidth: "14px",
+                      height: "14px",
+                      paddingInline: "3px",
+                      borderColor: "var(--mantine-color-body)",
+                      backgroundColor: "var(--mantine-primary-color-filled)",
+                      color: "var(--mantine-color-white)",
+                      fontSize: "9px",
+                      fontWeight: 700,
+                      lineHeight: 1,
+                      pointerEvents: "none",
+                    },
+                  }}
+                >
+                  <IconFiles className="agentplane-drafts-icon" size={18} />
+                </Indicator>
+              </Indicator>
+            </span>
           </Button>
         </Menu.Target>
         <Menu.Dropdown className="agentplane-drafts-dropdown">
@@ -131,23 +162,31 @@ export function ThreadComposer({
         </Menu.Dropdown>
       </Menu>
       {(drafts.undo || drafts.notice) && (
-        <Group className="agentplane-composer-draft-feedback" gap="xs" role="status" wrap="nowrap">
-          {drafts.undo && (
-            <>
+        <Notification
+          className="agentplane-composer-draft-feedback"
+          role="status"
+          color="gray"
+          withCloseButton={false}
+          styles={{ root: { padding: "var(--mantine-spacing-xs)", boxShadow: "var(--mantine-shadow-sm)" } }}
+        >
+          <Group gap="xs" wrap="nowrap">
+            {drafts.undo && (
+              <>
+                <Text size="xs" c="dimmed">
+                  Draft discarded
+                </Text>
+                <Button size="compact-xs" variant="subtle" onClick={drafts.undoDiscard}>
+                  Undo
+                </Button>
+              </>
+            )}
+            {drafts.notice && (
               <Text size="xs" c="dimmed">
-                Draft discarded
+                {drafts.notice}
               </Text>
-              <Button size="compact-xs" variant="subtle" onClick={drafts.undoDiscard}>
-                Undo
-              </Button>
-            </>
-          )}
-          {drafts.notice && (
-            <Text size="xs" c="dimmed">
-              {drafts.notice}
-            </Text>
-          )}
-        </Group>
+            )}
+          </Group>
+        </Notification>
       )}
     </div>
   );
