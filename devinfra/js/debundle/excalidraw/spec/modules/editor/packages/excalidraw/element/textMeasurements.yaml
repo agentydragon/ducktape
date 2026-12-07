@@ -1,0 +1,16 @@
+# Original home: packages/excalidraw/element/textMeasurements.ts
+source_matches:
+  - match: |
+      var selected = (fontSize, lineHeight) => getLineHeightInPx(fontSize, lineHeight) + EXPR * 2;
+    bindings:
+      - getLineHeightInPx
+
+  - match: |
+      var normalizeText = (text) => normalizeEOL(text).replace(/\t/g, "        ");
+    bindings:
+      - normalizeText
+
+  - match: |
+      var splitIntoLines = (text) => normalizeText(text).split(`\n`);
+    bindings:
+      - splitIntoLines

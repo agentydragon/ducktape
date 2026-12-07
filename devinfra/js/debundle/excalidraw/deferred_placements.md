@@ -37,24 +37,24 @@ The unit numbers below are source ordinals in the pinned production chunks. Each
 | `packages/excalidraw/appState.yaml`                    | `Ee` (unit 459) has no owner.                                                                                                       |
 | `packages/excalidraw/change.yaml`                      | `op` (unit 1356) has no owner.                                                                                                      |
 | `packages/excalidraw/clipboard.yaml`                   | Four helpers placed. `parsePotentialSpreadsheet` needs the spreadsheet parser `Og` (unit 1609).                                     |
-| `packages/excalidraw/colors.yaml`                      | cannot exchange units 2033 and 2034; unit 2036 may throw ahead of units it follows in the source                                    |
+| `packages/excalidraw/colors.yaml`                      | Three declarations placed. `COLOR_PALETTE` (367) calls `getSpecificColorShades` during startup and may throw.                       |
 | `packages/excalidraw/data/blob.yaml`                   | `mg` (unit 1548) has no owner.                                                                                                      |
 | `packages/excalidraw/data/encode.yaml`                 | Two byte-string decoders placed. `decode` needs the decompressor binding `Kd` (unit 303).                                           |
-| `packages/excalidraw/data/json.yaml`                   | `af` (unit 1750) has no owner.                                                                                                      |
+| `packages/excalidraw/data/json.yaml`                   | Two validators placed. `serializeAsJSON` still needs the export cleanup helper `af` (unit 1750).                                    |
 | `packages/excalidraw/data/restore.yaml`                | `Wr` (unit 1335) has no owner.                                                                                                      |
 | `packages/excalidraw/element/collision.yaml`           | `ll` (unit 1140) has no owner.                                                                                                      |
-| `packages/excalidraw/element/cropElement.yaml`         | `wa` (unit 1267) has no owner.                                                                                                      |
+| `packages/excalidraw/element/cropElement.yaml`         | `getFlipAdjustedCropPosition` placed. `recomputeOrigin` needs `getResizedElementAbsoluteCoords` (1267).                             |
 | `packages/excalidraw/element/heading.yaml`             | Nine placed. Two wrappers have a region-access refusal. `headingForPointFromElement` needs `getCenterForBounds` (1272).             |
 | `packages/excalidraw/element/index.yaml`               | cannot exchange units 2053 and 2054; unit 3007 has access to the moved region of unit 3414; unit 3414 would move ahead of unit 3007 |
 | `packages/excalidraw/element/linearElementEditor.yaml` | `Ku` (unit 1178) has no owner.                                                                                                      |
-| `packages/excalidraw/element/newElement.yaml`          | `Ee` (unit 459) has no owner.                                                                                                       |
+| `packages/excalidraw/element/newElement.yaml`          | The text-anchor helper is placed. `_newElementBase` still needs the default element props `Ee` (459).                               |
 | `packages/excalidraw/element/resizeElements.yaml`      | `Ql` (unit 1727) has no owner.                                                                                                      |
-| `packages/excalidraw/element/resizeTest.yaml`          | `canResizeFromSides` (unit 1711) belongs to deferred `packages/excalidraw/element/transformhandles`.                                |
+| `packages/excalidraw/element/resizeTest.yaml`          | `isInsideTransformHandle` placed. `resizeTest` needs `canResizeFromSides` (1711).                                                   |
 | `packages/excalidraw/element/sizeHelpers.yaml`         | `xt` (unit 1264) has no owner.                                                                                                      |
-| `packages/excalidraw/element/textMeasurements.yaml`    | cannot exchange units 2053 and 2054; unit 2306 may throw ahead of units it follows in the source                                    |
+| `packages/excalidraw/element/textMeasurements.yaml`    | Three helpers placed. `DUMMY_TEXT` (637) evaluates `toLocaleUpperCase()` during startup.                                            |
 | `packages/excalidraw/element/textWrapping.yaml`        | `getLineWidth` (unit 648) belongs to deferred `packages/excalidraw/element/textmeasurements`.                                       |
 | `packages/excalidraw/element/transformHandles.yaml`    | `m8` (unit 378) has no owner.                                                                                                       |
-| `packages/excalidraw/element/utils.yaml`               | `ec` (unit 1252) has no owner.                                                                                                      |
+| `packages/excalidraw/element/utils.yaml`               | `deconstructRectanguloidElement` placed. `deconstructDiamondElement` needs `getDiamondPoints` (1252).                               |
 | `packages/excalidraw/fonts/ExcalidrawFontFace.yaml`    | `LOCAL_FONT_PROTOCOL` placed. The class still needs `subsetWoff2GlyphsByCodepoints` (874) and its lazy loaders.                     |
 | `packages/excalidraw/fonts/Fonts.yaml`                 | The class needs the `ExcalidrawFontFace` alias (unit 883), `FONT_METADATA` (unit 861), font descriptors and text helpers.           |
 | `packages/excalidraw/random.yaml`                      | cannot exchange units 2053 and 2054; unit 3097 may throw ahead of units it follows in the source                                    |

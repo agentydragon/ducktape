@@ -1,0 +1,20 @@
+source_matches:
+  - match: |
+      var ANYTHING = ANYTHING,
+        isValidExcalidrawData = (data) =>
+          data?.type === EXPORT_DATA_TYPES.excalidraw &&
+          (!data.elements || Array.isArray(data.elements) &&
+            (!data.appState || typeof data.appState == "object")),
+        ANYTHING = ANYTHING;
+    bindings:
+      - isValidExcalidrawData
+
+  - match: |
+      var ANYTHING = ANYTHING,
+        isValidLibrary = (json) =>
+          typeof json == "object" && json &&
+          json.type === EXPORT_DATA_TYPES.excalidrawLibrary &&
+          (json.version === 1 || json.version === 2),
+        ANYTHING = ANYTHING;
+    bindings:
+      - isValidLibrary

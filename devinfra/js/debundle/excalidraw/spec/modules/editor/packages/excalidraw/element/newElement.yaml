@@ -1,0 +1,11 @@
+# Original home: packages/excalidraw/element/newElement.ts
+source_matches:
+  - match: |
+      var selected = (element, metrics) => ({
+        x: element.textAlign === "center" ? metrics.width / 2
+          : element.textAlign === "right" ? metrics.width : 0,
+        y: element.verticalAlign === "middle" ? metrics.height / 2 : 0
+      });
+    bindings:
+      - local: selected
+        name: getTextElementPositionOffsets
