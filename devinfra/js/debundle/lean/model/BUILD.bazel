@@ -157,6 +157,28 @@ executable_test(
 )
 
 test_runner(
+    name = "own_enumeration_test_runner",
+    src = "OwnEnumerationTest.lean",
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_own_enumeration",
+        "//devinfra/js/debundle/lean:estree_decode",
+        "//devinfra/js/debundle/lean:estree_units",
+    ],
+)
+
+js_test(
+    name = "own_enumeration_differential_test",
+    data = [
+        ":own_enumeration_test_runner",
+        "//devinfra/js/debundle/lean/translation:parser",
+    ],
+    entry_point = "own_enumeration_differential_test.mjs",
+    env = {"OWN_ENUMERATION_TEST": "$(rootpath :own_enumeration_test_runner)"},
+)
+
+test_runner(
     name = "primitive_set_test_runner",
     src = "PrimitiveSetTest.lean",
     deps = [
