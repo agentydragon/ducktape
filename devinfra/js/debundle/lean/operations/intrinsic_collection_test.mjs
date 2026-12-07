@@ -1,6 +1,6 @@
 // `new X()` without arguments for the unreplaced intrinsic collection constructors
-// (WeakMap, Map, Set, WeakSet) moves ahead of earlier code under `standard-globals`.
-// Arguments, other constructors and a missing promise keep the unit in place.
+// (WeakMap, Map, Set, WeakSet) moves ahead of earlier code under `standard-globals`,
+// including in object data properties. An iterable can execute arbitrary code.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -27,18 +27,21 @@ const standard = ["--host-promise", "standard-globals"];
 
 test("the fixture logs the prologue, then uses each collection", () => {
   assert.deepEqual(original, {
-    output: "prologue\ntrue 1 2 [ 3 ] true [object Map] true true\n",
+    output:
+      "prologue\nreading Map.prototype.set\niterating\nreading Map.prototype.set\nreading Map.prototype.set\n" +
+      "true 1 2 [ 3 ] true [object Map] true true 5 true null null 4\n",
     exports: {},
   });
 });
 
-for (const [unit, name] of [
-  [1, "WeakMap"],
-  [2, "Map"],
-  [3, "Set"],
-  [4, "WeakSet"],
+for (const [unit, initializer] of [
+  [1, "new WeakMap()"],
+  [2, "new Map()"],
+  [3, "new Set()"],
+  [4, "new WeakSet()"],
+  [7, "an object containing new Map()"],
 ]) {
-  test(`new ${name}() moves ahead of the prologue under standard-globals`, () => {
+  test(`${initializer} moves ahead of the prologue under standard-globals`, () => {
     const { verdict, out } = run(standard, unit, 0);
     assert.deepEqual(verdict.modules.toSorted(), ["early.mjs", "entry.mjs"]);
     for (const file of ["consumer.mjs", "setup.mjs"]) {
@@ -52,6 +55,8 @@ for (const [what, flags, unit] of [
   ["new WeakMap() without a promise on the global WeakMap", [], 1],
   ["new WeakMap([]), which iterates its argument", standard, 5],
   ["new Foo() for a global that is not an intrinsic", standard, 6],
+  ["an object containing new Map() without a promise on Map", [], 7],
+  ["an object containing new Map(iterable) with an effectful iterator", standard, 8],
 ]) {
   test(`${what} stays`, () => {
     const { verdict } = run(flags, unit, 1);

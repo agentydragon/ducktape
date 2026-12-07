@@ -4,7 +4,9 @@ import EsmSplit.CoreJS.FreezeInitializer
 import EsmSplit.CoreJS.FreshEnum
 import EsmSplit.CoreJS.FreshPropertyWrite
 import EsmSplit.CoreJS.HostPromise
+import EsmSplit.CoreJS.LiteralValue
 import EsmSplit.CoreJS.ReadyCompletion
+import EsmSplit.CoreJS.RecordInitializer
 
 /-! A checked intrinsic initializer allocates in its running region. Its
 ambient reads are stable and effect-free under the given host promises. -/
@@ -94,9 +96,36 @@ private theorem evalSymbol {w : World}
   rw [h.readObservedRef_eq_pure (by decide), M.pure_bind]
   rfl
 
+private def checkCollection (promises : List HostPromise) (e : Expr) :
+    Option (PLift (AllocatingInitializer promises e)) := do
+  let ⟨k, eq, mem⟩ ← HostPromise.newCollection? promises e
+  return ⟨eq ▸ ofAllocation (collectionObject k) Val.obj
+    (fun _ fuel _ hf => by
+      obtain (rfl | rfl | rfl) : fuel = 0 ∨ fuel = 1 ∨ fuel = 2 := by omega
+      all_goals rfl)
+    (fun _ hw n env => k.evalNew (HostPromise.newCollection_read hw mem) n env)⟩
+
+private def checkDataValue (promises : List HostPromise) (e : Expr) :
+    Option (PLift (AllocatingInitializer promises e)) :=
+  if h : e.literalValue?.isSome then
+    some ⟨by
+      obtain ⟨v, literal⟩ := Option.isSome_iff_exists.mp h
+      constructor
+      · intro w _ r fuel env
+        cases fuel with
+        | zero => exact local_outOfFuel
+        | succ n =>
+          rw [evalExpr_literalValue literal n env]
+          exact local_pure v
+      · refine ⟨1, ?_⟩
+        intro w _ fuel env s enough sized
+        obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 1 := ⟨fuel - 1, by omega⟩
+        exact ⟨v, s, by rw [evalExpr_literalValue literal n env]; rfl, sized, Extends.refl s⟩⟩
+  else checkCollection promises e
+
 /-- Only the direct ambient `Symbol` call with a string literal is a candidate.
-The same region rule proves zero-argument intrinsic collection constructors and
-base classes with intrinsic iterator keys. -/
+The same region rule proves zero-argument intrinsic collection constructors,
+including in records, and base classes with intrinsic iterator keys. -/
 def check (promises : List HostPromise) (e : Expr) :
     Option (PLift (AllocatingInitializer promises e)) :=
   match e with
@@ -113,13 +142,8 @@ def check (promises : List HostPromise) (e : Expr) :
   | .assign target rhs => FreshPropertyWrite.check (.assign target rhs)
   | .cls name self ctor members =>
     (classInitializer? promises (.cls name self ctor members)).map fun ⟨frames, completes⟩ => ⟨frames, completes⟩
-  | other => do
-    let ⟨k, eq, mem⟩ ← HostPromise.newCollection? promises other
-    return ⟨eq ▸ ofAllocation (collectionObject k) Val.obj
-      (fun _ fuel _ hf => by
-        obtain (rfl | rfl | rfl) : fuel = 0 ∨ fuel = 1 ∨ fuel = 2 := by omega
-        all_goals rfl)
-      (fun _ hw n env => k.evalNew (HostPromise.newCollection_read hw mem) n env)⟩
+  | .obj props => RecordInitializer.check (checkDataValue promises) props
+  | other => checkCollection promises other
 
 end AllocatingInitializer
 

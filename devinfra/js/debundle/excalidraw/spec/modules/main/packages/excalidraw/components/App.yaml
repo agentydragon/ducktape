@@ -25,6 +25,14 @@ source_matches:
         name: createTestHook
 
   - match: |
+      var DECLARATORS_BEFORE = null,
+        gesture = {pointers:new Map,lastCenter:null,initialDistance:null,initialScale:null},
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: gesture
+        name: gesture
+
+  - match: |
       var loadingMessageJsx = toESM(requireJsx()),
         initializeAppJsx = toESM(requireJsx()),
         appReact = toESM(requireReact()),
