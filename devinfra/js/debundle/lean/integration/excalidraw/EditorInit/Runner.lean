@@ -59,10 +59,11 @@ private def traceGraph (origin : String) (deployment : Deployment) (state : Grap
         | .violated promise => [("end", Json.str "violated"), ("promise", Json.str promise)]
       let some failed := report.failed | throw (IO.userError "trace omitted its failing source unit")
       incomplete s (fields ++ [("module", Json.str failed.module),
-        ("ordinal", Lean.toJson failed.ordinal.toNat)])
+        ("ordinal", Lean.toJson failed.ordinal.toNat)] ++ failed.templatePart.toList.map (fun n => ("templatePart", Lean.toJson n)))
   let mut evaluated : Std.TreeMap String (Array Nat) := {}
   let mut declarations : Std.TreeMap String (List (String × Json)) := {}
   for unit in report.completed do
+    if unit.templatePart.isSome then continue
     let ordinal := unit.ordinal.toNat
     declarations := declarations.insert unit.module
       ((toString ordinal, Lean.toJson unit.declarations) :: declarations.getD unit.module [])

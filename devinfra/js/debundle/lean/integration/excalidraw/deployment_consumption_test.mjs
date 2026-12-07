@@ -37,3 +37,12 @@ for (const [program, observations, reason] of [
   assert.equal(refusal.end, "unknown", JSON.stringify(refusal));
   assert.match(refusal.reason, reason);
 }
+
+// Template setup runs first, including for a tagged expression whose source
+// unit never executes. Only actual source units belong in evaluated.
+const tagged = trace("function tag(v) { return v[0]; } Math.random(); const v = tag`text`;", {});
+assert.equal(tagged.end, "unknown");
+assert.match(tagged.reason, /Math.random exhausted/);
+assert.equal(tagged.ordinal, 1);
+assert.deepEqual(tagged.evaluated["entry.mjs"], [0]);
+assert.equal(tagged.units, 2);
