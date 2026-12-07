@@ -2720,6 +2720,7 @@ flowchart LR
     DELIVERY_DESTINATION_AUTHORITY_DESIGN[Decision: send authority and internal fencing]
     COMMAND_ADMISSION_REFUSAL_DESIGN[Decision: authoritative command admission refusals]
     SAMPLER_BLOCK_CAUSE_DESIGN[Decision: machine-readable sampler block causes]
+    SAMPLER_ADMIN_API_DESIGN[Decision: sampler administration and recovery authority]
     SESSION_AND_INBOX_LIFETIME[Decision: Session and inbox lifetimes after environment deletion]
     MAILBOX_NOTICE_DELETED_ENVIRONMENT[Blocked: remove the notice-scan band-aid at the root fix]
     SANDBOX_DELETE_OPEN_SESSIONS[Decision, not released: Sandbox deletion with open Sessions]
@@ -3379,6 +3380,27 @@ recovery. A different replica's host ID alone does not prove the old host has st
 and which, if any, authorize automatic recovery? **Exit:** a reviewed contract covering API and
 storage representation, legacy records, mixed writers, and recovery tests. No implementation is
 authorized by this node.
+
+### `SAMPLER_ADMIN_API_DESIGN` — decide sampler administration and recovery authority
+
+**Decision; unscheduled.** The sampler's separate `SamplerAdmin` RPCs have no authorized staging
+caller. Their service allowlist and per-Session owner check are distinct: allowing the app service
+alone would still refuse a Session owned by `spiffe://agentplane/sessions`. During the December 2026
+staging recovery investigation, the operator favored letting the app backend call the admin APIs,
+but deferred the authorization design.
+
+**Recommendation for review:** evaluate the app as an authorized administrative caller, alongside
+a Sessions-owned proxy or a narrower operator recovery service. Decide which diagnostics and mutation
+RPCs each caller needs, how operator authorization and caller provenance reach the sampler, and how
+administrative access to another service's Session is scoped and audited without weakening ordinary
+owner checks. Preserve cursor and lease fencing, evidence review, unknown outcomes and no-replay
+semantics; do not use human-facing block text as a recovery selector.
+
+**Question for review:** which service owns cross-owner administration, and what authority and
+delegation contract permits the app to use it? **Exit:** a reviewed API, authorization and rollout
+contract covering allowed and denied callers, ownership isolation, revocation, concurrent recovery,
+stale cursor and lease fencing, retained audit evidence and failure behavior. This decision does
+not itself grant access or authorize implementation.
 
 ### `DELIVERY_DESTINATION_CONTRACT` — send commands to a Session ID
 
