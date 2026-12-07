@@ -1,0 +1,111 @@
+# Published module: @floating-ui/dom/dist/floating-ui.dom.mjs.
+source_matches:
+  - match: |
+      function getCssDimensions(element) {
+        STMT_LIST;
+      }
+      function unwrapElement(element) {
+        return isElement(element) ? element : element.contextElement;
+      }
+      function getScale(element) {
+        let domElement = unwrapElement(element);
+        STMT_LIST;
+      }
+    bindings:
+      - getCssDimensions
+      - unwrapElement
+      - getScale
+
+  - match: |
+      function shouldAddVisualOffsets(element, isFixed, floatingOffsetParent) {
+        return (
+          isFixed === void 0 && (isFixed = !1),
+          !!floatingOffsetParent && isFixed && floatingOffsetParent === getWindow(element)
+        );
+      }
+    bindings:
+      - shouldAddVisualOffsets
+
+  - match: |
+      function getClientRects(element) {
+        return element.getClientRects ? Array.from(element.getClientRects()) : [];
+      }
+    bindings:
+      - getClientRects
+
+  - match: |
+      var SCROLLBAR_MAX = 25;
+    bindings:
+      - SCROLLBAR_MAX
+
+  - match: |
+      function getClippingElementAncestors(element, cache) {
+        let cachedResult = cache.get(element);
+        STMT_LIST;
+      }
+    bindings:
+      - getClippingElementAncestors
+
+  - match: |
+      function getDimensions(element) {
+        let { width: width, height: height } = getCssDimensions(element);
+        return { width: width, height: height };
+      }
+    bindings:
+      - getDimensions
+
+  - match: |
+      function isStaticPositioned(element) {
+        return getComputedStyle(element).position === "static";
+      }
+      function getTrueOffsetParent(element, polyfill) {
+        if (!isHTMLElement(element) || getComputedStyle(element).position === "fixed") return null;
+        STMT_LIST;
+      }
+      function getOffsetParent(element, polyfill) {
+        let win = getWindow(element);
+        STMT_LIST;
+      }
+    bindings:
+      - isStaticPositioned
+      - getTrueOffsetParent
+      - getOffsetParent
+
+  - match: |
+      function isRTL(element) {
+        return getComputedStyle(element).direction === "rtl";
+      }
+    bindings:
+      - isRTL
+
+  - match: |
+      function rectsAreEqual(a, b) {
+        return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+      }
+      function observeMove(element, onMove, ancestorResize) {
+        let io = null,
+          timeoutId,
+          root = getDocumentElement(element);
+        STMT_LIST;
+      }
+    bindings:
+      - rectsAreEqual
+      - observeMove
+
+  - match: |
+      var shift = coreShift,
+        flip = coreFlip,
+        size = coreSize,
+        hide = coreHide,
+        arrow = coreArrow;
+    bindings:
+      - local: shift
+        name: floatingDomShift
+      - local: flip
+        name: floatingDomFlip
+      - local: size
+        name: floatingDomSize
+      - local: hide
+        name: floatingDomHide
+      - local: arrow
+        name: floatingDomArrow

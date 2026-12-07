@@ -1,0 +1,119 @@
+# Published module: @floating-ui/utils/dist/floating-ui.utils.mjs.
+source_matches:
+  - match: |
+      var sides = ["top", "right", "bottom", "left"];
+      var min = Math.min,
+        max = Math.max,
+        round = Math.round,
+        floor = Math.floor,
+        createCoords = (v) => ({ x: v, y: v }),
+        oppositeSideMap = { left: "right", right: "left", bottom: "top", top: "bottom" };
+      function clamp(start, value, end) {
+        return max(start, min(value, end));
+      }
+      function evaluate(value, param) {
+        return typeof value == "function" ? value(param) : value;
+      }
+      function getSide(placement) {
+        return placement.split("-")[0];
+      }
+      function getAlignment(placement) {
+        return placement.split("-")[1];
+      }
+    bindings:
+      - sides
+      - min
+      - max
+      - round
+      - floor
+      - createCoords
+      - oppositeSideMap
+      - clamp
+      - evaluate
+      - getSide
+      - getAlignment
+
+  - match: |
+      function getOppositeAxis(axis) {
+        return axis === "x" ? "y" : "x";
+      }
+      function getAxisLength(axis) {
+        return axis === "y" ? "height" : "width";
+      }
+      function getSideAxis(placement) {
+        let firstChar = placement[0];
+        return firstChar === "t" || firstChar === "b" ? "y" : "x";
+      }
+      function getAlignmentAxis(placement) {
+        return getOppositeAxis(getSideAxis(placement));
+      }
+      function getAlignmentSides(placement, rects, rtl) {
+        rtl === void 0 && (rtl = !1);
+        STMT_LIST;
+      }
+      function getExpandedPlacements(placement) {
+        let oppositePlacement = getOppositePlacement(placement);
+        return [
+          getOppositeAlignmentPlacement(placement),
+          oppositePlacement,
+          getOppositeAlignmentPlacement(oppositePlacement),
+        ];
+      }
+    bindings:
+      - getOppositeAxis
+      - getAxisLength
+      - getSideAxis
+      - getAlignmentAxis
+      - getAlignmentSides
+      - getExpandedPlacements
+
+  - match: |
+      function getOppositeAlignmentPlacement(placement) {
+        return placement.includes("start")
+          ? placement.replace("start", "end")
+          : placement.replace("end", "start");
+      }
+      var lrPlacement = ["left", "right"],
+        rlPlacement = ["right", "left"],
+        tbPlacement = ["top", "bottom"],
+        btPlacement = ["bottom", "top"];
+      function getSideList(side, isStart, rtl) {
+        STMT_LIST;
+      }
+      function getOppositeAxisPlacements(placement, flipAlignment, direction, rtl) {
+        let alignment = getAlignment(placement),
+          list = getSideList(getSide(placement), direction === "start", rtl);
+        STMT_LIST;
+      }
+      function getOppositePlacement(placement) {
+        let side = getSide(placement);
+        return oppositeSideMap[side] + placement.slice(side.length);
+      }
+      function expandPaddingObject(padding) {
+        var _padding$top, _padding$right, _padding$bottom, _padding$left;
+        STMT_LIST;
+      }
+    bindings:
+      - getOppositeAlignmentPlacement
+      - lrPlacement
+      - rlPlacement
+      - tbPlacement
+      - btPlacement
+      - getSideList
+      - getOppositeAxisPlacements
+      - getOppositePlacement
+      - expandPaddingObject
+
+  - match: |
+      function getPaddingObject(padding) {
+        return typeof padding != "number"
+          ? expandPaddingObject(padding)
+          : { top: padding, right: padding, bottom: padding, left: padding };
+      }
+      function rectToClientRect(rect) {
+        let { x: x, y: y, width: width, height: height } = rect;
+        STMT_LIST;
+      }
+    bindings:
+      - getPaddingObject
+      - rectToClientRect
