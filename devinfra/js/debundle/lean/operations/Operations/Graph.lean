@@ -915,11 +915,16 @@ from different source modules even when their local ordinals coincide. -/
 private def evaluationUnits (p : Program) : List Nat :=
   p.loaded.flatMap fun m => m.body.map Prod.fst
 
+/-- The evaluation order of the current input units, before model-only template setup. -/
+def GraphState.startupUnits (state : GraphState) : List Nat :=
+  evaluationUnits (state.together state.parts)
+
 /-- Preserve the caller's existing requests and make each startup phase request
 its predecessor, even if their only dependency is the order of their effects.
 Infer named dependencies from the final placement, after all units have owners. -/
-private def GraphState.phases (state : GraphState) (existing : List String) (source : String)
-    (phases : List StartupPhase) : Except Refusal GraphState := do
+def GraphState.extractPhases (state : GraphState) (existing : List String) (source : String)
+    (phases : List StartupPhase) : Except Refusal { next : GraphState // next.startupUnits = state.startupUnits } := do
+  if phases.isEmpty then throw (Refusal.ofReason "expected at least one startup phase")
   let before := state.together state.parts
   let some fromModule := before.find source |
     throw (Refusal.ofReason s!"the phase source `{source}` does not name a current module")
@@ -940,7 +945,10 @@ private def GraphState.phases (state : GraphState) (existing : List String) (sou
   let after := state.together parts
   let originalOrder := evaluationUnits before
   let candidateOrder := evaluationUnits after
-  unless originalOrder == candidateOrder do
+  if same : candidateOrder = originalOrder then
+    let layout ← (state.check parts).mapError (·.toRefusal .other)
+    return ⟨{ state with parts, layout }, same⟩
+  else
     let shared := (originalOrder.zip candidateOrder).takeWhile fun (a, b) => a == b
     let describe := fun (order : List Nat) => match order[shared.length]? with
       | none => "end of startup"
@@ -948,8 +956,6 @@ private def GraphState.phases (state : GraphState) (existing : List String) (sou
         | some (module, ordinal) => s!"{module} unit {ordinal.toNat}"
         | none => s!"linked unit {id}"
     throw (Refusal.ofReason s!"phases change startup order at position {shared.length}: expected {describe originalOrder}, found {describe candidateOrder}")
-  let layout ← (state.check parts).mapError (·.toRefusal .other)
-  return { state with parts, layout }
 
 /-- Check one operation against `state`. `existing` lists the requested
 targets that already exist next to the input. A graph that uses `import()` or
@@ -959,7 +965,7 @@ def GraphState.apply (state : GraphState) (operation : Operation) (existing : Li
     Except Refusal GraphState := do
   match operation with
   | .rename op => (state.rename (RenameFacts.ofNodes ·.nodes) op).mapError (Refusal.ofReason ·.reason)
-  | .phases source stages => state.phases existing source stages
+  | .phases source stages => (·.val) <$> state.extractPhases existing source stages
   | .batch moves imports => state.batch existing moves imports
   | .move request =>
     let attempt (retainRequests : Bool) : Except Refusal GraphState := do
