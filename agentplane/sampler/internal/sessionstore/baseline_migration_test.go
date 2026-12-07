@@ -12,13 +12,6 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func migrationExec(t *testing.T, db *sql.DB, query string, args ...any) {
-	t.Helper()
-	if _, err := db.ExecContext(t.Context(), query, args...); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestFreshSamplerBaseline(t *testing.T) {
 	store := newTestStore(t)
 	session := openSessionForStore(t, store, "")
@@ -72,7 +65,7 @@ func TestMigrationDeletesRetainedPreIdentitySamplerSessions(t *testing.T) {
 	setConfiguration(retiredPrincipal, false, true)
 
 	removePostV17SamplerMigrations(t, store.DB())
-	migrationExec(t, store.DB(), "DELETE FROM central_sampler_goose_version WHERE version_id=17 AND is_applied")
+	postgres.Exec(t, store.DB(), "DELETE FROM central_sampler_goose_version WHERE version_id=17 AND is_applied")
 	if err := migrations.Up(t.Context(), store.DB()); err != nil {
 		t.Fatal(err)
 	}
@@ -99,23 +92,23 @@ func TestMigrationDeletesRetainedPreIdentitySamplerSessions(t *testing.T) {
 func TestSamplerBaselineAdoptsCompletedRewriteWithoutTouchingData(t *testing.T) {
 	store := newTestStore(t)
 	session := openSessionForStore(t, store, "")
-	migrationExec(t, store.DB(), `INSERT INTO sampler_export_checkpoint(session_id,destination,cursor) VALUES($1,'fixture-history',73)`, session.ID)
+	postgres.Exec(t, store.DB(), `INSERT INTO sampler_export_checkpoint(session_id,destination,cursor) VALUES($1,'fixture-history',73)`, session.ID)
 	removePostV17SamplerMigrations(t, store.DB())
 	// Model a database that has the completed v14 rewrite and the v15 schema, but
 	// lost the v15 Goose marker before v16 existed. Re-run both adoption and the
 	// new provider-attempt migration from that state.
-	migrationExec(t, store.DB(), `DROP INDEX sampler_intent_provider_retry_due_idx`)
-	migrationExec(t, store.DB(), `DROP INDEX sampler_intent_provider_predecessor_idx`)
-	migrationExec(t, store.DB(), `DROP INDEX sampler_intent_provider_attempt_step_idx`)
-	migrationExec(t, store.DB(), `ALTER TABLE sampler_intent DROP CONSTRAINT sampler_intent_provider_attempt_fields_check`)
-	migrationExec(t, store.DB(), `ALTER TABLE sampler_intent DROP CONSTRAINT sampler_intent_provider_previous_fk`)
-	migrationExec(t, store.DB(), `ALTER TABLE sampler_intent DROP CONSTRAINT sampler_intent_provider_step_fk`)
-	migrationExec(t, store.DB(), `ALTER TABLE sampler_intent
+	postgres.Exec(t, store.DB(), `DROP INDEX sampler_intent_provider_retry_due_idx`)
+	postgres.Exec(t, store.DB(), `DROP INDEX sampler_intent_provider_predecessor_idx`)
+	postgres.Exec(t, store.DB(), `DROP INDEX sampler_intent_provider_attempt_step_idx`)
+	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_intent DROP CONSTRAINT sampler_intent_provider_attempt_fields_check`)
+	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_intent DROP CONSTRAINT sampler_intent_provider_previous_fk`)
+	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_intent DROP CONSTRAINT sampler_intent_provider_step_fk`)
+	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_intent
 		DROP COLUMN provider_step_id, DROP COLUMN provider_attempt_no, DROP COLUMN provider_attempt_budget,
 		DROP COLUMN provider_attempt_lease_until, DROP COLUMN provider_retry_not_before,
 		DROP COLUMN previous_provider_intent_id, DROP COLUMN provider_command_id`)
-	migrationExec(t, store.DB(), `DELETE FROM central_sampler_goose_version WHERE version_id>=15`)
-	migrationExec(t, store.DB(), `INSERT INTO central_sampler_goose_version(version_id,is_applied) SELECT generate_series(1,14),true`)
+	postgres.Exec(t, store.DB(), `DELETE FROM central_sampler_goose_version WHERE version_id>=15`)
+	postgres.Exec(t, store.DB(), `INSERT INTO central_sampler_goose_version(version_id,is_applied) SELECT generate_series(1,14),true`)
 	var relation uint64
 	if err := store.DB().QueryRowContext(t.Context(), `SELECT 'sampler_event'::regclass::oid`).Scan(&relation); err != nil {
 		t.Fatal(err)
@@ -147,16 +140,16 @@ func TestSamplerBaselineRejectsIncompletePredecessors(t *testing.T) {
 	for _, mode := range []string{"unmarked", "before_rewrite", "partial_schema"} {
 		t.Run(mode, func(t *testing.T) {
 			store := newTestStore(t)
-			migrationExec(t, store.DB(), `DELETE FROM central_sampler_goose_version WHERE version_id>0`)
+			postgres.Exec(t, store.DB(), `DELETE FROM central_sampler_goose_version WHERE version_id>0`)
 			if mode != "unmarked" {
 				version := 14
 				if mode == "before_rewrite" {
 					version = 13
 				}
-				migrationExec(t, store.DB(), `INSERT INTO central_sampler_goose_version(version_id,is_applied) VALUES($1,true)`, version)
+				postgres.Exec(t, store.DB(), `INSERT INTO central_sampler_goose_version(version_id,is_applied) VALUES($1,true)`, version)
 			}
 			if mode == "partial_schema" {
-				migrationExec(t, store.DB(), `ALTER TABLE sampler_model_request DROP COLUMN source_context_id`)
+				postgres.Exec(t, store.DB(), `ALTER TABLE sampler_model_request DROP COLUMN source_context_id`)
 			}
 			if err := migrations.Up(t.Context(), store.DB()); err == nil {
 				t.Fatal("accepted incomplete predecessor")
@@ -167,7 +160,7 @@ func TestSamplerBaselineRejectsIncompletePredecessors(t *testing.T) {
 
 func TestSamplerBaselineConcurrentFreshCreation(t *testing.T) {
 	store := newTestStore(t)
-	migrationExec(t, store.DB(), `DROP SCHEMA public CASCADE; CREATE SCHEMA public`)
+	postgres.Exec(t, store.DB(), `DROP SCHEMA public CASCADE; CREATE SCHEMA public`)
 	var workers sync.WaitGroup
 	failures := make(chan error, 2)
 	for range 2 {
@@ -195,35 +188,35 @@ func removePostV17SamplerMigrations(t *testing.T, db *sql.DB) {
 	// so Goose sees a contiguous predecessor history.
 	removeBlockMetadata(t, db)
 	removeSamplingRecoveryProjection(t, db)
-	migrationExec(t, db, `ALTER TABLE sampler_command
+	postgres.Exec(t, db, `ALTER TABLE sampler_command
 		DROP CONSTRAINT sampler_command_admission_metadata_check,
 		DROP COLUMN admission_origin_source_id,
 		DROP COLUMN admission_event_at_seconds,
 		DROP COLUMN admission_event_at_nanos`)
-	migrationExec(t, db, `DROP TABLE sampler_event_block`)
-	migrationExec(t, db, `DROP FUNCTION notify_sampler_turn() CASCADE`)
-	migrationExec(t, db, `ALTER TABLE sampler_conversation DROP CONSTRAINT sampler_conversation_api_check,
+	postgres.Exec(t, db, `DROP TABLE sampler_event_block`)
+	postgres.Exec(t, db, `DROP FUNCTION notify_sampler_turn() CASCADE`)
+	postgres.Exec(t, db, `ALTER TABLE sampler_conversation DROP CONSTRAINT sampler_conversation_api_check,
 		ADD CONSTRAINT sampler_conversation_api_check CHECK (api IN ('responses', 'anthropic_messages'));
 		ALTER TABLE sampler_context DROP CONSTRAINT sampler_context_api_check,
 		ADD CONSTRAINT sampler_context_api_check CHECK (api IN ('responses', 'anthropic_messages'))`)
-	migrationExec(t, db, `ALTER TABLE sampler_session DROP CONSTRAINT sampler_session_owner_kind`)
-	migrationExec(t, db, `ALTER TABLE sampler_session DROP COLUMN service_spiffe_id`)
-	migrationExec(t, db, `DELETE FROM central_sampler_goose_version WHERE version_id>=18`)
+	postgres.Exec(t, db, `ALTER TABLE sampler_session DROP CONSTRAINT sampler_session_owner_kind`)
+	postgres.Exec(t, db, `ALTER TABLE sampler_session DROP COLUMN service_spiffe_id`)
+	postgres.Exec(t, db, `DELETE FROM central_sampler_goose_version WHERE version_id>=18`)
 }
 
 func removeBlockMetadata(t *testing.T, db *sql.DB) {
 	t.Helper()
-	migrationExec(t, db, `DROP TRIGGER set_block_metadata ON sampler_event_block`)
-	migrationExec(t, db, `DROP FUNCTION sampler_event_block_set_metadata()`)
-	migrationExec(t, db, `ALTER TABLE sampler_event_block DROP COLUMN block_format, DROP COLUMN uncompressed_bytes`)
+	postgres.Exec(t, db, `DROP TRIGGER set_block_metadata ON sampler_event_block`)
+	postgres.Exec(t, db, `DROP FUNCTION sampler_event_block_set_metadata()`)
+	postgres.Exec(t, db, `ALTER TABLE sampler_event_block DROP COLUMN block_format, DROP COLUMN uncompressed_bytes`)
 }
 
 func removeSamplingRecoveryProjection(t *testing.T, db *sql.DB) {
 	t.Helper()
-	migrationExec(t, db, `DROP TRIGGER sampler_event_invalidates_sampling_recovery_projection ON sampler_event`)
-	migrationExec(t, db, `DROP FUNCTION sampler_invalidate_sampling_recovery_projection()`)
-	migrationExec(t, db, `DROP TABLE sampler_intent_started_item, sampler_intent_source`)
-	migrationExec(t, db, `ALTER TABLE sampler_intent
+	postgres.Exec(t, db, `DROP TRIGGER sampler_event_invalidates_sampling_recovery_projection ON sampler_event`)
+	postgres.Exec(t, db, `DROP FUNCTION sampler_invalidate_sampling_recovery_projection()`)
+	postgres.Exec(t, db, `DROP TABLE sampler_intent_started_item, sampler_intent_source`)
+	postgres.Exec(t, db, `ALTER TABLE sampler_intent
 		DROP CONSTRAINT sampler_intent_dispatch_projection_check,
 		DROP COLUMN dispatch_turn_id, DROP COLUMN dispatch_sequence`)
 }

@@ -53,7 +53,7 @@ here or in the owning service's `testing/`.
   `WithCRDs`/`WithAPIServerFlag`, Pod-bound SA tokens.
 - [`envtest`](envtest/): the `server` binary `kubernetes_apiserver.py` launches (envtest assets + CRDs → kubeconfig).
 - [`postgres`](postgres/): real PostgreSQL container migrated by the service's Goose code; `RunIntegrationTests`
-  (`…WithCloneTemplate` for pristine clones), `Open`, `Count`, lock-wait helpers (`BackendPID`, `WaitForBlocker`),
+  (`…WithCloneTemplate` for pristine clones), `Open`, `Exec`, `Count`, lock-wait helpers (`BackendPID`, `WaitForBlocker`),
   `EnsureElectricRole`.
 - [`policy_controller/testing/policyservice`](../policy_controller/testing/policyservice/): production PolicyService
   over PostgreSQL. Wrap the package's `TestMain` in `policyservice.RunTests` and tag its Bazel test
