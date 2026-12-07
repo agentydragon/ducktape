@@ -212,6 +212,19 @@ js_test(
 )
 
 test_runner(
+    name = "concat_spreadability_test_runner",
+    src = "ConcatSpreadabilityTest.lean",
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
+js_test(
+    name = "concat_spreadability_differential_test",
+    data = [":concat_spreadability_test_runner"],
+    entry_point = "concat_spreadability_differential_test.mjs",
+    env = {"CONCAT_SPREADABILITY_TEST": "$(rootpath :concat_spreadability_test_runner)"},
+)
+
+test_runner(
     name = "empty_weak_map_test_runner",
     src = "EmptyWeakMapTest.lean",
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],

@@ -117,12 +117,14 @@ inductive WellKnownSymbol where
   | hasInstance
   | toPrimitive
   | split
+  | isConcatSpreadable
   | dispose
   | asyncDispose
   deriving DecidableEq, Hashable, Repr
 
 def WellKnownSymbol.all : List WellKnownSymbol :=
-  [.iterator, .asyncIterator, .replace, .toStringTag, .hasInstance, .toPrimitive, .split, .dispose, .asyncDispose]
+  [.iterator, .asyncIterator, .replace, .toStringTag, .hasInstance, .toPrimitive, .split, .isConcatSpreadable,
+    .dispose, .asyncDispose]
 
 def WellKnownSymbol.member : WellKnownSymbol → String
   | .hasInstance => "hasInstance"
@@ -132,6 +134,7 @@ def WellKnownSymbol.member : WellKnownSymbol → String
   | .toStringTag => "toStringTag"
   | .toPrimitive => "toPrimitive"
   | .split => "split"
+  | .isConcatSpreadable => "isConcatSpreadable"
   | .dispose => "dispose"
   | .asyncDispose => "asyncDispose"
 
@@ -165,6 +168,8 @@ inductive Prim where
   | regExpGet (getter : RegExpGetter)
   | globalTypeof (binding : String)
   | valueTypeof
+  /-- The IsConcatSpreadable abstract operation's primitive input. -/
+  | isConcatSpreadable
   | globalRef (binding : String)
   /-- `import.meta.<key>`, the same host read in every module (`HostRef.importMeta`). -/
   | importMeta (key : String)

@@ -38,6 +38,7 @@ export const WELL_KNOWN_SYMBOLS = [
   "hasInstance",
   "toPrimitive",
   "split",
+  "isConcatSpreadable",
   "dispose",
   "asyncDispose",
 ];

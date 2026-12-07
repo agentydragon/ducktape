@@ -215,6 +215,14 @@ theorem stringSplit_le {call call' : Call W} (h : Call.le call call') (receiver 
       | exact h _ _ _
       | mono_step
 
+theorem concatSpreadable_le {call call' : Call W} (h : Call.le call call') (value : Val) :
+    concatSpreadable call value ⊑ concatSpreadable call' value := by
+  cases value <;> simp only [concatSpreadable] <;>
+    repeat'
+      first
+      | exact getProp_le h _ _
+      | mono_step
+
 theorem prim_le {call call' : Call W} (h : Call.le call call') (p : Prim) (args : List Val) :
     prim call p args ⊑ prim call' p args := by
   unfold prim
@@ -223,6 +231,7 @@ theorem prim_le {call call' : Call W} (h : Call.le call call') (p : Prim) (args 
     | exact privateSlot_le h _ _ _ _ _
     | exact stringSplit_le h _ _ _
     | exact instanceOf_le h _ _
+    | exact concatSpreadable_le h _
     | exact h _ _ _
     | exact toDesc_le h _
     | exact regexpFlags_le h _ _

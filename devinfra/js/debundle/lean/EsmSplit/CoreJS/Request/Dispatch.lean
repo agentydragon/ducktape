@@ -52,6 +52,29 @@ private theorem safe_arg {A : HeapNode → Prop} {args : List Val} (safe : ∀ x
   | none => exact fun _ hn => by cases hn
   | some x => exact safe x (list_index_mem h)
 
+private theorem reachFrame_concatSpreadable {r R cells A} (away : Away r R A) (call : Call W)
+    (hf : CallFramed G r R cells A call) (root : A (.obj objectProto)) (arrayRoot : A (.obj arrayProto))
+    (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
+    (v : Val) (safe : SafeVal A v) :
+    ReachFrame G r R cells A (SafeVal A) (concatSpreadable call v) := by
+  have boolean (b : Bool) : ReachFrame G r R cells A (SafeVal A) (pure (.bool b) : M W Val) :=
+    reachFrame_pure r R cells A _ (fun _ hn => by cases hn)
+  cases v <;> simp only [concatSpreadable] <;>
+    first
+    | exact boolean false
+    | exact reachFrame_unknown r R cells A _ _
+    | skip
+  case obj a =>
+    apply (reachFrame_getProp away call hf.getter root arrayRoot intrinsic _ _ safe).bind
+    intro hook _
+    split
+    · apply (reachFrame_getObj away (safe _ (by simp [Val.nodes]))).bind
+      intro object _
+      exact boolean object.array
+    · exact
+        (reachFrame_lift (P := fun _ => True) (toBoolean hook W.hostObject) (fun _ _ => trivial)).bind
+          fun flag _ => boolean flag
+
 private theorem reachFrame_readRegExp {r R cells A} (away : Away r R A) (call : Call W)
     (hf : CallFramed G r R cells A call) (root : A (.obj objectProto)) (arrayRoot : A (.obj arrayProto))
     (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
@@ -333,6 +356,8 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
   cases p with
   | regExpGet getter => exact reachFrame_readRegExp away call hf root arrayRoot intrinsic getter _ (safe_arg safe 0)
   | valueTypeof => exact reachFrame_unop away .typeof _ (safe_arg safe 0)
+  | isConcatSpreadable =>
+    exact reachFrame_concatSpreadable away call hf root arrayRoot intrinsic _ (safe_arg safe 0)
   | globalTypeof name => exact reachFrame_observeGlobalTypeof r R cells A name
   | globalRef name => exact reachFrame_readObservedRef intrinsic (.binding name)
   | importMeta key => exact reachFrame_readHostRef r R cells A (.importMeta key)
