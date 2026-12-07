@@ -653,6 +653,14 @@ A move whose cycle would run a read before its binding's initialization is
 refused by the schedule check. A worker may read a binding left in an original
 module only if that module already exports it.
 
+A batch can preserve initialization order across phases even when an earlier
+phase closes over a later phase's binding. In the
+[initializer phases fixture](initializer_phases_test.mjs), the entry requests
+the continuation first. Its dependencies run configuration, context and icon
+initializers in order while the continuation is pending on the loader stack.
+Requesting the context first with the same ownership changes the schedule and
+is refused.
+
 **Facade pattern** (the supported route for back edges). To peel blocks whose
 functions read later or private bindings, first move the whole movable body of the original module into a new module (say
 `main.mjs`), leaving only its imports and export lists. Then peel from

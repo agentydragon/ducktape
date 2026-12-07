@@ -123,6 +123,18 @@ js_test(
 )
 
 js_test(
+    name = "initializer_phases_test",
+    data = [
+        "fixtures/initializer_phases/continuation.mjs",
+        "fixtures/initializer_phases/entry.mjs",
+        "fixtures/initializer_phases/runtime.mjs",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "initializer_phases_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "dynamic_import_test",
     data = [
         "fixtures/dynamic_import/entry.mjs",
