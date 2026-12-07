@@ -215,6 +215,20 @@ another; measure each change on the actual workload with output comparison.
     preserve or recheck the same correctness guarantees. Large effort; low
     confidence until an incremental-workload benchmark exists.
 
+**TODO (pipeline, opportunity 10): cache dependency summaries across spec edits.**
+Today `startSummarizeModules` parses unchanged dependencies again when an
+authored spec changes. Split dependency summarization out of the
+`lean_debundle` materialization action. Give Bazel a declared summary output
+per dependency, keyed by the source bytes, frontend and summarizer version, and
+any options that affect the summary. Keep the spec out of that action's inputs.
+Operations must associate each summary with the exact source it represents and
+retain current import-write evidence and refusal behavior.
+
+Benchmark a spec-only edit separately from a cold build. Verify that unchanged
+dependencies hit the cache, that changing one dependency invalidates its
+summary, and that replay produces the same verdict and output tree as in-process
+summarization.
+
 The schedule plan also describes block-footprint checks and conflict-order
 proofs. They could improve scaling as the spec approaches the whole ~9,700-unit
 chunk, but need proof work and could change which moves are accepted. A stack
