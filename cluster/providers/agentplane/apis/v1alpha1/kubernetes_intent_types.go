@@ -3,7 +3,6 @@
 package v1alpha1
 
 import (
-	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -110,7 +109,7 @@ type KubernetesRoleSetList struct {
 
 type EgressCredentialSpec struct {
 	xpv2.ManagedResourceSpec `json:",inline"`
-	ForProvider              egressapi.EgressCredentialSpec `json:"forProvider"`
+	ForProvider              EgressCredentialParameters `json:"forProvider"`
 }
 
 type EgressCredentialStatus struct {

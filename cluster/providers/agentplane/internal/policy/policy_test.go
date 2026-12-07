@@ -15,6 +15,22 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+func TestGeneratedCredentialProjection(t *testing.T) {
+	cr := &v1alpha1.EgressCredential{}
+	cr.Spec.ForProvider = v1alpha1.EgressCredentialParameters{
+		Description: "API key",
+		Source:      &v1alpha1.EgressCredentialParametersSource{SecretRef: &v1alpha1.EgressCredentialParametersSourceSecretRef{Name: "api", Key: "token"}},
+		Targets:     []v1alpha1.EgressCredentialParametersTargets{{Method: "schemeToken", Header: "Authorization", Scheme: "Bearer"}},
+	}
+	got, err := egressCredentialOperations(rejectingCredentialService{}).Desired(cr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.GetSource().GetSecretRef().GetName() != "api" || got.GetTargets()[0].GetScheme() != "Bearer" {
+		t.Fatalf("got %v", got)
+	}
+}
+
 type rejectingCredentialService struct{ policypb.PolicyServiceClient }
 
 func (rejectingCredentialService) GetEgressCredential(context.Context, *policypb.GetEgressCredentialRequest, ...grpc.CallOption) (*policypb.GetEgressCredentialResponse, error) {

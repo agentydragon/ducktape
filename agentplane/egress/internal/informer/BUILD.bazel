@@ -6,7 +6,6 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/egress/internal/informer",
     visibility = ["//agentplane/egress:__subpackages__"],
     deps = [
-        "//agentplane/egress/api/v1alpha1",
         "//agentplane/egress/internal/policy",
         "//agentplane/egress/resources",
         "//agentplane/policy/identitycache",

@@ -25,7 +25,6 @@ _SRCS = [
 ]
 
 _DEPS = [
-    "//agentplane/egress/api/v1alpha1",
     "//agentplane/egress/resources",
     "//agentplane/environments/v1:environment_service_go_proto",
     "//agentplane/grpc/streaming",

@@ -5,47 +5,36 @@ import (
 	"strings"
 	"testing"
 
-	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"google.golang.org/protobuf/proto"
 )
 
-func credential(source egressapi.CredentialSource, targets ...egressapi.Target) *egressapi.EgressCredential {
-	return &egressapi.EgressCredential{
-		ObjectMeta: metav1.ObjectMeta{Name: "github-pat", UID: "uid-github"},
-		Spec:       egressapi.EgressCredentialSpec{Description: "d", Source: source, Targets: targets},
-	}
+func credential(source *policypb.EgressCredentialSpec_Source, targets ...*policypb.EgressCredentialSpec_Target) *policypb.EgressCredential {
+	return &policypb.EgressCredential{Identity: &policypb.PolicyResourceIdentity{Name: "github-pat", Uid: "uid-github"}, Spec: &policypb.EgressCredentialSpec{Description: "d", Source: source, Targets: targets}}
 }
 
 var (
-	bearer       = egressapi.Target{Method: egressapi.SchemeToken, Header: "Authorization", Scheme: "Bearer"}
-	secretSource = egressapi.CredentialSource{SecretRef: &egressapi.SecretKeyRef{Name: "pat", Key: "token"}}
+	bearer       = &policypb.EgressCredentialSpec_Target{Method: "schemeToken", Header: "Authorization", Scheme: "Bearer"}
+	secretSource = &policypb.EgressCredentialSpec_Source{Source: &policypb.EgressCredentialSpec_Source_SecretRef{SecretRef: &policypb.EgressCredentialSpec_Source_SecretKeyRef{Name: "pat", Key: "token"}}}
 )
 
-func accountSource(namespace, name string) egressapi.CredentialSource {
-	return egressapi.CredentialSource{KubernetesServiceAccount: &egressapi.KubernetesServiceAccountSource{
-		Namespace: namespace, Name: name,
-	}}
+func accountSource(namespace, name string) *policypb.EgressCredentialSpec_Source {
+	return &policypb.EgressCredentialSpec_Source{Source: &policypb.EgressCredentialSpec_Source_KubernetesServiceAccount_{KubernetesServiceAccount: &policypb.EgressCredentialSpec_Source_KubernetesServiceAccount{Namespace: namespace, Name: name}}}
 }
 
 func TestCredentialFromAPISources(t *testing.T) {
 	for name, tc := range map[string]struct {
-		source egressapi.CredentialSource
+		source *policypb.EgressCredentialSpec_Source
 		want   Source
 	}{
-		"secret": {secretSource, SecretKey{Name: "pat", Key: "token"}},
-		"account": {
-			accountSource("accounts", "shared.diagnostics"),
-			KubernetesServiceAccount{Namespace: "accounts", Name: "shared.diagnostics"},
-		},
+		"secret":  {secretSource, SecretKey{Name: "pat", Key: "token"}},
+		"account": {accountSource("accounts", "shared.diagnostics"), KubernetesServiceAccount{Namespace: "accounts", Name: "shared.diagnostics"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := CredentialFromAPI(credential(tc.source, bearer))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got.Source != tc.want || got.UID != "uid-github" || got.Placeholder() != "agentplane-credential-github-pat" {
-				t.Fatalf("got %#v", got)
+			if err != nil || got.Source != tc.want || got.UID != "uid-github" || got.Placeholder() != "agentplane-credential-github-pat" {
+				t.Fatalf("got %#v, %v", got, err)
 			}
 		})
 	}
@@ -53,23 +42,23 @@ func TestCredentialFromAPISources(t *testing.T) {
 
 func TestCredentialFromAPITargets(t *testing.T) {
 	for name, tc := range map[string]struct {
-		target egressapi.Target
+		target *policypb.EgressCredentialSpec_Target
 		want   Target
 	}{
-		"whole value":    {egressapi.Target{Method: egressapi.WholeValue, Header: "X-Api-Key"}, WholeValue{Header: "X-Api-Key"}},
+		"whole value":    {&policypb.EgressCredentialSpec_Target{Method: "wholeValue", Header: "X-Api-Key"}, WholeValue{Header: "X-Api-Key"}},
 		"scheme token":   {bearer, SchemeToken{Header: "Authorization", Scheme: "Bearer"}},
-		"basic username": {egressapi.Target{Method: egressapi.BasicUsername, Header: "Authorization"}, BasicUsername{Header: "Authorization"}},
-		"basic password": {egressapi.Target{Method: egressapi.BasicPassword, Header: "Authorization"}, BasicPassword{Header: "Authorization"}},
-		"basic whole":    {egressapi.Target{Method: egressapi.BasicWhole, Header: "Authorization"}, BasicWhole{Header: "Authorization"}},
-		"json field":     {egressapi.Target{Method: egressapi.JSONField, Field: "password"}, JSONField{Field: "password"}},
+		"basic username": {&policypb.EgressCredentialSpec_Target{Method: "basicUsername", Header: "Authorization"}, BasicUsername{Header: "Authorization"}},
+		"basic password": {&policypb.EgressCredentialSpec_Target{Method: "basicPassword", Header: "Authorization"}, BasicPassword{Header: "Authorization"}},
+		"basic whole":    {&policypb.EgressCredentialSpec_Target{Method: "basicWhole", Header: "Authorization"}, BasicWhole{Header: "Authorization"}},
+		"json field":     {&policypb.EgressCredentialSpec_Target{Method: "jsonField", Field: "password"}, JSONField{Field: "password"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := CredentialFromAPI(credential(secretSource, tc.target))
 			if err != nil || got.Targets[0] != tc.want {
 				t.Fatalf("got %#v, %v", got.Targets, err)
 			}
-			if declared := got.Targets[0].ToAPI(); declared != tc.target {
-				t.Errorf("ToAPI() = %#v, want the target as declared, %#v", declared, tc.target)
+			if declared := got.Targets[0].ToAPI(); !proto.Equal(declared, tc.target) {
+				t.Errorf("ToAPI() = %v, want %v", declared, tc.target)
 			}
 		})
 	}
@@ -79,35 +68,25 @@ func TestCredentialFromAPIRefusesWhatItDoesNotUnderstand(t *testing.T) {
 	noDescription := credential(secretSource, bearer)
 	noDescription.Spec.Description = ""
 	noName := credential(secretSource, bearer)
-	noName.Name = ""
-	for name, credential := range map[string]*egressapi.EgressCredential{
-		"no name":        noName,
-		"no description": noDescription,
-		"no source":      credential(egressapi.CredentialSource{}, bearer),
-		"two sources":    credential(egressapi.CredentialSource{SecretRef: secretSource.SecretRef, KubernetesServiceAccount: &egressapi.KubernetesServiceAccountSource{Namespace: "accounts", Name: "diagnostics"}}, bearer),
-		"no targets":     credential(secretSource),
-		"scheme token without scheme": credential(secretSource,
-			egressapi.Target{Method: egressapi.SchemeToken, Header: "Authorization"}),
-		"scheme on a basic target": credential(secretSource,
-			egressapi.Target{Method: egressapi.BasicWhole, Header: "Authorization", Scheme: "Bearer"}),
-		"header on a json target": credential(secretSource,
-			egressapi.Target{Method: egressapi.JSONField, Header: "X", Field: "password"}),
-		"field on a header target": credential(secretSource,
-			egressapi.Target{Method: egressapi.WholeValue, Header: "X", Field: "password"}),
-		"json target without a field":     credential(secretSource, egressapi.Target{Method: egressapi.JSONField}),
-		"unknown method":                  credential(secretSource, egressapi.Target{Method: "bearer", Header: "X"}),
-		"no header":                       credential(secretSource, egressapi.Target{Method: egressapi.WholeValue}),
-		"account in an invalid namespace": credential(accountSource("Accounts", "diagnostics"), bearer),
-		"account name with a colon":       credential(accountSource("accounts", "a:b"), bearer),
-		"account in a json field": credential(accountSource("accounts", "diagnostics"),
-			egressapi.Target{Method: egressapi.JSONField, Field: "token"}),
-		"account in another header": credential(accountSource("accounts", "diagnostics"),
-			egressapi.Target{Method: egressapi.SchemeToken, Header: "X-Token", Scheme: "Bearer"}),
-		"account in two targets": credential(accountSource("accounts", "diagnostics"), bearer,
-			egressapi.Target{Method: egressapi.BasicPassword, Header: "Authorization"}),
+	noName.Identity.Name = ""
+	for name, value := range map[string]*policypb.EgressCredential{
+		"no name": noName, "no description": noDescription, "no source": credential(nil, bearer), "no targets": credential(secretSource),
+		"nil target":                credential(secretSource, nil),
+		"scheme without scheme":     credential(secretSource, &policypb.EgressCredentialSpec_Target{Method: "schemeToken", Header: "Authorization"}),
+		"scheme on basic":           credential(secretSource, &policypb.EgressCredentialSpec_Target{Method: "basicWhole", Header: "Authorization", Scheme: "Bearer"}),
+		"header on json":            credential(secretSource, &policypb.EgressCredentialSpec_Target{Method: "jsonField", Header: "X", Field: "password"}),
+		"field on header":           credential(secretSource, &policypb.EgressCredentialSpec_Target{Method: "wholeValue", Header: "X", Field: "password"}),
+		"json without field":        credential(secretSource, &policypb.EgressCredentialSpec_Target{Method: "jsonField"}),
+		"unknown method":            credential(secretSource, &policypb.EgressCredentialSpec_Target{Method: "bearer", Header: "X"}),
+		"no header":                 credential(secretSource, &policypb.EgressCredentialSpec_Target{Method: "wholeValue"}),
+		"invalid namespace":         credential(accountSource("Accounts", "diagnostics"), bearer),
+		"invalid name":              credential(accountSource("accounts", "a:b"), bearer),
+		"account in json":           credential(accountSource("accounts", "diagnostics"), &policypb.EgressCredentialSpec_Target{Method: "jsonField", Field: "token"}),
+		"account in another header": credential(accountSource("accounts", "diagnostics"), &policypb.EgressCredentialSpec_Target{Method: "schemeToken", Header: "X-Token", Scheme: "Bearer"}),
+		"account with two targets":  credential(accountSource("accounts", "diagnostics"), bearer, &policypb.EgressCredentialSpec_Target{Method: "basicPassword", Header: "Authorization"}),
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := CredentialFromAPI(credential); err == nil {
+			if _, err := CredentialFromAPI(value); err == nil {
 				t.Fatal("converted")
 			}
 		})

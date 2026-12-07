@@ -132,9 +132,9 @@ Also here:
 
 The EgressCredential protobuf in `policy/v1/policy_service.proto` defines the service contract and
 its portable validation rules. PolicyService validates every credential write; the proxy also checks
-definitions while converting them into its closed presentation types. The Go types in `api/v1alpha1/`
-are the current storage and Crossplane adapter shape. Crossplane admission checks structure; semantic
-validation failures are reported by the provider in the managed resource's Synced condition.
+definitions while converting them into its closed presentation types. The policy database stores the protobuf spec in its record envelope. The Crossplane provider generates
+its structural adapter from the same protobuf descriptor; semantic validation failures are reported
+by the provider in the managed resource's Synced condition.
 
 ## Running
 

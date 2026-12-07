@@ -1,13 +1,10 @@
 package policypb_test
 
 import (
-	"encoding/json"
 	"testing"
 
 	"buf.build/go/protovalidate"
-	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
 	credential "github.com/agentydragon/ducktape/agentplane/policy/v1"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -41,28 +38,5 @@ func TestCredentialValidation(t *testing.T) {
 				t.Fatalf("Validate() = %v, want valid %v", err, tc.valid)
 			}
 		})
-	}
-}
-
-// Crossplane currently embeds this Go spec and converts its JSON into a service message.
-func TestCrossplaneShapeConvertsToProto(t *testing.T) {
-	spec := egressapi.EgressCredentialSpec{
-		Description: "read-only API",
-		Source:      egressapi.CredentialSource{SecretRef: &egressapi.SecretKeyRef{Name: "api-key", Key: "token"}},
-		Targets:     []egressapi.Target{{Method: egressapi.SchemeToken, Header: "Authorization", Scheme: "Bearer"}},
-	}
-	data, err := json.Marshal(spec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	message := &credential.EgressCredentialSpec{}
-	if err := protojson.Unmarshal(data, message); err != nil {
-		t.Fatalf("convert provider spec: %v", err)
-	}
-	if err := protovalidate.Validate(message); err != nil {
-		t.Fatalf("validate converted provider spec: %v", err)
-	}
-	if message.GetSource().GetSecretRef().GetName() != "api-key" || message.GetTargets()[0].GetScheme() != "Bearer" {
-		t.Fatalf("converted spec lost values: %v", message)
 	}
 }

@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
@@ -127,7 +126,7 @@ func TestKubernetesIntentsRetryRevocationAndExpiry(t *testing.T) {
 	}
 	useName := identitystore.AccountCredentialName(account.Name)
 	// A separately owned credential must not be adopted or overwrite the generated policy.
-	foreign := &egressapi.EgressCredential{ObjectMeta: recordMeta(useName)}
+	foreign := &identitystore.CredentialObject{ObjectMeta: recordMeta(useName)}
 	insert(identitystore.Credential, foreign)
 	if err := sweep(); err == nil || !strings.Contains(err.Error(), "not exclusively owned") {
 		t.Fatalf("expected a foreign credential collision, got %v", err)
@@ -150,7 +149,7 @@ func TestKubernetesIntentsRetryRevocationAndExpiry(t *testing.T) {
 	mustSweep()
 	var sa corev1.ServiceAccount
 	target.Get(accountsNS, account.Name, &sa)
-	var credential egressapi.EgressCredential
+	var credential identitystore.CredentialObject
 	credentialRecord, err := store.Policy(ctx, identitystore.Credential, useName)
 	if err != nil {
 		t.Fatal(err)
@@ -170,7 +169,7 @@ func TestKubernetesIntentsRetryRevocationAndExpiry(t *testing.T) {
 	if err != nil || len(bindings) != 2 {
 		t.Fatalf("want both bindings, got %d: %v", len(bindings), err)
 	}
-	source := credential.Spec.Source.KubernetesServiceAccount
+	source := credential.Spec.GetSource().GetKubernetesServiceAccount()
 	if source == nil || source.Namespace != accountsNS || source.Name != account.Name {
 		t.Fatalf("managed definition points at the wrong account")
 	}

@@ -8,11 +8,11 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
-	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -117,8 +117,8 @@ func stringListOf(values []string) *egressrulespb.StringList {
 	return &egressrulespb.StringList{Values: values}
 }
 
-// targetOf carries presentation syntax only: egressapi.Target holds no value and no source.
-func targetOf(target egressapi.Target) (*egressrulespb.Target, error) {
+// targetOf carries presentation syntax only: *policypb.EgressCredentialSpec_Target holds no value and no source.
+func targetOf(target *policypb.EgressCredentialSpec_Target) (*egressrulespb.Target, error) {
 	method, err := targetMethodOf(target.Method)
 	if err != nil {
 		return nil, err
@@ -136,19 +136,19 @@ func targetOf(target egressapi.Target) (*egressrulespb.Target, error) {
 	return presented, nil
 }
 
-func targetMethodOf(method egressapi.TargetMethod) (egressrulespb.Target_Method, error) {
+func targetMethodOf(method string) (egressrulespb.Target_Method, error) {
 	switch method {
-	case egressapi.WholeValue:
+	case "wholeValue":
 		return egressrulespb.Target_METHOD_WHOLE_VALUE, nil
-	case egressapi.SchemeToken:
+	case "schemeToken":
 		return egressrulespb.Target_METHOD_SCHEME_TOKEN, nil
-	case egressapi.BasicUsername:
+	case "basicUsername":
 		return egressrulespb.Target_METHOD_BASIC_USERNAME, nil
-	case egressapi.BasicPassword:
+	case "basicPassword":
 		return egressrulespb.Target_METHOD_BASIC_PASSWORD, nil
-	case egressapi.BasicWhole:
+	case "basicWhole":
 		return egressrulespb.Target_METHOD_BASIC_WHOLE, nil
-	case egressapi.JSONField:
+	case "jsonField":
 		return egressrulespb.Target_METHOD_JSON_FIELD, nil
 	}
 	return 0, fmt.Errorf("target method %q has no gRPC counterpart", method)

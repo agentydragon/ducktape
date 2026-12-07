@@ -43,9 +43,7 @@ go_test(
     srcs = ["credential_validation_test.go"],
     deps = [
         ":policy_service_go_proto",
-        "//agentplane/egress/api/v1alpha1",
         "@build_buf_go_protovalidate//:protovalidate",
-        "@org_golang_google_protobuf//encoding/protojson",
         "@org_golang_google_protobuf//proto",
     ],
 )

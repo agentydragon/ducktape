@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"buf.build/go/protovalidate"
-	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -17,7 +16,7 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
-func (s *Service) egressCredential(name string, wire *policypb.EgressCredentialSpec) (*egressapi.EgressCredential, error) {
+func (s *Service) egressCredential(name string, wire *policypb.EgressCredentialSpec) (*identitystore.CredentialObject, error) {
 	if err := checkedPolicyName(name); err != nil {
 		return nil, err
 	}
@@ -27,29 +26,22 @@ func (s *Service) egressCredential(name string, wire *policypb.EgressCredentialS
 	if err := protovalidate.Validate(wire); err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid credential definition: %v", err)
 	}
-	object := &egressapi.EgressCredential{ObjectMeta: newPolicyMeta(s.namespace, name)}
-	if err := decodeSpec(wire, &object.Spec); err != nil {
-		return nil, status.Error(codes.InvalidArgument, "invalid credential spec")
-	}
-	if _, err := resources.CredentialFromAPI(object); err != nil {
+	object := &identitystore.CredentialObject{ObjectMeta: newPolicyMeta(s.namespace, name), Spec: proto.CloneOf(wire)}
+	if _, err := resources.CredentialFromAPI(&policypb.EgressCredential{Identity: identity(object.ObjectMeta), Spec: wire}); err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid credential definition: %v", err)
 	}
 	return object, nil
 }
 
-func credentialMessage(object *egressapi.EgressCredential) (*policypb.EgressCredential, error) {
-	out := &policypb.EgressCredential{
+func credentialMessage(object *identitystore.CredentialObject) (*policypb.EgressCredential, error) {
+	return &policypb.EgressCredential{
 		Identity: identity(object.ObjectMeta), Generation: object.Generation,
-		ResourceVersion: object.ResourceVersion, Spec: &policypb.EgressCredentialSpec{},
-	}
-	if err := convert(object.Spec, out.Spec); err != nil {
-		return nil, err
-	}
-	return out, nil
+		ResourceVersion: object.ResourceVersion, Spec: proto.CloneOf(object.Spec),
+	}, nil
 }
 
 func credentialRecordMessage(record identitystore.PolicyRecord) (*policypb.EgressCredential, error) {
-	var object egressapi.EgressCredential
+	var object identitystore.CredentialObject
 	if err := record.Decode(&object); err != nil {
 		return nil, err
 	}
@@ -107,16 +99,13 @@ func (s *Service) UpdateEgressCredential(ctx context.Context, req *policypb.Upda
 	if err != nil {
 		return nil, err
 	}
-	record, err := updatePolicy(ctx, s, identitystore.Credential, req.GetRecordUid(), desired, func(current *egressapi.EgressCredential) (bool, error) {
+	record, err := updatePolicy(ctx, s, identitystore.Credential, req.GetRecordUid(), desired, func(current *identitystore.CredentialObject) (bool, error) {
 		if len(current.OwnerReferences) != 0 {
 			return false, errOwnedCredential
 		}
-		previous, err := credentialMessage(current)
-		if err != nil {
-			return false, status.Error(codes.Internal, "invalid stored credential definition")
-		}
+		changed := !proto.Equal(current.Spec, desired.Spec)
 		current.Spec = desired.Spec
-		return !proto.Equal(previous.GetSpec(), req.GetSpec()), nil
+		return changed, nil
 	})
 	if err != nil {
 		return nil, err
@@ -144,7 +133,7 @@ func (s *Service) DeleteEgressCredential(ctx context.Context, req *policypb.Dele
 		if record.UID != uid {
 			return identitystore.ErrPolicyChanged
 		}
-		var object egressapi.EgressCredential
+		var object identitystore.CredentialObject
 		if err := record.Decode(&object); err != nil {
 			return status.Error(codes.Internal, "invalid stored credential definition")
 		}

@@ -5,6 +5,7 @@ go_library(
     srcs = [
         "account_use.go",
         "claims.go",
+        "credential.go",
         "identities.go",
         "migrations.go",
         "policies.go",
@@ -23,6 +24,7 @@ go_library(
     deps = [
         "//agentplane/identity/credentials/api/v1alpha1",
         "//agentplane/identity/credentials/workloadid",
+        "//agentplane/policy/v1:policy_service_go_proto",
         "//agentplane/postgres",
         "//agentplane/postgres/lease",
         "//agentplane/postgres/migrate",
@@ -31,8 +33,18 @@ go_library(
         "@com_github_lib_pq//:pq",
         "@io_k8s_apimachinery//pkg/api/equality",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@io_k8s_apimachinery//pkg/runtime",
         "@io_k8s_apimachinery//pkg/runtime/schema",
+        "@org_golang_google_protobuf//encoding/protojson",
+        "@org_golang_google_protobuf//proto",
     ],
+)
+
+go_test(
+    name = "credential_test",
+    srcs = ["credential_test.go"],
+    embed = [":identitystore"],
+    deps = ["@org_golang_google_protobuf//proto"],
 )
 
 go_test(

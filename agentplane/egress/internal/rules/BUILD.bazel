@@ -9,11 +9,11 @@ go_library(
     visibility = ["//agentplane/egress:__subpackages__"],
     deps = [
         "//agentplane/egress/api/rules:egress_rules_go_proto",
-        "//agentplane/egress/api/v1alpha1",
         "//agentplane/egress/internal/policy",
         "//agentplane/egress/resources",
         "//agentplane/identity/auth",
         "//agentplane/policy/reader",
+        "//agentplane/policy/v1:policy_service_go_proto",
         "//agentplane/proto:identity_go_proto",
         "@io_k8s_apimachinery//pkg/types",
         "@org_golang_google_grpc//codes",
