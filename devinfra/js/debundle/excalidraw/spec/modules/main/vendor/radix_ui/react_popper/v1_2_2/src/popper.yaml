@@ -1,0 +1,48 @@
+# Source: @radix-ui/react-popper/src/popper.tsx (1.2.2).
+source_matches:
+  - match: |
+      var POPPER_NAME = "Popper",
+        [createPopperContext, createPopperScope] = externalCreateContextScope(POPPER_NAME),
+        [PopperProvider, usePopperContext] = createPopperContext(POPPER_NAME),
+        Popper = EXPR;
+    bindings:
+      - POPPER_NAME
+
+  - match: |
+      var ANCHOR_NAME = "PopperAnchor",
+        PopperAnchor = EXPR;
+    bindings:
+      - local: ANCHOR_NAME
+        name: radixReactPopperV1_2_2ANCHOR_NAME
+
+  - match: |
+      var CONTENT_NAME = "PopperContent",
+        [PopperContentProvider, useContentContext] = createPopperContext(CONTENT_NAME),
+        PopperContent = EXPR;
+    bindings:
+      - local: CONTENT_NAME
+        name: radixReactPopperV1_2_2CONTENT_NAME
+
+  - match: |
+      var ARROW_NAME = "PopperArrow",
+        OPPOSITE_SIDE = { top: "bottom", right: "left", bottom: "top", left: "right" },
+        PopperArrow = EXPR;
+    bindings:
+      - local: ARROW_NAME
+        name: radixReactPopperV1_2_2ARROW_NAME
+      - OPPOSITE_SIDE
+
+  - match: |
+      function isNotNull(value) {
+        return value !== null;
+      }
+    bindings:
+      - isNotNull
+
+  - match: |
+      function getSideAndAlignFromPlacement(placement) {
+        let [side, align = "center"] = placement.split("-");
+        return [side, align];
+      }
+    bindings:
+      - getSideAndAlignFromPlacement

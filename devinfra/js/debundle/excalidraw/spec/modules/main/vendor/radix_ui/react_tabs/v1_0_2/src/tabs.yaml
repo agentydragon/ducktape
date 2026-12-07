@@ -1,0 +1,31 @@
+# Source: @radix-ui/react-tabs/dist/packages/react/tabs/src/Tabs.tsx (1.0.2).
+source_matches:
+  - match: |
+      var TABS_NAME = "Tabs",
+        [createTabsContext, createTabsScope] = externalCreateContextScope(TABS_NAME, [
+          createRovingFocusGroupScope,
+        ]),
+        useRovingFocusGroupScope = createRovingFocusGroupScope(),
+        [TabsProvider, useTabsContext] = createTabsContext(TABS_NAME),
+        Tabs = EXPR,
+        TAB_LIST_NAME = "TabsList",
+        TabsList = EXPR,
+        TRIGGER_NAME = "TabsTrigger",
+        TabsTrigger = EXPR,
+        CONTENT_NAME = "TabsContent",
+        TabsContent = EXPR;
+      function makeTriggerId(baseId, value) {
+        return `${baseId}-trigger-${value}`;
+      }
+      function makeContentId(baseId, value) {
+        return `${baseId}-content-${value}`;
+      }
+    bindings:
+      - TABS_NAME
+      - TAB_LIST_NAME
+      - local: TRIGGER_NAME
+        name: radixReactTabsV1_0_2TRIGGER_NAME
+      - local: CONTENT_NAME
+        name: radixReactTabsV1_0_2CONTENT_NAME
+      - makeTriggerId
+      - makeContentId

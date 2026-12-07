@@ -1,0 +1,13 @@
+# Source: @radix-ui/react-slot/dist/packages/react/slot/src/Slot.tsx (1.0.1).
+source_matches:
+  - match: |
+      function externalIsSlottable(child) {
+        return (0, react.isValidElement)(child) && child.type === externalSlottable;
+      }
+      function mergeProps(slotProps, childProps) {
+        let overrideProps = { ...childProps };
+        STMT_LIST;
+      }
+    bindings:
+      - local: mergeProps
+        name: radixReactSlotV1_0_1MergeProps

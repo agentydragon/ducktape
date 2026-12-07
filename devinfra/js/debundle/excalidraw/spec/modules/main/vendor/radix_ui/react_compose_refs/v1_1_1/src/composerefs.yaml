@@ -1,0 +1,15 @@
+# Source: @radix-ui/react-compose-refs/src/composeRefs.tsx (1.1.1).
+source_matches:
+  - match: |
+      function setRef(ref, value) {
+        if (typeof ref == "function") return ref(value);
+        ref != null && (ref.current = value);
+      }
+      function composeRefs(...refs) {
+        STMT_LIST;
+      }
+    bindings:
+      - local: setRef
+        name: radixReactComposeRefsV1_1_1SetRef
+      - local: composeRefs
+        name: radixReactComposeRefsV1_1_1ComposeRefs

@@ -1,0 +1,17 @@
+# Source: @radix-ui/react-slot/src/slot.tsx (1.1.2).
+source_matches:
+  - match: |
+      function mergeProps(slotProps, childProps) {
+        let overrideProps = { ...childProps };
+        STMT_LIST;
+      }
+      function getElementRef(element) {
+        let getter = Object.getOwnPropertyDescriptor(element.props, "ref")?.get,
+          mayWarn = getter && "isReactWarning" in getter && getter.isReactWarning;
+        STMT_LIST;
+      }
+    bindings:
+      - local: mergeProps
+        name: radixReactSlotV1_1_2MergeProps
+      - local: getElementRef
+        name: radixReactSlotV1_1_2GetElementRef

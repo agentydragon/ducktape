@@ -1017,5 +1017,100 @@
     "chunk": "main",
     "owner": "vendor/jotai_scope/src/createisolation",
     "units": [66]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/primitive/v1_1_1/src/primitive",
+    "units": [99]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_compose_refs/v1_1_1/src/composerefs",
+    "units": [101, 102]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_slot/v1_1_2/src/slot",
+    "units": [119, 120]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_primitive/v2_0_2/src/primitive",
+    "units": [122]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_dismissable_layer/v1_1_5/src/dismissable_layer",
+    "units": [130, 131, 132, 133, 138, 143]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_focus_guards/v1_1_1/src/focusguards",
+    "units": [148]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_focus_scope/v1_1_2/src/focus_scope",
+    "units": [151, 152, 153, 154, 157, 158, 159, 160, 161, 162, 163, 165, 166, 167]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_arrow/v1_1_2/src/arrow",
+    "units": [301]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_popper/v1_2_2/src/popper",
+    "units": [308, 313, 316, 320, 321, 324, 326]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_portal/v1_1_4/src/portal",
+    "units": [334]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_presence/v1_1_2/src/presence",
+    "units": [343, 344]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_popover/v1_1_6/src/popover",
+    "units": [435, 441, 444, 447, 451, 457, 460, 463]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/primitive/v1_0_0/src/primitive",
+    "units": [636]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_compose_refs/v1_0_0/src/composerefs",
+    "units": [643, 644]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_slot/v1_0_1/src/slot",
+    "units": [653]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_primitive/v1_0_1/src/primitive",
+    "units": [663]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_roving_focus/v1_0_2/src/rovingfocusgroup",
+    "units": [673, 674, 675, 681, 684, 686, 687]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_presence/v1_0_0/src/presence",
+    "units": [696]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_tabs/v1_0_2/src/tabs",
+    "units": [697, 702, 704, 706, 708, 709]
   }
 ]
