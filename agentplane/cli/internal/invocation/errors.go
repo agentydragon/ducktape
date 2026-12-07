@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"net/http"
-	"strings"
 
 	"google.golang.org/genproto/googleapis/rpc/code"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
@@ -27,15 +25,14 @@ const (
 	ExitFailed           = 12
 	ExitCancelled        = 13
 	ExitExecutionUnknown = 14
-	ExitSubmitLost       = 15
 	ExitTooLate          = 16
 	ExitAlreadyFinished  = 17
 )
 
 // Who refused a call.
 const (
-	sourceService = "service"
-	sourceClient  = "client"
+	sourceGRPC   = "grpc"
+	sourceClient = "client"
 )
 
 // ErrInterrupted means SIGINT or SIGTERM ended the command; the exit status is 128 plus the signal.
@@ -75,18 +72,10 @@ type Envelope struct {
 type Failure struct {
 	APIError
 	Exit int
-	// Sent is whether the request was completely written before the failure, so a write may have
-	// been committed.
-	Sent bool
 }
 
 func (f *Failure) Error() string {
 	return fmt.Sprintf("%s: %s", f.Code, f.Message)
-}
-
-// Ambiguous is whether a write that failed this way may still have been committed.
-func (f *Failure) Ambiguous() bool {
-	return f.Sent && (f.HTTPStatus == nil || *f.HTTPStatus >= http.StatusInternalServerError)
 }
 
 func GRPCFailure(ctx context.Context, err error) error {
@@ -101,16 +90,11 @@ func GRPCFailure(ctx context.Context, err error) error {
 	if name, ok := code.Code_name[int32(st.Code())]; ok {
 		grpcCode = name
 	}
-	f := &Failure{APIError: APIError{Code: grpcCode, Message: st.Message(), Source: sourceService}}
+	f := &Failure{APIError: APIError{Code: grpcCode, Message: st.Message(), Source: sourceGRPC}}
 	if f.Message == "" {
 		f.Message = grpcCode
 	}
-	// grpc-go includes CONNECT headers only in its formatted transport error message.
-	// Preserve that message without attempting to parse its unstable representation.
-	message := strings.ToLower(f.Message)
-	if transportStatus(st.Code(), f.Message) {
-		f.Source = sourceClient
-	}
+
 	switch st.Code() {
 	case codes.NotFound:
 		f.Exit = ExitNotFound
@@ -123,15 +107,6 @@ func GRPCFailure(ctx context.Context, err error) error {
 	default:
 		f.Exit = ExitRefused
 	}
-	switch st.Code() {
-	case codes.Unknown, codes.Internal, codes.Unavailable, codes.DeadlineExceeded, codes.Canceled:
-		f.Sent = true
-	}
-	if strings.Contains(message, "failed to do connect handshake") ||
-		strings.Contains(message, "transport: error while dialing:") ||
-		strings.Contains(message, "unexpected http status code received from server:") {
-		f.Sent = false
-	}
 	for _, detail := range st.Details() {
 		if retry, ok := detail.(*errdetails.RetryInfo); ok && retry.GetRetryDelay() != nil {
 			seconds := max(0, int(math.Ceil(retry.GetRetryDelay().AsDuration().Seconds())))
@@ -139,18 +114,6 @@ func GRPCFailure(ctx context.Context, err error) error {
 		}
 	}
 	return f
-}
-
-// transportStatus recognizes grpc-go's transport-generated messages. It keeps a service's own
-// UNAVAILABLE/DEADLINE_EXCEEDED status classified as a service response.
-func transportStatus(code codes.Code, message string) bool {
-	lower := strings.ToLower(message)
-	return strings.Contains(lower, "connection error:") ||
-		strings.Contains(lower, "failed to do connect handshake") ||
-		strings.Contains(lower, "unexpected http status code received from server:") ||
-		strings.Contains(lower, "transport: error while dialing:") ||
-		strings.Contains(lower, "context deadline exceeded") ||
-		(code == codes.Unavailable && strings.Contains(lower, "transport is closing"))
 }
 
 func ClientFailure(Exit int, code, format string, args ...any) *Failure {
