@@ -2,6 +2,7 @@ package sessionstore
 
 import (
 	"database/sql"
+	"strings"
 	"sync"
 	"testing"
 
@@ -26,6 +27,57 @@ func TestFreshSamplerBaseline(t *testing.T) {
 	}
 	if count := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_conversation WHERE id=$1 AND api='responses'`, session.ConversationID); count != 1 {
 		t.Fatal("current session was not created")
+	}
+}
+
+func TestProviderCommandIndexMigrationResumesInterruptedBuild(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	admitProviderCommand(t, store, owner, session.ID, "index-migration-command", false)
+	request, prepare := providerAttemptTestRequest(PendingIntentSampling)
+	if _, _, err := store.begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer()); err != nil {
+		t.Fatal(err)
+	}
+	db := store.DB()
+	postgres.Exec(t, db, `DROP INDEX sampler_intent_provider_command_idx`)
+	postgres.Exec(t, db, `DELETE FROM central_sampler_goose_version WHERE version_id=28`)
+	// A failed concurrent scan leaves an invalid catalog entry, as an interrupted build can.
+	if _, err := db.ExecContext(t.Context(), `CREATE INDEX CONCURRENTLY sampler_intent_provider_command_idx ON sampler_intent ((1/(generation-generation)))`); err == nil {
+		t.Fatal("expected index build to fail")
+	}
+	if err := migrations.Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if count := postgres.Count(t, db, `SELECT count(*) FROM pg_index WHERE indexrelid='sampler_intent_provider_command_idx'::regclass AND indisvalid`); count != 1 {
+		t.Fatal("migration did not rebuild the invalid index")
+	}
+	tx, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(t.Context(), `SET LOCAL enable_seqscan=off`); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := tx.QueryContext(t.Context(), `EXPLAIN SELECT 1 FROM sampler_intent i JOIN sampler_session s ON s.conversation_id=i.conversation_id
+		WHERE i.conversation_id=$1 AND i.generation<$2 AND i.provider_command_id=s.active_command
+		AND i.result->>'failure_class'='draining' AND NOT i.result ? 'provider_retry_suppressed'`, session.ConversationID, owner.Generation+1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan strings.Builder
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			t.Fatal(err)
+		}
+		plan.WriteString(line)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(plan.String(), "sampler_intent_provider_command_idx") {
+		t.Fatalf("recovery query cannot use provider command index: %s", plan.String())
 	}
 }
 
@@ -186,6 +238,7 @@ func removePostV17SamplerMigrations(t *testing.T, db *sql.DB) {
 	t.Helper()
 	// Fixtures replay from before version 18. Undo later schema changes as well
 	// so Goose sees a contiguous predecessor history.
+	postgres.Exec(t, db, `DROP INDEX sampler_intent_provider_command_idx`)
 	removeBlockMetadata(t, db)
 	removeSamplingRecoveryProjection(t, db)
 	postgres.Exec(t, db, `ALTER TABLE sampler_command
