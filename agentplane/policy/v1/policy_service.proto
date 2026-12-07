@@ -573,6 +573,8 @@ message EgressCredentialSpec {
       message: "target fields must match method"
       expression: "this.method == 'jsonField' ? this.field != '' && this.header == '' && this.scheme == '' : this.method == 'schemeToken' ? this.header != '' && this.scheme != '' && this.field == '' : this.header != '' && this.field == '' && this.scheme == ''"
     };
+    // TODO: Replace the string and conditional fields with a shared enum or oneof across
+    // PolicyService and EgressRules. This changes the wire type and stored JSON representation.
     string method = 1 [(buf.validate.field).string = {in: ["wholeValue", "schemeToken", "basicUsername", "basicPassword", "basicWhole", "jsonField"]}];
     string header = 2;
     string field = 3 [(buf.validate.field).string.max_len = 256];

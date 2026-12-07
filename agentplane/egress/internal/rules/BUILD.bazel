@@ -13,7 +13,6 @@ go_library(
         "//agentplane/egress/resources",
         "//agentplane/identity/auth",
         "//agentplane/policy/reader",
-        "//agentplane/policy/v1:policy_service_go_proto",
         "//agentplane/proto:identity_go_proto",
         "@io_k8s_apimachinery//pkg/types",
         "@org_golang_google_grpc//codes",

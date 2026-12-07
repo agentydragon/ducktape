@@ -28,6 +28,5 @@ go_test(
     deps = [
         "//agentplane/policy/api/v1alpha1",
         "//agentplane/policy/v1:policy_service_go_proto",
-        "@org_golang_google_protobuf//proto",
     ],
 )

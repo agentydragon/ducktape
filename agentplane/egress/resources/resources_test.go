@@ -7,7 +7,6 @@ import (
 
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
-	"google.golang.org/protobuf/proto"
 )
 
 func credential(source *policypb.EgressCredentialSpec_Source, targets ...*policypb.EgressCredentialSpec_Target) *policypb.EgressCredential {
@@ -56,9 +55,6 @@ func TestCredentialFromAPITargets(t *testing.T) {
 			got, err := CredentialFromAPI(credential(secretSource, tc.target))
 			if err != nil || got.Targets[0] != tc.want {
 				t.Fatalf("got %#v, %v", got.Targets, err)
-			}
-			if declared := got.Targets[0].ToAPI(); !proto.Equal(declared, tc.target) {
-				t.Errorf("ToAPI() = %v, want %v", declared, tc.target)
 			}
 		})
 	}

@@ -12,7 +12,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
-	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -102,7 +101,7 @@ func CredentialOf(credential resources.Credential) (*egressrulespb.Credential, e
 	}
 	for i, target := range credential.Targets {
 		var err error
-		if out.Targets[i], err = targetOf(target.ToAPI()); err != nil {
+		if out.Targets[i], err = targetOf(target); err != nil {
 			return nil, err
 		}
 	}
@@ -117,39 +116,29 @@ func stringListOf(values []string) *egressrulespb.StringList {
 	return &egressrulespb.StringList{Values: values}
 }
 
-// targetOf carries presentation syntax only: *policypb.EgressCredentialSpec_Target holds no value and no source.
-func targetOf(target *policypb.EgressCredentialSpec_Target) (*egressrulespb.Target, error) {
-	method, err := targetMethodOf(target.Method)
-	if err != nil {
-		return nil, err
+// targetOf exposes presentation syntax, without a credential's source or value.
+func targetOf(target resources.Target) (*egressrulespb.Target, error) {
+	switch t := target.(type) {
+	case resources.WholeValue:
+		return &egressrulespb.Target{Method: egressrulespb.Target_METHOD_WHOLE_VALUE, Header: optionalString(t.Header)}, nil
+	case resources.SchemeToken:
+		return &egressrulespb.Target{Method: egressrulespb.Target_METHOD_SCHEME_TOKEN, Header: optionalString(t.Header), Scheme: optionalString(t.Scheme)}, nil
+	case resources.BasicUsername:
+		return &egressrulespb.Target{Method: egressrulespb.Target_METHOD_BASIC_USERNAME, Header: optionalString(t.Header)}, nil
+	case resources.BasicPassword:
+		return &egressrulespb.Target{Method: egressrulespb.Target_METHOD_BASIC_PASSWORD, Header: optionalString(t.Header)}, nil
+	case resources.BasicWhole:
+		return &egressrulespb.Target{Method: egressrulespb.Target_METHOD_BASIC_WHOLE, Header: optionalString(t.Header)}, nil
+	case resources.JSONField:
+		return &egressrulespb.Target{Method: egressrulespb.Target_METHOD_JSON_FIELD, Field: optionalString(t.Field)}, nil
+	default:
+		return nil, fmt.Errorf("unknown credential target type %T", target)
 	}
-	presented := &egressrulespb.Target{Method: method}
-	if target.Header != "" {
-		presented.Header = proto.String(target.Header)
-	}
-	if target.Field != "" {
-		presented.Field = proto.String(target.Field)
-	}
-	if target.Scheme != "" {
-		presented.Scheme = proto.String(target.Scheme)
-	}
-	return presented, nil
 }
 
-func targetMethodOf(method string) (egressrulespb.Target_Method, error) {
-	switch method {
-	case "wholeValue":
-		return egressrulespb.Target_METHOD_WHOLE_VALUE, nil
-	case "schemeToken":
-		return egressrulespb.Target_METHOD_SCHEME_TOKEN, nil
-	case "basicUsername":
-		return egressrulespb.Target_METHOD_BASIC_USERNAME, nil
-	case "basicPassword":
-		return egressrulespb.Target_METHOD_BASIC_PASSWORD, nil
-	case "basicWhole":
-		return egressrulespb.Target_METHOD_BASIC_WHOLE, nil
-	case "jsonField":
-		return egressrulespb.Target_METHOD_JSON_FIELD, nil
+func optionalString(value string) *string {
+	if value == "" {
+		return nil
 	}
-	return 0, fmt.Errorf("target method %q has no gRPC counterpart", method)
+	return proto.String(value)
 }

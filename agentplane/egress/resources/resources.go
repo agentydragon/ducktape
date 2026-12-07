@@ -47,8 +47,6 @@ func Placeholder(credentialName string) string { return PlaceholderPrefix + cred
 // component and the text around it; adding a presentation means adding a variant, never loosening one.
 type Target interface {
 	isTarget()
-	// ToAPI is the target as an EgressCredential declares it, which is also how a sandbox is told it.
-	ToAPI() *policypb.EgressCredentialSpec_Target
 }
 
 // WholeValue is `<credential>`: the header value is the credential and nothing else.
@@ -75,30 +73,6 @@ func (BasicUsername) isTarget() {}
 func (BasicPassword) isTarget() {}
 func (BasicWhole) isTarget()    {}
 func (JSONField) isTarget()     {}
-
-func (t WholeValue) ToAPI() *policypb.EgressCredentialSpec_Target {
-	return &policypb.EgressCredentialSpec_Target{Method: "wholeValue", Header: t.Header}
-}
-
-func (t SchemeToken) ToAPI() *policypb.EgressCredentialSpec_Target {
-	return &policypb.EgressCredentialSpec_Target{Method: "schemeToken", Header: t.Header, Scheme: t.Scheme}
-}
-
-func (t BasicUsername) ToAPI() *policypb.EgressCredentialSpec_Target {
-	return &policypb.EgressCredentialSpec_Target{Method: "basicUsername", Header: t.Header}
-}
-
-func (t BasicPassword) ToAPI() *policypb.EgressCredentialSpec_Target {
-	return &policypb.EgressCredentialSpec_Target{Method: "basicPassword", Header: t.Header}
-}
-
-func (t BasicWhole) ToAPI() *policypb.EgressCredentialSpec_Target {
-	return &policypb.EgressCredentialSpec_Target{Method: "basicWhole", Header: t.Header}
-}
-
-func (t JSONField) ToAPI() *policypb.EgressCredentialSpec_Target {
-	return &policypb.EgressCredentialSpec_Target{Method: "jsonField", Field: t.Field}
-}
 
 // Source is where a credential's value comes from: a closed set of variants.
 type Source interface{ isSource() }
