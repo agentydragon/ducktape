@@ -90,7 +90,9 @@ class ComposerDrafts extends Listeners {
   }
 
   externalUpdate = (event: StorageEvent): void => {
-    if (!this.account || event.key !== this.prefix + "cache") return;
+    if (!this.account || event.storageArea !== localStorage || !event.key?.startsWith(this.prefix)) return;
+    // Draining removes acknowledged edits before the refreshed server list is cached.
+    if (event.newValue === null) return;
     try {
       this.restoreCachedList();
       this.readPending();

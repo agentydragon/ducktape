@@ -1171,9 +1171,14 @@ async def test_composer_drafts_fork_across_tabs_and_restore_offline(thread_brows
             await composer.fill("Online edit in the first tab")
         await expect(second_composer).to_have_value("Original draft from the first tab")
 
+        await page.route(path, lambda route: route.abort())
         await second.route(path, lambda route: route.abort())
         await second_composer.fill("Independent edit in the second tab")
         await expect(second_drafts).to_have_accessible_name(re.compile("Draft sync unavailable"))
+        await drafts.click()
+        await expect(page.get_by_role("menuitem", name=re.compile("Independent edit"))).to_be_visible()
+        await expect(composer).to_have_value("Online edit in the first tab")
+        await page.keyboard.press("Escape")
         await second.unroute(path)
         async with second.expect_response(saved):
             await second.evaluate("window.dispatchEvent(new Event('online'))")
