@@ -221,14 +221,19 @@ async def test_reported_rollout_overview(reported_rollout: VisualPage) -> None:
     await reported_rollout.capture()
 
 
-@pytest.mark.parametrize("viewport", [DESKTOP, MOBILE], ids=["desktop", "mobile"])
-async def test_composer_drafts(view: VisualPage, app: AgentplaneFixture) -> None:
+@pytest.mark.parametrize("viewport", [DESKTOP, MOBILE_TOUCH], ids=["desktop", "mobile"])
+async def test_composer_drafts(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
     await app.build(Scene.AUTOSUSPEND_COUNTDOWN)
     await app.mount_thread(IDLE_THREAD)
     page = view.page
     composer = page.get_by_role("textbox", name="Message", exact=True)
     drafts = page.get_by_role("button", name=re.compile(r"^Drafts"))
-    await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_enabled()
+    if viewport.has_touch:
+        settings = page.get_by_role("button", name=re.compile(r"^Model and effort: Harness Claude Model"))
+        await expect(settings).to_be_enabled()
+        await expect(page.get_by_role("combobox", name="Model", exact=True)).to_have_count(0)
+    else:
+        await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_enabled()
     await composer.fill("Compare the rollout plans, including a restart mid-deploy.")
     await expect(drafts).to_contain_text("(1)")
     await drafts.click()
@@ -236,6 +241,32 @@ async def test_composer_drafts(view: VisualPage, app: AgentplaneFixture) -> None
     await composer.fill("Check the staging logs before we merge.")
     await expect(drafts).to_have_accessible_name("Drafts (2)")
     await view.capture("composer")
+
+    if viewport.has_touch:
+        send = page.get_by_role("button", name="Send", exact=True)
+        for control in [settings, drafts, send]:
+            await expect(control).to_be_in_viewport(ratio=1)
+        bounds = [await control.bounding_box() for control in [settings, drafts, send]]
+        field = await composer.bounding_box()
+        assert field
+        assert all(bounds)
+        centers = [box["y"] + box["height"] / 2 for box in bounds if box]
+        assert max(centers) - min(centers) <= 1
+        assert all(center > field["y"] + field["height"] for center in centers)
+
+        await settings.tap()
+        dialog = page.get_by_role("dialog", name="Model and effort")
+        await expect(dialog.get_by_role("combobox", name="Model", exact=True)).to_have_value("Harness Claude Model")
+        effort = dialog.get_by_role("combobox", name="Reasoning effort", exact=True)
+        await expect(effort).to_be_enabled()
+        await view.capture("model_and_effort")
+        await effort.tap()
+        await expect(page.get_by_role("option", name="low", exact=True)).to_be_in_viewport(ratio=1)
+        high = page.get_by_role("option", name="high", exact=True)
+        await expect(high).to_be_in_viewport(ratio=1)
+        await view.capture("effort_options")
+        await dialog.get_by_role("button", name="Close model settings").tap()
+        await expect(composer).to_have_value("Check the staging logs before we merge.")
 
     await drafts.click()
     await expect(page.get_by_role("menuitem", name=re.compile("Check the staging logs.*Open here"))).to_be_visible()

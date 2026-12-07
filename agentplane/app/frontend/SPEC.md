@@ -184,6 +184,10 @@ Check status and retain their original input.
   command outbox and retires only the sent revision; the composer stays blank until the next edit
   or draft selection. The Dispatcher still owns delivery.
 
+On phones, the composer has one toolbar below the textbox. The current model and reasoning
+effort share a button that opens a dialog with both selectors. Drafts, Send, and Interrupt stay
+in that toolbar; Resume Sandbox replaces the two send controls when needed.
+
 ## Composer activity
 
 The composer shows the controller's next idle-suspension deadline from the current live Sandbox

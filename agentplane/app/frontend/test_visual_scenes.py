@@ -1,5 +1,6 @@
 """Agentplane render-only checkpoints; interactions live in the feature tests."""
 
+import re
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -405,8 +406,13 @@ async def test_central_sampler_unavailable_executor(view: VisualPage, app: Agent
         page.get_by_text("Execution Sandbox is unavailable. Central sampling controls remain available.")
     ).to_be_visible()
     await expect(page.get_by_role("textbox", name="Message", exact=True)).to_be_enabled()
-    await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_enabled()
-    await expect(page.get_by_role("combobox", name="Model", exact=True)).to_have_value("Harness Codex Model")
+    if page.viewport_size and page.viewport_size["width"] < 768:
+        await expect(
+            page.get_by_role("button", name=re.compile(r"^Model and effort: Harness Codex Model"))
+        ).to_be_enabled()
+    else:
+        await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_enabled()
+        await expect(page.get_by_role("combobox", name="Model", exact=True)).to_have_value("Harness Codex Model")
     await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_enabled()
     await expect(page.get_by_role("button", name="Resume Sandbox", exact=True)).to_have_count(0)
     await page.get_by_role("textbox", name="Message", exact=True).fill("Continue the conversation")
@@ -641,8 +647,12 @@ async def test_session_dormant(view: VisualPage, app: AgentplaneFixture) -> None
     await app.mount_thread(RUNNING_THREAD)
     await view.page.wait_for_selector('[aria-label="Harness not attached"]', state="attached")
     await expect(view.page.get_by_role("textbox", name="Message")).to_be_enabled()
-    await expect(view.page.get_by_role("combobox", name="Model", exact=True)).to_be_enabled()
-    await expect(view.page.get_by_role("combobox", name="Reasoning effort")).to_be_enabled()
+    page = view.page
+    if page.viewport_size and page.viewport_size["width"] < 768:
+        await expect(page.get_by_role("button", name=re.compile(r"^Model and effort:"))).to_be_enabled()
+    else:
+        await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_enabled()
+        await expect(page.get_by_role("combobox", name="Reasoning effort")).to_be_enabled()
     await expect(view.page.get_by_role("button", name="Resume harness")).to_have_count(0)
     await view.capture()
 
