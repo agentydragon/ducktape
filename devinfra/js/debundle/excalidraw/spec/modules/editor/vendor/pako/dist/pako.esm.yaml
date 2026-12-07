@@ -1,0 +1,599 @@
+# pako@2.0.3/dist/pako.esm.mjs. Names follow the source map of the published module.
+source_matches:
+  - match: |
+      function zero(buf) {
+        let len = buf.length;
+        for (; --len >= 0;) buf[len] = 0;
+      }
+    bindings:
+      - zero
+
+  - match: |
+      function StaticTreeDesc(static_tree, extra_bits, extra_base, elems, max_length) {
+        ((this.static_tree = static_tree),
+          (this.extra_bits = extra_bits),
+          (this.extra_base = extra_base),
+          (this.elems = elems),
+          (this.max_length = max_length),
+          (this.has_stree = static_tree && static_tree.length));
+      }
+    bindings:
+      - StaticTreeDesc
+
+  - match: |
+      function TreeDesc(dyn_tree, stat_desc) {
+        ((this.dyn_tree = dyn_tree), (this.max_code = 0), (this.stat_desc = stat_desc));
+      }
+    bindings:
+      - TreeDesc
+
+  - match: |
+      function Config(good_length, max_lazy, nice_length, max_chain, func) {
+        ((this.good_length = good_length),
+          (this.max_lazy = max_lazy),
+          (this.nice_length = nice_length),
+          (this.max_chain = max_chain),
+          (this.func = func));
+      }
+    bindings:
+      - Config
+
+  - match: |
+      function ZStream() {
+        ((this.input = null),
+          (this.next_in = 0),
+          (this.avail_in = 0),
+          (this.total_in = 0),
+          (this.output = null),
+          (this.next_out = 0),
+          (this.avail_out = 0),
+          (this.total_out = 0),
+          (this.msg = ""),
+          (this.state = null),
+          (this.data_type = 2),
+          (this.adler = 0));
+      }
+    bindings:
+      - ZStream
+
+  - match: |
+      function InflateState() {
+        ((this.mode = 0),
+          (this.last = !1),
+          (this.wrap = 0),
+          (this.havedict = !1),
+          (this.flags = 0),
+          (this.dmax = 0),
+          (this.check = 0),
+          (this.total = 0),
+          (this.head = null),
+          (this.wbits = 0),
+          (this.wsize = 0),
+          (this.whave = 0),
+          (this.wnext = 0),
+          (this.window = null),
+          (this.hold = 0),
+          (this.bits = 0),
+          (this.length = 0),
+          (this.offset = 0),
+          (this.extra = 0),
+          (this.lencode = null),
+          (this.distcode = null),
+          (this.lenbits = 0),
+          (this.distbits = 0),
+          (this.ncode = 0),
+          (this.nlen = 0),
+          (this.ndist = 0),
+          (this.have = 0),
+          (this.next = null),
+          (this.lens = new Uint16Array(320)),
+          (this.work = new Uint16Array(288)),
+          (this.lendyn = null),
+          (this.distdyn = null),
+          (this.sane = 0),
+          (this.back = 0),
+          (this.was = 0));
+      }
+    bindings:
+      - InflateState
+
+  - match: |
+      function GZheader() {
+        ((this.text = 0),
+          (this.time = 0),
+          (this.xflags = 0),
+          (this.os = 0),
+          (this.extra = null),
+          (this.extra_len = 0),
+          (this.name = ""),
+          (this.comment = ""),
+          (this.hcrc = 0),
+          (this.done = !1));
+      }
+    bindings:
+      - GZheader
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        STORED_BLOCK = 0,
+        STATIC_TREES = 1,
+        DYN_TREES = 2,
+        MIN_MATCH = 3,
+        MAX_MATCH = 258,
+        LENGTH_CODES = 29,
+        LITERALS = 256,
+        L_CODES = LITERALS + 1 + LENGTH_CODES,
+        D_CODES = 30,
+        BL_CODES = 19,
+        HEAP_SIZE = 2 * L_CODES + 1,
+        MAX_BITS = 15,
+        Buf_size = 16,
+        MAX_BL_BITS = 7,
+        END_BLOCK = 256,
+        REP_3_6 = 16,
+        REPZ_3_10 = 17,
+        REPZ_11_138 = 18,
+        extra_lbits = new Uint8Array([
+          0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,
+        ]),
+        extra_dbits = EXPR,
+        extra_blbits = new Uint8Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 3, 7]),
+        bl_order = new Uint8Array([16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]),
+        DIST_CODE_LEN = 512,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - STORED_BLOCK
+      - STATIC_TREES
+      - DYN_TREES
+      - MIN_MATCH
+      - MAX_MATCH
+      - LENGTH_CODES
+      - LITERALS
+      - L_CODES
+      - D_CODES
+      - BL_CODES
+      - HEAP_SIZE
+      - MAX_BITS
+      - Buf_size
+      - MAX_BL_BITS
+      - END_BLOCK
+      - REP_3_6
+      - REPZ_3_10
+      - REPZ_11_138
+      - DIST_CODE_LEN
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        d_code = (dist) => EXPR,
+        put_short = (s, w) => {
+          STMT_LIST;
+        },
+        send_bits = (s, value, length) => {
+          STMT_LIST;
+        },
+        send_code = (s, c, tree) => {
+          STMT_LIST;
+        },
+        bi_reverse = (code, len) => {
+          STMT_LIST;
+        },
+        bi_flush = (s) => {
+          STMT_LIST;
+        },
+        gen_bitlen = (s, desc) => {
+          STMT_LIST;
+        },
+        gen_codes = (tree, max_code, bl_count) => {
+          STMT_LIST;
+        },
+        tr_static_init = () => {
+          STMT_LIST;
+        },
+        init_block = (s) => {
+          STMT_LIST;
+        },
+        bi_windup = (s) => {
+          STMT_LIST;
+        },
+        copy_block = (s, buf, len, header) => {
+          STMT_LIST;
+        },
+        smaller = (tree, n, m, depth) => {
+          STMT_LIST;
+        },
+        pqdownheap = (s, tree, k) => {
+          STMT_LIST;
+        },
+        DECLARATORS_AFTER = null;
+    bindings:
+      - put_short
+      - send_bits
+      - send_code
+      - bi_reverse
+      - bi_flush
+      - gen_bitlen
+      - gen_codes
+      - init_block
+      - bi_windup
+      - copy_block
+      - smaller
+      - pqdownheap
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        compress_block = (s, ltree, dtree) => {
+          STMT_LIST;
+        },
+        build_tree = (s, desc) => {
+          STMT_LIST;
+        },
+        scan_tree = (s, tree, max_code) => {
+          STMT_LIST;
+        },
+        send_tree = (s, tree, max_code) => {
+          STMT_LIST;
+        },
+        build_bl_tree = (s) => {
+          STMT_LIST;
+        },
+        send_all_trees = (s, lcodes, dcodes, blcodes) => {
+          STMT_LIST;
+        },
+        detect_data_type = (s) => {
+          STMT_LIST;
+        },
+        static_init_done = !1,
+        _tr_init = (s) => {
+          STMT_LIST;
+        },
+        _tr_stored_block = (s, buf, stored_len, last) => {
+          STMT_LIST;
+        },
+        _tr_align = (s) => {
+          STMT_LIST;
+        },
+        DECLARATORS_AFTER = null;
+    bindings:
+      - build_tree
+      - scan_tree
+      - send_tree
+      - detect_data_type
+      - _tr_stored_block
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        _tr_align_1 = _tr_align,
+        trees = EXPR,
+        adler32 = (adler, buf, len, pos) => {
+          STMT_LIST;
+        },
+        adler32_1 = adler32,
+        makeTable = () => {
+          STMT_LIST;
+        },
+        crcTable = new Uint32Array(makeTable()),
+        crc32 = (crc, buf, len, pos) => {
+          STMT_LIST;
+        },
+        crc32_1 = crc32,
+        messages = EXPR,
+        constants = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - adler32
+      - adler32_1
+      - makeTable
+      - messages
+      - constants
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        MAX_MEM_LEVEL = 9,
+        MAX_WBITS = 15,
+        DEF_MEM_LEVEL = 8,
+        LENGTH_CODES$1 = 29,
+        LITERALS$1 = 256,
+        L_CODES$1 = LITERALS$1 + 1 + LENGTH_CODES$1,
+        D_CODES$1 = 30,
+        BL_CODES$1 = 19,
+        HEAP_SIZE$1 = 2 * L_CODES$1 + 1,
+        MAX_BITS$1 = 15,
+        MIN_MATCH$1 = 3,
+        MAX_MATCH$1 = 258,
+        MIN_LOOKAHEAD = MAX_MATCH$1 + MIN_MATCH$1 + 1,
+        PRESET_DICT = 32,
+        INIT_STATE = 42,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - MAX_MEM_LEVEL
+      - MAX_WBITS
+      - DEF_MEM_LEVEL
+      - LENGTH_CODES$1
+      - LITERALS$1
+      - L_CODES$1
+      - D_CODES$1
+      - BL_CODES$1
+      - HEAP_SIZE$1
+      - MAX_BITS$1
+      - MIN_MATCH$1
+      - MAX_MATCH$1
+      - MIN_LOOKAHEAD
+      - PRESET_DICT
+      - INIT_STATE
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        EXTRA_STATE = 69,
+        NAME_STATE = 73,
+        COMMENT_STATE = 91,
+        HCRC_STATE = 103,
+        BUSY_STATE = 113,
+        FINISH_STATE = 666,
+        BS_NEED_MORE = 1,
+        BS_BLOCK_DONE = 2,
+        BS_FINISH_STARTED = 3,
+        BS_FINISH_DONE = 4,
+        OS_CODE = 3,
+        err = (strm, errorCode) => EXPR,
+        rank = (f) => EXPR,
+        zero$1 = (buf) => {
+          STMT_LIST;
+        },
+        HASH_ZLIB = (s, prev, data) => EXPR,
+        HASH = HASH_ZLIB,
+        flush_pending = (strm) => {
+          STMT_LIST;
+        },
+        flush_block_only = (s, last) => {
+          STMT_LIST;
+        },
+        put_byte = (s, b) => {
+          STMT_LIST;
+        },
+        DECLARATORS_AFTER = null;
+    bindings:
+      - EXTRA_STATE
+      - NAME_STATE
+      - COMMENT_STATE
+      - HCRC_STATE
+      - BUSY_STATE
+      - FINISH_STATE
+      - BS_NEED_MORE
+      - BS_BLOCK_DONE
+      - BS_FINISH_STARTED
+      - BS_FINISH_DONE
+      - OS_CODE
+      - err
+      - rank
+      - zero$1
+      - HASH_ZLIB
+      - HASH
+      - flush_pending
+      - put_byte
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        put_byte = (s, b) => {
+          STMT_LIST;
+        },
+        putShortMSB = (s, b) => {
+          STMT_LIST;
+        },
+        read_buf = (strm, buf, start, size) => {
+          STMT_LIST;
+        },
+        longest_match = (s, cur_match) => {
+          STMT_LIST;
+        },
+        fill_window = (s) => {
+          STMT_LIST;
+        },
+        deflate_stored = (s, flush) => {
+          STMT_LIST;
+        },
+        deflate_fast = (s, flush) => {
+          STMT_LIST;
+        },
+        deflate_slow = (s, flush) => {
+          STMT_LIST;
+        },
+        deflate_rle = (s, flush) => {
+          STMT_LIST;
+        },
+        DECLARATORS_AFTER = null;
+    bindings:
+      - putShortMSB
+      - longest_match
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        deflateSetDictionary_1 = deflateSetDictionary,
+        deflateInfo = "pako deflate (from Nodeca project)",
+        deflate_1 = EXPR,
+        _has = (obj, key) => EXPR,
+        assign = EXPR,
+        flattenChunks = (chunks) => {
+          STMT_LIST;
+        },
+        common = { assign: assign, flattenChunks: flattenChunks },
+        DECLARATORS_AFTER = null;
+    bindings:
+      - deflateInfo
+      - _has
+      - assign
+      - flattenChunks
+      - common
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        string2buf = (str) => {
+          STMT_LIST;
+        },
+        buf2binstring = (buf, len) => {
+          STMT_LIST;
+        },
+        buf2string = (buf, max) => {
+          STMT_LIST;
+        },
+        utf8border = (buf, max) => {
+          STMT_LIST;
+        },
+        strings = { string2buf: string2buf, buf2string: buf2string, utf8border: utf8border },
+        DECLARATORS_AFTER = null;
+    bindings:
+      - string2buf
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        BAD = 30,
+        TYPE = 12,
+        inffast = EXPR,
+        MAXBITS = 15,
+        ENOUGH_LENS = 852,
+        ENOUGH_DISTS = 592,
+        CODES = 0,
+        LENS = 1,
+        DISTS = 2,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - BAD
+      - TYPE
+      - inffast
+      - MAXBITS
+      - ENOUGH_LENS
+      - ENOUGH_DISTS
+      - local: CODES
+        name: pakoCodes
+      - LENS
+      - DISTS
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        inflate_table = (type, lens, lens_index, codes, table, table_index, work, opts) => {
+          STMT_LIST;
+        },
+        inftrees = inflate_table,
+        CODES$1 = 0,
+        LENS$1 = 1,
+        DISTS$1 = 2,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - CODES$1
+      - LENS$1
+      - DISTS$1
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        HEAD = 1,
+        FLAGS = 2,
+        TIME = 3,
+        OS = 4,
+        EXLEN = 5,
+        EXTRA = 6,
+        NAME = 7,
+        COMMENT = 8,
+        HCRC = 9,
+        DICTID = 10,
+        DICT = 11,
+        TYPE$1 = 12,
+        TYPEDO = 13,
+        STORED = 14,
+        COPY_ = 15,
+        COPY = 16,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - HEAD
+      - FLAGS
+      - TIME
+      - OS
+      - EXLEN
+      - EXTRA
+      - NAME
+      - COMMENT
+      - HCRC
+      - DICTID
+      - DICT
+      - TYPE$1
+      - TYPEDO
+      - STORED
+      - COPY_
+      - COPY
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        COPY = 16,
+        TABLE = 17,
+        LENLENS = 18,
+        CODELENS = 19,
+        LEN_ = 20,
+        LEN = 21,
+        LENEXT = 22,
+        DIST = 23,
+        DISTEXT = 24,
+        MATCH = 25,
+        LIT = 26,
+        CHECK = 27,
+        LENGTH = 28,
+        DONE = 29,
+        BAD$1 = 30,
+        MEM = 31,
+        SYNC = 32,
+        ENOUGH_LENS$1 = 852,
+        ENOUGH_DISTS$1 = 592,
+        MAX_WBITS$1 = 15,
+        DEF_WBITS = MAX_WBITS$1,
+        zswap32 = (q) => EXPR,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - TABLE
+      - LENLENS
+      - CODELENS
+      - LEN_
+      - LEN
+      - LENEXT
+      - DIST
+      - DISTEXT
+      - MATCH
+      - LIT
+      - CHECK
+      - LENGTH
+      - DONE
+      - BAD$1
+      - MEM
+      - SYNC
+      - ENOUGH_LENS$1
+      - ENOUGH_DISTS$1
+      - MAX_WBITS$1
+      - DEF_WBITS
+      - zswap32
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        lenfix,
+        distfix,
+        fixedtables = (state) => {
+          STMT_LIST;
+        },
+        updatewindow = (strm, src, end, copy) => {
+          STMT_LIST;
+        },
+        inflate = (strm, flush) => {
+          STMT_LIST;
+        },
+        inflateEnd = (strm) => {
+          STMT_LIST;
+        },
+        DECLARATORS_AFTER = null;
+    bindings:
+      - updatewindow
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        inflateEnd_1 = inflateEnd,
+        inflateGetHeader_1 = inflateGetHeader,
+        inflateSetDictionary_1 = inflateSetDictionary,
+        inflateInfo = "pako inflate (from Nodeca project)",
+        inflate_1 = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - inflateInfo
