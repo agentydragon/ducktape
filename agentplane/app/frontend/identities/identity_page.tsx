@@ -90,12 +90,14 @@ function ManageBindings({
           value={picked}
           onChange={setPicked}
           hidePickedOptions
+          style={{ flex: "1 1 12rem" }}
         />
         <Select
           label="For"
           allowDeselect={false}
           value={duration}
           onChange={(value) => setDuration(value ?? "forever")}
+          w="8rem"
           data={[
             { value: "1", label: "1 hour" },
             { value: "4", label: "4 hours" },
