@@ -253,3 +253,16 @@ test("a host call can reach the table through a closure installed at link time",
   assert.equal(refusal.refusal.scheduleFailure.obligationCode, "structural_non_local_allocation");
   assert.equal(existsSync(out), false);
 });
+
+test("creating a class with a deferred reader keeps the record inaccessible to a host call", () => {
+  const source = `${flatTable}
+    class Reader { read() { return table.second; } }
+    report(0);
+    ${readRows}
+    export { Reader };`;
+  const { entry, operation, out } = stageMove(source, [0, 3]);
+  assert.equal(run([entry, operation, out], 0).status, "accepted");
+  const original = observeModule(entry, host);
+  assert.deepEqual(original, { output: "[0]\n", exports: { rows: [["one"], ["two"]] } });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);
+});

@@ -1228,6 +1228,14 @@ private def watchRows? (allowed : Nat → Bool) (r : Nat) (u : PreparedUnit) :
         rw [execStmt_inert inert n] at step
         cases step
         exact ⟨Access.withRegion access 0, rfl, rfl⟩⟩
+  if localRegion : u.unit.id + 1 ≠ r ∧ allowed (u.unit.id + 1) = false then
+    if let some ⟨owns⟩ := ownsRegion? u.unit then
+      return ⟨by
+        intro w n s t f access run
+        have rows := owns.rowsIn access (fun node good eq => by
+          rw [eq, localRegion.2] at good
+          contradiction) run
+        exact ⟨rows.1, rows.2 r localRegion.1.symm⟩⟩
   if valid : allowed r = false ∧ allowed 0 = true ∧ allowed (u.unit.id + 1) = true ∧
       u.nodes.get.all (fun node => allowed node.addr.region) = true then
     return ⟨by
@@ -1356,6 +1364,20 @@ structure RecordReceiver (ready : State World.probe) where
   allowed : Nat → Bool
   closed : Access [] (fun node => allowed node.addr.region = true) ready
 
+/-- Besides linked edges, propose the captures that local allocations might
+store in their regions. The owner and frame checks justify each actual step. -/
+private def allocationCaptures (incoming : Std.HashMap Nat (Std.HashSet Nat))
+    (units : List LinkedUnit) (pivot : Nat) : Std.HashMap Nat (Std.HashSet Nat) := Id.run do
+  let mut edges := incoming
+  for u in units do
+    if u.id == pivot then break
+    if u.stmt.allocs.isSome && !u.stmt.inert then
+      for node in (u.env.capture u.stmt.free).nodes do
+        if node.addr.region != u.id + 1 then
+          let owners := (edges.getD node.addr.region {}).insert (u.id + 1)
+          edges := edges.insert node.addr.region owners
+  return edges
+
 open LinkedBehavior in
 def recordReceiver? (ready : State World.probe) (incoming : Thunk (Option (IncomingRegions ready)))
     (units : List LinkedUnit) (pivot : Nat) : Option (RecordReceiver ready) := do
@@ -1365,7 +1387,8 @@ def recordReceiver? (ready : State World.probe) (incoming : Thunk (Option (Incom
   let [name] := e.free.eraseDups | none
   let c ← u.env.vars.lookup name
   let ⟨b, ⟨bound⟩⟩ ← found? (ready.cellAt c)
-  let excluded := (incoming.get.map (·.predecessors c.region)).getD ((∅ : Std.HashSet Nat).insert c.region)
+  let edges := allocationCaptures ((incoming.get.map (·.incoming)).getD {}) units pivot
+  let excluded := incomingRegionClosure edges c.region
   let allowed := fun r => !excluded.contains r
   guard (allowed 0)
   if closed : accessOk ready [] (fun node => allowed node.addr.region) = true then

@@ -315,9 +315,8 @@ private partial def closeIncoming (incoming : Std.HashMap Nat (Std.HashSet Nat))
 
 /-- Region predecessors of `r`, including `r` itself. Check proposals against
 the linked heap before using their complement as an evaluation envelope. -/
-def _root_.CoreJS.IncomingRegions.predecessors {w : World} {ready : State w}
-    (index : IncomingRegions ready) (r : Nat) : Std.HashSet Nat :=
-  closeIncoming index.incoming [r] {}
+def incomingRegionClosure (incoming : Std.HashMap Nat (Std.HashSet Nat)) (r : Nat) : Std.HashSet Nat :=
+  closeIncoming incoming [r] {}
 
 /-- Excluding the incoming closure of the pivot gives a forward-closed envelope.
 The coarser region graph is tried first; the record-level envelope can still
@@ -366,7 +365,7 @@ def checkWindow {w} (ready : State w) (incoming : Thunk (Option (IncomingRegions
     (pre crossed : List PreparedUnit) (pivot : LinkedUnit) :
     Except StructuralRefusal
       (PLift (∃ A, KeptPivot ready (pre.map (·.unit)) (crossed.map (·.unit)) pivot A)) := do
-  let indexed := incoming.get.map fun index => (index, index.predecessors (pivot.id + 1))
+  let indexed := incoming.get.map fun index => (index, incomingRegionClosure index.incoming (pivot.id + 1))
   if let some (index, blocked) := indexed then
     if let some checks := checkRegionEnvelope? ready index pre crossed pivot blocked then
       return checks

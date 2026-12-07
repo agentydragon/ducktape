@@ -329,7 +329,9 @@ keep a flat record's primitive fields across an effectful call. It checks
 that the binding and new record belong to the same region, then checks a
 closed set of regions that excludes them. Each executing unit must stay
 inside that set, including code that can run via a capture or host callback.
-An unreachable hoisted closure may still capture the binding.
+An unreachable hoisted closure may still capture the binding. A local
+initializer can also allocate a method that captures it in an excluded
+region when the locality proof shows that only that region changes.
 For `new Set([o.k])`, the retry checks the own read after the global lookup
 and uses the resulting primitive to check whether construction can reach
 the record. Under `standard-globals`, the intrinsic constructor can also
