@@ -350,6 +350,7 @@ async def smoke(
                     const suffix = index => randomValues[index].radix36.slice(2);
                     const containerKey = '__reactContainer$' + suffix(0);
                     const listeningKey = '_reactListening' + suffix(1);
+                    globalThis.__debundleAddedKeys = globalThis.__readDebundleAddedKeys();
                     const marker = (owner, prefix, expected) => {
                         const keys = Object.getOwnPropertyNames(owner).filter(key => key.startsWith(prefix));
                         if (keys.length !== 1 || keys[0] !== expected) return undefined;
@@ -428,6 +429,7 @@ async def smoke(
                 features: globalThis.__debundleStartupFeatures ?? null,
                 scheduler: globalThis.__debundleStartupScheduler ?? null,
                 reactRootAtReturn: globalThis.__debundleStartupRoot ?? null,
+                addedKeys: globalThis.__debundleAddedKeys ?? null,
                 registrations: globalThis.__debundleStartupRegistrations ?? null,
                 removals: globalThis.__debundleStartupRemovals ?? null,
                 arraySorts: globalThis.__debundleStartupArraySorts ?? null,
@@ -610,6 +612,13 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
     assert html.count(original_script) == 1
     # A classic script observes the realm before the editor's module graph evaluates.
     error_realm_check = """<script>(() => {
+        const addedKeys = owner => {
+            const before = new Set(Object.getOwnPropertyNames(owner));
+            return () => Object.getOwnPropertyNames(owner).filter(key => !before.has(key));
+        };
+        const rootKeys = addedKeys(document.getElementById("root"));
+        const documentKeys = addedKeys(document);
+        globalThis.__readDebundleAddedKeys = () => ({root: rootKeys(), document: documentKeys()});
         const fail = (owner, detail) => {
             throw new TypeError(`CoreJS Error realm before editor initialization: ${owner}: ${detail}`);
         };
@@ -845,6 +854,10 @@ async def test_operations_split_editor(
         "rootListening": True,
         "documentListening": True,
     }
+    container = "__reactContainer$" + startup_inputs["random"][0]["radix36"][2:]
+    listening = "_reactListening" + startup_inputs["random"][1]["radix36"][2:]
+    assert sorted(startup["addedKeys"]["root"]) == sorted((container, listening))
+    assert startup["addedKeys"]["document"] == [listening]
     # The pinned editor probes event options twice on window before installing root listeners.
     assert [(row["target"], row["type"], row["registrationsBefore"]) for row in startup["removals"]] == [
         ("window", "test", 1),
