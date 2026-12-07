@@ -741,3 +741,10 @@ js_test(
     entry_point = "editor_init_runner_certificate_test.mjs",
     env = {"EDITOR_INIT_RUNNER": "$(rootpath :editor_init_runner)"},
 )
+
+js_test(
+    name = "deployment_consumption_test",
+    data = [":editor_init_runner"],
+    entry_point = "deployment_consumption_test.mjs",
+    env = {"EDITOR_INIT_RUNNER": "$(rootpath :editor_init_runner)"},
+)
