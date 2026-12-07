@@ -15,9 +15,9 @@ source_matches:
         if (maxDistance >= epsilon) {
           let maxIndexPoint = points[maxIndex];
           return [
-            ...laserPointerDouglasPeucker([ARRAY_ELEMENTS], epsilon).slice(0, -1),
+            ...douglasPeucker([ARRAY_ELEMENTS], epsilon).slice(0, -1),
             maxIndexPoint,
-            ...laserPointerDouglasPeucker([ARRAY_ELEMENTS], epsilon).slice(1),
+            ...douglasPeucker([ARRAY_ELEMENTS], epsilon).slice(1),
           ];
         } else return [first, last];
       }
