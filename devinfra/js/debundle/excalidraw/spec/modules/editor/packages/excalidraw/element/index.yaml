@@ -6,3 +6,10 @@ source_matches:
         _clearElements = EXPR,
         DECLARATORS_AFTER = null;
     bindings: [_clearElements]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        hashString = (arg0) => { STMT_LIST; let DECLARATORS_BEFORE, value = 5381, DECLARATORS_AFTER; STMT_LIST; },
+        getVisibleElements = (arg0) => EXPR.filter(ARGS),
+        DECLARATORS_AFTER;
+    bindings: [getVisibleElements]

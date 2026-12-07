@@ -26,3 +26,11 @@ source_matches:
   - match: |
       var prepareElementsForRender = ({elements:elements,exportingFrame:exportingFrame,frameRendering:frameRendering,exportWithDarkMode:exportWithDarkMode}) => { STMT_LIST; };
     bindings: [prepareElementsForRender]
+
+  - match: |
+      var exportSceneToCanvas = async (elements, state, files, {exportBackground: bg, exportPadding: padding = EXPR, viewBackgroundColor: color, exportingFrame: frame}, createCanvas = EXPR, loadFonts = EXPR) => { STMT_LIST; };
+    bindings: [exportSceneToCanvas]
+
+  - match: |
+      var DECLARATORS_BEFORE, exportSceneToSvg = EXPR, encodeSvgBase64Payload = AST_CONTAINS_STRING("payload-start"), decodeSvgBase64Payload = EXPR, getCanvasSize = EXPR, getExportSize = EXPR, DECLARATORS_AFTER;
+    bindings: [encodeSvgBase64Payload, getCanvasSize, getExportSize]

@@ -41,3 +41,10 @@ source_matches:
   - match: |
       var adjustCropPosition = (crop, scale) => { let cropX=crop.x,cropY=crop.y,flipX=scale[0]===-1,flipY=scale[1]===-1; STMT_LIST; };
     bindings: [adjustCropPosition]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getUncroppedWidthAndHeight = (arg0) => { STMT_LIST; return ({ ANYTHING, width: EXPR, ANYTHING }); STMT_LIST; },
+        adjustCropPosition = (arg0, arg1) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.x, DECLARATORS_AFTER; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [getUncroppedWidthAndHeight]

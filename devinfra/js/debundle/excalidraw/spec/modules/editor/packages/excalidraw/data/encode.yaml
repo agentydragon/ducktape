@@ -20,3 +20,19 @@ source_matches:
         ANYTHING = ANYTHING;
     bindings:
       - byteStringToString
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        blobToArrayBuffer = AST_CONTAINS_STRING("arrayBuffer"),
+        toByteString = (arg0) => { STMT_LIST; let DECLARATORS_BEFORE, value = "", DECLARATORS_AFTER; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [toByteString]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        stringToBase64 = EXPR,
+        base64ToString = EXPR,
+        encode = AST_CONTAINS_STRING("encode: cannot deflate"),
+        decode = AST_CONTAINS_STRING("bstring"),
+        DECLARATORS_AFTER;
+    bindings: [stringToBase64, encode]

@@ -84,3 +84,11 @@ source_matches:
         deepCopyElement = EXPR,
         DECLARATORS_AFTER = null;
     bindings: [deepCopyElement]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getAdjustedDimensions = (arg0, arg1, arg2) => { STMT_LIST; return ({ ANYTHING, x: EXPR, ANYTHING }); STMT_LIST; },
+        adjustXYWithRotation = (arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.cos(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        refreshTextDimensions = (arg0, arg1, arg2, arg3 = EXPR) => { STMT_LIST; return ({ ANYTHING, text: EXPR, ANYTHING }); STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [adjustXYWithRotation]

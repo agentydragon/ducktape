@@ -68,3 +68,14 @@ source_matches:
   - match: |
       var updateFrameMembershipOfSelectedElements = (allElements, appState, app) => { let selectedElements=app.scene.getSelectedElements({selectedElementIds:appState.selectedElementIds,elements:allElements}),elementsToFilter=new Set(selectedElements); STMT_LIST; };
     bindings: [updateFrameMembershipOfSelectedElements]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getFrameLikeElements = (arg0) => EXPR.filter(ARGS),
+        getRootElements = (arg0) => { STMT_LIST; return EXPR.filter(ARGS); STMT_LIST; },
+        getElementsInResizingFrame = (arg0, arg1, arg2, arg3) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.filter(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        getElementsInNewFrame = EXPR,
+        omitPartialGroups = (arg0, arg1, arg2) => { STMT_LIST; let DECLARATORS_BEFORE, value = new Map(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        getContainingFrame = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [getFrameLikeElements, getRootElements, omitPartialGroups]

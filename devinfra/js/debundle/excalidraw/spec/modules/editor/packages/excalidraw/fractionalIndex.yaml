@@ -7,3 +7,22 @@ source_matches:
   - match: |
       var isOrderedElement = element=>!!element.index;
     bindings: [isOrderedElement]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        syncMovedIndices = EXPR,
+        syncInvalidIndices = EXPR,
+        getMovedIndicesGroups = (arg0, arg1) => { STMT_LIST; let DECLARATORS_BEFORE, value = 0, DECLARATORS_AFTER; STMT_LIST; },
+        getInvalidIndicesGroups = (arg0) => { STMT_LIST; let DECLARATORS_BEFORE, value = 0, DECLARATORS_AFTER; STMT_LIST; },
+        isValidFractionalIndex = EXPR,
+        generateIndices = (arg0, arg1) => { STMT_LIST; let DECLARATORS_BEFORE, value = new Map(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings:
+      [
+        syncMovedIndices,
+        syncInvalidIndices,
+        getMovedIndicesGroups,
+        getInvalidIndicesGroups,
+        isValidFractionalIndex,
+        generateIndices,
+      ]

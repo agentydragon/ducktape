@@ -14,3 +14,30 @@ source_matches:
   - match: |
       var MAX_POS = 1e6;
     bindings: [MAX_POS]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        gridNodeFromAddr = EXPR,
+        pointToGridNode = EXPR,
+        commonAABB = EXPR,
+        getBindableElementForId = (arg0, arg1) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.get(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        normalizeArrowElementUpdate = AST_CONTAINS_STRING("Elbow arrow normalization is outside reasonable bounds (> 1e6)"),
+        getElbowArrowCornerPoints = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [getBindableElementForId, getElbowArrowCornerPoints]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        removeElbowArrowShortSegments = EXPR,
+        neighborIndexToHeading = EXPR,
+        getGlobalPoint = EXPR,
+        getBindPointHeading = EXPR,
+        getHoveredElement = EXPR,
+        gridAddressesEqual = EXPR,
+        validateElbowPoints = (arg0, arg1 = EXPR) => EXPR.every(ARGS),
+        DECLARATORS_AFTER;
+    bindings: [removeElbowArrowShortSegments]
+
+  - match: |
+      var validateElbowPoints = (arg0, arg1 = EXPR) => EXPR.every(ARGS);
+    bindings: [validateElbowPoints]
