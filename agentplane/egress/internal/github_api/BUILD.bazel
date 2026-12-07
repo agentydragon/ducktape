@@ -3,6 +3,7 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "github_api",
     srcs = [
+        "graphql.go",
         "pull_requests.go",
         "stacks.go",
     ],
@@ -11,6 +12,7 @@ go_library(
     deps = [
         "//agentplane/egress/internal/gitref",
         "//agentplane/egress/internal/httpsendpoint",
+        "@com_github_go_json_experiment_json//jsontext",
     ],
 )
 

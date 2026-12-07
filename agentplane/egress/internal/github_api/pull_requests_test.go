@@ -26,6 +26,7 @@ func TestPullRequestAuthorization(t *testing.T) {
 		{"head repo override", "POST", pulls, `{"head":"agent/topic","head_repo":"other","base":"main"}`, 0, false},
 		{"disallowed branch", "POST", pulls, `{"head":"main","base":"agent/topic"}`, 0, false},
 		{"edit own", "PATCH", pulls + "/7", `{"title":"new title"}`, 123, true},
+		{"draft over REST", "PATCH", pulls + "/7", `{"draft":false}`, 123, false},
 		{"close own", "PATCH", pulls + "/7", `{"state":"closed"}`, 123, true},
 		{"edit human", "PATCH", pulls + "/7", `{"title":"new title"}`, 345, false},
 		{"close human", "PATCH", pulls + "/7", `{"state":"closed"}`, 345, false},

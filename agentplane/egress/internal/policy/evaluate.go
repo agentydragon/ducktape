@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/github_api"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/presentation"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
@@ -45,6 +46,8 @@ type Allowed struct {
 	// Credential is the credential actually substituted; empty on uncredentialed requests.
 	Credential   string
 	ProtocolRule *resources.Rule
+	// GitHubGraphQL combines repository scopes granted for this credential on the shared endpoint.
+	GitHubGraphQL map[githubapi.GraphQLScope]struct{}
 	// Rewrites are the headers to forward with the real credential in place of its placeholder.
 	Rewrites []presentation.HeaderRewrite
 	// BodyRewrite is the JSON body to forward in place of the one sent, or nil.
@@ -168,6 +171,20 @@ func (i *Index) evaluate(grants []reader.Grant[resources.Rule], request Request)
 	}
 	if decided.rule.Endpoint != nil {
 		allowed.ProtocolRule = &decided.rule
+	}
+	if request.Method == http.MethodPost && request.Path != "" && request.Path == decided.rule.GitHubGraphQLPath {
+		allowed.GitHubGraphQL = make(map[githubapi.GraphQLScope]struct{})
+		for _, candidate := range matches {
+			rule := candidate.rule
+			if rule.GitHubGraphQLPath != request.Path || rule.ClusterInternal != decided.rule.ClusterInternal ||
+				rule.CredentialRef == nil || *rule.CredentialRef != name {
+				continue
+			}
+			allowed.GitHubGraphQL[githubapi.GraphQLScope{
+				Repository: rule.GitHubAPI.Repository, Read: rule.GitHubAPI.Read,
+				CredentialPrincipalID: rule.GitHubAPI.CredentialPrincipalID,
+			}] = struct{}{}
+		}
 	}
 	if impersonating {
 		// One decision carries the bearer and the header naming the account, so the proxy's own

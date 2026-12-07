@@ -11,8 +11,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/git_smart_http"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/github_api"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 )
@@ -36,6 +38,24 @@ func protocolRefusal(err error) (decision.Reason, string) {
 	default:
 		return decision.ProtocolRuleForbidden, ""
 	}
+}
+
+// GitHub CLI reads the message field from JSON HTTP errors.
+func denyGitHubGraphQL(w http.ResponseWriter, refusal githubapi.GraphQLRefusal) {
+	const docs = "https://github.com/agentydragon/ducktape/blob/devel/agentplane/egress/README.md#github-cli-draft-operations"
+	w.Header().Set(diagnostics.Header, diagnostics.Encode(diagnostics.Refusal{
+		Source: diagnostics.Egress, Reason: string(decision.ProtocolRuleForbidden),
+	}))
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusForbidden)
+	_ = json.NewEncoder(w).Encode(struct {
+		Message          string `json:"message"`
+		DocumentationURL string `json:"documentation_url"`
+	}{
+		Message:          "Agentplane egress: " + refusal.Error() + " See " + docs,
+		DocumentationURL: docs,
+	})
 }
 
 // GitHub requires a User-Agent on the proxy's own author lookup.
@@ -102,9 +122,18 @@ func prepareProtocolRequest(req *http.Request, admitted policy.Allowed, transpor
 	} else {
 		lookupContext, cancel := context.WithTimeout(req.Context(), lookupTimeout)
 		defer cancel()
-		body, err := admitted.ProtocolRule.GitHubAPI.Authorize(req, func(_ context.Context, target url.URL, result any) error {
-			return lookupGitHubJSON(lookupContext, target, transport, auth, result)
-		})
+		var body []byte
+		var err error
+		if len(admitted.GitHubGraphQL) != 0 {
+			body, err = githubapi.AuthorizeGraphQL(req, admitted.ProtocolRule.Endpoint, admitted.GitHubGraphQL,
+				func(target url.URL, query []byte, result any) error {
+					return lookupGitHubJSON(lookupContext, target, transport, auth, query, result)
+				})
+		} else {
+			body, err = admitted.ProtocolRule.GitHubAPI.Authorize(req, func(_ context.Context, target url.URL, result any) error {
+				return lookupGitHubJSON(lookupContext, target, transport, auth, nil, result)
+			})
+		}
 		if err != nil {
 			return err
 		}
@@ -120,10 +149,18 @@ func prepareProtocolRequest(req *http.Request, admitted policy.Allowed, transpor
 	return nil
 }
 
-func lookupGitHubJSON(ctx context.Context, target url.URL, transport http.RoundTripper, auth string, result any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
+func lookupGitHubJSON(ctx context.Context, target url.URL, transport http.RoundTripper, auth string, query []byte, result any) error {
+	method := http.MethodGet
+	var body io.Reader
+	if query != nil {
+		method, body = http.MethodPost, bytes.NewReader(query)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target.String(), body)
 	if err != nil {
 		return err
+	}
+	if query != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Authorization", auth)
 	req.Header.Set("User-Agent", protocolUserAgent)
@@ -138,9 +175,9 @@ func lookupGitHubJSON(ctx context.Context, target url.URL, transport http.RoundT
 		return errors.New("upstream GitHub lookup did not succeed")
 	}
 	const maxLookupBody = 1 << 20
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxLookupBody+1))
-	if err != nil || len(body) > maxLookupBody {
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxLookupBody+1))
+	if err != nil || len(raw) > maxLookupBody {
 		return errors.New("upstream GitHub lookup response unavailable")
 	}
-	return json.Unmarshal(body, result)
+	return json.Unmarshal(raw, result)
 }
