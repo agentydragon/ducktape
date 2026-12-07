@@ -1078,7 +1078,7 @@ def checkLinkedSchedules (promises : List HostPromise) {source candidate : Progr
           | _ => false) do
       throw why
     let project (units : List LinkedUnit) (keepOriginal : Std.HashSet Nat) :=
-      PrefixProjection.prepareAtOrAbove true recordPivots before.ready units (arraySpread := arraySpread)
+      PrefixProjection.prepareAtOrAbove true promises recordPivots before.ready units
         (keepOriginal := keepOriginal)
     let sourceProjection := project sourceUnits {}
     let candidateProjection := project candidateUnits {}
@@ -1089,8 +1089,8 @@ def checkLinkedSchedules (promises : List HostPromise) {source candidate : Progr
       if keepOriginal.isEmpty then candidateProjection else project candidateUnits keepOriginal
     let ⟨count, stops, ⟨middle⟩⟩ ← checkRuns promises before.ready incoming beforeUnits afterUnits
     return finishProjected before after initial sameExports beforeUnits afterUnits (max beforeBound afterBound)
-      (fun w _ display n hn => left w display n (by simpa using (Nat.le_trans (Nat.le_max_left _ _) hn)))
-      (fun w _ display n hn => right w display n (by simpa using (Nat.le_trans (Nat.le_max_right _ _) hn)))
+      (fun w hw display n hn => left w hw display n (by simpa using (Nat.le_trans (Nat.le_max_left _ _) hn)))
+      (fun w hw display n hn => right w hw display n (by simpa using (Nat.le_trans (Nat.le_max_right _ _) hn)))
       count stops middle
 
 def checkStructuralSchedule (promises : List HostPromise) (source candidate : Program)

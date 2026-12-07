@@ -379,23 +379,56 @@ theorem reachFrame_getObj {r R cells A} (away : Away r R A) {a : Addr} (ha : A (
     | none => exact hs
     | some o => exact ⟨fun n hn => hs.closed _ _ ha (.obj ho hn), hs⟩
 
-theorem frames_modifyObj {r R} (a : Addr) (ha : a.region ≠ r) (f : Obj → Obj) :
-    Frames r R (modifyObj a f : M W Unit) := by
-  constructor
-  · intro s H C hr
-    have hh : (s.heap.set! r H)[a.region]? = s.heap[a.region]? := by simp [Ne.symm ha]
-    simp only [modifyObj, Res.put, State.put]
-    rw [modify_eq_set! _ _ _ #[], modify_eq_set! _ _ _ #[], hh, set!_comm _ (Ne.symm ha)]
-  · intro s hr
-    exact ⟨by simp [Array.getElem?_modify, ha], rfl, fun _ _ => rfl, rfl, fun _ h => h⟩
+private theorem modifyObj_replace {r} (a : Addr) (ha : a.region ≠ r) (f : Obj → Obj)
+    (s : State W) (H : Array Obj) (C : Array Binding) :
+    modifyObj a f (s.put r H C) = (modifyObj a f s).put r H C := by
+  have hh : (s.heap.set! r H)[a.region]? = s.heap[a.region]? := by simp [Ne.symm ha]
+  simp only [modifyObj, Res.put, State.put]
+  rw [modify_eq_set! _ _ _ #[], modify_eq_set! _ _ _ #[], hh, set!_comm _ (Ne.symm ha)]
 
-/-- Edges retained from the old record, and new edges into the accessible envelope,
-are safe even when the update completes a cycle. -/
-theorem reachFrame_modifyObj {r R cells A} (away : Away r R A) (a : Addr) (ha : A (.obj a))
-    (f : Obj → Obj) (edges : ∀ o n, n ∈ (f o).nodes → n ∈ o.nodes ∨ A n) :
-    ReachFrame G r R cells A (fun _ => True) (modifyObj a f : M W Unit) := by
-  apply ReachFrame.of_frames (frames_modifyObj a (away.region _ ha) f)
-  intro s hs hr
+private theorem modifyObj_preserves {r R} (a : Addr) (ha : a.region ≠ r) (f : Obj → Obj)
+    (s : State W) (props : a.region ≠ s.region → W.sealedBy a ≠ none → ∀ o, (f o).props = o.props) :
+    (modifyObj a f s).Preserves r R s := by
+  refine ⟨by simp [Array.getElem?_modify, ha], rfl, (fun _ _ => rfl), rfl, (fun _ h => h), ?_⟩
+  intro b outside isSealed
+  by_cases same : b = a
+  · subst b
+    have own :
+        ({ s with heap := s.heap.modify a.region (·.modify a.index f) } : State W).objAt a =
+          (s.objAt a).map f := by
+      simp only [State.objAt, Array.getElem?_modify, ↓reduceIte]
+      cases s.heap[a.region]? <;> simp [Array.getElem?_modify]
+    change (({ s with heap := _ } : State W).objAt a).map Obj.props = _
+    rw [own]
+    cases h : s.objAt a with
+    | none => rfl
+    | some o => simp [props outside isSealed o]
+  · change (({ s with heap := _ } : State W).objAt b).map Obj.props = _
+    rw [objAt_modify _ _ _ _ same]
+
+theorem frames_modifyObj {r R} (a : Addr) (ha : a.region ≠ r) (f : Obj → Obj)
+    (props : W.sealedBy a ≠ none → ∀ o, (f o).props = o.props) :
+    Frames r R (modifyObj a f : M W Unit) :=
+  ⟨fun s H C _ => modifyObj_replace a ha f s H C,
+    fun s _ => modifyObj_preserves a ha f s (fun _ => props)⟩
+
+private theorem frames_initializeObj {r R} (a : Addr) (ha : a.region ≠ r) (f : Obj → Obj) :
+    Frames r R (initializeObj a f : M W Unit) := by
+  constructor
+  · intro s H C _
+    by_cases same : a.region = s.region
+    · simpa only [initializeObj, State.put, same, ↓reduceIte] using modifyObj_replace a ha f s H C
+    · simp only [initializeObj, State.put, same, ↓reduceIte, Res.put]
+  · intro s _
+    by_cases same : a.region = s.region
+    · simpa only [initializeObj, same, ↓reduceIte] using
+        (modifyObj_preserves (r := r) (R := R) a ha f s (fun h => (h same).elim))
+    · simpa only [initializeObj, same, ↓reduceIte, Res.Preserves] using Preserves.refl r R s
+
+private theorem modifyObj_accessible {cells A} {s : State W} (hs : Access cells A s)
+    (a : Addr) (f : Obj → Obj)
+    (edges : ∀ o n, n ∈ (f o).nodes → n ∈ o.nodes ∨ A n) :
+    (modifyObj a f s).Accessible cells A (fun _ => True) := by
   refine ⟨trivial, hs.handed, hs.supplied, ?_⟩
   intro node target hn he
   cases he with
@@ -418,6 +451,25 @@ theorem reachFrame_modifyObj {r R cells A} (away : Away r R A) (a : Addr) (ha : 
     · rw [objAt_modify _ _ _ _ hba] at ho
       exact hs.closed _ _ hn (.obj ho hm)
 
+/-- Raw bookkeeping updates preserve every sealed descriptor. -/
+theorem reachFrame_modifyObj {r R cells A} (away : Away r R A) (a : Addr) (ha : A (.obj a))
+    (f : Obj → Obj) (edges : ∀ o n, n ∈ (f o).nodes → n ∈ o.nodes ∨ A n)
+    (props : W.sealedBy a ≠ none → ∀ o, (f o).props = o.props) :
+    ReachFrame G r R cells A (fun _ => True) (modifyObj a f : M W Unit) :=
+  ReachFrame.of_frames (frames_modifyObj a (away.region _ ha) f props) fun _ hs _ =>
+    modifyObj_accessible hs a f edges
+
+theorem reachFrame_initializeObj {r R cells A} (away : Away r R A) (a : Addr) (ha : A (.obj a))
+    (f : Obj → Obj) (edges : ∀ o n, n ∈ (f o).nodes → n ∈ o.nodes ∨ A n) :
+    ReachFrame G r R cells A (fun _ => True) (initializeObj a f : M W Unit) := by
+  apply ReachFrame.of_frames (frames_initializeObj a (away.region _ ha) f)
+  intro s hs _
+  by_cases same : a.region = s.region
+  · simpa only [initializeObj, same, ↓reduceIte] using modifyObj_accessible hs a f edges
+  · exact show Res.Accessible (initializeObj a f s) cells A (fun _ => True) from by
+      simp only [initializeObj, same, ↓reduceIte, Res.Accessible]
+      exact ⟨trivial, hs⟩
+
 theorem frames_writeObj {r R} (a : Addr) (ha : a.region ≠ r) (f : Obj → Obj) :
     Frames r R (writeObj a f : M W Unit) := by
   cases hs : W.sealedBy a with
@@ -432,7 +484,7 @@ theorem frames_writeObj {r R} (a : Addr) (ha : a.region ≠ r) (f : Obj → Obj)
       funext s
       simp [writeObj, hs]
     rw [this]
-    exact frames_modifyObj a ha (Obj.withWrite f)
+    exact frames_modifyObj a ha (Obj.withWrite f) (fun h => (h hs).elim)
 
 theorem reachFrame_writeObj {r R cells A} (away : Away r R A) (a : Addr) (ha : A (.obj a))
     (f : Obj → Obj) (edges : ∀ o n, n ∈ (f o).nodes → n ∈ o.nodes ∨ A n) :
@@ -449,7 +501,7 @@ theorem reachFrame_writeObj {r R cells A} (away : Away r R A) (a : Addr) (ha : A
       funext s
       simp [writeObj, hs]
     rw [this]
-    apply reachFrame_modifyObj away a ha
+    apply reachFrame_modifyObj away a ha _ ?_ (fun h => (h hs).elim)
     intro o n h
     apply edges o n
     unfold Obj.withWrite at h

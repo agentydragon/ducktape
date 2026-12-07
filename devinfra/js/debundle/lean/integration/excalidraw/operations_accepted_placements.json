@@ -1235,6 +1235,81 @@
   },
   {
     "chunk": "editor",
+    "owner": "vendor/react/cjs/react.production",
+    "units": [5]
+  },
+  {
+    "chunk": "editor",
+    "owner": "vendor/react/index",
+    "units": [6]
+  },
+  {
+    "chunk": "editor",
+    "owner": "vendor/crc_32/crc32",
+    "units": [7]
+  },
+  {
+    "chunk": "editor",
+    "owner": "vendor/png_chunks_extract/index",
+    "units": [8]
+  },
+  {
+    "chunk": "editor",
+    "owner": "vendor/png_chunk_text/encode",
+    "units": [9]
+  },
+  {
+    "chunk": "editor",
+    "owner": "vendor/png_chunk_text/decode",
+    "units": [10]
+  },
+  {
+    "chunk": "editor",
+    "owner": "vendor/png_chunk_text/index",
+    "units": [11]
+  },
+  {
+    "chunk": "editor",
+    "owner": "vendor/sliced/index",
+    "units": [12]
+  },
+  {
+    "chunk": "editor",
+    "owner": "vendor/png_chunks_encode/index",
+    "units": [13]
+  },
+  {
+    "chunk": "editor",
+    "owner": "vendor/lodash.throttle/index",
+    "units": [14]
+  },
+  {
+    "chunk": "editor",
+    "owner": "vendor/es6_promise_pool/es6_promise_pool",
+    "units": [15]
+  },
+  {
+    "chunk": "editor",
+    "owner": "vendor/react/cjs/react_jsx_runtime.production",
+    "units": [16]
+  },
+  {
+    "chunk": "editor",
+    "owner": "vendor/react/jsx_runtime",
+    "units": [17]
+  },
+  {
+    "chunk": "editor",
+    "owner": "vendor/braintree/sanitize_url/dist/index",
+    "units": [18]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/data/image",
+    "units": [19, 20, 21]
+  },
+  {
+    "chunk": "editor",
     "owner": "packages/excalidraw/data/filesystem",
     "units": [1501]
   },

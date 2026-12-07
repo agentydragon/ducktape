@@ -529,6 +529,11 @@ def alloc (o : Obj) : M W Addr := fun s =>
 def modifyObj (a : Addr) (f : Obj → Obj) : M W Unit := fun s =>
   .ok () { s with heap := s.heap.modify a.region (·.modify a.index f) }
 
+/-- Install data on a newly allocated object. This internal setup can only
+update the current allocation region. -/
+def initializeObj (a : Addr) (f : Obj → Obj) : M W Unit := fun s =>
+  if a.region = s.region then modifyObj a f s else .ok () s
+
 /-- Modify an object that existed before the current operation. Every such modification
 (`defineOwn`, property deletion, `[[SetPrototypeOf]]`) goes through here; `modifyObj` alone only
 initializes objects the same operation allocated. -/

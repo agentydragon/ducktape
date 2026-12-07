@@ -74,7 +74,7 @@ private theorem reachFrame_directProto {r R cells A} (away : Away r R A) {a : Ad
     (ha : A (.obj a)) (p : Option Addr) (hp : ∀ b ∈ p, A (.obj b)) :
     ReachFrame G r R cells A (fun _ => True)
       (modifyObj a fun o => { o with proto := p } : M W Unit) := by
-  apply reachFrame_modifyObj away a ha
+  refine reachFrame_modifyObj away a ha (fun o => { o with proto := p }) ?_ (fun _ _ => rfl)
   intro o node h
   simp only [Obj.nodes, List.mem_append] at h
   rcases h with ((proto | props) | code) | promise
@@ -260,10 +260,10 @@ theorem evalArray_reachFrame_step {r R cells A n} (env : Env) (root : A (.obj ar
 private theorem reachFrame_constructorLink {r R cells A} (away : Away r R A) (proto c : Addr)
     (hp : A (.obj proto)) (hc : A (.obj c)) :
     ReachFrame G r R cells A (fun _ => True)
-      (modifyObj proto fun o =>
+      (initializeObj proto fun o =>
           { o with props := [("constructor", .data (.obj c) true false true)] } :
         M W Unit) := by
-  apply reachFrame_modifyObj away proto hp
+  apply reachFrame_initializeObj away proto hp
   intro o node hn
   simp [Obj.nodes, Property.nodes, Val.nodes] at hn ⊢
   rcases hn with h | rfl | h | h
@@ -276,7 +276,7 @@ private theorem reachFrame_constructorCode {r R cells A} (away : Away r R A) (c 
     (hc : A (.obj c)) (code : Code) (safe : ∀ node ∈ code.nodes, A node) :
     ReachFrame G r R cells A (fun _ => True)
       (modifyObj c fun o => { o with code := some code } : M W Unit) := by
-  apply reachFrame_modifyObj away c hc
+  refine reachFrame_modifyObj away c hc (fun o => { o with code := some code }) ?_ (fun _ _ => rfl)
   intro o node hn
   simp [Obj.nodes] at hn ⊢
   rcases hn with h | h | h | h

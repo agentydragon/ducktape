@@ -84,7 +84,7 @@ def addPrototype (a : Addr) (kind : FuncKind := .normal) : M W Unit := do
         { proto := some kind.instanceProto,
           props :=
             if kind == .normal then [("constructor", .data (.obj a) true false true)] else [] }
-  modifyObj a fun o =>
+  initializeObj a fun o =>
       { o with
         props :=
           o.props ++ [(PropertyKey.str "prototype", Property.data (.obj p) true false false)] }
@@ -408,7 +408,7 @@ def finishDerived
             [("length", .data (.num (Float.ofNat arity)) false false true),
               ("name", name.property),
               ("prototype", .data (.obj proto) false false false)] }
-  modifyObj proto fun o => { o with props := [("constructor", .data (.obj c) true false true)] }
+  initializeObj proto fun o => { o with props := [("constructor", .data (.obj c) true false true)] }
   let keys ← runMembers env proto c members
   let fields :=
     (keys.zip (fieldInits members)).filterMap fun ((static, k), init) =>
@@ -708,7 +708,7 @@ def evalExpr : Nat → Env → Expr → M W Val
                 [("length", .data (.num (Float.ofNat ctor.length)) false false true),
                   ("name", name.property),
                   ("prototype", .data (.obj proto) false false false)] }
-      modifyObj proto fun o => { o with props := [("constructor", .data (.obj c) true false true)] }
+      initializeObj proto fun o => { o with props := [("constructor", .data (.obj c) true false true)] }
       -- methods and accessors in order; then the class has its name; then the static fields in order
       let keys ← evalMembers n env proto c members
       let fields := keys.zip (fieldInits members)

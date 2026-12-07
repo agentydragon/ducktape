@@ -1285,9 +1285,10 @@ The promise is independent of `standard-globals`.
 
 The scheduler can advance an array literal whose elements are strings or
 spreads of bindings holding dense string arrays. It checks the native
-descriptors and the linked source-array records at both positions. An
-unproved prefix step discards these facts, including a call or a write that
-might replace a descriptor or mutate an array. For a nonempty result, the
+descriptors and the linked source-array records at both positions. The
+evaluator frame preserves the own descriptors of these sealed prototypes
+across each unit. An unproved prefix step discards array values, so the
+schedule has to establish them again from a later producer. For a nonempty result, the
 proof uses a flat literal that allocates the same array. An all-outcomes check requires both expressions to agree at every
 evaluator depth. A normal-completion check can also advance two spreads that
 finish earlier than their flat literal. It compares executions above the depth

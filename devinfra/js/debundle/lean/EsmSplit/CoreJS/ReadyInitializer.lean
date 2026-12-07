@@ -63,6 +63,12 @@ theorem neverThrows_alloc (o : Obj) : NeverThrows (alloc o : M W Addr) := noThro
 theorem neverThrows_modifyObj (a : Addr) (f : Obj → Obj) : NeverThrows (modifyObj a f : M W Unit) :=
   fun _ => trivial
 
+theorem neverThrows_initializeObj (a : Addr) (f : Obj → Obj) :
+    NeverThrows (initializeObj a f : M W Unit) := by
+  intro s
+  unfold initializeObj
+  split <;> trivial
+
 theorem neverThrows_newCells : ∀ bs : List (Name × Binding), NeverThrows (newCells bs : M W _)
   | [] => neverThrows_pure _
   | (_, b) :: rest => by
@@ -95,7 +101,7 @@ theorem neverThrows_initSelf (env : Env) (self : Bool) (name : Name) (v : Val) :
 theorem neverThrows_addPrototype (a : Addr) (kind : FuncKind) :
     NeverThrows (addPrototype a kind : M W Unit) := by
   unfold addPrototype
-  exact (neverThrows_alloc _).bind fun _ => neverThrows_modifyObj _ _
+  exact (neverThrows_alloc _).bind fun _ => neverThrows_initializeObj _ _
 
 theorem neverThrows_makeFunc (env : Env) (f : Func) (displayName : DisplayName) :
     NeverThrows (makeFunc env f displayName : M W Val) := by
@@ -688,7 +694,10 @@ theorem ready_noThrow (n : Nat) :
           rintro rfl
           rw [(alloc_ok h3).1] at protoAt
           cases protoAt
-        refine noThrow_bind (neverThrows_modifyObj _ _ s3) fun _ s4 h4 => ?_
+        refine noThrow_bind (neverThrows_initializeObj _ _ s3) fun _ s4 h4 => ?_
+        have current : proto.region = s3.region :=
+          (alloc_region h2).trans ((alloc_ok h2).2.region.symm.trans (alloc_ok h3).2.region.symm)
+        simp only [initializeObj, current, ↓reduceIte] at h4
         have opened : ClassOpen proto c s4 := by
           have hc4 : s4.objAt c = s3.objAt c := by
             cases h4; exact objAt_modify s3 proto _ c (fun h => distinct h.symm)

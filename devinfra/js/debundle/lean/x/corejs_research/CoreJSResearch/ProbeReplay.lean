@@ -619,6 +619,12 @@ private theorem replay_modifyObj {source target : World} (addr : Addr) (f : Obj 
   intro display s
   simp [modifyObj, transportResult, replaceWorld]
 
+private theorem replay_initializeObj {source target : World} (addr : Addr) (f : Obj → Obj) :
+    ReplayEquivalent (initializeObj addr f : M source Unit) (initializeObj addr f : M target Unit) := by
+  intro display s
+  by_cases here : addr.region = s.region <;>
+    simp [initializeObj, modifyObj, transportResult, replaceWorld, here]
+
 /-- Only a write to region 0 can meet a sealed intrinsic (`World.sealedBy`). -/
 private theorem replay_writeObj {source target : World} (addr : Addr) (ha : addr.region ≠ 0)
     (f : Obj → Obj) :
@@ -738,15 +744,7 @@ private theorem replay_addPrototype {source target : World} (addr : Addr) (kind 
           props :=
             if kind == .normal then [("constructor", .data (.obj addr) true false true)] else [] })
   intro prototype
-  apply
-    replay_bind
-      (replay_modifyObj addr fun obj =>
-        { obj with
-          props :=
-            obj.props ++
-              [(PropertyKey.str "prototype", Property.data (.obj prototype) true false false)] })
-  intro _
-  exact replay_pure ()
+  exact replay_initializeObj addr _
 
 private theorem replay_initSelf {source target : World} (env : Env) (self : Bool) (name : Name)
     (value : Val) :
@@ -1313,7 +1311,7 @@ private theorem replay_instanceClass {source target : World} (fuel : Nat) (env :
     apply ReplayEquivalent.toIn
     apply replay_bind (replay_alloc _)
     intro addr
-    apply replay_bind (replay_modifyObj proto _)
+    apply replay_bind (replay_initializeObj proto _)
     intro _
     apply replay_bind (replay_instanceMembers n scopedEnv proto addr hp ms plain)
     intro keys
