@@ -1,5 +1,5 @@
 load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_test")
-load("@rules_lean//lean:defs.bzl", "lean_library")
+load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test", "test_runner")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load("//devinfra/python:defs.bzl", "py_test")
@@ -702,4 +702,31 @@ executable_test(
     name = "editor_init_page_reads_test",
     src = "EditorInit/PageReadsTest.lean",
     deps = [":editor_init_page_reads"],
+)
+
+lean_library(
+    name = "editor_init_modules",
+    srcs = ["EditorInit/Runner.lean"],
+    deps = [
+        ":editor_init_certificate",
+        ":editor_init_page",
+        "//devinfra/js/debundle/lean:corejs_message_channels",
+        "//devinfra/js/debundle/lean:corejs_run",
+        "//devinfra/js/debundle/lean/operations:operations_discover",
+        "//devinfra/js/debundle/lean/operations:operations_graph_trace",
+        "//devinfra/js/debundle/lean/operations:operations_main",
+        "//devinfra/js/debundle/lean/operations:operations_reference",
+    ],
+)
+
+lean_binary(
+    name = "editor_init_runner",
+    deps = [":editor_init_modules"],
+)
+
+js_test(
+    name = "editor_init_runner_certificate_test",
+    data = [":editor_init_runner"],
+    entry_point = "editor_init_runner_certificate_test.mjs",
+    env = {"EDITOR_INIT_RUNNER": "$(rootpath :editor_init_runner)"},
 )

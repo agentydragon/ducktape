@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+{
+  const certificateFixture = path.join(process.env.TEST_TMPDIR, "authored-certificate");
+  const modules = path.join(certificateFixture, "modules");
+  mkdirSync(path.join(modules, "main"), { recursive: true });
+  const entry = path.join(certificateFixture, "main.js");
+  const config = path.join(certificateFixture, "config.yaml");
+  const deployment = path.join(certificateFixture, "deployment.json");
+  writeFileSync(entry, "const answer = 42; export { answer };");
+  writeFileSync(
+    config,
+    `main_chunk_id: main
+module_roots:
+  main: main
+inputs:
+  root: .
+  js_list_path: js-files.txt
+unassigned_mode:
+  main: { kind: inline_in_entry }
+import_order:
+  main: [answer]
+`
+  );
+  writeFileSync(
+    path.join(modules, "main", "answer.yaml"),
+    `members:
+  - name: answer
+    selector:
+      binding: { name: answer, kind: variable_declarator }
+`
+  );
+  writeFileSync(path.join(certificateFixture, "js-files.txt"), "main.js\n");
+  writeFileSync(deployment, JSON.stringify({ random: [], platform: "Linux", userAgent: "Node fixture" }));
+  const certify = (out, promises) =>
+    spawnSync(
+      process.env.EDITOR_INIT_RUNNER,
+      [
+        "--check-authored",
+        "http://127.0.0.1",
+        deployment,
+        "--lower-all",
+        ...promises.flatMap((id) => ["--host-promise", id]),
+        "--spec-config",
+        config,
+        "--modules-root",
+        modules,
+        "--chunk",
+        "main=main.js",
+        entry,
+        out,
+      ],
+      { encoding: "utf8" }
+    );
+  const certifiedOutput = path.join(certificateFixture, "certified");
+  const certified = certify(certifiedOutput, ["standard-globals", "import-meta-absent-env"]);
+  assert.equal(certified.status, 0, certified.stderr || certified.stdout);
+  const verdict = JSON.parse(certified.stdout);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.deepEqual(
+    verdict.moves.map((move) => move.units),
+    [[0]]
+  );
+  assert.equal((await import(pathToFileURL(path.join(certifiedOutput, "main.js")))).answer, 42);
+
+  const rejectedOutput = path.join(certificateFixture, "incorrect-promises");
+  const rejected = certify(rejectedOutput, ["import-meta-absent-env"]);
+  assert.equal(rejected.status, 1, rejected.stderr || rejected.stdout);
+  assert.match(JSON.parse(rejected.stdout).reason, /requires the exact page host promises/);
+  assert.equal(existsSync(rejectedOutput), false);
+}
