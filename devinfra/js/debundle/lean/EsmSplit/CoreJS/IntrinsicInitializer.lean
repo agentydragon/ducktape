@@ -1,4 +1,7 @@
+import EsmSplit.CoreJS.AllocatingInitializer
 import EsmSplit.CoreJS.ClassInitializer
+import EsmSplit.CoreJS.FreshEnum
+import EsmSplit.CoreJS.FreshPropertyWrite
 import EsmSplit.CoreJS.HostPromise
 import EsmSplit.CoreJS.ReadyCompletion
 
@@ -53,14 +56,6 @@ theorem newCollection_read {promises : List HostPromise} {w : World} (hw : World
 
 end HostPromise
 
-/-- An initializer that writes only its running region, completes when the
-region is present, and keeps its existing bindings unchanged. -/
-structure AllocatingInitializer (promises : List HostPromise) (e : Expr) : Prop where
-  frames : ∀ w, HostPromise.Worlds promises w → ∀ r fuel env,
-    Local r (fun _ => False) (evalExpr (W := w) fuel env e)
-  completes : ∃ bound, ∀ w, HostPromise.Worlds promises w → ∀ fuel env (s : State w), bound ≤ fuel → Sized s →
-    ∃ v t, evalExpr (W := w) fuel env e s = .ok v t ∧ Sized t ∧ Extends s t
-
 namespace AllocatingInitializer
 
 private theorem ofAllocation {promises e} (object : Obj) (value : Addr → Val)
@@ -112,6 +107,8 @@ def check (promises : List HostPromise) (e : Expr) :
           all_goals rfl)
         (fun _ hw n env => evalSymbol ((HostPromise.closure_worlds hw _ h).1) n env)⟩
     else none
+  | .call (.func f) args => FreshEnum.check (.call (.func f) args)
+  | .assign target rhs => FreshPropertyWrite.check (.assign target rhs)
   | .cls name self ctor members =>
     (classInitializer? promises (.cls name self ctor members)).map fun ⟨frames, completes⟩ => ⟨frames, completes⟩
   | other => do

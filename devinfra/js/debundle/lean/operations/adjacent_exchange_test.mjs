@@ -108,3 +108,57 @@ test("an enum cannot cross a local declaration that its initializer reads", () =
   assert.equal(JSON.parse(run.stdout).status, "rejected");
   assert.equal(existsSync(out), false);
 });
+
+test("advance a string assignment on a fresh null-prototype receiver across a log", () => {
+  const source = 'console.log("before"); const label = ({ __proto__: null }.enumMember = "label"); export { label };';
+  const { entry, out, run } = split(source, [1]);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const host = path.join(path.dirname(entry), "setter.mjs");
+  writeFileSync(
+    host,
+    'Object.defineProperty(Object.prototype, "enumMember", { set() { console.log("inherited"); } });'
+  );
+  const before = observeModule(entry, host);
+  assert.deepEqual(before, { output: "before\n", exports: { label: "label" } });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), before);
+});
+
+test("refuse the same assignment when the receiver inherits from Object.prototype", () => {
+  const source = 'console.log("before"); const label = ({}.enumMember = "label"); export { label };';
+  const { out, run } = split(source, [1]);
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.equal(JSON.parse(run.stdout).status, "rejected");
+  assert.equal(existsSync(out), false);
+});
+
+test("advance a string enum IIFE returning its own null-prototype receiver across a log", () => {
+  const source = [
+    'console.log("before");',
+    'var Kind = (e => (e.enumMember = "label", e))({ __proto__: null });',
+    'console.log(Object.hasOwn(Kind, "enumMember"), Object.getPrototypeOf(Kind) === null);',
+    "export { Kind };",
+  ].join("\n");
+  const { entry, out, run } = split(source, [1]);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const host = path.join(path.dirname(entry), "setter.mjs");
+  writeFileSync(host, 'Object.defineProperty(Object.prototype, "enumMember", { set() { throw Error(); } });');
+  const before = observeModule(entry, host);
+  assert.deepEqual(before, { output: "before\ntrue true\n", exports: { Kind: { enumMember: "label" } } });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), before);
+});
+
+test("reject an enum arrow writing a different receiver even with a null-prototype argument", () => {
+  const source = [
+    'console.log("before");',
+    'var Kind = (e => (({}).enumMember = "label", e))({ __proto__: null });',
+  ].join("\n");
+  const { out, run } = split(source, [1]);
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  const verdict = JSON.parse(run.stdout);
+  assert.equal(verdict.status, "rejected");
+  assert.deepEqual(
+    verdict.refusal.scheduleFailure.movedUnits.map(({ id }) => id),
+    [1]
+  );
+  assert.equal(existsSync(out), false);
+});
