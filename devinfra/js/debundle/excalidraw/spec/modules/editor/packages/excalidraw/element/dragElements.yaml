@@ -1,0 +1,27 @@
+# Original home: packages/excalidraw/element/dragElements.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        dragSelectedElements = EXPR,
+        calculateOffset = (commonBounds, dragOffset, snapOffset, gridSize) => { STMT_LIST; return{x:nextX-x,y:nextY-y}; },
+        DECLARATORS_AFTER = null;
+    bindings: [dragSelectedElements]
+
+  - match: |
+      var calculateOffset = (commonBounds, dragOffset, snapOffset, gridSize) => { STMT_LIST; return{x:nextX-x,y:nextY-y}; };
+    bindings: [calculateOffset]
+
+  - match: |
+      var updateElementCoords = (pointerDownState, element, dragOffset) => { STMT_LIST; mutateElement(element,{x:nextX,y:nextY}); };
+    bindings: [updateElementCoords]
+
+  - match: |
+      var getDragOffsetXY = (selectedElements, x, y) => { STMT_LIST; return[x-x1,y-y1]; };
+    bindings: [getDragOffsetXY]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getDragOffsetXY = (selectedElements, x, y) => { STMT_LIST; return[x-x1,y-y1]; },
+        dragNewElement = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [dragNewElement]

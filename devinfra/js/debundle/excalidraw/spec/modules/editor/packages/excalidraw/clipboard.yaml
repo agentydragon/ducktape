@@ -29,3 +29,30 @@ source_matches:
     bindings:
       - local: selected
         name: copyBlobToClipboardAsPng
+
+  - match: |
+      var copyToClipboard = async (elements, files, clipboardEvent) => { STMT_LIST; };
+    bindings: [copyToClipboard]
+
+  - match: |
+      var parsePotentialSpreadsheet = (text) => { STMT_LIST; return result.type===VALID_SPREADSHEET?{spreadsheet:result.spreadsheet}:null; };
+    bindings: [parsePotentialSpreadsheet]
+
+  - match: |
+      function parseHTMLTree(el){let result=[];for(let node of el.childNodes)if(node.nodeType===3){let url=node.textContent?.trim();url&&result.push({type:"text",value:url})}else if(node instanceof HTMLImageElement){let url=node.getAttribute("src");url&&url.startsWith("http")&&result.push({type:"imageUrl",value:url})}else result=result.concat(parseHTMLTree(node));return result}
+    bindings: [parseHTMLTree]
+
+  - match: |
+      var maybeParseHTMLPaste = AST_CONTAINS_STRING("error in parseHTMLFromPaste: ");
+    bindings: [maybeParseHTMLPaste]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        readSystemClipboard = async () => { STMT_LIST; },
+        parseClipboardEventTextData = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [parseClipboardEventTextData]
+
+  - match: |
+      var parseClipboard = async (event, isPlainPaste=!1) => { STMT_LIST; return{text:parsedEventData.value}; };
+    bindings: [parseClipboard]

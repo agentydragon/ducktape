@@ -85,3 +85,36 @@ source_matches:
   - match: |
       var isElementInGroup = (element, groupId) => element.groupIds.includes(groupId);
     bindings: [isElementInGroup]
+
+  - match: |
+      var selectGroup = (groupId, appState, elements) => { let elementsInGroup=elements.reduce((acc,element)=>(element.groupIds.includes(groupId)&&(acc[element.id]=!0),acc),{}); STMT_LIST; };
+    bindings: [selectGroup]
+
+  - match: |
+      var selectGroupsFromGivenElements = (elements, appState) => { STMT_LIST; return nextAppState.selectedGroupIds; };
+    bindings: [selectGroupsFromGivenElements]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        isElementInGroup = (element,groupId)=>element.groupIds.includes(groupId),
+        getElementsInGroup = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [getElementsInGroup]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        removeFromSelectedGroups = (groupIds,selectedGroupIds)=>groupIds.filter(groupId=>!selectedGroupIds[groupId]),
+        getMaximumGroups = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [getMaximumGroups]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getNonDeletedGroupIds = EXPR,
+        elementsAreInSameGroup = (elements) => { STMT_LIST; return maxGroup===elements.length; },
+        DECLARATORS_AFTER = null;
+    bindings: [getNonDeletedGroupIds]
+
+  - match: |
+      var elementsAreInSameGroup = (elements) => { STMT_LIST; return maxGroup===elements.length; };
+    bindings: [elementsAreInSameGroup]

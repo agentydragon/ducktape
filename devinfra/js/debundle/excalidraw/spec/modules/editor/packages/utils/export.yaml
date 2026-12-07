@@ -1,0 +1,9 @@
+# Original home: packages/utils/export.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var exportToCanvas = AST_CONTAINS_STRING("`getDimensions()` is ignored when `maxWidthOrHeight` is supplied.");
+    bindings: [exportToCanvas]
+
+  - match: |
+      var exportToSvg = async ({elements:elements,appState:appState=getDefaultAppState(),files:files={},exportPadding:exportPadding,renderEmbeddables:renderEmbeddables,exportingFrame:exportingFrame,skipInliningFonts:skipInliningFonts,reuseImages:reuseImages}) => { STMT_LIST; };
+    bindings: [exportToSvg]

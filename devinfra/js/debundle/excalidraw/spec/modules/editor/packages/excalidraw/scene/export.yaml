@@ -3,3 +3,26 @@ source_matches:
   - match: |
       var createHTMLComment = (text) => document.createComment(` ${text} `);
     bindings: [createHTMLComment]
+
+  - match: |
+      var truncateText = (element, maxWidth) => { if(element.width<=maxWidth)return element; STMT_LIST; };
+    bindings: [truncateText]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        truncateText = AST_CONTAINS_STRING("..."),
+        addFrameLabelsAsTextElements = (elements, opts) => { STMT_LIST; },
+        DECLARATORS_AFTER = null;
+    bindings: [addFrameLabelsAsTextElements]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        truncateText = AST_CONTAINS_STRING("..."),
+        addFrameLabelsAsTextElements = EXPR,
+        getFrameRenderingConfig = (exportingFrame, frameRendering) => EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [getFrameRenderingConfig]
+
+  - match: |
+      var prepareElementsForRender = ({elements:elements,exportingFrame:exportingFrame,frameRendering:frameRendering,exportWithDarkMode:exportWithDarkMode}) => { STMT_LIST; };
+    bindings: [prepareElementsForRender]

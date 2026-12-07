@@ -61,6 +61,13 @@ source_matches:
     bindings: [DEFAULT_LINK_SIZE]
 
   - match: |
+      var DECLARATORS_BEFORE = null,
+        drawElementFromCanvas = AST_CONTAINS_STRING("#c92a2a"),
+        renderSelectionElement = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [renderSelectionElement]
+
+  - match: |
       function med(e, t) { return [(e[0] + t[0]) / 2, (e[1] + t[1]) / 2]; }
     bindings: [med]
 

@@ -1,0 +1,15 @@
+# Original home: packages/excalidraw/scene/Scene.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var getNonDeletedElements = (allElements) => { let elementsMap=new Map,elements=[]; STMT_LIST; };
+    bindings:
+      - local: getNonDeletedElements
+        name: sceneGetNonDeletedElements
+
+  - match: |
+      var hashSelectionOpts = AST_CONTAINS_STRING("includeBoundTextElement");
+    bindings: [hashSelectionOpts]
+
+  - match: |
+      var isIdKey = elementKey=>typeof elementKey=="string";
+    bindings: [isIdKey]

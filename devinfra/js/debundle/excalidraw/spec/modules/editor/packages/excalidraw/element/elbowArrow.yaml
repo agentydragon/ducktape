@@ -1,0 +1,16 @@
+# Original home: packages/excalidraw/element/elbowArrow.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        DEDUP_TRESHOLD = EXPR,
+        BASE_PADDING = 40,
+        DECLARATORS_AFTER = null;
+    bindings: [DEDUP_TRESHOLD]
+
+  - match: |
+      var BASE_PADDING = 40;
+    bindings: [BASE_PADDING]
+
+  - match: |
+      var MAX_POS = 1e6;
+    bindings: [MAX_POS]

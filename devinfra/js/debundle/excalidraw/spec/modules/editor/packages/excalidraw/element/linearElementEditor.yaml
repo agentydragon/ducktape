@@ -1,0 +1,5 @@
+# Original home: packages/excalidraw/element/linearElementEditor.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var editorMidPointsCache = {version:null,points:[],zoom:null};
+    bindings: [editorMidPointsCache]

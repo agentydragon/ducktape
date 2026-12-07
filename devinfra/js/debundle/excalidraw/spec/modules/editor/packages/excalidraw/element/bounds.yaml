@@ -102,3 +102,7 @@ source_matches:
       };
     bindings:
       - getCommonBoundingBox
+
+  - match: |
+      var getElementLineSegments = (element, elementsMap) => { let[x1,y1,x2,y2,cx,cy]=getElementAbsoluteCoords(element,elementsMap),center=pointFrom(cx,cy); STMT_LIST; };
+    bindings: [getElementLineSegments]

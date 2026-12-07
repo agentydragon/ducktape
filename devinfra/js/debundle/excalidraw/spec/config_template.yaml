@@ -114,10 +114,21 @@ import_order:
     - packages/excalidraw/fonts/xiaolai/index
     - packages/excalidraw/shapes
     - packages/excalidraw/snapping
+    - packages/excalidraw/element/linearelementeditor
+    - packages/excalidraw/random
+    - packages/excalidraw/fractionalindex
     - packages/excalidraw/change
+    - packages/excalidraw/store
     - packages/excalidraw/data/filesystem
     - packages/excalidraw/components/hyperlink/helpers
+    - packages/excalidraw/element/elbowarrow
+    - packages/utils/export
+    - packages/excalidraw/scene/scene
+    - packages/excalidraw/element/sizehelpers
     - packages/excalidraw/element/transformhandles
+    - packages/excalidraw/element/resizeelements
+    - packages/excalidraw/element/dragelements
+    - packages/excalidraw/element/index
     - packages/excalidraw/data/url
   main:
     - vendor/react-dom/cjs/react-dom.production

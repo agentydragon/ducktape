@@ -77,3 +77,10 @@ source_matches:
         newImageElement = AST_CONTAINS_STRING("pending"),
         DECLARATORS_AFTER = null;
     bindings: [newFreeDrawElement, newLinearElement, newArrowElement, newImageElement]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        _deepCopyElement = AST_CONTAINS_STRING("[object "),
+        deepCopyElement = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [deepCopyElement]

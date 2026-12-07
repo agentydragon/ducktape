@@ -3,3 +3,11 @@ source_matches:
   - match: |
       var getLinkHandleFromCoords = ([x1,y1,x2,y2], angle, appState) => { STMT_LIST; };
     bindings: [getLinkHandleFromCoords]
+
+  - match: |
+      var isPointHittingLinkIcon = (element, elementsMap, appState, [x,y]) => { STMT_LIST; };
+    bindings: [isPointHittingLinkIcon]
+
+  - match: |
+      var isPointHittingLink = (element, elementsMap, appState, [x,y], isMobile) => EXPR;
+    bindings: [isPointHittingLink]

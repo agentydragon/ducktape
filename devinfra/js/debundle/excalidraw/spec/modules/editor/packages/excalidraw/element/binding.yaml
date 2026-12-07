@@ -18,3 +18,49 @@ source_matches:
       };
     bindings:
       - newBoundElements
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        FIXED_BINDING_DISTANCE = 5,
+        BINDING_HIGHLIGHT_THICKNESS = 10,
+        DECLARATORS_AFTER = null;
+    bindings: [FIXED_BINDING_DISTANCE]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        FIXED_BINDING_DISTANCE = 5,
+        BINDING_HIGHLIGHT_THICKNESS = 10,
+        DECLARATORS_AFTER = null;
+    bindings: [BINDING_HIGHLIGHT_THICKNESS]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        BINDING_HIGHLIGHT_THICKNESS = 10,
+        BINDING_HIGHLIGHT_OFFSET = 4,
+        DECLARATORS_AFTER = null;
+    bindings: [BINDING_HIGHLIGHT_OFFSET]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        BINDING_HIGHLIGHT_OFFSET = 4,
+        getNonDeletedElements = (scene, ids) => { STMT_LIST; },
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: getNonDeletedElements
+        name: bindingGetNonDeletedElements
+
+  - match: |
+      var normalizePointBinding = (binding, hoveredElement) => { STMT_LIST; return gap>maxGap&&(gap=BINDING_HIGHLIGHT_THICKNESS+BINDING_HIGHLIGHT_OFFSET),{...binding,gap:gap}; };
+    bindings: [normalizePointBinding]
+
+  - match: |
+      var snapToMid = (element, p, tolerance=.05) => { STMT_LIST; };
+    bindings: [snapToMid]
+
+  - match: |
+      var fixBindingsAfterDuplication = AST_CONTAINS_STRING("duplicatesServeAsOld");
+    bindings: [fixBindingsAfterDuplication]
+
+  - match: |
+      var newBindingAfterDuplication = (binding,oldIdToDuplicatedId)=>binding==null?null:{...binding,elementId:oldIdToDuplicatedId.get(binding.elementId)??binding.elementId};
+    bindings: [newBindingAfterDuplication]

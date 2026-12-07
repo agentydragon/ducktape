@@ -33,3 +33,7 @@ source_matches:
       };
     bindings:
       - generateRoughOptions
+
+  - match: |
+      var modifyIframeLikeForRoughOptions = AST_CONTAINS_STRING("#d3d3d3");
+    bindings: [modifyIframeLikeForRoughOptions]

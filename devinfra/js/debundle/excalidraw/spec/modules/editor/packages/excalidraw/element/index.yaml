@@ -1,0 +1,8 @@
+# Original home: packages/excalidraw/element/index.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        isNonDeletedElement = element=>!element.isDeleted,
+        _clearElements = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [_clearElements]
