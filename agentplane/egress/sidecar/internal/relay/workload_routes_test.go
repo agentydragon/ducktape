@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/httpconnect"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -383,7 +384,7 @@ func TestWorkloadGRPCConnectRoutePresentsRunnerSVIDAndCarriesNativeMetadata(t *t
 
 func TestWorkloadRouteReasonKeepsCentralProxyFailureStage(t *testing.T) {
 	refused := func(header string) error {
-		return &httpconnect.RefusedError{Response: &http.Response{Status: "502 Bad Gateway", Header: http.Header{"X-Agentplane-Egress": []string{header}}}}
+		return &httpconnect.RefusedError{Response: &http.Response{Status: "502 Bad Gateway", Header: http.Header{diagnostics.DecisionHeader: []string{header}}}}
 	}
 	for _, tc := range []struct{ header, want string }{
 		{"denied; reason=unavailable", "workload-central-proxy-unavailable"},
@@ -395,6 +396,29 @@ func TestWorkloadRouteReasonKeepsCentralProxyFailureStage(t *testing.T) {
 		got := centralConnectFailure(err)
 		if reason := workloadRouteReason(got); reason != tc.want {
 			t.Errorf("%q: got %q, want %q", tc.header, reason, tc.want)
+		}
+	}
+}
+
+func TestWorkloadConnectRefusalForwardsCentralDiagnostics(t *testing.T) {
+	for _, tc := range []struct{ detail, want string }{
+		{`{"stage":"destination-connect","cause":"connection-refused"}`, `{"stage":"destination-connect","cause":"connection-refused"}`},
+		{`{"stage":"future-stage","cause":"future-cause"}`, `{"stage":"future-stage","cause":"future-cause"}`},
+	} {
+		headers := http.Header{}
+		headers.Set(diagnostics.DecisionHeader, "denied; reason=unavailable")
+		headers.Set(diagnostics.DetailHeader, tc.detail)
+		err := centralConnectFailure(&httpconnect.RefusedError{Response: &http.Response{Status: "502 Bad Gateway", Header: headers}})
+		response := httptest.NewRecorder()
+		refuseWorkloadRoute(response, err)
+		if got := response.Header().Get(diagnostics.DetailHeader); got != tc.want {
+			t.Errorf("detail %q forwarded as %q, want %q", tc.detail, got, tc.want)
+		}
+		if got := response.Header().Get(diagnostics.DecisionHeader); got != "denied; reason=unavailable" {
+			t.Errorf("central reason = %q", got)
+		}
+		if got := response.Header().Get(refusedHeader); got != "reason=workload-central-proxy-unavailable" {
+			t.Errorf("sidecar reason = %q", got)
 		}
 	}
 }
