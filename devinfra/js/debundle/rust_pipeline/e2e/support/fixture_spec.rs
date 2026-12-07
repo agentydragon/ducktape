@@ -1442,6 +1442,7 @@ pub(super) fn build_spec(opts: &FixtureOpts<'_>, setup: &PreparedFixture) -> Tra
             .collect(),
         logical_modules,
         import_order,
+        chunk_imports: BTreeMap::new(),
         chunk_renames,
         unassigned_mode,
         chunk_analysis_options,

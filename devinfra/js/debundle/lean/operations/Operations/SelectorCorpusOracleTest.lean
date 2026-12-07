@@ -96,7 +96,8 @@ private def chunkInput (tree : Tree) (chunk sourcePath : String) : IO ChunkProgr
     if module.chunk == chunk then
       some { path := module.path, canonicalPath := some module.canonicalPath, spec := module.contents }
     else none
-  if modules.isEmpty then throw (IO.userError s!"authored spec has no modules for chunk {chunk}")
+  let chunkImports := (tree.config.chunkImports.find? (·.1 == chunk)).map (·.2)
+  if modules.isEmpty && chunkImports.isNone then throw (IO.userError s!"authored spec has no modules for chunk {chunk}")
   let importOrder := (tree.config.importOrder.find? (·.1 == chunk)).map (·.2) |>.getD #[]
   return {
     chunk
@@ -104,6 +105,7 @@ private def chunkInput (tree : Tree) (chunk sourcePath : String) : IO ChunkProgr
     modules
     sourceSha256 := some (Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 bytes))
     importOrder
+    chunkImports
   }
 
 private def run (args : List String) : IO Unit := do

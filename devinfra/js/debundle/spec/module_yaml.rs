@@ -253,7 +253,8 @@ mod tests {
         let module = parse(
             "imports:\n\
              \x20 - module: features/views/table\n\
-             \x20 - chunk: vendor\n",
+             \x20 - chunk: vendor\n\
+             \x20 - {chunk: vendor, module: generated/runtime}\n",
         )
         .unwrap();
         assert_eq!(
@@ -264,6 +265,10 @@ mod tests {
                 },
                 ModuleImport::Chunk {
                     chunk: "vendor".to_owned(),
+                },
+                ModuleImport::Qualified {
+                    chunk: "vendor".to_owned(),
+                    module: crate::ModulePath::parse("generated/runtime", "").unwrap(),
                 },
             ])
         );
@@ -278,7 +283,7 @@ mod tests {
             ("imports: [{chunk: a}, {chunk: a}]", "listed more than once"),
             ("imports: [{file: a}]", "did not match any variant"),
             (
-                "imports: [{module: a, chunk: b}]",
+                "imports: [{module: a, chunk: b, file: c}]",
                 "did not match any variant",
             ),
         ] {
@@ -305,6 +310,10 @@ mod tests {
         for (entry, expected) in [
             ("{module: a}", "lists the module itself"),
             ("{module: c}", "unknown module `c`"),
+            (
+                "{chunk: other, module: b}",
+                "unknown qualified module `other::b`",
+            ),
         ] {
             let error = crate::validate_module_imports(&chunk(entry)).unwrap_err();
             assert!(error.contains(expected), "{entry}: {error}");

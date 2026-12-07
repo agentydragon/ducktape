@@ -280,3 +280,52 @@ sh_test(
     ],
     use_bash_launcher = True,
 )
+
+_CHUNK_IMPORTS_FIXTURE = "fixtures/chunk_imports"
+
+filegroup(
+    name = "chunk_imports_source",
+    srcs = glob([_CHUNK_IMPORTS_FIXTURE + "/chunks/*.js"]) + [_CHUNK_IMPORTS_FIXTURE + "/js-files.txt"],
+)
+
+filegroup(
+    name = "chunk_imports_modules",
+    srcs = glob([_CHUNK_IMPORTS_FIXTURE + "/modules/**/*.yaml"]),
+)
+
+debundle_resolve_placements(
+    name = "chunk_imports_placements",
+    chunks = [
+        "main",
+        "editor",
+        "empty",
+    ],
+    outcomes_out = "chunk_imports_placements.outcomes.json",
+    spec_tree_inputs = [":chunk_imports_modules"],
+    tree_config = _CHUNK_IMPORTS_FIXTURE + "/config.yaml",
+    tree_modules = _CHUNK_IMPORTS_FIXTURE + "/modules",
+    tree_source_root = ":chunk_imports_source",
+    tree_vendor_marks = _CHUNK_IMPORTS_FIXTURE + "/vendor_marks.yaml",
+)
+
+sh_test(
+    name = "chunk_imports_selector_oracle_test",
+    srcs = ["selector_resolution_oracle_test.sh"],
+    args = [
+        "$(rlocationpath //devinfra/js/debundle/lean/operations:operations_selector_corpus_oracle_runner)",
+        "$(rlocationpath " + _CHUNK_IMPORTS_FIXTURE + "/config.yaml)",
+        "$(rlocationpath " + _CHUNK_IMPORTS_FIXTURE + "/config.yaml)",
+        "auto",
+        "$(rlocationpath :chunk_imports_placements)",
+        "$(rlocationpath :chunk_imports_placements.outcomes.json)",
+    ],
+    data = [
+        ":chunk_imports_modules",
+        ":chunk_imports_placements",
+        ":chunk_imports_placements.outcomes.json",
+        ":chunk_imports_source",
+        _CHUNK_IMPORTS_FIXTURE + "/config.yaml",
+        "//devinfra/js/debundle/lean/operations:operations_selector_corpus_oracle_runner",
+    ],
+    use_bash_launcher = True,
+)

@@ -35,7 +35,8 @@ private def testModule : IO Unit := do
     "    purity: pure",
     "imports:",
     "  - module: /Helpers/Invoke/",
-    "  - chunk: vendor"]
+    "  - chunk: vendor",
+    "    module: /Vendor/Adapter/"]
   let module ← IO.ofExcept (parseModule moduleYaml)
   check (module.members.size == 1) "module did not retain its member selector"
   check (module.members[0]!.name == some "ReadableValue")
@@ -60,8 +61,9 @@ private def testModule : IO Unit := do
     check (bindings.toArray == #[.local "alpha", .local "beta", .local "gamma"])
       "multiline flow bindings were not read in order"
   | .claimStatement .. => throw (IO.userError "binding selector was decoded as an anonymous claim")
-  check (module.imports == some #[.module "helpers/invoke", .chunk "vendor"])
-    "module imports were not canonicalized while chunk imports stayed unchanged"
+  check (module.imports == some #[.module "helpers/invoke", .chunk "vendor",
+    .qualified "vendor" "vendor/adapter"])
+    "module imports did not retain order, canonical owner paths, and chunk IDs"
   let annotation ← IO.ofExcept (Yaml.find module.annotations "selectedLocal")
   check (annotation != .mapping #[]) "binding annotations were not retained"
   check (module.comment.isSome && module.note == some "module rationale")
@@ -139,6 +141,12 @@ private def testConfig : IO Unit := do
     "  static/app: { kind: inline_in_entry }",
     "import_order:",
     "  static/app: [/Modules/Runtime/, Modules/Helpers]",
+    "chunk_imports:",
+    "  static/app:",
+    "    - {chunk: vendor, module: /Helpers/Invoke/}",
+    "    - {chunk: vendor}",
+    "    - {module: Modules/Runtime}",
+    "  empty: []",
     "host_behavior:",
     "  reentry_free_builtin_modules: [buffer, path]",
     "  note: retained config metadata",
@@ -152,6 +160,10 @@ private def testConfig : IO Unit := do
     "module_roots chunk mapping was not read in authoring order"
   check (config.importOrder == #[("static/app", #["modules/runtime", "modules/helpers"])])
     "authored import_order paths were not canonicalized in order"
+  check (config.chunkImports == #[
+    ("static/app", #[.qualified "vendor" "helpers/invoke", .chunk "vendor", .module "modules/runtime"]),
+    ("empty", #[])])
+    "chunk_imports did not preserve order, qualification, and explicit empty lists"
   let generatedConfig ← IO.ofExcept <| parseAuthoringConfig <| String.intercalate "\n" [
     "main_chunk_id: main",
     "inputs: { root: extracted, js_list_path: extracted/js-files.txt }",

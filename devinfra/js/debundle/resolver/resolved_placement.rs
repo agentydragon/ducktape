@@ -32,6 +32,8 @@ struct ResolvedPlacement {
     /// Authored `imports:` lists of owners in `import_order`, copied verbatim.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     module_imports: BTreeMap<ModulePath, Vec<ModuleImport>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    chunk_imports: Option<Vec<ModuleImport>>,
     units: Vec<ResolvedUnit>,
 }
 
@@ -348,6 +350,22 @@ fn resolve_placements_inner(
     check_import_chunks(&spec.logical_modules, |id| {
         loaded.chunk_table.get(id).is_some()
     })?;
+    for (chunk, imports) in &spec.chunk_imports {
+        ensure!(
+            chunk_ids.contains(chunk),
+            "chunk_imports: unknown materialized chunk {chunk:?}"
+        );
+        for entry in imports {
+            if let ModuleImport::Chunk { chunk: id } | ModuleImport::Qualified { chunk: id, .. } =
+                entry
+            {
+                ensure!(
+                    loaded.chunk_table.get(id).is_some(),
+                    "{chunk}: chunk_imports: unknown input chunk {id:?}"
+                );
+            }
+        }
+    }
     // Hash the actual bytes supplied to SWC. SourceMap can normalize a UTF-8 BOM.
     let mut source_hashes = BTreeMap::new();
     for chunk in chunks {
@@ -427,10 +445,12 @@ fn resolve_placements_inner(
             subset.as_ref(),
         )?;
         selection.module_imports = declared_imports(modules, &selection.import_order)?;
+        selection.chunk_imports = spec.chunk_imports.get(chunk).cloned();
         if let Some(canonical) = &mut canonical {
             let mut view =
                 placement_view(&ownership, chunk, &source_sha256, (authored, added), None)?.0;
             view.module_imports = declared_imports(modules, &view.import_order)?;
+            view.chunk_imports = selection.chunk_imports.clone();
             canonical.push(view);
         }
         if include_gaps {
@@ -563,6 +583,7 @@ fn placement_view(
             source_sha256: source_sha256.to_owned(),
             import_order,
             module_imports: BTreeMap::new(),
+            chunk_imports: None,
             units,
         },
         cycles,
@@ -577,7 +598,9 @@ fn check_import_chunks(
     for (chunk, modules) in logical_modules {
         for (module, declared) in modules {
             for entry in declared.imports.iter().flatten() {
-                if let ModuleImport::Chunk { chunk: id } = entry {
+                if let ModuleImport::Chunk { chunk: id }
+                | ModuleImport::Qualified { chunk: id, .. } = entry
+                {
                     ensure!(
                         known(id),
                         "{chunk}::{module}: imports: unknown chunk `{id}` (not an input chunk)"
