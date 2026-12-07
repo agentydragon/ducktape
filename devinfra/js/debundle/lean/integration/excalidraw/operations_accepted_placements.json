@@ -261,6 +261,11 @@
   },
   {
     "chunk": "editor",
+    "owner": "vendor/points_on_curve/lib/index",
+    "units": [333, 334, 335, 336, 337, 338, 339, 340, 341]
+  },
+  {
+    "chunk": "editor",
     "owner": "packages/utils/geometry/shape",
     "units": [1132, 1137, 1138, 1139]
   },

@@ -31,6 +31,7 @@ import_order:
     - packages/excalidraw/element/collision
     - packages/excalidraw/clipboard
     - packages/excalidraw/scene/shape
+    - vendor/points_on_curve/lib/index
     - packages/utils/geometry/shape
     - packages/excalidraw/element/bounds
     - packages/excalidraw/scene/scroll
