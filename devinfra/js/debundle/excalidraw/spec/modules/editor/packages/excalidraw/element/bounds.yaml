@@ -52,3 +52,53 @@ source_matches:
       };
     bindings:
       - generateLinearElementShape
+
+  - match: |
+      var getArrowheadSize = arrowhead => {
+        switch (arrowhead) {
+          case "arrow": return 25;
+          case "diamond": case "diamond_outline": return 12;
+          case "crowfoot_many": case "crowfoot_one": case "crowfoot_one_or_many": return 20;
+          default: return 15;
+        }
+      };
+    bindings:
+      - getArrowheadSize
+
+  - match: |
+      var getArrowheadAngle = arrowhead => {
+        switch (arrowhead) {
+          case "bar": return 90;
+          case "arrow": return 20;
+          default: return 25;
+        }
+      };
+    bindings:
+      - getArrowheadAngle
+
+  - match: |
+      var getDraggedElementsBounds = (elements, offset) => {
+        let [minX, minY, maxX, maxY] = getCommonBounds(elements);
+        return [minX + offset.x, minY + offset.y, maxX + offset.x, maxY + offset.y];
+      };
+    bindings:
+      - getDraggedElementsBounds
+
+  - match: |
+      var getElementPointsCoords = (element, points) => {
+        let generator = rough.generator(), shape = element.roundness == null
+          ? generator.linearPath(points, generateRoughOptions(element)) : generator.curve(points, generateRoughOptions(element)),
+          ops = getCurvePathOps(shape), [minX, minY, maxX, maxY] = getMinMaxXYFromCurvePathOps(ops);
+        return [minX + element.x, minY + element.y, maxX + element.x, maxY + element.y];
+      };
+    bindings:
+      - getElementPointsCoords
+
+  - match: |
+      var getCommonBoundingBox = elements => {
+        let [minX, minY, maxX, maxY] = getCommonBounds(elements);
+        return {minX, minY, maxX, maxY, width: maxX - minX, height: maxY - minY,
+          midX: (minX + maxX) / 2, midY: (minY + maxY) / 2};
+      };
+    bindings:
+      - getCommonBoundingBox
