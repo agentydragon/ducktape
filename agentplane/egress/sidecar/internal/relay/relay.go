@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	refusedHeader                = diagnostics.SidecarHeader
+	refusedHeader                = diagnostics.Header
 	untrustedWorkloadTokenHeader = identity.UntrustedWorkloadTokenHeader
 	readinessPath                = "/readyz"
 	maxHeadBytes                 = 64 * 1024
@@ -360,8 +360,7 @@ func rewriteRequest(request *http.Request) {
 }
 
 func refuse(writer http.ResponseWriter, status int, reason string) {
-	writer.Header().Set(refusedHeader, diagnostics.ReasonMarker+reason)
-	writer.WriteHeader(status)
+	diagnostics.WriteRefusal(writer, status, diagnostics.Refusal{Source: diagnostics.Sidecar, Reason: reason})
 }
 
 func (s *sidecar) track(conn net.Conn, add bool) {

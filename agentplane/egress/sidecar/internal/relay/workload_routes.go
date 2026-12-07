@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
+	"github.com/agentydragon/ducktape/agentplane/net/httpconnect"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 )
 
@@ -56,8 +57,7 @@ func (s *sidecar) prepareWorkloadRoutes() error {
 		route.handler = &httputil.ReverseProxy{
 			Transport: route.transport,
 			ModifyResponse: func(response *http.Response) error {
-				response.Header.Del(diagnostics.DecisionHeader)
-				response.Header.Del(diagnostics.DetailHeader)
+				response.Header.Del(diagnostics.Header)
 				return nil
 			},
 			Rewrite: func(r *httputil.ProxyRequest) {
@@ -144,8 +144,16 @@ func (s *sidecar) exchangeWorkloadConnectRoute(w http.ResponseWriter, route *wor
 func refuseWorkloadRoute(w http.ResponseWriter, err error) {
 	var failure *routeFailure
 	if errors.As(err, &failure) {
-		for name, values := range failure.headers {
-			w.Header()[name] = append([]string(nil), values...)
+		if values := failure.headers.Values(diagnostics.Header); len(values) > 0 {
+			w.Header()[diagnostics.Header] = append([]string(nil), values...)
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.WriteHeader(http.StatusBadGateway)
+			var refusal *httpconnect.RefusedError
+			if errors.As(err, &refusal) && refusal.Response.Body != nil {
+				_, _ = io.Copy(w, refusal.Response.Body)
+			}
+			return
 		}
 	}
 	refuse(w, http.StatusBadGateway, workloadRouteReason(err))

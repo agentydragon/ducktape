@@ -255,7 +255,7 @@ func TestGitSmartHTTPWorkflows(t *testing.T) {
 			t.Errorf("%s encoding %q: status=%d reason=%q, want 403 %q", service, encoding, resp.StatusCode, got, reason)
 		}
 	}
-	const encodingRefusal = "denied; reason=protocol-content-encoding-unsupported"
+	encodingRefusal := egressRefusal("protocol-content-encoding-unsupported")
 	checkResponse("git-upload-pack", "br", "0000", encodingRefusal, "Git fetch accepts")
 	checkResponse("git-upload-pack", "gzip, br", "0000", encodingRefusal, "Git fetch accepts")
 	checkResponse("git-receive-pack", "gzip", "0000", encodingRefusal, "Git push must be uncompressed")
@@ -264,11 +264,11 @@ func TestGitSmartHTTPWorkflows(t *testing.T) {
 		return fmt.Sprintf("%04x%s0000", len(line)+4, line)
 	}
 	checkResponse("git-receive-pack", "", command(strings.Repeat("0", 40), tip, "refs/heads/forbidden"),
-		"denied; reason=git-push-ref-not-allowed", "destination is outside the branch patterns")
+		egressRefusal("git-push-ref-not-allowed"), "destination is outside the branch patterns")
 	checkResponse("git-receive-pack", "", command(tip, strings.Repeat("0", 40), "refs/heads/agent/first"),
-		"denied; reason=git-push-operation-not-allowed", "deleting this branch is not granted")
+		egressRefusal("git-push-operation-not-allowed"), "deleting this branch is not granted")
 	checkResponse("git-receive-pack", "", "0000PACK",
-		"denied; reason=git-push-invalid-commands", "invalid or oversized Git receive-pack")
+		egressRefusal("git-push-invalid-commands"), "invalid or oversized Git receive-pack")
 	upstreamDenial.Store(true)
 	checkResponse("git-upload-pack", "", "0000", "", "")
 }

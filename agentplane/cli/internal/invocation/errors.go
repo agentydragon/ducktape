@@ -7,10 +7,8 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"regexp"
 	"strings"
 
-	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
 	"google.golang.org/genproto/googleapis/rpc/code"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
@@ -34,21 +32,14 @@ const (
 	ExitAlreadyFinished  = 17
 )
 
-// Who refused a call. The proxy and the Pod sidecar mark their own refusals with the
-// `x-agentplane-egress` and `x-agentplane-egress-sidecar` headers.
+// Who refused a call.
 const (
 	sourceService = "service"
-	sourceEgress  = "egress"
-	sourceSidecar = "sidecar"
 	sourceClient  = "client"
 )
 
-var (
-	// ErrInterrupted means SIGINT or SIGTERM ended the command; the exit status is 128 plus the signal.
-	ErrInterrupted = errors.New("interrupted")
-
-	reasonPattern = regexp.MustCompile(regexp.QuoteMeta(diagnostics.ReasonMarker) + `([^;\s\\]+)`)
-)
+// ErrInterrupted means SIGINT or SIGTERM ended the command; the exit status is 128 plus the signal.
+var ErrInterrupted = errors.New("interrupted")
 
 // Outcome is a nonzero exit whose answer the command has already printed on stdout.
 type Outcome int
@@ -114,24 +105,10 @@ func GRPCFailure(ctx context.Context, err error) error {
 	if f.Message == "" {
 		f.Message = grpcCode
 	}
-	// grpc-go represents failed CONNECT handshakes and HTTP responses that are not gRPC as
-	// status errors too. Keep transport failures distinct from an Action Service status. A CONNECT
-	// refusal carries the proxy's reason header in its error text, so preserve that diagnostic.
+	// grpc-go includes CONNECT headers only in its formatted transport error message.
+	// Preserve that message without attempting to parse its unstable representation.
 	message := strings.ToLower(f.Message)
-	switch {
-	case strings.Contains(message, strings.ToLower(diagnostics.SidecarHeader)+":"):
-		f.Source = sourceSidecar
-		start := strings.Index(message, strings.ToLower(diagnostics.SidecarHeader)+":")
-		if match := reasonPattern.FindStringSubmatch(f.Message[start:]); match != nil {
-			f.Reason = &match[1]
-		}
-	case strings.Contains(message, strings.ToLower(diagnostics.DecisionHeader)+":"):
-		f.Source = sourceEgress
-		start := strings.Index(message, strings.ToLower(diagnostics.DecisionHeader)+":")
-		if match := reasonPattern.FindStringSubmatch(f.Message[start:]); match != nil {
-			f.Reason = &match[1]
-		}
-	case transportStatus(st.Code(), f.Message):
+	if transportStatus(st.Code(), f.Message) {
 		f.Source = sourceClient
 	}
 	switch st.Code() {
