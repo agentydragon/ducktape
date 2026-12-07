@@ -8,7 +8,7 @@ Goal: make the checker infer, and prove in Lean, facts about functions anywhere 
 - its read and write footprints;
 - it only allocates, and its result is fresh.
 
-A move that needs a fact the checker can't prove is refused. No new trusted promise. Facts implied by already-approved promises (`standard-globals`, the prototype seal, browser globals) may be used. The first target is React's factories (`createContext`, `forwardRef`, `memo`, `jsx`), called at module top level, which today block moving initializers that call them ("may throw ahead"). Replaces item G of [setup_time_initializers.md](setup_time_initializers.md) and absorbs B, C and F's front end. Design only.
+A move that needs a fact the checker can't prove is refused. No new trusted promise. Facts implied by already-approved promises (`standard-globals`, the prototype seal, browser globals) may be used. The first target is React's factories (`createContext`, `forwardRef`, `memo`, `jsx`), called at module top level, which today block moving initializers that call them ("may throw ahead"). Replaces item G of [setup_time_initializers.md](setup_time_initializers.md) and absorbs B, C and F's front end. Implementation status is recorded per stage below.
 
 Paths relative to `devinfra/js/debundle/lean/`. Bundle: Excalidraw 0.18.1 with React 19.3.0.
 
@@ -48,24 +48,20 @@ Paths relative to `devinfra/js/debundle/lean/`. Bundle: Excalidraw 0.18.1 with R
 
 ### 1. Footprint locality (generalizes `Local`)
 
-`Local r R` ([`Move.lean`](../../EsmSplit/CoreJS/Move.lean)) lets a pivot read only its region and the cells `R`. A call with proven facts also reads objects of other regions, such as `W` and the namespace.
+The exchange theorem now allows reads from named foreign objects as well as binding cells.
+`SeesObjects` compares those heap records across the two states. `LocalWithObjects` requires
+each successful run to change only its own allocation region. If neither unit reads the
+other's region, `localWithObjects_inRegion_commute` transports both successful runs,
+including their results and final heap. Abrupt completion requires an additional argument.
+[Exchange proof](../../EsmSplit/CoreJS/Move.lean)
 
-```lean
--- FootprintLocal.lean (new)
-abbrev Footprint := HeapNode → Prop
-structure SeesIn (r : Nat) (F : Footprint) (s t : State W) : Prop where
-  sees : Sees r (fun a => F (.cell a)) s t
-  objs : ∀ a, F (.obj a) → s.objAt a = t.objAt a
-def LocalIn (r : Nat) (F : Footprint) (m : M W α) : Prop :=
-  ∀ s t a s', SeesIn r F s t → m s = .ok a s' → ∃ H C, s' = s.put r H C ∧ m t = .ok a (t.put r H C)
-theorem LocalIn.of_local (h : Local r R m) : LocalIn r (fun n => ∃ a, n = .cell a ∧ R a) m
--- generalizes `local_units_commute`: disjoint regions, neither footprint meets the other's region
-theorem localIn_units_commute (hij : i ≠ j) (h1 : LocalIn (i+1) F1 (execStmt n e1 st1))
-    (h2 : LocalIn (j+1) F2 (execStmt n e2 st2)) (hF1 : ∀ x, F1 x → x.addr.region ≠ j+1)
-    (hF2 : ∀ x, F2 x → x.addr.region ≠ i+1) : Commute (runUnit n e1 i st1) (runUnit n e2 j st2)
-```
-
-`LocalIn` excludes world requests: `put r` leaves `world` unchanged, so a computation satisfying it never talks to the world.
+The first JSX test exercises the actual production runtime and inner JSX call of editor unit 682.
+Installing a throwing inherited `key` or `ref` getter before the call changes a successful
+result into a `RangeError`. The missing-property rule proves lookup on the live receiver
+and its null-terminated prototype. The component still needs proofs for the linked callee,
+the remaining operations in its body and the outer icon factory.
+[Lookup proofs](../../EsmSplit/CoreJS/PropertyReadFootprint.lean) ·
+[Pinned factory control](../../integration/excalidraw/icon_jsx_footprint_test.mjs)
 
 ### 2. Function facts
 
@@ -212,7 +208,7 @@ Each row is one PR. Sizes are Lean + tests.
 
 | #   | PR                                                                                                                                    |       Lines | Depends on                                | Unblocks                              |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------: | ----------------------------------------- | ------------------------------------- |
-| F1  | `FootprintLocal.lean`: `SeesIn`, `LocalIn`, `localIn_units_commute`                                                                   |         350 | —                                         | nothing alone                         |
+| F1  | Checked in `Move.lean`: `SeesObjects`, `LocalWithObjects`, `localWithObjects_inRegion_commute`                                        |         350 | —                                         | nothing alone                         |
 | F2  | `FunctionFacts.lean`: fragment, `inferCall?`, `NoWorld`/`NeverThrows`/`Writes`, soundness                                             |         900 | F1, C's fragment                          | C's IIFEs/enums through the same path |
 | F3  | Split stand-ins into lowered and opaque units (§ 6)                                                                                   |         500 | F2                                        | `X=Ve(cb)` creation (26 sites)        |
 | F4  | `Object.*`/`Array.isArray` on program objects under `standard-globals`, so `__toESM` and React's init don't hand objects to the world |         600 | F3; may overlap D0/F (`may-throw-design`) | `W` unhanded in Excalidraw            |
