@@ -17,11 +17,25 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 )
 
-func protocolRefusal(err error) decision.Reason {
-	if errors.Is(err, gitsmarthttp.ErrContentEncoding) {
-		return decision.ProtocolContentEncodingUnsupported
+// protocolRefusal exposes only fixed messages, not raw errors from the wire,
+// credentials, or upstream lookups.
+func protocolRefusal(err error) (decision.Reason, string) {
+	switch err {
+	case gitsmarthttp.ErrContentEncoding:
+		return decision.ProtocolContentEncodingUnsupported, "Git fetch accepts no encoding or gzip; Git push must be uncompressed."
+	case gitsmarthttp.ErrPushInvalidCommands:
+		return decision.GitPushInvalidCommands, err.Error()
+	case gitsmarthttp.ErrPushUnsupportedCapability:
+		return decision.GitPushUnsupportedCapability, err.Error()
+	case gitsmarthttp.ErrPushRefNotAllowed:
+		return decision.GitPushRefNotAllowed, err.Error()
+	case gitsmarthttp.ErrPushCreateNotAllowed, gitsmarthttp.ErrPushUpdateNotAllowed, gitsmarthttp.ErrPushDeleteNotAllowed:
+		return decision.GitPushOperationNotAllowed, err.Error()
+	case gitsmarthttp.ErrPushFastForwardUnverified:
+		return decision.GitPushFastForwardUnverified, err.Error()
+	default:
+		return decision.ProtocolRuleForbidden, ""
 	}
-	return decision.ProtocolRuleForbidden
 }
 
 // GitHub requires a User-Agent on the proxy's own author lookup.

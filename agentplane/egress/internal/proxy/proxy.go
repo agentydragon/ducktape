@@ -344,9 +344,16 @@ func (p *Proxy) relay(w http.ResponseWriter, req *http.Request, admitted policy.
 	scoped := admitted.ProtocolRule != nil
 	if scoped {
 		if err := prepareProtocolRequest(req, admitted, transport, p.options.GitHubAuthorTimeout); err != nil {
-			reason := protocolRefusal(err)
+			reason, detail := protocolRefusal(err)
 			recordDenial(reason)
+			if detail != "" {
+				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+				w.Header().Set("X-Content-Type-Options", "nosniff")
+			}
 			deny(w, reason)
+			if detail != "" {
+				io.WriteString(w, "Agentplane egress: "+detail+"\n")
+			}
 			return
 		}
 		if req.Context().Err() != nil || !authorized(false) {

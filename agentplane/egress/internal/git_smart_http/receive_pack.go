@@ -5,11 +5,20 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/gitref"
+)
+
+var (
+	ErrPushInvalidCommands       = errors.New("invalid or oversized Git receive-pack command section")
+	ErrPushUnsupportedCapability = errors.New("unsupported Git push capability")
+	ErrPushRefNotAllowed         = errors.New("destination is outside the branch patterns granted for Git push")
+	ErrPushCreateNotAllowed      = errors.New("creating this branch is not granted")
+	ErrPushUpdateNotAllowed      = errors.New("updating this branch is not granted")
+	ErrPushDeleteNotAllowed      = errors.New("deleting this branch is not granted")
+	ErrPushFastForwardUnverified = errors.New("could not verify that this branch update is a fast-forward")
 )
 
 const (
@@ -43,26 +52,26 @@ func AuthorizeReceivePack(ctx context.Context, body io.Reader, permissions []Pus
 	for {
 		var header [4]byte
 		if _, err := io.ReadFull(body, header[:]); err != nil {
-			return nil, fmt.Errorf("read command packet header: %w", err)
+			return nil, ErrPushInvalidCommands
 		}
 		var decoded [2]byte
 		if _, err := hex.Decode(decoded[:], header[:]); err != nil {
-			return nil, errors.New("invalid command packet header")
+			return nil, ErrPushInvalidCommands
 		}
 		size := int(decoded[0])<<8 | int(decoded[1])
 		if max(size, len(header))+prefix.Len() > maxCommandBytes {
-			return nil, errors.New("command section too large")
+			return nil, ErrPushInvalidCommands
 		}
 		prefix.Write(header[:])
 		if size == 0 {
 			break
 		}
 		if size <= len(header) || size > maxPacketBytes {
-			return nil, errors.New("invalid command packet size")
+			return nil, ErrPushInvalidCommands
 		}
 		packet := make([]byte, size-len(header))
 		if _, err := io.ReadFull(body, packet); err != nil {
-			return nil, fmt.Errorf("read command packet: %w", err)
+			return nil, ErrPushInvalidCommands
 		}
 		prefix.Write(packet)
 		line := strings.TrimSuffix(string(packet), "\n")
@@ -70,38 +79,42 @@ func AuthorizeReceivePack(ctx context.Context, body io.Reader, permissions []Pus
 		if shallow, ok := strings.CutPrefix(line, "shallow "); ok {
 			if len(commands) != 0 || !validOID(shallow) || zeroOID(shallow) ||
 				(oidSize != 0 && oidSize != len(shallow)) {
-				return nil, errors.New("invalid shallow boundary in receive-pack")
+				return nil, ErrPushInvalidCommands
 			}
 			oidSize = len(shallow)
 			continue
 		}
 		if command, capabilities, found := strings.Cut(line, "\x00"); found {
 			if len(commands) != 0 || !supportedCapabilities(capabilities) {
-				return nil, errors.New("unsupported receive-pack capabilities")
+				return nil, ErrPushUnsupportedCapability
 			}
 			line = command
 		}
 		oldID, rest, ok := strings.Cut(line, " ")
 		newID, ref, hasRef := strings.Cut(rest, " ")
-		if !ok || !hasRef || !gitref.ValidBranch(ref) || !validOID(oldID) ||
+		if !ok || !hasRef || !validOID(oldID) ||
 			len(newID) != len(oldID) || !validOID(newID) ||
 			(oidSize != 0 && oidSize != len(oldID)) {
-			return nil, errors.New("unsupported receive-pack command")
+			return nil, ErrPushInvalidCommands
+		}
+		if !gitref.ValidBranch(ref) {
+			return nil, ErrPushRefNotAllowed
 		}
 		oidSize = len(oldID)
 		if _, seen := commands[ref]; seen {
-			return nil, errors.New("duplicate ref in receive-pack")
+			return nil, ErrPushInvalidCommands
 		}
 		commands[ref] = struct{}{}
 		create, deleteRef := zeroOID(oldID), zeroOID(newID)
 		if create && deleteRef {
-			return nil, errors.New("receive-pack command has two zero object IDs")
+			return nil, ErrPushInvalidCommands
 		}
-		allowed, unrestricted := false, false
+		matched, allowed, unrestricted := false, false, false
 		for _, permission := range permissions {
 			if !gitref.MatchBranch(permission.Refs, ref) {
 				continue
 			}
+			matched = true
 			switch {
 			case create:
 				allowed = allowed || permission.Create
@@ -112,22 +125,32 @@ func AuthorizeReceivePack(ctx context.Context, body io.Reader, permissions []Pus
 				unrestricted = unrestricted || permission.ForcePush
 			}
 		}
+		if !matched {
+			return nil, ErrPushRefNotAllowed
+		}
 		if !allowed {
-			return nil, errors.New("ref operation is not allowed")
+			switch {
+			case create:
+				return nil, ErrPushCreateNotAllowed
+			case deleteRef:
+				return nil, ErrPushDeleteNotAllowed
+			default:
+				return nil, ErrPushUpdateNotAllowed
+			}
 		}
 		if !create && !deleteRef && !unrestricted {
 			updates = append(updates, update{ref, oldID, newID})
 		}
 	}
 	if len(commands) == 0 {
-		return nil, errors.New("receive-pack contains no commands")
+		return nil, ErrPushInvalidCommands
 	}
 	for _, u := range updates {
 		if confirm == nil {
-			return nil, errors.New("fast-forward verification is not configured")
+			return nil, ErrPushFastForwardUnverified
 		}
 		if err := confirm(ctx, u.ref, u.oldID, u.newID); err != nil {
-			return nil, fmt.Errorf("fast-forward verification failed: %w", err)
+			return nil, ErrPushFastForwardUnverified
 		}
 	}
 	return io.MultiReader(&prefix, body), nil

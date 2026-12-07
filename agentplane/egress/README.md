@@ -35,7 +35,10 @@ should be restricted.
 Git smart HTTP can target any configured HTTPS Git server with an Authorization Basic password
 target. It forwards uncompressed and gzip upload-pack requests for clone and fetch; partial
 clones also need filter support on the Git server. Receive-pack requests must be uncompressed so
-the proxy can check each requested ref update.
+the proxy can check each requested ref update. The proxy accepts Git's receive-pack probe for
+large pushes and streams the pack after checking the complete command section. For
+`git push --atomic`, the proxy checks every ref before forwarding the request; the upstream Git
+server must advertise and enforce atomic updates.
 
 GitHub uses an Authorization Bearer target and defaults to `https://api.github.com`.
 For PR edits and closures, set the rule's `credentialPrincipalId` to the credential's GitHub

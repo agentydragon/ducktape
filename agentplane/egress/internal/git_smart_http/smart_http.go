@@ -1,6 +1,7 @@
 package gitsmarthttp
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"net/http"
@@ -76,6 +77,19 @@ func (p SmartHTTPPolicy) Authorize(req *http.Request, confirm ConfirmFastForward
 			req.Header.Get("Content-Type") == "application/x-git-receive-pack-request":
 			if len(encodings) != 0 {
 				return nil, ErrContentEncoding
+			}
+			// Stock Git sends exactly one flush pkt-line to probe the authenticated
+			// receive-pack endpoint before streaming a large push. A fixed-length
+			// probe cannot carry a ref command or any part of a pack.
+			if req.ContentLength == 4 {
+				var probe [4]byte
+				if _, err := io.ReadFull(req.Body, probe[:]); err != nil || string(probe[:]) != "0000" {
+					return nil, ErrPushInvalidCommands
+				}
+				if n, err := io.ReadFull(req.Body, make([]byte, 1)); n != 0 || err != io.EOF {
+					return nil, ErrPushInvalidCommands
+				}
+				return bytes.NewReader(probe[:]), nil
 			}
 			return AuthorizeReceivePack(req.Context(), req.Body, p.Push, confirm)
 		}
