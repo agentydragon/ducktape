@@ -199,7 +199,10 @@ def ScheduleFailure.toJson (failure : ScheduleFailure) : Lean.Json :=
      ("movedUnits", .arr (failure.movedUnits.map ScheduleUnit.toJson |>.toArray)),
      ("crossedUnits", .arr (failure.crossedUnits.map ScheduleUnit.toJson |>.toArray))] ++
     (failure.regionWitness.map fun witness => [("regionWitness", regionWitnessToJson witness)]).getD [] ++
-    (failure.obligationCode.map fun code => [("obligationCode", .str code.label)]).getD []
+    (failure.obligationCode.toList.flatMap fun code =>
+      [("obligationCode", .str code.label)] ++ match code with
+      | .initializerMayThrowAhead pivot => [("pivotUnit", Lean.toJson pivot)]
+      | _ => [])
 
 /-- Build refusal diagnostics from one pass over each linked program and schedule. -/
 private def scheduleFailure (source candidate : Program) (before after : List LinkedUnit)
@@ -329,7 +332,8 @@ def checkLinkedMoveNaming (promises : List HostPromise) {source candidate : Prog
     unless allowInitializerSwap do throw (located refusal.units exact exact exact)
     if let some id := throwingAdvance? promises before after then
       let obligation := s!"unit {id} may throw ahead of units it follows in the source"
-      throw (located (refusal.units ++ [id]) s!"{exact}; {obligation}" obligation exact)
+      throw (located (refusal.units ++ [id]) s!"{exact}; {obligation}" obligation exact
+        (some (.initializerMayThrowAhead id)))
     match checkLinkedSchedules promises pair.before pair.after {} (incoming := incoming)
         (initial := initial) with
     | .ok ⟨level, stops, _, ⟨equivalent, exports, throws, stopped⟩⟩ =>

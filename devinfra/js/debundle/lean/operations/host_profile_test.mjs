@@ -60,6 +60,8 @@ for (const [kind, unit, target] of [
         refused.verdict.reason,
         new RegExp(`unit ${unit} may throw ahead of units it follows in the source`)
       );
+      assert.equal(refused.verdict.refusal.scheduleFailure.obligationCode, "structural_initializer_may_throw_ahead");
+      assert.equal(refused.verdict.refusal.scheduleFailure.pivotUnit, unit);
       assert.equal(refused.verdict.hostPromises, undefined);
       assert.equal(existsSync(refused.out), false);
 
