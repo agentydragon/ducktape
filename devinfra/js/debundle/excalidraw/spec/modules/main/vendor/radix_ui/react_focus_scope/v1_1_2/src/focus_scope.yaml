@@ -74,3 +74,23 @@ source_matches:
       - createFocusScopesStack
       - arrayRemove
       - removeLinks
+
+  - match: |
+      var focusScopeReact = toESM(requireReact(), 1);
+      var focusScopeJsx = toESM(requireJsx(), 1),
+        AUTOFOCUS_ON_MOUNT = "focusScope.autoFocusOnMount",
+        AUTOFOCUS_ON_UNMOUNT = "focusScope.autoFocusOnUnmount",
+        eventOptions = EXPR, FOCUS_SCOPE_NAME = "FocusScope", FocusScope = EXPR;
+    bindings: [focusScopeReact, focusScopeJsx, FocusScope]
+
+  - match: |
+      FocusScope.displayName = FOCUS_SCOPE_NAME;
+    claim_statement: true
+
+  - match: |
+      var focusScopesStack = createFocusScopesStack();
+      function createFocusScopesStack() {
+        let stack = [];
+        STMT_LIST;
+      }
+    bindings: [focusScopesStack]

@@ -177,6 +177,12 @@ import_order:
     - vendor/radix_ui/react_dismissable_layer/v1_1_5/src/dismissable_layer
     - vendor/radix_ui/react_primitive/v2_0_2/src/primitive
     - vendor/radix_ui/react_slot/v1_1_2/src/slot
+    - vendor/radix_ui/react_focus_guards/v1_1_1/src/focusguards
+    - vendor/radix_ui/react_focus_scope/v1_1_2/src/focus_scope
+    - vendor/radix_ui/react_id/v1_1_0/src/id
+    - vendor/radix_ui/react_popper/v1_2_2/src/initialization
+    - vendor/floating_ui/utils/dist/floating_ui.utils
+    - vendor/floating_ui/core/dist/floating_ui.core
     - packages/excalidraw/renderer/rendersnaps
     - vendor/zustand/esm/vanilla
     - packages/excalidraw/zindex
@@ -256,15 +262,8 @@ import_order:
     - packages/excalidraw/actions/actionframe
     - packages/excalidraw/element/elementcanvasbuttons
     - packages/excalidraw/components/magicbutton
-    - vendor/_excalidraw/laser_pointer/dist/src/index
-    - vendor/_excalidraw/laser_pointer/dist/src/math
-    - vendor/_excalidraw/laser_pointer/dist/src/simplify
     - packages/excalidraw/element/textwysiwyg
     - packages/excalidraw/polyfill
-    - vendor/radix_ui/react_focus_guards/v1_1_1/src/focusguards
-    - vendor/radix_ui/react_focus_scope/v1_1_2/src/focus_scope
-    - vendor/floating_ui/utils/dist/floating_ui.utils
-    - vendor/floating_ui/core/dist/floating_ui.core
     - vendor/floating_ui/utils/dist/floating_ui.utils.dom
     - vendor/floating_ui/dom/dist/floating_ui.dom
     - vendor/floating_ui/react_dom/dist/floating_ui.react_dom
@@ -294,6 +293,9 @@ import_order:
     - vendor/radix_ui/react_roving_focus/v1_0_2/src/rovingfocusgroup
     - vendor/radix_ui/react_presence/v1_0_0/src/presence
     - vendor/radix_ui/react_tabs/v1_0_2/src/tabs
+    - vendor/_excalidraw/laser_pointer/dist/src/index
+    - vendor/_excalidraw/laser_pointer/dist/src/math
+    - vendor/_excalidraw/laser_pointer/dist/src/simplify
     - packages/excalidraw/components/spinner
   vendor/clsx_lib:
     - clsx
