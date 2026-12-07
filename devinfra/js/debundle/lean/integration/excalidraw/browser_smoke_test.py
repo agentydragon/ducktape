@@ -667,6 +667,12 @@ def build_operations_split(
     assert renames == {(row["module"], row["binding"]): row["to"] for row in verdict["renames"]}
     actual = {(move["chunk"], move["owner"]): set(move["units"]) for move in moves}
     assert len(actual) == len(moves), "duplicate accepted owner"
+    modules = spec / "modules"
+    authored = {
+        (path.parts[0], path.relative_to(path.parts[0]).with_suffix("").as_posix().lower())
+        for path in (file.relative_to(modules) for file in modules.rglob("*.yaml"))
+    }
+    assert actual.keys() == authored, "the published owners must match every active module YAML"
     fixture = resolve(runfiles, os.environ["EXCALIDRAW_ACCEPTED_PLACEMENTS"])
     for row in json.loads(fixture.read_text()):
         owner = (row["chunk"], row["owner"])
