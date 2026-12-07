@@ -8,6 +8,9 @@ write_js_tree: true
 import_order:
   editor:
     - packages/excalidraw/constants
+    - packages/excalidraw/colors
+    - packages/excalidraw/keys
+    - packages/excalidraw/charts
     - packages/math/vector
     - packages/math/utils
     - packages/math/point
@@ -33,3 +36,4 @@ import_order:
     - vendor/zustand/esm/vanilla
     - packages/excalidraw/components/colorpicker/colorpickerutils
     - packages/excalidraw/history
+    - packages/excalidraw/i18n

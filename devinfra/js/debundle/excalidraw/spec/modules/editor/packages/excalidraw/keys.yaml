@@ -1,0 +1,34 @@
+# Upstream: packages/excalidraw/keys.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var CODES = {
+        EQUAL: "Equal",
+        MINUS: "Minus",
+        NUM_ADD: "NumpadAdd",
+        NUM_SUBTRACT: "NumpadSubtract",
+        NUM_ZERO: "Numpad0",
+        BRACKET_RIGHT: "BracketRight",
+        BRACKET_LEFT: "BracketLeft",
+        ONE: "Digit1",
+        TWO: "Digit2",
+        THREE: "Digit3",
+        NINE: "Digit9",
+        QUOTE: "Quote",
+        ZERO: "Digit0",
+        SLASH: "Slash",
+        C: "KeyC",
+        D: "KeyD",
+        H: "KeyH",
+        V: "KeyV",
+        Z: "KeyZ",
+        Y: "KeyY",
+        R: "KeyR",
+        S: "KeyS"
+      };
+    bindings: [CODES]
+  - match: |
+      var isLatinChar = (key) => /^[a-z]$/.test(key.toLowerCase());
+    bindings: [isLatinChar]
+  - match: |
+      var shouldResizeFromCenter = (event) => event.altKey;
+    bindings: [shouldResizeFromCenter]
