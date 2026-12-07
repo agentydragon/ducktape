@@ -141,7 +141,7 @@ The decoder's former Pako prerequisite is now placed. Adding both decoding helpe
 | Module YAML                                            | Recovery and blocker                                                                                                                     |
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `packages/excalidraw/appState.yaml`                    | `defaultExportScale` (474) and `getDefaultAppState` (475) are placed after default element props (459).                                  |
-| `packages/excalidraw/change.yaml`                      | `AppStateChange` and `getObservedAppState` are placed (1463, 1469). The older trial also named `op` (1356).                              |
+| `packages/excalidraw/change.yaml`                      | `AppStateChange` is placed (1463). `getObservedAppState` (1469) lives in `store`, which imports `change`.                                |
 | `packages/excalidraw/clipboard.yaml`                   | Four helpers placed. `parsePotentialSpreadsheet` needs the spreadsheet parser `Og` (unit 1609).                                          |
 | `packages/excalidraw/colors.yaml`                      | The active colors owner includes the palette initializer (367).                                                                          |
 | `packages/excalidraw/data/blob.yaml`                   | `mg` (unit 1548) has no owner.                                                                                                           |
