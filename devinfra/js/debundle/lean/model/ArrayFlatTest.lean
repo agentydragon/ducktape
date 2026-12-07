@@ -21,14 +21,22 @@ private def flatWorld : World where
     | .value value, [] => (.done value, [])
     | _, pending => (.unknown "unexpected Array.flat conversation", pending)
 
+private def flatWorldWithArrayIsArrayReplacement : World :=
+  { flatWorld with
+    hostSet := fun owner key value state =>
+      if owner == "intrinsic.Array" && key == "isArray" then some (.ret value, state) else none }
+
 private def eval (expr : Expr) : M flatWorld Val :=
   evalExpr 1000 ⟨[], .undef, none⟩ expr
 
 private def call : Call flatWorld := callFn 1000
 
-private def flatten (array : Val) (args : List Val := []) : M flatWorld Val := do
+private def flattenWith {W : World} (call : Call W) (array : Val) (args : List Val := []) : M W Val := do
   let method ← getProp call array (.str "flat")
   call method array args
+
+private def flatten (array : Val) (args : List Val := []) : M flatWorld Val :=
+  flattenWith call array args
 
 private def traversalCases : M flatWorld (List Bool) := do
   let nested ← construct 1000 (.host "intrinsic.Array") [.num 1, .num 2, .num 3]
@@ -51,8 +59,7 @@ private def traversalCases : M flatWorld (List Bool) := do
   let originalChild ← getProp call outer (.str "0")
   let zeroDepthChild ← getProp call zeroDepth (.str "0")
 
-  let deep ← construct 1000 (.host "intrinsic.Array") [← construct 1000 (.host "intrinsic.Array")
-    [← construct 1000 (.host "intrinsic.Array") [.num 9]]]
+  let deep ← eval (.arr [.arr [.arr [.num 9]]])
   let depthTwo ← flatten deep [.num 2]
   let depthTwoLength ← getProp call depthTwo (.str "length")
   let depthTwoValue ← getProp call depthTwo (.str "0")
@@ -69,8 +76,18 @@ private def unsupportedSpecies : M flatWorld Val := do
   setProp call array (.str "constructor") species
   flatten array
 
-private def evaluate (expr : Expr) : Res flatWorld Val :=
-  evalExpr 500 ⟨[], .undef, none⟩ expr (initialState flatWorld 1 [])
+private def unmodeledSpeciesSymbol : M flatWorld Val :=
+  getProp call (.host "intrinsic.Symbol") (.str "species")
+
+private def publicArrayIsArrayDoesNotAffectFlat : M flatWorldWithArrayIsArrayReplacement Bool := do
+  let eval := evalExpr 1000 ⟨[], .undef, none⟩
+  let call := callFn 1000
+  setProp call (.host "intrinsic.Array") (.str "isArray") (.bool false)
+  let array ← eval (.arr [.num 1, .arr [.num 2]])
+  let flattened ← flattenWith call array
+  return (← getProp call flattened (.str "length")) == .num 2 &&
+    (← getProp call flattened (.str "0")) == .num 1 &&
+    (← getProp call flattened (.str "1")) == .num 2
 
 private def checkUnknown (result : Res flatWorld Val) (expected : String) : IO Unit := do
   let reason := match result with
@@ -90,7 +107,21 @@ def main : IO Unit := do
     throw (IO.userError s!"Array.flat traversal cases failed: {results}")
 
   checkUnknown (unsupportedSpecies (initialState flatWorld 1 [])) "unsupported Array.flat receiver or species"
+  checkUnknown (unmodeledSpeciesSymbol (initialState flatWorld 1 []))
+    "a property of host value intrinsic.Symbol"
+
+  let internalBrand ← match publicArrayIsArrayDoesNotAffectFlat
+      (initialState flatWorldWithArrayIsArrayReplacement 1 []) with
+    | .ok result _ => pure result
+    | .unknown reason _ => throw (IO.userError s!"Array.flat internal brand check failed: {reason.message}")
+    | .throw _ _ => throw (IO.userError "Array.flat internal brand check unexpectedly threw")
+    | .fuel => throw (IO.userError "Array.flat internal brand check exhausted fuel")
+    | .violated promise => throw (IO.userError s!"Array.flat internal brand check violated {promise}")
+  unless internalBrand do
+    throw (IO.userError "Array.flat used the replaced Array.isArray property")
 
   for result in results do
     IO.println (toString result)
+  IO.println (toString internalBrand)
+  IO.println "true"
   IO.println "true"
