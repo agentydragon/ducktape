@@ -35,6 +35,24 @@ The search also tried private-dependency closures, whole upstream owners, groups
 
 The startup counts above exclude esbuild’s generated locale loader (main unit 817). It expands the dynamic JSON import in `setLanguage` into a table of deployed chunk URLs. Moving the loader to `i18n` alone, or with the other declarations in that module, lets it throw before earlier source units. Moving just the loader and `setLanguage` leaves an assignment to the imported current-language binding. Including their private dependencies reaches another potentially throwing initializer in `editor-jotai` (unit 816). [Upstream locale import](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/excalidraw/i18n.ts#L98)
 
+### Can the private producer move with its consumer?
+
+On the 1,106-unit split, 432 first-party units would need a new export from the entry if moved alone. For 365 of them the dependency scan could assign an owner to every transitive private producer. Moving each of those consumers together with its producers cleared the missing-export refusal. Lean then reported the following first obstruction. Each row counts consumer trials; several consumers can depend on the same producer. [Producer and consumer trials on the updated checker](https://app.buildbuddy.io/invocation/901d1dc8-616b-46e8-a7ff-09f985f09160)
+
+| First obstruction after moving the group   | Editor | Main |
+| ------------------------------------------ | -----: | ---: |
+| Initializer could throw earlier            |     49 |  155 |
+| Writer would assign to an imported binding |      7 |   60 |
+| Earlier reader can observe the moved state |     53 |    6 |
+| Allocation depends on nonlocal state       |     18 |    1 |
+| Region is already exposed                  |      8 |    0 |
+| Possible intervening write                 |      6 |    0 |
+| Module-relative import                     |      2 |    0 |
+
+In the editor, `getDefaultAppState` (475) needs `DEFAULT_ELEMENT_PROPS` (459) and `defaultExportScale` (474). All three proposed owners are known. In the grouped move, `defaultExportScale` can now throw before earlier statements. In main, moving `t` (828) with its language and translation data (823–824) leaves `setLanguage` (825) writing to an ESM import. Adding that writer requires the locale loader (817), the editor Jotai store (816), and the language atom (829). When all seven move, the store initializer can throw earlier. These cases need a preserved or justified initialization order even after the private-read problem is resolved. [App state](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/excalidraw/appState.ts) · [Language state and its writer](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/excalidraw/i18n.ts)
+
+The other 67 consumers transitively reach generated helpers without source-map owners in main. The 18 helpers include the locale loader and namespace conversions used by Jotai Scope and Radix. A reconstruction can place a helper with its consuming package or give shared runtime code a module of its own. Such a placement still has to pass the same ownership, ordering, and browser checks.
+
 ## Shared causes in the original 61 proposals
 
 The counts below group whole-module requests by the first refusal Lean reported. Dependencies can overlap. The counts describe the original proposals even when a later spec recovers some of their declarations.
