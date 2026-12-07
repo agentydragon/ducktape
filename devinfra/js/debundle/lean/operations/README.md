@@ -221,7 +221,7 @@ observe the binding before initialization, where the source throws a
 relates normal completions and uncaught exceptions; see
 [Uncaught exceptions](#uncaught-exceptions).
 
-There is one narrow exception for deferred closures: a pivot may cross a
+A pivot may cross a
 nonempty run of `const` or `let` function initializers when every closure
 captures a binding in the pivot's region. The checker also proves that both
 the pivot and crossed initializers are quiet, complete, local allocations,
@@ -233,6 +233,14 @@ initializers in that window still refuse. The
 [deferred capture fixture](fixtures/deferred_capture/) checks a post-initialization
 call, the exported live aliases and the function's name and source text; its
 controls refuse an earlier call and a host hand-off.
+
+A previously evaluated class or function initializer may also capture the
+pivot in a deferred body. The checker temporarily postpones that initializer
+until after the exchange, proves the pivot move, then restores the initializer
+to its place in the candidate prefix. Both temporary moves must pass the
+ordinary completion and frame checks. An intervening call through the class
+or function, or handing it to an opaque consumer, can expose the captured
+cell and prevent the move. [Prefix capture cases](capture_group_test.mjs)
 
 The [effect exchange fixture](fixtures/effect_exchange/) keeps an IIFE that
 writes a global registry first in the entry, and moves a table, an arrow and a
