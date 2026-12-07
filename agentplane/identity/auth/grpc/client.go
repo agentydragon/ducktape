@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerrors"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -70,7 +71,7 @@ func DialDelegated(target, tokenPath string, timeout time.Duration, transport *p
 	}
 	clientOptions := []grpc.DialOption{
 		grpc.WithTransportCredentials(credentials),
-		observability.GRPCClientOption(),
+		observability.GRPCClientOption(), rpcerrors.UnaryOption(), rpcerrors.StreamOption(),
 		grpc.WithPerRPCCredentials(delegatedCredentials{tokenPath: tokenPath, svid: transport.UsesSVID()}),
 		grpc.WithChainUnaryInterceptor(unaryInterceptors...),
 		grpc.WithDisableRetry(),

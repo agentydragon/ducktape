@@ -17,6 +17,7 @@ go_library(
         "//agentplane/configfile",
         "//agentplane/egress/diagnostics",
         "//agentplane/egress/internal/identity",
+        "//agentplane/grpc/rpcerrors",
         "//agentplane/identity/auth/listener",
         "//agentplane/net/httpconnect",
         "//agentplane/net/listener",

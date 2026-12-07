@@ -19,6 +19,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/linkage_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerrors"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
@@ -136,7 +137,7 @@ func serve(ctx context.Context, c config, rpcTLSListener, httpListener net.Liste
 	if err != nil {
 		return err
 	}
-	metadataConnection, err := grpc.NewClient(c.ActionsTarget, observability.GRPCClientOption(), grpc.WithTransportCredentials(actionsCredentials))
+	metadataConnection, err := grpc.NewClient(c.ActionsTarget, observability.GRPCClientOption(), rpcerrors.UnaryOption(), rpcerrors.StreamOption(), grpc.WithTransportCredentials(actionsCredentials))
 	if err != nil {
 		return fmt.Errorf("configure Action client metadata: %w", err)
 	}

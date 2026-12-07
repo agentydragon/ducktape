@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerrors"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
@@ -83,7 +84,7 @@ func (a *Invocation) connectGRPC(group string) (*grpc.ClientConn, error) {
 	}
 	options := []grpc.DialOption{
 		grpc.WithTransportCredentials(transportCredentials),
-		grpc.WithDisableRetry(),
+		grpc.WithDisableRetry(), rpcerrors.UnaryOption(), rpcerrors.StreamOption(),
 	}
 	if credential != "" {
 		options = append(options, grpc.WithPerRPCCredentials(bearerCredential(credential)))
