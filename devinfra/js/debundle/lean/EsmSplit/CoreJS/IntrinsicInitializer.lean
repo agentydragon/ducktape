@@ -1,4 +1,5 @@
 import EsmSplit.CoreJS.ClassInitializer
+import EsmSplit.CoreJS.FreshPropertyWrite
 import EsmSplit.CoreJS.HostPromise
 import EsmSplit.CoreJS.ReadyCompletion
 
@@ -112,6 +113,11 @@ def check (promises : List HostPromise) (e : Expr) :
           all_goals rfl)
         (fun _ hw n env => evalSymbol ((HostPromise.closure_worlds hw _ h).1) n env)⟩
     else none
+  | .assign target rhs => do
+    let ⟨proved⟩ ← FreshPropertyWrite.check (.assign target rhs)
+    return ⟨fun w _ => proved.1 w, by
+      obtain ⟨bound, completes⟩ := proved.2
+      exact ⟨bound, fun w _ => completes w⟩⟩
   | .cls name self ctor members =>
     (classInitializer? promises (.cls name self ctor members)).map fun ⟨frames, completes⟩ => ⟨frames, completes⟩
   | other => do

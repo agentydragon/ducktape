@@ -108,3 +108,25 @@ test("an enum cannot cross a local declaration that its initializer reads", () =
   assert.equal(JSON.parse(run.stdout).status, "rejected");
   assert.equal(existsSync(out), false);
 });
+
+test("advance a string assignment on a fresh null-prototype receiver across a log", () => {
+  const source = 'console.log("before"); const label = ({ __proto__: null }.enumMember = "label"); export { label };';
+  const { entry, out, run } = split(source, [1]);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const host = path.join(path.dirname(entry), "setter.mjs");
+  writeFileSync(
+    host,
+    'Object.defineProperty(Object.prototype, "enumMember", { set() { console.log("inherited"); } });'
+  );
+  const before = observeModule(entry, host);
+  assert.deepEqual(before, { output: "before\n", exports: { label: "label" } });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), before);
+});
+
+test("refuse the same assignment when the receiver inherits from Object.prototype", () => {
+  const source = 'console.log("before"); const label = ({}.enumMember = "label"); export { label };';
+  const { out, run } = split(source, [1]);
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.equal(JSON.parse(run.stdout).status, "rejected");
+  assert.equal(existsSync(out), false);
+});
