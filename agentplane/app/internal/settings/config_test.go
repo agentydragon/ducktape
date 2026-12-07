@@ -162,7 +162,8 @@ func TestAppServiceCallersCanUseSVIDWithoutProjectedTokens(t *testing.T) {
 	config := validTestConfig()
 	config.SessionDispatcherTLS = appSVIDTLS(peertls.SessionDispatcherURI)
 	config.SessionDispatcherTokenFile = ""
-	config.RunnerGatewayTLS = appSVIDTLS(peertls.SessionDispatcherURI)
+	config.RunnerGatewayTarget = ""
+	config.RunnerGatewayTLS = nil
 	config.RunnerGatewayTokenFile = ""
 	config.HistoryServiceTLS = appSVIDTLS(peertls.HistoryIngressURI)
 	config.HistoryServiceTokenFile = ""
@@ -176,15 +177,6 @@ func TestAppServiceCallersCanUseSVIDWithoutProjectedTokens(t *testing.T) {
 		t.Fatalf("SVID caller config rejected: %v", err)
 	}
 
-	config.RunnerGatewayTLS = appSVIDTLS(peertls.SandboxControllerURI)
-	if err := config.validate(); err != nil {
-		t.Fatalf("Environments Runtime proxy rejected: %v", err)
-	}
-	config.RunnerGatewayTLS = appSVIDTLS(peertls.ActionsURI)
-	if err := config.validate(); err == nil {
-		t.Fatal("accepted unrelated Runtime proxy identity")
-	}
-	config.RunnerGatewayTLS = appSVIDTLS(peertls.SandboxControllerURI)
 	config.SessionDispatcherTLS = appSVIDTLS(peertls.SandboxControllerURI)
 	if err := config.validate(); err == nil {
 		t.Fatal("accepted Environments as Session Dispatcher")

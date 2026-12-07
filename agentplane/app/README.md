@@ -45,6 +45,13 @@ can be ahead of a full page. Completion predicates belong to the reader: waiting
 turn requires its exact input command's admission and durable terminal event in a covered prefix. Native backend
 clients can use History's `FollowSession` gRPC stream.
 
+## Environments health configuration rollout
+
+The status page probes the same `environment_service` peer that the App uses for Sandbox operations.
+The App accepts `runner_gateway_target`, `runner_gateway_tls` and `runner_gateway_token_file` only
+for old manifests. Once this App binary is deployed, remove those three App keys from the deployment
+and system-test charts; after those configurations roll out, remove the compatibility fields.
+
 ## Sandbox lifecycle ownership
 
 The Sandbox Controller serves `EnvironmentService` on every replica for Sandbox creation, templates, suspend, delete, wake

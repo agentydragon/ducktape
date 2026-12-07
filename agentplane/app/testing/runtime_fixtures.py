@@ -14,7 +14,7 @@ from agentplane.env.e2e.testing.runtime_with_history import run_runtime_with_his
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
-from agentplane.session_dispatcher.testing.gateway_process import GatewayProcess
+from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 
 
 @pytest.fixture
@@ -24,7 +24,7 @@ async def runner(
     runner_gateway: Gateway,
     history_service: GoHistoryService,
     sandbox: SandboxCluster,
-    gateway_service: GatewayProcess,
+    gateway_service: DispatcherProcess,
     sandbox_control: SandboxControlClient,
     tmp_path: Path,
 ) -> AsyncIterator[RunningRunner]:

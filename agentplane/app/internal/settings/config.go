@@ -300,7 +300,6 @@ func (c *Config) applyDefaults(raw map[string]any) {
 func (c Config) validate() error {
 	for name, value := range map[string]string{
 		"sandbox_namespace":                 c.SandboxNamespace,
-		"runner_gateway_target":             c.RunnerGatewayTarget,
 		"session_dispatcher_target":         c.SessionDispatcherTarget,
 		"policy_service_target":             c.PolicyServiceTarget,
 		"history_service_target":            c.HistoryServiceTarget,
@@ -328,7 +327,6 @@ func (c Config) validate() error {
 		tls             *peertls.ClientTLS
 	}{
 		{"session_dispatcher", c.SessionDispatcherTokenFile, []string{peertls.SessionDispatcherURI}, c.SessionDispatcherTLS},
-		{"runner_gateway", c.RunnerGatewayTokenFile, []string{peertls.SessionDispatcherURI, peertls.SandboxControllerURI}, c.RunnerGatewayTLS},
 		{"history_service", c.HistoryServiceTokenFile, []string{peertls.HistoryIngressURI}, c.HistoryServiceTLS},
 		{"policy_service", c.PolicyServiceTokenFile, []string{peertls.PolicyControllerURI}, c.PolicyServiceTLS},
 		{"egress_admin", c.EgressAdminTokenFile, []string{peertls.EgressProxyURI}, c.EgressAdminTLS},

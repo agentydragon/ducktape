@@ -9,7 +9,7 @@ here or in the owning service's `testing/`.
 
 ## Naming
 
-- **Python launcher of a built binary:** `<binary>_process.py` defining `<Binary>Process` (`gateway_process.py` → `GatewayProcess`). Shared base: `go_process.py`.
+- **Python launcher of a built binary:** `<binary>_process.py` defining `<Binary>Process` (`dispatcher_process.py` → `DispatcherProcess`). Shared base: `go_process.py`.
 - **Python pytest fixture module:** `fixtures.py` when it holds the package's fixtures, `<topic>_fixtures.py` beside other topics.
 - **Go helper library:** `<pkg>test` for helpers serving one package's consumers, as `net/http` → `httptest` (`servicetest`, `configtest`); otherwise a plain noun for what it provides (`postgres`, `grpcserver`). Never a `fixture` suffix: `testing/` already says test.
 - **Go helper binary** (`package main`): snake_case directory named for its role (`serving_fixture`, `runtime_probe`).
@@ -105,8 +105,8 @@ Only `testing/` packages with importers outside the owning service (checked by i
   - [`servicetest`](../environments/testing/servicetest/): production EnvironmentService handlers for Go
     consumer tests (Actions orchestration).
 - `session_dispatcher/testing/`
-  - [`gateway_process.py`](../session_dispatcher/testing/gateway_process.py): Sessions + its Environments peer against
-    a supplied API server and PostgreSQL (`run_gateway`).
+  - [`dispatcher_process.py`](../session_dispatcher/testing/dispatcher_process.py): Sessions + its Environments peer against
+    a supplied API server and PostgreSQL (`run_dispatcher_with_environment`).
   - [`runner_server.py`](../session_dispatcher/testing/runner_server.py): scripted Runtime served to the Environments
     proxy over mTLS.
 - `sandboxes/testing/`

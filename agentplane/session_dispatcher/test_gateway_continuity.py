@@ -31,7 +31,7 @@ from agentplane.proto import session_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2, session_dispatcher_pb2_grpc
-from agentplane.session_dispatcher.testing.gateway_process import GatewayProcess, run_gateway
+from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess, run_dispatcher_with_environment
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.tls import RUNNER_GATEWAY_TEST_DNS
 
@@ -74,7 +74,7 @@ async def history_service(
 
 
 @pytest.fixture
-def sandbox_control(gateway_service: GatewayProcess) -> SandboxControlClient:
+def sandbox_control(gateway_service: DispatcherProcess) -> SandboxControlClient:
     return gateway_service.environment_runtime_client()
 
 
@@ -84,7 +84,7 @@ async def runner(
     runner_gateway: Gateway,
     history_service: GoHistoryService,
     sandbox: SandboxCluster,
-    gateway_service: GatewayProcess,
+    gateway_service: DispatcherProcess,
     sandbox_control: SandboxControlClient,
     api_server: KubernetesApiServer,
     tmp_path: Path,
@@ -117,8 +117,8 @@ class TestGatewayContinuity:
         sandbox: SandboxCluster,
         dispatcher_database_url: str,
         tmp_path: Path,
-    ) -> AsyncIterator[GatewayProcess]:
-        async with run_gateway(
+    ) -> AsyncIterator[DispatcherProcess]:
+        async with run_dispatcher_with_environment(
             api_server.kubeconfig,
             database_url=dispatcher_database_url,
             policy_controller=await policy_controllers.serving(sandbox.namespace),
@@ -131,7 +131,7 @@ class TestGatewayContinuity:
         self,
         api_server: KubernetesApiServer,
         sandbox: SandboxCluster,
-        gateway_service: GatewayProcess,
+        gateway_service: DispatcherProcess,
         runner: RunningRunner,
     ) -> AsyncIterator[EnvironmentServiceProcess]:
         """A second production Environments peer with an independent Runtime inventory/watch."""
@@ -153,7 +153,7 @@ class TestGatewayContinuity:
 
     async def test_two_environments_peers_keep_one_runtime_binding_and_active_execution(
         self,
-        gateway_service: GatewayProcess,
+        gateway_service: DispatcherProcess,
         sibling_environment_service: EnvironmentServiceProcess,
         sandbox: SandboxCluster,
         runner: RunningRunner,

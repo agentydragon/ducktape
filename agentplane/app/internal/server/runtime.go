@@ -267,7 +267,7 @@ func newSystemStatus(config settings.Config, httpClient *http.Client, samplerHea
 		store        apppb.JournalStore
 		tls          *peertls.ClientTLS
 	}{
-		{"Environments", config.RunnerGatewayTarget, apppb.JournalStore_JOURNAL_STORE_UNSPECIFIED, config.RunnerGatewayTLS}, {"History Service", config.HistoryServiceTarget, apppb.JournalStore_JOURNAL_STORE_HISTORY, config.HistoryServiceTLS},
+		{"Environments", config.EnvironmentService.Target, apppb.JournalStore_JOURNAL_STORE_UNSPECIFIED, config.EnvironmentService.TLS}, {"History Service", config.HistoryServiceTarget, apppb.JournalStore_JOURNAL_STORE_HISTORY, config.HistoryServiceTLS},
 	} {
 		if err := dialHealth(endpoint.name, endpoint.target, endpoint.tls, endpoint.store); err != nil {
 			closeConnections(connections)

@@ -54,7 +54,7 @@ function sandboxComposerPlaceholder(sandbox: EnvironmentDescriptor | undefined, 
 function sandboxNotice(sandbox: EnvironmentDescriptor | undefined, inventoryFresh: boolean): string | null {
   if (sandbox === undefined) {
     return inventoryFresh
-      ? "Sandbox no longer exists. Showing archived Thread history; sending and runtime controls are unavailable."
+      ? "Sandbox no longer exists. Showing retained Thread history; sending and runtime controls are unavailable."
       : "Sandbox absent from last inventory snapshot. Current availability unknown; sending and runtime controls are unavailable.";
   }
   if (sandboxReady(sandbox)) return null;

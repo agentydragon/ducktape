@@ -29,7 +29,7 @@ from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session, admitted
-from agentplane.session_dispatcher.testing.gateway_process import GatewayProcess
+from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.testing.native_gateway_fixtures import runtime_control
 from agentplane.testing.scripted_model import ScriptedModel, Text
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -56,7 +56,11 @@ def runtime_binary() -> Path:
 
 @pytest.fixture
 async def start_runtime(
-    config: RunnerTestConfig, ingress: Endpoint, gateway_service: GatewayProcess, runtime_binary: Path, tmp_path: Path
+    config: RunnerTestConfig,
+    ingress: Endpoint,
+    gateway_service: DispatcherProcess,
+    runtime_binary: Path,
+    tmp_path: Path,
 ) -> AsyncIterator[Callable[[SandboxCluster], Awaitable[tuple[RunnerProcess, str]]]]:
     """Start the real Runtime binary with the supplied Pod incarnation's credential."""
     environment = {**config.harness_environment, "ANTHROPIC_AUTH_TOKEN": launches.TOKEN, "OTEL_SDK_DISABLED": "true"}
@@ -211,7 +215,7 @@ async def _wait_for_session_status(
 
 
 async def test_routed_interrupt_cannot_cross_quiesce_history_seal(
-    gateway_service: GatewayProcess,
+    gateway_service: DispatcherProcess,
     dispatcher: SessionDispatcherClient,
     runtime_client: SandboxControlClient,
     history_service: GoHistoryService,

@@ -11,7 +11,7 @@ from agentplane.policy_controller.testing.policy_controller_process import Polic
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
-from agentplane.session_dispatcher.testing.gateway_process import GatewayProcess, run_gateway
+from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess, run_dispatcher_with_environment
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from testing.postgres import DatabaseNames, create_temporary_database
@@ -40,8 +40,8 @@ async def gateway_service(
     policy_controllers: PolicyControllers,
     sandbox: SandboxCluster,
     dispatcher_database_url: str,
-) -> AsyncIterator[GatewayProcess]:
-    async with run_gateway(
+) -> AsyncIterator[DispatcherProcess]:
+    async with run_dispatcher_with_environment(
         api_server.kubeconfig,
         database_url=dispatcher_database_url,
         policy_controller=await policy_controllers.serving(sandbox.namespace),
@@ -60,12 +60,12 @@ async def app_token_file(api_server: KubernetesApiServer, tmp_path: Path) -> Pat
 
 
 @pytest.fixture
-def sandbox_control(gateway_service: GatewayProcess) -> SandboxControlClient:
+def sandbox_control(gateway_service: DispatcherProcess) -> SandboxControlClient:
     return gateway_service.environment_runtime_client()
 
 
 @pytest.fixture
-async def session_dispatcher(gateway_service: GatewayProcess) -> AsyncIterator[SessionDispatcherClient]:
+async def session_dispatcher(gateway_service: DispatcherProcess) -> AsyncIterator[SessionDispatcherClient]:
     async with SessionDispatcherClient.connect(
         gateway_service.target,
         request_timeout_s=10,
