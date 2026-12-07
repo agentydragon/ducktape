@@ -18,3 +18,11 @@ source_matches:
       var getTargetElements = (elements, state) => state.editingTextElement ? [state.editingTextElement] : state.newElement ? [state.newElement] : EXPR(elements, state, {includeBoundTextElement: !0});
     bindings:
       - getTargetElements
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getElementsWithinSelection = (arg0, arg1, arg2, arg3 = EXPR) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.filter(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        getVisibleAndNonSelectedElements = (arg0, arg1, arg2, arg3) => { STMT_LIST; return EXPR.filter(ARGS); STMT_LIST; },
+        isSomeElementSelected = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [getVisibleAndNonSelectedElements]

@@ -64,3 +64,86 @@ source_matches:
   - match: |
       var newBindingAfterDuplication = (binding,oldIdToDuplicatedId)=>binding==null?null:{...binding,elementId:oldIdToDuplicatedId.get(binding.elementId)??binding.elementId};
     bindings: [newBindingAfterDuplication]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        bindLinearElement = (arg0, arg1, arg2, arg3) => { STMT_LIST; let DECLARATORS_BEFORE, value = ({ ANYTHING, elementId: EXPR, ANYTHING }), DECLARATORS_AFTER; STMT_LIST; },
+        isLinearElementSimpleAndAlreadyBoundOnOppositeEdge = AST_CONTAINS_STRING("endBinding"),
+        isLinearElementSimpleAndAlreadyBound = EXPR,
+        isLinearElementSimple = EXPR,
+        unbindLinearElement = AST_CONTAINS_STRING("endBinding"),
+        getHoveredElementForBinding = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [isLinearElementSimpleAndAlreadyBoundOnOppositeEdge, unbindLinearElement]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getElementAtPositionForBinding = EXPR,
+        getAllElementsAtPositionForBinding = EXPR,
+        calculateFocusAndGap = (arg0, arg1, arg2, arg3) => { STMT_LIST; return ({ ANYTHING, gap: EXPR, ANYTHING }); STMT_LIST; },
+        updateBoundElements = (arg0, arg1, arg2) => { STMT_LIST; let DECLARATORS_BEFORE, {newSize: newSizeValue, simultaneouslyUpdated: simultaneouslyUpdatedValue} = EXPR, DECLARATORS_AFTER; STMT_LIST; },
+        doesNeedUpdate = EXPR,
+        getSimultaneouslyUpdatedElementIds = (arg0) => new Set(ARGS),
+        DECLARATORS_AFTER;
+    bindings:
+      [
+        getElementAtPositionForBinding,
+        getAllElementsAtPositionForBinding,
+        doesNeedUpdate,
+        getSimultaneouslyUpdatedElementIds,
+      ]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getSimultaneouslyUpdatedElementIds = (arg0) => new Set(ARGS),
+        getHeadingForElbowArrowSnap = EXPR,
+        getDistanceForBinding = EXPR,
+        bindPointToSnapToElementOutline = AST_CONTAINS_STRING("start"),
+        headingToMidBindPoint = EXPR,
+        avoidRectangularCorner = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [headingToMidBindPoint, avoidRectangularCorner]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        updateBoundPoint = (arg0, arg1, arg2, arg3, arg4) => { STMT_LIST; return EXPR.pointFromAbsoluteCoords(ARGS); STMT_LIST; },
+        calculateFixedPointForElbowArrowBinding = (arg0, arg1, arg2, arg3) => { STMT_LIST; return ({ ANYTHING, fixedPoint: EXPR, ANYTHING }); STMT_LIST; },
+        maybeCalculateNewGapWhenScaling = (arg0, arg1, arg2) => { STMT_LIST; return ({ ANYTHING, gap: EXPR, ANYTHING }); STMT_LIST; },
+        getElligibleElementForBindingElement = EXPR,
+        getLinearElementEdgeCoors = AST_CONTAINS_STRING("start"),
+        DECLARATORS_AFTER;
+    bindings: [maybeCalculateNewGapWhenScaling]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        fixBindingsAfterDeletion = EXPR,
+        newBoundElements = (arg0, arg1, arg2 = EXPR) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.filter(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [fixBindingsAfterDeletion]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        bindingBorderTest = (arg0, {x: xValue, y: yValue}, arg2, arg3, arg4) => { STMT_LIST; },
+        maxBindingGap = (arg0, arg1, arg2, arg3) => { STMT_LIST; return EXPR.max(ARGS); STMT_LIST; },
+        determineFocusDistance = AST_CONTAINS_STRING("diamond"),
+        determineFocusPoint = (arg0, arg1, arg2) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.map(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        bindingProperties = new Set(["boundElements","frameId","containerId","startBinding","endBinding"]),
+        boundElementsVisitor = AST_CONTAINS_STRING("boundElements"),
+        DECLARATORS_AFTER;
+    bindings: [determineFocusPoint, boundElementsVisitor]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        maxBindingGap = (arg0, arg1, arg2, arg3) => { STMT_LIST; return EXPR.max(ARGS); STMT_LIST; },
+        determineFocusDistance = AST_CONTAINS_STRING("diamond"),
+        determineFocusPoint = (arg0, arg1, arg2) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.map(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        bindingProperties = new Set(["boundElements","frameId","containerId","startBinding","endBinding"]),
+        boundElementsVisitor = AST_CONTAINS_STRING("boundElements"),
+        bindableElementsVisitor = AST_CONTAINS_STRING("frameId"),
+        BoundElement = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [bindableElementsVisitor, BoundElement]
+
+  - match: |
+      var BindableElement = class { static unbindAffected(e, t, update) { t && visit(e, t, i => { !i || i.isDeleted || visitBound(e, i, (n, r, id) => { id === t.id && update(i, { [r]: null }); }); }); } };
+    bindings: [BindableElement]

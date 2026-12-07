@@ -9,3 +9,12 @@ source_matches:
       };
     bindings:
       - distanceToRectanguloidElement
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        distanceToDiamondElement = (arg0, arg1) => { STMT_LIST; return EXPR.min(ARGS); STMT_LIST; },
+        distanceToEllipseElement = EXPR,
+        shouldEnableBindingForPointerEvent = EXPR,
+        isBindingEnabled = (arg0) => EXPR.isBindingEnabled,
+        DECLARATORS_AFTER;
+    bindings: [distanceToEllipseElement]

@@ -58,3 +58,26 @@ source_matches:
   - match: |
       var getActualMimeTypeFromImage = AST_CONTAINS_STRING("255 216 255 ");
     bindings: [getActualMimeTypeFromImage]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        isSupportedImageFileType = EXPR,
+        isSupportedImageFile = (arg0) => { STMT_LIST; let DECLARATORS_BEFORE, {type: typeValue} = EXPR, DECLARATORS_AFTER; STMT_LIST; },
+        loadSceneOrLibraryFromBlob = AST_CONTAINS_STRING("Error: invalid file"),
+        DECLARATORS_AFTER;
+    bindings: [isSupportedImageFileType, isSupportedImageFile]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getDataURL_sync = EXPR,
+        dataURLToFile = (arg0, arg1 = EXPR) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.indexOf(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [getDataURL_sync]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        createFile = EXPR,
+        normalizeFile = AST_CONTAINS_STRING(".excalidraw"),
+        blobToArrayBuffer = AST_CONTAINS_STRING("arrayBuffer"),
+        DECLARATORS_AFTER;
+    bindings: [createFile, normalizeFile, blobToArrayBuffer]

@@ -51,3 +51,13 @@ source_matches:
         isActiveToolNonLinearSnappable = (activeToolType) => EXPR,
         DECLARATORS_AFTER = null;
     bindings: [isActiveToolNonLinearSnappable]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getElementsCorners = AST_CONTAINS_STRING("ellipse"),
+        getReferenceElements = (arg0, arg1, arg2, arg3) => { STMT_LIST; return EXPR.filter(ARGS); STMT_LIST; },
+        getVisibleGaps = (arg0, arg1, arg2, arg3) => { STMT_LIST; return ({ ANYTHING, verticalGaps: EXPR, ANYTHING }); STMT_LIST; },
+        getGapSnaps = (arg0, arg1, arg2, arg3, arg4, arg5, arg6) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.getVisibleGaps(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        getReferenceSnapPoints = (arg0, arg1, arg2, arg3) => { STMT_LIST; return EXPR.flatMap(ARGS); STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [getReferenceElements]

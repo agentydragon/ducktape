@@ -56,3 +56,10 @@ source_matches:
   - match: |
       var parseClipboard = async (event, isPlainPaste=!1) => { STMT_LIST; return{text:parsedEventData.value}; };
     bindings: [parseClipboard]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        copyTextToSystemClipboard = AST_CONTAINS_STRING("Error copying to clipboard."),
+        copyTextViaExecCommand = AST_CONTAINS_STRING("12pt"),
+        DECLARATORS_AFTER;
+    bindings: [copyTextToSystemClipboard, copyTextViaExecCommand]

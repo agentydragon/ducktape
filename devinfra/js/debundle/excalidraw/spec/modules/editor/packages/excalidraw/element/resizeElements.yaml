@@ -32,3 +32,22 @@ source_matches:
         resizeSingleElement = AST_CONTAINS_STRING("scale"),
         DECLARATORS_AFTER = null;
     bindings: [getResizedOrigin]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        transformElements = AST_CONTAINS_STRING("rotation"),
+        rotateSingleElement = EXPR,
+        rescalePointsInElement = EXPR,
+        measureFontSizeFromWidth = (arg0, arg1, arg2) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.width, DECLARATORS_AFTER; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [rotateSingleElement]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        resizeSingleElement = AST_CONTAINS_STRING("scale"),
+        getNextSingleWidthAndHeightFromPointer = EXPR,
+        getNextMultipleWidthAndHeightFromPointer = EXPR,
+        resizeMultipleElements = EXPR,
+        dragSelectedElements = (arg0, arg1, arg2, arg3, arg4, arg5) => { STMT_LIST; EXPR.forEach(ARGS); STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [getNextMultipleWidthAndHeightFromPointer, resizeMultipleElements]
