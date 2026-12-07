@@ -18,7 +18,7 @@ Pivot checks already take host promises; `standard-globals` already covers `Math
 
 **Waiting on the owner:**
 
-- F (cached `__toESM`, Card/PickerHeading/HotkeyLabel/ExcalidrawLogo and every React component owner) and G (React factories): not approved. Proving them from bundle code instead of promising: G ~1,500–2,500 lines on top of B and C (needs a fact table on React's exports object); F needs `unreplaced-Object` (now in `standard-globals`) plus the same facts, ~2,000–3,000 lines on top of B.
+- F (cached `__toESM`, Card/PickerHeading/HotkeyLabel/ExcalidrawLogo and every React component owner) and G (React factories): not approved. Proving them from bundle code instead of promising: G ~1,500–2,500 lines on top of B and C (needs a fact table on React's exports object); F needs a stable `Object` binding and property facts plus the same function facts, ~2,000–3,000 lines on top of B.
 - B (pinned esbuild runtime exports): deferred; unblocks 1 owner (es6-promise-pool). Kept as infrastructure for G; `vendor-proofs-design`'s "lowered stand-in exports" would subsume it.
 - `utils` / `scene/Scene`: decided, stays in the chunk for now. Their blocker is a first call of a vendor require thunk (`ns=ra(i1())`, `is=ra(t1())`), which reorders the vendor body if moved; the modeling of that is imperfect.
 - Not planned: `new Random(Date.now())`, `Y(...)` registrations (shared-array order), DOM construction.
@@ -45,7 +45,7 @@ Scratch harness, never committed: a `js_test` moving each sampled unit (plus the
 
 - Filter fired on 77/93 probes. The proof refused all 77, each `unit N is not a local allocating declaration`. 0 false refusals; same verdict on every probe in both variants.
 - Bypass cost per filtered move: median +105 ms on `main.js` (946 → 1061 ms, 38 probes), +1 ms on `editor` (`chunk-PN7KOLDJ.js`, 39 probes). Unfiltered probes: no difference.
-- Full spec on devel: the filter never fires (70 linked checks, all `flagged=none`). The 49 refusals are back edges onto unclaimed units, e.g. Card's `E8=T(N())`. The may-throw classes surface once a spec claims those units (README [§ Full-spec refusals](../../integration/excalidraw/README.md#full-spec-refusals), bucket 3).
+- Full spec on devel: the filter never fires (70 linked checks, all `flagged=none`). The 49 refusals are back edges onto unclaimed units, e.g. Card's `E8=T(N())`. The may-throw classes surface once a spec claims those units (README [historical refusal buckets](../../integration/excalidraw/README.md#refusal-buckets-before-pruning)).
 - Tana web: bounded runs only (below); full-spec list pending from `tana-lean-run` (gaffer-private #1548). [Production inventory](../debug/production_app_inventory/README.md) shows `may throw ahead` as the per-run blocker of the entry peel (292 s/run), so per-move savings there are untested.
 
 ## Census
