@@ -1,9 +1,6 @@
-import { SandboxStatusTooltip } from "./status_tooltip";
+import { SandboxStatusTrigger } from "./status_tooltip";
 import { EnvironmentTargetSchema, type EnvironmentTarget } from "../../../proto/identity_pb";
-import {
-  CreateEnvironmentRequestSchema,
-  type EnvironmentDescriptor,
-} from "../../../environments/v1/environment_service_pb";
+import { CreateEnvironmentRequestSchema } from "../../../environments/v1/environment_service_pb";
 import { clone, create as createProto } from "@bufbuild/protobuf";
 import { DurationSchema } from "@bufbuild/protobuf/wkt";
 import {
@@ -23,7 +20,6 @@ import {
   Textarea,
   TextInput,
   Title,
-  Tooltip,
 } from "@mantine/core";
 import { IconDotsVertical } from "../ui/icons";
 import { type JSX, useEffect, useState } from "react";
@@ -35,10 +31,8 @@ import type { NewSandboxDefaults, SandboxPreset } from "../../app_service_pb";
 import { IdleSuspendField, IdleSuspendInput } from "./idle_suspend";
 import { ConfirmDelete, deletable, deleting, SuspendResume } from "./lifecycle";
 import { useRequiredSandboxesLive } from "./live";
-import { MarkGlyph } from "../ui/mark_glyph";
 import { placeholderSandboxName, sandboxNameError } from "./sandbox_name";
-import { podIp, sandboxSummary } from "./sandbox_status";
-import { SANDBOX_STATUS_MARKS } from "../ui/status_mark";
+import { podIp } from "./sandbox_status";
 import { TopbarTitle } from "../shell/topbar";
 import { WakeOnSendCheckbox } from "./wake_on_send";
 import { Disclosure, DisclosureBody } from "../../../../util/frontend/disclosure";
@@ -79,17 +73,6 @@ function defaultFields(defaults: NewSandboxDefaults): DefaultFields {
 }
 // The picked preset, in the URL like the sandbox page's tab, so a launch form can be linked to.
 const PRESET_PARAM = "preset";
-
-function StatusIcon({ row }: { row: EnvironmentDescriptor }): JSX.Element {
-  const summary = sandboxSummary(row);
-  return (
-    <Tooltip label={<SandboxStatusTooltip sandbox={row} />} multiline withArrow>
-      <span aria-label={summary.label} data-status={summary.kind}>
-        <MarkGlyph mark={SANDBOX_STATUS_MARKS[summary.kind]} size="small" />
-      </span>
-    </Tooltip>
-  );
-}
 
 export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX.Element {
   // The list is pushed; an action's own failure is what this holds.
@@ -370,7 +353,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
             return (
               <Table.Tr key={row.target!.name}>
                 <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
-                  <StatusIcon row={row} />
+                  <SandboxStatusTrigger sandbox={row} />
                 </Table.Td>
                 <Table.Td>
                   <Button variant="subtle" px="xs" onClick={() => onOpen(row.target!.name)}>

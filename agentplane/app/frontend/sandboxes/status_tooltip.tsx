@@ -1,6 +1,9 @@
-import { Fragment, type JSX } from "react";
+import { Fragment, type JSX, useEffect, useRef, useState } from "react";
+import { Popover } from "@mantine/core";
+import { MarkGlyph } from "../ui/mark_glyph";
+import { SANDBOX_STATUS_MARKS } from "../ui/status_mark";
 import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
-import { sandboxStatusRows } from "./sandbox_status";
+import { sandboxStatusRows, sandboxSummary } from "./sandbox_status";
 
 /** The status glyph's hover card; condition ages share a column across both resources. */
 export function SandboxStatusTooltip({ sandbox }: { sandbox: EnvironmentDescriptor }): JSX.Element {
@@ -48,5 +51,74 @@ export function SandboxStatusTooltip({ sandbox }: { sandbox: EnvironmentDescript
         )}
       </tbody>
     </table>
+  );
+}
+
+/** Hover previews status; clicking keeps it open for selection and copying. */
+export function SandboxStatusTrigger({
+  sandbox,
+  className,
+}: {
+  sandbox: EnvironmentDescriptor;
+  className?: string;
+}): JSX.Element {
+  const [mode, setMode] = useState<"hover" | "activated" | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const summary = sandboxSummary(sandbox);
+  const leave = () => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setMode((current) => (current === "hover" ? null : current)), 250);
+  };
+  const dismiss = () => {
+    window.clearTimeout(timer.current);
+    setMode(null);
+  };
+  return (
+    <Popover opened={mode !== null} onDismiss={dismiss} withArrow position="bottom" shadow="md">
+      <Popover.Target>
+        <button
+          type="button"
+          className={className}
+          data-status={summary.kind}
+          aria-label={`Sandbox status: ${summary.label}`}
+          aria-expanded={mode !== null}
+          onPointerEnter={(event) => {
+            if (event.pointerType !== "mouse") return;
+            window.clearTimeout(timer.current);
+            setMode((current) => current ?? "hover");
+          }}
+          onPointerLeave={leave}
+          onClick={(event) => {
+            event.stopPropagation();
+            window.clearTimeout(timer.current);
+            setMode((current) => (current === "activated" ? null : "activated"));
+          }}
+          style={{
+            display: "inline-flex",
+            flexShrink: 0,
+            padding: 0,
+            border: 0,
+            background: "none",
+            cursor: "pointer",
+          }}
+        >
+          <MarkGlyph mark={SANDBOX_STATUS_MARKS[summary.kind]} size="small" />
+        </button>
+      </Popover.Target>
+      <Popover.Dropdown
+        role="tooltip"
+        onPointerEnter={() => window.clearTimeout(timer.current)}
+        onPointerLeave={leave}
+        style={{
+          background: "var(--mantine-color-dark-7)",
+          color: "white",
+          fontSize: "var(--mantine-font-size-xs)",
+          userSelect: "text",
+        }}
+      >
+        <SandboxStatusTooltip sandbox={sandbox} />
+      </Popover.Dropdown>
+    </Popover>
   );
 }

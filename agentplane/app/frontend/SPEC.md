@@ -29,6 +29,10 @@ from Raw.
 [Notification settings](actions/push/README.md) control whether a browser can show these names
 in a notification.
 
+## Sandbox status
+
+Hover over a Sandbox status icon to preview its conditions. Click it to keep the details open for selection and copying; click outside or press Escape to close them.
+
 ## Environment identity
 
 The Sandbox Status tab shows the currently requested `spec.identity` name. Only a Sandbox whose

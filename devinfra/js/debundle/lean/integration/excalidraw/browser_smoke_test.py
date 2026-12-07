@@ -18,6 +18,7 @@ from starlette.responses import FileResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
+from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.asgi import serve_app_in_loop
 from testing.frontend_visual.context import deterministic_browser_context
 
@@ -581,7 +582,7 @@ def operations_overlay(editor_source: Path, runfiles: Runfiles) -> dict[str, Pat
 
 
 def save_startup_observations(original: object, split: object) -> None:
-    output = Path(os.environ["TEST_UNDECLARED_OUTPUTS_DIR"]) / "startup-observations.json"
+    output = undeclared_outputs_dir() / "startup-observations.json"
     output.write_text(json.dumps({"original": original, "split": split}, indent=2) + "\n")
 
 
@@ -661,11 +662,55 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
             ...domExceptionCodes, ["constructor", DOMException, true, false, true],
             [Symbol.toStringTag, "DOMException", false, false, true]]);
     })()</script>"""
+    deployment_check = """<script>(() => {
+        const check = (condition, assumption) => {
+            if (!condition) throw new Error("CoreJS editor startup assumption failed: " + assumption);
+        };
+        const root = document.getElementById("root");
+        check(document.querySelectorAll("#root").length === 1 && root.childNodes.length === 0 &&
+            root.ownerDocument === document && root.nodeType === 1, "one empty root element in the current document");
+        check(typeof document.createElement === "function" &&
+            document.createElement === Document.prototype.createElement, "Document.prototype.createElement");
+        check(globalThis === self && self === window && window.top === window, "top-level window aliases");
+        check(window.EXCALIDRAW_ASSET_PATH === "/" && window.EXCALIDRAW_EXPORT_SOURCE === undefined,
+            "editor asset and export globals");
+        check([typeof require, typeof DO_NOT_EXPORT_CRC, typeof Buffer, typeof define, typeof exports,
+            typeof module, typeof global].every(t => t === "undefined"), "absent module and CRC shims");
+        check(!("netscape" in window) && "ResizeObserver" in window && "showOpenFilePicker" in window,
+            "Chromium feature probes");
+        check(window.devicePixelRatio === 1, "devicePixelRatio");
+        check(Set.prototype.constructor === Set && typeof Object.getOwnPropertyDescriptor(Set.prototype, "add")?.value
+            === "function" && new Set(["a", "a"]).size === 1, "Set prototype and duplicate keys");
+        check(Array.prototype.constructor === Array && Array[Symbol.species] === Array &&
+            Array.prototype === Object.getPrototypeOf([]) &&
+            typeof Object.getOwnPropertyDescriptor(Array.prototype, "at")?.value === "function", "Array intrinsics");
+        check(typeof Element === "function" && Element === window.Element &&
+            typeof Object.getOwnPropertyDescriptor(Element.prototype, "replaceChildren")?.value === "function",
+            "Element.prototype.replaceChildren");
+        for (const [name, fn] of [["Object.assign", Object.assign], ["String.fromCharCode", String.fromCharCode]]) {
+            check(typeof fn === "function" && Object.getPrototypeOf(fn) === Function.prototype &&
+                !Object.hasOwn(fn, "apply"), name + " inherits Function.prototype.apply");
+        }
+        check(typeof Object.getOwnPropertyDescriptor(Function.prototype, "apply")?.value === "function",
+            "Function.prototype.apply data property");
+        check(typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ === "undefined" && typeof setImmediate === "undefined" &&
+            typeof MessageChannel === "function" && typeof setTimeout === "function" &&
+            typeof clearTimeout === "function", "React scheduler globals");
+        for (const key of ["AbortController", "requestAnimationFrame", "Promise", "Map", "Set", "WeakMap", "WeakSet"]) {
+            check(typeof Object.getOwnPropertyDescriptor(window, key)?.value === "function", "window." + key);
+        }
+        check(window.event === undefined && typeof performance === "object" &&
+            typeof performance.now === "function", "event and performance before initialization");
+        check(typeof Object.getOwnPropertyDescriptor(RegExp.prototype, Symbol.replace)?.value === "function" &&
+            Object.getOwnPropertyDescriptor(String.prototype, Symbol.split) === undefined, "string and regexp hooks");
+        check(new Uint8Array(new Uint32Array([1]).buffer)[0] === 1, "little-endian typed arrays");
+    })()</script>"""
     wrapper = tmp_path / "index.html"
     wrapper.write_text(
         html.replace(
             original_script,
             error_realm_check
+            + deployment_check
             + '<script type="module">import "./main.js"; globalThis.__finishDebundleStartup();</script>',
         )
     )
@@ -735,6 +780,16 @@ async def test_operations_split_editor(
     assert features["userAgent"]
     assert features["workerType"] == "function"
     assert features["clipboard"]["available"]
+    deployment = {
+        "random": startup_inputs["random"],
+        "now": startup_inputs["now"],
+        "platform": features["platform"],
+        "userAgent": features["userAgent"],
+        "workerType": features["workerType"],
+        "clipboard": features["clipboard"],
+        "arraySorts": array_sorts,
+    }
+    (undeclared_outputs_dir() / "deployment.json").write_text(json.dumps(deployment, indent=2) + "\n")
     assert startup["contexts"] == [{"canvas": 0, "kind": "2d", "filter": True}]
     sources = startup["imageSources"]
     assert len(sources) == 4

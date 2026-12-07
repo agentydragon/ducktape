@@ -1642,6 +1642,12 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_array_callbacks",
+    srcs = ["EsmSplit/CoreJS/ArrayCallbacks.lean"],
+    deps = [":corejs_value"],
+)
+
+lean_library(
     name = "corejs_array_includes",
     srcs = ["EsmSplit/CoreJS/ArrayIncludes.lean"],
     deps = [":corejs_value"],
@@ -1650,6 +1656,12 @@ lean_library(
 lean_library(
     name = "corejs_typed_arrays",
     srcs = ["EsmSplit/CoreJS/TypedArrays.lean"],
+    deps = [":corejs_value"],
+)
+
+lean_library(
+    name = "corejs_object_assign",
+    srcs = ["EsmSplit/CoreJS/ObjectAssign.lean"],
     deps = [":corejs_value"],
 )
 
