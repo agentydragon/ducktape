@@ -356,30 +356,10 @@
   flex-shrink: 0;
   width: var(--button-height);
   padding-inline: 0;
-  position: relative;
 }
 
 .agentplane-drafts-icon {
   display: block;
-}
-
-.agentplane-drafts-count {
-  position: absolute;
-  inset-block-end: 1px;
-  inset-inline-end: 0;
-  display: grid;
-  min-width: 14px;
-  height: 14px;
-  padding-inline: 3px;
-  place-items: center;
-  border: 1px solid var(--mantine-color-body);
-  border-radius: 999px;
-  background: var(--mantine-primary-color-filled);
-  color: var(--mantine-color-white);
-  font-size: 9px;
-  font-weight: 700;
-  line-height: 1;
-  pointer-events: none;
 }
 
 .agentplane-composer-draft-feedback {
@@ -389,33 +369,16 @@
   left: calc(100% + var(--mantine-spacing-xs));
   width: max-content;
   max-width: min(22rem, calc(100vw - 2rem));
-  padding: var(--mantine-spacing-xs);
   transform: translateY(-50%);
-  border: 1px solid var(--mantine-color-default-border);
-  border-radius: var(--mantine-radius-sm);
-  background: var(--mantine-color-body);
-  box-shadow: var(--mantine-shadow-sm);
-}
-
-.agentplane-drafts-sync-dot {
-  position: absolute;
-  inset-block-start: 4px;
-  inset-inline-end: 4px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--mantine-color-orange-light-color);
-}
-
-.agentplane-drafts-sync-dot[data-problem] {
-  background: var(--mantine-color-red-light-color);
 }
 
 @media (max-width: 760px) {
   .agentplane-composer-draft-feedback {
-    top: auto;
-    bottom: calc(100% + var(--mantine-spacing-xs));
-    left: 0;
+    position: fixed;
+    top: calc(3.5rem + var(--mantine-spacing-xs));
+    right: var(--mantine-spacing-xs);
+    bottom: auto;
+    left: auto;
     transform: none;
   }
 }

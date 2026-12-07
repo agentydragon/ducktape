@@ -19,12 +19,8 @@
   height: 0.6875rem;
 }
 
-/* The backlog badge sits at the status mark's lower-right corner in both thread rows and the
-   topbar. The ring keeps it legible over the mark. */
-.agentplane-thread-status-indicator .agentplane-thread-list-row-notices {
-  position: absolute;
-  right: -0.375rem;
-  bottom: -0.375rem;
+/* Mantine Indicator positions the badge; these values keep its count legible at glyph size. */
+.agentplane-thread-list-row-notices {
   height: 0.5875rem;
   min-width: 0.5875rem;
   padding: 0 0.1rem;

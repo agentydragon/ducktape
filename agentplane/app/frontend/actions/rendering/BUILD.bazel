@@ -297,6 +297,7 @@ ts_library(
         "//:node_modules/zod",
         "//agentplane/action_service/api/contracts:operator_action_service_pb",
         "//agentplane/app/frontend/ui:line",
+        "//util/frontend:disclosure",
     ],
 )
 
@@ -385,6 +386,7 @@ ts_library(
         "//:node_modules/react",
         "//:node_modules/zod",
         "//agentplane/app/frontend/ui:line",
+        "//util/frontend:disclosure",
     ],
 )
 
@@ -499,6 +501,7 @@ ts_library(
         "//agentplane/app/frontend/ui:line",
         "//agentplane/app/frontend/ui:text_block",
         "//util/frontend:clamped_block",
+        "//util/frontend:disclosure",
         "//util/frontend:markdown",
     ],
 )
