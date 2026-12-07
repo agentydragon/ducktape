@@ -246,7 +246,7 @@ func TestSubscribeToARetiredInboxExitsRefusedNamingTheCode(t *testing.T) {
 	servicer := &notificationsServer{err: status.Error(codes.FailedPrecondition, "inbox is retired")}
 	code, stdout, stderr := invoke(notificationsEnv(serveNotifications(t, servicer)), append(subscribeArgs(), "--json")...)
 	got := errorOf(t, stderr)
-	if code != 1 || stdout != "" || got.Code != "FAILED_PRECONDITION" || got.HTTPStatus != nil || got.Message != "inbox is retired" {
+	if code != 1 || stdout != "" || got.Code != "FAILED_PRECONDITION" || got.Message != "inbox is retired" {
 		t.Errorf("exit %d, stdout %q, envelope %+v; want exit 1 naming FAILED_PRECONDITION, not the 400 it arrives as", code, stdout, got)
 	}
 }

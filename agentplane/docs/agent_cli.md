@@ -229,7 +229,7 @@ Credential scope:
 Action, Session, Notification and Egress RPC failures use the returned gRPC status code and message.
 The proxy and sidecar use a single JSON `X-Agentplane-Egress` header on HTTP refusals
 ([egress spec](../egress/SPEC.md)). Error envelopes use the same
-gRPC status vocabulary; gRPC calls leave `http_status` null. They appear
+gRPC status vocabulary. They appear
 as one line of JSON on stderr under `--json`:
 
 ```json
@@ -238,8 +238,6 @@ as one line of JSON on stderr under `--json`:
     "code": "NOT_FOUND",
     "message": "action request not found",
     "source": "grpc",
-    "http_status": null,
-    "reason": null,
     "retry_after_seconds": null
   }
 }
@@ -248,7 +246,7 @@ as one line of JSON on stderr under `--json`:
 `source` is `grpc` for gRPC failures, whose status and message may originate in the service or
 its transport, or `client` for CLI errors. Direct HTTP callers can decode the diagnostic header
 as JSON. grpc-go can embed a CONNECT refusal, including headers and body, in its transport error
-message. The CLI preserves that message and leaves `reason` null. In text mode the same fields
+message. The CLI preserves that message. In text mode the same fields
 print as one line. `retry_after_seconds` is the `google.rpc.RetryInfo` delay.
 `NOT_FOUND` exits `5`; `ALREADY_EXISTS` and `ABORTED` exit `4`; `RESOURCE_EXHAUSTED`,
 `UNAVAILABLE` and `DEADLINE_EXCEEDED` exit `3`; other service errors exit `1`.

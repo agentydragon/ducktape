@@ -57,8 +57,6 @@ type APIError struct {
 	Code              string          `json:"code"`
 	Message           string          `json:"message"`
 	Source            string          `json:"source"`
-	HTTPStatus        *int            `json:"http_status"`
-	Reason            *string         `json:"reason"`
 	RetryAfterSeconds *int            `json:"retry_after_seconds"`
 	ResumeEligibility json.RawMessage `json:"resume_eligibility,omitempty"`
 	WakeAssessment    json.RawMessage `json:"wake_assessment,omitempty"`
