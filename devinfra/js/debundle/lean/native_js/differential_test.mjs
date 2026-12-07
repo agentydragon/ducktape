@@ -97,7 +97,7 @@ function filesUnder(path) {
   return files;
 }
 
-const syntheticFiles = ["lexical", "scopes", "modern"].map((name) =>
+const syntheticFiles = ["lexical", "scopes", "modern", "lexer_lookahead"].map((name) =>
   fileURLToPath(new URL(`./testdata/${name}.mjs.txt`, import.meta.url))
 );
 const runfilePaths = (process.env.CORPUS_FILES ?? "").split(/\s+/).filter(Boolean);
