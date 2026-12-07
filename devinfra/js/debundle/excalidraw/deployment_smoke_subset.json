@@ -28,22 +28,22 @@
     {
       "chunk": "locale_en",
       "module": "packages/excalidraw/locales/en",
-      "bindings": ["englishTranslations"]
+      "bindings": ["labels"]
     },
     {
       "chunk": "locale_percentages",
       "module": "packages/excalidraw/locales/percentages",
-      "bindings": ["percentages"]
+      "bindings": ["englishPercentage"]
     },
     {
       "chunk": "package_runtime",
       "module": "generated/package_runtime",
-      "bindings": ["publicField"]
+      "bindings": ["defineProperty"]
     },
     {
       "chunk": "chunk-BLPUKQJE",
       "module": "generated/esbuild_runtime",
-      "bindings": ["toESM"]
+      "bindings": ["createObject"]
     }
   ]
 }
