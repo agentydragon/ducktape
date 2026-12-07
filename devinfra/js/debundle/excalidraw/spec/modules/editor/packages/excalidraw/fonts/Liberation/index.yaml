@@ -1,0 +1,11 @@
+# Upstream: packages/excalidraw/fonts/Liberation/index.ts (Excalidraw v0.18.1).
+# The bundle lowers the WOFF2 default imports to URL strings.
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        LiberationSansRegular = "./fonts/Liberation/LiberationSans-Regular.woff2",
+        LiberationFontFaces = [{ uri: LiberationSansRegular }],
+        DECLARATORS_AFTER = null;
+    bindings:
+      - LiberationSansRegular
+      - LiberationFontFaces

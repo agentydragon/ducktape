@@ -1,0 +1,11 @@
+# Upstream: packages/excalidraw/fonts/Lilita/index.ts (Excalidraw v0.18.1).
+# The bundle lowers the WOFF2 default imports to URL strings.
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        LilitaLatin = "./fonts/Lilita/Lilita-Regular-i7dPIFZ9Zz-WBtRtedDbYEF8RXi4EwQ.woff2",
+        LilitaLatinExt = "./fonts/Lilita/Lilita-Regular-i7dPIFZ9Zz-WBtRtedDbYE98RXi4EwSsbg.woff2",
+        DECLARATORS_AFTER = null;
+    bindings:
+      - LilitaLatin
+      - LilitaLatinExt

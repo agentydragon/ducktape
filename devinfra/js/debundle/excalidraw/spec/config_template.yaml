@@ -67,6 +67,14 @@ import_order:
     - packages/excalidraw/frame
     - packages/excalidraw/element/showselectedshapeactions
     - packages/excalidraw/element/elementlink
+    - packages/excalidraw/fonts/cascadia/index
+    - packages/excalidraw/fonts/comicshanns/index
+    - packages/excalidraw/fonts/excalifont/index
+    - packages/excalidraw/fonts/liberation/index
+    - packages/excalidraw/fonts/lilita/index
+    - packages/excalidraw/fonts/nunito/index
+    - packages/excalidraw/fonts/virgil/index
+    - packages/excalidraw/fonts/xiaolai/index
   main:
     - packages/excalidraw/renderer/rendersnaps
     - vendor/jotai/esm/vanilla

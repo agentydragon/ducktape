@@ -1,0 +1,17 @@
+# Upstream: packages/excalidraw/fonts/ComicShanns/index.ts (Excalidraw v0.18.1).
+# The bundle lowers the WOFF2 default imports to URL strings.
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        ComicShannsSubset0 = "./fonts/ComicShanns/ComicShanns-Regular-279a7b317d12eb88de06167bd672b4b4.woff2",
+        ComicShannsSubset1 = "./fonts/ComicShanns/ComicShanns-Regular-fcb0fc02dcbee4c9846b3e2508668039.woff2",
+        ComicShannsSubset2 = "./fonts/ComicShanns/ComicShanns-Regular-dc6a8806fa96795d7b3be5026f989a17.woff2",
+        ComicShannsSubset3 = "./fonts/ComicShanns/ComicShanns-Regular-6e066e8de2ac57ea9283adb9c24d7f0c.woff2",
+        ComicShannsFontFaces = AST_CONTAINS_STRING("U+20-7e,U+a1-a6,U+a8,U+ab-ac,U+af-b1,U+b4,U+b8,U+bb-bc,U+bf-cf,U+d1-d7,U+d9-de,U+e0-ef,U+f1-f7,U+f9-ff,U+131,U+152-153,U+2c6,U+2da,U+2dc,U+2013-2014,U+2018-201a,U+201c-201d,U+2020-2022,U+2026,U+2039-203a,U+2044,U+20ac,U+2191,U+2193,U+2212"),
+        DECLARATORS_AFTER = null;
+    bindings:
+      - ComicShannsSubset0
+      - ComicShannsSubset1
+      - ComicShannsSubset2
+      - ComicShannsSubset3
+      - ComicShannsFontFaces
