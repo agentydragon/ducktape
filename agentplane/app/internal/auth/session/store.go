@@ -11,6 +11,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 )
 
 const SessionUpdatesChannel = "agentplane_operator_sessions"
@@ -107,7 +109,7 @@ func (s *Store) Read(ctx context.Context, id ID) (*Record, error) {
 			return nil, err
 		}
 		if err == nil {
-			if err := notifySessions(ctx, tx); err != nil {
+			if err := postgres.Notify(ctx, tx, SessionUpdatesChannel, ""); err != nil {
 				return nil, err
 			}
 		}
@@ -247,7 +249,7 @@ func (s *Store) CompleteLogin(ctx context.Context, pendingID ID, payload map[str
 	if err != nil {
 		return "", false, err
 	}
-	if err := notifySessions(ctx, tx); err != nil {
+	if err := postgres.Notify(ctx, tx, SessionUpdatesChannel, ""); err != nil {
 		return "", false, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -327,15 +329,9 @@ func mergeLoginAttempts(current, before, after map[string]Attempt) map[string]At
 
 // Terminate deletes the row and notifies watchers in the same transaction.
 func (s *Store) Terminate(ctx context.Context, id ID) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err := deleteAndNotify(ctx, tx, string(id)); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
+		return deleteAndNotify(ctx, tx, string(id))
+	})
 }
 
 func deleteAndNotify(ctx context.Context, tx *sql.Tx, id string) error {
@@ -347,12 +343,7 @@ func deleteAndNotify(ctx context.Context, tx *sql.Tx, id string) error {
 	if err != nil || count == 0 {
 		return err
 	}
-	return notifySessions(ctx, tx)
-}
-
-func notifySessions(ctx context.Context, tx *sql.Tx) error {
-	_, err := tx.ExecContext(ctx, `SELECT pg_notify($1, '')`, SessionUpdatesChannel)
-	return err
+	return postgres.Notify(ctx, tx, SessionUpdatesChannel, "")
 }
 
 // UntilTerminated returns when a row is deleted or expires, observing database notifications.
