@@ -27,10 +27,19 @@ private def comparableItem (item : ModuleItem) : ModuleItem :=
     taggedQuasi := fun t => pure { t with templateBinding := none }
   } item
 
+private structure CanonicalBinderIndex where
+  index : Nat
+  deriving BEq
+
+private structure NestedBindingSite where
+  identifierPosition : Nat
+  binder : CanonicalBinderIndex
+  deriving BEq
+
 private structure BinderSites where
   nextSite : Nat := 0
-  numbers : Std.HashMap Nat Nat := {}
-  sites : Array (Nat × Nat) := #[]
+  numbers : Std.HashMap Nat CanonicalBinderIndex := {}
+  sites : Array NestedBindingSite := #[]
 
 private partial def binderSites (found : BinderSites) (node : Node) : Except String BinderSites := do
   match node with
@@ -38,10 +47,12 @@ private partial def binderSites (found : BinderSites) (node : Node) : Except Str
     let next := { found with nextSite := found.nextSite + 1 }
     if id.binding != some .nested then return next
     let some binder := id.binder | throw s!"nested identifier `{id.name}` has no binder"
-    let (number, numbers) := match found.numbers[binder]? with
-      | some n => (n, found.numbers)
-      | none => (found.numbers.size, found.numbers.insert binder found.numbers.size)
-    return { next with numbers := numbers, sites := found.sites.push (found.nextSite, number) }
+    let (index, numbers) := match found.numbers[binder]? with
+      | some index => (index, found.numbers)
+      | none =>
+        let index : CanonicalBinderIndex := ⟨found.numbers.size⟩
+        (index, found.numbers.insert binder index)
+    return { next with numbers := numbers, sites := found.sites.push ⟨found.nextSite, index⟩ }
   | _ => node.children.foldlM binderSites found
 
 /-- With matching syntax, nested identifiers must occur at the same sites and
