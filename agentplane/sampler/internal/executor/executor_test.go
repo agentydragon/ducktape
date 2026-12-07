@@ -1451,11 +1451,41 @@ func claimedExecutorStore(t *testing.T) (*sessionstore.Store, sessionstore.Owner
 	return store, owner
 }
 
+func TestEffectJournalWaitsPastFiveSecondsForConversationLock(t *testing.T) {
+	store, owner := claimedExecutorStore(t)
+	client := &execfake.Client{}
+	e := newFakeExecutor(t, store, owner, client, fakeExecutorConfig{rpcTimeout: 30 * time.Second, effectJournalTimeout: 10 * time.Second})
+	if _, err := e.transport.EnsureSession(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := store.DB().BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	client.OnReadProcess = func(context.Context, *executorpb.ReadProcessRequest) (*executorpb.ReadProcessResponse, error) {
+		if _, err := tx.ExecContext(t.Context(), "SELECT id FROM sampler_conversation WHERE id=$1 FOR UPDATE", owner.ConversationID); err != nil {
+			return nil, err
+		}
+		go func() {
+			time.Sleep(5200 * time.Millisecond)
+			_ = tx.Rollback()
+		}()
+		return &executorpb.ReadProcessResponse{Status: execfake.CompletedStatus()}, nil
+	}
+	result, err := e.transport.Read(t.Context(), transport.ReadRequest{ProcessID: "test-process", MaxBytes: 1024})
+	if err != nil || result.Outcome != transport.Completed {
+		t.Fatalf("read after lock release = %+v, %v; want completed", result, err)
+	}
+	assertNoUnresolvedNestedIntents(t, store, owner)
+}
+
 type fakeExecutorConfig struct {
-	scope             *executorpb.ExecutionScope
-	rpcTimeout        time.Duration
-	initializeTimeout time.Duration
-	reconnectTimeout  time.Duration
+	scope                *executorpb.ExecutionScope
+	rpcTimeout           time.Duration
+	effectJournalTimeout time.Duration
+	initializeTimeout    time.Duration
+	reconnectTimeout     time.Duration
 }
 
 func newFakeExecutor(t *testing.T, store *sessionstore.Store, owner sessionstore.Owner, client *execfake.Client, configs ...fakeExecutorConfig) *Executor {
@@ -1516,6 +1546,7 @@ func newFakeExecutor(t *testing.T, store *sessionstore.Store, owner sessionstore
 		Client: client, Journal: bindings, Bindings: bindings, ProcessChanges: processChanges,
 		Scope: config.scope, Lifetime: t.Context(), InitialSessionID: initialSessionID,
 		RPCTimeout: config.rpcTimeout, InitializeTimeout: config.initializeTimeout, ReconnectTimeout: config.reconnectTimeout,
+		EffectJournalTimeout: config.effectJournalTimeout,
 	})
 	t.Cleanup(func() { _ = executor.close() })
 	return executor

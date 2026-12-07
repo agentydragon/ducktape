@@ -54,6 +54,7 @@ type Settings struct {
 	ProviderAttemptBudget                  *int                        `json:"provider_attempt_budget,omitempty"`
 	TurnTimeoutSeconds                     *int                        `json:"turn_timeout_seconds,omitempty"`
 	RPCTimeoutSeconds                      int                         `json:"rpc_timeout_seconds"`
+	EffectJournalTimeoutSeconds            *int                        `json:"effect_journal_timeout_seconds,omitempty"`
 	CodeModeObservationTimeoutSeconds      *int                        `json:"code_mode_observation_timeout_seconds,omitempty"`
 	ExecutorInitializeTimeoutSeconds       *int                        `json:"executor_initialize_timeout_seconds,omitempty"`
 	ExecutorReconnectTimeoutSeconds        *int                        `json:"executor_reconnect_timeout_seconds,omitempty"`
