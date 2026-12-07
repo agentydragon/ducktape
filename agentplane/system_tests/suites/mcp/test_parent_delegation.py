@@ -20,7 +20,7 @@ from agentplane.app.testing.client import Client
 from agentplane.native.codex.testing import responses_sse
 from agentplane.proto import session_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
-from agentplane.system_tests.driver.action_cli import CLI, submission
+from agentplane.system_tests.driver.action_cli import CLI, json_command, submission
 from agentplane.system_tests.driver.agent import Agent
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.identity import get_identity
@@ -35,10 +35,6 @@ from agentplane.testing.scripted_model import ModelRequest, ScriptedModel, Shell
 pytest_plugins = ("agentplane.system_tests.deployment.pytest_plugin", "agentplane.system_tests.app_fixtures")
 
 _SESSION_ACTIONS = {"create", "submit_input", "observe_input", "get", "read_turns", "cancel_input", "interrupt_turn"}
-
-
-def _command(*args: str) -> str:
-    return shlex.join([CLI, "--json", *args])
 
 
 def _text_command(*args: str) -> str:
@@ -115,7 +111,7 @@ class ParentCli:
         self, group: str, action: str, arguments: dict[str, Any]
     ) -> action_service_pb2.ActionRequest:
         title = f"Parent delegation acceptance: {group}/{action}"
-        output = await self.run(_command(*submission(group, action, arguments, title=title, wait=True)))
+        output = await self.run(json_command(*submission(group, action, arguments, title=title, wait=True)))
         receipt = _receipt(output)
         assert receipt.action.group == group
         assert receipt.action.name == action
@@ -127,7 +123,7 @@ class ParentCli:
         return receipt
 
     async def read_action_policy(self) -> action_service_pb2.CallerActionPolicy:
-        output = await self.run(_command("actions", "policy"))
+        output = await self.run(json_command("actions", "policy"))
         policy = action_service_pb2.CallerActionPolicy()
         json_format.Parse(one(line for line in output.splitlines() if line.startswith("{")), policy)
         return policy
@@ -195,7 +191,7 @@ async def test_parent_session_delegates_through_the_action_cli(
     }
     assert session_actions == _SESSION_ACTIONS
 
-    show_output = await cli.run(_command("actions", "show", "environments/list"))
+    show_output = await cli.run(json_command("actions", "show", "environments/list"))
     listed_action = one(_json_lines(show_output))
     assert listed_action["name"] == "list"
     assert "limit" in listed_action["inputSchema"]["properties"]

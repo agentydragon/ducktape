@@ -24,7 +24,7 @@ from pydantic import AnyUrl
 
 from agentplane.mcp_edge.api.connection import connection_service_pb2
 from agentplane.proto import identity_pb2
-from agentplane.system_tests.driver.operator_login import LoginBlockedError
+from agentplane.system_tests.driver.operator_login import LoginBlockedError, url_origin
 
 REDIRECT_URI = "http://127.0.0.1:49152/test-mcp-callback"
 
@@ -54,10 +54,6 @@ class ExternalMCPSession:
             raise LoginBlockedError(f"External MCP tool request failed: {error_type}; details withheld") from None
 
 
-def _origin(url: httpx.URL) -> httpx.URL:
-    return url.copy_with(path="/", query=None, fragment=None)
-
-
 def _require(condition: bool, message: str) -> None:
     __tracebackhide__ = True
     if not condition:
@@ -82,9 +78,9 @@ async def _authorize(
     upstream_browser: httpx.AsyncClient,
 ) -> AuthorizationCodeResult:
     __tracebackhide__ = True
-    authorization, edge = httpx.URL(url), _origin(httpx.URL(server))
+    authorization, edge = httpx.URL(url), url_origin(httpx.URL(server))
     _require(
-        _origin(authorization) == edge and authorization.path == "/authorize",
+        url_origin(authorization) == edge and authorization.path == "/authorize",
         "MCP authorization did not use the configured edge",
     )
     expected_state = _query(authorization, "state")
@@ -92,7 +88,8 @@ async def _authorize(
     _require(enrolled.status_code == 302, "MCP authorization did not redirect to consent")
     consent = enrolled.url.join(enrolled.headers["location"])
     _require(
-        _origin(consent) == _origin(operator.base_url) and consent.fragment.startswith("/connection-enrollments/"),
+        url_origin(consent) == url_origin(operator.base_url)
+        and consent.fragment.startswith("/connection-enrollments/"),
         "MCP consent did not use the configured operator app",
     )
     handle = consent.fragment.removeprefix("/connection-enrollments/")
@@ -195,7 +192,7 @@ async def connected_session(
                 if str(response.request.url) == server and response.status_code == 401:
                     metadata = extract_resource_metadata_from_www_auth(response)
                     _require(
-                        metadata is not None and _origin(httpx.URL(metadata)) == _origin(httpx.URL(server)),
+                        metadata is not None and url_origin(httpx.URL(metadata)) == url_origin(httpx.URL(server)),
                         "MCP challenge did not advertise discovery on the deployed edge",
                     )
                     discovery_advertised = True

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import shlex
 from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
@@ -16,15 +15,11 @@ from agentplane.app.testing.client import Client
 from agentplane.environments.v1 import environment_service_pb2
 from agentplane.proto import session_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
-from agentplane.system_tests.driver.action_cli import CLI, submission
+from agentplane.system_tests.driver.action_cli import json_command, submission
 from agentplane.system_tests.driver.agent import Agent
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.testing.scripted_model import ModelRequest, ScriptedModel, ShellCall, Text
-
-
-def cli_command(*args: str) -> str:
-    return shlex.join([CLI, "--json", *args])
 
 
 def _action_receipt(request: ModelRequest[Any], call_id: str) -> action_service_pb2.ActionRequest:
@@ -42,7 +37,7 @@ async def play_cli_turn(model: ScriptedModel[Any], *args: str) -> action_service
     with tracer.start_as_current_span("system_test.mcp.turn"):
         call_id = f"agentplane-{uuid4().hex[:8]}"
         request = await model.request()
-        await model.reply(request, ShellCall(call_id=call_id, command=cli_command(*args)))
+        await model.reply(request, ShellCall(call_id=call_id, command=json_command(*args)))
         request = await model.request()
         await model.reply(request, Text("Done."))
         return _action_receipt(request, call_id)
@@ -81,7 +76,7 @@ class ScriptedAgent:
     async def run(self, *args: str) -> action_service_pb2.ActionRequest:
         """Run `agentplane --json ARGS` in the session and return its receipt."""
         async with asyncio.TaskGroup() as turns:
-            turns.create_task(self.agent.run(f"Run {cli_command(*args)}"))
+            turns.create_task(self.agent.run(f"Run {json_command(*args)}"))
             # The TaskGroup waits for the turn to finish before this returns.
             return await play_cli_turn(self.model, *args)
 
@@ -97,7 +92,7 @@ class ScriptedAgent:
             async with asyncio.TaskGroup() as turns:
                 turns.create_task(self.agent.run("Show the Action policy for this Identity."))
                 request = await self.model.request()
-                await self.model.reply(request, ShellCall(call_id=call_id, command=cli_command("actions", "policy")))
+                await self.model.reply(request, ShellCall(call_id=call_id, command=json_command("actions", "policy")))
                 response = await self.model.request()
                 output = one(output for output in response.tool_outputs if output.call_id == call_id)
                 line = one(line for block in output.blocks for line in block.splitlines() if line.startswith("{"))
