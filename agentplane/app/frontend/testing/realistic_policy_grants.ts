@@ -193,7 +193,7 @@ const definitions: [string, JsonValue[]][] = [
     ],
   ],
   [
-    "kubernetes-diagnostics",
+    "kubernetes-account-shared-diagnostics-for-coding-environments",
     [
       {
         type: "egress",

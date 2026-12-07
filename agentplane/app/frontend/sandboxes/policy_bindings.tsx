@@ -176,26 +176,14 @@ export function PolicyBindingsSection({
           No grants from this Sandbox.
         </Text>
       )}
-      {subjectKind === "identity" &&
-        sandboxGrants?.map((binding) => (
-          <Group key={binding.identity?.uid} justify="space-between">
-            <Stack gap={0}>
-              <Text size="sm">{binding.spec?.policySets.join(", ")}</Text>
-              <Text size="xs" c="dimmed">
-                {binding.identity?.name}
-              </Text>
-            </Stack>
-            <Button
-              size="compact-xs"
-              color="red"
-              variant="light"
-              aria-label={`Revoke ${binding.identity?.name}`}
-              onClick={() => void revoke(binding)}
-            >
-              Revoke
-            </Button>
-          </Group>
-        ))}
+      {subjectKind === "identity" && resources && sandboxGrants && sandboxGrants.length > 0 && (
+        <BindingsTable
+          bindings={sandboxGrants}
+          policySets={resources.sets}
+          onRevoke={(binding) => void revoke(binding)}
+          subjectKind={subjectKind}
+        />
+      )}
       {subjectKind === "ServiceAccount" && resources && (
         <BindingsTable
           bindings={resources.bindings}

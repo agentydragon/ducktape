@@ -223,6 +223,16 @@ missing selected PolicySet still shows "Refused".
 The Policies table displays the conditions delivered by the PolicyService binding watch.
 Action rule details come from the Action Service's current effective-policy view.
 Egress catalog details come from PolicyService diagnostics.
+Each PolicySet name previews up to two of its rules on hover or keyboard focus. Activating a name
+opens that set's full details inline; activating it again or pressing Escape closes the details.
+Only one PolicySet opens at a time, and egress labels apply only to diagnostics matching the
+watched PolicySet UID and generation.
+
+Expanded PolicySet details render each configured rule's scope as structured fields, with the full
+rule JSON available on request. A configured rule does not establish effective access; bindings
+and runtime policy determine which rules apply. Compact previews mark omitted scope and retain the
+caller-supplied egress diagnostic for the matching PolicySet version. Egress details show
+credential metadata and presentation targets, never credential values.
 
 ## Tool calls
 
