@@ -131,6 +131,21 @@ The [initializer effects test](../initializer_effects_test.mjs) observes reorder
 
 Plug into `localPivotOk`/`completionChecked` (enum reads its own `var`: `varPivot` path). Fuel: per-unit fuel is unchanged by moves (`runUnits` gives each unit the same `n`); below `bound` the result is `.fuel` in both orders. Size: ~400 lines, 4 files. Excalidraw editor: `Dn` (`charWidth`), `O8`, enum `H8`, memoizers `DM`, `K_`; `nn` (`self`/`top`) and main `hw` (React version) read the host and stay out.
 
+### Array spread of dense tables
+
+Own array indices establish its entries. Spread still reads the array's
+`[Symbol.iterator]` and the iterator's `next`, which are writable, and a custom
+iterator can run code or yield other values. `standard-globals` supplies
+neither iterator fact. Advancing a dense array spread would need to check its
+source and iterator state in the linked prefixes at both positions.
+
+The [array spread fixture](../fixtures/array_spread/) extracts a dense extension
+table and a spread into separate modules. The worker depends on the module
+that patches its iterator, preserving the patch before the spread. The
+[initializer effects test](../initializer_effects_test.mjs) checks the resulting
+log and exports in Node, then requests an import order that runs the spread
+before the patch and checks that Operations refuses it.
+
 ### D2. Intrinsic collections with an array-literal argument (host promises)
 
 No-argument `new X()` runs ahead under `standard-globals` (`unreplaced-{WeakMap,Map,Set,WeakSet}`, [`IntrinsicInitializer.lean`](../../EsmSplit/CoreJS/IntrinsicInitializer.lean)). `new X([…])` iterates its argument: promises on `Array.prototype[Symbol.iterator]`, `%ArrayIteratorPrototype%.next`, `Set.prototype.add`, `Map.prototype.set` (all writable), and a model of the entries. ~250 lines. Owner decision.

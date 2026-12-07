@@ -2,7 +2,7 @@
 // observable, so moving the initializer ahead of the log reverses two events.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
@@ -136,4 +136,38 @@ test("refuse advancing an enum IIFE ahead of a bundle write to Object.prototype"
     result.verdict.refusal.scheduleFailure.movedUnits.map(({ id }) => id),
     [2]
   );
+});
+
+test("extract a dense extension table spread with the iterator patch still ahead of it", () => {
+  const fixture = path.join(import.meta.dirname, "fixtures", "array_spread");
+  const entry = path.join(fixture, "entry.mjs");
+  const operations = JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8"));
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "extension-table-"));
+  function split(name) {
+    const log = path.join(dir, name + ".json");
+    const out = path.join(dir, name);
+    writeFileSync(log, JSON.stringify(operations));
+    const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "standard-globals", entry, log, out], {
+      encoding: "utf8",
+    });
+    assert.ifError(run.error);
+    return { run, out, verdict: JSON.parse(run.stdout) };
+  }
+
+  const accepted = split("ordered");
+  assert.equal(accepted.run.status, 0, accepted.run.stdout + accepted.run.stderr);
+  assert.deepEqual(accepted.verdict.modules.toSorted(), ["entry.mjs", "extensions.mjs", "formats.mjs", "iterator.mjs"]);
+  const before = observeModule(entry);
+  assert.deepEqual(before, {
+    output: "iterate extensions\n",
+    exports: { formats: ["png", "jpeg", "avif"] },
+  });
+  assert.deepEqual(observeModule(path.join(accepted.out, "entry.mjs")), before);
+
+  operations[0].imports = { "entry.mjs": ["formats.mjs", "iterator.mjs", "extensions.mjs"] };
+  operations[0].moves[2].importOrder = ["extensions.mjs"];
+  const refused = split("advanced");
+  assert.equal(refused.run.status, 1, refused.run.stdout + refused.run.stderr);
+  assert.match(refused.verdict.reason, /cannot exchange units 2 and 3/);
+  assert.equal(existsSync(refused.out), false);
 });
