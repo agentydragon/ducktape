@@ -682,10 +682,8 @@ def build_operations_split(
     }
     assert set(actual) == authored
     fixture = resolve(runfiles, os.environ["EXCALIDRAW_ACCEPTED_PLACEMENTS"])
-    for row in json.loads(fixture.read_text()):
-        owner = (row["chunk"], row["owner"])
-        missing = set(row["units"]) - actual.get(owner, set())
-        assert not missing, f"CLI skipped previously accepted {owner}: {sorted(missing)}"
+    pinned = {(row["chunk"], row["owner"]): set(row["units"]) for row in json.loads(fixture.read_text())}
+    assert actual == pinned, "update the placement pin for every change to an accepted owner or its source units"
 
     def output_files(tree: Path) -> dict[str, Path]:
         return {file.relative_to(tree).as_posix(): file for file in tree.rglob("*") if file.is_file()}
