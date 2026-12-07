@@ -1068,6 +1068,47 @@ def decodeOperationsModule (name : String) (nodes : Array ESTree.TopLevel) (base
     name nodes base).mapError StructuralRefusal.reason
   return (parsed.numbered name base, parsed.templates)
 
+/-- Select the captured member, the conditional writer calling it, and an exported
+sequence-bodied wrapper calling the writer. Selection controls *which* source rows
+to lower. The decoder keeps the original expressions, parameters and scopes. -/
+private def fieldHelperRows? (nodes : Array ESTree.TopLevel) (exports : List (String × String))
+    (base : Nat) : Option (Std.HashSet Nat) := do
+  let declarations := nodes.zipIdx.filterMap fun (node, i) => do
+    let #[{ id := .identifier id, init := some e, .. }] := ESTreeUnits.declarators node | none
+    guard (id.declares && id.binding == some .module)
+    return (id.name, e, base + i)
+  let (capture, _, c) ← declarations.find? fun (_, e, _) => e matches
+    .member ⟨.identifier { name := "Object", binding := some .global, .. }, .identifier { name := "defineProperty", .. }, false⟩
+  let (writer, _, w) ← declarations.find? fun (_, e, _) =>
+    match e with
+    | .arrow { body := .expression (.conditional (.binary .in_ ..)
+        (.call (.identifier id) _ false) (.assign .assign (.member _) _)), async := false, .. } =>
+      id.binding == some .module && id.name == capture
+    | _ => false
+  let (_, _, p) ← declarations.find? fun (name, e, _) =>
+    match e with
+    | .arrow { body := .expression (.sequence #[.call (.identifier id) _ false, .identifier _]), async := false, .. } =>
+      id.binding == some .module && id.name == writer && exports.any (·.2 == name)
+    | _ => false
+  return ({} : Std.HashSet Nat).insertMany [c, w, p]
+
+/-- Lower a field helper inside an untouched provider. Every intervening declaration
+is a separate world action with the declarations and free cells of its source row.
+Failure to recognize or lower the helper leaves the whole-module stand-in available. -/
+def decodeFieldHelperStandIn? (original : Module) (nodes : Array ESTree.TopLevel) (base : Nat) : Option Module := do
+  let selected ← fieldHelperRows? nodes original.exports base
+  for (node, i) in nodes.zipIdx do
+    if selected.contains (base + i) then
+      let .statement stmt := node.item | none
+      let _ ← (checkOperationsDeclarationContext (.stmt stmt) "helper initializer").toOption
+  let parsed ← (parse (.structural selected {} {}) .openWorldReferences original.name nodes base).toOption
+  let m := parsed.numbered original.name base
+  guard (parsed.templates.isEmpty && m.imports == original.imports && m.exports == original.exports)
+  for (id, stmt) in m.body do
+    if selected.contains id then
+      guard (stmt matches .decl _ _ (.get _ _) | .decl _ _ (.func (.mk ..)))
+  return m
+
 /-- Lower an import-free original in one pass, retaining each actual standalone
 local export list's original ordinal and ordered `(public, local)` names. Inline
 and default exports remain in the module export table. -/

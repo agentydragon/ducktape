@@ -1,0 +1,61 @@
+import Operations.Discover
+import EsmSplit.CoreJS.Eval
+
+open CoreJS EsmSplit.Approaches.Operations EsmSplit.ModuleFiles
+
+/-- A world that distinguishes the capture, the intervening opaque declarations, and
+a later call to the captured value. An absent key must never call that value. -/
+private def world (stop : Option Nat) : World where
+  σ := List String
+  init := []
+  step := fun fn _ _ s => (.unknown s!"unexpected host call {fn}", s)
+  hostRef := fun
+    | .binding "Object", s => some (.identity "intrinsic.Object", s)
+    | .property "intrinsic.Object" "defineProperty", s => some (.identity "capturedFunction", "capture" :: s)
+    | _, _ => none
+  talk := fun
+    | .run id 0 _ _ _ false, s =>
+      (if stop == some id then .throw (.prim (.str "shim")) else .done (.prim .undef), toString id :: s)
+    | .host "capturedFunction" _ [.handle _, .prim (.str key), .handle _] false, s =>
+      if key == "boundsCache" then (.throw (.prim (.str "descriptor")), "define" :: s)
+      else (.unknown "wrong descriptor key", s)
+    | _, s => (.unknown "unexpected conversation", s)
+
+def main (args : List String) : IO Unit := do
+  let [dir, runtime, mode] := args | throw (IO.userError "expected directory, runtime filename and test case")
+  let root : System.FilePath := ⟨dir⟩
+  let parsed ← loadModule (root / "field.mjs") root false
+  let entry ← IO.ofExcept (GraphModule.fromAST "field.mjs" parsed.program parsed.writtenImports)
+  let input ← discover entry (← IO.ofExcept entry.dependencies) root root true [] [] []
+  let graph ← IO.ofExcept (GraphState.init [] entry.name input)
+  let some provider := graph.before.find runtime | throw (IO.userError "missing runtime module")
+  if mode == "near-miss" then
+    unless provider.body matches [(_, .opaque _ _ _ _ .world)] do
+      throw (IO.userError "the private writer no longer calls the captured binding")
+    return
+  let [(_, .decl _ "t" _), (_, .decl _ "i" (.func _)), (shim, .opaque _ [("n", _)] [] ["u"] .world),
+       (factory, .opaque _ [("a", _)] [] [] .world), (forwarder, .opaque _ [("f", _)] [] ["t"] .world),
+       (_, .decl _ "p" (.func _))] := provider.body |
+    throw (IO.userError "expected two concrete field-helper arrows and the shim's own world action")
+  unless provider.exports.lookup "d" == some "p" do throw (IO.userError "wrong field-helper export")
+  let stop := if mode == "shim" then some shim else none
+  let [dep] := provider.imports | throw (IO.userError "expected the runtime's single provider")
+  let some imported := graph.before.find dep.source | throw (IO.userError s!"missing {dep.source}")
+  let [(id, _)] := imported.body | throw (IO.userError "expected one opaque dependency")
+  let events := [toString id, "capture", toString shim]
+  let rest := [toString factory, toString forwarder]
+  match runProgram (world stop) [] 256 graph.before with
+  | .ok () s =>
+    unless mode == "absent" && s.world.state.reverse == events ++ rest do
+      throw (IO.userError s!"unexpected success: {s.world.state.reverse}")
+  | .throw (.str reason) s =>
+    let expected := match mode with
+      | "shim" => events
+      | "present" => events ++ rest ++ ["define"]
+      | _ => events ++ rest
+    let correct := (mode == "shim" && reason == "shim") || (mode == "present" && reason == "descriptor") ||
+      (mode == "different-value" && reason == "wrong field or result")
+    unless correct && s.world.state.reverse == expected do
+      throw (IO.userError s!"unexpected throw {reason} after {s.world.state.reverse}")
+  | .unknown why _ => throw (IO.userError s!"unmodeled: {why}")
+  | _ => throw (IO.userError "unexpected evaluator result")

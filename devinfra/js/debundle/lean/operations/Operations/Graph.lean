@@ -347,8 +347,7 @@ structure GraphPart where
   /-- `summarizeNodes`, shared by every move out of this part. -/
   summaries : Thunk (Except String (Array EsmSplit.Stmt)) :=
     Thunk.mk fun _ => summarizeNodes file base original
-  /-- The module is an opaque stand-in (`CoreJS.StandIn`): it cannot be a
-  move's source, and its output is its input bytes. -/
+  /-- The module uses a stand-in: it cannot be a move's source, and its output is its input bytes. -/
   standIn : Bool := false
   /-- Display names of the original module's bindings, shared by every module split from it. -/
   renames : Renames := []
@@ -485,9 +484,9 @@ structure GraphInput where
   files : Array (GraphModule × CoreJS.Module × List LinkedInput.TemplateSite) := #[]
   /-- Next graph-wide identity available when another file is decoded. -/
   nextUnit : GraphUnitId := GraphUnitId.ofNat 0
-  /-- Names of the files that are opaque stand-ins. -/
+  /-- Names of the files that use stand-ins. -/
   standIns : List String := []
-  /-- `import()` and `import.meta` uses of the stand-ins, which have no units to scan. -/
+  /-- `import()` and `import.meta` uses supplied by the stand-in summaries. -/
   standInUses : LocationUses := {}
   /-- The `import.meta` keys the host promises make absent (`HostPromise.importMetaAbsentKeys`); each module
   decodes with those its own code cannot add (`ModuleLocation.absentImportMetaKeys`). -/
@@ -500,8 +499,8 @@ def GraphInput.push (input : GraphInput) (file : GraphModule) : Except String Gr
     files := input.files.push (file, original, sites),
     nextUnit := input.nextUnit.advance file.nodes.size }
 
-/-- Add an opaque unit built from the frontend summary. Its graph-wide identity
-is held by a placeholder node. -/
+/-- An untouched module has either a single opaque placeholder or the actual source
+nodes when its imported field helper and captured member lower selectively. -/
 def GraphInput.pushStandIn (input : GraphInput) (name : String) (summary : ESTree.StandInSummary.Summary) :
     Except String (GraphInput × List String) := (do
   let source := summary.sourceText
@@ -518,13 +517,18 @@ def GraphInput.pushStandIn (input : GraphInput) (name : String) (summary : ESTre
   let uses : LocationUses :=
     { dependent := uses.dependent || summary.dependent
       targets := uses.targets ++ targets }
-  let file : GraphModule :=
-    { name, source, nodes := #[default]
-      ast := { body := #[], sourceType := .module, sourceText := source } }
+  let detailed := do
+    let program ← summary.helperProgram
+    guard (program.sourceText == some source)
+    let file ← (GraphModule.fromAST name program (some [])).toOption
+    let modeled ← LinkedInput.decodeFieldHelperStandIn? original file.nodes input.nextUnit.toNat
+    return (file, modeled)
+  let (file, original) := detailed.getD <|
+    (⟨name, { body := #[], sourceType := .module, sourceText := source }, source, #[default], none⟩, original)
   let next : GraphInput :=
     { input with
       files := input.files.push (file, original, []),
-      nextUnit := input.nextUnit.advance 1,
+      nextUnit := input.nextUnit.advance file.nodes.size,
       standIns := input.standIns ++ [name], standInUses := uses }
   return (next, deps.toList)).mapError
   fun why => s!"{name}: {why}"

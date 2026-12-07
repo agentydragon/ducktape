@@ -1,6 +1,7 @@
 // The interface of an unchanged graph module, for its opaque stand-in
 // (EsmSplit/CoreJS/StandIn.lean). The module body is parsed and scoped but
-// never dumped.
+// dumped only for declaration-only providers that might define the field helper.
+import { dumpParsed } from "./annotated_estree.mjs";
 import { acorn, eslintScope } from "./parser.mjs";
 import { parseModule } from "./scope_metadata.mjs";
 
@@ -105,6 +106,34 @@ export function summarize(source) {
     const def = variable.defs[0];
     decls.push([variable.name, def.type === "ClassName" ? "let" : def.parent.kind]);
   }
+  const helperCandidate =
+    ast.body.every(
+      (n) =>
+        n.type === "ImportDeclaration" ||
+        n.type === "VariableDeclaration" ||
+        (n.type === "ExportNamedDeclaration" && !n.declaration)
+    ) &&
+    ast.body.some((n) =>
+      n.declarations?.some(
+        ({ init }) =>
+          init?.type === "MemberExpression" &&
+          !init.computed &&
+          !init.optional &&
+          init.object.name === "Object" &&
+          init.property.name === "defineProperty"
+      )
+    );
+  const helperProgram = helperCandidate ? dumpParsed(parsed, { includeOpaqueCaptures: true }) : undefined;
   free.sort();
-  return { imports, exports, decls, funs, free, writtenImports, ...locationUses(ast), sourceText: source };
+  return {
+    imports,
+    exports,
+    decls,
+    funs,
+    free,
+    writtenImports,
+    ...locationUses(ast),
+    sourceText: source,
+    helperProgram,
+  };
 }

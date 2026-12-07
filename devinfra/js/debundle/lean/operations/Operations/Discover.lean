@@ -9,7 +9,7 @@ namespace EsmSplit.Approaches.Operations
 from the parsed modules. A shared dependency or cycle never causes a reread.
 The frontend parses the next layer while this one decodes; a decoding refusal
 stops it. With `standIns`, a dependency that no operation names as its source
-is summarized and becomes an opaque stand-in instead. The frontend refuses a
+is summarized and uses a stand-in, with concrete rows for a recognized field helper. The frontend refuses a
 module whose bytes differ from its SHA-256 in `digests`. -/
 def discover (entry : GraphModule) (deps : List String) (root work : System.FilePath)
     (standIns : Bool) (sources : List String) (digests : List (String × String)) (absentKeys : List String) :
