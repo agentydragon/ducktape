@@ -174,4 +174,4 @@ class Settings(BaseModel):
         self.policy_service.tls.validate_caller(None, GATEWAY_SESSIONS_URI)
         return self
 
-    sorted_service_callers = field_serializer("dispatcher_service_callers", return_type=list[str])(sorted)
+    _sorted_service_callers = field_serializer("dispatcher_service_callers", return_type=list[str])(sorted)

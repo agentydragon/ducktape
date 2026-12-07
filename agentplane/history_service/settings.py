@@ -33,7 +33,7 @@ class IngressSettings(BaseModel):
         "completion provably holds their concatenation. Turn off to keep every entry for debugging.",
     )
 
-    sorted_writer_namespaces = field_serializer("writer_namespaces", return_type=list[str])(sorted)
+    _sorted_writer_namespaces = field_serializer("writer_namespaces", return_type=list[str])(sorted)
 
 
 class Settings(BaseModel):
@@ -68,7 +68,7 @@ class Settings(BaseModel):
         default=300, gt=0, description="Seconds a WatchSessionSummaries stream lasts before planned renewal."
     )
 
-    sorted_reader_service_callers = field_serializer("reader_service_callers", return_type=list[ServiceSPIFFEID])(
+    _sorted_reader_service_callers = field_serializer("reader_service_callers", return_type=list[ServiceSPIFFEID])(
         sorted
     )
 

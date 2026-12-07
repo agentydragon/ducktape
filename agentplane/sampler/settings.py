@@ -211,7 +211,7 @@ class ModelConfig(BaseModel):
     exec_encoding: Literal["freeform", "json"]
     reasoning_efforts: set[str] = Field(min_length=1)
 
-    serialize_reasoning_efforts = field_serializer("reasoning_efforts", return_type=list[str])(sorted)
+    _serialize_reasoning_efforts = field_serializer("reasoning_efforts", return_type=list[str])(sorted)
 
     @model_validator(mode="after")
     def check_api_settings(self) -> Self:

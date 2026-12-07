@@ -62,7 +62,7 @@ class Settings(BaseModel):
     def sort_allowed_service_account_namespaces(self, value: frozenset[str] | None) -> list[str] | None:
         return sorted(value) if value is not None else None
 
-    sort_admin_grpc_service_callers = field_serializer("admin_grpc_service_callers", return_type=list[str])(sorted)
+    _sort_admin_grpc_service_callers = field_serializer("admin_grpc_service_callers", return_type=list[str])(sorted)
 
     tls_passthrough_targets: list[str] = Field(
         default_factory=list,

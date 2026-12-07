@@ -23,7 +23,7 @@ class Settings(BaseModel):
         min_length=1, description="Namespaces containing accepted live workload credentials."
     )
 
-    sort_allowed_service_account_namespaces = field_serializer(
+    _sort_allowed_service_account_namespaces = field_serializer(
         "allowed_service_account_namespaces", return_type=list[str]
     )(sorted)
 

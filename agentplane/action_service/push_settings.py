@@ -11,4 +11,4 @@ class WebPushSettings(BaseModel):
         min_length=1, description="Exact reviewed browser push-service hostnames; no arbitrary callback destinations."
     )
 
-    serialize_hosts = field_serializer("allowed_push_hosts", return_type=list[str])(sorted)
+    _serialize_hosts = field_serializer("allowed_push_hosts", return_type=list[str])(sorted)
