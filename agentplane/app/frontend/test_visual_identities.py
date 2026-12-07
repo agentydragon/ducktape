@@ -103,8 +103,14 @@ async def test_session_form_shows_the_selected_environment_identity(view: Visual
     await view.capture(target=view.page.locator("#app"))
     policy_set = sets.get_by_role("button", name="github-public")
     await settings.get_by_role("combobox", name="Harness", exact=True).focus()
-    await policy_set.focus()
+    for _ in range(32):
+        await view.page.keyboard.press("Tab")
+        if await policy_set.evaluate("(element) => element === document.activeElement"):
+            break
+    else:
+        raise AssertionError("The PolicySet preview button was not reachable by keyboard navigation")
     await expect(policy_set).to_be_focused()
+    assert await policy_set.evaluate("(element) => element.matches(':focus-visible')")
     preview = view.page.get_by_role("tooltip")
     await expect(preview).to_contain_text("api.github.com")
     await view.capture("thread-form-policy-set-preview", target=view.page.locator("#app"))

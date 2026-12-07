@@ -9,7 +9,7 @@ import { BINDING_STATE_MARKS } from "../ui/status_mark";
 import { TimeAgo } from "../ui/time_ago";
 import { useCredentialMetadata } from "../egress/credential_watch";
 import { IDENTITY_UID_LABEL } from "./metadata";
-import { PolicyRulePreview, PolicyRuleRenderer } from "./rule_renderer";
+import { policyRuleTitle, PolicyRulePreview, PolicyRuleRenderer } from "./rule_renderer";
 import { bindingState, matchesPolicySetVersion } from "./state";
 
 export const BINDING_GRANT_HELP =
@@ -65,7 +65,7 @@ export function PolicySetRules({
       {(policySet.spec?.rules ?? []).map((rule, index) => (
         <Stack key={index} gap={2} pl="sm">
           <Text size="xs" c="dimmed">
-            rules[{index}] · {rule.type}
+            rules[{index}] · {policyRuleTitle(rule)}
             {rule.type === "egress" && ` · ${egressLabel(index)}`}
           </Text>
           <PolicyRuleRenderer rule={rule} credentials={credentials} />
@@ -125,8 +125,6 @@ export function BindingsTable({
     if (!openSet) return;
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape" && event.target instanceof Node && tableRef.current?.contains(event.target)) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
         setOpenSet(null);
       }
     };
@@ -348,10 +346,12 @@ export function BindingsTable({
                         gap="sm"
                         style={{ userSelect: "text" }}
                       >
-                        <Text size="xs" c="dimmed">
-                          Egress catalog resolution does not verify credentials, proxy propagation, or access for a
-                          particular request.
-                        </Text>
+                        {set?.spec?.rules.some((rule) => rule.type === "egress") && (
+                          <Text size="xs" c="dimmed">
+                            Egress catalog resolution does not verify credentials, proxy propagation, or access for a
+                            particular request.
+                          </Text>
+                        )}
                         {missingSet && (
                           <Text size="sm" c="red">
                             {reference}: missing PolicySet

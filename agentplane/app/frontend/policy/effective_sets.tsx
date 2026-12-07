@@ -65,8 +65,6 @@ export function EffectivePolicySets({ bindings, sets }: { bindings: PolicyBindin
     if (!openSet) return;
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape" && event.target instanceof Node && tableRef.current?.contains(event.target)) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
         setOpenSet(null);
       }
     };
@@ -130,9 +128,11 @@ export function EffectivePolicySets({ bindings, sets }: { bindings: PolicyBindin
                     label={
                       <Stack gap={2}>
                         <PolicySetPreview policySet={policySet} egressLabel={egressLabel} />
-                        <Text size="xs" c="dimmed">
-                          {resolutionSummary(resolution)}
-                        </Text>
+                        {policySet.spec?.rules.some((rule) => rule.type === "egress") && (
+                          <Text size="xs" c="dimmed">
+                            {resolutionSummary(resolution)}
+                          </Text>
+                        )}
                       </Stack>
                     }
                     withArrow
@@ -171,10 +171,12 @@ export function EffectivePolicySets({ bindings, sets }: { bindings: PolicyBindin
                       gap="sm"
                       style={{ userSelect: "text" }}
                     >
-                      <Text size="xs" c="dimmed">
-                        {resolutionSummary(resolution)}. Egress diagnostics do not verify credentials, proxy
-                        propagation, or access for a particular request.
-                      </Text>
+                      {policySet.spec?.rules.some((rule) => rule.type === "egress") && (
+                        <Text size="xs" c="dimmed">
+                          {resolutionSummary(resolution)}. Egress diagnostics do not verify credentials, proxy
+                          propagation, or access for a particular request.
+                        </Text>
+                      )}
                       {resolution.kind === "invalid" && (
                         <Text size="sm" c="red">
                           {resolution.reason}

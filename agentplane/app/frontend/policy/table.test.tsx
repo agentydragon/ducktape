@@ -70,7 +70,7 @@ it("opens one selected PolicySet and keeps diagnostics tied to its UID and gener
 
     await act(async () => policySetNameButton(container, "valid").click());
     const details = container.querySelector('[role="region"][aria-label="Rules for valid"]');
-    expect(details?.textContent).toContain("rules[0] · egress · resolves for egress");
+    expect(details?.textContent).toContain("rules[0] · Egress · resolves for egress");
     expect(details?.textContent).toContain("allowed.example.org");
     expect(details?.textContent).not.toContain("refused.example.org");
     expect(details?.textContent).not.toContain("missing PolicySet");

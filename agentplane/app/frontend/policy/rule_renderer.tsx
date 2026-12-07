@@ -331,6 +331,10 @@ function summarizeRule(rule: Rule): { type: string; scope: string; truncated: bo
   }
 }
 
+export function policyRuleTitle(rule: Rule): string {
+  return summarizeRule(rule).type;
+}
+
 function targetLabel(target: Target): string {
   const value = toJson(TargetSchema, target);
   if (value === null || typeof value !== "object" || Array.isArray(value)) return "unknown target";

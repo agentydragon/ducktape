@@ -65,7 +65,7 @@ it("does not show stale empty grants after the watch fails", async () => {
   expect(container.textContent).not.toContain("No binding names");
 });
 
-it("closes a grant disclosure on Escape without closing the Settings modal", async () => {
+it("lets Escape close the Settings modal when a grant disclosure is open", async () => {
   const policySet = create(PolicySetSchema, {
     identity: { name: "shared", uid: "set-1" },
     generation: 1n,
@@ -74,6 +74,9 @@ it("closes a grant disclosure on Escape without closing the Settings modal", asy
   const binding = create(PolicyBindingSchema, {
     identity: { namespace: "policies", name: "grant", uid: "1" },
     spec: { subject: { identity: { name: "caller" } }, policySets: ["shared"] },
+    egressDiagnostics: {
+      resolvedSets: [{ identity: policySet.identity, generation: 1n, ruleIndices: [0] }],
+    },
   });
   const onModalClose = vi.fn();
   watch.mockReturnValue({ resources: { bindings: [binding], sets: [policySet] }, error: null });
@@ -87,6 +90,6 @@ it("closes a grant disclosure on Escape without closing the Settings modal", asy
     button.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   });
   expect(document.body.querySelector('[aria-label="Rules for shared"]')).toBeNull();
-  expect(onModalClose).not.toHaveBeenCalled();
+  expect(onModalClose).toHaveBeenCalledOnce();
   expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
 });
