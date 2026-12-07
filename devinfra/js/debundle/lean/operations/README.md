@@ -880,8 +880,9 @@ separately when a linked-schedule check also refused.
 
 When the linked schedule checker refuses, `scheduleFailure` retains its
 `obligation`, any named `movedUnits` and `crossedUnits` with source and
-candidate module positions (zero based), and the exact exchange refusal. A
-`regionWitness` records the protected region, its declaring `unit` when the
+candidate module positions (zero based), and the exact exchange refusal. An advancing initializer refused by the schedule
+prefilter carries `obligationCode: structural_initializer_may_throw_ahead` and
+the initializer's linked unit ID in `pivotUnit`. A `regionWitness` records the protected region, its declaring `unit` when the
 region belongs to one, and the `pivotUnit` that would move. Its `subject`
 identifies the pivot's allocation and known bindings, or the specific binding
 the pivot reads. Binding addresses carry their region and index. A
