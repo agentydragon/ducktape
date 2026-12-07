@@ -58,9 +58,8 @@ private def traceGraph (origin : String) (deployment : Deployment) (state : Grap
   let mut declarations : Std.TreeMap String (List (String × Json)) := {}
   for unit in report.completed do
     let ordinal := unit.ordinal.toNat
-    unless unit.declarations.isEmpty do
-      declarations := declarations.insert unit.module
-        ((toString ordinal, Lean.toJson unit.declarations) :: declarations.getD unit.module [])
+    declarations := declarations.insert unit.module
+      ((toString ordinal, Lean.toJson unit.declarations) :: declarations.getD unit.module [])
     evaluated := evaluated.insert unit.module ((evaluated.getD unit.module #[]).push ordinal)
   return Json.mkObj (ending ++ [("units", Lean.toJson report.count), ("output", Lean.toJson s.out),
     ("reactRoot", Json.mkObj [
