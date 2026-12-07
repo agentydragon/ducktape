@@ -147,7 +147,6 @@ lean_debundle(
         "standard-globals",
         "import-meta-absent-env",
     ],
-    keep_going = True,
     modules = glob(["spec/modules/**/*.yaml"]),
     modules_root = "spec/modules",
     rename_members = True,
