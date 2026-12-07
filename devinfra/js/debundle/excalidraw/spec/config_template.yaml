@@ -28,15 +28,14 @@ import_order:
     - packages/math/range
     - packages/excalidraw/emitter
     - packages/excalidraw/element/typechecks
-    - packages/excalidraw/element/collision
     - packages/excalidraw/clipboard
     - packages/excalidraw/scene/shape
-    - vendor/points_on_curve/lib/index
     - packages/utils/geometry/shape
     - packages/excalidraw/element/bounds
     - packages/excalidraw/scene/scroll
     - packages/excalidraw/scene/normalize
     - packages/excalidraw/data/restore
+    - packages/excalidraw/data/json
     - packages/excalidraw/data/blob
     - packages/excalidraw/data/encode
     - packages/excalidraw/renderer/renderelement
@@ -49,7 +48,6 @@ import_order:
     - packages/excalidraw/element/newelement
     - packages/excalidraw/element/resizetest
     - packages/excalidraw/element/cropelement
-    - packages/excalidraw/data/json
     - packages/excalidraw/element/utils
     - packages/excalidraw/fonts/fontmetadata
     - packages/excalidraw/element/heading
@@ -61,7 +59,6 @@ import_order:
     - packages/utils/withinbounds
     - packages/utils/bbox
     - packages/excalidraw/scene/selection
-    - packages/excalidraw/snapping
     - packages/excalidraw/actions/register
     - packages/excalidraw/cursor
     - packages/excalidraw/element/binding
@@ -69,6 +66,8 @@ import_order:
     - packages/excalidraw/frame
     - packages/excalidraw/element/showselectedshapeactions
     - packages/excalidraw/element/elementlink
+    - vendor/points_on_curve/lib/index
+    - packages/excalidraw/utils
     - packages/excalidraw/fonts/cascadia/index
     - packages/excalidraw/fonts/comicshanns/index
     - packages/excalidraw/fonts/excalifont/index
@@ -76,7 +75,11 @@ import_order:
     - packages/excalidraw/fonts/lilita/index
     - packages/excalidraw/fonts/nunito/index
     - packages/excalidraw/fonts/virgil/index
+    - packages/excalidraw/element/collision
     - packages/excalidraw/fonts/xiaolai/index
+    - packages/excalidraw/snapping
+    - packages/excalidraw/change
+    - packages/excalidraw/components/hyperlink/helpers
   main:
     - packages/excalidraw/renderer/rendersnaps
     - vendor/jotai/esm/vanilla

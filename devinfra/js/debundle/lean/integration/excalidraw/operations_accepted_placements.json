@@ -133,7 +133,7 @@
       383, 385, 386, 387, 388, 389, 390, 391, 392, 393, 394, 395, 396, 397, 398, 399, 400, 401, 402, 403, 404, 405, 406,
       407, 408, 409, 410, 411, 412, 413, 414, 415, 416, 417, 418, 419, 420, 421, 424, 425, 427, 428, 429, 430, 431, 432,
       433, 434, 435, 436, 437, 438, 439, 440, 441, 442, 443, 444, 445, 446, 447, 448, 449, 450, 451, 452, 453, 454, 455,
-      456, 457, 458, 460, 461, 462, 464, 465, 466, 467, 468, 469, 470, 471
+      456, 457, 458, 460, 461, 462, 464, 465, 466, 467, 468, 469, 470, 471, 472
     ]
   },
   {
@@ -317,7 +317,7 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/element/newelement",
-    "units": [1438]
+    "units": [1438, 1447, 1449, 1450, 1451, 1452]
   },
   {
     "chunk": "editor",
@@ -357,7 +357,7 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/renderer/renderelement",
-    "units": [1193, 1194, 1195, 1196, 1197]
+    "units": [1193, 1194, 1195, 1196, 1197, 1199]
   },
   {
     "chunk": "editor",
@@ -540,5 +540,20 @@
     "chunk": "editor",
     "owner": "packages/excalidraw/snapping",
     "units": [1359, 1360, 1361, 1365, 1367, 1384]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/utils",
+    "units": [576, 579]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/change",
+    "units": [1462]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/components/hyperlink/helpers",
+    "units": [1521]
   }
 ]
