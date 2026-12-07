@@ -1,8 +1,0 @@
-source_matches:
-  - match: |
-      var ANYTHING = ANYTHING,
-        HotkeyLabel = ({ color: ANYTHING, keyLabel: ANYTHING, isCustomColor: ANYTHING, isShade: ANYTHING }) =>
-          ANYTHING("div", { className: "color-picker__button__hotkey-label", ANYTHING }),
-        ANYTHING = ANYTHING;
-    bindings:
-      - HotkeyLabel

@@ -474,7 +474,7 @@ gate and retention checks on the actual candidate.
   optimization contingent on a separate benchmarking project or claim
   unmeasured aggregate savings.
 - For Debundle measurements, use the
-  [public Excalidraw benchmark](../../docs/bazel_integration.md#public-performance-workflow).
+  [public benchmark suite](../../docs/bazel_integration.md#public-performance-workflow).
   Cite the BuildBuddy invocation and inspect its raw timing/profiling outputs.
   Run revisions separately for comparisons; analysis is a separate task.
 - Record confusing output, failed assumptions and avoidable rabbit holes in
