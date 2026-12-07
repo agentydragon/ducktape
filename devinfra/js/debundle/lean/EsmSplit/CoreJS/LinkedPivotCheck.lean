@@ -273,14 +273,14 @@ def sameUnits? (u v : List LinkedUnit) : Option (PLift (SameUnits u v)) :=
 
 /-- Compare proposals by their original graph-unit identities. Cache the
 scope indices in each schedule's own order, where module units share them. -/
-def unmatchedUnitIds (source candidate : List LinkedUnit) : List Nat := Id.run do
+def unmatchedUnitIds (source candidate : List LinkedUnit) : Std.HashSet Nat := Id.run do
   let mut byId : Std.HashMap Nat (Σ u : LinkedUnit, { i : ScopeIndex // i.vars = u.env.vars }) := {}
   let mut prev : Option ScopeIndex := none
   for u in source do
     let ⟨i, exactScope⟩ := ScopeIndex.of u.env.vars prev
     byId := byId.insert u.id ⟨u, i, exactScope⟩
     prev := some i
-  let mut unmatched := []
+  let mut unmatched : Std.HashSet Nat := {}
   prev := none
   for v in candidate do
     let ⟨iv, hv⟩ := ScopeIndex.of v.env.vars prev
@@ -289,8 +289,8 @@ def unmatchedUnitIds (source candidate : List LinkedUnit) : List Nat := Id.run d
       | none => false
       | some ⟨u, iu, hu⟩ => (sameUnit? u v iu iv hu hv).isSome
     unless matched do
-      unmatched := v.id :: unmatched
-  return unmatched.reverse
+      unmatched := unmatched.insert v.id
+  return unmatched
 
 /-- The frame checks for moving a unit ahead of a block in the current
 schedule. The prefix must also preserve the frame from the initial linked state. -/

@@ -1088,18 +1088,12 @@ def checkLinkedSchedules (promises : List HostPromise) {source candidate : Progr
             (keepOriginal := keepOriginal)
         let sourceProjection := project sourceUnits {}
         let candidateProjection := project candidateUnits {}
-        let unmatched := unmatchedUnitIds sourceProjection.1 candidateProjection.1
-        let keepOriginal := Std.HashSet.ofList unmatched
+        let keepOriginal := unmatchedUnitIds sourceProjection.1 candidateProjection.1
         let ⟨beforeUnits, ⟨left⟩⟩ :=
-          if unmatched.isEmpty then sourceProjection else project sourceUnits keepOriginal
+          if keepOriginal.isEmpty then sourceProjection else project sourceUnits keepOriginal
         let ⟨afterUnits, ⟨right⟩⟩ :=
-          if unmatched.isEmpty then candidateProjection else project candidateUnits keepOriginal
-        let ⟨count, stops, ⟨middle⟩⟩ ←
-          (checkRuns promises before.ready incoming beforeUnits afterUnits).mapError fun refusal =>
-            match unmatched.head? with
-            | none => refusal
-            | some id => refusal.mapReason fun reason =>
-              s!"{reason} (first unmatched prefix projection at unit {id})"
+          if keepOriginal.isEmpty then candidateProjection else project candidateUnits keepOriginal
+        let ⟨count, stops, ⟨middle⟩⟩ ← checkRuns promises before.ready incoming beforeUnits afterUnits
         pure
             ⟨count, stops,
               PLift.up (by
