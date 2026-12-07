@@ -219,6 +219,7 @@ import_order:
     - vendor/react_remove_scroll/dist/es2015/sideeffect
     - vendor/react_remove_scroll/dist/es2015/sidecar
     - vendor/react_remove_scroll/dist/es2015/combination
+    - vendor/radix_ui/react_popover/v1_1_6/src/popover/runtime
     - vendor/zustand/esm/vanilla
     - vendor/zustand/esm/index
     - vendor/babel/runtime/helpers/esm/extends
