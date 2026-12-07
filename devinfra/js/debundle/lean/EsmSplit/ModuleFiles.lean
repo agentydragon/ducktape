@@ -289,20 +289,20 @@ private def compareDirectory (parts : List (OutputPart × Option System.FilePath
   let observed ← readJson checked
   let files ← IO.ofExcept (observed.getObjVal? "files" >>= Json.getObj?)
   -- The frontend returns only the reread facts a verbatim input's tree lacks.
-  let verbatim : Std.TreeMap String ParsedModule :=
+  let planned : Std.TreeMap String (ParsedModule × Bool) :=
     parts.foldl (init := {}) fun acc (part, _) =>
-      if part.verbatim then
-        part.programs.foldl (init := acc) fun acc name program =>
-          acc.insert name { program, writtenImports := part.writtenImports }
-      else acc
+      part.programs.foldl (init := acc) fun acc name program =>
+        acc.insert name ({ program, writtenImports := part.writtenImports }, part.verbatim)
   IO.ofExcept <| files.foldlM (init := { files := {}, writtenImports := {} }) fun acc name ast => do
+    let some (expected, verbatim) := planned.get? name | throw s!"unexpected output module {name}"
     let read : Except String (ESTree.Program × List String) := do
-      match verbatim.get? name with
-      | some { program, writtenImports := some written } => return (program, written)
-      | some { program, writtenImports := none } =>
+      if verbatim then
+        if let some written := expected.writtenImports then return (expected.program, written)
         let hashbang ← (ast.getObjVal? "hashbang").toOption.mapM (·.getStr?)
-        return ({ program with hashbang }, ← ast.getObjValAs? (List String) "writtenImports")
-      | none => return (← ESTree.Decode.program ast, ← ast.getObjValAs? (List String) "writtenImports")
+        return ({ expected.program with hashbang }, ← ast.getObjValAs? (List String) "writtenImports")
+      let program ← ESTree.Decode.program ast
+      ESTree.OutputCheck.compareNestedBindings expected.program program
+      return (program, ← ast.getObjValAs? (List String) "writtenImports")
     let (program, written) ← read.mapError fun why => s!"{name}: {why}"
     let program ← (unitProgram program).mapError fun why => s!"{name}: {why}"
     return { files := acc.files.insert name program, writtenImports := acc.writtenImports.insert name written }

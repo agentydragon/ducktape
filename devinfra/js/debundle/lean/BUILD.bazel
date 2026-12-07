@@ -243,6 +243,7 @@ executable_test(
     name = "estree_output_check_test",
     src = "ESTreeOutputCheckTest.lean",
     deps = [
+        ":estree_map",
         ":estree_output_check",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
