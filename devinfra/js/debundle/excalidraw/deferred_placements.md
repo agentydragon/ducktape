@@ -36,6 +36,12 @@ After 422 declarations had placements across 92 modules, 39 of the historical pr
 
 Two of the nine requested declarations in `element/collision.ts` passed together: `shouldTestInside` (1152) and `hitElementBoundingBoxOnly` (1155). The nine-declaration group reads four private bindings that remain in the editor chunk (1129, 1140, 1151 and 1264). Unit 1264, `getElementBounds`, also blocks `elementsOverlappingBBox` and `getElementsWithinSelection` in two other modules. A placement for that producer would allow all three groups to be retried. [Collision checks](https://app.buildbuddy.io/invocation/8534d0de-5420-42a7-8567-7abd11582c45) · [Bounds and selection placements](https://github.com/agentydragon/ducktape/pull/22657)
 
+### The cache behind `getElementBounds`
+
+In the pinned editor, `getElementBounds` (1264) calls the `ElementBounds` alias (1249). The bundle constructs the class (1247), initializes its static `boundsCache` with a `WeakMap` (1248), then assigns the alias. A move of the class and alias crosses the intervening cache write. Claiming the write as well exposes two private class dependencies, `getBoundsFromPoints` (1257) and `getLinearElementRotatedBounds` (1263). [Upstream implementation](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/excalidraw/element/bounds.ts#L72-L111)
+
+The combined trial included the cache write, the two private dependencies, their coordinate helpers, the wrapper and three callers. Lean still refused the cache initialization because it could throw ahead of earlier source units. It then refused `hitElementBoundingBox` (1154), `elementsOverlappingBBox` (1644) and `getElementsWithinSelection` (1681), each of which reads the refused wrapper. Retry these three together once the initializer can keep its original order or its exchange can be proved safe. [Trial verdict](https://app.buildbuddy.io/invocation/20e767ad-4c01-4c38-868b-8ae428cf3284)
+
 ## editor
 
 | Module YAML                                            | Recovery and blocker                                                                                                                |
