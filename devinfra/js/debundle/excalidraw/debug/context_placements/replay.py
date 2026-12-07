@@ -59,7 +59,7 @@ def rename_bindings(report):
 def read_trials(path):
     with path.open(newline="") as stream:
         for row in csv.DictReader(stream, delimiter="\t"):
-            changes = []
+            changes: list[tuple[int, str]] = []
             for group in row["placements"].split(";") if row["placements"] else []:
                 owner, ordinals = group.split("=")
                 changes.extend((int(ordinal), owner) for ordinal in ordinals.split(","))
