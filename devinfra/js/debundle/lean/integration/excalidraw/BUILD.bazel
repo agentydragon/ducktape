@@ -59,6 +59,21 @@ executable_test(
 )
 
 lean_library(
+    name = "editor_init_react_root",
+    srcs = ["EditorInit/ReactRoot.lean"],
+    deps = [
+        ":editor_init_deployment",
+        "//devinfra/js/debundle/lean:corejs_value",
+    ],
+)
+
+executable_test(
+    name = "editor_init_react_root_test",
+    src = "EditorInit/ReactRootTest.lean",
+    deps = [":editor_init_react_root"],
+)
+
+lean_library(
     name = "editor_init_listeners",
     srcs = ["EditorInit/Listeners.lean"],
     deps = ["//devinfra/js/debundle/lean:corejs_value"],
