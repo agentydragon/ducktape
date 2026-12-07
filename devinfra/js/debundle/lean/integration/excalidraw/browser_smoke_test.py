@@ -631,7 +631,7 @@ def build_operations_split(
             "--check-authored",
             origin,
             deployment,
-            "--keep-going",
+            "--renames=on",
             "--lower-all",
             "--host-promise",
             "standard-globals",
@@ -654,18 +654,33 @@ def build_operations_split(
         check=False,
     )
     (undeclared_outputs_dir() / "full-placement-verdict.json").write_text(result.stdout)
-    assert result.returncode in (0, 2), result.stderr + result.stdout[-4000:]
+    assert result.returncode == 0, result.stderr + result.stdout[-4000:]
     verdict = json.loads(result.stdout)
-    assert (result.returncode, verdict["status"]) in {(0, "accepted"), (2, "partial")}
+    assert verdict["status"] == "accepted", verdict
 
     report = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_REPORT"])
     stock = json.loads(report.read_text())
+    assert stock["status"] == "accepted", stock
     moves: list[ResolvedMove] = stock["moves"]
     assert moves == verdict["moves"], "runtime deployment changed the materialized placement"
     renames = {(row["module"], row["binding"]): row["to"] for row in stock["renames"]}
     assert renames == {(row["module"], row["binding"]): row["to"] for row in verdict["renames"]}
+    requested_renames = {
+        (move["target"], binding): readable
+        for move in moves
+        for names in move["members"].values()
+        for binding, readable in names.items()
+        if binding != readable
+    }
+    assert renames == requested_renames
     actual = {(move["chunk"], move["owner"]): set(move["units"]) for move in moves}
     assert len(actual) == len(moves), "duplicate accepted owner"
+    modules = spec / "modules"
+    module_paths = (file.relative_to(modules) for file in modules.rglob("*.yaml"))
+    authored = {
+        (path.parts[0], path.relative_to(path.parts[0]).with_suffix("").as_posix().lower()) for path in module_paths
+    }
+    assert set(actual) == authored
     fixture = resolve(runfiles, os.environ["EXCALIDRAW_ACCEPTED_PLACEMENTS"])
     for row in json.loads(fixture.read_text()):
         owner = (row["chunk"], row["owner"])
@@ -1046,7 +1061,6 @@ async def test_operations_split_editor(
         for source_unit, target_unit in zip(sorted(move["units"]), sorted(target_units), strict=True):
             names = source_model["declarations"][source][str(source_unit)]
             assert move["members"].get(str(source_unit), {}).keys() <= set(names)
-            # A refused readable rename (e.g. Zustand's duplicate createStore) keeps its source spelling.
             expected_names = [placement["renames"].get((target, name), name) for name in names]
             assert emitted_model["declarations"][target][str(target_unit)] == expected_names, (target, source_unit)
 

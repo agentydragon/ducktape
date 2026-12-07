@@ -1,7 +1,0 @@
-# Upstream owner: packages/excalidraw/element/index.ts (Excalidraw v0.18.1)
-source_matches:
-  - match: |
-      var getVisibleElements = (elements) =>
-        elements.filter((element) => !element.isDeleted && !isInvisiblySmallElement(element));
-    bindings:
-      - getVisibleElements

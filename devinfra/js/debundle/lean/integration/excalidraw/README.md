@@ -14,30 +14,31 @@ The [unchanged-artifact baseline](identity_baseline.md) compares the original
 Excalidraw and library files byte for byte, and records what the ordinary
 CLI does with identity requests.
 
-The [v0.18.1 allocation audit](audits/allocation_v0181/README.md) gives the current Rust output counts by input chunk and known original owner, with emitted bytes and historical overlap reported separately.
+The [v0.18.1 allocation audit](audits/allocation_v0181/README.md) records historical Rust output counts by input chunk and known original owner, with emitted bytes and historical overlap reported separately.
 
 ## Timing
 
 `operations_resolved_bench` runs `operations_resolved` and reports the CLI's wall time as `elapsedMs`. It is tagged `bench` and `manual`, so CI never runs it. Run it by label before and after a change to the Operations checker, ideally on the same runner: `bbr test //devinfra/js/debundle/lean/integration/excalidraw:operations_resolved_bench`. A Tana slice needs gaffer-private's snapshot, so it cannot be a target here.
 
-## Full-spec refusals
+## Active spec and deferred placements
 
-`operations_resolved` loads the typed authoring config and modules from
-[`excalidraw/spec`](../../../excalidraw/spec) and resolves them in-process in
-the Operations CLI. `operations_resolved_selected` uses the same route and
-excludes owners absent from the checked-in subset. It checks only the bindings listed in
-`deployment_smoke_subset.json`. The subset leaves out each owner's unmovable
-members, such as `ORIG_ID` and `DEFAULT_ELEMENT_PROPS` in `constants` or
-`COLOR_PALETTE` in `colors`. That is why the selected view passes and the full
-view mostly fails. The Rust pipeline reads its own frozen copy (#22245), so the
-Rust gate no longer constrains this spec. Both targets pass
-`--host-profile standard-globals`; the runs below used its predecessor,
-`--host-profile browser-page`.
-With the profile the selected view accepts all 46 subset owners, as `lowersplit`
-once did ([deployment replay](joint.md)). That replay proved normal completion
-under `browser-page`, native metadata, `Math.PI@1` and an empty import map; this
-route proves normal completion and uncaught exceptions under the
-`standard-globals` premises alone.
+The stock Operations build and the mandatory browser replay both require an
+`accepted` verdict for the complete [active spec](../../../excalidraw/spec).
+The browser test also compares the published owners with every active module
+YAML. A new placement or readable rename that Lean refuses fails the build.
+Code outside those requests stays in the original chunks.
+
+The [restoration backlog](../../../excalidraw/deferred_placements.md) identifies
+each of the 61 deferred owners and its first blocker on the pinned bundle.
+Jotai and Zustand both called their store constructor `createStore`. The active
+selectors use `createJotaiStore` and `createZustandStore` to give both bindings
+a distinct readable name within the main chunk.
+
+### Historical full-spec refusals
+
+The following measurements concern earlier versions of the spec, including a
+selected deployment of 46 owners and 366 units. The current selected fixture
+exercises projection and selector comparison on a smaller sample.
 
 | Spec                                                                                                                                    | Owners accepted | Units | Refused |
 | --------------------------------------------------------------------------------------------------------------------------------------- | --------------: | ----: | ------: |
@@ -57,7 +58,7 @@ same spec on devel `10a7e17`, that measures 12/140/74, selected 38/327/8
 `typechecks`, `emitter`, `groups` and `math/angle` share a run with `change`,
 and `history` shares one with `App`, so they fail on those owners' refusals.
 
-### Refusal buckets on devel
+### Refusal buckets before pruning
 
 - **Back edge, 48 of 49 owners.** The owner reads a binding left in its chunk
   that the chunk does not already export. The checker then reports "entry
@@ -206,7 +207,7 @@ bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_authored_
 
 This is an explicit Rust-placement/ordered-plan comparison. It reads
 `excalidraw:spec_placements` (authored ownership alone) for the full view and
-`excalidraw:selected_deployment_placements` for the historical selected subset.
+`excalidraw:selected_deployment_placements` for the selected comparison fixture.
 The separate `selector_resolution_oracle_test` compares Rust resolver reports
 with the in-process Lean selector output. Unclaimed units stay in the entry,
 which keeps the original chunk filename. Lean's `split_diagnostic` chooses the
@@ -227,7 +228,7 @@ bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_scroll_ce
 bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_scroll_single_certificate
 ```
 
-The authored editor placement assigns `isOutsideViewPort` (unit 1336) and the two
+The deferred scroll proposal assigns `isOutsideViewPort` (unit 1336) and the two
 exported helpers (1337 and 1338) to `packages/excalidraw/scene/scroll.mjs`.
 CI keeps the two exported helpers as the strict namespace-refusal replay. The
 on-demand single trial moves only `#1337`. Each keeps the other units in source
@@ -296,7 +297,7 @@ supports one declaration source chunk.
 
 The mandatory smoke runs the authored Operations split against the pinned Excalidraw bundle. It records the original Chromium startup inputs, reruns Operations with full lowering, and checks that the accepted moves, renames, and emitted bytes match the stock CLI's materialized split. Chromium loads the certified output at the original routes. The test checks fetched bytes, editor startup, drawing, namespace, and geometry. [Pinned placements](operations_accepted_placements.json)
 
-The pinned original must complete 3,531 CoreJS initialization units, and the emitted trace must match that count. The checked-in placements set a minimum, and the test checks each emitted move at its original source ordinal and in its published owner. The current split moves 238 declarations into 25 owners. The fully lowered verdict must record `certificateStartup.candidateCertifiedNormal = true` for the reconstructed candidate. The theorem applies in the modeled page world under the `standard-globals` and `import-meta-absent-env` promises. [Runner](EditorInit/Runner.lean) · [Page world](EditorInit/Page.lean)
+The pinned original must complete 3,531 CoreJS initialization units, and the emitted trace must match that count. The published owner set must equal the active module YAMLs. The pinned unit ordinals also set a regression floor. The test checks each emitted move at its original source ordinal and in its published owner. The current split moves 238 declarations into 25 owners. The fully lowered verdict must record `certificateStartup.candidateCertifiedNormal = true` for the reconstructed candidate. The theorem applies in the modeled page world under the `standard-globals` and `import-meta-absent-env` promises. [Runner](EditorInit/Runner.lean) · [Page world](EditorInit/Page.lean)
 
 The browser comparison covers the recorded effects through synchronous module return, including listener registration and removal, clock and random inputs, scheduler calls, DOM markers, and detached image sources. Separate browser checks exercise the rendered editor after that return. Test outputs retain the deployment inputs, paired startup observations and CoreJS traces, and the fully lowered certificate verdict.
 

@@ -1,10 +1,10 @@
 # Scroll dependency selectors for the pinned editor
 
-These selectors are now in the editor spec tree (`element/bounds`,
-`scene/Shape`, `utils/geometry/shape`), with `packages/excalidraw/scene/shape`
-and `packages/utils/geometry/shape` immediately before
-`packages/excalidraw/scene/scroll` in the editor import priority. The rest of
-this note records how the proposal was validated.
+The active editor spec includes the `element/bounds`, `scene/Shape` and
+`utils/geometry/shape` selectors from this proposal. The
+[scroll selector fixture](../../../../../excalidraw/fixtures/scroll.yaml)
+drives the legacy refusal replay. The historical import priority placed the
+two shape owners immediately before `packages/excalidraw/scene/scroll`.
 
 Start with the 225-binding selection from devel at `d1778691`. Keep its claims
 and select all ten names in these files plus `isOutsideViewPort` from the
