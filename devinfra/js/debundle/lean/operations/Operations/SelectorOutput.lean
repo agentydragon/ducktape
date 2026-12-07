@@ -513,7 +513,7 @@ def resolveChunkWithDiagnostics (input : ChunkProgram) (subset : Option Ownershi
     | none => pure canonical
     | some subset =>
       (exportSelectedPlacement settled subset).mapError fun reason => { reason }
-  (EsmSplit.Approaches.Operations.Resolved.Placement.fromSelector placement).mapError fun reason => { reason }
+  return EsmSplit.Approaches.Operations.Resolved.Placement.fromSelector placement
 
 /-- Return a typed placement suitable for direct move construction. -/
 def resolveChunk (input : ChunkProgram) :

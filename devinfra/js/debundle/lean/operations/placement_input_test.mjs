@@ -634,3 +634,76 @@ test("a chunk with no moves can request a generated owner from a nested provider
   assert.ok(emitted.indexOf("./lib/provider/text/describe.mjs") < emitted.indexOf("./lib/input.js"));
   assert.equal((await load(out, "main.js")).describe(), "area: 42");
 });
+
+test("authored chunk imports preserve the checked order of provider effects", async () => {
+  const dir = path.join(tmp, "authored-chunk-requests");
+  mkdirSync(path.join(dir, "lib"), { recursive: true });
+  copyFileSync(source, path.join(dir, "lib", "input.js"));
+  writeFileSync(path.join(dir, "before.js"), 'console.log("before");\n');
+  const entry = path.join(dir, "main.js");
+  writeFileSync(entry, 'import "./before.js";\nimport { describe } from "./lib/input.js";\nexport { describe };\n');
+  const modules = path.join(import.meta.dirname, "fixtures/resolved/modules");
+  const before = { chunk: "before" };
+  const providerOwner = { chunk: "provider", module: "text/describe" };
+  const provider = { chunk: "provider" };
+
+  function run(name, imports) {
+    const config = path.join(dir, `${name}.yaml`);
+    writeFileSync(
+      config,
+      `main_chunk_id: main
+module_roots: {main: provider}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode:
+  main: {kind: inline_in_entry}
+  provider: {kind: inline_in_entry}
+import_order:
+  main: []
+  provider: [geometry/size, geometry/area, text/describe]
+chunk_imports:
+  main: ${JSON.stringify(imports)}
+`
+    );
+    const out = path.join(dir, name);
+    const result = spawnSync(
+      process.env.OPERATIONS,
+      [
+        "--spec-config",
+        config,
+        "--modules-root",
+        modules,
+        "--chunk",
+        "main=main.js",
+        "--chunk",
+        "before=before.js",
+        "--chunk",
+        "provider=lib/input.js",
+        entry,
+        out,
+      ],
+      { encoding: "utf8" }
+    );
+    assert.ifError(result.error);
+    assert.equal(result.signal, null, result.stderr);
+    return { out, status: result.status, verdict: JSON.parse(result.stdout) };
+  }
+
+  const accepted = run("ordered", [before, providerOwner, provider]);
+  assert.equal(accepted.status, 0, JSON.stringify(accepted.verdict));
+  const emitted = readFileSync(path.join(accepted.out, "main.js"), "utf8");
+  assert.deepEqual(
+    [...emitted.matchAll(/^import .*?["'](.+?)["']/gm)].map((match) => match[1]),
+    ["./before.js", "./lib/provider/text/describe.mjs", "./lib/input.js"]
+  );
+  assert.equal((await load(accepted.out, "main.js")).describe(), "area: 42");
+
+  const missing = run("missing-provider", [before, providerOwner]);
+  assert.equal(missing.status, 1, JSON.stringify(missing.verdict));
+  assert.equal(missing.verdict.status, "rejected");
+  assert.equal(existsSync(missing.out), false);
+
+  const swapped = run("reordered-providers", [providerOwner, provider, before]);
+  assert.equal(swapped.status, 1, JSON.stringify(swapped.verdict));
+  assert.equal(swapped.verdict.status, "rejected");
+  assert.equal(existsSync(swapped.out), false);
+});
