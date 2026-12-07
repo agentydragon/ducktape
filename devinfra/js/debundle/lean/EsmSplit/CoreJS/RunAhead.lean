@@ -34,6 +34,9 @@ into a pure one. A new arm in `checkMove` belongs here too. -/
 def runsAhead (promises : List HostPromise) (u : LinkedUnit) : Bool :=
   u.stmt.inert || (checkedLocal? promises u).isSome || (readingLocal? u).isSome ||
     match u.stmt with
+    | .decl .var self (.call (.func f) [.logical .or (.var name) fallback]) =>
+      let projected : LinkedUnit := (u.id, .decl .var self (.call (.func f) [.seq .undef fallback]), u.env)
+      self == name && (checkedLocal? promises projected).isSome
     | .decl _ _ e => PrefixProjection.rewritable e ||
       (promises.contains .nativeArrayIteration && PrefixProjection.variableSpread e)
     | _ => false

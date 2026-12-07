@@ -313,7 +313,6 @@ py_library(
     ],
     deps = [
         "//agentplane:subjects",
-        "//agentplane/grpc:calls",
         "//agentplane/history_service/testing:go_service",
         "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/sandboxes/testing:kubernetes",
@@ -419,6 +418,7 @@ py_library(
         "//agentplane/testing:electric_role",
         "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:kubernetes_apiserver_fixtures",
+        "//agentplane/testing:sandbox_fixtures",
         "//testing:postgres",
         "//testing:postgres_fixtures",
         "//testing:sqlalchemy_engines",

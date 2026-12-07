@@ -37,6 +37,22 @@ source_matches:
     bindings: [coalesceAppStateValue]
 
   - match: |
+      var DECLARATORS_BEFORE = null,
+        getFontFamilyByName = (fontFamilyName) =>
+          Object.keys(FONT_FAMILY).includes(fontFamilyName)
+            ? FONT_FAMILY[fontFamilyName]
+            : DEFAULT_FONT_FAMILY,
+        repairBinding = (element, binding) => {
+          STMT_LIST;
+        },
+        restoreElementWithProperties = (element, extra) => {
+          STMT_LIST;
+        },
+        restoreElement = AST_CONTAINS_STRING("text"),
+        DECLARATORS_AFTER = null;
+    bindings: [restoreElementWithProperties]
+
+  - match: |
       var getFontFamilyByName = fontFamilyName=>Object.keys(FONT_FAMILY).includes(fontFamilyName)?FONT_FAMILY[fontFamilyName]:DEFAULT_FONT_FAMILY;
     bindings: [getFontFamilyByName]
 

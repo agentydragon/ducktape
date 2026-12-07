@@ -51,6 +51,62 @@ source_matches:
       - isInsideTransformHandle
 
   - match: |
+      var DECLARATORS_BEFORE = null,
+        resizeTest = (element, elementsMap, appState, x, y, zoom, pointerType, device) => {
+          STMT_LIST;
+        },
+        getElementWithTransformHandleType = (
+          elements,
+          appState,
+          scenePointerX,
+          scenePointerY,
+          zoom,
+          pointerType,
+          elementsMap,
+          device,
+        ) => EXPR,
+        getTransformHandleTypeFromCoords = (
+          [x1, y1, x2, y2],
+          scenePointerX,
+          scenePointerY,
+          zoom,
+          pointerType,
+          device,
+        ) => {
+          STMT_LIST;
+        },
+        RESIZE_CURSORS = ["ns", "nesw", "ew", "nwse"],
+        DECLARATORS_AFTER = null;
+    bindings: [resizeTest, getElementWithTransformHandleType, getTransformHandleTypeFromCoords]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getCursorForResizingElement = (resizingElement) => {
+          STMT_LIST;
+        },
+        getSelectionBorders = ([x1, y1], [x2, y2], center, angle) => {
+          STMT_LIST;
+        },
+        transformElements = (
+          originalElements,
+          transformHandleType,
+          selectedElements,
+          elementsMap,
+          scene,
+          shouldRotateWithDiscreteAngle,
+          shouldResizeFromCenter,
+          shouldMaintainAspectRatio,
+          pointerX,
+          pointerY,
+          centerX,
+          centerY,
+        ) => {
+          STMT_LIST;
+        },
+        DECLARATORS_AFTER = null;
+    bindings: [getSelectionBorders]
+
+  - match: |
       var RESIZE_CURSORS = ["ns","nesw","ew","nwse"];
     bindings: [RESIZE_CURSORS]
 

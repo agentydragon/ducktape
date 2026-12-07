@@ -1,4 +1,5 @@
 import EsmSplit.CoreJS.ExactProjectedSwap
+import EsmSplit.CoreJS.FreshEnum
 import EsmSplit.CoreJS.HiddenRegion
 import EsmSplit.CoreJS.HoistedFunctionLink
 import EsmSplit.CoreJS.KeptPivot
@@ -659,6 +660,63 @@ private def postponePrefixCapture? (promises : List HostPromise) (ready : State 
       let ⟨proof⟩ ← postponeObservers? checkOne left [observer, dependent] after_ crossed suffix pivot
       return ⟨by simpa only [split, r, List.append_assoc, List.cons_append, List.nil_append] using proof⟩
 
+/-- Applying the same unit after a checked prefix, with its still-undefined
+self read replaced by a padded fallback, preserves every bounded outcome. -/
+private theorem selfFallbackAgree {promises : List HostPromise} {ready : State World.probe}
+    (pre suffix : List LinkedUnit) (id : Nat) (env : Env) (self : Name) (f : Func) (fallback : Expr)
+    {c : Addr} (lk : env.vars.lookup self = some c)
+    (kept : ∀ w display n t, runUnits n pre (linkState w display ready) = .ok () t →
+      t.cellAt c = some ⟨some .undef, true⟩) :
+    Agrees true promises ready
+      (pre ++ (id, .decl .var self (.call (.func f) [.logical .or (.var self) fallback]), env) :: suffix)
+      (pre ++ (id, .decl .var self (.call (.func f) [.seq .undef fallback]), env) :: suffix) := by
+  apply Agrees.of_runs
+  intro w _ display n
+  simp only [runUnits_append, M.bind_apply]
+  cases ranPrefix : runUnits n pre (linkState w display ready) with
+  | ok _ t =>
+    have cell := kept w display n t ranPrefix
+    cases n with
+    | zero => rfl
+    | succ n =>
+      have same := FreshEnum.eval_selfFallback f fallback env self lk
+        (s := { t with region := id + 1 }) cell n
+      simp only [runUnits, runUnit, CoreJS.inRegion, execStmt, M.bind_apply, modifyState, same]
+  | _ => rfl
+
+/-- Only try a replacement for which the ordinary pivot checker already has
+a proof. Both pivot positions are prefixes of `pre ++ crossed`. -/
+private def selfFallbackMove? (promises : List HostPromise) (ready : State World.probe)
+    (incoming : Thunk (Option (IncomingRegions ready))) (pre crossed suffix : List PreparedUnit)
+    (pivot : PreparedUnit) :
+    Option (PLift (Agrees true promises ready (original (pre ++ crossed ++ [pivot] ++ suffix))
+      (original (pre ++ [pivot] ++ crossed ++ suffix)))) := do
+  match hu : pivot.unit with
+  | (id, .decl .var self (.call (.func f) [.logical .or (.var name) fallback]), env) => do
+    if same : name = self then
+      let projected := PreparedUnit.ofUnit (id, .decl .var self (.call (.func f) [.seq .undef fallback]), env)
+      let ⟨move⟩ ← (checkDirectMove promises ready incoming pre crossed suffix projected).toOption
+      let some c := env.vars.lookup self | none
+      if linked : env.vars.lookup self = some c ∧ c.region = id + 1 ∧
+          ready.cellAt c = some ⟨some .undef, true⟩ then
+        let window := pre ++ crossed
+        let ⟨rows⟩ ← checkOwnRows? pivot.unit window ready [] <|>
+          checkOwnRows? pivot.unit window ready (observerRegions ready (id + 1)) <|>
+          (do checkOwnRows? pivot.unit window ready (← observerClosure? ready (id + 1)))
+        return ⟨by
+          subst name
+          have atPrefix (xs : List LinkedUnit) (hxs : xs <+: original window) (tail : List LinkedUnit) :=
+            selfFallbackAgree (promises := promises) (ready := ready) xs tail id env self f fallback linked.1
+              (fun w display n t h => (rows xs hxs w display n t h c (by simpa [hu] using linked.2.1)).trans linked.2.2)
+          have before := atPrefix (original pre ++ original crossed) (by simp [window, original]) (original suffix)
+          have after := atPrefix (original pre) (by simp [window, original]) (original crossed ++ original suffix)
+          simp only [original, List.map_append, List.map_cons, List.append_assoc,
+            List.cons_append, List.nil_append, projected, PreparedUnit.ofUnit, hu] at before move after ⊢
+          exact before.trans (move.trans after.symm)⟩
+      else none
+    else none
+  | _ => none
+
 private def checkMove (promises : List HostPromise) (ready : State World.probe)
     (incoming : Thunk (Option (IncomingRegions ready))) (pre crossed suffix : List PreparedUnit)
     (pivot : PreparedUnit) :
@@ -667,6 +725,8 @@ private def checkMove (promises : List HostPromise) (ready : State World.probe)
   match checkDirectMove promises ready incoming pre crossed suffix pivot with
   | .ok proof => return proof
   | .error why =>
+    if let some proof := selfFallbackMove? promises ready incoming pre crossed suffix pivot then
+      return proof
     if let some ⟨.movedAllocation .., .windowScope ⟨id, .alreadyEvaluated⟩ (.captures ..)⟩ :=
         why.regionWitness? then
       if let some proof := postponePrefixCapture? promises ready incoming pre crossed suffix pivot id then

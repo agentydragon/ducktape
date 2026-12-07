@@ -5,7 +5,6 @@ from agentplane.app.testing.gateway_fixtures import (
     dispatcher_database_url,
     gateway_service,
     history_writer_namespaces,
-    sandbox,
     sandbox_control,
     session_dispatcher,
 )
@@ -20,6 +19,7 @@ from agentplane.history_service.testing.fixtures import (
 )
 from agentplane.policy_controller.testing.fixtures import policy_controllers
 from agentplane.testing.kubernetes_apiserver_fixtures import api_server, kubeconfig
+from agentplane.testing.sandbox_fixtures import sandbox
 from testing.postgres_fixtures import (
     database_clones,
     database_names,

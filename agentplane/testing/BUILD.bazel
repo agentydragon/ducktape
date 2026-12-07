@@ -142,7 +142,9 @@ py_library(
     name = "sandbox_fixtures",
     srcs = ["sandbox_fixtures.py"],
     visibility = [
+        "//agentplane/app/testing:__pkg__",
         "//agentplane/env/e2e:__pkg__",
+        "//agentplane/session_dispatcher:__pkg__",
         "//agentplane/x/native_contracts:__pkg__",
         "//agentplane/x/runner_layering:__pkg__",
     ],

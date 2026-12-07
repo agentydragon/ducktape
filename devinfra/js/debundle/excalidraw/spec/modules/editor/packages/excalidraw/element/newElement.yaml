@@ -36,6 +36,50 @@ source_matches:
 
   - match: |
       var DECLARATORS_BEFORE = null,
+        _newElementBase = EXPR,
+        newElement = (opts) => _newElementBase(opts.type, opts),
+        newEmbeddableElement = (opts) => _newElementBase("embeddable", opts),
+        newIframeElement = (opts) => ({ ..._newElementBase("iframe", opts) }),
+        newFrameElement = (opts) =>
+          newElementWith({ ..._newElementBase("frame", opts), type: "frame", name: opts?.name || null }, {}),
+        newMagicFrameElement = (opts) =>
+          newElementWith(
+            { ..._newElementBase("magicframe", opts), type: "magicframe", name: opts?.name || null },
+            {},
+          ),
+        getTextElementPositionOffsets = EXPR,
+        newTextElement = (opts) => {
+          STMT_LIST;
+        },
+        DECLARATORS_AFTER = null;
+    bindings:
+      [
+        _newElementBase,
+        newElement,
+        newEmbeddableElement,
+        newIframeElement,
+        newFrameElement,
+        newMagicFrameElement,
+        newTextElement,
+      ]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        newFreeDrawElement = (opts) => ({
+          ..._newElementBase(opts.type, opts),
+          points: opts.points || [],
+          pressures: opts.pressures || [],
+          simulatePressure: opts.simulatePressure,
+          lastCommittedPoint: null,
+        }),
+        newLinearElement = EXPR,
+        newArrowElement = EXPR,
+        newImageElement = AST_CONTAINS_STRING("pending"),
+        DECLARATORS_AFTER = null;
+    bindings: [newFreeDrawElement, newLinearElement, newArrowElement, newImageElement]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
         _deepCopyElement = AST_CONTAINS_STRING("[object "),
         deepCopyElement = EXPR,
         DECLARATORS_AFTER = null;
