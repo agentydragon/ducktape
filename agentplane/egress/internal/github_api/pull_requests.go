@@ -2,6 +2,7 @@ package githubapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/gitref"
@@ -67,93 +69,78 @@ func (p PullRequestPolicy) Endpoint() (*url.URL, error) {
 	return u, nil
 }
 
-type AuthorizedRequest struct {
-	Body  []byte
-	Draft *DraftChange
-}
+// PullRequestAuthor looks up the GitHub account ID at an authorized PR detail URL.
+// The caller must use the scoped credential and pinned upstream transport.
+type PullRequestAuthor func(ctx context.Context, detailURL url.URL) (int64, error)
 
-type pullRequestDetails struct {
-	Number int64  `json:"number"`
-	NodeID string `json:"node_id"`
-	User   struct {
-		ID int64 `json:"id"`
-	} `json:"user"`
-	Base struct {
-		Repo struct {
-			FullName string `json:"full_name"`
-		} `json:"repo"`
-	} `json:"base"`
-}
-
-func (p PullRequestPolicy) authorizePullRequest(req *http.Request, root *url.URL, repoPath string, lookup LookupJSON) (AuthorizedRequest, error) {
+// AuthorizePullRequest checks the route and operation and returns the canonical JSON
+// to forward for writes. Callers must forward that body rather than the original.
+func (p PullRequestPolicy) AuthorizePullRequest(req *http.Request, lookup PullRequestAuthor) ([]byte, error) {
+	u, err := p.Endpoint()
+	if err != nil {
+		return nil, err
+	}
 	owner, _, _ := strings.Cut(p.Repository, "/")
-	prefix := repoPath + "/pulls"
+	prefix := strings.TrimRight(u.Path, "/") + "/repos/" + p.Repository + "/pulls"
+	if !httpsendpoint.MatchesOrigin(u, req.URL) {
+		return nil, errors.New("request does not match GitHub API origin")
+	}
 	route := req.URL.EscapedPath()
 	list := route == prefix
-	suffix, prRoute := strings.CutPrefix(route, prefix+"/")
-	number, valid := positiveNumber(suffix)
-	detail := prRoute && valid
+	detail := false
+	if number, ok := strings.CutPrefix(route, prefix+"/"); ok {
+		id, err := strconv.ParseInt(number, 10, 64)
+		detail = err == nil && id > 0 && strconv.FormatInt(id, 10) == number
+	}
 	switch {
 	case req.Method == http.MethodGet && (list || detail) && p.Read:
 		if req.ContentLength != 0 || len(req.TransferEncoding) != 0 {
-			return AuthorizedRequest{}, errors.New("unexpected body on pull request read")
+			return nil, errors.New("unexpected body on pull request read")
 		}
 		query, err := url.ParseQuery(req.URL.RawQuery)
 		if err != nil {
-			return AuthorizedRequest{}, errors.New("invalid pull request query")
+			return nil, errors.New("invalid pull request query")
 		}
 		for key, values := range query {
 			switch key {
 			case "state", "head", "base", "sort", "direction", "per_page", "page":
 				if !list || len(values) != 1 {
-					return AuthorizedRequest{}, errors.New("invalid pull request filter")
+					return nil, errors.New("invalid pull request filter")
 				}
 			default:
-				return AuthorizedRequest{}, errors.New("unsupported pull request filter")
+				return nil, errors.New("unsupported pull request filter")
 			}
 		}
-		return AuthorizedRequest{}, nil
+		return nil, nil
 	case req.Method == http.MethodPost && list && len(p.CreateHeadRefs) > 0:
 		fields, err := readPRFields(req)
 		if err != nil {
-			return AuthorizedRequest{}, err
+			return nil, err
 		}
 		if err := p.checkCreate(fields, owner); err != nil {
-			return AuthorizedRequest{}, err
+			return nil, err
 		}
-		body, err := json.Marshal(fields)
-		return AuthorizedRequest{Body: body}, err
+		return json.Marshal(fields)
 	case req.Method == http.MethodPatch && detail && (p.EditOwn || p.CloseOwn):
 		fields, err := readPRFields(req)
 		if err != nil {
-			return AuthorizedRequest{}, err
+			return nil, err
 		}
-		draft, changingDraft := fields["draft"]
-		wantDraft, isBool := draft.(bool)
-		if changingDraft {
-			if !p.EditOwn || len(fields) != 1 || !isBool {
-				return AuthorizedRequest{}, errors.New("draft requires PR edit permission and a single boolean field")
-			}
-		} else if err := p.checkUpdate(fields); err != nil {
-			return AuthorizedRequest{}, err
+		if err := p.checkUpdate(fields); err != nil {
+			return nil, err
 		}
 		if lookup == nil || p.CredentialPrincipalID <= 0 {
-			return AuthorizedRequest{}, errors.New("pull request author verification unavailable")
+			return nil, errors.New("pull request author verification unavailable")
 		}
-		var pr pullRequestDetails
-		if err := lookup(req.Context(), *req.URL, &pr); err != nil || pr.User.ID != p.CredentialPrincipalID {
-			return AuthorizedRequest{}, errors.New("pull request author does not match credential principal")
+		target := *req.URL
+		target.RawQuery, target.ForceQuery = "", false
+		author, err := lookup(req.Context(), target)
+		if err != nil || author != p.CredentialPrincipalID {
+			return nil, errors.New("pull request author does not match credential principal")
 		}
-		if changingDraft {
-			if pr.Number != number || !strings.EqualFold(pr.Base.Repo.FullName, p.Repository) || pr.NodeID == "" {
-				return AuthorizedRequest{}, errors.New("could not verify pull request identity for draft change")
-			}
-			return draftMutation(*req.URL, root.Path, pr.NodeID, wantDraft)
-		}
-		body, err := json.Marshal(fields)
-		return AuthorizedRequest{Body: body}, err
+		return json.Marshal(fields)
 	default:
-		return AuthorizedRequest{}, errors.New("GitHub API operation is not allowed")
+		return nil, errors.New("GitHub API operation is not allowed")
 	}
 }
 

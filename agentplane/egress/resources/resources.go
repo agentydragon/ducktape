@@ -262,10 +262,11 @@ type Rule struct {
 	CredentialRef *string
 	// ClusterInternal declares the hosts are inside the cluster and meant to be, so the proxy's
 	// refusal of private addresses does not apply to them.
-	ClusterInternal bool
-	Endpoint        *url.URL
-	GitSmartHTTP    *gitsmarthttp.SmartHTTPPolicy
-	GitHubAPI       *githubapi.PullRequestPolicy
+	ClusterInternal   bool
+	Endpoint          *url.URL
+	GitSmartHTTP      *gitsmarthttp.SmartHTTPPolicy
+	GitHubAPI         *githubapi.PullRequestPolicy
+	GitHubGraphQLPath string
 }
 
 // PathGlob is a path pattern compiled once.
@@ -427,6 +428,10 @@ func parseProtocolRule(raw policyapi.Rule) (Rule, error) {
 		rule.Methods = []string{"GET", "POST", "PATCH"}
 		if pr != nil {
 			rule.Paths = []PathGlob{NewPathGlob(path + "/pulls"), NewPathGlob(path + "/pulls/*")}
+		}
+		if p.EditOwn {
+			rule.GitHubGraphQLPath = githubapi.GraphQLPath(rule.Endpoint.Path)
+			rule.Paths = append(rule.Paths, NewPathGlob(rule.GitHubGraphQLPath))
 		}
 		if p.Stacks != nil {
 			rule.Paths = append(rule.Paths, NewPathGlob(path+"/stacks"), NewPathGlob(path+"/stacks/*"), NewPathGlob(path+"/stacks/*/add"))
