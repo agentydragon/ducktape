@@ -142,6 +142,12 @@ executable_test(
 )
 
 executable_test(
+    name = "inherited_native_apply_test",
+    src = "InheritedNativeApplyTest.lean",
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
+executable_test(
     name = "message_channels_test",
     src = "MessageChannelsTest.lean",
     deps = [

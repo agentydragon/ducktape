@@ -1996,6 +1996,19 @@ value `Math` is `%Math%`, the receiver of the `hostNamespaces` functions. -/
 def intrinsicConstant? (owner key : String) : Option HostValue :=
   if owner == "Math" && key == "PI" then some (.number 0x400921fb54442d18) else none
 
+/-- An observation of the original native apply function can use the modeled
+Function.prototype only while its own data property holds that function. -/
+def inheritedApplyIntact : M W Bool := do
+  return ((← getObj functionProto).props.lookup (.str "apply")
+    matches some (.data (.host "Function.prototype.apply") ..))
+
+def readHostApply (owner : String) : M W Val := do
+  let observed ← readObservedRef (.property owner "apply")
+  if observed == .host "Function.prototype.apply" then
+    if ← inheritedApplyIntact then pure observed
+    else unknown s!"cannot verify {owner}.apply after Function.prototype.apply changed"
+  else pure observed
+
 /-- A member of a global of the host: a function the world answers for, a well-known symbol,
 an ECMAScript constant of an intrinsic (`intrinsicConstant?`), or else what the world observes. -/
 def hostMember (name k : String) : M W Val :=
@@ -2013,6 +2026,8 @@ def hostMember (name k : String) : M W Val :=
               pure (.obj arrayProto)
             else
               unknown "ambient Array.prototype has an unsupported identity"
+          else if k == "apply" && (name == "intrinsic.Object.assign" || name == "String.fromCharCode") then
+            readHostApply name
           else readObservedRef (.property name k)
 
 /-- `base[key]` in the caller's effect. Only the actual accessor invocation
