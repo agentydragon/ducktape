@@ -147,3 +147,12 @@ test("refuse an inherited property on the child", () => {
   const source = `${variants} report("setup"); const labels = ['plain', variants.large.toString]; export { labels };`;
   assert.equal(checkMove(source, [0, 2], 1).status, "rejected");
 });
+
+test("retain a record needed by a moved array past unrelated allocations", () => {
+  const unrelated = Array.from({ length: 40 }, (_, i) => `const unused${i} = ${i};`).join("\n");
+  const source = `report(0);
+    const table = { label: "ready" };
+    ${unrelated}
+    const chosen = [[table.label]]; export { chosen };`;
+  assert.equal(checkMove(source, [1, 42], 0).status, "accepted");
+});

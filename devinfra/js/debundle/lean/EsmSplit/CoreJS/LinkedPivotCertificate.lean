@@ -1185,21 +1185,29 @@ def checkLinkedSchedules (promises : List HostPromise) {source candidate : Progr
           | .decl _ _ (.unary .toString _) => true
           | _ => false) do
       throw why
-    let project (units : List LinkedUnit) (keepOriginal : Std.HashSet Nat) :=
-      PrefixProjection.prepareAtOrAbove true promises recordPivots before.ready units
-        (keepOriginal := keepOriginal)
-    let sourceProjection := project sourceUnits {}
-    let candidateProjection := project candidateUnits {}
-    let keepOriginal := unmatchedUnitIds sourceProjection.1 candidateProjection.1
-    let ⟨beforeUnits, beforeBound, ⟨left⟩⟩ :=
-      if keepOriginal.isEmpty then sourceProjection else project sourceUnits keepOriginal
-    let ⟨afterUnits, afterBound, ⟨right⟩⟩ :=
-      if keepOriginal.isEmpty then candidateProjection else project candidateUnits keepOriginal
-    let ⟨count, stops, ⟨middle⟩⟩ ← checkRuns promises before.ready incoming beforeUnits afterUnits
-    return finishProjected before after initial sameExports beforeUnits afterUnits (max beforeBound afterBound)
-      (fun w hw display n hn => left w hw display n (by simpa using (Nat.le_trans (Nat.le_max_left _ _) hn)))
-      (fun w hw display n hn => right w hw display n (by simpa using (Nat.le_trans (Nat.le_max_right _ _) hn)))
-      count stops middle
+    let projectSchedules (preferred : Std.HashSet Addr) :
+        Except StructuralRefusal (ScheduleResult promises source candidate) := do
+      let project (units : List LinkedUnit) (keepOriginal : Std.HashSet Nat) :=
+        PrefixProjection.prepareAtOrAbove true promises recordPivots before.ready units
+          (keepOriginal := keepOriginal) (preferred := preferred)
+      let sourceProjection := project sourceUnits {}
+      let candidateProjection := project candidateUnits {}
+      let keepOriginal := unmatchedUnitIds sourceProjection.1 candidateProjection.1
+      let ⟨beforeUnits, beforeBound, ⟨left⟩⟩ :=
+        if keepOriginal.isEmpty then sourceProjection else project sourceUnits keepOriginal
+      let ⟨afterUnits, afterBound, ⟨right⟩⟩ :=
+        if keepOriginal.isEmpty then candidateProjection else project candidateUnits keepOriginal
+      let ⟨count, stops, ⟨middle⟩⟩ ← checkRuns promises before.ready incoming beforeUnits afterUnits
+      return finishProjected before after initial sameExports beforeUnits afterUnits (max beforeBound afterBound)
+        (fun w hw display n hn => left w hw display n (by simpa using (Nat.le_trans (Nat.le_max_left _ _) hn)))
+        (fun w hw display n hn => right w hw display n (by simpa using (Nat.le_trans (Nat.le_max_right _ _) hn)))
+        count stops middle
+    match projectSchedules {} with
+    | .ok result => return result
+    | .error original =>
+      let preferred := PrefixProjection.advancingMemberCells sourceUnits candidateUnits
+      if preferred.isEmpty then throw original
+      projectSchedules preferred
 
 def checkStructuralSchedule (promises : List HostPromise) (source candidate : Program)
     (recordPivots : Std.HashSet Nat) (exactProjectedSwap := false) :
