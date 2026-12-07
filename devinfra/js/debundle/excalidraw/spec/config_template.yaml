@@ -384,7 +384,7 @@ import_order:
     - packages/excalidraw/reactutils
     - packages/excalidraw/components/followmode/followmode
     - packages/excalidraw/components/excalidrawlogo
-    - packages/excalidraw/components/propertycontrols
+    - packages/excalidraw/components/range
     - packages/excalidraw/actions/arrowheadoptions
   vendor/clsx_lib:
     - clsx

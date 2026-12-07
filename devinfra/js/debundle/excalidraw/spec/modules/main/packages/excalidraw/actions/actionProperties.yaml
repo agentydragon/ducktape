@@ -39,3 +39,11 @@ source_matches:
         actionDuplicateSelectionJsx = toESM(requireJsx()),
         actionPropertiesReact = toESM(requireReact());
     bindings: [actionPropertiesReact]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getFormValue = function(elements, appState, getAttribute, filter, fallback) {
+          let editingTextElement = appState.editingTextElement, nonDeletedElements = getNonDeletedElements(elements), value = null;
+          STMT_LIST;
+        }, DECLARATORS_AFTER = null;
+    bindings: [getFormValue]
