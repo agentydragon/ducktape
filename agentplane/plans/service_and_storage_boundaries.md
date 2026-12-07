@@ -383,9 +383,10 @@ provider and source event key in the same transaction that assigns the mailbox c
 payload bytes reuse the entry and add any newly matching subscription; different bytes under
 that key are a conflict. Acknowledging a cursor does not delete the entry.
 
-**Recommendation for review:** keep the source checkpoint with the subscription and the replay
-key with the mailbox. The retry above needs neither a shared database transaction nor a second
-delivery receipt. Expiring a GitHub webhook body also need not expire a mailbox copy that the
+**Decision:** Notifications keeps track of how far each subscription has read. The Dispatcher
+stores the provider and its source event ID on the mailbox entry. On retry, it uses
+`(session_id, provider, source_event_key)` to find the original entry and return its cursor.
+Expiring a GitHub webhook body also need not expire a mailbox copy that the
 Session can still read.
 
 This matters if we add mailbox retention. Deleting an acknowledged entry while the mailbox
