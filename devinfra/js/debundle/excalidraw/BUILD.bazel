@@ -193,8 +193,8 @@ filegroup(
     visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
 )
 
-# Resolve the scroll proposal for the legacy refusal test. The active spec leaves
-# the scroll units in their chunk.
+# Add the deferred calculateScrollCenter selector for the legacy refusal test.
+# The active spec supplies the other two scroll selectors.
 debundle_resolve_placement(
     name = "scroll_proposal_placement",
     chunk = "editor",

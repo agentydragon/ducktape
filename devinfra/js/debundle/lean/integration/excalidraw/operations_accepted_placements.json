@@ -228,5 +228,75 @@
     "chunk": "main",
     "owner": "packages/excalidraw/renderer/rendersnaps",
     "units": [1470, 1471]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/clipboard",
+    "units": [1623, 1624, 1625, 1633]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/scene/scroll",
+    "units": [1336, 1337]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/data/encode",
+    "units": [1777, 1778]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/renderer/renderelement",
+    "units": [1193, 1194, 1195, 1196, 1197]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/renderer/staticscene",
+    "units": [1532, 1533, 1534, 1535]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/renderer/staticsvgscene",
+    "units": [1497, 1498]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/fonts/fontmetadata",
+    "units": [862, 863]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/element/heading",
+    "units": [1233, 1236]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/renderer/interactivescene",
+    "units": [1480, 1481, 1482, 1485, 1486]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/data/library",
+    "units": [1073, 1074, 1075, 1078]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/searchmenu",
+    "units": [1339, 1340, 1341]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/actions",
+    "units": [1169, 1170]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/layerui",
+    "units": [1447, 1448]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/helpdialog",
+    "units": [1256, 1257]
   }
 ]
