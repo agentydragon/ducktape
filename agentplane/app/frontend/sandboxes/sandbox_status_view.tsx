@@ -12,6 +12,7 @@ import {
 } from "../../../environments/v1/environment_service_pb";
 
 import { displayableError } from "../transport/client";
+import { SandboxResources } from "./resources";
 import { getRuntimeDiagnostics } from "./client";
 import { harnessLabel } from "../sessions/model_catalog";
 import {
@@ -608,6 +609,7 @@ export function StatusView({
         <JsonView value={toJson(EnvironmentDescriptorSchema, sandbox)} />
       ) : (
         <>
+          {sandbox.target && active && <SandboxResources target={sandbox.target} active={active} />}
           <SandboxDetails sandbox={sandbox} onError={onError} />
           <KubernetesStatus sandbox={sandbox} />
         </>

@@ -837,30 +837,83 @@ theorem Sees.put_other {r q : Nat} {R : Addr → Prop} {s : State W} (hq : q ≠
   · show (s.put q H C).cellAt c = s.cellAt c
     rw [State.cellAt_put]; simp [hR c hc]
 
-/-- **Two local computations in different regions commute**, when neither reads a binding of the other's region. -/
-theorem local_inRegion_commute {α β : Type} {i j : Nat} {a : M W α} {b : M W β}
-    {R1 R2 : Addr → Prop} (hij : i ≠ j) (h1 : Local (i + 1) R1 a) (h2 : Local (j + 1) R2 b)
-    (hR1 : ∀ c, R1 c → c.region ≠ j + 1) (hR2 : ∀ c, R2 c → c.region ≠ i + 1) :
+/-- The observations of a computation that can also inspect specific foreign objects.
+Object and binding addresses index separate stores. -/
+structure SeesObjects (r : Nat) (cells objects : Addr → Prop) (s t : State W) : Prop
+    extends Sees r cells s t where
+  objectsAgree : ∀ a, objects a → s.objAt a = t.objAt a
+
+/-- A successful computation reads its footprint and replaces only its allocation region.
+Completion and the order of exceptions require separate proofs. -/
+def LocalWithObjects (r : Nat) (cells objects : Addr → Prop) (m : M W α) : Prop :=
+  ∀ s t a s', SeesObjects r cells objects s t → m s = .ok a s' →
+    ∃ H C, s' = s.put r H C ∧ m t = .ok a (t.put r H C)
+
+theorem Local.withObjects (h : Local r cells (m : M W α)) : LocalWithObjects r cells objects m :=
+  fun s t a s' view => h s t a s' view.toSees
+
+theorem SeesObjects.symm (h : SeesObjects r cells objects (s : State W) t) :
+    SeesObjects r cells objects t s :=
+  ⟨h.toSees.symm, fun a ha => (h.objectsAgree a ha).symm⟩
+
+theorem SeesObjects.put_other {r q : Nat} {s : State W} (hq : q ≠ r)
+    (hc : ∀ c, cells c → c.region ≠ q) (ho : ∀ a, objects a → a.region ≠ q)
+    (H : Array Obj) (C : Array Binding) :
+    SeesObjects r cells objects { s.put q H C with region := r } { s with region := r } := by
+  refine ⟨Sees.put_other hq hc H C r rfl, fun a ha => ?_⟩
+  change (s.put q H C).objAt a = s.objAt a
+  simp [State.objAt_put, ho a ha]
+
+/-- Inspecting the object itself reads that one heap record, including its descriptors.
+Invoking a getter or following its prototype would need its own footprint. -/
+theorem localWithObjects_getObj (a : Addr) :
+    LocalWithObjects r (fun _ => False) (· = a) (getObj a : M W Obj) := by
+  intro s t o s' view run
+  have same := view.objectsAgree a rfl
+  obtain ⟨H, C, hs, ht⟩ := Local.same view.toSees
+  cases found : s.objAt a with
+  | none => simp [getObj, found] at run
+  | some v =>
+    have other : t.objAt a = some v := same.symm.trans found
+    simp [getObj, found] at run
+    obtain ⟨rfl, rfl⟩ := run
+    exact ⟨H, C, hs, by rw [← ht]; simp [getObj, other]⟩
+
+/-- Two successful computations commute if neither reads objects or bindings
+in the region the other replaces. Both can inspect the same third object. -/
+theorem localWithObjects_inRegion_commute {α β : Type} {i j : Nat} {a : M W α} {b : M W β}
+    {R1 R2 O1 O2 : Addr → Prop} (hij : i ≠ j)
+    (h1 : LocalWithObjects (i + 1) R1 O1 a) (h2 : LocalWithObjects (j + 1) R2 O2 b)
+    (hR1 : ∀ c, R1 c → c.region ≠ j + 1) (hR2 : ∀ c, R2 c → c.region ≠ i + 1)
+    (hO1 : ∀ o, O1 o → o.region ≠ j + 1) (hO2 : ∀ o, O2 o → o.region ≠ i + 1) :
     Commute (inRegion i a) (inRegion j b) := by
   intro s u s' fa fb ha hb
   have hne : i + 1 ≠ j + 1 := fun h => hij (by omega)
   obtain ⟨u0, hu0, rfl⟩ := inRegion_ok_state ha
   obtain ⟨v0, hv0, rfl⟩ := inRegion_ok_state hb
-  obtain ⟨H1, C1, rfl, -⟩ := h1 _ _ fa u0 (Sees.refl rfl) hu0
+  obtain ⟨H1, C1, rfl, -⟩ := h1 _ _ fa u0 ⟨Sees.refl rfl, fun _ _ => rfl⟩ hu0
   -- `j` sees the same after `i` as before it
   obtain ⟨H2, C2, rfl, hj⟩ :=
     h2 _ { s with region := j + 1 } fb v0
-      (Sees.put_other hne (fun c hc => (hR2 c hc)) H1 C1 (j + 1) rfl) hv0
+      (SeesObjects.put_other hne hR2 hO2 H1 C1) hv0
   refine ⟨_, inRegion_of hj, ?_⟩
   -- and `i` sees the same after `j` as before it
   obtain ⟨H, C, hu, hi⟩ :=
     h1 { s with region := i + 1 } { s.put (j + 1) H2 C2 with region := i + 1 } fa _
-      (Sees.put_other (s := s) hne.symm hR1 H2 C2 (i + 1) rfl).symm hu0
+      (SeesObjects.put_other (s := s) hne.symm hR1 hO1 H2 C2).symm hu0
   refine (inRegion_of hi).trans ?_
   have hh : s.heap.set! (i + 1) H1 = s.heap.set! (i + 1) H := congrArg State.heap hu
   have hc : s.cells.set! (i + 1) C1 = s.cells.set! (i + 1) C := congrArg State.cells hu
   simp only [State.put]
   rw [hh, hc, set!_comm s.heap hne, set!_comm s.cells hne]
+
+/-- **Two local computations in different regions commute**, when neither reads a binding of the other's region. -/
+theorem local_inRegion_commute {α β : Type} {i j : Nat} {a : M W α} {b : M W β}
+    {R1 R2 : Addr → Prop} (hij : i ≠ j) (h1 : Local (i + 1) R1 a) (h2 : Local (j + 1) R2 b)
+    (hR1 : ∀ c, R1 c → c.region ≠ j + 1) (hR2 : ∀ c, R2 c → c.region ≠ i + 1) :
+    Commute (inRegion i a) (inRegion j b) :=
+  localWithObjects_inRegion_commute (O1 := fun _ => False) (O2 := fun _ => False)
+    hij h1.withObjects h2.withObjects hR1 hR2 (fun _ h => h.elim) (fun _ h => h.elim)
 
 /-- **Two local units in different regions commute**, when neither reads a binding of the other's region. -/
 theorem local_units_commute {n i j : Nat} {e1 e2 : Env} {st1 st2 : Stmt} {R1 R2 : Addr → Prop}

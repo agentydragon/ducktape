@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/resourcemetrics"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
 	environmentservice "github.com/agentydragon/ducktape/agentplane/environments/internal/service"
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
@@ -119,6 +120,10 @@ func New(
 	}
 	if proxy != nil {
 		serviceOptions.RuntimeDiagnostics = proxy.server
+		serviceOptions.GuestResources = proxy.server
+	}
+	if c.ResourceMetrics != nil {
+		serviceOptions.ResourceMetrics = resourcemetrics.New(*c.ResourceMetrics)
 	}
 	service, err := environmentservice.New(namespace, objects, identities, c.RuntimeCatalog, manager, serviceOptions)
 	if err != nil {

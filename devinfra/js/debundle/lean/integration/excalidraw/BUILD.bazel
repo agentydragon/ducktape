@@ -140,6 +140,17 @@ test_runner(
 )
 
 js_test(
+    name = "icon_jsx_footprint_test",
+    data = [
+        "//devinfra/js/debundle/excalidraw:bundle",
+        "//devinfra/js/debundle/lean/translation:parser",
+        "//devinfra/js/debundle/lean/translation:scope_metadata",
+    ],
+    entry_point = "icon_jsx_footprint_test.mjs",
+    env = {"EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)"},
+)
+
+js_test(
     name = "bounds_cache_write_test",
     data = [
         ":field_helper_test_runner",
@@ -154,6 +165,22 @@ js_test(
     env = {
         "FIELD_HELPER_TEST": "$(rootpath :field_helper_test_runner)",
         "MODULE_IO": "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
+        "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
+)
+
+js_test(
+    name = "icon_exception_order_test",
+    data = [
+        "//devinfra/js/debundle/excalidraw:bundle",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+        "//devinfra/js/debundle/lean/translation:parser",
+        "//devinfra/js/debundle/lean/translation:scope_metadata",
+    ],
+    entry_point = "icon_exception_order_test.mjs",
+    env = {
         "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
         "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
     },
@@ -623,8 +650,8 @@ py_test(
         "-k",
         "test_bare_import",
     ],
-    data = _EXCALIDRAW_BROWSER_DATA,
-    env = _EXCALIDRAW_BROWSER_ENV,
+    data = ["//devinfra/js/debundle/lean:operations"],
+    env = {"OPERATIONS": "$(rlocationpath //devinfra/js/debundle/lean:operations)"},
     main = _EXCALIDRAW_BROWSER_PY,
     deps = _EXCALIDRAW_BROWSER_DEPS,
 )

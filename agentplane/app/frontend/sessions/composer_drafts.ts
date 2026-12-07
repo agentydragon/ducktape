@@ -19,13 +19,12 @@ interface Edit extends Draft {
 interface Snapshot {
   drafts: Draft[];
   editor: Draft | null;
-  undo: Draft | null;
   notice: string | null;
   problem: string | null;
   pendingSync: "local" | "unconfirmed-local" | null;
 }
 
-const EMPTY: Snapshot = { drafts: [], editor: null, undo: null, notice: null, problem: null, pendingSync: null };
+const EMPTY: Snapshot = { drafts: [], editor: null, notice: null, problem: null, pendingSync: null };
 const SYNC_DELAY = 450;
 const ACCOUNT_HINT = "agentplane:drafts:last-verified-account";
 const OFFLINE_SELECTION = "agentplane:drafts:unverified:";
@@ -148,26 +147,21 @@ class ComposerDrafts extends Listeners {
   }
 
   open = (draft: Draft | null): void => {
-    this.setEditor(draft, { notice: null, undo: null });
+    this.setEditor(draft, { notice: null });
   };
 
   change = (text: string): void => {
     const previous = this.snapshot.editor;
     if (text === (previous?.text ?? "")) return;
     const edit = this.record(previous?.revisionId ?? "", text);
-    this.setEditor(text ? edit : null, { undo: text ? null : previous, notice: null });
-  };
-
-  undo = (): void => {
-    const previous = this.snapshot.undo;
-    if (previous) this.change(previous.text);
+    this.setEditor(text ? edit : null, { notice: null });
   };
 
   sent = (): void => {
     const editor = this.snapshot.editor;
     if (!editor) return;
     this.record(editor.revisionId, "");
-    this.setEditor(null, { notice: null, undo: null });
+    this.setEditor(null, { notice: null });
   };
 
   private record(baseRevisionId: string, text: string): Edit {
@@ -353,7 +347,6 @@ class ComposerDrafts extends Listeners {
 export interface ComposerDraftState extends Snapshot {
   open: (draft: Draft | null) => void;
   change: (text: string) => void;
-  undoDiscard: () => void;
   sent: () => void;
 }
 
@@ -378,7 +371,6 @@ export function useComposerDrafts(threadId: string): ComposerDraftState {
     ...snapshot,
     open: store.open,
     change: store.change,
-    undoDiscard: store.undo,
     sent: store.sent,
   };
 }

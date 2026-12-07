@@ -589,6 +589,26 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_property_read_footprint",
+    srcs = ["EsmSplit/CoreJS/PropertyReadFootprint.lean"],
+    deps = [
+        ":corejs_class_parents",
+        ":corejs_move",
+    ],
+)
+
+lean_proof_test(
+    name = "property_read_footprint_axioms_test",
+    modules = ["EsmSplit.CoreJS.PropertyReadFootprint"],
+    required_theorems = [
+        "CoreJS.localWithObjects_inRegion_commute",
+        "CoreJS.SeesObjects.observeAbsent",
+        "CoreJS.SeesObjects.readOwnData",
+    ],
+    deps = [":corejs_property_read_footprint"],
+)
+
+lean_library(
     name = "corejs_linked_cells",
     srcs = ["EsmSplit/CoreJS/LinkedCells.lean"],
     module_system = True,
@@ -888,6 +908,7 @@ lean_library(
         ":corejs_link_world",
         ":corejs_linked_cells",
         ":corejs_move",
+        ":corejs_property_read_footprint",
         ":corejs_record_origin",
         ":corejs_set_constructor_frame",
         ":corejs_string_initializer",
@@ -980,6 +1001,15 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_record_initializer",
+    srcs = ["EsmSplit/CoreJS/RecordInitializer.lean"],
+    deps = [
+        ":corejs_allocating_initializer",
+        ":corejs_ready_completion",
+    ],
+)
+
+lean_library(
     name = "corejs_intrinsic_initializer",
     srcs = ["EsmSplit/CoreJS/IntrinsicInitializer.lean"],
     deps = [
@@ -989,7 +1019,9 @@ lean_library(
         ":corejs_fresh_enum",
         ":corejs_fresh_property_write",
         ":corejs_host_promise",
+        ":corejs_literal_value",
         ":corejs_ready_completion",
+        ":corejs_record_initializer",
     ],
 )
 

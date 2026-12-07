@@ -12,9 +12,9 @@ stops it. With `standIns`, a dependency that no operation names as its source
 is summarized and uses a stand-in, with concrete rows for a recognized field helper. The frontend refuses a
 module whose bytes differ from its SHA-256 in `digests`. -/
 def discover (entry : GraphModule) (deps : List String) (root work : System.FilePath)
-    (standIns : Bool) (sources : List String) (digests : List (String × String)) (absentKeys : List String) :
+    (standIns : Bool) (sources : List String) (digests : List (String × String)) (absentKeys : List String) (emptyMap := false) :
     IO GraphInput := do
-  let mut result : GraphInput := { absentKeys }
+  let mut result : GraphInput := { absentKeys, emptyMap }
   let mut seen := ({} : Std.HashSet String).insert entry.name
   let mut layer := #[entry]
   let mut pending := deps

@@ -41,7 +41,7 @@ func (c *Coordinator) readCommitObservations(ctx context.Context, tx transaction
 	key := args.add(subject.Key)
 	sequence := args.add(after)
 	limit := args.add(githubmodel.DeliveryPageSize - len(result.entries) + 1)
-	query := `SELECT e.app_id, e.installation_id, e.repository_id, e.event, e.sequence, e.payload
+	query := `SELECT e.app_id, e.repository_id, e.event, e.sequence, e.payload
 		FROM github_commit_event e
 		WHERE (` + accessible + `) AND ` + selected + `
 			AND EXISTS (SELECT 1 FROM github_subject_revision r
@@ -50,14 +50,5 @@ func (c *Coordinator) readCommitObservations(ctx context.Context, tx transaction
 			AND e.sequence > ` + sequence + `
 			AND ` + notRecorded(&args, subscriptionID) + `
 		ORDER BY e.sequence LIMIT ` + limit
-	rows, err := tx.QueryContext(ctx, query, args...)
-	if err != nil {
-		return page{}, err
-	}
-	events, err := readObservationPage(rows, subscriptionID, len(result.entries))
-	if err != nil {
-		return page{}, err
-	}
-	result.add(events)
-	return result, nil
+	return result.withTransitions(ctx, tx, subscriptionID, query, args)
 }

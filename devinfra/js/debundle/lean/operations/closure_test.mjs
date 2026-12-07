@@ -70,6 +70,32 @@ test("move an initializer across a deferred closure only when it runs after init
   assert.deepEqual(observeModule(emittedConsumer), observeModule(consumer));
 });
 
+const crossedCapture = path.join(import.meta.dirname, "fixtures", "crossed_capture");
+
+test("advance a var initializer past a deferred reader and independent startup effects", () => {
+  const source = path.join(crossedCapture, "entry.mjs");
+  const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "crossed-capture-")), "out");
+  const verdict = move(source, path.join(crossedCapture, "operations.json"), out, 0);
+  assert.equal(verdict.status, "accepted");
+  assert.equal(verdict.guarantee, "up-to-stop");
+  assert.deepEqual(namedImports(path.join(out, "entry.mjs")), [["./helper.mjs", ["helper"]]]);
+  assert.match(readFileSync(path.join(out, "helper.mjs"), "utf8"), /var helper/);
+
+  const consumer = path.join(crossedCapture, "consumer.mjs");
+  const emittedConsumer = path.join(out, "consumer.mjs");
+  copyFileSync(consumer, emittedConsumer);
+  const original = observeModule(consumer);
+  assert.deepEqual(original, { output: "before\nbetween\n10 3 helper observer\n", exports: {} });
+  assert.deepEqual(observeModule(emittedConsumer), original);
+});
+
+for (const interaction of ["observer(4);", "register(observer);"]) {
+  test(`refuse to advance the captured var across ${interaction}`, () => {
+    const source = readFileSync(path.join(crossedCapture, "entry.mjs"), "utf8");
+    rejectMove(source.replace('console.log("between");', interaction), [4], /moved region/);
+  });
+}
+
 test("move a function declaration whose first call precedes it in the source", () => {
   compareClosures("hoisted_function", '42\n["mul",30]\n');
 });

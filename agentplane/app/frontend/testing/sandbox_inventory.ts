@@ -28,6 +28,21 @@ function visualSandbox(
   return result;
 }
 
+// The standard Pod template runs two app containers and an egress sidecar with
+// restartPolicy: Always in initContainers. Use the same names for diagnostics and metrics.
+export const POD_RUNTIME = "environment-runtime";
+export const POD_EXECUTOR = "codex-executor";
+export const EGRESS_SIDECAR = "egress-sidecar";
+
+export function runningContainerStatus(name: string): {
+  name: string;
+  state: { running: { startedAt: string } };
+  ready: boolean;
+  restartCount: number;
+} {
+  return { name, state: { running: { startedAt: ago(HOUR) } }, ready: true, restartCount: 0 };
+}
+
 export const SANDBOXES: EnvironmentDescriptor[] = [
   visualSandbox(
     {
@@ -67,9 +82,8 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
               { type: "PodScheduled", status: "True", lastTransitionTime: ago(2 * HOUR) },
               { type: "Ready", status: "True", lastTransitionTime: ago(HOUR) },
             ],
-            containerStatuses: [
-              { name: "runner", state: { running: { startedAt: ago(HOUR) } }, ready: true, restartCount: 0 },
-            ],
+            containerStatuses: [runningContainerStatus(POD_RUNTIME), runningContainerStatus(POD_EXECUTOR)],
+            initContainerStatuses: [runningContainerStatus(EGRESS_SIDECAR)],
           },
         },
       },
@@ -127,32 +141,29 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
               type: "Ready",
               status: "False",
               reason: "ContainersNotReady",
-              message: "containers with unready status: [runner]",
+              message: "containers with unready status: [environment-runtime]",
               lastTransitionTime: ago(60_000),
             },
             {
               type: "ContainersReady",
               status: "False",
               reason: "ContainersNotReady",
-              message: "containers with unready status: [runner]",
+              message: "containers with unready status: [environment-runtime]",
               lastTransitionTime: ago(60_000),
             },
           ],
           initContainerStatuses: [
             {
-              name: "bootstrap",
-              state: { terminated: { reason: "Completed", exitCode: 0 } },
-              ready: true,
-              restartCount: 0,
+              ...runningContainerStatus(EGRESS_SIDECAR),
             },
           ],
           containerStatuses: [
             {
-              name: "runner",
+              name: POD_RUNTIME,
               state: {
                 waiting: {
                   reason: "ImagePullBackOff",
-                  message: 'Back-off pulling image "registry.test/runner:harness"',
+                  message: 'Back-off pulling image "registry.test/environment-runtime:harness"',
                 },
               },
               ready: false,

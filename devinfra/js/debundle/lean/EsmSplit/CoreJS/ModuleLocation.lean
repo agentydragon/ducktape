@@ -32,14 +32,6 @@ inductive Use where
   | dynamicImport (request target : String)
   deriving Repr, BEq
 
-/-- Conservative ASCII subset of bare module names. No URL scheme delimiter,
-relative path prefix, absolute path, or URL parser whitespace/control. A native
-browser with an empty import map cannot resolve such a name. -/
-def packageSpecifier (request : String) : Bool :=
-  let start := fun (c : Char) => c.toNat < 128 && (c.isAlphanum || c == '@')
-  request.toList.head?.any start &&
-    request.toList.all (fun c => start c || ['-', '_', '.', '/'].contains c)
-
 private def importMeta : ESTree.Expr → Bool
   | .metaProperty { name := "import", .. } { name := "meta", .. } => true
   | _ => false
@@ -100,18 +92,19 @@ partial def dependent (absent : List String) (n : ESTree.Node) (includeFunctionB
     !locationFree absent e && (importMeta e || n.children.any below)
   | _ => n.children.any below
 
-/-- Whether a unit that stays at `importer` uses `import()` or `import.meta` in a way concrete lowering does not
-resolve there. It resolves each `import("<relative path>")` without options to the module path it requests, and
-each non-optional `import.meta.url` read to `importer`'s URL (`FromESTree`'s `location`). With
-`stopAtUnresolvedLiterals := true`, unresolved literal requests are deferred to their `import()` call. -/
-partial def unresolved (absent : List String) (importer : String) (n : ESTree.Node)
+/-- Whether concrete lowering cannot resolve a location use. It resolves option-free relative literal
+requests against `location.path`, classifies bare requests the browser's empty import map rejects, and
+lowers non-optional `import.meta.url` reads to the module's URL. With `stopAtUnresolvedLiterals := true`,
+any unresolved option-free literal request is deferred to its `import()` call. -/
+partial def unresolved (absent : List String) (location : ModuleInput.Location) (n : ESTree.Node)
     (stopAtUnresolvedLiterals := false) : Bool :=
   match n with
   | .expr e =>
-    if (ModuleInput.literalImportTarget importer e).isSome || ModuleInput.isImportMetaUrl e ||
+    if (ModuleInput.literalImportTarget location.path e).isSome ||
+        (ModuleInput.literalImportSpecifier e).any location.rejects || ModuleInput.isImportMetaUrl e ||
         (stopAtUnresolvedLiterals && (ModuleInput.literalImportSpecifier e).isSome) || locationFree absent e then false
-    else e matches .importCall .. || importMeta e || n.children.any (fun c => unresolved absent importer c stopAtUnresolvedLiterals)
-  | _ => n.children.any (fun c => unresolved absent importer c stopAtUnresolvedLiterals)
+    else e matches .importCall .. || importMeta e || n.children.any (fun c => unresolved absent location c stopAtUnresolvedLiterals)
+  | _ => n.children.any (fun c => unresolved absent location c stopAtUnresolvedLiterals)
 
 /-- Whether a parsed node contains `import.meta` other than in a `locationFree` expression, including in
 nested function bodies. -/
@@ -120,11 +113,11 @@ partial def readsImportMeta (absent : List String) (n : ESTree.Node) : Bool :=
   | .expr e => !locationFree absent e && (importMeta e || n.children.any (readsImportMeta absent))
   | _ => n.children.any (readsImportMeta absent)
 
-/-- A unit at `importer` that uses `import()`, each with a relative string literal and no options, and never
-`import.meta`. It can move to another module path: its requests lower to the module paths they resolve to, and
-the emitter rewrites each specifier so it resolves to the same path from the new module. -/
-def relocatable (absent : List String) (importer : String) (n : ESTree.Node) : Bool :=
-  dependent absent n && !readsImportMeta absent n && !unresolved absent importer n
+/-- A unit whose location-sensitive uses are all literal `import()` requests without options. It can move
+when the emitter can rebase each request to the same path, or the browser's empty import map guarantees its
+rejection from any referrer. -/
+def relocatable (absent : List String) (location : ModuleInput.Location) (n : ESTree.Node) : Bool :=
+  dependent absent n && !readsImportMeta absent n && !unresolved absent location n
 
 /-- URL dependencies present in a parsed node, including nested function bodies. -/
 partial def uses (entry : String) (n : ESTree.Node) (options : BrowserOptions := {}) :
@@ -146,7 +139,7 @@ partial def uses (entry : String) (n : ESTree.Node) (options : BrowserOptions :=
         throw "unsupported dynamic import options"
       let .literal l := source | throw "expected a string literal"
       let request ← ESTreeName.stringLiteral l
-      if options.emptyMap && packageSpecifier request then
+      if options.emptyMap && ModuleInput.packageSpecifier request then
         return #[.rejectedImport request]
       let target ← ModuleInput.resolve entry request
       return #[.dynamicImport request target]

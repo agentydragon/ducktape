@@ -1,3 +1,4 @@
+import { ResourceWarningBadge, useResourceWarnings } from "./resources";
 import { SandboxStatusTrigger } from "./status_tooltip";
 import { EnvironmentTargetSchema, type EnvironmentTarget } from "../../../proto/identity_pb";
 import { CreateEnvironmentRequestSchema } from "../../../environments/v1/environment_service_pb";
@@ -95,6 +96,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   );
   const live = useRequiredSandboxesLive();
   const rows = live.snapshot ?? [];
+  const resourceWarnings = useResourceWarnings(rows.flatMap((row) => (row.target ? [row.target] : [])));
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedPreset = searchParams.get(PRESET_PARAM);
   const identityNames = (identities ?? []).flatMap((item) => (item.identity ? [item.identity.name] : []));
@@ -353,7 +355,12 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
             return (
               <Table.Tr key={row.target!.name}>
                 <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
-                  <SandboxStatusTrigger sandbox={row} />
+                  <Stack gap={4} align="flex-start">
+                    <SandboxStatusTrigger sandbox={row} />
+                    {resourceWarnings.get(row.target!.uid)?.map((warning) => (
+                      <ResourceWarningBadge key={warning.resourceId} warning={warning} scoped />
+                    ))}
+                  </Stack>
                 </Table.Td>
                 <Table.Td>
                   <Button variant="subtle" px="xs" onClick={() => onOpen(row.target!.name)}>

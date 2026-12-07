@@ -130,7 +130,9 @@ Handling ideas below are untested sketches, not decisions.
 
   Literal relative `import()` is a world request (`Prim.dynamicImport`)
   returning a pending Promise. Units whose only location use is such a request
-  move, with rewritten specifiers. Units reading `import.meta` or calling computed
+  move, with rewritten specifiers. The opt-in empty browser import map handles
+  literal bare requests by moving them unchanged and stopping the model at the
+  call. Units reading location-dependent `import.meta` or calling computed
   `import(expr)` are pinned
   ([README](README.md#dynamic-imports-and-importmeta)). `import.meta.url` is an
   uninspectable per-module host value. Steps:
@@ -270,6 +272,10 @@ editor=chunk-PN7KOLDJ.js bundle/main.js OUT`, which is the pilot's single
       setup-time calls (`__toESM`, `__commonJS`, `__publicField`,
       `new WeakMap`, host reads) hit `may throw ahead`:
       [setup-time initializers](plans/setup_time_initializers.md).
+      [Fixed data properties](../EsmSplit/CoreJS/RecordInitializer.lean) compose
+      literal values and zero-argument collection constructors under
+      `standard-globals`. Iterable arguments, including `[]`, require
+      additional evidence for the constructor's adder and iterator reads.
 
 - [ ] **Classic-script chunks.** Worker-style chunks are IIFE scripts (one
       unit, no exports); e.g. the PDF worker's URL is built with

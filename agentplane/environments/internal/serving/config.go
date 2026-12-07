@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/resourcemetrics"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
@@ -23,6 +24,7 @@ type Config struct {
 	WakeServiceCallers []string                      `mapstructure:"wake_service_callers"`
 	WakeExecutors      []string                      `mapstructure:"wake_executors"`
 	ServiceDelegation  *auth.ServiceDelegationConfig `mapstructure:"service_delegation"`
+	ResourceMetrics    *resourcemetrics.Config       `mapstructure:"resource_metrics"`
 	RuntimeProxy       *RuntimeProxyConfig           `mapstructure:"runtime_proxy"`
 	RuntimeCatalog     runtimeconfig.Catalog         `mapstructure:"runtime_catalog"`
 	// TemplateWriters read and write templates through the template RPCs; they need the record store.
@@ -32,6 +34,11 @@ type Config struct {
 func (c Config) Validate() error {
 	if c.PolicyNamespace == "" {
 		return errors.New("policy_namespace is required")
+	}
+	if c.ResourceMetrics != nil {
+		if err := c.ResourceMetrics.Validate(); err != nil {
+			return fmt.Errorf("resource_metrics: %w", err)
+		}
 	}
 	if c.RuntimeProxy != nil {
 		if err := c.RuntimeProxy.Validate(); err != nil {

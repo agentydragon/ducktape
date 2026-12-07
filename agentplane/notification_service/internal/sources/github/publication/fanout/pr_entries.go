@@ -37,19 +37,10 @@ func (c *Coordinator) readPRState(ctx context.Context, tx transaction.Tx,
 	selected := githubfilters.PRStateFilterClause("e", filters, args.add)
 	repository, number, afterSequence := args.add(subject.RepositoryID), args.add(githubstate.PRNumber(subject)), args.add(after)
 	limit := args.add(githubmodel.DeliveryPageSize - len(result.entries) + 1)
-	query := `SELECT e.app_id, e.installation_id, e.repository_id, e.event, e.sequence, e.payload
+	query := `SELECT e.app_id, e.repository_id, e.event, e.sequence, e.payload
 		FROM github_pr_state_event e WHERE (` + accessible + `) AND ` + selected + `
 		AND e.repository_id = ` + repository + ` AND e.pull_request_number = ` + number + ` AND e.sequence > ` + afterSequence + `
 		AND ` + notRecorded(&args, subscriptionID) + `
 		ORDER BY e.sequence LIMIT ` + limit
-	rows, err := tx.QueryContext(ctx, query, args...)
-	if err != nil {
-		return page{}, err
-	}
-	events, err := readObservationPage(rows, subscriptionID, len(result.entries))
-	if err != nil {
-		return page{}, err
-	}
-	result.add(events)
-	return result, nil
+	return result.withTransitions(ctx, tx, subscriptionID, query, args)
 }

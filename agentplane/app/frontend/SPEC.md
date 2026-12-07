@@ -210,6 +210,14 @@ browser applies and saves a `CaughtUp` checkpoint or has no commands left to wat
 saved receipts remain visible, and History continues to supply command outcomes. A warning
 about expired deletion coverage remains after recovery.
 
+## Sandbox resources
+
+The Sandbox list shows current resource warning badges beside status. The Status tab shows
+per-container RAM and backing filesystem bytes and inodes with sample age. An absent or
+expired sample has no gauge or warning. Without a container memory limit the row shows usage
+without a percentage. Launcher and backing filesystem readings do not describe free guest
+RAM or filesystem space inside a guest disk.
+
 ## Runtime diagnostics
 
 The Status tab reads the generated EnvironmentService diagnostics facade through the authenticated

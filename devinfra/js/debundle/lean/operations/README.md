@@ -228,11 +228,18 @@ the pivot and crossed initializers are quiet, complete, local allocations,
 that their linked regions are distinct, and that the prefix cannot already
 reach those regions. Because the crossed window contains only closure
 initializers, it cannot call a closure or hand one to a host before the pivot
-initializes the captured binding. Calls, opaque statements and other kinds of
-initializers in that window still refuse. The
+initializes the captured binding. The
 [deferred capture fixture](fixtures/deferred_capture/) checks a post-initialization
 call, the exported live aliases and the function's name and source text; its
 controls refuse an earlier call and a host hand-off.
+
+A crossed closure initializer, including `var`, may also capture the pivot in
+a deferred body. The checker tries postponing that initializer until after
+the crossed window in both schedules. Every temporary move must pass the
+ordinary completion and frame checks. The checker then exchanges the pivot
+and restores the closure's position. Independent startup effects may remain
+between the two initializers. A call through the closure or handing it to a
+host can prevent the move. [Crossed capture fixture](fixtures/crossed_capture/)
 
 A previously evaluated class or function initializer may also capture the
 pivot in a deferred body. The checker temporarily postpones that initializer
@@ -292,6 +299,11 @@ The proof uses replacements that match by unit identity, syntax and linked
 captures. When one schedule cannot establish the same replacement, the
 checker uses the original statement in both schedules and checks the move
 with the common replacements.
+For a single lookup, the checker can also prove the result is `undefined`.
+It checks that the fresh record omits the key, that its prototype is the
+null-terminated intrinsic root, and that the root lacks the key. The explicit
+`object-prototype-own-absent:<key>` promise preserves that last fact through
+the crossed prefix. A promise for another key cannot justify the read.
 The
 [stable member read fixture](fixtures/stable_member_read/) moves
 `chosen = sizes.large` past a host call.
@@ -668,6 +680,17 @@ can move with it: concretely, `import.meta.url` there lowers to one host value
 for the whole deployment. `./x`, `../x`, `x` and `http:x` still resolve
 against the module's path.
 
+`--browser-empty-import-map` lets a unit move with an option-free literal bare
+request such as `import("@fixture/diagram")`. Use it for a native browser whose
+effective import map has no entries, including scoped entries, whenever the
+request runs. The checker admits ASCII letters, digits and `@` at the start of
+the specifier and also `-`, `_`, `.`, and `/` after the first character. The
+emitter keeps the literal. Lean lowers the request to a referrer-independent
+stop, and the verdict records `browserEmptyImportMap: true`. That stop marks
+the end of modeled execution if initialization reaches the request. Chromium
+exercises the rejected promise and a scoped map that instead resolves only
+the relocated call. Browser-specific error stacks remain outside the model.
+
 Under the [`import-meta-absent-env`](#host-promises) premise, an
 `import.meta.env` read does not pin its unit either.
 
@@ -689,7 +712,8 @@ The proof does not model module loading. Lean checks these facts:
 
 - Every pinned unit is in the module with its original path, and the reparsed
   output has the same syntax and captures.
-- Every moved `import()` requests the same module path as before.
+- Every moved `import()` requests the same module path or uses an unchanged
+  bare specifier under `--browser-empty-import-map`.
 - Every original module's public names resolve to the same live cells, as for
   any move.
 - Each move preserves normal completion of the static graph, including the

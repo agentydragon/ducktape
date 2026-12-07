@@ -200,7 +200,8 @@ theorem literalRecord_origin (fs : List (String × Expr)) (fresh : (fs.map Prod.
     ∃ a o,
       v = .obj a ∧
       s.objAt a = none ∧
-      t.objAt a = some o ∧
+      t.objAt a = some o ∧ o.proto = some objectProto ∧
+      (∀ k, k ∉ fs.map Prod.fst → o.props.lookup (.str k) = none) ∧
         ∀ k e, (k, e) ∈ fs → ∃ value,
           o.props.lookup (.str k) = some (.data value true true true) ∧ FieldEvaluation env e a t value := by
   cases n with
@@ -212,7 +213,9 @@ theorem literalRecord_origin (fs : List (String × Expr)) (fresh : (fs.map Prod.
     cases result
     obtain ⟨ys, keys, complete, _, evaluated⟩ :=
       fields_origin n env fs [] (alloc_objAt allocates) fresh (by simp) allocs fields
-    refine ⟨a, record ys, rfl, (alloc_ok allocates).1, by simpa using complete, ?_⟩
+    refine ⟨a, record ys, rfl, (alloc_ok allocates).1, by simpa using complete, rfl, ?_, ?_⟩
+    · intro k missing
+      exact (fresh_key (keys.symm ▸ missing)).1
     intro k e mem
     obtain ⟨value, member, origin⟩ := evaluated k e mem
     exact ⟨value, lookup_member (by rw [keys]; exact fresh) member, origin⟩

@@ -194,7 +194,7 @@ async def test_sandboxes(view: VisualPage, app: AgentplaneFixture) -> None:
     ("sandbox", "pending", "reason"),
     [
         ("suspended-sandbox", False, "Resume it or enable wake on send"),
-        ("pending-sandbox", False, "Waiting for the runner image"),
+        ("pending-sandbox", False, "Waiting for the environment-runtime image"),
         ("ready-sandbox", True, "Check its status"),
     ],
     ids=["suspended", "not-ready", "unconfirmed-create"],
@@ -427,6 +427,25 @@ async def test_central_sampler_unavailable_executor(view: VisualPage, app: Agent
         f"metadata;stringObject;attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id;=;{IDLE_THREAD}"
     ]
     await view.capture(name="session_trace_menu")
+
+
+@DESKTOP_AND_MOBILE
+@pytest.mark.parametrize("kind", ["pod", "vm"])
+async def test_sandbox_resources(view: VisualPage, app: AgentplaneFixture, kind: str) -> None:
+    if kind == "vm":
+        await app.as_vm_sandbox("ready-sandbox")
+    await app.mount_app("/sandboxes/ready-sandbox?tab=status")
+    resources = view.page.get_by_role("heading", name="Resources", exact=True).locator("../..")
+    if kind == "pod":
+        for container in ("environment-runtime", "codex-executor", "egress-sidecar"):
+            await expect(resources.get_by_role("progressbar", name=f"{container} used")).to_be_visible()
+        await expect(resources.get_by_role("progressbar", name="Workspace backing filesystem used")).to_be_visible()
+    else:
+        await expect(resources.get_by_role("progressbar", name="Guest RAM used")).to_be_visible()
+        await expect(resources.get_by_role("progressbar", name="Guest workspace used")).to_be_visible()
+        await expect(resources.get_by_text("Workspace backing filesystem")).to_have_count(0)
+    await expect(resources.get_by_text("Low memory", exact=False)).to_be_visible()
+    await view.capture(target=resources)
 
 
 @DESKTOP_AND_MOBILE

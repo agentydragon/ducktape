@@ -141,6 +141,8 @@ type QuiesceAttempt struct {
 	AttemptedAt  metav1.Time `json:"attemptedAt"`
 }
 
+const FirecrackerRunningAnnotation = "agentplane.allegedly.works/firecracker-running"
+
 // RunnerCredentialKind is the workload kind a runner credential generation was issued for.
 type RunnerCredentialKind string
 

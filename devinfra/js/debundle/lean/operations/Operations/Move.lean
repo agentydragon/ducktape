@@ -68,6 +68,7 @@ structure ProvenCoreJS where
   strength : Strength
   holds : strength.Holds (HostPromise.Worlds promises) baseline program
   private indexed : Option (IndexedBaseline baseline) := none
+  private emptyMap : Bool := false
 
 theorem ProvenCoreJS.preserves (state : ProvenCoreJS) :
     Preserves (HostPromise.Worlds state.promises) state.baseline state.program :=
@@ -137,8 +138,8 @@ def summarizeUnit (exports : List (Name × Name)) (node : ESTree.TopLevel) (stmt
     hoisted := hoisted
     effect := !stmt.inert }
 
-def initialDecoded (promises : List HostPromise) (decoded : LinkedInput.DecodedSource) :
-    Except String ProvenCoreJS := do
+def initialDecoded (promises : List HostPromise) (decoded : LinkedInput.DecodedSource)
+    (emptyMap := false) : Except String ProvenCoreJS := do
   unless decoded.source.imports.isEmpty do
     throw "checked construction requires an import-free original"
   unless !decoded.hasTemplates do
@@ -159,7 +160,7 @@ def initialDecoded (promises : List HostPromise) (decoded : LinkedInput.DecodedS
       | _ => throw s!"unsupported omitted source node {item.ordinal}"
     let some node := decoded.nodes[id]? | throw s!"missing source unit {id}"
     return summarizeUnit inlineNames node stmt
-  return { initial promises source.program with indexed := some ⟨source, rfl, bundle⟩ }
+  return { initial promises source.program with indexed := some ⟨source, rfl, bundle⟩, emptyMap }
 
 def placement (program : Program) (operation : MoveOperation) : EsmSplit.Spec :=
   { entry := program.entry
@@ -266,8 +267,8 @@ private def checkIndexedMove (promises : List HostPromise) {baseline : Program}
     if retained.execOrder == plan.execOrder then throw reason
     (checkIndexedPlan promises indexed spec retained).mapError (fun _ => reason)
 
-/-- `origin` is the path of the original module that `sourceNodes` come from. -/
-def MoveOperation.checkSelection (operation : MoveOperation) (program : Program) (origin : String)
+/-- `origin` describes the location of the original module that `sourceNodes` come from. -/
+def MoveOperation.checkSelection (operation : MoveOperation) (program : Program) (origin : ModuleInput.Location)
     (sourceNodes : Option (Array ESTree.TopLevel)) (absent : List String) : Except String Unit := do
   let some source := program.find operation.source
     | throw s!"the operation source `{operation.source}` does not name a current module"
@@ -306,7 +307,7 @@ private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
     Except MoveRefusal (Transition state.promises state.baseline) := do
   let nodes := state.indexed.map (·.source.nodes)
   let absent := (nodes.map (ModuleLocation.absentImportMetaKeys (HostPromise.importMetaAbsentKeys state.promises))).getD []
-  (operation.checkSelection state.program state.program.entry nodes absent).mapError MoveRefusal.ofReason
+  (operation.checkSelection state.program ⟨state.program.entry, state.emptyMap⟩ nodes absent).mapError MoveRefusal.ofReason
   let spec := placement state.program operation
   let denseMove (_ : Unit) : Except MoveRefusal (Transition state.promises state.baseline) := do
     let built ← (CommutingMoveSplit.checkPlannedMoveSplit state.baseline spec .normalCompletion
@@ -345,6 +346,7 @@ def applyCheckedNaming (state : ProvenCoreJS) (operation : MoveOperation) :
     promises := state.promises
     baseline := state.baseline
     indexed := state.indexed
+    emptyMap := state.emptyMap
     program := result.output
     strength := result.strength
     holds := result.holds }
