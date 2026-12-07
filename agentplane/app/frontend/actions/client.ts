@@ -1,4 +1,4 @@
-import { create, fromJson, fromJsonString, toJson } from "@bufbuild/protobuf";
+import { create, fromJson, fromJsonString, toJson, toJsonString } from "@bufbuild/protobuf";
 
 import { fetchText, fetchWithLogin, type Fetcher } from "../transport/client";
 import { required } from "../transport/response_fields";
@@ -250,7 +250,7 @@ export async function decideActionById(
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(toJson(DecideActionRequestRequestSchema, decision)),
+        body: toJsonString(DecideActionRequestRequestSchema, decision),
       },
       fetcher
     )
