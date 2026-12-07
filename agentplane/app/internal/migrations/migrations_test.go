@@ -52,7 +52,7 @@ func TestUpFreshDatabaseCreatesCurrentSchema(t *testing.T) {
 func TestUpRejectsUnknownAndPartialSchemas(t *testing.T) {
 	t.Run("unmarked partial app schema", func(t *testing.T) {
 		db := openDatabase(t)
-		exec(t, db, `CREATE TABLE thread (id uuid PRIMARY KEY)`)
+		postgres.Exec(t, db, `CREATE TABLE thread (id uuid PRIMARY KEY)`)
 		if err := Up(t.Context(), db); err == nil {
 			t.Fatal("Up accepted a partial unmarked app schema")
 		}
@@ -131,12 +131,5 @@ func assertNotCreated(t *testing.T, db *sql.DB, table string) {
 	}
 	if exists {
 		t.Fatalf("unexpected table %s exists", table)
-	}
-}
-
-func exec(t *testing.T, db *sql.DB, query string) {
-	t.Helper()
-	if _, err := db.ExecContext(t.Context(), query); err != nil {
-		t.Fatal(err)
 	}
 }

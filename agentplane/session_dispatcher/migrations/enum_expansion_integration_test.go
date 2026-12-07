@@ -35,11 +35,11 @@ func TestEnumExpansionPreservesLegacyWritersAndReceiptVersions(t *testing.T) {
 		effective_caller_account_namespace,effective_caller_account_name,effective_caller_account_uid%s
 	FROM dispatch WHERE command_id = 'uncertain-command'`
 	oldInsert := strings.ReplaceAll(insertDispatch, "%s", "")
-	execExpansionSQL(t, db, oldInsert, "unmapped-operation", "stop_runner_session", "FAILED")
-	execExpansionSQL(t, db, oldInsert, "unmapped-state", "submit_input", "FUTURE_STATE")
-	execExpansionSQL(t, db, oldInsert, "unmapped-both", "COMPACT", "failed")
-	execExpansionSQL(t, db, oldInsert, "legacy-deleted", "change_model", "CANCELLED_IN_DISPATCHER")
-	execExpansionSQL(t, db, "DELETE FROM dispatch WHERE command_id='legacy-deleted'")
+	postgres.Exec(t, db, oldInsert, "unmapped-operation", "stop_runner_session", "FAILED")
+	postgres.Exec(t, db, oldInsert, "unmapped-state", "submit_input", "FUTURE_STATE")
+	postgres.Exec(t, db, oldInsert, "unmapped-both", "COMPACT", "failed")
+	postgres.Exec(t, db, oldInsert, "legacy-deleted", "change_model", "CANCELLED_IN_DISPATCHER")
+	postgres.Exec(t, db, "DELETE FROM dispatch WHERE command_id='legacy-deleted'")
 
 	snapshot := func() [5]string {
 		t.Helper()
@@ -147,19 +147,19 @@ func TestEnumExpansionPreservesLegacyWritersAndReceiptVersions(t *testing.T) {
 	}
 	assertSessionEnumColumn("UNKNOWN", 5)
 
-	execExpansionSQL(t, db, oldInsert, "old-writer", "interrupt_turn", "QUEUED_IN_DISPATCHER")
+	postgres.Exec(t, db, oldInsert, "old-writer", "interrupt_turn", "QUEUED_IN_DISPATCHER")
 	assertDispatchEnumColumns(t, db, "dispatch", "old-writer", "interrupt_turn", "QUEUED_IN_DISPATCHER", 5, 1)
-	execExpansionSQL(t, db, "UPDATE dispatch SET state='DELIVERING_TO_RUNNER' WHERE command_id='old-writer'")
-	execExpansionSQL(t, db, "UPDATE dispatch SET reason='legacy update' WHERE command_id='unmapped-both'")
-	execExpansionSQL(t, db, "UPDATE session SET state='IN_PROGRESS' WHERE session_id='retained-session'")
+	postgres.Exec(t, db, "UPDATE dispatch SET state='DELIVERING_TO_RUNNER' WHERE command_id='old-writer'")
+	postgres.Exec(t, db, "UPDATE dispatch SET reason='legacy update' WHERE command_id='unmapped-both'")
+	postgres.Exec(t, db, "UPDATE session SET state='IN_PROGRESS' WHERE session_id='retained-session'")
 	assertDispatchEnumColumns(t, db, "dispatch", "old-writer", "interrupt_turn", "DELIVERING_TO_RUNNER", 5, 2)
 	assertDispatchEnumColumns(t, db, "dispatch", "unmapped-both", "COMPACT", "failed", 0, 0)
 	assertSessionEnumColumn("IN_PROGRESS", 2)
 
 	typedInsert := strings.Replace(strings.Replace(insertDispatch, "%s", ",operation_value,state_value", 1), "%s", ",$4,$5", 1)
-	execExpansionSQL(t, db, typedInsert, "new-writer", "change_reasoning_effort", "QUEUED_IN_DISPATCHER", 3, 1)
-	execExpansionSQL(t, db, "UPDATE dispatch SET state='RUNNER_ADMITTED',state_value=3 WHERE command_id='new-writer'")
-	execExpansionSQL(t, db, "UPDATE session SET state='ACCEPTED',state_value=3 WHERE session_id='retained-session'")
+	postgres.Exec(t, db, typedInsert, "new-writer", "change_reasoning_effort", "QUEUED_IN_DISPATCHER", 3, 1)
+	postgres.Exec(t, db, "UPDATE dispatch SET state='RUNNER_ADMITTED',state_value=3 WHERE command_id='new-writer'")
+	postgres.Exec(t, db, "UPDATE session SET state='ACCEPTED',state_value=3 WHERE session_id='retained-session'")
 	assertDispatchEnumColumns(t, db, "dispatch", "new-writer", "change_reasoning_effort", "RUNNER_ADMITTED", 3, 3)
 	assertSessionEnumColumn("ACCEPTED", 3)
 
@@ -179,13 +179,13 @@ func TestEnumExpansionPreservesLegacyWritersAndReceiptVersions(t *testing.T) {
 	checkViolation("UPDATE session SET state='FUTURE_STATE' WHERE session_id='retained-session'")
 	checkViolation("UPDATE dispatch_tombstone SET operation_value=5 WHERE command_id='legacy-deleted'")
 
-	execExpansionSQL(t, db, "DELETE FROM dispatch WHERE command_id='old-writer'")
+	postgres.Exec(t, db, "DELETE FROM dispatch WHERE command_id='old-writer'")
 	assertDispatchEnumColumns(t, db, "dispatch_tombstone", "old-writer", "interrupt_turn", "DELIVERING_TO_RUNNER", 5, 2)
 	if got := snapshot(); got == priorVersions {
 		t.Fatal("business writes and deletion did not advance the checkpoints")
 	}
 	beforeRepeat := snapshot()
-	execExpansionSQL(t, db, "CALL backfill_dispatch_enum_values(2)")
+	postgres.Exec(t, db, "CALL backfill_dispatch_enum_values(2)")
 	if snapshot() != beforeRepeat {
 		t.Fatal("repeating the backfill changed a revision")
 	}
@@ -235,13 +235,6 @@ func TestEnumExpansionMatchesPublicEnumNumbers(t *testing.T) {
 				t.Fatalf("mapped %d members, want %d", count, tc.count)
 			}
 		})
-	}
-}
-
-func execExpansionSQL(t *testing.T, db *sql.DB, query string, args ...any) {
-	t.Helper()
-	if _, err := db.ExecContext(t.Context(), query, args...); err != nil {
-		t.Fatalf("%s: %v", query, err)
 	}
 }
 

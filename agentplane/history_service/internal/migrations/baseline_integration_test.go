@@ -18,13 +18,6 @@ func baselineDB(t *testing.T) *sql.DB {
 	return postgres.Open(t, migrationDatabase.Clone(t))
 }
 
-func execute(t *testing.T, db *sql.DB, query string, args ...any) {
-	t.Helper()
-	if _, err := db.ExecContext(t.Context(), query, args...); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // upTo migrates db to version, for tests that exercise adopting an older schema.
 func upTo(t *testing.T, db *sql.DB, version int64) {
 	t.Helper()
@@ -75,10 +68,10 @@ func TestHistoryBaselineAdoptsCompletedRewriteWithoutRecreatingTables(t *testing
 	db := baselineDB(t)
 	upTo(t, db, 18)
 	id := uuid.New()
-	execute(t, db, `INSERT INTO session_history(id,last_cursor,source_id) VALUES($1,3,'fixture-source')`, id)
-	execute(t, db, `INSERT INTO session_event(session_id,cursor,payload,kind) VALUES($1,3,$2,31)`, id, []byte("fixture retained event"))
-	execute(t, db, `DELETE FROM history_service_goose_version WHERE version_id=18`)
-	execute(t, db, `INSERT INTO history_service_goose_version(version_id,is_applied) SELECT generate_series(1,17),true`)
+	postgres.Exec(t, db, `INSERT INTO session_history(id,last_cursor,source_id) VALUES($1,3,'fixture-source')`, id)
+	postgres.Exec(t, db, `INSERT INTO session_event(session_id,cursor,payload,kind) VALUES($1,3,$2,31)`, id, []byte("fixture retained event"))
+	postgres.Exec(t, db, `DELETE FROM history_service_goose_version WHERE version_id=18`)
+	postgres.Exec(t, db, `INSERT INTO history_service_goose_version(version_id,is_applied) SELECT generate_series(1,17),true`)
 	var relation uint64
 	if err := db.QueryRowContext(t.Context(), `SELECT 'session_event_block'::regclass::oid`).Scan(&relation); err != nil {
 		t.Fatal(err)
@@ -110,16 +103,16 @@ func TestHistoryBaselineRejectsIncompletePredecessors(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			db := baselineDB(t)
 			upTo(t, db, 18)
-			execute(t, db, `DELETE FROM history_service_goose_version WHERE version_id>0`)
+			postgres.Exec(t, db, `DELETE FROM history_service_goose_version WHERE version_id>0`)
 			if mode != "unmarked" {
 				version := 17
 				if mode == "before_rewrite" {
 					version = 16
 				}
-				execute(t, db, `INSERT INTO history_service_goose_version(version_id,is_applied) VALUES($1,true)`, version)
+				postgres.Exec(t, db, `INSERT INTO history_service_goose_version(version_id,is_applied) VALUES($1,true)`, version)
 			}
 			if mode == "partial_schema" {
-				execute(t, db, `ALTER TABLE session_event_block DROP COLUMN payload`)
+				postgres.Exec(t, db, `ALTER TABLE session_event_block DROP COLUMN payload`)
 			}
 			if err := Up(t.Context(), db); err == nil {
 				t.Fatal("accepted incomplete predecessor")
@@ -152,9 +145,9 @@ func TestBlockInventoryColumnsOnUpgrade(t *testing.T) {
 	db := baselineDB(t)
 	upTo(t, db, 20)
 	id := uuid.New()
-	execute(t, db, `INSERT INTO session_history(id,last_cursor,source_id) VALUES($1,1,'fixture-source')`, id)
+	postgres.Exec(t, db, `INSERT INTO session_history(id,last_cursor,source_id) VALUES($1,1,'fixture-source')`, id)
 	// A single gzip member containing "abc".
-	execute(t, db, `INSERT INTO session_event_block(session_id,first_cursor,last_cursor,kind,cursors,sizes,payload)
+	postgres.Exec(t, db, `INSERT INTO session_event_block(session_id,first_cursor,last_cursor,kind,cursors,sizes,payload)
 		VALUES($1,1,1,1,'{1}','{3}',decode('1f8b08000000000000034b4c4a0600c241243503000000','hex'))`, id)
 	if err := Up(t.Context(), db); err != nil {
 		t.Fatal(err)
@@ -162,11 +155,11 @@ func TestBlockInventoryColumnsOnUpgrade(t *testing.T) {
 	if postgres.Count(t, db, `SELECT count(*) FROM session_event_block WHERE block_format IS NULL`) != 1 {
 		t.Fatal("schema upgrade unexpectedly rewrote an existing block")
 	}
-	execute(t, db, `UPDATE session_event_block SET block_format=NULL WHERE session_id=$1`, id)
+	postgres.Exec(t, db, `UPDATE session_event_block SET block_format=NULL WHERE session_id=$1`, id)
 	if postgres.Count(t, db, `SELECT count(*) FROM session_event_block WHERE block_format='legacy_gzip' AND uncompressed_bytes=3`) != 1 {
 		t.Fatal("backfilled gzip block missing from inventory")
 	}
-	execute(t, db, `UPDATE session_event_block SET payload=decode('41504202','hex'), block_format='apb_v1' WHERE session_id=$1`, id)
+	postgres.Exec(t, db, `UPDATE session_event_block SET payload=decode('41504202','hex'), block_format='apb_v1' WHERE session_id=$1`, id)
 	if postgres.Count(t, db, `SELECT count(*) FROM session_event_block WHERE block_format='unknown' AND uncompressed_bytes IS NULL`) != 1 {
 		t.Fatal("unknown version kept stale metadata")
 	}

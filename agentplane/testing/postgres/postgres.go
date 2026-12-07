@@ -310,6 +310,14 @@ func terminate(container testcontainers.Container) error {
 	return nil
 }
 
+// Exec runs setup SQL, failing the test at the call site on error.
+func Exec(t testing.TB, db *sql.DB, query string, args ...any) {
+	t.Helper()
+	if _, err := db.ExecContext(t.Context(), query, args...); err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+}
+
 // Count runs a query that selects one integer, and returns it.
 func Count(t testing.TB, db *sql.DB, query string, args ...any) int {
 	t.Helper()

@@ -24,21 +24,14 @@ func cloneDatabase(t *testing.T) *sql.DB {
 	return postgres.Open(t, integrationDatabase.Clone(t))
 }
 
-func exec(t *testing.T, db *sql.DB, query string) {
-	t.Helper()
-	if _, err := db.ExecContext(t.Context(), query); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func seed(t *testing.T, db *sql.DB) {
 	t.Helper()
-	exec(t, db, `INSERT INTO action_request (id, idempotency_key, arguments, state, version, created_at, updated_at, title, caller_namespace, caller_name, action_group, action_name) VALUES ('00000000-0000-0000-0000-000000000001', 'key', '{"human":true}', 'denied', 1, now(), now(), 'keep', 'ns', 'name', 'group', 'action')`)
+	postgres.Exec(t, db, `INSERT INTO action_request (id, idempotency_key, arguments, state, version, created_at, updated_at, title, caller_namespace, caller_name, action_group, action_name) VALUES ('00000000-0000-0000-0000-000000000001', 'key', '{"human":true}', 'denied', 1, now(), now(), 'keep', 'ns', 'name', 'group', 'action')`)
 }
 
 func TestFreshBaseline(t *testing.T) {
 	db := cloneDatabase(t)
-	exec(t, db, `DROP SCHEMA public CASCADE; CREATE SCHEMA public`)
+	postgres.Exec(t, db, `DROP SCHEMA public CASCADE; CREATE SCHEMA public`)
 	if err := Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +46,7 @@ func TestFreshBaseline(t *testing.T) {
 
 func TestDelegationAttributionMigrationAndOlderWriterCompatibility(t *testing.T) {
 	db := cloneDatabase(t)
-	exec(t, db, `DROP SCHEMA public CASCADE; CREATE SCHEMA public`)
+	postgres.Exec(t, db, `DROP SCHEMA public CASCADE; CREATE SCHEMA public`)
 	priorSchema := schemaThroughVersion(t, 11)
 	priorProvider, err := priorSchema.Provider(db)
 	if err != nil {
@@ -95,7 +88,7 @@ func TestDelegationAttributionMigrationAndOlderWriterCompatibility(t *testing.T)
 	if _, err := olderProvider.Up(t.Context()); err != nil {
 		t.Fatalf("prior version could not start against the additive schema: %v", err)
 	}
-	exec(t, db, `INSERT INTO action_request (id, idempotency_key, arguments, state, version, created_at, updated_at,
+	postgres.Exec(t, db, `INSERT INTO action_request (id, idempotency_key, arguments, state, version, created_at, updated_at,
 		title, caller_namespace, caller_name, action_group, action_name)
 		VALUES ('00000000-0000-0000-0000-000000000002', 'old-writer', '{}', 'decision_pending', 1, now(), now(),
 			'old writer', 'ns', 'old-writer', 'group', 'action')`)
@@ -129,7 +122,7 @@ func schemaThroughVersion(t *testing.T, version int) postgresmigrate.Schema {
 
 func TestExecutionHeartbeatMigrationPreservesExecutionsAndExecutorLiveness(t *testing.T) {
 	db := cloneDatabase(t)
-	exec(t, db, `DROP SCHEMA public CASCADE; CREATE SCHEMA public`)
+	postgres.Exec(t, db, `DROP SCHEMA public CASCADE; CREATE SCHEMA public`)
 	priorProvider, err := schemaThroughVersion(t, 12).Provider(db)
 	if err != nil {
 		t.Fatal(err)
@@ -138,10 +131,10 @@ func TestExecutionHeartbeatMigrationPreservesExecutionsAndExecutorLiveness(t *te
 		t.Fatal(err)
 	}
 	seed(t, db)
-	exec(t, db, `INSERT INTO action_execution (id, request_id, state, created_at, heartbeat_at)
+	postgres.Exec(t, db, `INSERT INTO action_execution (id, request_id, state, created_at, heartbeat_at)
 		VALUES ('00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001',
 			'succeeded', now(), now())`)
-	exec(t, db, `INSERT INTO action_executor_heartbeat (executor_id, started_at, heartbeat_at)
+	postgres.Exec(t, db, `INSERT INTO action_executor_heartbeat (executor_id, started_at, heartbeat_at)
 		VALUES ('test-executor', now(), now())`)
 
 	if err := Up(t.Context(), db); err != nil {
@@ -152,7 +145,7 @@ func TestExecutionHeartbeatMigrationPreservesExecutionsAndExecutorLiveness(t *te
 		AND request_id = '00000000-0000-0000-0000-000000000001' AND state = 'succeeded'`); got != 1 {
 		t.Fatalf("preserved execution rows = %d, want 1", got)
 	}
-	exec(t, db, `UPDATE action_executor_heartbeat SET heartbeat_at = heartbeat_at + interval '1 minute'
+	postgres.Exec(t, db, `UPDATE action_executor_heartbeat SET heartbeat_at = heartbeat_at + interval '1 minute'
 		WHERE executor_id = 'test-executor'`)
 	if got := postgres.Count(t, db, `SELECT count(*) FROM action_executor_heartbeat
 		WHERE executor_id = 'test-executor' AND heartbeat_at = started_at + interval '1 minute'`); got != 1 {
