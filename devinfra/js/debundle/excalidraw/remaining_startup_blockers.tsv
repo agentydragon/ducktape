@@ -1,0 +1,971 @@
+chunk	ordinal	binding	source_name	proposed_owner	private_dependencies	singleton_refusal	closure_units	closure_refusal	singleton_trial	closure_trial
+editor	675		__publicField	packages/excalidraw/scene/shapecache	1206,1243	exports	9	throw	editor-bf0146f3fac917a	editor-d8b1fbdf7f5ada9
+editor	676	Be	ShapeCache	packages/excalidraw/scene/shapecache		intervening-write	1	intervening-write	editor-0e9178ca5c7c384	editor-0e9178ca5c7c384
+editor	682	ry	PlusPromoIcon	packages/excalidraw/components/icons		throw	1	throw	editor-eaa6240390c668d	editor-eaa6240390c668d
+editor	683	Uy	LibraryIcon	packages/excalidraw/components/icons		throw	1	throw	editor-7450ff1ebbcfc8f	editor-7450ff1ebbcfc8f
+editor	684	ly	PlusIcon	packages/excalidraw/components/icons		throw	1	throw	editor-d724fe489007797	editor-d724fe489007797
+editor	685	oy	DotsIcon	packages/excalidraw/components/icons		throw	1	throw	editor-392b7449c080dec	editor-392b7449c080dec
+editor	686	dy	PinIcon	packages/excalidraw/components/icons		throw	1	throw	editor-64a5642bb090fb0	editor-64a5642bb090fb0
+editor	687	sy	UnlockedIcon	packages/excalidraw/components/icons		throw	1	throw	editor-1c6fc380358f34d	editor-1c6fc380358f34d
+editor	688	cy	LockedIcon	packages/excalidraw/components/icons		throw	1	throw	editor-c64e5bc059d8906	editor-c64e5bc059d8906
+editor	689	fy	WelcomeScreenMenuArrow	packages/excalidraw/components/icons		throw	1	throw	editor-da76e8da72da9d8	editor-da76e8da72da9d8
+editor	690	hy	WelcomeScreenHelpArrow	packages/excalidraw/components/icons		throw	1	throw	editor-a44f637bfc6cacb	editor-a44f637bfc6cacb
+editor	691	uy	WelcomeScreenTopToolbarArrow	packages/excalidraw/components/icons		throw	1	throw	editor-7daf101ed2477a2	editor-7daf101ed2477a2
+editor	692	by	ExcalLogo	packages/excalidraw/components/icons		throw	1	throw	editor-21bd0f4bf298e7f	editor-21bd0f4bf298e7f
+editor	693	P7	SelectionIcon	packages/excalidraw/components/icons		throw	1	throw	editor-fe6a060023175ee	editor-fe6a060023175ee
+editor	694	B7	RectangleIcon	packages/excalidraw/components/icons		throw	1	throw	editor-78809955a5f9af0	editor-78809955a5f9af0
+editor	695	H7	DiamondIcon	packages/excalidraw/components/icons		throw	1	throw	editor-118d383be22898c	editor-118d383be22898c
+editor	696	$7	EllipseIcon	packages/excalidraw/components/icons		throw	1	throw	editor-fe41314e8e9be2b	editor-fe41314e8e9be2b
+editor	697	O7	ArrowIcon	packages/excalidraw/components/icons		throw	1	throw	editor-e27cc963ecd70ad	editor-e27cc963ecd70ad
+editor	698	F7	LineIcon	packages/excalidraw/components/icons		throw	1	throw	editor-cd7b835ccd3ce6a	editor-cd7b835ccd3ce6a
+editor	699	py	PenModeIcon	packages/excalidraw/components/icons		throw	1	throw	editor-986e8350ba6cea6	editor-986e8350ba6cea6
+editor	700	Ul	FreedrawIcon	packages/excalidraw/components/icons		throw	1	throw	editor-c34f163f50b1af2	editor-c34f163f50b1af2
+editor	701	N7	TextIcon	packages/excalidraw/components/icons		throw	1	throw	editor-2093a0363a18d49	editor-2093a0363a18d49
+editor	702	j7	ImageIcon	packages/excalidraw/components/icons		throw	1	throw	editor-24396830d3a0c71	editor-24396830d3a0c71
+editor	703	W7	EraserIcon	packages/excalidraw/components/icons		throw	1	throw	editor-eeb9a9e564b2808	editor-eeb9a9e564b2808
+editor	704	gy	ZoomInIcon	packages/excalidraw/components/icons		throw	1	throw	editor-af2deeadaf77404	editor-af2deeadaf77404
+editor	705	my	ZoomOutIcon	packages/excalidraw/components/icons		throw	1	throw	editor-44f847f63c28373	editor-44f847f63c28373
+editor	706	wy	ZoomResetIcon	packages/excalidraw/components/icons		throw	1	throw	editor-1e18022645a6dfd	editor-1e18022645a6dfd
+editor	707	vy	TrashIcon	packages/excalidraw/components/icons		throw	1	throw	editor-630ebedabc09b01	editor-630ebedabc09b01
+editor	708	yy	EmbedIcon	packages/excalidraw/components/icons		throw	1	throw	editor-883398517f7b49d	editor-883398517f7b49d
+editor	709	xy	DuplicateIcon	packages/excalidraw/components/icons		throw	1	throw	editor-b4baa84f50f9351	editor-b4baa84f50f9351
+editor	710	Ey	MoonIcon	packages/excalidraw/components/icons		throw	1	throw	editor-126692e73d30fbb	editor-126692e73d30fbb
+editor	711	My	SunIcon	packages/excalidraw/components/icons		throw	1	throw	editor-fa403046faae136	editor-fa403046faae136
+editor	712	_y	HamburgerMenuIcon	packages/excalidraw/components/icons		throw	1	throw	editor-a2cf4c4ba72a3d8	editor-a2cf4c4ba72a3d8
+editor	713	ky	ExportIcon	packages/excalidraw/components/icons		throw	1	throw	editor-d56d2746d379ecd	editor-d56d2746d379ecd
+editor	714	Ry	HelpIcon	packages/excalidraw/components/icons		throw	1	throw	editor-8339bf50a0a0730	editor-8339bf50a0a0730
+editor	715	Sy	HelpIconThin	packages/excalidraw/components/icons		throw	1	throw	editor-d7b7ad8073fc054	editor-d7b7ad8073fc054
+editor	716	Iy	ExternalLinkIcon	packages/excalidraw/components/icons		throw	1	throw	editor-a505537e43dd1d5	editor-a505537e43dd1d5
+editor	717	Ay	GithubIcon	packages/excalidraw/components/icons		throw	1	throw	editor-e8b6119e266831e	editor-e8b6119e266831e
+editor	718	Cy	DiscordIcon	packages/excalidraw/components/icons		throw	1	throw	editor-7fc7208c74def47	editor-7fc7208c74def47
+editor	719	Dy	XBrandIcon	packages/excalidraw/components/icons		throw	1	throw	editor-1fb24cd6fdc83b6	editor-1fb24cd6fdc83b6
+editor	720	Ty	checkIcon	packages/excalidraw/components/icons		throw	1	throw	editor-fa615717acfbb53	editor-fa615717acfbb53
+editor	721	zy	LinkIcon	packages/excalidraw/components/icons		throw	1	throw	editor-672a0eff9e7f36d	editor-672a0eff9e7f36d
+editor	722	Ly	save	packages/excalidraw/components/icons		throw	1	throw	editor-2a7d5989c03079a	editor-2a7d5989c03079a
+editor	723	Xy	saveAs	packages/excalidraw/components/icons		throw	1	throw	editor-fe0f3737374f25d	editor-fe0f3737374f25d
+editor	724	Py	LoadIcon	packages/excalidraw/components/icons		throw	1	throw	editor-5c1015df11a90b3	editor-5c1015df11a90b3
+editor	725	By	clipboard	packages/excalidraw/components/icons		throw	1	throw	editor-62badc09c34d5c7	editor-62badc09c34d5c7
+editor	726	Hy	palette	packages/excalidraw/components/icons		throw	1	throw	editor-c22615121b25587	editor-c22615121b25587
+editor	727	$y	bucketFillIcon	packages/excalidraw/components/icons		throw	1	throw	editor-d334d34d4e18860	editor-d334d34d4e18860
+editor	728	Oy	ExportImageIcon	packages/excalidraw/components/icons		throw	1	throw	editor-ad5591414fdf1cf	editor-ad5591414fdf1cf
+editor	729	Fy	exportToFileIcon	packages/excalidraw/components/icons		throw	1	throw	editor-9a4a989622f3ba2	editor-9a4a989622f3ba2
+editor	730	Ny	zoomIn	packages/excalidraw/components/icons		throw	1	throw	editor-a7a73aeb4f617d4	editor-a7a73aeb4f617d4
+editor	731	jy	zoomOut	packages/excalidraw/components/icons		throw	1	throw	editor-be3fc9a611ea2bd	editor-be3fc9a611ea2bd
+editor	732	Wy	done	packages/excalidraw/components/icons		throw	1	throw	editor-45cad30e1d33f3c	editor-45cad30e1d33f3c
+editor	733	Zy	menu	packages/excalidraw/components/icons		throw	1	throw	editor-9377a1bf7b1a286	editor-9377a1bf7b1a286
+editor	734	Gy	UndoIcon	packages/excalidraw/components/icons		throw	1	throw	editor-158db04fa7efe95	editor-158db04fa7efe95
+editor	735	Vy	RedoIcon	packages/excalidraw/components/icons		throw	1	throw	editor-bcc2b595bbffa81	editor-bcc2b595bbffa81
+editor	736	Yy	questionCircle	packages/excalidraw/components/icons		throw	1	throw	editor-bdb2863cc28b72f	editor-bdb2863cc28b72f
+editor	737	Ky	share	packages/excalidraw/components/icons		throw	1	throw	editor-6e320f32d1ed474	editor-6e320f32d1ed474
+editor	738	qy	warning	packages/excalidraw/components/icons		throw	1	throw	editor-72cba5e3c0963e5	editor-72cba5e3c0963e5
+editor	739	Jy	shareIOS	packages/excalidraw/components/icons		throw	1	throw	editor-86479c88b39ad9b	editor-86479c88b39ad9b
+editor	740	Qy	exportToPlus	packages/excalidraw/components/icons		throw	1	throw	editor-8b35ad89c653907	editor-8b35ad89c653907
+editor	741	ex	shareWindows	packages/excalidraw/components/icons		throw	1	throw	editor-c777de1f21ca75d	editor-c777de1f21ca75d
+editor	742	tx	resetZoom	packages/excalidraw/components/icons		throw	1	throw	editor-0965ccb4423b80a	editor-0965ccb4423b80a
+editor	743	Ms	arrowBarToTopJSX	packages/excalidraw/components/icons		throw	1	throw	editor-b6feeb4221fa88a	editor-b6feeb4221fa88a
+editor	744	_s	arrownNarrowUpJSX	packages/excalidraw/components/icons		throw	1	throw	editor-27a3d083d5b9884	editor-27a3d083d5b9884
+editor	745	ax	BringForwardIcon	packages/excalidraw/components/icons	744	throw	2	throw	editor-deb473e24237b41	editor-478d325e443ff35
+editor	746	ix	SendBackwardIcon	packages/excalidraw/components/icons	744	throw	2	throw	editor-2e432d55b9c39ad	editor-85e4dd576cc63d2
+editor	747	nx	BringToFrontIcon	packages/excalidraw/components/icons	743	throw	2	throw	editor-7518d5171a05e8c	editor-dc23b8c49508415
+editor	748	rx	SendToBackIcon	packages/excalidraw/components/icons	743	throw	2	throw	editor-a715a839ee49c36	editor-2a4969dd92a15d3
+editor	749	Ux	AlignTopIcon	packages/excalidraw/components/icons		throw	1	throw	editor-b95b822c91c2eeb	editor-b95b822c91c2eeb
+editor	750	lx	AlignBottomIcon	packages/excalidraw/components/icons		throw	1	throw	editor-5f0fd86bcb64cad	editor-5f0fd86bcb64cad
+editor	751	ox	AlignLeftIcon	packages/excalidraw/components/icons		throw	1	throw	editor-75e57f86fb890f2	editor-75e57f86fb890f2
+editor	752	dx	AlignRightIcon	packages/excalidraw/components/icons		throw	1	throw	editor-23faba6741ed290	editor-23faba6741ed290
+editor	753	sx	DistributeHorizontallyIcon	packages/excalidraw/components/icons		throw	1	throw	editor-39f4071474ea182	editor-39f4071474ea182
+editor	754	cx	DistributeVerticallyIcon	packages/excalidraw/components/icons		throw	1	throw	editor-3c87264c6e7a4a0	editor-3c87264c6e7a4a0
+editor	755	fx	CenterVerticallyIcon	packages/excalidraw/components/icons		throw	1	throw	editor-6b6c2b08b399753	editor-6b6c2b08b399753
+editor	756	hx	CenterHorizontallyIcon	packages/excalidraw/components/icons		throw	1	throw	editor-25ad70967ce861c	editor-25ad70967ce861c
+editor	757	ux	usersIcon	packages/excalidraw/components/icons		throw	1	throw	editor-441ea71c55d0a6d	editor-441ea71c55d0a6d
+editor	758	bx	start	packages/excalidraw/components/icons		throw	1	throw	editor-fe4a9df5357f9eb	editor-fe4a9df5357f9eb
+editor	759	px	stop	packages/excalidraw/components/icons		throw	1	throw	editor-060cd3a985f1f30	editor-060cd3a985f1f30
+editor	760	gx	CloseIcon	packages/excalidraw/components/icons		throw	1	throw	editor-7091a717c4e25c9	editor-7091a717c4e25c9
+editor	761	mx	clone	packages/excalidraw/components/icons		throw	1	throw	editor-2331de3ed456758	editor-2331de3ed456758
+editor	762	wx	shield	packages/excalidraw/components/icons		throw	1	throw	editor-05382cbc15db284	editor-05382cbc15db284
+editor	763	vx	file	packages/excalidraw/components/icons		throw	1	throw	editor-4377a394872d8e2	editor-4377a394872d8e2
+editor	764	yx	GroupIcon	packages/excalidraw/components/icons		throw	1	throw	editor-d2ba19b4edd55d0	editor-d2ba19b4edd55d0
+editor	765	xx	UngroupIcon	packages/excalidraw/components/icons		throw	1	throw	editor-56ac6c924be5645	editor-56ac6c924be5645
+editor	766	Ex	FillZigZagIcon	packages/excalidraw/components/icons		throw	1	throw	editor-74680c85bef8667	editor-74680c85bef8667
+editor	767	Mx	FillHachureIcon	packages/excalidraw/components/icons		throw	1	throw	editor-564d4d419c23eaa	editor-564d4d419c23eaa
+editor	768	_x	FillCrossHatchIcon	packages/excalidraw/components/icons		throw	1	throw	editor-0738c503dabe562	editor-0738c503dabe562
+editor	769	kx	FillSolidIcon	packages/excalidraw/components/icons		throw	1	throw	editor-c2c0b71d6980424	editor-c2c0b71d6980424
+editor	770	Rx	StrokeWidthBaseIcon	packages/excalidraw/components/icons		throw	1	throw	editor-5c28dcaa25f37f3	editor-5c28dcaa25f37f3
+editor	771	Sx	StrokeWidthBoldIcon	packages/excalidraw/components/icons		throw	1	throw	editor-8220176d80f5c01	editor-8220176d80f5c01
+editor	772	Ix	StrokeWidthExtraBoldIcon	packages/excalidraw/components/icons		throw	1	throw	editor-c5e6944b619cb4e	editor-c5e6944b619cb4e
+editor	773	Ax	StrokeStyleSolidIcon	packages/excalidraw/components/icons		throw	1	throw	editor-7e26dbc5bb45726	editor-7e26dbc5bb45726
+editor	774	Cx	StrokeStyleDashedIcon	packages/excalidraw/components/icons		throw	1	throw	editor-1be8afb283f330f	editor-1be8afb283f330f
+editor	775	Dx	StrokeStyleDottedIcon	packages/excalidraw/components/icons		throw	1	throw	editor-6d3a2f386432394	editor-6d3a2f386432394
+editor	776	Tx	SloppinessArchitectIcon	packages/excalidraw/components/icons		throw	1	throw	editor-75415651ccc413d	editor-75415651ccc413d
+editor	777	zx	SloppinessArtistIcon	packages/excalidraw/components/icons		throw	1	throw	editor-23881d3189a5fac	editor-23881d3189a5fac
+editor	778	Lx	SloppinessCartoonistIcon	packages/excalidraw/components/icons		throw	1	throw	editor-0b3b54728305b33	editor-0b3b54728305b33
+editor	779	Xx	EdgeSharpIcon	packages/excalidraw/components/icons		throw	1	throw	editor-b7d1285cb8610bf	editor-b7d1285cb8610bf
+editor	780	Px	EdgeRoundIcon	packages/excalidraw/components/icons		throw	1	throw	editor-f8ac62fadcdbc12	editor-f8ac62fadcdbc12
+editor	781	Bx	ArrowheadNoneIcon	packages/excalidraw/components/icons		throw	1	throw	editor-f05280e9a9ffe9d	editor-f05280e9a9ffe9d
+editor	782	Hx	ArrowheadArrowIcon	packages/excalidraw/components/icons		throw	1	throw	editor-1f58f431e95a556	editor-1f58f431e95a556
+editor	783	$x	ArrowheadCircleIcon	packages/excalidraw/components/icons		throw	1	throw	editor-41462ed505e6259	editor-41462ed505e6259
+editor	784	Ox	ArrowheadCircleOutlineIcon	packages/excalidraw/components/icons		throw	1	throw	editor-1cb6ff6cfc2b22d	editor-1cb6ff6cfc2b22d
+editor	785	Fx	ArrowheadBarIcon	packages/excalidraw/components/icons		throw	1	throw	editor-b13af18fdcafc1d	editor-b13af18fdcafc1d
+editor	786	Nx	ArrowheadTriangleIcon	packages/excalidraw/components/icons		throw	1	throw	editor-5a7faf891aec024	editor-5a7faf891aec024
+editor	787	jx	ArrowheadTriangleOutlineIcon	packages/excalidraw/components/icons		throw	1	throw	editor-e13f0534ac410ef	editor-e13f0534ac410ef
+editor	788	Wx	ArrowheadDiamondIcon	packages/excalidraw/components/icons		throw	1	throw	editor-340a92f860097dc	editor-340a92f860097dc
+editor	789	Zx	ArrowheadDiamondOutlineIcon	packages/excalidraw/components/icons		throw	1	throw	editor-5b58c0c8a5c4ff5	editor-5b58c0c8a5c4ff5
+editor	790	Gx	ArrowheadCrowfootIcon	packages/excalidraw/components/icons		throw	1	throw	editor-c44fd477d0dc95b	editor-c44fd477d0dc95b
+editor	791	Vx	ArrowheadCrowfootOneIcon	packages/excalidraw/components/icons		throw	1	throw	editor-2e34250468a4dbd	editor-2e34250468a4dbd
+editor	792	Yx	ArrowheadCrowfootOneOrManyIcon	packages/excalidraw/components/icons		throw	1	throw	editor-39d69d76f598bd2	editor-39d69d76f598bd2
+editor	793	Kx	FontSizeSmallIcon	packages/excalidraw/components/icons		throw	1	throw	editor-768b17c2eca367b	editor-768b17c2eca367b
+editor	794	qx	FontSizeMediumIcon	packages/excalidraw/components/icons		throw	1	throw	editor-a08583f7064de14	editor-a08583f7064de14
+editor	795	Jx	FontSizeLargeIcon	packages/excalidraw/components/icons		throw	1	throw	editor-127479e202a8606	editor-127479e202a8606
+editor	796	Qx	FontSizeExtraLargeIcon	packages/excalidraw/components/icons		throw	1	throw	editor-091319a09bbceaf	editor-091319a09bbceaf
+editor	797	eE	fontSizeIcon	packages/excalidraw/components/icons		throw	1	throw	editor-b7277e9d038d485	editor-b7277e9d038d485
+editor	798	Z7	FontFamilyHeadingIcon	packages/excalidraw/components/icons		throw	1	throw	editor-0620d887fa0e4f4	editor-0620d887fa0e4f4
+editor	799	P1	FontFamilyNormalIcon	packages/excalidraw/components/icons		throw	1	throw	editor-a9b9b167b88a4f1	editor-a9b9b167b88a4f1
+editor	800	B1	FontFamilyCodeIcon	packages/excalidraw/components/icons		throw	1	throw	editor-27bc2641ae3ac80	editor-27bc2641ae3ac80
+editor	801	tE	TextAlignLeftIcon	packages/excalidraw/components/icons		throw	1	throw	editor-e091ef520faf220	editor-e091ef520faf220
+editor	802	aE	TextAlignCenterIcon	packages/excalidraw/components/icons		throw	1	throw	editor-34f2eda4c05ccff	editor-34f2eda4c05ccff
+editor	803	iE	TextAlignRightIcon	packages/excalidraw/components/icons		throw	1	throw	editor-fa26cabc5611fcc	editor-fa26cabc5611fcc
+editor	804	nE	TextAlignTopIcon	packages/excalidraw/components/icons		throw	1	throw	editor-44c6673706171a9	editor-44c6673706171a9
+editor	805	rE	TextAlignBottomIcon	packages/excalidraw/components/icons		throw	1	throw	editor-0e65b390b647834	editor-0e65b390b647834
+editor	806	UE	TextAlignMiddleIcon	packages/excalidraw/components/icons		throw	1	throw	editor-e26e41347bf7925	editor-e26e41347bf7925
+editor	807	lE	angleIcon	packages/excalidraw/components/icons		throw	1	throw	editor-550835fc222d594	editor-550835fc222d594
+editor	808	oE	publishIcon	packages/excalidraw/components/icons		throw	1	throw	editor-5e3e95689d67290	editor-5e3e95689d67290
+editor	809	dE	eraser	packages/excalidraw/components/icons		throw	1	throw	editor-5cb31daf9192bbf	editor-5cb31daf9192bbf
+editor	810	sE	handIcon	packages/excalidraw/components/icons		throw	1	throw	editor-017cfb18fb282e5	editor-017cfb18fb282e5
+editor	811	cE	downloadIcon	packages/excalidraw/components/icons		throw	1	throw	editor-ad873932cdf8efd	editor-ad873932cdf8efd
+editor	812	fE	copyIcon	packages/excalidraw/components/icons		throw	1	throw	editor-a84492934a41297	editor-a84492934a41297
+editor	813	hE	cutIcon	packages/excalidraw/components/icons		throw	1	throw	editor-481de9227cd67e4	editor-481de9227cd67e4
+editor	814	uE	helpIcon	packages/excalidraw/components/icons		throw	1	throw	editor-0b242b39003bcd2	editor-0b242b39003bcd2
+editor	815	bE	playerPlayIcon	packages/excalidraw/components/icons		throw	1	throw	editor-8bc87681e6e8afc	editor-8bc87681e6e8afc
+editor	816	pE	playerStopFilledIcon	packages/excalidraw/components/icons		throw	1	throw	editor-4fadadacd713e25	editor-4fadadacd713e25
+editor	817	gE	tablerCheckIcon	packages/excalidraw/components/icons		throw	1	throw	editor-c39ac30a0ef2492	editor-c39ac30a0ef2492
+editor	818	mE	alertTriangleIcon	packages/excalidraw/components/icons		throw	1	throw	editor-3fafe8155c2e1aa	editor-3fafe8155c2e1aa
+editor	819	wE	eyeDropperIcon	packages/excalidraw/components/icons		throw	1	throw	editor-54e0075d390438b	editor-54e0075d390438b
+editor	820	vE	extraToolsIcon	packages/excalidraw/components/icons		throw	1	throw	editor-662a1c28032731a	editor-662a1c28032731a
+editor	821	yE	frameToolIcon	packages/excalidraw/components/icons		throw	1	throw	editor-f420e602f7ff1b7	editor-f420e602f7ff1b7
+editor	822	xE	mermaidLogoIcon	packages/excalidraw/components/icons		throw	1	throw	editor-fc73dc0b42a886f	editor-fc73dc0b42a886f
+editor	823	EE	ArrowRightIcon	packages/excalidraw/components/icons		throw	1	throw	editor-971ddeff35962a7	editor-971ddeff35962a7
+editor	824	ME	laserPointerToolIcon	packages/excalidraw/components/icons		throw	1	throw	editor-df6294ce3136a32	editor-df6294ce3136a32
+editor	825	_E	MagicIcon	packages/excalidraw/components/icons		throw	1	throw	editor-279e76ced53ef21	editor-279e76ced53ef21
+editor	826	kE	MagicIconThin	packages/excalidraw/components/icons		throw	1	throw	editor-c81a050cbf6091d	editor-c81a050cbf6091d
+editor	827	RE	OpenAIIcon	packages/excalidraw/components/icons		throw	1	throw	editor-1b9944124d5bd76	editor-1b9944124d5bd76
+editor	828	SE	fullscreenIcon	packages/excalidraw/components/icons		throw	1	throw	editor-52b18202784bf39	editor-52b18202784bf39
+editor	829	IE	eyeIcon	packages/excalidraw/components/icons		throw	1	throw	editor-ede9bd58170816f	editor-ede9bd58170816f
+editor	830	AE	eyeClosedIcon	packages/excalidraw/components/icons		throw	1	throw	editor-72c469e949a85f8	editor-72c469e949a85f8
+editor	831	CE	brainIcon	packages/excalidraw/components/icons		throw	1	throw	editor-2ced75fb11bb9a8	editor-2ced75fb11bb9a8
+editor	832	DE	brainIconThin	packages/excalidraw/components/icons		throw	1	throw	editor-053212abf05de76	editor-053212abf05de76
+editor	833	TE	searchIcon	packages/excalidraw/components/icons		throw	1	throw	editor-71481d196c83bad	editor-71481d196c83bad
+editor	834	zE	clockIcon	packages/excalidraw/components/icons		throw	1	throw	editor-e945398c354c704	editor-e945398c354c704
+editor	835	LE	microphoneIcon	packages/excalidraw/components/icons		throw	1	throw	editor-be59f46cfbb53df	editor-be59f46cfbb53df
+editor	836	XE	microphoneMutedIcon	packages/excalidraw/components/icons		throw	1	throw	editor-9ae53ee1f388560	editor-9ae53ee1f388560
+editor	837	PE	boltIcon	packages/excalidraw/components/icons		throw	1	throw	editor-8a5740481a3aaf9	editor-8a5740481a3aaf9
+editor	838	BE	selectAllIcon	packages/excalidraw/components/icons		throw	1	throw	editor-0306f8023fac1b5	editor-0306f8023fac1b5
+editor	839	HE	abacusIcon	packages/excalidraw/components/icons		throw	1	throw	editor-c1b915e215f48a7	editor-c1b915e215f48a7
+editor	840	$E	flipVertical	packages/excalidraw/components/icons		throw	1	throw	editor-8a29abb1b8e893b	editor-8a29abb1b8e893b
+editor	841	OE	flipHorizontal	packages/excalidraw/components/icons		throw	1	throw	editor-e7f6c489c97630f	editor-e7f6c489c97630f
+editor	842	FE	paintIcon	packages/excalidraw/components/icons		throw	1	throw	editor-2a41d0eedcaa72f	editor-2a41d0eedcaa72f
+editor	843	NE	zoomAreaIcon	packages/excalidraw/components/icons		throw	1	throw	editor-97d181872f0c7ef	editor-97d181872f0c7ef
+editor	844	jE	svgIcon	packages/excalidraw/components/icons		throw	1	throw	editor-a13b94718e48ef2	editor-a13b94718e48ef2
+editor	845	WE	pngIcon	packages/excalidraw/components/icons		throw	1	throw	editor-ea2f720ecbfa586	editor-ea2f720ecbfa586
+editor	846	ZE	magnetIcon	packages/excalidraw/components/icons		throw	1	throw	editor-1d6bbda06921e61	editor-1d6bbda06921e61
+editor	847	GE	coffeeIcon	packages/excalidraw/components/icons		throw	1	throw	editor-80519205223d1f7	editor-80519205223d1f7
+editor	848	VE	DeviceDesktopIcon	packages/excalidraw/components/icons		throw	1	throw	editor-2d4c78522a18348	editor-2d4c78522a18348
+editor	849	YE	loginIcon	packages/excalidraw/components/icons		throw	1	throw	editor-63fa182a06fb664	editor-63fa182a06fb664
+editor	850	KE	youtubeIcon	packages/excalidraw/components/icons		throw	1	throw	editor-d1bac059df2f08d	editor-d1bac059df2f08d
+editor	851	qE	gridIcon	packages/excalidraw/components/icons		throw	1	throw	editor-d1dd642ac6b41b4	editor-d1dd642ac6b41b4
+editor	852	JE	lineEditorIcon	packages/excalidraw/components/icons		throw	1	throw	editor-7a9acde08e97f5d	editor-7a9acde08e97f5d
+editor	853	QE	sharpArrowIcon	packages/excalidraw/components/icons		throw	1	throw	editor-989f54bdef22578	editor-989f54bdef22578
+editor	854	eM	elbowArrowIcon	packages/excalidraw/components/icons		throw	1	throw	editor-bdbf4acc823b286	editor-bdbf4acc823b286
+editor	855	tM	roundArrowIcon	packages/excalidraw/components/icons		throw	1	throw	editor-552646e09b32854	editor-552646e09b32854
+editor	856	aM	collapseDownIcon	packages/excalidraw/components/icons		throw	1	throw	editor-fa05879fa1c53fd	editor-fa05879fa1c53fd
+editor	857	iM	collapseUpIcon	packages/excalidraw/components/icons		throw	1	throw	editor-9d53881b7a2c512	editor-9d53881b7a2c512
+editor	858	nM	upIcon	packages/excalidraw/components/icons		throw	1	throw	editor-09ff6a6a6b69584	editor-09ff6a6a6b69584
+editor	859	rM	cropIcon	packages/excalidraw/components/icons		throw	1	throw	editor-82af1995711ff1b	editor-82af1995711ff1b
+editor	860	UM	elementLinkIcon	packages/excalidraw/components/icons		throw	1	throw	editor-f6bfa70c29037e3	editor-f6bfa70c29037e3
+editor	861	Rr	FONT_METADATA	packages/excalidraw/fonts/fontmetadata	798	throw	2	throw	editor-0840ef1504dee00	editor-1461cc220683b71
+editor	864	G7	CanvasError	packages/excalidraw/errors		throw	1	throw	editor-4f6dce0684e4a3a	editor-4f6dce0684e4a3a
+editor	865	V7	AbortError	packages/excalidraw/errors		throw	1	throw	editor-4580c7cc451a7c4	editor-4580c7cc451a7c4
+editor	866	pi	ImageSceneDataError	packages/excalidraw/errors		throw	1	throw	editor-e647171a91eee7f	editor-e647171a91eee7f
+editor	867	Y7	InvalidFractionalIndexError	packages/excalidraw/errors		throw	1	throw	editor-7c108a4a368bc87	editor-7c108a4a368bc87
+editor	868	ks	WorkerUrlNotDefinedError	packages/excalidraw/errors		throw	1	throw	editor-07cac4b321e0828	editor-07cac4b321e0828
+editor	869	Rs	WorkerInTheMainChunkError	packages/excalidraw/errors		throw	1	throw	editor-74cd4ab22218407	editor-74cd4ab22218407
+editor	870	H1	ExcalidrawError	packages/excalidraw/errors		throw	1	throw	editor-5062f7786e205a9	editor-5062f7786e205a9
+editor	872	q7	WorkerPool	packages/excalidraw/workers	868,869	location	3	location	editor-d85a0f500ee8eaf	editor-54a3feb305614bd
+editor	873	$1	shouldUseWorkers	packages/excalidraw/subset/subset-main		import-write	1	import-write	editor-1cd18f0030090bd	editor-1cd18f0030090bd
+editor	874	J7	subsetWoff2GlyphsByCodepoints	packages/excalidraw/subset/subset-main	868,869,873,878,880	import-write	9	location	editor-9d486e5831ccf77	editor-0d92949c853e6ba
+editor	876	GU	subsetShared	packages/excalidraw/subset/subset-main		import-write	1	import-write	editor-c5e093016156cdb	editor-c5e093016156cdb
+editor	878	e3	lazyLoadSharedSubsetChunk	packages/excalidraw/subset/subset-main	876	import-write	2	reader	editor-4404c587d35a8d3	editor-0fe48a6ff5d0f80
+editor	879	VU	workerPool	packages/excalidraw/subset/subset-main		import-write	1	import-write	editor-f10fb873f6aa004	editor-f10fb873f6aa004
+editor	880	t3	getOrCreateWorkerPool	packages/excalidraw/subset/subset-main	872,879	import-write	5	location	editor-7fad47a97ce0e2b	editor-5e2c550e80ec5a2
+editor	881	Is	_ExcalidrawFontFace	packages/excalidraw/fonts/excalidrawfontface	874	exports	10	location	editor-0270053546c28ca	editor-516fdc4d9f38503
+editor	882		__publicField	packages/excalidraw/fonts/excalidrawfontface	881	throw	11	location	editor-5a7fd653cd220c0	editor-a459d910769fb0e
+editor	883	a3	ExcalidrawFontFace	packages/excalidraw/fonts/excalidrawfontface	881	intervening-write	11	location	editor-2572eca0c26ae83	editor-db4365836bf238d
+editor	891	s3	EmojiFontFaces	packages/excalidraw/fonts/emoji/index		intervening-write	1	intervening-write	editor-d0505136db4fcd5	editor-d0505136db4fcd5
+editor	900	w3	HelveticaFontFaces	packages/excalidraw/fonts/helvetica/index		intervening-write	1	intervening-write	editor-c09dfd4cd9eba8e	editor-c09dfd4cd9eba8e
+editor	905	M3	LilitaFontFaces	packages/excalidraw/fonts/lilita/index		throw	1	throw	editor-d277f47b4e1ad53	editor-d277f47b4e1ad53
+editor	911	A3	NunitoFontFaces	packages/excalidraw/fonts/nunito/index		throw	1	throw	editor-6aa342e06ef6784	editor-6aa342e06ef6784
+editor	1124	pa	_Fonts	packages/excalidraw/fonts/fonts	861,883,891,900,905,911	exports	18	location	editor-ac3ad873dba2e31	editor-f352f2779dd018c
+editor	1125		__publicField	packages/excalidraw/fonts/fonts	1124	throw	19	location	editor-1d3713dcde11031	editor-430bd396524c2e6
+editor	1126	Br	Fonts	packages/excalidraw/fonts/fonts	1124	intervening-write	19	location	editor-07b1acfe1d7e35d	editor-66e2b6ca26210f3
+editor	1127	As	getVerticalOffset	packages/excalidraw/fonts/fonts	861	exports	3	throw	editor-e959b2123792d29	editor-3fefca985ed53e8
+editor	1128	Cs	getLineHeight	packages/excalidraw/fonts/fonts	861	exports	3	throw	editor-66d7939def70bb6	editor-1d1d17900d6a8d4
+editor	1140	ll	isPointOnShape	packages/utils/collision	1142,1145,1146	exports	4	reader	editor-dab919466828eb0	editor-e5d0a0b3b2d8b32
+editor	1142	Lu	pointOnPolycurve	packages/utils/collision	1145	reader	3	reader	editor-39f36ef42c1d205	editor-9c268fea22a2963
+editor	1145	Ts	pointOnCurve	packages/utils/collision	1146	reader	2	reader	editor-ba21550e74aa9cb	editor-d01b0019f762343
+editor	1146	zs	pointOnPolyline	packages/utils/collision		reader	1	reader	editor-3e32ea3e70d86ae	editor-3e32ea3e70d86ae
+editor	1151	Ps	deconstructDiamondElement	packages/excalidraw/element/utils	1252	exports	2	exposed	editor-27bb5bea9b335cb	editor-1d62786917d6327
+editor	1153	$u	hitElementItself	packages/excalidraw/element/collision	1140	exports	5	reader	editor-e2fe4c579b46b4a	editor-da0a6a5fd55ab8e
+editor	1154	Bs	hitElementBoundingBox	packages/excalidraw/element/collision	1264	exports	6	reader	editor-a822f370273cefa	editor-6da510e6f9539d3
+editor	1157	Hs	intersectElementWithLineSegment	packages/excalidraw/element/collision	1158,1159,1160	exports	6	exposed	editor-bbb1eda75da2664	editor-bc8e573efabe11f
+editor	1158	Fu	intersectRectanguloidWithLineSegment	packages/excalidraw/element/collision		reader	1	reader	editor-7eb222065a22ac4	editor-7eb222065a22ac4
+editor	1159	Nu	intersectDiamondWithLineSegment	packages/excalidraw/element/collision	1151	reader	3	exposed	editor-5043356581b85f3	editor-c2ed3dbc1340782
+editor	1160	ju	intersectEllipseWithLineSegment	packages/excalidraw/element/collision		reader	1	reader	editor-cb0fb84903b0b02	editor-cb0fb84903b0b02
+editor	1162	te	KEYS	packages/excalidraw/keys		throw	1	throw	editor-3aca4b8a4a5f377	editor-3aca4b8a4a5f377
+editor	1163	Wu	KeyCodeMap	packages/excalidraw/keys		throw	1	throw	editor-d52f15120620444	editor-d52f15120620444
+editor	1165	sM	matchKey	packages/excalidraw/keys	1163	exports	2	throw	editor-949a4e749140692	editor-f6f8be1f7c7c2fd
+editor	1170	Gu	SHAPES	packages/excalidraw/shapes	693,694,695,696,697,698,702,703	throw	9	throw	editor-82273095a6805b2	editor-49ba350dd78bbe9
+editor	1182	ea	getCornerRadius	packages/excalidraw/shapes		exposed	1	exposed	editor-dc2e502d088ee44	editor-dc2e502d088ee44
+editor	1183	xi	isPathALoop	packages/excalidraw/shapes		reader	1	reader	editor-7d7ba564284c144	editor-7d7ba564284c144
+editor	1185	bM	cropElement	packages/excalidraw/element/cropelement	1186	exports	4	reader	editor-b0602ab973f25f3	editor-95be5ab12a294a9
+editor	1186	Ju	recomputeOrigin	packages/excalidraw/element/cropelement	1267	reader	3	reader	editor-85730f28c74d060	editor-a8ac98a684e9106
+editor	1188	xn	getUncroppedWidthAndHeight	packages/excalidraw/element/cropelement		reader	1	reader	editor-ad8349feec68d35	editor-ad8349feec68d35
+editor	1192	tb	defaultAppState	packages/excalidraw/renderer/renderelement		throw	1	throw	editor-bbcdcf39e02318b	editor-bbcdcf39e02318b
+editor	1198	Zs	generateElementCanvas	packages/excalidraw/renderer/renderelement	1205	exports	10	throw	editor-8013fca669c88a8	editor-5a9b094c2d59321
+editor	1200	Gs	IMAGE_PLACEHOLDER_IMG	packages/excalidraw/renderer/renderelement		throw	1	throw	editor-7d103bd9e9e7924	editor-7d103bd9e9e7924
+editor	1201		IMAGE_PLACEHOLDER_IMG	packages/excalidraw/renderer/renderelement	1200	throw	2	throw	editor-0c62a3936e25dcd	editor-64d094f846318d8
+editor	1202	Vs	IMAGE_ERROR_PLACEHOLDER_IMG	packages/excalidraw/renderer/renderelement		throw	1	throw	editor-bb79c176a3e2f34	editor-bb79c176a3e2f34
+editor	1203		IMAGE_ERROR_PLACEHOLDER_IMG	packages/excalidraw/renderer/renderelement	1202	throw	2	throw	editor-113537b183ad548	editor-f07a440d90b5a23
+editor	1204	rb	drawImagePlaceholder	packages/excalidraw/renderer/renderelement	1200,1202	exports	3	throw	editor-cb116da1667b8d4	editor-49eab1c35d5ab9f
+editor	1205	hr	drawElementOnCanvas	packages/excalidraw/renderer/renderelement	1127,1204,1213	reader	9	throw	editor-b247bc911b7be0d	editor-883efefc84aea5b
+editor	1206	cl	elementWithCanvasCache	packages/excalidraw/renderer/renderelement		reader	1	reader	editor-cc2c82a35c18f5e	editor-cc2c82a35c18f5e
+editor	1207	N1	generateElementWithCanvas	packages/excalidraw/renderer/renderelement	1192,1198,1206	exports	13	throw	editor-c5b0e3ceef23b51	editor-63a1a7240c212d3
+editor	1208	YU	drawElementFromCanvas	packages/excalidraw/renderer/renderelement	1402	exports	2	reader	editor-6b1152a1a307cc9	editor-04c882d93206b42
+editor	1210	fi	renderElement	packages/excalidraw/renderer/renderelement	1198,1205,1207,1208	exports	16	throw	editor-a6629c07be48310	editor-e168e012dbc3f7f
+editor	1211	Ys	pathsCache	packages/excalidraw/renderer/renderelement		throw	1	throw	editor-6c5bfd1d01247bd	editor-6c5bfd1d01247bd
+editor	1212	Ub	generateFreeDrawShape	packages/excalidraw/renderer/renderelement	1211	exports	2	throw	editor-eb305dd65a29079	editor-ee58f8db09e8877
+editor	1213	lb	getFreeDrawPath2D	packages/excalidraw/renderer/renderelement	1211	exports	2	throw	editor-6489498c6364053	editor-169b69c62ec9fb7
+editor	1242	Z1	getArrowheadShapes	packages/excalidraw/scene/shape	1261	exports	2	reader	editor-557aac68ab38a4a	editor-eb9da9c7fff9105
+editor	1243	ub	_generateElementShape	packages/excalidraw/scene/shape	1212,1242,1244,1252	reader	7	throw	editor-4bb04b8aebaba70	editor-65ac345458c5622
+editor	1244	bb	generateElbowArrowShape	packages/excalidraw/scene/shape		reader	1	reader	editor-dc59a4f8ad8174c	editor-dc59a4f8ad8174c
+editor	1247	Qs	_ElementBounds	packages/excalidraw/element/bounds	1257,1263	exports	3	reader	editor-53954042851b267	editor-950ce142bc2636a
+editor	1248		__publicField	packages/excalidraw/element/bounds	1247	throw	4	throw	editor-b1e0a9122497e5b	editor-ff4a3c93ec41583
+editor	1249	pb	ElementBounds	packages/excalidraw/element/bounds	1247	intervening-write	4	reader	editor-7aee4e90a13a9f4	editor-a643d96cae02532
+editor	1250	Q	getElementAbsoluteCoords	packages/excalidraw/element/bounds	1258	reader	3	reader	editor-2fc940389c79a07	editor-58f816545c66fa5
+editor	1252	ec	getDiamondPoints	packages/excalidraw/element/bounds		exposed	1	exposed	editor-68935fe0f2f8b55	editor-68935fe0f2f8b55
+editor	1257	Ll	getBoundsFromPoints	packages/excalidraw/element/bounds		reader	1	reader	editor-b3b9b98c59b6754	editor-b3b9b98c59b6754
+editor	1258	mb	getFreeDrawElementAbsoluteCoords	packages/excalidraw/element/bounds	1257	reader	2	reader	editor-748a07221804da7	editor-a7a7dd1a9d10844
+editor	1261	K1	getArrowheadPoints	packages/excalidraw/element/bounds		reader	1	reader	editor-554957539269890	editor-554957539269890
+editor	1263	xb	getLinearElementRotatedBounds	packages/excalidraw/element/bounds		reader	1	reader	editor-80dec936307c1d5	editor-80dec936307c1d5
+editor	1264	xt	getElementBounds	packages/excalidraw/element/bounds	1249	reader	5	reader	editor-5a618666804445b	editor-fb3700c4c94e0d3
+editor	1265	ct	getCommonBounds	packages/excalidraw/element/bounds	1264	exports	6	reader	editor-110065958a5a6a3	editor-c13e826a4f1f235
+editor	1267	wa	getResizedElementAbsoluteCoords	packages/excalidraw/element/bounds	1257	reader	2	reader	editor-14876035e75015a	editor-5127e3a96e88a5c
+editor	1269	Eb	getClosestElementBounds	packages/excalidraw/element/bounds	1264	exports	6	reader	editor-73696adc09281b4	editor-8bf4a9a96f3d5ae
+editor	1274	Or	distanceToBindableElement	packages/excalidraw/element/distance	1275,1276,1277	exports	6	exposed	editor-5ff291ab27b0afe	editor-fae8f76de80df14
+editor	1275	_b	distanceToRectanguloidElement	packages/excalidraw/element/distance		reader	1	reader	editor-eb13cfee47df5bf	editor-eb13cfee47df5bf
+editor	1276	kb	distanceToDiamondElement	packages/excalidraw/element/distance	1151	reader	3	exposed	editor-efb66d2596568a3	editor-97feabd2607d762
+editor	1277	Rb	distanceToEllipseElement	packages/excalidraw/element/distance		reader	1	reader	editor-8c4b2c21e1d7d4a	editor-8c4b2c21e1d7d4a
+editor	1284	nc	bindOrUnbindLinearElement	packages/excalidraw/element/binding	1285	exports	5	reader	editor-3dae403476d3ff6	editor-f66d091f6dc6731
+editor	1285	Q1	bindOrUnbindLinearElementEdge	packages/excalidraw/element/binding	1295,1297,1298	reader	4	reader	editor-48fd807601f76c6	editor-8ae464616d53009
+editor	1286	Ib	getOriginalBindingIfStillCloseOfLinearElementEdge	packages/excalidraw/element/binding	1316,1321	exports	7	reader	editor-1927a49ff22abf1	editor-04ebd8056b4e271
+editor	1287	rc	getOriginalBindingsIfStillCloseToArrowEnds	packages/excalidraw/element/binding	1286	exports	8	reader	editor-82c1f66ebed5174	editor-ea2958de1fa2880
+editor	1288	Ab	getBindingStrategyForDraggingArrowEndpoints	packages/excalidraw/element/binding	1315	exports	3	reader	editor-a87fef6c5efec78	editor-39829e72cbe6679
+editor	1289	Cb	getBindingStrategyForDraggingArrowOrJoints	packages/excalidraw/element/binding	1287,1315	exports	10	reader	editor-745bbc8e608006e	editor-dc774487d20f958
+editor	1290	RM	bindOrUnbindLinearElements	packages/excalidraw/element/binding	1288,1289	exports	12	reader	editor-21be90a95200510	editor-623ee1982bc7839
+editor	1291	SM	getSuggestedBindingsForArrows	packages/excalidraw/element/binding	1287	exports	9	reader	editor-a3b93d79430a021	editor-c876e582cd74f2d
+editor	1292	IM	maybeBindLinearElement	packages/excalidraw/element/binding	1295	exports	2	reader	editor-2da4a38a8365de5	editor-1c351b55e0147b3
+editor	1294	Ir	bindLinearElement	packages/excalidraw/element/binding	1302	reader	9	exposed	editor-4e7fee938067bc1	editor-c75ffcf91ea95e1
+editor	1295	Uc	isLinearElementSimpleAndAlreadyBoundOnOppositeEdge	packages/excalidraw/element/binding		reader	1	reader	editor-fdc5bb166352e0b	editor-fdc5bb166352e0b
+editor	1296	Tb	isLinearElementSimpleAndAlreadyBound	packages/excalidraw/element/binding	1297	reader	2	reader	editor-cb8430a56ee5580	editor-8fdd7e0b5ca8d18
+editor	1297	lc	isLinearElementSimple	packages/excalidraw/element/binding		reader	1	reader	editor-b1353a3094ab912	editor-b1353a3094ab912
+editor	1298	zb	unbindLinearElement	packages/excalidraw/element/binding		reader	1	reader	editor-7db5a3c75f19e34	editor-7db5a3c75f19e34
+editor	1299	_n	getHoveredElementForBinding	packages/excalidraw/element/binding	1300,1301,1321	reader	8	reader	editor-143f0c4e810cca8	editor-9fe0364488dd8b3
+editor	1300	Lb	getElementAtPositionForBinding	packages/excalidraw/element/binding		reader	1	reader	editor-33bd2101c094164	editor-33bd2101c094164
+editor	1301	Xb	getAllElementsAtPositionForBinding	packages/excalidraw/element/binding		reader	1	reader	editor-75e423aec017365	editor-75e423aec017365
+editor	1302	Pb	calculateFocusAndGap	packages/excalidraw/element/binding	1274,1323	reader	8	exposed	editor-9c7704036db48ab	editor-3b8c789de76099b
+editor	1303	Ya	updateBoundElements	packages/excalidraw/element/binding	1264,1304,1305,1312,1314,1326,1327	exports	20	exposed	editor-4921efd942f4295	editor-072364ded79ea3a
+editor	1304	Bb	doesNeedUpdate	packages/excalidraw/element/binding		reader	1	reader	editor-7d3e81c44ff4bc3	editor-7d3e81c44ff4bc3
+editor	1305	Hb	getSimultaneouslyUpdatedElementIds	packages/excalidraw/element/binding		reader	1	reader	editor-1cc56cd151c3f3a	editor-1cc56cd151c3f3a
+editor	1306	$b	getHeadingForElbowArrowSnap	packages/excalidraw/element/binding	1307	exports	8	exposed	editor-bc24df5355be472	editor-4c7c01cfc6065fd
+editor	1307	Ob	getDistanceForBinding	packages/excalidraw/element/binding	1274	reader	7	exposed	editor-e9258d4542aad76	editor-6f1eb105c318beb
+editor	1308	fl	bindPointToSnapToElementOutline	packages/excalidraw/element/binding	1157,1309,1310	exports	9	exposed	editor-800474672c8bc67	editor-e305750f36e44d9
+editor	1309	Fb	headingToMidBindPoint	packages/excalidraw/element/binding		reader	1	reader	editor-29915eaae0ed12f	editor-29915eaae0ed12f
+editor	1310	Nb	avoidRectangularCorner	packages/excalidraw/element/binding		reader	1	reader	editor-73a5c8e02128f8e	editor-73a5c8e02128f8e
+editor	1312	Wb	updateBoundPoint	packages/excalidraw/element/binding	1157,1324,1335	reader	9	exposed	editor-0cc33e56f98056f	editor-665311128e05574
+editor	1313	oc	calculateFixedPointForElbowArrowBinding	packages/excalidraw/element/binding	1335	reader	2	reader	editor-6020e0a8e57cf89	editor-16cf5f8b07db0b1
+editor	1314	e0	maybeCalculateNewGapWhenScaling	packages/excalidraw/element/binding		reader	1	reader	editor-2378108bfe176bc	editor-2378108bfe176bc
+editor	1315	gi	getElligibleElementForBindingElement	packages/excalidraw/element/binding	1316	reader	2	reader	editor-af5d6106430664a	editor-e35287634bc7905
+editor	1316	dc	getLinearElementEdgeCoors	packages/excalidraw/element/binding		reader	1	reader	editor-cde375ef90d05ef	editor-cde375ef90d05ef
+editor	1319	CM	fixBindingsAfterDeletion	packages/excalidraw/element/binding	1328,1330	exports	5	reader	editor-fa7016a9ff1aa55	editor-08fb41862a67f9e
+editor	1321	br	bindingBorderTest	packages/excalidraw/element/binding	1140	reader	5	reader	editor-1e3131bad970ac9	editor-a1b7d26a56674b6
+editor	1322	Fr	maxBindingGap	packages/excalidraw/element/binding		reader	1	reader	editor-804eec984296658	editor-804eec984296658
+editor	1323	Zb	determineFocusDistance	packages/excalidraw/element/binding		reader	1	reader	editor-d62804ff384b30d	editor-d62804ff384b30d
+editor	1324	Gb	determineFocusPoint	packages/excalidraw/element/binding		reader	1	reader	editor-3c4b94d8dfe8df3	editor-3c4b94d8dfe8df3
+editor	1325	Vb	bindingProperties	packages/excalidraw/element/binding		throw	1	throw	editor-cc8ef9a50ce5baa	editor-cc8ef9a50ce5baa
+editor	1326	Nr	boundElementsVisitor	packages/excalidraw/element/binding		reader	1	reader	editor-8a3366bb910cdb6	editor-8a3366bb910cdb6
+editor	1327	jr	bindableElementsVisitor	packages/excalidraw/element/binding		reader	1	reader	editor-bded83a08a989c6	editor-bded83a08a989c6
+editor	1328	mi	BoundElement	packages/excalidraw/element/binding	1326,1327	reader	3	reader	editor-2acc066822f51c4	editor-451c2168767717a
+editor	1329		__publicField	packages/excalidraw/element/binding	1327,1328	throw	4	throw	editor-67b69975ffe6dfe	editor-81ada3cdb2db667
+editor	1330	wi	BindableElement	packages/excalidraw/element/binding	1326,1327	reader	3	reader	editor-e62734144ccdbbb	editor-30c3a59e8e7da63
+editor	1331		__publicField	packages/excalidraw/element/binding	1326,1330	throw	4	throw	editor-de03df4635c496d	editor-4292111855f69f0
+editor	1332	hl	getGlobalFixedPointForBindableElement	packages/excalidraw/element/binding	1335	exports	2	reader	editor-1a4e8115a765330	editor-7008fec3f96466d
+editor	1333	Yb	getGlobalFixedPoints	packages/excalidraw/element/binding	1332	exports	3	reader	editor-ad6b862682aa372	editor-11a728327d160df
+editor	1334	Kb	getArrowLocalFixedPoints	packages/excalidraw/element/binding	1333	exports	4	reader	editor-42424ddeeeb5a6f	editor-e35fe75aeb9c4ce
+editor	1335	Wr	normalizeFixedPoint	packages/excalidraw/element/binding		reader	1	reader	editor-e304f04b4cb4adc	editor-e304f04b4cb4adc
+editor	1338	Qb	calculateScrollCenter	packages/excalidraw/scene/scroll	1269,1745	exports	8	reader	editor-92bae489ba6d1ae	editor-8b72c27d4ba4bb7
+editor	1343	DM	selectGroupsForSelectedElements	packages/excalidraw/groups		throw	1	throw	editor-75180e2bc43e2db	editor-75180e2bc43e2db
+editor	1363		__publicField	packages/excalidraw/snapping		throw	1	throw	editor-eee75187ce5160f	editor-eee75187ce5160f
+editor	1364	cc	SnapCache	packages/excalidraw/snapping		intervening-write	1	intervening-write	editor-0c2b0adc92a432e	editor-0c2b0adc92a432e
+editor	1368	Rn	getElementsCorners	packages/excalidraw/snapping	1375	exports	2	reader	editor-3cf46981af3f933	editor-783a30c0eecc0b7
+editor	1369	fc	getReferenceElements	packages/excalidraw/snapping	1682	exports	2	reader	editor-65301fd48ea1bf2	editor-b63e36bb5b9c862
+editor	1370	$M	getVisibleGaps	packages/excalidraw/snapping	1369,1375	exports	4	reader	editor-278f7b9989c698c	editor-d20d863810b4b18
+editor	1371	i0	getGapSnaps	packages/excalidraw/snapping	1375	exports	2	reader	editor-bd831bbebb3a6bb	editor-3bbdbe5a970464f
+editor	1372	OM	getReferenceSnapPoints	packages/excalidraw/snapping	1368,1369	exports	5	reader	editor-9b47fea841fbb41	editor-4e89703cad7d0e3
+editor	1374	FM	snapDraggedElements	packages/excalidraw/snapping	1368,1371,1375,1377,1379	exports	7	reader	editor-66a2bfe4449c48a	editor-b19d2512990ef5c
+editor	1375	ve	round	packages/excalidraw/snapping		reader	1	reader	editor-33e6cd92cbe1155	editor-33e6cd92cbe1155
+editor	1377	Bl	createPointSnapLines	packages/excalidraw/snapping	1375	reader	2	reader	editor-b1e0cb7d95c33ae	editor-51ac6a456b0de75
+editor	1378	up	dedupeGapSnapLines	packages/excalidraw/snapping	1375	exports	2	reader	editor-9e80b9b3dbb3a3c	editor-8dfd220db27c08d
+editor	1379	bp	createGapSnapLines	packages/excalidraw/snapping	1375,1378	reader	3	reader	editor-ad1e0c605f3063f	editor-95e00592791d22e
+editor	1380	NM	snapResizingElements	packages/excalidraw/snapping	1375,1377	exports	3	reader	editor-2e3b7e742889ddb	editor-4c29a2de0d4c7eb
+editor	1381	jM	snapNewElement	packages/excalidraw/snapping	1368,1377	exports	4	reader	editor-c65919602276551	editor-7cc5bfc35af3880
+editor	1382	WM	getSnapLinesAtPointer	packages/excalidraw/snapping	1368,1682	exports	4	reader	editor-cb83f3905f52bf1	editor-896f57898a309e3
+editor	1386	_e	_LinearElementEditor	packages/excalidraw/element/linearelementeditor	1389	exports	2	reader	editor-c275e5a0524a42c	editor-61c7c633134d2ca
+editor	1387		__publicField	packages/excalidraw/element/linearelementeditor	1386	throw	3	throw	editor-5688c8ebe61c094	editor-065fb0ccc2039a2
+editor	1388	se	LinearElementEditor	packages/excalidraw/element/linearelementeditor	1386	reader	3	reader	editor-e3877da7338ff9e	editor-c70387b483872cb
+editor	1389	pp	normalizeSelectedPoints	packages/excalidraw/element/linearelementeditor		reader	1	reader	editor-c6f18e7d76c3f75	editor-c6f18e7d76c3f75
+editor	1396	Gr	handleBindTextResize	packages/excalidraw/element/textelement		reader	1	reader	editor-57720dd4ddf700a	editor-57720dd4ddf700a
+editor	1397	hc	computeBoundTextPosition	packages/excalidraw/element/textelement	1402	reader	2	reader	editor-2dc5f1a9850b13d	editor-0678f2aba0d2870
+editor	1398	Ma	getBoundTextElementId	packages/excalidraw/element/textelement		reader	1	reader	editor-617d1af729d5584	editor-617d1af729d5584
+editor	1399	xe	getBoundTextElement	packages/excalidraw/element/textelement		reader	1	reader	editor-de2880d50bde72b	editor-de2880d50bde72b
+editor	1400	Bt	getContainerElement	packages/excalidraw/element/textelement		reader	1	reader	editor-bd3db34e0fe50b4	editor-bd3db34e0fe50b4
+editor	1402	uc	getContainerCoords	packages/excalidraw/element/textelement		reader	1	reader	editor-37d5e3e6fe7db51	editor-37d5e3e6fe7db51
+editor	1406	vp	VALID_CONTAINER_TYPES	packages/excalidraw/element/textelement		throw	1	throw	editor-b3652d5bfdfa1a4	editor-b3652d5bfdfa1a4
+editor	1407	QM	isValidTextContainer	packages/excalidraw/element/textelement	1406	exports	2	throw	editor-0c0b0f461ff69e4	editor-00c47f632999198
+editor	1408	bl	computeContainerDimensionForBoundText	packages/excalidraw/element/textelement		reader	1	reader	editor-ba0c024d7c2cab3	editor-ba0c024d7c2cab3
+editor	1409	_a	getBoundTextMaxWidth	packages/excalidraw/element/textelement		reader	1	reader	editor-bd256591c970d6e	editor-bd256591c970d6e
+editor	1410	Vr	getBoundTextMaxHeight	packages/excalidraw/element/textelement		reader	1	reader	editor-7d1da6c31858f9e	editor-7d1da6c31858f9e
+editor	1420	Mp	laserPointerCursorDataURL_lightMode	packages/excalidraw/cursor		throw	1	throw	editor-122103cb58d99aa	editor-122103cb58d99aa
+editor	1421	_p	laserPointerCursorDataURL_darkMode	packages/excalidraw/cursor		throw	1	throw	editor-4e76929a8a7c33c	editor-4e76929a8a7c33c
+editor	1427	Ip	setCursorForShape	packages/excalidraw/cursor	1420,1421	exports	3	throw	editor-3a9947b839ccbb3	editor-9b592d02979403a
+editor	1428	Ap	random	packages/excalidraw/random		throw	1	throw	editor-0a1388b24d01c41	editor-0a1388b24d01c41
+editor	1430	Ja	randomInteger	packages/excalidraw/random	1428	exports	2	throw	editor-d74aaa802c4d721	editor-ad2a0849e334a97
+editor	1440	Dp	getAdjustedDimensions	packages/excalidraw/element/newelement	1267,1441	exports	4	reader	editor-524e13dc0695323	editor-5841dcc4f75d4c2
+editor	1441	Tp	adjustXYWithRotation	packages/excalidraw/element/newelement		reader	1	reader	editor-34ae31aad2e5659	editor-34ae31aad2e5659
+editor	1442	zp	refreshTextDimensions	packages/excalidraw/element/newelement	1440	exports	5	reader	editor-0296d5555f92e29	editor-28062605b65fb77
+editor	1453	vc	validateFractionalIndices	packages/excalidraw/fractionalindex	867,1459	exports	3	throw	editor-47b9017a986a0cb	editor-356d3848b587bad
+editor	1455	pl	syncMovedIndices	packages/excalidraw/fractionalindex	1457,1460	exports	3	reader	editor-859b97c86634e4d	editor-26db02872c4de0e
+editor	1456	Yr	syncInvalidIndices	packages/excalidraw/fractionalindex	1458,1460	reader	4	reader	editor-51437043c0ee33e	editor-19df4f07ef04836
+editor	1457	Xp	getMovedIndicesGroups	packages/excalidraw/fractionalindex		reader	1	reader	editor-9dffbd525518af9	editor-9dffbd525518af9
+editor	1458	Pp	getInvalidIndicesGroups	packages/excalidraw/fractionalindex	1459	reader	2	reader	editor-f6c54c88f6227a8	editor-3c8530a3568bad9
+editor	1459	gl	isValidFractionalIndex	packages/excalidraw/fractionalindex		reader	1	reader	editor-fd2b4625d22c1d5	editor-fd2b4625d22c1d5
+editor	1460	yc	generateIndices	packages/excalidraw/fractionalindex		reader	1	reader	editor-1d93fc3657e8c8a	editor-1d93fc3657e8c8a
+editor	1464	ga	_ElementsChange	packages/excalidraw/change	1325,1328,1330	exports	6	throw	editor-4bdf5f86cae0f4f	editor-9de8532f31f15d7
+editor	1465		__publicField	packages/excalidraw/change	1464	throw	7	throw	editor-af620c28fbeedc2	editor-5c582196edf0e26
+editor	1466	d0	ElementsChange	packages/excalidraw/change	1464	intervening-write	7	throw	editor-7824ccee2728167	editor-2010dac86b9f561
+editor	1473	p_	Store	packages/excalidraw/store	1466,1474	reader	9	throw	editor-381ab455aa23260	editor-5f64a5edbf9122c
+editor	1474	s0	Snapshot	packages/excalidraw/store		reader	1	reader	editor-3cb9a12e0f8ad89	editor-3cb9a12e0f8ad89
+editor	1488	wl	ALLOWED_DOMAINS	packages/excalidraw/element/embeddable		throw	1	throw	editor-27881a20ff39968	editor-27881a20ff39968
+editor	1489	b0	ALLOW_SAME_ORIGIN	packages/excalidraw/element/embeddable		throw	1	throw	editor-65a61ed46c3d499	editor-65a61ed46c3d499
+editor	1491	Yp	getEmbedLink	packages/excalidraw/element/embeddable	1489,1494	exports	4	throw	editor-c4b68ea9a27f65a	editor-a17d1ea566ee753
+editor	1493	g_	actionSetEmbeddableAsActiveTool	packages/excalidraw/element/embeddable		throw	1	throw	editor-57bec4f489be217	editor-57bec4f489be217
+editor	1494	vl	matchHostname	packages/excalidraw/element/embeddable	1488	reader	2	throw	editor-a8a417b7fe11dea	editor-e5d2fff8d1a2afa
+editor	1496	w_	embeddableURLValidator	packages/excalidraw/element/embeddable	1488,1494	exports	3	throw	editor-4c67c35beb2d0dd	editor-6bcba71ffda5d42
+editor	1499	pr	renderElementToSvg	packages/excalidraw/renderer/staticsvgscene	1127,1744	exports	5	throw	editor-e857bb11c37684d	editor-fa03c3c63e0b86f
+editor	1500	Kp	renderSceneToSvg	packages/excalidraw/renderer/staticsvgscene	1499	exports	6	throw	editor-434290ae30f35c9	editor-0c1269b8f44a230
+editor	1505	_c	serializeAsJSON	packages/excalidraw/data/json	1749,1750	exports	3	reader	editor-457394db0f8a4c4	editor-7768d212bc29633
+editor	1517	Rc	EXTERNAL_LINK_IMG	packages/excalidraw/components/hyperlink/helpers		throw	1	throw	editor-da6f381e771b543	editor-da6f381e771b543
+editor	1518		EXTERNAL_LINK_IMG	packages/excalidraw/components/hyperlink/helpers	1517	throw	2	throw	editor-1a036cfa25e3436	editor-04dd5b1cf0f8b36
+editor	1519	Sc	ELEMENT_LINK_IMG	packages/excalidraw/components/hyperlink/helpers		throw	1	throw	editor-b5679fc87a41e39	editor-b5679fc87a41e39
+editor	1520		ELEMENT_LINK_IMG	packages/excalidraw/components/hyperlink/helpers	1519	throw	2	throw	editor-74d7a3d96af50a8	editor-481931ad2722033
+editor	1536	w0	renderLinkIcon	packages/excalidraw/renderer/staticscene	1517,1519	exports	3	throw	editor-bb9e5187c74f635	editor-f12e9310ee0d933
+editor	1537	Ac	_renderStaticScene	packages/excalidraw/renderer/staticscene	1536,1674,1676	exports	6	throw	editor-c49a6cb707d32de	editor-3ac0c6abd4dcd75
+editor	1538	cg	renderStaticSceneThrottled	packages/excalidraw/renderer/staticscene	1537	throw	7	throw	editor-14d588499992815	editor-d23d28ce0bf377a
+editor	1539	fg	renderStaticScene	packages/excalidraw/renderer/staticscene	1537	exports	7	throw	editor-9c71cc650bff043	editor-d08bd7c578101d0
+editor	1544	bg	exportToCanvas	packages/excalidraw/scene/export	1549	exports	2	reader	editor-b31851f38896da4	editor-6e9d499b91704ff
+editor	1546	pg	exportToSvg	packages/excalidraw/scene/export	1500,1547,1549	exports	12	throw	editor-da6921fab0a1d1d	editor-b8f577efe45f071
+editor	1547	gg	encodeSvgBase64Payload	packages/excalidraw/scene/export	1779,1781	reader	4	reader	editor-f0aff3a3a969876	editor-d819d3036f3e048
+editor	1548	mg	decodeSvgBase64Payload	packages/excalidraw/scene/export	1780,1782	exports	3	reader	editor-b1e4b3d0b19d89b	editor-9ae01065e4c0b15
+editor	1549	Ol	getCanvasSize	packages/excalidraw/scene/export		reader	1	reader	editor-8507ecc85f3799e	editor-8507ecc85f3799e
+editor	1550	A_	getExportSize	packages/excalidraw/scene/export	1549	exports	2	reader	editor-3265254e769d9e1	editor-9ead04cfeeeeb7b
+editor	1554	vg	handleSegmentRenormalization	packages/excalidraw/element/elbowarrow	1560,1561,1574,1575,1576,1577,1583	exports	35	exposed	editor-ff4889285fd7a1d	editor-88092e18e3f1a82
+editor	1555	yg	handleSegmentRelease	packages/excalidraw/element/elbowarrow	1560,1561,1574,1575,1576,1577	exports	34	exposed	editor-2293083faefe6bd	editor-87e9e8c323add24
+editor	1556	xg	handleSegmentMove	packages/excalidraw/element/elbowarrow	1575	exports	2	reader	editor-1a4782e93cb03bf	editor-5e126451f6b2c51
+editor	1557	Eg	handleEndpointDrag	packages/excalidraw/element/elbowarrow	1575	exports	2	reader	editor-5252333d65327c2	editor-8ce70f0e177d980
+editor	1559	Tc	updateElbowArrowPoints	packages/excalidraw/element/elbowarrow	1554,1555,1556,1557,1560,1561,1574,1575,1576,1577,1583	exports	39	exposed	editor-b9cd724f6150459	editor-f5721bbd62f8d92
+editor	1560	Nl	getElbowArrowData	packages/excalidraw/element/elbowarrow	1562,1566,1568,1573,1579,1580,1581	reader	18	exposed	editor-53d0329ce6d769d	editor-4502a5d3294a630
+editor	1561	jl	routeElbowArrow	packages/excalidraw/element/elbowarrow	1563,1567,1572	reader	11	reader	editor-b40ea8c8b225ef8	editor-7a6b9edc4bc29cd
+editor	1562	ua	offsetFromHeading	packages/excalidraw/element/elbowarrow		reader	1	reader	editor-cbca81018268a80	editor-cbca81018268a80
+editor	1563	Mg	astar	packages/excalidraw/element/elbowarrow	1564,1565,1569,1570,1578,1582	reader	8	reader	editor-79b785949e5b0f8	editor-cac4895cdac21fe
+editor	1564	_g	pathTo	packages/excalidraw/element/elbowarrow		reader	1	reader	editor-be7e427ea32b58e	editor-be7e427ea32b58e
+editor	1565	qU	m_dist	packages/excalidraw/element/elbowarrow		reader	1	reader	editor-f976978f438a69f	editor-f976978f438a69f
+editor	1566	kg	generateDynamicAABBs	packages/excalidraw/element/elbowarrow	1573	reader	2	reader	editor-b96cfe32e9a05ac	editor-66152d146de899b
+editor	1567	Rg	calculateGrid	packages/excalidraw/element/elbowarrow		reader	1	reader	editor-d54219712c61e5e	editor-d54219712c61e5e
+editor	1568	v0	getDonglePosition	packages/excalidraw/element/elbowarrow		reader	1	reader	editor-9fb1114c1bd4e13	editor-9fb1114c1bd4e13
+editor	1569	Sg	estimateSegmentCount	packages/excalidraw/element/elbowarrow		reader	1	reader	editor-f77cf605068ceca	editor-f77cf605068ceca
+editor	1570	Ig	getNeighbors	packages/excalidraw/element/elbowarrow	1571	reader	2	reader	editor-5690fcf33fa9dcd	editor-fa08955fdffaa58
+editor	1571	sn	gridNodeFromAddr	packages/excalidraw/element/elbowarrow		reader	1	reader	editor-0c82ab9c0d97ea6	editor-0c82ab9c0d97ea6
+editor	1572	sr	pointToGridNode	packages/excalidraw/element/elbowarrow	1571	reader	2	reader	editor-f914f95f907a867	editor-3542304269f103f
+editor	1573	zc	commonAABB	packages/excalidraw/element/elbowarrow		reader	1	reader	editor-2e64d534ace708d	editor-2e64d534ace708d
+editor	1574	ki	getBindableElementForId	packages/excalidraw/element/elbowarrow		reader	1	reader	editor-133e0aaacd45dad	editor-133e0aaacd45dad
+editor	1575	Ra	normalizeArrowElementUpdate	packages/excalidraw/element/elbowarrow		reader	1	reader	editor-0911c31f7904d42	editor-0911c31f7904d42
+editor	1576	Wl	getElbowArrowCornerPoints	packages/excalidraw/element/elbowarrow		reader	1	reader	editor-810eec2a5b47eba	editor-810eec2a5b47eba
+editor	1577	Zl	removeElbowArrowShortSegments	packages/excalidraw/element/elbowarrow		reader	1	reader	editor-f488a8332fa5fa8	editor-f488a8332fa5fa8
+editor	1578	Ag	neighborIndexToHeading	packages/excalidraw/element/elbowarrow		reader	1	reader	editor-30f4de67293f572	editor-30f4de67293f572
+editor	1579	y0	getGlobalPoint	packages/excalidraw/element/elbowarrow	1274,1332	reader	9	exposed	editor-2b2ab04599bf10a	editor-9e61703ad292638
+editor	1580	x0	getBindPointHeading	packages/excalidraw/element/elbowarrow	1274,1306	reader	9	exposed	editor-751e4cbdfc6e3b9	editor-814ece9fb97f645
+editor	1581	E0	getHoveredElement	packages/excalidraw/element/elbowarrow		reader	1	reader	editor-bdf47faeeb87377	editor-bdf47faeeb87377
+editor	1582	M0	gridAddressesEqual	packages/excalidraw/element/elbowarrow		reader	1	reader	editor-56ed2d1be0e7d2f	editor-56ed2d1be0e7d2f
+editor	1583	Gl	validateElbowPoints	packages/excalidraw/element/elbowarrow		reader	1	reader	editor-83a273411278ec1	editor-83a273411278ec1
+editor	1586	hi	repairBinding	packages/excalidraw/data/restore	1335	exports	2	reader	editor-5387c231fa66b43	editor-97c7b7468a41df0
+editor	1588	Tg	restoreElement	packages/excalidraw/data/restore	1586	exports	3	reader	editor-2a33b9270c9c69f	editor-ca950f6df37ad64
+editor	1592	Lc	restoreElements	packages/excalidraw/data/restore	1583,1588	exports	5	reader	editor-34b0748fe0b601f	editor-5a4a7d27627859e
+editor	1610	Tr	bgColors	packages/excalidraw/charts		throw	1	throw	editor-d91660dfef5e23a	editor-d91660dfef5e23a
+editor	1611	dt	commonProps	packages/excalidraw/charts		allocation	1	allocation	editor-c6a975957cfbb9e	editor-c6a975957cfbb9e
+editor	1613	Fg	chartXLabels	packages/excalidraw/charts	1611	exports	2	allocation	editor-63d869e14427485	editor-e1b63bacfaebfe6
+editor	1614	Ng	chartYLabels	packages/excalidraw/charts	1611	exports	2	allocation	editor-24b96718459858e	editor-7059b488d0d4969
+editor	1615	jg	chartLines	packages/excalidraw/charts	1611	exports	2	allocation	editor-bc069d5436aeed1	editor-2baaeb5f3c49120
+editor	1616	Bc	chartBaseElements	packages/excalidraw/charts	1611,1613,1614,1615	exports	5	allocation	editor-ec2db7fb45324ad	editor-3f1f85d0bbadbc2
+editor	1617	Wg	chartTypeBar	packages/excalidraw/charts	1610,1611,1616	exports	7	throw	editor-f36443e2d0c679b	editor-22382ffdd7e1818
+editor	1618	Zg	chartTypeLine	packages/excalidraw/charts	1610,1611,1616	exports	7	throw	editor-b32f8de874302c8	editor-10c2e09bc03fb8f
+editor	1619	C_	renderSpreadsheet	packages/excalidraw/charts	1617,1618	exports	9	throw	editor-d76d451b1c1fe80	editor-cc26245c463d9eb
+editor	1620	D_	probablySupportsClipboardReadText	packages/excalidraw/clipboard		throw	1	throw	editor-ede2f24b6c36e74	editor-ede2f24b6c36e74
+editor	1621	Gg	probablySupportsClipboardWriteText	packages/excalidraw/clipboard		throw	1	throw	editor-d77ff50435e80e7	editor-d77ff50435e80e7
+editor	1622	T_	probablySupportsClipboardBlob	packages/excalidraw/clipboard		throw	1	throw	editor-55f6850f0ef1200	editor-55f6850f0ef1200
+editor	1630	X_	readSystemClipboard	packages/excalidraw/clipboard	870,1755,1773	exports	4	throw	editor-760375b8ec78049	editor-416ff72f8a5f630
+editor	1634	Qg	copyTextToSystemClipboard	packages/excalidraw/clipboard	1635	exports	2	reader	editor-7df4187a100ca95	editor-5670fe128c1db50
+editor	1635	em	copyTextViaExecCommand	packages/excalidraw/clipboard		reader	1	reader	editor-fc21272e3f9b6a0	editor-fc21272e3f9b6a0
+editor	1644	nm	elementsOverlappingBBox	packages/utils/withinbounds	1264	exports	6	reader	editor-a51cc7b1451975a	editor-05faab444aaad8c
+editor	1654	Oc	getElementsCompletelyInFrame	packages/excalidraw/frame	1673	exports	2	reader	editor-661bfdde6fa6b00	editor-d9f7879be023ef9
+editor	1657	Ri	elementOverlapsWithFrame	packages/excalidraw/frame		reader	1	reader	editor-9a8632e9b539024	editor-9a8632e9b539024
+editor	1661	Fc	getFrameLikeElements	packages/excalidraw/frame		reader	1	reader	editor-5cc6ffef4d8c052	editor-5cc6ffef4d8c052
+editor	1662	Nc	getRootElements	packages/excalidraw/frame		reader	1	reader	editor-01f61ef01b705cd	editor-01f61ef01b705cd
+editor	1663	j_	getElementsInResizingFrame	packages/excalidraw/frame	1654	exports	3	reader	editor-b1918a238c0d1ec	editor-2bf500025a90fd4
+editor	1664	W_	getElementsInNewFrame	packages/excalidraw/frame	1654,1665,1673	exports	4	reader	editor-dc174b53b269481	editor-38388bc700e6ac5
+editor	1665	om	omitPartialGroups	packages/excalidraw/frame		reader	1	reader	editor-9d59dcf8cb1ca29	editor-9d59dcf8cb1ca29
+editor	1666	Mt	getContainingFrame	packages/excalidraw/frame		reader	1	reader	editor-e11063844a23f60	editor-e11063844a23f60
+editor	1667	Z_	filterElementsEligibleAsFrameChildren	packages/excalidraw/frame	1673	exports	2	reader	editor-cbd1b8120741c49	editor-b5161d30e03d11d
+editor	1668	dm	addElementsToFrame	packages/excalidraw/frame	1673	exports	2	reader	editor-38228fc2cfcbf1b	editor-f2355fc2532fdcc
+editor	1673	Jr	omitGroupsContainingFrameLikes	packages/excalidraw/frame		reader	1	reader	editor-15a8675a0d9f5c6	editor-15a8675a0d9f5c6
+editor	1674	yl	getTargetFrame	packages/excalidraw/frame		reader	1	reader	editor-558cb468f92d528	editor-558cb468f92d528
+editor	1675	Wc	isElementInFrame	packages/excalidraw/frame	1674	exports	2	reader	editor-820d51bd5e48bae	editor-886ffcfb7023ac9
+editor	1676	T0	shouldApplyFrameClip	packages/excalidraw/frame		reader	1	reader	editor-ec65200974b4d70	editor-ec65200974b4d70
+editor	1677	cm	getFrameLikeTitle	packages/excalidraw/frame		reader	1	reader	editor-4cb8998d2ed8ef6	editor-4cb8998d2ed8ef6
+editor	1678	fm	getElementsOverlappingFrame	packages/excalidraw/frame	1644	reader	7	reader	editor-854c9f7bdc5f7ca	editor-37b8d386fccfb84
+editor	1681	Zc	getElementsWithinSelection	packages/excalidraw/scene/selection	1264	reader	6	reader	editor-3424ae29e7e0309	editor-fe5a5852de6923c
+editor	1682	Gc	getVisibleAndNonSelectedElements	packages/excalidraw/scene/selection		reader	1	reader	editor-5de0e189d89b628	editor-5de0e189d89b628
+editor	1683	K_	isSomeElementSelected	packages/excalidraw/scene/selection		throw	1	throw	editor-fdf0a3f167e24d4	editor-fdf0a3f167e24d4
+editor	1685	Qa	getSelectedElements	packages/excalidraw/scene/selection		exposed	1	exposed	editor-794da45614cb820	editor-794da45614cb820
+editor	1687	z0	makeNextSelectedElementIds	packages/excalidraw/scene/selection		reader	1	reader	editor-c45de7bf95a226a	editor-c45de7bf95a226a
+editor	1689	um	validateIndicesThrottled	packages/excalidraw/scene/scene		throw	1	throw	editor-5d1387f1dc45867	editor-5d1387f1dc45867
+editor	1692	xl	_Scene	packages/excalidraw/scene/scene	1689	exports	2	throw	editor-6c4d40dc3e51290	editor-83cb8bc1b568ae7
+editor	1693		__publicField	packages/excalidraw/scene/scene	1692	throw	3	throw	editor-b601ffcba0533b5	editor-3580219594b1bb0
+editor	1694	pm	Scene	packages/excalidraw/scene/scene	1692	intervening-write	3	throw	editor-752472376280f09	editor-98997cf3eebc849
+editor	1695	P0	Scene_default	packages/excalidraw/scene/scene	1694	intervening-write	4	throw	editor-9d700c4e9ab0e3d	editor-f75c8260f43cdca
+editor	1696	F	mutateElement	packages/excalidraw/element/mutateelement		reader	1	reader	editor-b5fe9de625150c8	editor-b5fe9de625150c8
+editor	1697	Ka	newElementWith	packages/excalidraw/element/mutateelement		reader	1	reader	editor-6a97b23ad437d00	editor-6a97b23ad437d00
+editor	1698	ql	bumpVersion	packages/excalidraw/element/mutateelement		reader	1	reader	editor-e73f93d2b4f1c7c	editor-e73f93d2b4f1c7c
+editor	1699	Vc	isInvisiblySmallElement	packages/excalidraw/element/sizehelpers		reader	1	reader	editor-5a317ac9fe190f5	editor-5a317ac9fe190f5
+editor	1700	gm	isElementInViewport	packages/excalidraw/element/sizehelpers	1264	reader	6	reader	editor-ebfeaf45a0f5dee	editor-0b653a36fb9c346
+editor	1703	mm	getLockedLinearCursorAlignSize	packages/excalidraw/element/sizehelpers		reader	1	reader	editor-c971b2f815b72bd	editor-c971b2f815b72bd
+editor	1704	wm	getNormalizedDimensions	packages/excalidraw/element/sizehelpers		reader	1	reader	editor-9ce146954e6cd05	editor-9ce146954e6cd05
+editor	1724	nk	transformElements	packages/excalidraw/element/resizeelements	1725,1728,1729,1735,1736	exports	12	reader	editor-66fd3312f02a0f2	editor-15229b1b905e3cf
+editor	1725	Mm	rotateSingleElement	packages/excalidraw/element/resizeelements		reader	1	reader	editor-47cb5bf46901c10	editor-47cb5bf46901c10
+editor	1728	_m	resizeSingleTextElement	packages/excalidraw/element/resizeelements	1267	reader	3	reader	editor-59bea243f95359a	editor-200096f3b92638e
+editor	1729	km	rotateMultipleElements	packages/excalidraw/element/resizeelements	1334	reader	5	reader	editor-eac45b285545b5e	editor-2822e2e5deeca6c
+editor	1734	Im	resizeSingleElement	packages/excalidraw/element/resizeelements	1264	reader	6	reader	editor-6b7017f65a43716	editor-1018514b882f187
+editor	1735	Am	getNextSingleWidthAndHeightFromPointer	packages/excalidraw/element/resizeelements	1267	reader	3	reader	editor-a56b26face59ca4	editor-a061ab64d6e6854
+editor	1736	Cm	getNextMultipleWidthAndHeightFromPointer	packages/excalidraw/element/resizeelements		reader	1	reader	editor-be90a89e1aa7451	editor-be90a89e1aa7451
+editor	1737	Dm	resizeMultipleElements	packages/excalidraw/element/resizeelements		reader	1	reader	editor-36640743a9baf94	editor-36640743a9baf94
+editor	1744	zm	hashString	packages/excalidraw/element/index		reader	1	reader	editor-06fe0d22ce4873c	editor-06fe0d22ce4873c
+editor	1745	Lm	getVisibleElements	packages/excalidraw/element/index		reader	1	reader	editor-ebd04240a485f7e	editor-ebd04240a485f7e
+editor	1747	Xm	isNonDeletedElement	packages/excalidraw/element/index		reader	1	reader	editor-e96cbc58ad0bce1	editor-e96cbc58ad0bce1
+editor	1749	Pm	clearElementsForDatabase	packages/excalidraw/element/index		reader	1	reader	editor-e6dbb3bdef3ba4e	editor-e6dbb3bdef3ba4e
+editor	1750	af	clearElementsForExport	packages/excalidraw/element/index		reader	1	reader	editor-134a71e2f578a47	editor-134a71e2f578a47
+editor	1751	nf	parseFileContents	packages/excalidraw/data/blob	1548	exports	4	reader	editor-694f012f933ba64	editor-488cb7597215d13
+editor	1755	rf	isSupportedImageFileType	packages/excalidraw/data/blob		reader	1	reader	editor-d8e177dd63b3ca6	editor-d8e177dd63b3ca6
+editor	1756	Qr	isSupportedImageFile	packages/excalidraw/data/blob	1755	exports	2	reader	editor-698033ee7995942	editor-3a632c7780339ec
+editor	1757	$m	loadSceneOrLibraryFromBlob	packages/excalidraw/data/blob	1750,1751	exports	6	reader	editor-452111b70cd60d4	editor-59423374c64482b
+editor	1760	fk	loadLibraryFromBlob	packages/excalidraw/data/blob	1751	exports	5	reader	editor-fc404dde844c093	editor-d78b4b01baa5ba9
+editor	1761	hk	canvasToBlob	packages/excalidraw/data/blob	864	exports	2	throw	editor-11920c275bf6764	editor-308d42ced996af0
+editor	1762	uk	generateIdFromFile	packages/excalidraw/data/blob	1775	exports	2	reader	editor-221fa45e09c3936	editor-4bf7140efe363f3
+editor	1764	pk	getDataURL_sync	packages/excalidraw/data/blob	1776,1779	exports	3	reader	editor-d67665f0e5c2196	editor-db1f63e8136408f
+editor	1766	mk	dataURLToString	packages/excalidraw/data/blob	1780	exports	2	reader	editor-cfb3b3706285e5a	editor-8b7082f2ecedde6
+editor	1773	fn	createFile	packages/excalidraw/data/blob		reader	1	reader	editor-496658beca133a0	editor-496658beca133a0
+editor	1774	Uf	normalizeFile	packages/excalidraw/data/blob	1773,1775	reader	3	reader	editor-7ea4bde7187d3f6	editor-e6769e9b272b0c1
+editor	1775	ja	blobToArrayBuffer	packages/excalidraw/data/blob		reader	1	reader	editor-0111a8e71960528	editor-0111a8e71960528
+editor	1776	zr	toByteString	packages/excalidraw/data/encode		reader	1	reader	editor-c1bce6b2c432d6b	editor-c1bce6b2c432d6b
+editor	1779	df	stringToBase64	packages/excalidraw/data/encode	1776	reader	2	reader	editor-937fa9f8ec3d026	editor-48969ccfde5c186
+editor	1780	sf	base64ToString	packages/excalidraw/data/encode		reader	1	reader	editor-e622fbfb612ccba	editor-e622fbfb612ccba
+editor	1781	cf	encode	packages/excalidraw/data/encode	1776	reader	2	reader	editor-14555671682392f	editor-0e0d987feef8470
+editor	1782	ff	decode	packages/excalidraw/data/encode		reader	1	reader	editor-38d9560ad78b9a3	editor-38d9560ad78b9a3
+editor	1783	jm	getTEXtChunk	packages/excalidraw/data/image	1775	exports	2	throw	editor-604697b6c0c81aa	editor-6d1eee29c23007b
+editor	1784	Ek	encodePngMetadata	packages/excalidraw/data/image	1775,1781	throw	4	throw	editor-e5abab4e623e8e3	editor-f339d2dee748177
+editor	1785	Mk	decodePngMetadata	packages/excalidraw/data/image	1782	throw	2	throw	editor-dbc951d0e122113	editor-74fc4a94fd7cad4
+main	835	he	ToolButton	packages/excalidraw/components/toolbutton	1547	throw	3	throw	main-3a477086f3ebe75	main-c41ddfcd17c5dbc
+main	836		ToolButton	packages/excalidraw/components/toolbutton	835	throw	4	throw	main-87944d1ee5b08f0	main-5253de5d992ca66
+main	839	wA	actionDeleteSelected	packages/excalidraw/actions/actiondeleteselected	835	throw	4	throw	main-b5e1ead9aa1ee51	main-587920539c939a4
+main	854	PU	actionSendBackward	packages/excalidraw/actions/actionzindex		throw	1	throw	main-d18d108be48dac8	main-d18d108be48dac8
+main	855	jU	actionBringForward	packages/excalidraw/actions/actionzindex		throw	1	throw	main-c95094c9ef1f314	main-c95094c9ef1f314
+main	856	HU	actionSendToBack	packages/excalidraw/actions/actionzindex		throw	1	throw	main-068ddad3a37d799	main-068ddad3a37d799
+main	857	FU	actionBringToFront	packages/excalidraw/actions/actionzindex		throw	1	throw	main-660da9c0546e235	main-660da9c0546e235
+main	858	YU	actionSelectAll	packages/excalidraw/actions/actionselectall		throw	1	throw	main-390773965198c8b	main-390773965198c8b
+main	862	XU	actionDuplicateSelection	packages/excalidraw/actions/actionduplicateselection	835,863	throw	5	throw	main-86b5c23192571df	main-44bd666239cca6f
+main	863	ZU	duplicateElements	packages/excalidraw/actions/actionduplicateselection		reader	1	reader	main-53504dde12396e5	main-53504dde12396e5
+main	864	KU	ALLOWED_CATEGORIES_TO_TRACK	packages/excalidraw/analytics		throw	1	throw	main-b3e97422a070628	main-b3e97422a070628
+main	865	Oe	trackEvent	packages/excalidraw/analytics	864	exports	2	throw	main-84c1db5d6ec504e	main-8051d0cd86dbf3e
+main	866	DA	ButtonIcon	packages/excalidraw/components/buttonicon		throw	1	throw	main-2ed91e1a89f69f0	main-2ed91e1a89f69f0
+main	867	Wi	ButtonIconSelect	packages/excalidraw/components/buttoniconselect	866	exports	2	throw	main-942699cff1360ba	main-116d122f180c375
+main	871	fx	colorPickerHotkeyBindings	packages/excalidraw/components/colorpicker/colorpickerutils		throw	1	throw	main-c09446ab0b37095	main-c09446ab0b37095
+main	874	Gc	activeColorPickerSectionAtom	packages/excalidraw/components/colorpicker/colorpickerutils		throw	1	throw	main-87f14688b6f578e	main-87f14688b6f578e
+main	879	eP	ShadeList	packages/excalidraw/components/colorpicker/shadelist	874	throw	2	throw	main-9b449a680d0e7b7	main-a513613cc78cf36
+main	880	tP	PickerColorList	packages/excalidraw/components/colorpicker/pickercolorlist	871,874	throw	3	throw	main-6423b4eb2d8f9b4	main-c98b2ff9726392b
+main	881	aP	PickerColorList_default	packages/excalidraw/components/colorpicker/pickercolorlist	880	exports	4	throw	main-9baa80942e97179	main-4380749c8082388
+main	882	nP	CustomColorList	packages/excalidraw/components/colorpicker/customcolorlist	874	throw	2	throw	main-0ea9cddaf7ddfde	main-cd93285f8e9b9e5
+main	884	iP	hotkeyHandler	packages/excalidraw/components/colorpicker/keyboardnavhandlers	871	exports	2	throw	main-d37dca694272c3a	main-1c80699743dab40
+main	885	rP	colorPickerKeyNavHandler	packages/excalidraw/components/colorpicker/keyboardnavhandlers	884	exports	3	throw	main-85e4c9a0e291621	main-a08e8a72b5e1768
+main	888	oP	Picker	packages/excalidraw/components/colorpicker/picker	874,879,881,882,885	throw	9	throw	main-5b78b27d119b785	main-63266d324691748
+main	889	UA	UIAppStateContext	packages/excalidraw/context/ui-appstate		throw	1	throw	main-1155b030dd3f5d8	main-1155b030dd3f5d8
+main	890	ta	useUIAppState	packages/excalidraw/context/ui-appstate	889	exports	2	throw	main-f1bd8ecf491ead3	main-1c3a25b244caa5b
+main	891	PA	useCreatePortalContainer	packages/excalidraw/hooks/usecreateportalcontainer	890,1546,1547	exports	7	throw	main-3256d82360185f8	main-02c2933f60588b9
+main	894	pg	activeEyeDropperAtom	packages/excalidraw/components/eyedropper		throw	1	throw	main-75e93e42ffb5da3	main-75e93e42ffb5da3
+main	895	sP	EyeDropper	packages/excalidraw/components/eyedropper	890,891,1544,1547,1548	exports	12	throw	main-d73c6e53fcfb1a1	main-345430bf9b48322
+main	896	cP	ColorInput	packages/excalidraw/components/colorpicker/colorinput	874,894,900,1546	exports	6	throw	main-5e61e0f0f31db29	main-fa2be54a35f829a
+main	897	xi	Island	packages/excalidraw/components/island		throw	1	throw	main-00ae7c46da297a8	main-00ae7c46da297a8
+main	898	VA	PropertiesPopover	packages/excalidraw/components/propertiespopover	897,1546	throw	4	throw	main-093fbd069d83915	main-22b0622f27c0e6c
+main	900	dP	getColor	packages/excalidraw/components/colorpicker/colorpicker		reader	1	reader	main-5644925311ac1b8	main-5644925311ac1b8
+main	901	uP	ColorPickerPopupContent	packages/excalidraw/components/colorpicker/colorpicker	874,888,894,896,898,1547	exports	19	throw	main-81bfed00f187095	main-132855b42cf5b1d
+main	903	Xx	ColorPicker	packages/excalidraw/components/colorpicker/colorpicker	901	exports	20	throw	main-85639efd18c9510	main-032196da03b5ef6
+main	907	pP	moreOptionsAtom	packages/excalidraw/components/iconpicker		throw	1	throw	main-3cbdec5d68507d8	main-3cbdec5d68507d8
+main	908	fP	Picker	packages/excalidraw/components/iconpicker	907,1546	exports	4	throw	main-0e25ff3ade0cb42	main-5f1d44e684b2d89
+main	909	lM	IconPicker	packages/excalidraw/components/iconpicker	908	exports	5	throw	main-af049c37e3311e7	main-0c00bb898956a98
+main	910	KA	QuickSearch	packages/excalidraw/components/quicksearch		throw	1	throw	main-fa403e57a66522b	main-fa403e57a66522b
+main	914		MenuGroup	packages/excalidraw/components/dropdownmenu/dropdownmenugroup		throw	1	throw	main-1ee9859037f1879	main-1ee9859037f1879
+main	915	JA	DropdownMenuContentPropsContext	packages/excalidraw/components/dropdownmenu/common		throw	1	throw	main-704cbf3a1ee83fd	main-704cbf3a1ee83fd
+main	917	tD	useHandleDropdownMenuItemClick	packages/excalidraw/components/dropdownmenu/common	915	exports	2	throw	main-2ce9edd72f46d08	main-2d51127dd72ac44
+main	918	gP	MenuItemContent	packages/excalidraw/components/dropdownmenu/dropdownmenuitemcontent	1546	exports	3	throw	main-c9c53f57d563d57	main-ea04e26fc81e416
+main	919	aD	DropdownMenuItemContent_default	packages/excalidraw/components/dropdownmenu/dropdownmenuitemcontent	918	exports	4	throw	main-3ee928d9c9e99d5	main-7ef0c623cef85df
+main	920	Zx	DropdownMenuItem	packages/excalidraw/components/dropdownmenu/dropdownmenuitem	917,919	exports	7	throw	main-9aeecacc2242289	main-58a58718ff8f694
+main	921		DropdownMenuItem	packages/excalidraw/components/dropdownmenu/dropdownmenuitem	920	throw	8	throw	main-fc622b7b6f57296	main-7a312473371045b
+main	923	Kx	DropDownMenuItemBadge	packages/excalidraw/components/dropdownmenu/dropdownmenuitem	1549	exports	3	throw	main-83627513d7ee3ea	main-640cceddef1aacf
+main	924		DropDownMenuItemBadge	packages/excalidraw/components/dropdownmenu/dropdownmenuitem	923	throw	4	throw	main-718d6c3ffe24476	main-0a8d49e9c0641cf
+main	925		DropdownMenuItem	packages/excalidraw/components/dropdownmenu/dropdownmenuitem	920,923	throw	11	throw	main-61593709e69e6fe	main-5a819408d46b709
+main	926	$n	DropdownMenuItem_default	packages/excalidraw/components/dropdownmenu/dropdownmenuitem	920	exports	8	throw	main-ec898b69361d576	main-86196a390d0319d
+main	928	vP	FontPickerList	packages/excalidraw/components/fontpicker/fontpickerlist	898,910,923,926,1544,1545,1547	throw	21	throw	main-ad7ce8afb0b8440	main-b1ec332e8468532
+main	929	yP	FontPickerTrigger	packages/excalidraw/components/fontpicker/fontpickertrigger	866,932	exports	5	throw	main-5aa759afe4484d7	main-5a08bc3ba2ffe65
+main	930	iD	DEFAULT_FONTS	packages/excalidraw/components/fontpicker/fontpicker		throw	1	throw	main-cbe8ff327d69db4	main-cbe8ff327d69db4
+main	931	xP	defaultFontFamilies	packages/excalidraw/components/fontpicker/fontpicker	930	throw	2	throw	main-5f406d66f819b6a	main-2ba7c080994b556
+main	932	wP	isDefaultFont	packages/excalidraw/components/fontpicker/fontpicker	931	exports	3	throw	main-d0727f62f77eff8	main-c7fab6cf036cc41
+main	933	EP	FontPicker	packages/excalidraw/components/fontpicker/fontpicker	867,928,929,930	throw	28	throw	main-d7ffd2d7a63abd5	main-31ec53c3f175982
+main	940	MW	actionChangeStrokeColor	packages/excalidraw/actions/actionproperties	903	throw	21	throw	main-7551aee5fb516b5	main-40b723a3591e809
+main	941	AW	actionChangeBackgroundColor	packages/excalidraw/actions/actionproperties	903	throw	21	throw	main-1704d9394c1db7d	main-1d09692f6834d21
+main	942	DW	actionChangeFillStyle	packages/excalidraw/actions/actionproperties	865,867	throw	5	throw	main-e38babddcbde4be	main-ff0f0ef2be8cf1b
+main	943	IW	actionChangeStrokeWidth	packages/excalidraw/actions/actionproperties	867	throw	3	throw	main-04b2ff7ad73d89f	main-d8c20e16985ceab
+main	944	NW	actionChangeSloppiness	packages/excalidraw/actions/actionproperties	867	throw	3	throw	main-f722e2c0afd7ac8	main-4c9afc8a840b9a6
+main	945	LW	actionChangeStrokeStyle	packages/excalidraw/actions/actionproperties	867	throw	3	throw	main-6265f94668fda95	main-d8f796b28feb7b1
+main	946	RW	actionChangeOpacity	packages/excalidraw/actions/actionproperties		throw	1	throw	main-c543d3c299433a5	main-c543d3c299433a5
+main	947	OW	actionChangeFontSize	packages/excalidraw/actions/actionproperties	867	throw	3	throw	main-8e101fb73ac5c1f	main-728ecb9080a4f0c
+main	948	oM	actionDecreaseFontSize	packages/excalidraw/actions/actionproperties		throw	1	throw	main-38a1ce1c1724bd8	main-38a1ce1c1724bd8
+main	949	sM	actionIncreaseFontSize	packages/excalidraw/actions/actionproperties		throw	1	throw	main-1c6e52364d30847	main-1c6e52364d30847
+main	950	zW	actionChangeFontFamily	packages/excalidraw/actions/actionproperties	933	throw	29	throw	main-87c918ee95923a8	main-866e4c12cc89087
+main	951	BW	actionChangeTextAlign	packages/excalidraw/actions/actionproperties	867	throw	3	throw	main-70f164ca3c2540c	main-05ff6c51dd09063
+main	952	UW	actionChangeVerticalAlign	packages/excalidraw/actions/actionproperties	867	throw	3	throw	main-259e91ae98c5623	main-3b28e6dc4e99a2a
+main	953	PW	actionChangeRoundness	packages/excalidraw/actions/actionproperties	867	throw	3	throw	main-45ce649df5d80e9	main-ba3b1b13d2e4a0b
+main	955	jW	actionChangeArrowhead	packages/excalidraw/actions/actionproperties	909	throw	6	throw	main-15118455a413061	main-e3a8ba92cf4a016
+main	956	HW	actionChangeArrowType	packages/excalidraw/actions/actionproperties	867	throw	3	throw	main-dfa899a615eacd0	main-a5c0448b780a3e1
+main	962	FW	actionChangeViewBackgroundColor	packages/excalidraw/actions/actioncanvas	903	throw	21	throw	main-fbc7d3506cdc06c	main-4932d308f98558b
+main	963	hm	actionClearCanvas	packages/excalidraw/actions/actioncanvas		throw	1	throw	main-4696cc65a08e950	main-4696cc65a08e950
+main	964	dM	actionZoomIn	packages/excalidraw/actions/actioncanvas	835	throw	4	throw	main-49f05a4d74b3cf8	main-578fad9d507058e
+main	965	uM	actionZoomOut	packages/excalidraw/actions/actioncanvas	835	throw	4	throw	main-8eed8813fbc8ec5	main-12d97ccec4c63ff
+main	966	mM	actionResetZoom	packages/excalidraw/actions/actioncanvas	835	throw	4	throw	main-02d213cbb6e4c94	main-1e3689de0d767a3
+main	970	YW	actionZoomToFitSelectionInViewport	packages/excalidraw/actions/actioncanvas		throw	1	throw	main-f6f5afd885ecc99	main-f6f5afd885ecc99
+main	971	GW	actionZoomToFitSelection	packages/excalidraw/actions/actioncanvas		throw	1	throw	main-4f01f941d70b2b5	main-4f01f941d70b2b5
+main	972	$W	actionZoomToFit	packages/excalidraw/actions/actioncanvas		throw	1	throw	main-f824ab6f87f23ea	main-f824ab6f87f23ea
+main	973	Jf	actionToggleTheme	packages/excalidraw/actions/actioncanvas		throw	1	throw	main-ba2b46b8cbbd328	main-ba2b46b8cbbd328
+main	974	VW	actionToggleEraserTool	packages/excalidraw/actions/actioncanvas		throw	1	throw	main-3e1f723bb0e5ead	main-3e1f723bb0e5ead
+main	975	MP	actionToggleHandTool	packages/excalidraw/actions/actioncanvas		throw	1	throw	main-127f0f09cb7a6cc	main-127f0f09cb7a6cc
+main	976	pi	actionFinalize	packages/excalidraw/actions/actionfinalize	835	throw	4	throw	main-e52f1bf3efd49e8	main-636b46c84d4412a
+main	977	AP	ProjectName	packages/excalidraw/components/projectname	1547	exports	3	throw	main-8e56fb41fa874e4	main-cbf3a4e8c31b9f9
+main	978	DP	DarkModeToggle	packages/excalidraw/components/darkmodetoggle	835,979	exports	5	throw	main-ce1b6c86affff6f	main-43c30c72bd048f7
+main	979	hM	ICONS	packages/excalidraw/components/darkmodetoggle		throw	1	throw	main-bf4c981180d50d4	main-bf4c981180d50d4
+main	984	NP	actionChangeProjectName	packages/excalidraw/actions/actionexport	977	throw	4	throw	main-4f363a6ae588042	main-c10e01c7945c810
+main	985	LP	actionChangeExportScale	packages/excalidraw/actions/actionexport	835	throw	4	throw	main-f9c5e5918f1da49	main-d71ec6cd3682e0c
+main	986	RP	actionChangeExportBackground	packages/excalidraw/actions/actionexport		throw	1	throw	main-c69a9eab0ce29a1	main-c69a9eab0ce29a1
+main	987	uD	actionChangeExportEmbedScene	packages/excalidraw/actions/actionexport		throw	1	throw	main-71fbed976d99b38	main-71fbed976d99b38
+main	988	pM	actionSaveToActiveFile	packages/excalidraw/actions/actionexport		throw	1	throw	main-6112985f7e7f0aa	main-6112985f7e7f0aa
+main	989	mD	actionSaveFileToDisk	packages/excalidraw/actions/actionexport	835,1546	throw	6	throw	main-6104728c617bd91	main-b36a3643bf6b548
+main	990	yx	actionLoadScene	packages/excalidraw/actions/actionexport		throw	1	throw	main-5f78bd1b41fc863	main-5f78bd1b41fc863
+main	991	OP	actionExportWithDarkMode	packages/excalidraw/actions/actionexport	978	throw	6	throw	main-73e301922ded138	main-b86959d9e0f51a4
+main	992	hD	copiedStyles	packages/excalidraw/actions/actionstyles		import-write	1	import-write	main-2b4df40592ac2d4	main-2b4df40592ac2d4
+main	993	zP	actionCopyStyles	packages/excalidraw/actions/actionstyles	992	import-write	2	throw	main-86d2d487bc77a6f	main-0d458e7e5ff7178
+main	994	BP	actionPasteStyles	packages/excalidraw/actions/actionstyles	992	throw	2	import-write	main-b517c1e534c1d92	main-48c3f7a0f648353
+main	995	ZW	actionToggleCanvasMenu	packages/excalidraw/actions/actionmenu	835	throw	4	throw	main-8fe75c8c8cfdaff	main-b806ff1d500a315
+main	996	KW	actionToggleEditMenu	packages/excalidraw/actions/actionmenu	835	throw	4	throw	main-8e7bead9df1dc9a	main-0f0043feff994e1
+main	997	Jx	actionShortcuts	packages/excalidraw/actions/actionmenu		throw	1	throw	main-78f65fd4b798cac	main-78f65fd4b798cac
+main	1000	PP	actionGroup	packages/excalidraw/actions/actiongroup	835	throw	4	throw	main-cbaa9654e3b63d3	main-f8000172f4e18f0
+main	1001	jP	actionUngroup	packages/excalidraw/actions/actiongroup	835	throw	4	throw	main-e7eda1e38da4cd2	main-e012a59d1c317b6
+main	1008	WW	actionGoToCollaborator	packages/excalidraw/actions/actionnavigate		throw	1	throw	main-023f0177c3c5c16	main-023f0177c3c5c16
+main	1009	GP	actionAddToLibrary	packages/excalidraw/actions/actionaddtolibrary		throw	1	throw	main-beeac8095b804b3	main-beeac8095b804b3
+main	1014	JW	actionAlignTop	packages/excalidraw/actions/actionalign	835	throw	4	throw	main-3c710ee2911d410	main-e0c7baa2ad77aab
+main	1015	eJ	actionAlignBottom	packages/excalidraw/actions/actionalign	835	throw	4	throw	main-365fe307e6d0679	main-5db7955f95c4659
+main	1016	tJ	actionAlignLeft	packages/excalidraw/actions/actionalign	835	throw	4	throw	main-afc69c03d3130f6	main-e11276e9951217b
+main	1017	aJ	actionAlignRight	packages/excalidraw/actions/actionalign	835	throw	4	throw	main-a5cae784bde8902	main-179847b75759a3a
+main	1018	nJ	actionAlignVerticallyCentered	packages/excalidraw/actions/actionalign	835	throw	4	throw	main-072aa34bba063eb	main-bfca796dc4b295a
+main	1019	iJ	actionAlignHorizontallyCentered	packages/excalidraw/actions/actionalign	835	throw	4	throw	main-d3c87cc0a8daed8	main-5a5b5713c79723e
+main	1023	rJ	distributeHorizontally	packages/excalidraw/actions/actiondistribute	835	throw	4	throw	main-7b94d277a8c03d6	main-14f8810a0fb40c8
+main	1024	lJ	distributeVertically	packages/excalidraw/actions/actiondistribute	835	throw	4	throw	main-ec40225f4b0fd62	main-37016ad8f760c2e
+main	1025	ZP	actionFlipHorizontal	packages/excalidraw/actions/actionflip	1027	throw	3	throw	main-7e5068d133d18cf	main-66e8196cd41c986
+main	1026	KP	actionFlipVertical	packages/excalidraw/actions/actionflip	1027	throw	3	throw	main-fdb47f216986f5c	main-832bebd212b5ae0
+main	1027	vD	flipSelectedElements	packages/excalidraw/actions/actionflip	1028	exports	2	reader	main-96d73dae121a7f2	main-e57ffc0dfdb0e6f
+main	1028	qP	flipElements	packages/excalidraw/actions/actionflip		reader	1	reader	main-816b09c7bd8a228	main-816b09c7bd8a228
+main	1029	Vf	actionCopy	packages/excalidraw/actions/actionclipboard		throw	1	throw	main-7b1d4848408b3cf	main-7b1d4848408b3cf
+main	1030	bM	actionPaste	packages/excalidraw/actions/actionclipboard		throw	1	throw	main-72bc04fdb982d55	main-72bc04fdb982d55
+main	1031	vM	actionCut	packages/excalidraw/actions/actionclipboard	839,1029	throw	6	throw	main-585c0505c09703e	main-f4e6f98b7672b5e
+main	1032	yM	actionCopyAsSvg	packages/excalidraw/actions/actionclipboard		throw	1	throw	main-303364f74828496	main-303364f74828496
+main	1033	xM	actionCopyAsPng	packages/excalidraw/actions/actionclipboard		throw	1	throw	main-f7a2282a98cc05a	main-f7a2282a98cc05a
+main	1034	wM	copyText	packages/excalidraw/actions/actionclipboard		throw	1	throw	main-67202dba9f939c2	main-67202dba9f939c2
+main	1035	EM	actionToggleGridMode	packages/excalidraw/actions/actiontogglegridmode		throw	1	throw	main-850c43f51dc378e	main-850c43f51dc378e
+main	1036	wx	actionToggleZenMode	packages/excalidraw/actions/actiontogglezenmode		throw	1	throw	main-d280f468a1022f3	main-d280f468a1022f3
+main	1037	QP	actionToggleObjectsSnapMode	packages/excalidraw/actions/actiontoggleobjectssnapmode		throw	1	throw	main-8579f638e11f96a	main-8579f638e11f96a
+main	1038	Ex	actionToggleStats	packages/excalidraw/actions/actiontogglestats		throw	1	throw	main-773da7b8157f580	main-773da7b8157f580
+main	1039	WP	actionUnbindText	packages/excalidraw/actions/actionboundtext		throw	1	throw	main-078b390fc2ee508	main-078b390fc2ee508
+main	1040	JP	actionBindText	packages/excalidraw/actions/actionboundtext	1041	throw	2	throw	main-bcae0a5eac084d6	main-3035b703329ae37
+main	1041	ej	pushTextAboveContainer	packages/excalidraw/actions/actionboundtext		reader	1	reader	main-a74257317ee9bec	main-a74257317ee9bec
+main	1043	aj	actionWrapTextInContainer	packages/excalidraw/actions/actionboundtext		throw	1	throw	main-e263d0d8f789142	main-e263d0d8f789142
+main	1049	Cx	IS_HYPERLINK_TOOLTIP_VISIBLE	packages/excalidraw/components/hyperlink/hyperlink		import-write	1	import-write	main-4f381f2559b32c1	main-4f381f2559b32c1
+main	1051	rj	Hyperlink	packages/excalidraw/components/hyperlink/hyperlink	835,865,1052,1058,1545,1546,1549	exports	14	throw	main-abf03ed4456828a	main-666bd85f50abae0
+main	1052	xD	getCoordsForPopover	packages/excalidraw/components/hyperlink/hyperlink		reader	1	reader	main-df9f53cff5b0fbc	main-df9f53cff5b0fbc
+main	1054	pm	HYPERLINK_TOOLTIP_TIMEOUT_ID	packages/excalidraw/components/hyperlink/hyperlink		import-write	1	import-write	main-6453256d2bf6bae	main-6453256d2bf6bae
+main	1055	lj	showHyperlinkTooltip	packages/excalidraw/components/hyperlink/hyperlink	1054,1056	import-write	6	import-write	main-0e1754f3e2cdff2	main-1a79198d4902cd3
+main	1056	oj	renderTooltip	packages/excalidraw/components/hyperlink/hyperlink	865,1049	import-write	4	import-write	main-0e06e4dafaac20a	main-a1d27a898683628
+main	1057	CM	hideHyperlinkToolip	packages/excalidraw/components/hyperlink/hyperlink	1049,1054	import-write	3	import-write	main-3ee80a9818c04d0	main-34ab8196e48be5d
+main	1058	sj	shouldHideLinkPopup	packages/excalidraw/components/hyperlink/hyperlink	1052	exports	2	reader	main-75908f09e1d17c4	main-07e034f69982190
+main	1059	ED	actionLink	packages/excalidraw/actions/actionlink	835	throw	4	throw	main-34eea169f85019e	main-ade35c0c0df4c50
+main	1061	cj	actionToggleElementLock	packages/excalidraw/actions/actionelementlock		throw	1	throw	main-494b24796b94e8d	main-494b24796b94e8d
+main	1062	dj	actionUnlockAllElements	packages/excalidraw/actions/actionelementlock		throw	1	throw	main-a0caf85ae5faa91	main-a0caf85ae5faa91
+main	1064	mj	Modal	packages/excalidraw/components/modal	891	exports	8	throw	main-39d525769a8ba8c	main-2cb3ae2dcd54095
+main	1065	_D	libraryItemSvgsCache	packages/excalidraw/hooks/uselibraryitemsvg		throw	1	throw	main-234c1f1f7fb30da	main-234c1f1f7fb30da
+main	1068	kD	useLibraryCache	packages/excalidraw/hooks/uselibraryitemsvg	1065	exports	2	throw	main-8db7b0e29ec2399	main-448a5b4c0481220
+main	1070	fj	onLibraryUpdateEmitter	packages/excalidraw/data/library		throw	1	throw	main-e130faf86876b77	main-e130faf86876b77
+main	1071	Em	libraryItemsAtom	packages/excalidraw/data/library		throw	1	throw	main-3bd7afa50d25d91	main-3bd7afa50d25d91
+main	1076	yj	Library	packages/excalidraw/data/library	1065,1070,1071	exports	4	throw	main-fe3c663ab3b9986	main-9c6882469f15d78
+main	1077	xj	library_default	packages/excalidraw/data/library	1076	exports	5	throw	main-f911a0e89ac2053	main-8c503bf9a8477f6
+main	1080		__publicField	packages/excalidraw/data/library		throw	1	throw	main-105fc43fba36c1f	main-105fc43fba36c1f
+main	1081	wj	RowStack	packages/excalidraw/components/stack		throw	1	throw	main-3f8eff11cc7e54a	main-3f8eff11cc7e54a
+main	1082	Ej	ColStack	packages/excalidraw/components/stack		throw	1	throw	main-f618f46663d7783	main-f618f46663d7783
+main	1083	Hn	Stack_default	packages/excalidraw/components/stack	1081,1082	exports	3	throw	main-2ec7c421e9afc28	main-b869bd3e86928e2
+main	1096	Nj	ConfirmDialog	packages/excalidraw/components/confirmdialog	1144,1151,1547,1550	exports	14	throw	main-e7c7e19c2ce749c	main-337e53bb375a9f4
+main	1097	ID	ConfirmDialog_default	packages/excalidraw/components/confirmdialog	1096	exports	15	throw	main-97c629b7c24fde1	main-952160e8edc8f82
+main	1099		__publicField	packages/excalidraw/data/editorlocalstorage		throw	1	throw	main-e4a060899bda12a	main-e4a060899bda12a
+main	1101	Rj	SingleLibraryItem	packages/excalidraw/components/publishlibrary	835	exports	4	throw	main-9f0fb00e4a10516	main-7e19f99478e3c43
+main	1102	Oj	PublishLibrary	packages/excalidraw/components/publishlibrary	1101,1151	exports	16	throw	main-7964a68b3539bec	main-4aa7c9e25108a51
+main	1103	zj	PublishLibrary_default	packages/excalidraw/components/publishlibrary	1102	exports	17	throw	main-c7348ad4021576a	main-f2a7b093e21e0d8
+main	1104	LD	MenuTrigger	packages/excalidraw/components/dropdownmenu/dropdownmenutrigger	1546	exports	3	throw	main-42989714fac1363	main-4fb5d65369408cb
+main	1105	Bj	DropdownMenuTrigger_default	packages/excalidraw/components/dropdownmenu/dropdownmenutrigger	1104	exports	4	throw	main-5bdaab33f732805	main-0ad758d5da23ed8
+main	1106		MenuTrigger	packages/excalidraw/components/dropdownmenu/dropdownmenutrigger	1104	throw	4	throw	main-f279c5a4fab8383	main-739fb0079d6742b
+main	1109		MenuSeparator	packages/excalidraw/components/dropdownmenu/dropdownmenuseparator		throw	1	throw	main-0ff7e6dbc73f5bf	main-0ff7e6dbc73f5bf
+main	1110	zD	MenuContent	packages/excalidraw/components/dropdownmenu/dropdownmenucontent	897,915,1083,1546	exports	8	throw	main-d3e7da9bad28621	main-6f090d9b07d6319
+main	1111		MenuContent	packages/excalidraw/components/dropdownmenu/dropdownmenucontent	1110	throw	9	throw	main-dfe9a10e605cc1c	main-3851a1c0341a590
+main	1112	Pj	DropdownMenuContent_default	packages/excalidraw/components/dropdownmenu/dropdownmenucontent	1110	exports	9	throw	main-e1948c0350bf0e5	main-fabcdedf311ee84
+main	1113	BD	DropdownMenuItemLink	packages/excalidraw/components/dropdownmenu/dropdownmenuitemlink	917,919	exports	7	throw	main-7886fccf2a7cd6b	main-e5dd3cd92a85ab9
+main	1114	Xf	DropdownMenuItemLink_default	packages/excalidraw/components/dropdownmenu/dropdownmenuitemlink	1113	exports	8	throw	main-6cc3246df60b492	main-b86c9936a1fd9e1
+main	1115		DropdownMenuItemLink	packages/excalidraw/components/dropdownmenu/dropdownmenuitemlink	1113	throw	8	throw	main-d044e61a080be57	main-82a3a8738ced217
+main	1121		DropdownMenu	packages/excalidraw/components/dropdownmenu/dropdownmenu	1105	throw	5	throw	main-7c75b449354b9eb	main-99f2b81b8c61b93
+main	1122		DropdownMenu	packages/excalidraw/components/dropdownmenu/dropdownmenu	1112	throw	10	throw	main-a07a651ffc982fe	main-deb3f5518fc9acb
+main	1123		DropdownMenu	packages/excalidraw/components/dropdownmenu/dropdownmenu	926	throw	9	throw	main-9666b4e14f7f048	main-b4dddbc403a0ce4
+main	1124		DropdownMenu	packages/excalidraw/components/dropdownmenu/dropdownmenu	1114	throw	9	throw	main-ec7ab27768653bc	main-9ed9c0d04c8ef02
+main	1125		DropdownMenu	packages/excalidraw/components/dropdownmenu/dropdownmenu		throw	1	throw	main-0f99cb6511e4bde	main-0f99cb6511e4bde
+main	1126		DropdownMenu	packages/excalidraw/components/dropdownmenu/dropdownmenu		throw	1	throw	main-75a617f2b647053	main-75a617f2b647053
+main	1127		DropdownMenu	packages/excalidraw/components/dropdownmenu/dropdownmenu		throw	1	throw	main-7b04c0d7dcce942	main-7b04c0d7dcce942
+main	1128	Pe	DropdownMenu_default	packages/excalidraw/components/dropdownmenu/dropdownmenu		intervening-write	1	intervening-write	main-e5f18e589e3e5d8	main-e5f18e589e3e5d8
+main	1129		DropdownMenu	packages/excalidraw/components/dropdownmenu/dropdownmenu		throw	1	throw	main-6e7a705d874bbf4	main-6e7a705d874bbf4
+main	1131	$j	LibraryDropdownMenuButton	packages/excalidraw/components/librarymenuheadercontent	835,1071,1097,1103,1128,1144,1151	exports	22	throw	main-e5602aba8eb219b	main-ed381da0f279919
+main	1132	_M	LibraryDropdownMenu	packages/excalidraw/components/librarymenuheadercontent	890,1068,1071,1131,1544,1550	exports	27	throw	main-b0aa27489f081fd	main-078296dcf4fe060
+main	1133	Vj	LibraryUnit	packages/excalidraw/components/libraryunit	1546	throw	3	throw	main-b4d0545f728cab4	main-ece6c49b810c479
+main	1136	Kj	useTransition	packages/excalidraw/hooks/usetransition		throw	1	throw	main-549e584b6a064c4	main-549e584b6a064c4
+main	1138	Jy	LibraryMenuSection	packages/excalidraw/components/librarymenusection	1133,1136	throw	5	throw	main-1fdf9a044f46f68	main-4ea9861425c1584
+main	1139	qj	scrollPositionAtom	packages/excalidraw/hooks/usescrollposition		throw	1	throw	main-2d49adaec95cfc0	main-2d49adaec95cfc0
+main	1140	Qj	useScrollPosition	packages/excalidraw/hooks/usescrollposition	1139	exports	2	throw	main-b6a6cea67b5b911	main-67578e31aa1de50
+main	1143	eH	LibraryMenuItems	packages/excalidraw/components/librarymenuitems	1068,1083,1132,1138,1140	exports	36	throw	main-dfeabc5d5dfeffd	main-cdbcec85b8bd75e
+main	1144	iw	isLibraryMenuOpenAtom	packages/excalidraw/components/librarymenu		throw	1	throw	main-92b527ca593f219	main-92b527ca593f219
+main	1146	tH	LibraryMenuContent	packages/excalidraw/components/librarymenu	865,1071,1143	throw	39	throw	main-e55428887ccbd29	main-b61049d412be5d5
+main	1148	aH	usePendingElementsMemo	packages/excalidraw/components/librarymenu	1548	exports	3	throw	main-50667c37fc1bdf0	main-4669a09f17d3e45
+main	1149	nH	LibraryMenu	packages/excalidraw/components/librarymenu	890,1146,1148,1544,1545,1550	throw	45	throw	main-287c080d836f176	main-d96cd3c5fadb85b
+main	1151	Ci	Dialog	packages/excalidraw/components/dialog	897,1064,1144,1546,1547,1550	exports	13	throw	main-22e49195ad2fa0c	main-8c93c7398689054
+main	1153	rw	TextField	packages/excalidraw/components/textfield		throw	1	throw	main-7f65bf3135666d0	main-7f65bf3135666d0
+main	1154	rH	shortcutMap	packages/excalidraw/actions/shortcuts		throw	1	throw	main-692bd81db47c8d9	main-692bd81db47c8d9
+main	1155	Ea	getShortcutFromShortcutName	packages/excalidraw/actions/shortcuts	1154	exports	2	throw	main-521d7c1de522643	main-be546b8c7ce44e7
+main	1159	cH	rsComboRange	packages/excalidraw/deburr		allocation	1	allocation	main-5f5bca10b0872c2	main-5f5bca10b0872c2
+main	1160	dH	rsCombo	packages/excalidraw/deburr	1159	exports	2	allocation	main-7184c3ffaefb5f5	main-f14b7298919d756
+main	1161	uH	reComboMark	packages/excalidraw/deburr	1160	throw	3	throw	main-39282f9b86dce72	main-48e1c3c2780bcc7
+main	1164	AM	deburr	packages/excalidraw/deburr	1161	exports	4	throw	main-9f8419578ed0e72	main-f84fdcfd3bc482a
+main	1165	GD	TunnelsContext	packages/excalidraw/context/tunnels		throw	1	throw	main-b25102702aec5cb	main-b25102702aec5cb
+main	1166	Ua	useTunnels	packages/excalidraw/context/tunnels	1165	exports	2	throw	main-ecb98e70477c5ff	main-68aacc06f7d5790
+main	1167	pH	tunnelsJotai	packages/excalidraw/context/tunnels		throw	1	throw	main-24ae4f18ab5a526	main-24ae4f18ab5a526
+main	1168	fH	useInitializeTunnels	packages/excalidraw/context/tunnels	1167	exports	2	throw	main-4f97ee8e6f9c9d1	main-bee978ad831f304
+main	1171	XD	SelectedShapeActions	packages/excalidraw/components/actions	1546	exports	3	throw	main-9f27f355d12e0ad	main-d7085f7e86cb561
+main	1172	ZD	ShapesSwitcher	packages/excalidraw/components/actions	835,865,1128,1166	exports	9	throw	main-4394405edd05f23	main-6ddf585ae618c17
+main	1173	gH	ZoomActions	packages/excalidraw/components/actions	1083	exports	4	throw	main-09db2a8ef4b6926	main-90736c3cb41c3a8
+main	1175	vH	ExitZenModeAction	packages/excalidraw/components/actions	1036	exports	2	throw	main-d731f58044bf70c	main-b019b061ac0c8db
+main	1178	Lg	activeConfirmDialogAtom	packages/excalidraw/components/activeconfirmdialog		throw	1	throw	main-a61dc0f6d2275fe	main-a61dc0f6d2275fe
+main	1179	xH	ActiveConfirmDialog	packages/excalidraw/components/activeconfirmdialog	963,1097,1178,1551	exports	20	throw	main-288385dcf76277c	main-041d7fa18434bbb
+main	1181		__export	packages/excalidraw/components/commandpalette/defaultcommandpaletteitems	1182	throw	3	throw	main-8177b39c0b33520	main-43c0a295620715d
+main	1182	wH	toggleTheme	packages/excalidraw/components/commandpalette/defaultcommandpaletteitems	973	throw	2	throw	main-c683d264c7f76b3	main-f01f0c2ea224b70
+main	1183	QD	actionCopyElementLink	packages/excalidraw/actions/actionelementlink		throw	1	throw	main-871a2801dd31152	main-871a2801dd31152
+main	1184	EH	actionLinkToElement	packages/excalidraw/actions/actionelementlink		throw	1	throw	main-bc555b2a8ed3b5a	main-bc555b2a8ed3b5a
+main	1185	SH	lastUsedPaletteItem	packages/excalidraw/components/commandpalette/commandpalette		throw	1	throw	main-5fff7618a131f87	main-5fff7618a131f87
+main	1190	CJ	CommandPalette	packages/excalidraw/components/commandpalette/commandpalette	865,890,1191,1550	throw	39	throw	main-6c18623b8a12936	main-de65718f19c0b82
+main	1191	TH	CommandPaletteInner	packages/excalidraw/components/commandpalette/commandpalette	890,963,1059,1151,1153,1155,1164,1178,1183,1184,1185,1192,1194,1544,1545,1550,1551	exports	36	throw	main-e26e0070cc019c9	main-43fae0c7b1c4d88
+main	1192	IM	CommandItem	packages/excalidraw/components/commandpalette/commandpalette		exposed	1	exposed	main-443f72729089da0	main-443f72729089da0
+main	1193	_H	actionToggleLinearEditor	packages/excalidraw/actions/actionlineareditor	835	throw	4	throw	main-b4f34406ef213bb	main-8a33dddd9f041a5
+main	1194	e8	actionToggleSearchMenu	packages/excalidraw/actions/actiontogglesearchmenu		throw	1	throw	main-c5c3da315b43e6c	main-c5c3da315b43e6c
+main	1195	kH	actionToggleCropEditor	packages/excalidraw/actions/actioncropeditor	835	throw	4	throw	main-0112cb57445035c	main-165b6d0d24cc9a9
+main	1201	AH	createUndoAction	packages/excalidraw/actions/actionhistory	835	exports	4	throw	main-d844243b4ddb749	main-aefe7324d96636a
+main	1202	DH	createRedoAction	packages/excalidraw/actions/actionhistory	835	exports	4	throw	main-ffdd7d91db34178	main-baff9ebff899308
+main	1203	tx	trackAction	packages/excalidraw/actions/manager	865	exports	3	throw	main-3c59960b277733a	main-e70984df3d1b0c5
+main	1204	IH	ActionManager	packages/excalidraw/actions/manager	1203	exports	4	throw	main-03e0a2b20f675a5	main-398bc4ee6d08c1d
+main	1210	LH	ContextMenu	packages/excalidraw/components/contextmenu	1155,1548,1549	throw	7	throw	main-2dbdc78aced6246	main-301b883f065be73
+main	1211	RH	ErrorDialog	packages/excalidraw/components/errordialog	1151,1547	exports	14	throw	main-6c3d4d00920ed16	main-98433867f2f2bfd
+main	1214	fm	FilledButton	packages/excalidraw/components/filledbutton		throw	1	throw	main-7a114b99ec1e309	main-7a114b99ec1e309
+main	1217	BH	supportsContextFilters	packages/excalidraw/components/imageexportdialog		throw	1	throw	main-0de9663a6ad1be9	main-0de9663a6ad1be9
+main	1219	PH	ImageExportModal	packages/excalidraw/components/imageexportdialog	984,985,986,987,991,1214,1217,1220	exports	15	throw	main-20241cc86127766	main-7cce770870df1ff
+main	1220	im	ExportSetting	packages/excalidraw/components/imageexportdialog		reader	1	reader	main-76baae164c0f2e5	main-76baae164c0f2e5
+main	1221	jH	ImageExportDialog	packages/excalidraw/components/imageexportdialog	1151,1219	exports	27	throw	main-8d0404dfbb31a98	main-1e452903d702ebc
+main	1239	BM	ICONS	packages/excalidraw/components/lockbutton		tdz	1	tdz	main-9959684c0029139	main-9959684c0029139
+main	1240	f8	LockButton	packages/excalidraw/components/lockbutton	1239	exports	2	tdz	main-33945cce5f31a92	main-126ead4f8e227d4
+main	1241	km	Section	packages/excalidraw/components/section	1547	exports	3	throw	main-d4b3f7d6a6939a7	main-41e70f82ec7fe6e
+main	1249	v8	HandButton	packages/excalidraw/components/handbutton	835	exports	4	throw	main-5de24c30d45b8c4	main-a9c8abd9a6858a3
+main	1250	WH	MobileMenu	packages/excalidraw/components/mobilemenu	897,1083,1166,1171,1172,1240,1241,1249	exports	21	throw	main-8001fabeee76bcc	main-de43be17eb1ef93
+main	1252	JH	PasteChartDialog	packages/excalidraw/components/pastechartdialog	865,1151,1544	exports	18	throw	main-1f5bf36a662a2a5	main-52975420c26ec2c
+main	1260	rF	HelpDialog	packages/excalidraw/components/helpdialog	1151,1155	exports	16	throw	main-badb21eac7ae54b	main-339ace986f09999
+main	1266	x8	UserList	packages/excalidraw/components/userlist	897,910,1551	throw	5	throw	main-65c5e4ac5dd742d	main-66eb29638dc84b1
+main	1268	dF	JSONExportModal	packages/excalidraw/components/jsonexportdialog	835,865,989	exports	9	throw	main-ef50b11e8e46d7f	main-39c1f281390b247
+main	1269	uF	JSONExportDialog	packages/excalidraw/components/jsonexportdialog	1151,1268	exports	19	throw	main-b226021d12d59ca	main-0e4b8fbab2e089d
+main	1271	C8	Footer	packages/excalidraw/components/footer/footer	997,1083,1166,1173,1175,1241,1546	exports	15	throw	main-6f6c2bdba56c5fa	main-fdbd597f99b2613
+main	1272	hF	Footer_default	packages/excalidraw/components/footer/footer	1271	exports	16	throw	main-76a00353e26a5db	main-07677fd6a9a185e
+main	1273		Footer	packages/excalidraw/components/footer/footer	1271	throw	16	throw	main-6d1cbd7b85ee156	main-2a54d046e503782
+main	1274	_8	SidebarPropsContext	packages/excalidraw/components/sidebar/common		throw	1	throw	main-124875f143fe875	main-124875f143fe875
+main	1275	M8	SidebarHeader	packages/excalidraw/components/sidebar/sidebarheader	1274,1546	exports	4	throw	main-c9ae9a27744066a	main-0b14b5e516a7a83
+main	1276		SidebarHeader	packages/excalidraw/components/sidebar/sidebarheader	1275	throw	5	throw	main-6f6cd2a4c82364b	main-e66725111debf4a
+main	1277	A8	SidebarTrigger	packages/excalidraw/components/sidebar/sidebartrigger	890,1550	exports	5	throw	main-597b9be6a2a094a	main-f37aeb552685f53
+main	1278		SidebarTrigger	packages/excalidraw/components/sidebar/sidebartrigger	1277	throw	6	throw	main-73fd333301891da	main-7bccd6608f39788
+main	1280		SidebarTabTriggers	packages/excalidraw/components/sidebar/sidebartabtriggers		throw	1	throw	main-3716ea96afaa497	main-3716ea96afaa497
+main	1282		SidebarTabTrigger	packages/excalidraw/components/sidebar/sidebartabtrigger		throw	1	throw	main-8e38530481cfa6f	main-8e38530481cfa6f
+main	1283	R8	SidebarTabs	packages/excalidraw/components/sidebar/sidebartabs	890,1550	exports	5	throw	main-0a1e5b649a23e68	main-686c053227417a4
+main	1284		SidebarTabs	packages/excalidraw/components/sidebar/sidebartabs	1283	throw	6	throw	main-a25ffa13ab882d8	main-4e9387ac5baba21
+main	1286		SidebarTab	packages/excalidraw/components/sidebar/sidebartab		throw	1	throw	main-0b4b9393c40d305	main-0b4b9393c40d305
+main	1287	ow	isSidebarDockedAtom	packages/excalidraw/components/sidebar/sidebar		throw	1	throw	main-87ec8aef3940bb5	main-87ec8aef3940bb5
+main	1288	U8	SidebarInner	packages/excalidraw/components/sidebar/sidebar	897,1274,1287,1546,1550	throw	8	throw	main-70b9d516fcebf11	main-6db4f693f7112c1
+main	1289		SidebarInner	packages/excalidraw/components/sidebar/sidebar	1288	throw	9	throw	main-bc2190694098120	main-19e3aea05b1e78d
+main	1290	$i	Sidebar	packages/excalidraw/components/sidebar/sidebar	890,1275,1277,1283,1288	throw	14	throw	main-b15494fda23ca45	main-29ea7e6e7aa305c
+main	1291		Sidebar	packages/excalidraw/components/sidebar/sidebar	1290	throw	15	throw	main-96d8cbf5723328c	main-2ac8a0292e54d5c
+main	1293		__export	packages/excalidraw/components/main-menu/defaultitems	1299,1301,1303,1305,1307,1309,1311,1313,1315,1317,1319,1321	throw	48	throw	main-fdb6a8a43b7c943	main-62f7b6cb8b711ad
+main	1294	j8	overwriteConfirmStateAtom	packages/excalidraw/components/overwriteconfirm/overwriteconfirmstate		throw	1	throw	main-888308adf235858	main-888308adf235858
+main	1295	pF	openConfirmModal	packages/excalidraw/components/overwriteconfirm/overwriteconfirmstate	1294	exports	2	throw	main-ea8b6693e5823d6	main-551c006dfa30688
+main	1296	H8	DropdownMenuItemContentRadio	packages/excalidraw/components/dropdownmenu/dropdownmenuitemcontentradio	1546	exports	3	throw	main-1dd86c8cb73ad43	main-cb62b1bed859973
+main	1297		DropdownMenuItemContentRadio	packages/excalidraw/components/dropdownmenu/dropdownmenuitemcontentradio	1296	throw	4	throw	main-ce38e851d0b433f	main-3949a7059c0fdbb
+main	1298	fF	DropdownMenuItemContentRadio_default	packages/excalidraw/components/dropdownmenu/dropdownmenuitemcontentradio	1296	exports	4	throw	main-86550ad1ee81baf	main-a271c1e3985956a
+main	1299	F8	LoadScene	packages/excalidraw/components/main-menu/defaultitems	926,990,1155,1295,1548,1551	exports	18	throw	main-a5fbad829cac8a9	main-e9acd49adaaaa34
+main	1300		LoadScene	packages/excalidraw/components/main-menu/defaultitems	1299	throw	19	throw	main-971937de50f88ee	main-40b6959ebcc2193
+main	1301	Y8	SaveToActiveFile	packages/excalidraw/components/main-menu/defaultitems	926,988,1155,1551	exports	14	throw	main-9260f32b83d028f	main-7aa41ffdb3e1256
+main	1302		SaveToActiveFile	packages/excalidraw/components/main-menu/defaultitems	1301	throw	15	throw	main-accd7ce51dd446d	main-1f8fe2232ff60b1
+main	1303	G8	SaveAsImage	packages/excalidraw/components/main-menu/defaultitems	926,1155,1550	exports	13	throw	main-0c5b8c053c70402	main-fac996975557b8d
+main	1304		SaveAsImage	packages/excalidraw/components/main-menu/defaultitems	1303	throw	14	throw	main-258266b9c60d9d4	main-4c9004a0a32cf20
+main	1305	$8	CommandPalette	packages/excalidraw/components/main-menu/defaultitems	865,926,1155,1550	exports	15	throw	main-46359cd89597a56	main-fd2ba9449335ab6
+main	1306		CommandPalette	packages/excalidraw/components/main-menu/defaultitems	1305	throw	16	throw	main-8becaa3b9a75945	main-2a4f8001ea4b3de
+main	1307	V8	SearchMenu	packages/excalidraw/components/main-menu/defaultitems	926,1155,1194,1551	exports	14	throw	main-2123d78313084fd	main-f87c1a429a2e173
+main	1308		SearchMenu	packages/excalidraw/components/main-menu/defaultitems	1307	throw	15	throw	main-cf9f9fae25e8ed9	main-3d117bb208e38c1
+main	1309	X8	Help	packages/excalidraw/components/main-menu/defaultitems	926,997,1551	exports	12	throw	main-f5b8bc1f50bdda7	main-9d147f8c5038616
+main	1310		Help	packages/excalidraw/components/main-menu/defaultitems	1309	throw	13	throw	main-be1394eb6c7e4b4	main-a1479e035a65bcc
+main	1311	Z8	ClearCanvas	packages/excalidraw/components/main-menu/defaultitems	926,963,1178,1551	exports	13	throw	main-680350d06bd23c6	main-61b26e6ca51067d
+main	1312		ClearCanvas	packages/excalidraw/components/main-menu/defaultitems	1311	throw	14	throw	main-6f5a120e8c60cd3	main-998810408c9c4db
+main	1313	K8	ToggleTheme	packages/excalidraw/components/main-menu/defaultitems	890,926,973,1155,1298,1551	exports	18	throw	main-42e8d1a73a699bc	main-d16039aad25182f
+main	1314		ToggleTheme	packages/excalidraw/components/main-menu/defaultitems	1313	throw	19	throw	main-cfce39fe77a540f	main-dbac77c6cda2938
+main	1315	q8	ChangeCanvasBackground	packages/excalidraw/components/main-menu/defaultitems	890,1545,1551	exports	7	throw	main-0ec50ad7a63f6de	main-3a5ae8815bbff58
+main	1316		ChangeCanvasBackground	packages/excalidraw/components/main-menu/defaultitems	1315	throw	8	throw	main-7002f8735e2e4c5	main-584343859523ecf
+main	1317	Q8	Export	packages/excalidraw/components/main-menu/defaultitems	926,1550	exports	11	throw	main-f7307b20c6e20d5	main-91e10c77b6f0797
+main	1318		Export	packages/excalidraw/components/main-menu/defaultitems	1317	throw	12	throw	main-ba92d7ca9b756c5	main-ac5d273ab7a6d1b
+main	1319	W8	Socials	packages/excalidraw/components/main-menu/defaultitems	1114	exports	9	throw	main-4395a1925f925cf	main-a52912438ab1dae
+main	1320		Socials	packages/excalidraw/components/main-menu/defaultitems	1319	throw	10	throw	main-246742fb4b05501	main-49a9e9bf0b59cbc
+main	1321	J8	LiveCollaborationTrigger	packages/excalidraw/components/main-menu/defaultitems	926	exports	9	throw	main-8357cd40bdc0fe1	main-28fa24c12bf51f3
+main	1322		LiveCollaborationTrigger	packages/excalidraw/components/main-menu/defaultitems	1321	throw	10	throw	main-0e0b1db428cddb0	main-bd5503034608417
+main	1323	Bm	withInternalFallback	packages/excalidraw/components/hoc/withinternalfallback	1166	exports	3	throw	main-4eb5cdc95055f7e	main-47f51e6d0f627b1
+main	1324	gF	MainMenu	packages/excalidraw/components/main-menu/mainmenu	890,1128,1166,1266,1323,1546,1550	throw	16	throw	main-0a41ed32da735c7	main-b53fb681c526f0b
+main	1325	Xa	MainMenu_default	packages/excalidraw/components/main-menu/mainmenu	1324	exports	17	throw	main-6c398dba2924dce	main-6626b9f29c70809
+main	1326	sw	Action	packages/excalidraw/components/overwriteconfirm/overwriteconfirmactions	1214	exports	2	throw	main-4535b444b9ea246	main-5681bc6a227569d
+main	1327	bF	ExportToImage	packages/excalidraw/components/overwriteconfirm/overwriteconfirmactions	987,1326,1550,1551	exports	8	throw	main-f01d3d4af361ad1	main-b90bd8da1c309e8
+main	1328	vF	SaveToDisk	packages/excalidraw/components/overwriteconfirm/overwriteconfirmactions	989,1326,1551	exports	11	throw	main-1ca99890dfdb101	main-d1cd33ace73a4ad
+main	1329	HM	Actions	packages/excalidraw/components/overwriteconfirm/overwriteconfirmactions	1327,1328	throw	16	throw	main-bc1867d1f6bd9a3	main-4a8b94a485ffe63
+main	1330	ix	OverwriteConfirmDialog	packages/excalidraw/components/overwriteconfirm/overwriteconfirm	1151,1166,1214,1294,1323,1326,1329	throw	28	throw	main-5260c7106219b81	main-8a55f569dfdd3f1
+main	1331	yF	searchQueryAtom	packages/excalidraw/components/searchmenu		throw	1	throw	main-98dac817d5caa8d	main-98dac817d5caa8d
+main	1332	aI	searchItemInFocusAtom	packages/excalidraw/components/searchmenu		throw	1	throw	main-b5d320d8e003498	main-b5d320d8e003498
+main	1334	wF	SearchMenu	packages/excalidraw/components/searchmenu	1153,1331,1332,1338,1343,1544,1550	exports	10	throw	main-a79bb59018c5cef	main-290d857d735e8e5
+main	1338	TF	MatchList	packages/excalidraw/components/searchmenu		throw	1	throw	main-df55807eba2918a	main-df55807eba2918a
+main	1343	FM	handleSearch	packages/excalidraw/components/searchmenu		throw	1	throw	main-18cc72df937daca	main-18cc72df937daca
+main	1344	iI	DefaultSidebarTrigger	packages/excalidraw/components/defaultsidebar	1166,1290,1323	throw	18	throw	main-786b6cab5c0d2cc	main-ed9b243ab293e8b
+main	1345		DefaultSidebarTrigger	packages/excalidraw/components/defaultsidebar	1344	throw	19	throw	main-4e07af5f24a8823	main-2fa9e296c0db1a0
+main	1346	rI	DefaultTabTriggers	packages/excalidraw/components/defaultsidebar	1166	exports	3	throw	main-eb8e53ba7b8b102	main-ff04beb378c3af9
+main	1347		DefaultTabTriggers	packages/excalidraw/components/defaultsidebar	1346	throw	4	throw	main-adc68c084f34fbb	main-c1b365dc3897208
+main	1348	YM	DefaultSidebar	packages/excalidraw/components/defaultsidebar	890,1149,1166,1290,1323,1334,1344,1346,1550	throw	64	throw	main-fcd0d46e078e3a4	main-6cbd85ab31dc762
+main	1352	lI	convertMermaidToExcalidraw	packages/excalidraw/components/ttddialog/common	1466	exports	2	reader	main-7753934c430740e	main-07046ecb85e2564
+main	1362	GM	debouncedSaveMermaidDefinition	packages/excalidraw/components/ttddialog/mermaidtoexcalidraw		throw	1	throw	main-d433444774139cc	main-d433444774139cc
+main	1363	OF	MermaidToExcalidraw	packages/excalidraw/components/ttddialog/mermaidtoexcalidraw	1352,1362,1544	exports	6	throw	main-81ce9f3ba78ff92	main-e5b6baf454f9198
+main	1364	zF	MermaidToExcalidraw_default	packages/excalidraw/components/ttddialog/mermaidtoexcalidraw	1363	exports	7	throw	main-18244a10c9a7e25	main-8f71da0d405175e
+main	1365	fI	TTDDialogTabs	packages/excalidraw/components/ttddialog/ttddialogtabs	1550	exports	3	throw	main-eebf8f88bb0ba44	main-3818087685f423e
+main	1366		TTDDialogTabs	packages/excalidraw/components/ttddialog/ttddialogtabs	1365	throw	4	throw	main-9c7eba48984c567	main-2108a78050a27ef
+main	1367	BF	TTDDialogTabs_default	packages/excalidraw/components/ttddialog/ttddialogtabs	1365	exports	4	throw	main-0c4d1398cb2b6b3	main-1d143ee106cc5d3
+main	1369		TTDDialogTabTriggers	packages/excalidraw/components/ttddialog/ttddialogtabtriggers		throw	1	throw	main-3b3d1537dab4583	main-3b3d1537dab4583
+main	1371		TTDDialogTabTrigger	packages/excalidraw/components/ttddialog/ttddialogtabtrigger		throw	1	throw	main-b03cad2151d090f	main-b03cad2151d090f
+main	1373		TTDDialogTab	packages/excalidraw/components/ttddialog/ttddialogtab		throw	1	throw	main-f061276ce85a5c8	main-f061276ce85a5c8
+main	1376	UF	rateLimitsAtom	packages/excalidraw/components/ttddialog/ttddialog		throw	1	throw	main-d9201b8dabab34b	main-d9201b8dabab34b
+main	1377	PF	ttdGenerationAtom	packages/excalidraw/components/ttddialog/ttddialog		throw	1	throw	main-4121b6c46001db2	main-4121b6c46001db2
+main	1378	jF	TTDDialog	packages/excalidraw/components/ttddialog/ttddialog	890,1379	exports	31	location	main-de4c0a030c37139	main-82a91aaa690695b
+main	1379	HF	TTDDialogBase	packages/excalidraw/components/ttddialog/ttddialog	865,1151,1323,1352,1364,1367,1376,1377,1544,1550	location	30	location	main-328e5126f5062aa	main-b156084d5da994d
+main	1387	YF	StatsDragInput	packages/excalidraw/components/stats/draginput	1544	exports	3	throw	main-f7e97656d2e2d30	main-554934481b1c2ac
+main	1388	Ur	DragInput_default	packages/excalidraw/components/stats/draginput	1387	exports	4	throw	main-ea5db332928bc0b	main-5a9994c6d589140
+main	1392	VF	DimensionDragInput	packages/excalidraw/components/stats/dimension	1388	exports	5	throw	main-9be20dcc9beffcb	main-67d9950a0bb992b
+main	1393	VM	Dimension_default	packages/excalidraw/components/stats/dimension	1392	exports	6	throw	main-089730e984daf7d	main-96a6d137778eea4
+main	1396	KF	Angle	packages/excalidraw/components/stats/angle	1388	exports	5	throw	main-7ce0a1b5b3c38ca	main-53952777fcefb38
+main	1397	qF	Angle_default	packages/excalidraw/components/stats/angle	1396	exports	6	throw	main-b687e7f366549de	main-f3ed212dbe3d31d
+main	1401	JF	FontSize	packages/excalidraw/components/stats/fontsize	1388	exports	5	throw	main-6bf8481a5969a01	main-9a650ee6dca2494
+main	1402	eY	FontSize_default	packages/excalidraw/components/stats/fontsize	1401	exports	6	throw	main-69092d10776e05f	main-043bbd0179b33e1
+main	1408	iY	MultiDimension	packages/excalidraw/components/stats/multidimension	1388	exports	5	throw	main-55d74a4e0c5fe64	main-ccee9d9a0c5101f
+main	1409	KM	MultiDimension_default	packages/excalidraw/components/stats/multidimension	1408	exports	6	throw	main-76d4e56bbe066e6	main-3625b0e3150a83e
+main	1412	oY	MultiAngle	packages/excalidraw/components/stats/multiangle	1388	exports	5	throw	main-39aaa1ae38bc906	main-fc5b492006d0a3c
+main	1413	sY	MultiAngle_default	packages/excalidraw/components/stats/multiangle	1412	exports	6	throw	main-7c5b8d7b3124109	main-1fefb0ba54e327c
+main	1418	mY	MultiFontSize	packages/excalidraw/components/stats/multifontsize	1388	exports	5	throw	main-3f9f94d0c70a159	main-2aded648c1570e3
+main	1419	hY	MultiFontSize_default	packages/excalidraw/components/stats/multifontsize	1418	exports	6	throw	main-8c1a6f58ce2858e	main-82274b598c8b7e5
+main	1422	fY	Position	packages/excalidraw/components/stats/position	1388	exports	5	throw	main-27067936e3b20e9	main-1233472aa41985c
+main	1423	WM	Position_default	packages/excalidraw/components/stats/position	1422	exports	6	throw	main-79d0c9edc69972f	main-51f49c25c66b806
+main	1428	xY	MultiPosition	packages/excalidraw/components/stats/multiposition	1388	exports	5	throw	main-bb133dfc20c2614	main-16fd498a866ad5b
+main	1429	JM	MultiPosition_default	packages/excalidraw/components/stats/multiposition	1428	exports	6	throw	main-9d0ecb53f9fed93	main-9457b4d618a87d3
+main	1431	wY	CanvasGrid	packages/excalidraw/components/stats/canvasgrid	1388	exports	5	throw	main-24cf759bcb61282	main-accd794ee8b5302
+main	1432	EY	CanvasGrid_default	packages/excalidraw/components/stats/canvasgrid	1431	exports	6	throw	main-859d95edfddbf4e	main-ff5a917f231c082
+main	1434	uw	Stats	packages/excalidraw/components/stats/index	1441,1549	exports	29	throw	main-75f7c78ed068bd2	main-1faddd067a131b5
+main	1436		StatsRow	packages/excalidraw/components/stats/index		throw	1	throw	main-a7c2aeba9e5a303	main-a7c2aeba9e5a303
+main	1438		StatsRows	packages/excalidraw/components/stats/index		throw	1	throw	main-5930ea264cef6b2	main-5930ea264cef6b2
+main	1439		Stats	packages/excalidraw/components/stats/index	1434	throw	30	throw	main-313e354e70957dd	main-53f5be5c2d7895c
+main	1440		Stats	packages/excalidraw/components/stats/index	1434	throw	30	throw	main-ebfc3af199428fa	main-15560e270a5df7c
+main	1441	CY	StatsInner	packages/excalidraw/components/stats/index	897,1393,1397,1402,1409,1413,1419,1423,1429,1432,1550	throw	26	throw	main-d6cbd0d15f2e566	main-2c78039fb6f6896
+main	1442	TY	ElementLinkDialog	packages/excalidraw/components/elementlinkdialog	835,1153	exports	5	throw	main-38561a3e538bb66	main-adeba7eed0de674
+main	1443	_Y	ElementLinkDialog_default	packages/excalidraw/components/elementlinkdialog	1442	exports	6	throw	main-755e0cfda52cd7e	main-120b1af45040ac1
+main	1444	kY	DefaultMainMenu	packages/excalidraw/components/layerui	1325	exports	18	throw	main-a42ca4f53d508db	main-29f100a749ee12f
+main	1445	MY	DefaultOverwriteConfirmDialog	packages/excalidraw/components/layerui	1330	exports	29	throw	main-a5d583a48d0c3f5	main-a495a1e987acea0
+main	1446	AY	LayerUI	packages/excalidraw/components/layerui	865,889,894,895,897,1038,1083,1165,1168,1171,1172,1179,1211,1221,1240,1241,1249,1250,1252,1260,1266,1269,1272,1287,1348,1378,1434,1443,1444,1445,1546	exports	158	location	main-de1afce4f104832	main-92351c882208de3
+main	1449	IY	LayerUI_default	packages/excalidraw/components/layerui	1446	throw	159	location	main-6bfddb52b94d80f	main-19262c34669e34f
+main	1451	LY	Toast	packages/excalidraw/components/toast	835	exports	4	throw	main-78b6ac80eb0d778	main-ffe85cfa0118e70
+main	1452	aA	actionToggleViewMode	packages/excalidraw/actions/actiontoggleviewmode		throw	1	throw	main-ae99f1c08662998	main-ae99f1c08662998
+main	1454	RY	actionSelectAllElementsInFrame	packages/excalidraw/actions/actionframe		throw	1	throw	main-4372a32c8fb1f79	main-4372a32c8fb1f79
+main	1455	OY	actionRemoveAllElementsFromFrame	packages/excalidraw/actions/actionframe		throw	1	throw	main-fcab272062c4f01	main-fcab272062c4f01
+main	1456	ZJ	actionupdateFrameRendering	packages/excalidraw/actions/actionframe		throw	1	throw	main-d6d79ba20d6889a	main-d6d79ba20d6889a
+main	1457	KJ	actionSetFrameAsActiveTool	packages/excalidraw/actions/actionframe		throw	1	throw	main-df5398e245bfee6	main-df5398e245bfee6
+main	1458	zY	actionWrapSelectionInFrame	packages/excalidraw/actions/actionframe		throw	1	throw	main-aa5fd557cb57cd8	main-aa5fd557cb57cd8
+main	1466	Px	convertToExcalidrawElements	packages/excalidraw/data/transform		reader	1	reader	main-09b05ec6de30630	main-09b05ec6de30630
+main	1469	hw	isRenderThrottlingEnabled	packages/excalidraw/reactutils		throw	1	throw	main-b11404eeb82596d	main-b11404eeb82596d
+main	1474	YY	renderSnaps	packages/excalidraw/renderer/rendersnaps	1475,1476,1479	exports	6	reader	main-f82e85dac33ae47	main-9ea690feb957874
+main	1475	GY	drawPointsSnapLine	packages/excalidraw/renderer/rendersnaps	1477,1478	exports	3	reader	main-8e6ef5552c94308	main-c084606605318d3
+main	1476	$Y	drawPointerSnapLine	packages/excalidraw/renderer/rendersnaps	1477,1478	exports	3	reader	main-c6c82e513cab4fe	main-211050b5b353e69
+main	1477	RI	drawCross	packages/excalidraw/renderer/rendersnaps		reader	1	reader	main-d9281c6a42ae282	main-d9281c6a42ae282
+main	1478	Rn	drawLine	packages/excalidraw/renderer/rendersnaps		reader	1	reader	main-5fb88fc8c64d2ba	main-5fb88fc8c64d2ba
+main	1479	VY	drawGapLine	packages/excalidraw/renderer/rendersnaps	1478	exports	2	reader	main-cdde989ae5c2ae1	main-f36379771249129
+main	1497	BI	_renderInteractiveScene	packages/excalidraw/renderer/interactivescene	1474	exports	7	reader	main-b0a321b9be3f9bc	main-f179359fd91ed3f
+main	1498	UI	renderInteractiveSceneThrottled	packages/excalidraw/renderer/interactivescene	1497	throw	8	throw	main-77ff19a0248976a	main-0242dd9d342e54c
+main	1499	iG	renderInteractiveScene	packages/excalidraw/renderer/interactivescene	1497,1498	exports	9	throw	main-d63fffc3b3695ee	main-d6c2cb02e733f94
+main	1500	rG	InteractiveCanvas	packages/excalidraw/components/canvases/interactivecanvas	1469,1499	exports	11	throw	main-22edb5db0d44e96	main-0632bb04bb8cace
+main	1503	oG	InteractiveCanvas_default	packages/excalidraw/components/canvases/interactivecanvas	1500	throw	12	throw	main-c23cabfc786d01f	main-f515e65bdc8f706
+main	1504	sG	StaticCanvas	packages/excalidraw/components/canvases/staticcanvas	1469	exports	2	throw	main-c24d655a41d8ea7	main-93d7cd6692e74dc
+main	1507	dG	StaticCanvas_default	packages/excalidraw/components/canvases/staticcanvas	1504	throw	3	throw	main-d0aada8a7c0d11a	main-71a36e4a2aee4d0
+main	1508	cA	Renderer	packages/excalidraw/scene/renderer	1498	exports	9	throw	main-a26fd03db5093d1	main-15bcdebf4f09014
+main	1512	dA	ElementCanvasButtons	packages/excalidraw/element/elementcanvasbuttons	1549	exports	3	throw	main-f465e9601a57360	main-fab1163477f3d29
+main	1521	xG	textWysiwyg	packages/excalidraw/element/textwysiwyg	948,949,964,965,966	exports	9	throw	main-e644a17a0000414	main-0a7df1262ef6304
+main	1522	wG	actionTextAutoResize	packages/excalidraw/actions/actiontextautoresize		throw	1	throw	main-343e25e6c9739f1	main-343e25e6c9739f1
+main	1525	SG	renderNewElementSceneThrottled	packages/excalidraw/renderer/rendernewelementscene		throw	1	throw	main-377a45f6c901e20	main-377a45f6c901e20
+main	1526	CG	renderNewElementScene	packages/excalidraw/renderer/rendernewelementscene	1525	exports	2	throw	main-58c394a6091cb9b	main-879294ecab71b00
+main	1527	TG	NewElementCanvas	packages/excalidraw/components/canvases/newelementcanvas	1469,1526	exports	4	throw	main-068afaaa7fe7ef9	main-250767822c7f40d
+main	1528	_G	NewElementCanvas_default	packages/excalidraw/components/canvases/newelementcanvas	1527	exports	5	throw	main-c6c8ac02b64d723	main-018c43354ed8100
+main	1529	GI	AppContext	packages/excalidraw/components/app		throw	1	throw	main-16936eec326a755	main-16936eec326a755
+main	1530	$I	AppPropsContext	packages/excalidraw/components/app		throw	1	throw	main-54592b44f7c1099	main-54592b44f7c1099
+main	1532	pw	DeviceContext	packages/excalidraw/components/app		throw	1	throw	main-0a1cf60ec30c5c1	main-0a1cf60ec30c5c1
+main	1533		DeviceContext	packages/excalidraw/components/app	1532	throw	2	throw	main-96846da6070a3a6	main-ef9b4dd614ed99d
+main	1534	fw	ExcalidrawContainerContext	packages/excalidraw/components/app		throw	1	throw	main-ff4c086d1457aee	main-ff4c086d1457aee
+main	1535		ExcalidrawContainerContext	packages/excalidraw/components/app	1534	throw	2	throw	main-bf601c85fd477cc	main-b7fbfca8ca36076
+main	1536	gw	ExcalidrawElementsContext	packages/excalidraw/components/app		throw	1	throw	main-ad2fdd2387d9722	main-ad2fdd2387d9722
+main	1537		ExcalidrawElementsContext	packages/excalidraw/components/app	1536	throw	2	throw	main-89cfc49472a58c6	main-32ad9e3b48fd6a8
+main	1538	bw	ExcalidrawAppStateContext	packages/excalidraw/components/app		throw	1	throw	main-999b91c8a4e62b7	main-999b91c8a4e62b7
+main	1539		ExcalidrawAppStateContext	packages/excalidraw/components/app	1538	throw	2	throw	main-38a44942ff02ad5	main-cd47a10adaede1e
+main	1540	vw	ExcalidrawSetAppStateContext	packages/excalidraw/components/app		throw	1	throw	main-c9edf13d8ba5b3c	main-c9edf13d8ba5b3c
+main	1541		ExcalidrawSetAppStateContext	packages/excalidraw/components/app	1540	throw	2	throw	main-7a763ff0bf0f21c	main-d25b69ea1b96b47
+main	1542	yw	ExcalidrawActionManagerContext	packages/excalidraw/components/app		throw	1	throw	main-84d89085e94acbc	main-84d89085e94acbc
+main	1543		ExcalidrawActionManagerContext	packages/excalidraw/components/app	1542	throw	2	throw	main-ea822eb355cff3d	main-51f404f52a39e11
+main	1544	er	useApp	packages/excalidraw/components/app	1529	exports	2	throw	main-d0386da353cec49	main-60539cc7d9ae39c
+main	1545	Pm	useAppProps	packages/excalidraw/components/app	1530	exports	2	throw	main-cded7f230b55117	main-58d7ca07846d387
+main	1546	Bt	useDevice	packages/excalidraw/components/app	1532	exports	2	throw	main-bf89a23bba681bd	main-da934a88a1da81d
+main	1547	tr	useExcalidrawContainer	packages/excalidraw/components/app	1534	exports	2	throw	main-12df33c186f3f81	main-43a9525f6d779c2
+main	1548	jg	useExcalidrawElements	packages/excalidraw/components/app	1536	exports	2	throw	main-d3185409fa68b47	main-1071259df3688d4
+main	1549	jm	useExcalidrawAppState	packages/excalidraw/components/app	1538	exports	2	throw	main-d541c0131c94be5	main-7f6d1cc266a24cd
+main	1550	Mt	useExcalidrawSetAppState	packages/excalidraw/components/app	1540	exports	2	throw	main-0de28b3c3470c69	main-8bb11ecac88cee9
+main	1551	qa	useExcalidrawActionManager	packages/excalidraw/components/app	1542	exports	2	throw	main-ac991ea9d15fa01	main-ec33bf25cce308e
+main	1552	rm	didTapTwice	packages/excalidraw/components/app		import-write	1	import-write	main-c43736010046ed6	main-c43736010046ed6
+main	1553	dx	tappedTwiceTimer	packages/excalidraw/components/app		import-write	1	import-write	main-87f38b3a7137d2a	main-87f38b3a7137d2a
+main	1554	qo	isHoldingSpace	packages/excalidraw/components/app		import-write	1	import-write	main-b9cffbb00f08ef3	main-b9cffbb00f08ef3
+main	1555	lm	isPanning	packages/excalidraw/components/app		import-write	1	import-write	main-deac2e3d9b57c12	main-deac2e3d9b57c12
+main	1556	ux	isDraggingScrollBar	packages/excalidraw/components/app		import-write	1	import-write	main-225be61955b56ee	main-225be61955b56ee
+main	1557	mx	currentScrollBars	packages/excalidraw/components/app		import-write	1	import-write	main-890c5b86ee8b762	main-890c5b86ee8b762
+main	1558	Ml	touchTimeout	packages/excalidraw/components/app		import-write	1	import-write	main-29cd1534fbec65d	main-29cd1534fbec65d
+main	1559	om	invalidateContextMenu	packages/excalidraw/components/app		import-write	1	import-write	main-14e6c067756013b	main-14e6c067756013b
+main	1561	jf	IS_PLAIN_PASTE	packages/excalidraw/components/app		import-write	1	import-write	main-4b36b8b79dee015	main-4b36b8b79dee015
+main	1562	uA	IS_PLAIN_PASTE_TIMER	packages/excalidraw/components/app		import-write	1	import-write	main-d582473b3a72282	main-d582473b3a72282
+main	1563	mA	PLAIN_PASTE_TOAST_SHOWN	packages/excalidraw/components/app		import-write	1	import-write	main-32b2ae15d39f779	main-32b2ae15d39f779
+main	1564	sm	lastPointerUp	packages/excalidraw/components/app		import-write	1	import-write	main-816999e1ef37900	main-816999e1ef37900
+main	1565	we	gesture	packages/excalidraw/components/app		throw	1	throw	main-50d34139ae6c630	main-50d34139ae6c630
+main	1566	kG	App	packages/excalidraw/components/app	839,854,855,856,857,858,862,865,894,975,976,993,994,1000,1001,1009,1025,1026,1029,1030,1031,1032,1033,1034,1035,1036,1037,1038,1039,1040,1043,1051,1055,1057,1059,1061,1062,1077,1155,1178,1183,1193,1195,1201,1202,1204,1210,1287,1332,1449,1451,1452,1454,1455,1458,1466,1503,1507,1508,1512,1521,1522,1528,1529,1530,1532,1534,1536,1538,1540,1542,1552,1553,1554,1555,1556,1557,1558,1559,1561,1562,1563,1564,1565	location	259	location	main-ed9aa1a9c7c076e	main-1c8f11184d6e61b
+main	1568		createTestHook	packages/excalidraw/components/app		throw	1	throw	main-b11c64bae594bcd	main-b11c64bae594bcd
+main	1569	AG	App_default	packages/excalidraw/components/app	1566	exports	260	location	main-c089ee0ce46e3f7	main-49e059bfe10dc5b
+main	1572	NG	FooterCenter	packages/excalidraw/components/footer/footercenter	890,1166	exports	5	throw	main-dc7b53c28771794	main-6eaafad683616fc
+main	1573		FooterCenter	packages/excalidraw/components/footer/footercenter	1572	throw	6	throw	main-2c4845c7dbbe900	main-93037c8f62fe2e2
+main	1577	xw	WelcomeScreenMenuItemContent	packages/excalidraw/components/welcome-screen/welcomescreen.center	1546	exports	3	throw	main-f8a0039f38cbaac	main-f7ba6941475d55b
+main	1578		WelcomeScreenMenuItemContent	packages/excalidraw/components/welcome-screen/welcomescreen.center	1577	throw	4	throw	main-c9f4ceda4379d54	main-cb70c556a38254d
+main	1579	Hm	WelcomeScreenMenuItem	packages/excalidraw/components/welcome-screen/welcomescreen.center	1577	exports	4	throw	main-909687dc2268d8a	main-ee736fa7a4ffdb7
+main	1580		WelcomeScreenMenuItem	packages/excalidraw/components/welcome-screen/welcomescreen.center	1579	throw	5	throw	main-8fe32864bffb9bd	main-fbbc261bd1d97f8
+main	1581	ZI	WelcomeScreenMenuItemLink	packages/excalidraw/components/welcome-screen/welcomescreen.center	1577	exports	4	throw	main-7b08583b39758fa	main-a59e6c50aad709f
+main	1582		WelcomeScreenMenuItemLink	packages/excalidraw/components/welcome-screen/welcomescreen.center	1581	throw	5	throw	main-e68c52c97422ea1	main-738291748517009
+main	1583	Ti	Center	packages/excalidraw/components/welcome-screen/welcomescreen.center	1166,1585,1587,1589,1591,1593	exports	20	throw	main-43f417b0231756a	main-24bc1a76d0d1642
+main	1584		Center	packages/excalidraw/components/welcome-screen/welcomescreen.center	1583	throw	21	throw	main-94a8bcdf50958d2	main-dfd4963b58295cb
+main	1585	ww	Logo	packages/excalidraw/components/welcome-screen/welcomescreen.center		reader	1	reader	main-78bb923a63e54da	main-78bb923a63e54da
+main	1586		Logo	packages/excalidraw/components/welcome-screen/welcomescreen.center	1585	throw	2	throw	main-84308f3abaf33ee	main-95db3e2e02db28b
+main	1587	Ew	Heading	packages/excalidraw/components/welcome-screen/welcomescreen.center		reader	1	reader	main-0c463c6a980158e	main-0c463c6a980158e
+main	1588		Heading	packages/excalidraw/components/welcome-screen/welcomescreen.center	1587	throw	2	throw	main-54088ced669b3b4	main-66bd9e6d69269e5
+main	1589	Sw	Menu	packages/excalidraw/components/welcome-screen/welcomescreen.center		reader	1	reader	main-62b92228487b647	main-62b92228487b647
+main	1590		Menu	packages/excalidraw/components/welcome-screen/welcomescreen.center	1589	throw	2	throw	main-dccc165a348e9c0	main-b392a061ed9180c
+main	1591	Cw	MenuItemHelp	packages/excalidraw/components/welcome-screen/welcomescreen.center	997,1551,1579	exports	8	throw	main-d150c718ed5253e	main-660fb57c86cfbae
+main	1592		MenuItemHelp	packages/excalidraw/components/welcome-screen/welcomescreen.center	1591	throw	9	throw	main-1739675d875d51b	main-89817b61fddd4ca
+main	1593	Tw	MenuItemLoadScene	packages/excalidraw/components/welcome-screen/welcomescreen.center	890,990,1155,1551,1579	exports	12	throw	main-d42bca29efb0c31	main-ef605837ce65a2f
+main	1594		MenuItemLoadScene	packages/excalidraw/components/welcome-screen/welcomescreen.center	1593	throw	13	throw	main-759ce9014ff44ed	main-84ceba8d5516137
+main	1595	KI	MenuItemLiveCollaborationTrigger	packages/excalidraw/components/welcome-screen/welcomescreen.center	1579	exports	5	throw	main-9b889ea8455181a	main-6afe084713d8266
+main	1596		MenuItemLiveCollaborationTrigger	packages/excalidraw/components/welcome-screen/welcomescreen.center	1595	throw	6	throw	main-b34d15545273037	main-d3c023b4f921305
+main	1597		Center	packages/excalidraw/components/welcome-screen/welcomescreen.center	1583,1585	throw	21	throw	main-a05be759fef3d0c	main-5188955c74668a3
+main	1598		Center	packages/excalidraw/components/welcome-screen/welcomescreen.center	1583,1587	throw	21	throw	main-f1ee534abc6a8e8	main-e247d011386b6b5
+main	1599		Center	packages/excalidraw/components/welcome-screen/welcomescreen.center	1583,1589	throw	21	throw	main-69283d2f3c3907c	main-bce6d90d045db13
+main	1600		Center	packages/excalidraw/components/welcome-screen/welcomescreen.center	1579,1583	throw	21	throw	main-4ceddc8ffb26475	main-0a7f1fa878a1839
+main	1601		Center	packages/excalidraw/components/welcome-screen/welcomescreen.center	1581,1583	throw	22	throw	main-e81f245fb4a7adc	main-6eab32fdc090281
+main	1602		Center	packages/excalidraw/components/welcome-screen/welcomescreen.center	1583,1591	throw	21	throw	main-afd76ea7c597326	main-b7677c6234b9a81
+main	1603		Center	packages/excalidraw/components/welcome-screen/welcomescreen.center	1583,1593	throw	21	throw	main-a4e43263734a114	main-b82ffff3f839853
+main	1604		Center	packages/excalidraw/components/welcome-screen/welcomescreen.center	1583,1595	throw	22	throw	main-77e81ccc9705aa2	main-0e573e0de19f538
+main	1605	_w	MenuHint	packages/excalidraw/components/welcome-screen/welcomescreen.hints	1166	exports	3	throw	main-80ecb81b02f4115	main-3a7f26cfd808987
+main	1606		MenuHint	packages/excalidraw/components/welcome-screen/welcomescreen.hints	1605	throw	4	throw	main-1ccb86b65e51b7b	main-0df1f6e780bc8af
+main	1607	kw	ToolbarHint	packages/excalidraw/components/welcome-screen/welcomescreen.hints	1166	exports	3	throw	main-376c9d347b33d32	main-28aa630800be897
+main	1608		ToolbarHint	packages/excalidraw/components/welcome-screen/welcomescreen.hints	1607	throw	4	throw	main-946897cf186bc39	main-2bdeab980d77a7e
+main	1609	Mw	HelpHint	packages/excalidraw/components/welcome-screen/welcomescreen.hints	1166	exports	3	throw	main-77efbccf8190d20	main-202321eb272b1d9
+main	1610		HelpHint	packages/excalidraw/components/welcome-screen/welcomescreen.hints	1609	throw	4	throw	main-023784a5d19e64c	main-17298f209889c98
+main	1611	Aw	WelcomeScreen	packages/excalidraw/components/welcome-screen/welcomescreen	1583,1605,1607,1609	exports	24	throw	main-db24399aa029fd9	main-28bcd2747e9881f
+main	1612		WelcomeScreen	packages/excalidraw/components/welcome-screen/welcomescreen	1611	throw	25	throw	main-64f201e07d0419d	main-8593195837be0a5
+main	1613		WelcomeScreen	packages/excalidraw/components/welcome-screen/welcomescreen	1583,1611	throw	25	throw	main-19472478e3d384a	main-5896983aa46658f
+main	1614		WelcomeScreen	packages/excalidraw/components/welcome-screen/welcomescreen	1605,1607,1609,1611	throw	25	throw	main-adde61fa3a4d51e	main-ddecff90c395edb
+main	1615	zG	LiveCollaborationTrigger	packages/excalidraw/components/live-collaboration/livecollaborationtrigger	890	exports	3	throw	main-7fa96cf3ee260dd	main-ce3764866d6edaf
+main	1616		LiveCollaborationTrigger	packages/excalidraw/components/live-collaboration/livecollaborationtrigger	1615	throw	4	throw	main-33f3a2711fe2b58	main-a96971866e66f3f
+main	1617	tee	validateIndicesThrottled	packages/excalidraw/data/reconcile		throw	1	throw	main-3bcbbb65e285ddf	main-3bcbbb65e285ddf
+main	1618	BG	TTDDialogTrigger	packages/excalidraw/components/ttddialog/ttddialogtrigger	865,1128,1166,1550	exports	8	throw	main-3b2c79464086569	main-c84416547787295
+main	1619		TTDDialogTrigger	packages/excalidraw/components/ttddialog/ttddialogtrigger	1618	throw	9	throw	main-b1819ac71889aab	main-b8d588b71f229a3
+main	1620		polyfill_default	packages/excalidraw/index		throw	1	throw	main-9a79022a9d395ef	main-9a79022a9d395ef
+main	1621	PG	ExcalidrawBase	packages/excalidraw/index	1569	throw	261	location	main-0b10d180bef2c0b	main-a7e9587f1d3831a
+main	1623	Dw	Excalidraw	packages/excalidraw/index	1621	throw	262	location	main-c079873638df8bb	main-23be6c2ecea44dc
+main	1624		Excalidraw	packages/excalidraw/index	1623	throw	263	location	main-bd75dbbeaacb781	main-9984f25d438a132
+main	1625	kS		app/bootstrap		throw	1	throw	main-deb694decfab0a2	main-deb694decfab0a2
+main	1626	W9		app/bootstrap		throw	1	throw	main-56d3a6b454a1030	main-56d3a6b454a1030
+main	1627			app/bootstrap	1623,1625,1626	throw	265	location	main-531626c9967bbd8	main-f389e37465fdb57
