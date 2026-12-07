@@ -1662,6 +1662,39 @@ routes.push(
   ],
   [
     "GET",
+    /^\/upstream\/environments\/v1\/environments\/([^/]+)\/([^/]+):resources$/,
+    (match, query) => ({
+      target: {
+        namespace: decodeURIComponent(match[1]),
+        name: decodeURIComponent(match[2]),
+        uid: query.get("target.uid"),
+      },
+      status: "RESOURCE_STATUS_AVAILABLE",
+      readings: [
+        {
+          id: "container/environment-runtime",
+          label: "environment-runtime",
+          containerMemory: {
+            workingSetBytes: "3865470566",
+            limitBytes: "4294967296",
+          },
+          warning: { reason: "REASON_LOW_MEMORY" },
+        },
+        {
+          id: "volume/workspace",
+          label: "Workspace backing filesystem",
+          backingFilesystem: {
+            availableBytes: "734003200",
+            capacityBytes: "10737418240",
+          },
+          warning: { reason: "REASON_LOW_DISK_SPACE" },
+        },
+      ],
+    }),
+  ],
+  ["POST", /^\/upstream\/environments\/v1\/environments:batchGetResourceSummaries$/, () => ({ items: [] })],
+  [
+    "GET",
     /^\/upstream\/environments\/v1\/environments\/([^/]+)\/([^/]+):runtime-diagnostics$/,
     (match, query) =>
       runtimeDiagnosticsFixture(

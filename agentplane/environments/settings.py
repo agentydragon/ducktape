@@ -34,6 +34,15 @@ class RuntimeProxy(BaseModel):
         return self
 
 
+class ResourceMetrics(BaseModel):
+    """Optional Prometheus-compatible instant-query endpoint."""
+
+    model_config = ConfigDict(extra="forbid")
+    url: str = Field(min_length=1)
+    request_timeout_seconds: int = Field(ge=1, le=30)
+    max_sample_age_seconds: int = Field(ge=1, le=300)
+
+
 class EnvironmentService(BaseModel):
     """Every-replica RPC settings, enabled only after the accepting image is pinned."""
 
@@ -53,6 +62,7 @@ class EnvironmentService(BaseModel):
     )
     service_delegation: ServiceDelegation | None = None
     runtime_proxy: RuntimeProxy | None = Field(default=None, exclude_if=lambda value: value is None)
+    resource_metrics: ResourceMetrics | None = Field(default=None, exclude_if=lambda value: value is None)
     runtime_catalog: Catalog | None = None
     template_writers: tuple[ServiceSPIFFEID, ...] = Field(
         default=(),

@@ -14,6 +14,7 @@ go_library(
     deps = [
         "//agentplane/environments/access",
         "//agentplane/environments/internal/recordstore",
+        "//agentplane/environments/internal/resourcemetrics",
         "//agentplane/environments/internal/resume",
         "//agentplane/environments/internal/sandboxclaims",
         "//agentplane/environments/internal/service",

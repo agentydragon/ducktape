@@ -67,6 +67,40 @@ unary deadline; the Runtime read inherits it. This is diagnostic evidence, not t
 Session-status or archival-safety contract. The App uses this RPC for process and lifecycle
 diagnostics. Session activity and archival safety come from the Dispatcher.
 
+## Sandbox resource readings
+
+`GetEnvironmentResources` and `BatchGetEnvironmentResourceSummaries` are exact-target,
+operator-only reads through the App. They do not wake the Sandbox and return available sources independently of Runtime connectivity. The batch accepts at most 100 targets and uses one metrics query for the namespace.
+Only fresh readings generate warnings; unknown quantities are absent, including when a metric
+server is down or a driver does not report filesystem statistics.
+
+Enable the optional `environment_service.resource_metrics` after pinning an accepting image:
+
+```yaml
+resource_metrics:
+  url: http://mimir-gateway.monitoring.svc.cluster.local/prometheus
+  request_timeout_seconds: 3
+  max_sample_age_seconds: 150
+```
+
+The URL is the Prometheus API base, including any deployment-specific path prefix. The
+Environments deployment needs a network route to that endpoint. Use a trusted internal endpoint
+that permits the query from Environments; neither the browser nor the Sandbox contacts it.
+No backend-specific auth settings are required by the query contract. Disabling the setting
+returns `NOT_CONFIGURED` and makes no query; remove it before rolling back to an image that
+does not recognize it.
+
+The first slice uses cAdvisor container working sets and the current Pod spec's container limits,
+plus kubelet statistics for Sandbox-owned filesystem PVCs. The cAdvisor cgroup path must contain
+the current Pod UID. Kubelet volume series identify claims by name; Environments verifies the
+recorded PVC UID against Kubernetes and ignores samples older than the current claim. It does
+not present a filesystem claim request as capacity, or show host-side metrics as guest usage.
+For KubeVirt and Firecracker, the existing Runtime proxy observation retains only the latest
+authenticated guest RAM and writable mount sample for root, state and workspace. Environments
+uses current-incarnation samples no older than 30 seconds. A raw image's backing PVC is shown
+separately from its guest filesystem; block workspaces only have an in-guest reading.
+Follow-ups are tracked in [TODO.md](../TODO.md).
+
 ## Optional Runtime proxy and Executor receiver
 
 `environment_service.runtime_proxy` enables [Runtime forwarding](runtimeproxy/SPEC.md) on the

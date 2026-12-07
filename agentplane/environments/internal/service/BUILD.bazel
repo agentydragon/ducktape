@@ -7,14 +7,18 @@ go_library(
     srcs = [
         "collection.go",
         "diagnostics.go",
+        "guest_resources.go",
         "management.go",
+        "resources.go",
         "service.go",
         "templates.go",
         "watch.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/environments/internal/service",
     deps = [
+        "//agentplane/env/runtime/control:environment_runtime_go_proto",
         "//agentplane/environments/internal/recordstore",
+        "//agentplane/environments/internal/resourcemetrics",
         "//agentplane/environments/internal/resume",
         "//agentplane/environments/internal/sandboxclaims",
         "//agentplane/environments/internal/sandboxreader",

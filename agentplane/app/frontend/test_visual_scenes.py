@@ -430,6 +430,15 @@ async def test_central_sampler_unavailable_executor(view: VisualPage, app: Agent
 
 
 @DESKTOP_AND_MOBILE
+async def test_sandbox_resources(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.mount_app("/sandboxes/ready-sandbox?tab=status")
+    progress = view.page.get_by_role("progressbar", name="environment-runtime used")
+    await expect(progress).to_be_visible()
+    await expect(view.page.get_by_text("Low memory", exact=False)).to_be_visible()
+    await view.capture(target=view.page.get_by_role("heading", name="Resources", exact=True).locator("../.."))
+
+
+@DESKTOP_AND_MOBILE
 async def test_sandbox_status(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_app("/sandboxes/ready-sandbox?tab=status")
     page = view.page

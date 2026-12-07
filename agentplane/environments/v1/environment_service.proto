@@ -36,6 +36,13 @@ service EnvironmentService {
   rpc GetRuntimeDiagnostics(GetRuntimeDiagnosticsRequest) returns (GetRuntimeDiagnosticsResponse) {
     option (google.api.http) = {get: "/v1/environments/{target.namespace}/{target.name}:runtime-diagnostics"};
   }
+  rpc GetEnvironmentResources(GetEnvironmentRequest) returns (EnvironmentResources) {
+    option (google.api.http) = {get: "/v1/environments/{target.namespace}/{target.name}:resources"};
+  }
+  rpc BatchGetEnvironmentResourceSummaries(BatchGetEnvironmentResourceSummariesRequest)
+      returns (BatchGetEnvironmentResourceSummariesResponse) {
+    option (google.api.http) = {post: "/v1/environments:batchGetResourceSummaries" body: "*"};
+  }
   // Reports only the currently retained Sandbox-owned WorkloadCredential. Prior records are
   // revoked on stop and cannot provide a complete identity history.
   rpc GetEnvironmentIdentityRecord(GetEnvironmentRequest) returns (EnvironmentIdentityRecord) {
@@ -178,6 +185,93 @@ message GetRuntimeDiagnosticsResponse {
   google.protobuf.Timestamp observed_at = 3;
   // Includes the Runtime boot ID that was authenticated by this replica's watch.
   agentplane.proto.EnvironmentRuntimeStatus status = 4;
+}
+
+message BatchGetEnvironmentResourceSummariesRequest {
+  // 1..100 exact targets.
+  repeated agentplane.proto.EnvironmentTarget targets = 1;
+}
+
+message BatchGetEnvironmentResourceSummariesResponse {
+  repeated EnvironmentResourceSummary items = 1;
+}
+
+message EnvironmentResourceSummary {
+  agentplane.proto.EnvironmentTarget target = 1;
+  ResourceStatus status = 2;
+  repeated ResourceWarning warnings = 3;
+}
+
+message EnvironmentResources {
+  agentplane.proto.EnvironmentTarget target = 1;
+  ResourceStatus status = 2;
+  repeated ResourceReading readings = 3;
+}
+
+enum ResourceStatus {
+  RESOURCE_STATUS_UNSPECIFIED = 0;
+  RESOURCE_STATUS_AVAILABLE = 1;
+  RESOURCE_STATUS_UNAVAILABLE = 2;
+  RESOURCE_STATUS_NOT_CONFIGURED = 3;
+  RESOURCE_STATUS_NOT_FOUND = 4;
+}
+
+message ResourceReading {
+  // Stable within this Sandbox's snapshot, e.g. container/compute or volume/workspace.
+  string id = 1;
+  string label = 2;
+  // Absent when the source has no fresh sample. Quantities are absent, never set to zero for missing data.
+  google.protobuf.Timestamp sampled_at = 3;
+  oneof resource {
+    ContainerMemory container_memory = 4;
+    BackingFilesystem backing_filesystem = 5;
+    GuestMemory guest_memory = 7;
+    GuestFilesystem guest_filesystem = 8;
+  }
+  ResourceWarning warning = 6;
+}
+
+message ContainerMemory {
+  string incarnation_uid = 1;
+  string container = 2;
+  optional int64 working_set_bytes = 3;
+  optional int64 limit_bytes = 4;
+}
+
+message GuestMemory {
+  string runtime_boot_id = 1;
+  int64 total_bytes = 2;
+  int64 available_bytes = 3;
+}
+
+message GuestFilesystem {
+  string runtime_boot_id = 1;
+  string mount = 2;
+  int64 capacity_bytes = 3;
+  int64 available_bytes = 4;
+  optional int64 inodes_free = 5;
+  optional int64 inodes_total = 6;
+}
+
+message BackingFilesystem {
+  string pvc_uid = 1;
+  optional int64 capacity_bytes = 2;
+  optional int64 available_bytes = 3;
+  optional int64 inodes_free = 4;
+  optional int64 inodes_total = 5;
+}
+
+message ResourceWarning {
+  enum Reason {
+    REASON_UNSPECIFIED = 0;
+    REASON_LOW_MEMORY = 1;
+    REASON_LOW_DISK_SPACE = 2;
+    REASON_LOW_INODES = 3;
+  }
+  string resource_id = 1;
+  string label = 2;
+  Reason reason = 3;
+  bool critical = 4;
 }
 
 message EnvironmentIdentityRecord {

@@ -118,6 +118,7 @@ ts_library(
         ":client",
         ":idle_suspend",
         ":lifecycle",
+        ":resources",
         ":wake_on_send",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@mantine/core",
@@ -144,6 +145,7 @@ ts_library(
         ":idle_suspend",
         ":lifecycle",
         ":live",
+        ":resources",
         ":sandbox_name",
         ":wake_on_send",
         "//:node_modules/@bufbuild/protobuf",
@@ -441,3 +443,19 @@ agentplane_vitest_test(
 )
 
 check_vitest_specs()
+
+ts_library(
+    name = "resources",
+    srcs = ["resources.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":client",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/app/frontend/ui:time_ago",
+        "//agentplane/environments/v1:environment_service_pb",
+        "//agentplane/proto:identity_pb",
+    ],
+)
