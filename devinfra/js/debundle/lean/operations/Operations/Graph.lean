@@ -357,6 +357,10 @@ structure GraphPart where
   declared : Std.HashMap String (List String) := {}
   /-- The `import.meta` keys a host promise makes absent in this module (`ModuleLocation.absentImportMetaKeys`). -/
   absent : List String := []
+  emptyMap : Bool := false
+
+private def GraphPart.location (part : GraphPart) : ModuleInput.Location :=
+  ⟨part.file.name, part.emptyMap⟩
 
 /-- Plan `spec` inside the original lexical scope of `part` and build its
 modules. `priority` orders a module's imports; `retain` says whether a module
@@ -425,7 +429,7 @@ private def GraphPart.build (part : GraphPart) (spec : EsmSplit.Spec)
         if part.file.nodes[ordinal.toNat]?.any fun node =>
             let n := ESTree.Node.ofModuleItem node.item
             ModuleLocation.dependent part.absent n &&
-              !(ModuleLocation.relocatable part.absent part.file.name n && !stmt matches .opaque ..) then
+              !(ModuleLocation.relocatable part.absent part.location n && !stmt matches .opaque ..) then
           throw s!"unit {ordinal.toNat} uses import() or import.meta and must stay in {part.file.name}"
   return modules
 
@@ -444,7 +448,7 @@ after the modules this one still requests directly. -/
 private def GraphPart.move (part : GraphPart) (request : MoveOperation) (retainRequests : Bool) :
     Except String GraphPart := do
   let current ← part.current
-  request.checkSelection current part.file.name (some part.file.nodes) part.absent
+  request.checkSelection current part.location (some part.file.nodes) part.absent
   let modules ← part.build (placement current request)
     (fun name => (part.declared[name]?).getD (request.importPriority current name))
     (fun name => retainRequests && name != request.target && !part.declared.contains name)
@@ -491,9 +495,10 @@ structure GraphInput where
   /-- The `import.meta` keys the host promises make absent (`HostPromise.importMetaAbsentKeys`); each module
   decodes with those its own code cannot add (`ModuleLocation.absentImportMetaKeys`). -/
   absentKeys : List String := []
+  emptyMap : Bool := false
 
 def GraphInput.push (input : GraphInput) (file : GraphModule) : Except String GraphInput := do
-  let (original, sites) ← (LinkedInput.decodeOperationsModule file.name file.nodes input.nextUnit.toNat input.absentKeys).mapError
+  let (original, sites) ← (LinkedInput.decodeOperationsModule file.name file.nodes input.nextUnit.toNat input.absentKeys input.emptyMap).mapError
     fun why => s!"{file.name}: {why}"
   return { input with
     files := input.files.push (file, original, sites),
@@ -622,7 +627,8 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
     let part : GraphPart :=
       { file, base := GraphUnitId.ofNat nodes.size, original, modules := [original]
         standIn := input.standIns.contains file.name
-        absent := ModuleLocation.absentImportMetaKeys input.absentKeys file.nodes }
+        absent := ModuleLocation.absentImportMetaKeys input.absentKeys file.nodes
+        emptyMap := input.emptyMap }
     parts := parts.push part
     nodes := nodes ++ file.nodes
   let before : Program := ⟨entry, parts.toList.flatMap (·.modules)⟩
@@ -837,7 +843,7 @@ private def GraphState.planDeclared? (state : GraphState) (parts : Array GraphPa
     -- The original layout shows every unit-local condition; a unit an earlier
     -- move of the batch took is no longer in the original module.
     let current ← part.current.toOption
-    guard (request.checkSelection current part.file.name (some part.file.nodes)
+    guard (request.checkSelection current part.location (some part.file.nodes)
       part.absent).toBool
     guard (request.units.all fun unit =>
       !moved.contains (index, FileUnitOrdinal.ofNat unit))

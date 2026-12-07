@@ -1070,7 +1070,8 @@ async def test_operations_split_editor(
             assert emitted_model["declarations"][target][str(target_unit)] == expected_names, (target, source_unit)
 
 
-async def test_bare_import(playwright_driver: Playwright, editor_app: Starlette, tmp_path: Path) -> None:
+@pytest.fixture
+def bare_import_routes(runfiles: Runfiles, tmp_path: Path) -> list[Route | Mount]:
     name = "@fixture/diagram"
     entry = tmp_path / "entry.mjs"
     entry.write_text(f"var load = () => import({json.dumps(name)}); var render = () => 42; export {{load, render}};")
@@ -1078,50 +1079,85 @@ async def test_bare_import(playwright_driver: Playwright, editor_app: Starlette,
     target.write_text("globalThis.evaluated++; export const value = 7;")
     html = tmp_path / "probe.html"
     html.write_text("<!doctype html>")
-    for file in [html, entry, target]:
-        editor_app.router.routes.insert(0, serve_file(file.name, file))
-    async with serve_app_in_loop(editor_app) as origin:
-        for mapped in [False, True]:
-            async with deterministic_browser_context(
-                playwright_driver, viewport={"width": 800, "height": 600}, frozen_now_ms=None
-            ) as context:
-                page = await context.new_page()
-                await page.goto(origin + "/" + html.name)
-                if mapped:
-                    await page.add_script_tag(type="importmap", content=json.dumps({"imports": {name: "./target.mjs"}}))
-                observed = await page.evaluate("""async () => {
-                  globalThis.evaluated = 0;
-                  const api = await import("./entry.mjs");
-                  const mark = globalThis.evaluated;
-                  const a = api.load(), b = api.load();
-                  const values = await Promise.allSettled([a,b]);
-                  const results = values.map(x => x.status === "fulfilled" ? x.value.value : x.reason.name);
-                  return [Object.keys(api), mark, a !== b, results, globalThis.evaluated];
-                }""")
-                assert observed == [
-                    ["load", "render"],
-                    0,
-                    True,
-                    [7, 7] if mapped else ["TypeError", "TypeError"],
-                    int(mapped),
-                ]
-                fetched = await page.evaluate(
-                    "url => performance.getEntriesByName(url, 'resource').length", origin + "/" + target.name
-                )
-                assert fetched == int(mapped)
-                if not mapped:
-                    # A caller that leaves the rejection unhandled exposes the reason
-                    # and the actual promise through the browser rejection event.
-                    event = await page.evaluate("""async () => {
-                      const {load} = await import("./entry.mjs");
-                      let pending;
-                      const report = new Promise(resolve => addEventListener("unhandledrejection", e => {
-                        e.preventDefault(); resolve([e.promise === pending, e.reason.name]);
-                      }, {once:true}));
-                      pending = load();
-                      return report;
-                    }""")
-                    assert event == [True, "TypeError"]
+
+    operations = resolve(runfiles, os.environ["OPERATIONS"])
+    log = tmp_path / "operations.json"
+    log.write_text(json.dumps([{"source": entry.name, "target": "loaders/loader.mjs", "units": [0]}]))
+    out = tmp_path / "split"
+    refused = subprocess.run([operations, entry, log, out], capture_output=True, text=True, check=False)
+    assert refused.returncode == 1, (refused.stdout, refused.stderr)
+    assert "must stay in its original module" in json.loads(refused.stdout)["reason"]
+    assert not out.exists()
+    accepted = subprocess.run(
+        [operations, "--browser-empty-import-map", entry, log, out], capture_output=True, text=True, check=False
+    )
+    assert accepted.returncode == 0, (accepted.stdout, accepted.stderr)
+    assert json.loads(accepted.stdout)["browserEmptyImportMap"] is True
+
+    return [
+        *(serve_file(file.name, file) for file in [html, entry, target]),
+        Mount("/split", app=StaticFiles(directory=out)),
+    ]
+
+
+async def test_bare_import(playwright_driver: Playwright, bare_import_routes: list[Route | Mount]) -> None:
+    app = Starlette(routes=bare_import_routes)
+    name = "@fixture/diagram"
+    maps = {
+        "empty": {},
+        "global": {"imports": {name: "./target.mjs"}},
+        # Only the relocated call's referrer is under this scope.
+        "scoped": {"scopes": {"./split/loaders/": {name: "./target.mjs"}}},
+    }
+    async with serve_app_in_loop(app) as origin:
+        for mode, import_map in maps.items():
+            for module in ["./entry.mjs", "./split/entry.mjs"]:
+                mapped = mode == "global" or (mode == "scoped" and module.startswith("./split/"))
+                async with deterministic_browser_context(
+                    playwright_driver, viewport={"width": 800, "height": 600}, frozen_now_ms=None
+                ) as context:
+                    page = await context.new_page()
+                    await page.goto(origin + "/probe.html")
+                    if import_map:
+                        await page.add_script_tag(type="importmap", content=json.dumps(import_map))
+                    observed = await page.evaluate(
+                        """async module => {
+                          globalThis.evaluated = 0;
+                          const api = await import(module);
+                          const mark = globalThis.evaluated;
+                          const a = api.load(), b = api.load();
+                          const values = await Promise.allSettled([a,b]);
+                          const results = values.map(x => x.status === "fulfilled" ? x.value.value : x.reason.name);
+                          return [Object.keys(api), mark, a !== b, results, globalThis.evaluated];
+                        }""",
+                        module,
+                    )
+                    assert observed == [
+                        ["load", "render"],
+                        0,
+                        True,
+                        [7, 7] if mapped else ["TypeError", "TypeError"],
+                        int(mapped),
+                    ], (mode, module)
+                    fetched = await page.evaluate(
+                        "url => performance.getEntriesByName(url, 'resource').length", origin + "/target.mjs"
+                    )
+                    assert fetched == int(mapped), (mode, module)
+                    if mode == "empty":
+                        # An unhandled rejection exposes the actual promise and its reason.
+                        event = await page.evaluate(
+                            """async module => {
+                              const {load} = await import(module);
+                              let pending;
+                              const report = new Promise(resolve => addEventListener("unhandledrejection", e => {
+                                e.preventDefault(); resolve([e.promise === pending, e.reason.name]);
+                              }, {once:true}));
+                              pending = load();
+                              return report;
+                            }""",
+                            module,
+                        )
+                        assert event == [True, "TypeError"]
 
 
 async def test_native_metadata_preset(playwright_driver: Playwright, editor_app: Starlette, tmp_path: Path) -> None:

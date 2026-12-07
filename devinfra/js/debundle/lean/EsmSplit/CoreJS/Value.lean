@@ -2757,7 +2757,9 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     let _ ← requestImport target
     pure (.obj promise)
   | .unresolvedImport importer specifier =>
-    unknown s!"unresolved dynamic import {specifier} from {importer}"
+    unknown (match importer with
+      | some path => s!"unresolved dynamic import {specifier} from {path}"
+      | none => s!"browser rejects bare dynamic import {specifier} with an empty import map")
   | .forInKeys =>
     forInKeys (arg 0)
   | .checkForInKeys =>

@@ -676,6 +676,17 @@ can move with it: concretely, `import.meta.url` there lowers to one host value
 for the whole deployment. `./x`, `../x`, `x` and `http:x` still resolve
 against the module's path.
 
+`--browser-empty-import-map` lets a unit move with an option-free literal bare
+request such as `import("@fixture/diagram")`. Use it for a native browser whose
+effective import map has no entries, including scoped entries, whenever the
+request runs. The checker admits ASCII letters, digits and `@` at the start of
+the specifier and also `-`, `_`, `.`, and `/` after the first character. The
+emitter keeps the literal. Lean lowers the request to a referrer-independent
+stop, and the verdict records `browserEmptyImportMap: true`. That stop marks
+the end of modeled execution if initialization reaches the request. Chromium
+exercises the rejected promise and a scoped map that instead resolves only
+the relocated call. Browser-specific error stacks remain outside the model.
+
 Under the [`import-meta-absent-env`](#host-promises) premise, an
 `import.meta.env` read does not pin its unit either.
 
@@ -697,7 +708,8 @@ The proof does not model module loading. Lean checks these facts:
 
 - Every pinned unit is in the module with its original path, and the reparsed
   output has the same syntax and captures.
-- Every moved `import()` requests the same module path as before.
+- Every moved `import()` requests the same module path or uses an unchanged
+  bare specifier under `--browser-empty-import-map`.
 - Every original module's public names resolve to the same live cells, as for
   any move.
 - Each move preserves normal completion of the static graph, including the

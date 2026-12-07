@@ -130,7 +130,9 @@ Handling ideas below are untested sketches, not decisions.
 
   Literal relative `import()` is a world request (`Prim.dynamicImport`)
   returning a pending Promise. Units whose only location use is such a request
-  move, with rewritten specifiers. Units reading `import.meta` or calling computed
+  move, with rewritten specifiers. The opt-in empty browser import map handles
+  literal bare requests by moving them unchanged and stopping the model at the
+  call. Units reading location-dependent `import.meta` or calling computed
   `import(expr)` are pinned
   ([README](README.md#dynamic-imports-and-importmeta)). `import.meta.url` is an
   uninspectable per-module host value. Steps:
