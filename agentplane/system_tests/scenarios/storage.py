@@ -53,12 +53,6 @@ def _stage(label: str, *, case: str, name: str) -> AbstractContextManager[Span]:
     )
 
 
-async def _object(cluster: Cluster, kind: str, name: str) -> dict:
-    decoded = json.loads(await cluster.kubectl("get", kind, name, "-o", "json"))
-    assert isinstance(decoded, dict)
-    return decoded
-
-
 async def _ready_controller(cluster: Cluster, *, case: str) -> dict:
     """Wait for the storage precondition and retain startup failures before Sandbox creation."""
     evidence: dict = {}
@@ -87,7 +81,7 @@ async def _ready_controller(cluster: Cluster, *, case: str) -> dict:
         # even on success; these artifacts stay private, like other fixture logs.
         try:
             async with asyncio.timeout(15):
-                deployment = await _object(cluster, "deployment", "environments")
+                deployment = await cluster.get_object("deployment", "environments")
                 evidence.setdefault("deployment", deployment)
                 selector = ",".join(
                     f"{key}={value}" for key, value in deployment["spec"]["selector"]["matchLabels"].items()
@@ -159,7 +153,7 @@ async def _readiness_snapshot(cluster: Cluster, name: str) -> dict:
     }
     for kind in ("virtualmachine", "virtualmachineinstance"):
         try:
-            obj = await _object(cluster, kind, name)
+            obj = await cluster.get_object(kind, name)
         except Exception as error:
             snapshot[kind] = {"read_error": str(error)}
         else:
@@ -271,8 +265,8 @@ async def _volumes(
     cluster: Cluster, environment: EnvironmentServiceClient, target: identity_pb2.EnvironmentTarget
 ) -> dict:
     name, uid = target.name, target.uid
-    state = await _object(cluster, "pvc", f"{name}-state")
-    workspace = await _object(cluster, "pvc", f"{name}-workspace")
+    state = await cluster.get_object("pvc", f"{name}-state")
+    workspace = await cluster.get_object("pvc", f"{name}-workspace")
     assert state["status"]["phase"] == workspace["status"]["phase"] == "Bound"
     assert state["metadata"]["labels"][SANDBOX_UID_LABEL] == uid
     record = workspace["metadata"].get("annotations", {}).get(RECORD)
@@ -446,7 +440,7 @@ async def fresh_workspace_storage_survives_replacement(
         old_incarnation = await _incarnation(environment, target)
         before = await _volumes(cluster, environment, target)
         if vm:
-            workspace_pv = await _object(cluster, "pv", before["workspace"]["pv"])
+            workspace_pv = await cluster.get_object("pv", before["workspace"]["pv"])
             assert before["state"]["storage_class"] == "local-path"
             assert before["state"]["volume_mode"] == "Filesystem"
             assert vm_storage is not None
@@ -463,7 +457,7 @@ async def fresh_workspace_storage_survives_replacement(
                 "capacity": workspace_pv["spec"]["capacity"]["storage"],
                 "volume_mode": workspace_pv["spec"]["volumeMode"],
             }
-        workload = await _object(cluster, "virtualmachine" if vm else "pod", name)
+        workload = await cluster.get_object("virtualmachine" if vm else "pod", name)
         workload_uid = workload["metadata"]["uid"]
         workload_spec = workload["spec"]["template"]["spec"] if vm else workload["spec"]
         attachment = next(volume for volume in workload_spec["volumes"] if volume["name"] == "workspace")
@@ -504,7 +498,7 @@ async def fresh_workspace_storage_survives_replacement(
             assert after["state"] == before["state"]
             assert after == before
         if vm:
-            assert (await _object(cluster, "virtualmachine", name))["metadata"]["uid"] == workload_uid
+            assert (await cluster.get_object("virtualmachine", name))["metadata"]["uid"] == workload_uid
         evidence.update(after=after, new_incarnation=new_incarnation)
         with stage("resumed_probe"):
             evidence["resumed_probe"] = await _probe(
@@ -515,7 +509,7 @@ async def fresh_workspace_storage_survives_replacement(
             await _suspend(environment, target)
             await cluster.kubectl("wait", f"pod/{new_incarnation['name']}", "--for=delete", "--timeout=120s")
             await cluster.kubectl("wait", f"virtualmachineinstance/{name}", "--for=delete", "--timeout=120s")
-            halted = await _object(cluster, "virtualmachine", name)
+            halted = await cluster.get_object("virtualmachine", name)
             assert halted["metadata"]["uid"] == workload_uid
             assert halted["spec"]["runStrategy"] == "Halted"
             assert halted["metadata"]["labels"][SANDBOX_UID_LABEL] == uid
@@ -526,7 +520,7 @@ async def fresh_workspace_storage_survives_replacement(
             await environment.resume_environment(target)
             await _condition(environment, target, "Ready", check_boot=check_boot)
             await _condition(environment, target, "Bootstrapped", check_boot=check_boot)
-            replacement = await _object(cluster, "virtualmachine", name)
+            replacement = await cluster.get_object("virtualmachine", name)
             assert replacement["metadata"]["uid"] != workload_uid
             replacement_incarnation = await _incarnation(environment, target)
             assert replacement_incarnation["uid"] != new_incarnation["uid"]

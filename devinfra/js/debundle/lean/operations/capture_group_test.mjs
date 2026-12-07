@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
@@ -10,6 +10,13 @@ import { observeModule } from "../TestSupport/observe_module.mjs";
 // needs both to run without throwing from the states between them.
 const effect = '!(function () { globalThis.seen = "prologue"; })();';
 
+function runSplit(entry, ops, out, expectedExit) {
+  const run = spawnSync(process.env.OPERATIONS, [entry, ops, out], { encoding: "utf8" });
+  assert.ifError(run.error);
+  assert.equal(run.status, expectedExit, run.stdout + run.stderr);
+  return { entry, out, verdict: JSON.parse(run.stdout) };
+}
+
 function split(input, units, expectedExit) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "capture-group-"));
   const entry = path.join(root, "entry.mjs");
@@ -17,10 +24,7 @@ function split(input, units, expectedExit) {
   const out = path.join(root, "out");
   writeFileSync(entry, input);
   writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
-  const run = spawnSync(process.env.OPERATIONS, [entry, ops, out], { encoding: "utf8" });
-  assert.ifError(run.error);
-  assert.equal(run.status, expectedExit, run.stdout + run.stderr);
-  return { entry, out, verdict: JSON.parse(run.stdout) };
+  return runSplit(entry, ops, out, expectedExit);
 }
 
 for (const [label, input, units] of [
@@ -159,5 +163,36 @@ for (const [label, interaction] of [
     assert.match(verdict.reason, /moved region/);
     assert.equal(existsSync(out), false);
     if (interaction === "wrap(4);") assert.deepEqual(observeModule(entry), { output: "", error: "ReferenceError" });
+  });
+}
+
+const mixedCaptureFixture = path.join(import.meta.dirname, "fixtures", "prefix_and_crossed_capture");
+const mixedCaptureEntry = path.join(mixedCaptureFixture, "entry.mjs");
+const mixedCaptureOperations = path.join(mixedCaptureFixture, "operations.json");
+
+test("advance an initializer with deferred readers in the prefix and crossed window", () => {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "nested-captures-"));
+  const { out, verdict } = runSplit(mixedCaptureEntry, mixedCaptureOperations, path.join(root, "out"), 0);
+  assert.equal(verdict.guarantee, "up-to-stop");
+  const consumer = path.join(mixedCaptureFixture, "consumer.mjs");
+  const emittedConsumer = path.join(out, "consumer.mjs");
+  copyFileSync(consumer, emittedConsumer);
+  const original = observeModule(consumer);
+  assert.deepEqual(original, { output: "begin\nmiddle\n16 8 helper\n", exports: {} });
+  assert.deepEqual(observeModule(emittedConsumer), original);
+});
+
+for (const [label, interaction] of [
+  ["an early call through the retained observer", "retained(4);"],
+  ["an opaque hand-off of the prefix observer", "register(observer);"],
+]) {
+  test(`refuse to advance an initializer across ${label}`, () => {
+    const input = readFileSync(mixedCaptureEntry, "utf8").replace('console.log("middle");', interaction);
+    const [{ units }] = JSON.parse(readFileSync(mixedCaptureOperations, "utf8"));
+    const { entry, out, verdict } = split(input, units, 1);
+    assert.match(verdict.reason, /moved region/);
+    assert.equal(existsSync(out), false);
+    if (interaction === "retained(4);")
+      assert.deepEqual(observeModule(entry), { output: "begin\n", error: "TypeError" });
   });
 }

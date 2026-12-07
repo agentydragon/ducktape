@@ -138,6 +138,7 @@ py_library(
     deps = [
         "//agentplane/system_tests/driver:tracing",
         "@pypi//pyyaml",
+        "@rules_python//python/runfiles",
     ],
 )
 
@@ -219,7 +220,6 @@ py_library(
         "//agentplane/system_tests/driver:tracing",
         "@pypi//pyyaml",
         "@pypi//tenacity",
-        "@rules_python//python/runfiles",
     ],
 )
 

@@ -205,7 +205,7 @@ async def _runner_control_target(cluster: Cluster, pod: str, route: RunnerContro
             async with forward(cluster, f"pod/{pod}", remote_port=_RUNNER_CONTROL_PORT) as target:
                 yield target
         case RunnerControlRoute.POD_IP:
-            address = (await _object(cluster, "pod", pod))["status"]["podIP"]
+            address = (await cluster.get_object("pod", pod))["status"]["podIP"]
             yield f"{address}:{_RUNNER_CONTROL_PORT}"
 
 
@@ -234,12 +234,6 @@ _RUNTIME_CONFIG_KEY = "environment-runtime.json"
 async def _wait_ready(cluster: Cluster, target: identity_pb2.EnvironmentTarget) -> None:
     async with native_environment_client(cluster) as environment:
         await environment.wait_for_environment(target, is_ready, timeout_s=READY_SECONDS)
-
-
-async def _object(cluster: Cluster, kind: str, name: str) -> dict:
-    decoded = json.loads(await cluster.kubectl("get", kind, name, "-o", "json"))
-    assert isinstance(decoded, dict)
-    return decoded
 
 
 async def _put_tls_secret(cluster: Cluster, name: str, crt: bytes, key: bytes) -> None:
@@ -283,7 +277,7 @@ async def a_cluster_ca_leaf_at_a_runner_address_is_refused_by_runtime_proxy(
         spec = MessageToDict((await templates.get_template(POD_TEMPLATE)).spec)
     pod = spec["pod"]["spec"]
     config_volume = next(v for v in pod["volumes"] if v["name"] == _RUNTIME_CONFIG_VOLUME)
-    base_config = await _object(cluster, "configmap", config_volume["configMap"]["name"])
+    base_config = await cluster.get_object("configmap", config_volume["configMap"]["name"])
     runtime_config = json.loads(base_config["data"][_RUNTIME_CONFIG_KEY])
     # The cluster bundle still verifies the Runtime's own chain, so it starts with the impostor leaf.
     runtime_config["control"]["security"]["tls"] |= {

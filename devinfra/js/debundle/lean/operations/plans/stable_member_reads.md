@@ -2,7 +2,7 @@
 
 Goal: move a declaration whose initializer reads `o.k` (`o` bound to an allocation-only record literal) ahead of units it follows, across any unit that cannot reach `o`'s region. Real proofs only: no `sorry`, axioms or new trusted premises.
 
-Current behavior: [README](../README.md), the `o.k` paragraphs. Today any unit between record and read that is not allocation-only (`Extends`) forgets every fact.
+Current behavior: [README](../README.md), the `o.k` paragraphs. The projection forgets every fact at an unrecognized unit between the record and the read. An intrinsic Set constructor can establish `Extends` under `standard-globals`. Carrying facts through an opaque constructor needs evidence about the records its arguments and callbacks can reach.
 
 Paths are relative to `devinfra/js/debundle/lean/`.
 

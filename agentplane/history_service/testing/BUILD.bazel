@@ -71,7 +71,6 @@ py_library(
         "//testing:postgres",
         "@pypi//pytest",
         "@pypi//pytest_asyncio",
-        "@pypi//pyyaml",
     ],
 )
 

@@ -31,14 +31,19 @@ test("move object and array literals reading record properties ahead of a host c
   assert.deepEqual(observeModule(emittedConsumer, host), original);
 });
 
-function checkMove(source, units, expectedExit) {
+function stageMove(source, units) {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "nested-"));
   const entry = path.join(tmp, "entry.mjs");
   const operation = path.join(tmp, "move.json");
   const out = path.join(tmp, "out");
   writeFileSync(entry, source);
   writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
-  const verdict = run([entry, operation, out], expectedExit);
+  return { entry, operation, out };
+}
+
+function checkMove(source, units, expectedExit, flags = []) {
+  const { entry, operation, out } = stageMove(source, units);
+  const verdict = run([...flags, entry, operation, out], expectedExit);
   if (expectedExit === 1) {
     assert.equal(verdict.refusal.operation, 1);
     assert.equal(existsSync(out), false);
@@ -146,6 +151,46 @@ test("refuse to move a two-hop read ahead of a call that mutates the child", () 
 test("refuse an inherited property on the child", () => {
   const source = `${variants} report("setup"); const labels = ['plain', variants.large.toString]; export { labels };`;
   assert.equal(checkMove(source, [0, 2], 1).status, "rejected");
+});
+
+const setInput = "const table = { small: 's', large: 'l' };";
+const construct = "const seen = new Set([table.small, table.large]);";
+const choose = "const chosen = [[table.large]]; export { chosen };";
+const stableSet = ["--host-promise", "standard-globals"];
+
+test("keep own data facts across a retained intrinsic Set constructor", () => {
+  const { entry, operation, out } = stageMove(`${setInput} ${construct} ${choose}`, [0, 2]);
+  const refusal = run([entry, operation, out], 1);
+  assert.equal(refusal.refusal.scheduleFailure.obligationCode, "structural_non_local_allocation");
+  const verdict = run([...stableSet, entry, operation, out], 0);
+  assert.equal(verdict.status, "accepted");
+  const original = observeModule(entry);
+  assert.deepEqual(original, { output: "", exports: { chosen: [["l"]] } });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+});
+
+test("an unrestricted Set can invoke an escaped callback that changes the record", () => {
+  const source = `register(() => { table.large = 'changed'; }); ${setInput} ${construct} ${choose}`;
+  const { entry, operation, out } = stageMove(source, [1, 3]);
+  const preload = path.join(path.dirname(entry), "replacement.mjs");
+  writeFileSync(
+    preload,
+    `let callback;
+    globalThis.register = f => { callback = f; };
+    globalThis.Set = class extends Set { constructor(input) { super(input); callback?.(); } };`
+  );
+  assert.deepEqual(observeModule(entry, preload), { output: "", exports: { chosen: [["changed"]] } });
+  assert.equal(run([entry, operation, out], 1).status, "rejected");
+});
+
+test("a promised Set retains the effect of an input getter", () => {
+  const source = `const table = { get small() { this.large = 'changed'; }, large: 'l' }; ${construct} ${choose}`;
+  assert.equal(checkMove(source, [0, 2], 1, stableSet).status, "rejected");
+});
+
+test("forget the record after its data descriptor is replaced following a promised Set", () => {
+  const source = `${setInput} ${construct} Object.defineProperty(table, 'large', { get() { return 'changed'; } }); ${choose}`;
+  assert.equal(checkMove(source, [0, 3], 1, stableSet).status, "rejected");
 });
 
 test("retain a record needed by a moved array past unrelated allocations", () => {

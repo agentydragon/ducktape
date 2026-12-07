@@ -7,6 +7,7 @@ import EsmSplit.CoreJS.LinkedCells
 import EsmSplit.CoreJS.Move
 import EsmSplit.CoreJS.PropertyReadFootprint
 import EsmSplit.CoreJS.RecordOrigin
+import EsmSplit.CoreJS.SetConstructorFrame
 import EsmSplit.CoreJS.StringInitializer
 
 /-! After a schedule check fails, prove selected own reads against the two
@@ -17,6 +18,8 @@ namespace CoreJS.PrefixProjection
 
 /-- A fixed one- or two-hop member read that may have a primitive value. -/
 def memberRead : Expr → Bool
+  | .hasProp (.str (.text _)) (.var _)
+  | .cond (.hasProp (.str (.text _)) (.var _)) _ _
   | .get (.var _) (.str (.text _))
   | .get (.get (.var _) (.str (.text _))) (.str (.text _)) => true
   | _ => false
@@ -108,6 +111,7 @@ private structure Facts where
   entries : List (Addr × Shape) := []
   nativeIteration : Bool := false
   absentKeys : List String := []
+  unreplacedSet : Bool := false
   preferred : Std.HashSet Addr := {}
 
 /-- The linked root has been inspected for these keys. The explicit per-key
@@ -125,11 +129,12 @@ private structure Holds (p : Facts) (s : State w) : Prop where
   live : ∀ c, p.live c = true → (s.cellAt c).isSome
   entry : ∀ c sh, (c, sh) ∈ p.entries → ∃ v m, s.cellAt c = some ⟨some v, m⟩ ∧ sh.Holds s v
   roots : RootFacts p.absentKeys s
+  setBinding : p.unreplacedSet = true → (HostPromise.unreplacedCollection .set).Satisfied w
   native : p.nativeIteration = true → NativeArrayIteration s ∧ HostPromise.nativeArrayIteration.Satisfied w
 
 private theorem Holds.region {s : State w} (h : Holds p s) (r : Nat) :
     Holds p { s with region := r } := by
-  refine ⟨h.live, ?_, h.roots, fun flag => ⟨(h.native flag).1.extend (fun _ _ h => h), (h.native flag).2⟩⟩
+  refine ⟨h.live, ?_, h.roots, h.setBinding, fun flag => ⟨(h.native flag).1.extend (fun _ _ h => h), (h.native flag).2⟩⟩
   intro c sh mem
   obtain ⟨v, m, cell, value⟩ := h.entry c sh mem
   exact ⟨v, m, cell, sh.transport value (fun _ _ h => h)⟩
@@ -148,7 +153,7 @@ private theorem Holds.extend {s t : State w} (h : Holds p s) (ext : Extends s t)
     fun c sh mem => by
       obtain ⟨v, m, cell, value⟩ := h.entry c sh mem
       exact ⟨v, m, ext.cells _ _ cell, sh.transport value ext.objs⟩,
-    h.roots.transport (ext.objs _), fun flag => ⟨(h.native flag).1.extend ext.objs, (h.native flag).2⟩⟩
+    h.roots.transport (ext.objs _), h.setBinding, fun flag => ⟨(h.native flag).1.extend ext.objs, (h.native flag).2⟩⟩
 
 private theorem read_own {s : State w} (receiver : evalExpr (n + 1) env e s = .ok (.obj a) s)
     (atObj : s.objAt a = some o)
@@ -320,11 +325,76 @@ private def literalLeaf (p : Facts) (env : Env) (e : Expr) (lit : e.literalValue
       | succ n => exact Or.inr (by rw [evalExpr_literalValue lit]; rfl),
     fun _ _ _ => rfl⟩
 
+/-- Evaluate a literal membership test against the linked receiver. An own
+undefined field is present. A miss needs evidence for the prototype too. -/
+private structure Membership (p : Facts) (env : Env) (key : String) (x : Name) where
+  present : Bool
+  run : ∀ {w} n (s : State w), Holds p s →
+    evalExpr (n + 2) env (.hasProp (.str (.text key)) (.var x)) s = .ok (.bool present) s
+
+private theorem evalMembership {key : String} {s : State w} (read : readVar env x s = .ok (.obj a) s)
+    (test : hasProp (.str key) (.obj a) s = .ok (.bool b) s) (n : Nat) :
+    evalExpr (n + 2) env (.hasProp (.str (.text key)) (.var x)) s = .ok (.bool b) s := by
+  have name : evalExpr (n + 1) env (.str (.text key)) s = .ok (.str key) s := rfl
+  have base : evalExpr (n + 1) env (.var x) s = .ok (.obj a) s := read
+  rw [evalExpr]
+  simp only [M.bind_apply, name, base, test]
+
+private def membership? (p : Facts) (env : Env) (key : String) (x : Name) :
+    Option (Membership p env key x) := do
+  let ⟨c, ⟨lk⟩⟩ ← found? (env.vars.lookup x)
+  let ⟨.fields fs missing, ⟨fact⟩⟩ ← found? (p.entries.lookup c) | none
+  if absent : key ∈ missing ∧ key ∈ p.absentKeys then
+    return ⟨false, by
+      intro w n s h
+      obtain ⟨_, read, a, o, rfl, obj, proto, own, _, _⟩ := h.read lk fact
+      have miss : AbsentProperty s a objectProto key :=
+        ⟨⟨o, obj, proto, own key absent.1⟩, (h.roots key absent.2).1⟩
+      exact evalMembership read (miss.observe (callFn (n + 1))).2 n⟩
+  let ⟨literal, ⟨field⟩⟩ ← found? (fs.lookup key)
+  let ⟨v, ⟨lit⟩⟩ ← found? literal.literalValue?
+  return ⟨true, by
+    intro w n s h
+    obtain ⟨_, read, a, o, rfl, obj, _, _, fields, _⟩ := h.read lk fact
+    have own := fields _ _ _ field lit
+    have present : hasProp (.str key) (.obj a) s = .ok (.bool true) s := by
+      change Res.ok (Val.bool (findProp s s.objectCount a (.str key)).isSome) s = _
+      have enough := State.objectCount_pos_of_objAt obj
+      cases count : s.objectCount with
+      | zero => simp [count] at enough
+      | succ n => simp [findProp, obj, own]
+    exact evalMembership read present n⟩
+
 private def leaf? (p : Facts) (env : Env) : (e : Expr) → Option (Leaf p env e)
   | .undef => literalLeaf p env .undef rfl rfl rfl
   | .null => literalLeaf p env .null rfl rfl rfl
   | .bool b => literalLeaf p env (.bool b) rfl rfl rfl
   | .num x => literalLeaf p env (.num x) rfl rfl rfl
+  | .hasProp (.str (.text key)) (.var x) => do
+    let m ← membership? p env key x
+    return ⟨.seq .undef (.bool m.present), .bool m.present, rfl, rfl, fun n s => by
+      match n with
+      | 0 | 1 => exact Or.inl rfl
+      | n + 2 => exact Or.inr rfl, fun n s h => by
+      match n with
+      | 0 | 1 => rfl
+      | n + 2 => exact m.run n s h⟩
+  | .cond (.hasProp (.str (.text key)) (.var x)) yes no => do
+    let m ← membership? p env key x
+    let selected := if m.present then yes else no
+    let ⟨v, ⟨lit⟩⟩ ← found? selected.literalValue?
+    return ⟨.seq .undef (.seq .undef selected), v, by
+      change (selected.isLiteral || selected.padded) = true
+      simp [literal_isLiteral lit], rfl, fun n s => by
+      match n with
+      | 0 | 1 | 2 => exact Or.inl rfl
+      | n + 3 => exact Or.inr (by rw [evalExpr_doublePadded lit]; rfl), fun n s h => by
+      match n with
+      | 0 | 1 | 2 => rfl
+      | n + 3 =>
+        rw [evalExpr_cond, m.run n s h, evalExpr_doublePadded lit]
+        change evalExpr (n + 2) env selected s = _
+        rw [evalExpr_literalValue lit]⟩
   | .get (.var x) (.str (.text key)) => do
     let ⟨c, ⟨lk⟩⟩ ← found? (env.vars.lookup x)
     let ⟨.fields fs missing, ⟨fact⟩⟩ ← found? (p.entries.lookup c) | none
@@ -813,6 +883,18 @@ private def infer? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p env e
         intro w n s t v hs run
         rw [r.same n s hs] at run
         exact ⟨(basic.result n s t v hs run).1, by simp⟩⟩
+  | .new (.prim (.globalRef "Set") []) args =>
+    if stable : p.unreplacedSet = true then
+      let cooked ← cookedArgs? p env args
+      return ⟨e, none, fun _ _ _ => rfl, by
+        intro w n s t v hs run
+        rw [he] at run
+        refine ⟨intrinsicSet_extends (hs.setBinding stable) (fun m vs mid evaluated => ?_) run, by simp⟩
+        rw [cooked.same m s hs] at evaluated
+        have keeps := (allocOnly_keeps m).2.1 env cooked.elems s s cooked.allocs (Extends.refl s)
+        rw [evaluated] at keeps
+        exact keeps⟩
+    else none
   | .arr es =>
     if p.nativeIteration then
       if let some checked := denseArray? p env es then
@@ -828,6 +910,8 @@ private def infer? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p env e
         intro w n s t v hs run
         rw [same n s hs] at run
         exact ⟨(basic.result n s t v hs run).1, by simp⟩⟩
+  | .hasProp (.str (.text _)) (.var _)
+  | .cond (.hasProp (.str (.text _)) (.var _)) _ _
   | .get (.var _) (.str (.text _))
   | .get (.get (.var _) (.str (.text _))) (.str (.text _)) =>
     let read ← leaf? p env e
@@ -913,7 +997,7 @@ private def forgetEntries (p : Facts) (u : LinkedUnit) : Step p u :=
     intro w n s t f active hs run
     have keeps := execStmt_preservesLiveAndSealed n u.env u.stmt s
     rw [run] at keeps
-    refine ⟨fun c hc => keeps.1 c (hs.live c hc), by simp, ?_, ?_⟩
+    refine ⟨fun c hc => keeps.1 c (hs.live c hc), by simp, ?_, hs.setBinding, ?_⟩
     · intro k mem
       obtain ⟨absent, offered⟩ := hs.roots k mem
       have nonzero : s.region ≠ 0 := by omega
@@ -994,6 +1078,7 @@ private def declStep (limit : Nat) (p : Facts) (id : Nat) (env : Env) (kind : De
                 ext.cells _ _ binding,
               sh.transport witness (fun a o ho => ext.objs a o ho)⟩
       · exact hs.roots.transport (ext.objs _)
+      · exact hs.setBinding
       · intro flag
         exact ⟨(hs.native flag).1.extend ext.objs, (hs.native flag).2⟩⟩
 
@@ -1030,6 +1115,7 @@ private def step (limit : Nat) (p : Facts) (recordPivots : Std.HashSet Nat) : (u
             obtain ⟨v, m, hb, hv⟩ := hs.entry _ _ ha
             exact ⟨v, m, ext.cells _ _ hb, sh.transport hv ext.objs⟩
           · exact hs.roots.transport (ext.objs _)
+          · exact hs.setBinding
           · intro flag
             exact ⟨(hs.native flag).1.extend ext.objs, (hs.native flag).2⟩⟩
     | none => forgetEntries p _
@@ -1150,10 +1236,12 @@ def prepareAtOrAbove (bounded : Bool) (promises : List HostPromise) (recordPivot
     immutable := fun c => (ready.cellAt c).any (!·.mutable)
     nativeIteration := native.isSome
     absentKeys := absentKeys promises ready
+    unreplacedSet := HostPromise.closure promises |>.contains (HostPromise.unreplacedCollection .set)
     preferred
   }
   let ⟨result, bound, ⟨proof⟩⟩ := normalize bounded limit recordPivots keepOriginal p units
-  ⟨result, bound, ⟨fun w hw display n enough => proof n _ ⟨fun _ h => h, by simp [p], linkedRootFacts hw, fun enabled => by
+  ⟨result, bound, ⟨fun w hw display n enough => proof n _ ⟨fun _ h => h, by simp [p], linkedRootFacts hw,
+    fun enabled => HostPromise.closure_worlds hw _ (List.contains_iff_mem.mp enabled), fun enabled => by
     have offered : HostPromise.nativeArrayIteration ∈ promises := by
       by_cases offered : HostPromise.nativeArrayIteration ∈ promises
       · exact offered

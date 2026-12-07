@@ -13,10 +13,9 @@ from contextlib import ExitStack
 from typing import Any
 
 import yaml
-from python.runfiles import Runfiles
 
 from agentplane.system_tests.driver.tracing import tracer
-from agentplane.system_tests.k3s.release_manifests import load_release_manifest
+from agentplane.system_tests.k3s.release_manifests import release_manifest
 from agentplane.system_tests.vm.env_flags import strict_env_flag
 
 # The stack's `K3s.kubectl`: the stack calls this module while it starts.
@@ -59,12 +58,8 @@ def _assert_kvm_usable() -> None:
         descriptors.callback(os.close, vcpu_fd)
 
 
-def _manifest(variable: str) -> list[dict[str, Any]]:
-    return load_release_manifest(Runfiles.CreateOrRaise().root() / os.environ[variable], variable)
-
-
 def _kubevirt_operator() -> list[dict[str, Any]]:
-    objects = _manifest("KUBEVIRT_OPERATOR_RLOCATION")
+    objects = release_manifest("KUBEVIRT_OPERATOR_RLOCATION")
     for doc in objects:
         if doc["kind"] == "Deployment" and doc["metadata"]["name"] == "virt-operator":
             doc["spec"]["replicas"] = 1
@@ -125,7 +120,7 @@ def _kyverno() -> list[dict[str, Any]]:
     controllers serve no VM Sandbox."""
     objects = [
         doc
-        for doc in _manifest("KYVERNO_INSTALL_RLOCATION")
+        for doc in release_manifest("KYVERNO_INSTALL_RLOCATION")
         if doc["kind"] != "Deployment" or doc["metadata"]["name"] == _KYVERNO_ADMISSION
     ]
     for doc in objects:

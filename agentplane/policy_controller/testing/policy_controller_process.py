@@ -48,9 +48,8 @@ from agentplane.policy_controller.settings import (
     WorkloadWriterNamespaces,
 )
 from agentplane.policy_controller.testing.policy_client import PolicyClient
-from agentplane.testing.certificate_crd import certificate_crd_path
+from agentplane.testing.certificate_crd import install_certificate_crd
 from agentplane.testing.go_process import HttpReadiness, go_process
-from agentplane.testing.kubernetes_apiserver import kubernetes_api
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, write_ca
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from util.net import listen_tcp
@@ -258,7 +257,7 @@ async def policy_controller(
     if kubeconfig is not None:
         await _ensure_namespace(kubeconfig, policy_namespace)
         if workload_issuer is not None:
-            await _install_certificate_crd(kubeconfig)
+            await install_certificate_crd(kubeconfig)
     ca = make_ca("policy controller test services")
     await asyncio.to_thread(directory.mkdir, parents=True)
     server_cert, server_key = issue_workload_leaf(ca, POLICY_CONTROLLER_URI, directory, dns_name="localhost")
@@ -341,13 +340,6 @@ def _issue_clients(
         client_directory.mkdir(parents=True)
         files[uri] = issue_workload_leaf(ca, uri, client_directory)
     return files
-
-
-async def _install_certificate_crd(kubeconfig: Path) -> None:
-    """The controller requests a Certificate for each workload registration it issues."""
-    definition = yaml.safe_load(await asyncio.to_thread(certificate_crd_path().read_text))
-    async with kubernetes_api(kubeconfig) as api:
-        await api.install_crds(definition)
 
 
 async def _ensure_namespace(kubeconfig: Path, namespace: str) -> None:

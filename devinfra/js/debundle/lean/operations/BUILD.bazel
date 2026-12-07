@@ -430,6 +430,9 @@ js_test(
 js_test(
     name = "capture_group_test",
     data = [
+        "fixtures/prefix_and_crossed_capture/consumer.mjs",
+        "fixtures/prefix_and_crossed_capture/entry.mjs",
+        "fixtures/prefix_and_crossed_capture/operations.json",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
     ],
