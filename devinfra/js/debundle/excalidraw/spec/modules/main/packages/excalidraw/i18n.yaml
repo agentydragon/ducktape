@@ -1,0 +1,8 @@
+# Upstream: packages/excalidraw/i18n.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var defaultLang = { code: "en", label: "English" };
+    bindings: [defaultLang]
+  - match: |
+      var TEST_LANG_CODE = "__test__";
+    bindings: [TEST_LANG_CODE]

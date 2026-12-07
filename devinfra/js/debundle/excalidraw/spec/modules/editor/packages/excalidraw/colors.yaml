@@ -1,0 +1,8 @@
+# Upstream: packages/excalidraw/colors.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var ELEMENTS_PALETTE_SHADE_INDEXES = [0, 2, 4, 6, 8];
+    bindings: [ELEMENTS_PALETTE_SHADE_INDEXES]
+  - match: |
+      var rgbToHex = (r, g, b) => `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
+    bindings: [rgbToHex]

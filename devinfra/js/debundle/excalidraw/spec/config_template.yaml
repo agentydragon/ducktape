@@ -12,6 +12,9 @@ import_order:
     - packages/excalidraw/element/embeddable
     - packages/excalidraw/data/url
     - packages/excalidraw/constants
+    - packages/excalidraw/colors
+    - packages/excalidraw/keys
+    - packages/excalidraw/charts
     - packages/math/vector
     - packages/math/utils
     - packages/math/point
@@ -56,6 +59,7 @@ import_order:
     - packages/excalidraw/components/dialog
     - packages/excalidraw/deburr
     - packages/excalidraw/history
+    - packages/excalidraw/i18n
     - packages/excalidraw/gesture
     - packages/excalidraw/scene/scrollbars
     - packages/excalidraw/components/ttddialog/common
