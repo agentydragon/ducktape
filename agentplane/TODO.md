@@ -1,15 +1,18 @@
 # Agentplane TODOs
 
-- [ ] Recheck the staging PostgreSQL query plans after applying the candidate indexes. A
-      representative GitHub delivery `EXPLAIN ANALYZE` used `github_delivery_position_repository`,
-      filtered 271,937 rows, read 44,975 shared blocks, and took 2.26s; confirm the composite
-      `(app_id, repository_id, installation_id, position)` index removes the broad scan and review
-      other query shapes. The global `githubIngressLock` also has significant advisory-lock waits.
-      Decide whether commit-ordered `position` and global serialization are required to preserve the
-      subscription start boundary and fanout behavior; accepting weaker or unordered delivery
-      ordering remains open. Sampler `findBlockingCause` sequentially scanned 54,778 process rows
-      and 36,444 cell rows; confirm the active-process and live-cell indexes remove those scans,
-      including the stale-work generation check.
+- [ ] Recheck staging query plans after applying the candidate indexes. Before the first GitHub
+      fanout index, `EXPLAIN ANALYZE` used `github_delivery_position_repository`, filtered 271,937
+      rows, read 44,975 shared blocks, and took 2.26s. After that index landed, a representative
+      plan used it but still filtered 281,822 rows, read 66,901 shared blocks, and took 1.08s with
+      no matches. The event-keyed index in migration 00035 targets this residual filter; verify its
+      plan and actual buffers after rollout, then consider a subject-driven query if broad reads
+      remain. The recent one-hour log sample still had over a thousand fanout statements above 1s.
+      `pg_stat_statements` since 2026-11-28 records 9.4M `githubIngressLock` acquisitions, with
+      90ms mean and 40s maximum; a 10s live sample saw up to seven waiters. This measures time to
+      acquire the lock, not exact hold duration. Decide whether commit-ordered `position` and global
+      serialization are required to preserve the subscription start boundary and fanout behavior;
+      accepting weaker or unordered delivery ordering remains open. Sampler plans now use the
+      active-process, live-cell and intent indexes; collect post-index stats before adding more.
 
 - [ ] Add Session model and reasoning-effort changes to the CLI and MCP using the existing
       caller-authorized Dispatcher RPCs. Decide how callers observe applied, no-op, and failed
