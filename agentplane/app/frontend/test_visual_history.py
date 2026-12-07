@@ -276,27 +276,37 @@ async def test_composer_drafts(view: VisualPage, app: AgentplaneFixture, viewpor
     await view.capture("picker")
     await page.get_by_role("menuitem", name=re.compile("Compare the rollout")).click()
     await expect(composer).to_have_value("Compare the rollout plans, including a restart mid-deploy.")
+    synced_editor = await composer.bounding_box()
+    assert synced_editor
 
-    await page.context.set_offline(True)
+    offline_status = "Draft sync unavailable · Saved on this device · waiting to sync"
+    # The capture pipeline can reset browser network emulation between screenshots.
+    # Pin the signal read by this fixture's draft endpoint through the captures.
+    await page.evaluate("Object.defineProperty(navigator, 'onLine', {value: false, configurable: true})")
     try:
         await composer.fill("Preserve this offline edit to the rollout draft.")
-        await expect(page.get_by_text("Draft sync unavailable", exact=False)).to_be_visible()
-        await expect(drafts).to_have_accessible_name("Drafts (1): Saved on this device · waiting to sync")
-        await expect(drafts).to_have_attribute("title", "Saved on this device · waiting to sync")
+        await expect(drafts).to_have_accessible_name(f"Drafts (1): {offline_status}")
+        await expect(drafts).to_have_attribute("title", offline_status)
         pending_box = await drafts.bounding_box()
         assert pending_box
         assert pending_box["width"] == synced_box["width"]
+        offline_editor = await composer.bounding_box()
+        assert offline_editor
+        assert offline_editor["y"] == pytest.approx(synced_editor["y"], abs=1)
         await view.capture("offline")
+        await drafts.click()
+        await expect(page.get_by_role("menu").get_by_text(offline_status, exact=True)).to_be_visible()
+        await view.capture("offline_menu")
+        await page.keyboard.press("Escape")
         await composer.fill("")
         await expect(page.get_by_text("Draft discarded", exact=True)).to_be_visible()
-        await expect(drafts).to_have_accessible_name("Drafts (1): Saved on this device · waiting to sync")
+        await expect(drafts).to_have_accessible_name(f"Drafts (1): {offline_status}")
         await view.capture("discarded")
         await page.get_by_role("button", name="Undo", exact=True).click()
         await expect(composer).to_have_value("Preserve this offline edit to the rollout draft.")
     finally:
-        await page.context.set_offline(False)
+        await page.evaluate("delete navigator.onLine; window.dispatchEvent(new Event('online'))")
 
-    await expect(page.get_by_text("Draft sync unavailable", exact=False)).to_have_count(0)
     await expect(drafts).to_have_accessible_name("Drafts (1)")
     await app.mount_thread(RUNNING_THREAD)
     await expect(composer).to_have_value("")
