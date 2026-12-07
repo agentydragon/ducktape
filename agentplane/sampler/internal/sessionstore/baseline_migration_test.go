@@ -39,7 +39,8 @@ func TestProviderCommandIndexMigrationResumesInterruptedBuild(t *testing.T) {
 	}
 	db := store.DB()
 	postgres.Exec(t, db, `DROP INDEX sampler_intent_provider_command_idx`)
-	postgres.Exec(t, db, `DELETE FROM central_sampler_goose_version WHERE version_id=28`)
+	// Replay version 28 and later migrations with a contiguous history.
+	postgres.Exec(t, db, `DELETE FROM central_sampler_goose_version WHERE version_id>=28`)
 	// A failed concurrent scan leaves an invalid catalog entry, as an interrupted build can.
 	if _, err := db.ExecContext(t.Context(), `CREATE INDEX CONCURRENTLY sampler_intent_provider_command_idx ON sampler_intent ((1/(generation-generation)))`); err == nil {
 		t.Fatal("expected index build to fail")
@@ -239,6 +240,8 @@ func removePostV17SamplerMigrations(t *testing.T, db *sql.DB) {
 	// Fixtures replay from before version 18. Undo later schema changes as well
 	// so Goose sees a contiguous predecessor history.
 	postgres.Exec(t, db, `DROP INDEX sampler_intent_provider_command_idx`)
+	postgres.Exec(t, db, `DROP INDEX sampler_process_blocking_cause_idx`)
+	postgres.Exec(t, db, `DROP INDEX sampler_cell_live_conversation_idx`)
 	removeBlockMetadata(t, db)
 	removeSamplingRecoveryProjection(t, db)
 	postgres.Exec(t, db, `ALTER TABLE sampler_command
