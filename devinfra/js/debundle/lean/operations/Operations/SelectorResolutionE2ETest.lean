@@ -2,7 +2,9 @@ import Operations.SelectorOutput
 import Operations.SelectorPlacement
 import Operations.SelectorSpecTree
 import NativeJs.Parser
+import Lean.Data.Json
 
+open Lean (Json)
 open EsmSplit.Approaches.Operations.AuthoredSpec
 open EsmSplit.Approaches.Operations.SelectorCandidates
 open EsmSplit.Approaches.Operations.Resolved
@@ -82,7 +84,20 @@ def main : IO Unit := do
       | .resolved .. => true
       | _ => false)
     "a selector outcome did not settle to one source placement"
-  let placement := Placement.fromSelector output.placement
+  check (!(output.placement.toJson.getObjVal? "chunk_imports").isOk)
+    "canonical placement serialized an omitted chunk import list"
+  let empty ← IO.ofExcept (resolveOutput { input with chunkImports := some #[] })
+  let emptyImports ← IO.ofExcept (empty.placement.toJson.getObjVal? "chunk_imports")
+  check (emptyImports == .arr #[]) "canonical placement dropped an explicit empty chunk import list"
+  let ordered ← IO.ofExcept (resolveOutput { input with
+    chunkImports := some #[.qualified "vendor" "math/adapter", .chunk "vendor", .module "logic"] })
+  let orderedImports ← IO.ofExcept (ordered.placement.toJson.getObjVal? "chunk_imports")
+  check (orderedImports == .arr #[
+    Json.mkObj [("chunk", .str "vendor"), ("module", .str "math/adapter")],
+    Json.mkObj [("chunk", .str "vendor")],
+    Json.mkObj [("module", .str "logic")]])
+    "canonical placement changed import order or lost a qualified import"
+  let placement ← IO.ofExcept (Placement.fromSelector output.placement)
   let chunkPlacement ← IO.ofExcept (resolveChunk input)
   check (chunkPlacement.ownership.units.map (·.owner) == placement.ownership.units.map (·.owner))
     "resolveChunk did not return the exported typed placement"

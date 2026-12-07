@@ -186,11 +186,14 @@ private def pinEntity (chunk : ChunkCandidates) (pin : PinnedMember) :
       selectorPreview := some (pinPreview pin)
     })
 
+private def exportImport : DeclaredImport → Selector.Export.ImportEntry
+  | .module path => .module path
+  | .chunk id => .chunk id
+  | .qualified id path => .qualified id path
+
 private def owner (module : ModuleMetadata) : Selector.Export.Owner := {
   path := module.canonicalPath
-  imports := module.imports.map fun imports => imports.map fun
-    | .module path => .module path
-    | .chunk id => .chunk id
+  imports := module.imports.map (·.map exportImport)
 }
 
 private structure BindingClaim where
@@ -454,7 +457,7 @@ private def exportSelectedPlacement (settled : SettledChunk) (subset : Ownership
       results := results.push result
   Selector.Export.buildPlacement settled.candidates.chunk settled.sourceSha256
     settled.candidates.importOrder (settled.candidates.modules.map owner)
-    settled.candidates.sourceIndex entities infos results
+    settled.candidates.sourceIndex entities infos results (settled.candidates.chunkImports.map (·.map exportImport))
 
 /-- Build selector diagnostics independently from canonical placement. A
 duplicate binding claim is included as a Rust-shaped outcome row here; callers
@@ -473,7 +476,7 @@ private def exportPlacement (settled : SettledChunk) : Except String Selector.Ex
   Selector.Export.buildPlacement settled.candidates.chunk settled.sourceSha256
     settled.candidates.importOrder (settled.candidates.modules.map owner)
     settled.candidates.sourceIndex (settledEntities settled) (settledInfos settled)
-    (settledResults settled)
+    (settledResults settled) (settled.candidates.chunkImports.map (·.map exportImport))
 
 private def exportPlacementWithDiagnostics (settled : SettledChunk) :
     Except SelectorRefusal Selector.Export.Placement := do
@@ -510,7 +513,7 @@ def resolveChunkWithDiagnostics (input : ChunkProgram) (subset : Option Ownershi
     | none => pure canonical
     | some subset =>
       (exportSelectedPlacement settled subset).mapError fun reason => { reason }
-  return EsmSplit.Approaches.Operations.Resolved.Placement.fromSelector placement
+  (EsmSplit.Approaches.Operations.Resolved.Placement.fromSelector placement).mapError fun reason => { reason }
 
 /-- Return a typed placement suitable for direct move construction. -/
 def resolveChunk (input : ChunkProgram) :

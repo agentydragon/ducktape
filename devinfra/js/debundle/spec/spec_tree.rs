@@ -11,8 +11,9 @@ use spec::vendor_marks::{
 };
 use spec::{
     ChunkExportPurity, ChunkRenames, DependencyGraphOptions, EmitBrowserHarnessConfig,
-    LoadJsChunksArgs, LogicalModule, MaterializeLogicalModulesConfig, ModulePath, PlacementSpec,
-    SwapVendorChunksConfig, TransformSpec, UnassignedMode, WrapperShape, WriteJsTreeConfig,
+    LoadJsChunksArgs, LogicalModule, MaterializeLogicalModulesConfig, ModuleImport, ModulePath,
+    PlacementSpec, SwapVendorChunksConfig, TransformSpec, UnassignedMode, WrapperShape,
+    WriteJsTreeConfig,
 };
 use spec_modules::{collect_module_files, module_path_from_file, read_module_file};
 
@@ -75,6 +76,8 @@ struct AuthoringConfig {
     /// Explicit per-chunk priority over emitted non-entry owners.
     #[serde(default)]
     import_order: BTreeMap<String, Vec<ModulePath>>,
+    #[serde(default, deserialize_with = "spec::deserialize_chunk_imports")]
+    chunk_imports: BTreeMap<String, Vec<ModuleImport>>,
 }
 
 /// Update one chunk's priority while retaining every other YAML claim and
@@ -297,6 +300,7 @@ pub fn compile_spec_tree_with_roots(
         logical_modules,
         chunk_renames: config.chunk_renames,
         import_order: config.import_order,
+        chunk_imports: config.chunk_imports,
         unassigned_mode: config.unassigned_mode,
         chunk_analysis_options: config.chunk_analysis_options,
         chunk_export_purity: config.chunk_export_purity,
@@ -346,6 +350,7 @@ pub fn compile_placement_tree(
         inputs: resolve_inputs(config.inputs, source_root),
         logical_modules,
         import_order: config.import_order,
+        chunk_imports: config.chunk_imports,
         unassigned_mode: config.unassigned_mode,
         chunks,
         file: None,

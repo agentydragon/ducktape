@@ -579,7 +579,7 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
   let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
   IO.ofExcept (validateModulePaths [name])
   let root := path.parent.getD "."
-  let sources := tree.modules.toList.map (·.chunk) |>.eraseDups
+  let sources := (tree.modules.toList.map (·.chunk) ++ tree.config.chunkImports.toList.map (·.1)).eraseDups
   let boundSources ← sources.mapM fun chunk => do
     let some file := Resolved.ChunkModule.lookup chunkModules chunk | throw (IO.userError s!"chunk {chunk} has no --chunk binding")
     pure file
@@ -601,7 +601,15 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
       else none
     let digest := Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 source.source.toUTF8)
     let priority := (tree.config.importOrder.find? fun (id, _) => id == chunk).map (·.2) |>.getD #[]
-    let input := { chunk, program := source.ast, modules, sourceSha256 := some digest, importOrder := priority }
+    let chunkImports := (tree.config.chunkImports.find? (·.1 == chunk)).map (·.2)
+    let input := {
+      chunk
+      program := source.ast
+      modules
+      sourceSha256 := some digest
+      importOrder := priority
+      chunkImports
+    }
     let resolved ← match SelectorOutput.resolveChunkWithDiagnostics input ownershipSubset with
       | .ok resolved => pure resolved
       | .error failure => do

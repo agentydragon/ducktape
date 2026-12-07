@@ -108,6 +108,7 @@ structure ChunkProgram where
   modules : Array ModuleSpec
   sourceSha256 : Option String := none
   importOrder : Array String := #[]
+  chunkImports : Option (Array DeclaredImport) := none
   deriving Inhabited
 
 structure ModuleMetadata where
@@ -127,6 +128,7 @@ structure ChunkCandidates where
   pins : Array PinnedMember
   sourceSha256 : Option String
   importOrder : Array String
+  chunkImports : Option (Array DeclaredImport)
   modules : Array ModuleMetadata
   deriving Inhabited
 
@@ -696,7 +698,8 @@ private def classifyReferences (drafts : Array Draft)
   return result
 
 private def generateChunk (input : ChunkProgram) (budget : Nat) (useIndex : Bool) : Except String ChunkCandidates := do
-  if input.modules.isEmpty then throw s!"chunk {input.chunk} has no modules"
+  if input.modules.isEmpty && input.chunkImports.isNone then
+    throw s!"chunk {input.chunk} has no modules"
   let input ← do
     let modules ← input.modules.mapM fun module => do
       let canonicalPath ← canonicalModulePath (module.canonicalPath.getD module.path)
@@ -733,6 +736,7 @@ private def generateChunk (input : ChunkProgram) (budget : Nat) (useIndex : Bool
     pins
     sourceSha256 := input.sourceSha256
     importOrder := input.importOrder
+    chunkImports := input.chunkImports
     modules
   }
 

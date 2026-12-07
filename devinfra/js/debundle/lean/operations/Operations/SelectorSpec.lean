@@ -646,6 +646,7 @@ structure SourceMatch where
 inductive DeclaredImport where
   | module (path : String)
   | chunk (id : String)
+  | qualified (id path : String)
   deriving Repr, Inhabited, BEq
 
 structure Module where
@@ -775,14 +776,24 @@ private def parseSourceMatch (value : Yaml) : Except String SourceMatch := do
   else
     throw "source_matches[] has no bindings or claim_statement"
 
-private def parseImport (value : Yaml) : Except String DeclaredImport := do
-  knownKeys value "imports[]" ["module", "chunk"]
+private def parseImport (context : String) (value : Yaml) : Except String DeclaredImport := do
+  knownKeys value context ["module", "chunk"]
   match (← Yaml.find? value "module"), (← Yaml.find? value "chunk") with
   | some module, none => do
     let path ← Yaml.string module
     .module <$> canonicalModulePath path
   | none, some chunk => .chunk <$> Yaml.string chunk
-  | _, _ => throw "imports[]: expected exactly one of `module` or `chunk`"
+  | some module, some chunk => do
+    return .qualified (← Yaml.string chunk) (← canonicalModulePath (← Yaml.string module))
+  | none, none => throw s!"{context}: expected `module`, `chunk`, or both"
+
+private def parseImportList (context : String) (value : Yaml) : Except String (Array DeclaredImport) := do
+  let rows ← Yaml.values value
+  let imports ← rows.mapM (parseImport (context ++ "[]"))
+  for entry in imports do
+    if (imports.toList.filter (· == entry)).length > 1 then
+      throw s!"{context}: duplicate entry {repr entry}"
+  return imports
 
 def parseModule (source : String) : Except String Module := do
   let raw ← Yaml.parse source
@@ -805,14 +816,8 @@ def parseModule (source : String) : Except String Module := do
   let imports ← match ← Yaml.find? raw "imports" with
     | none => pure none
     | some rows =>
-      let rows ← Yaml.values rows
-      let imports ← rows.mapM parseImport
+      let imports ← parseImportList "imports" rows
       if imports.isEmpty then throw "imports: an empty list; omit `imports` to derive module imports"
-      let paths := imports.map fun
-        | .module path => "module:" ++ path
-        | .chunk chunk => "chunk:" ++ chunk
-      for path in paths do
-        if (paths.toList.filter (· == path)).length > 1 then throw s!"imports: duplicate entry {path}"
       pure (some imports)
   let comment ← optionalString raw "comment"
   let note ← optionalString raw "note"
@@ -822,6 +827,7 @@ structure AuthoringConfig where
   mainChunkId : String
   moduleRoots : Array (String × String)
   importOrder : Array (String × Array String)
+  chunkImports : Array (String × Array DeclaredImport) := #[]
   inputs : Yaml
   unassignedMode : Yaml
   metadata : Array (String × Yaml) := #[]
@@ -857,7 +863,7 @@ def parseAuthoringConfig (source : String) : Except String AuthoringConfig := do
   knownKeys raw "authoring config"
     ["main_chunk_id", "module_roots", "inputs", "host_behavior", "program_premises",
       "browser_harness", "write_js_tree", "unassigned_mode", "chunk_analysis_options",
-      "chunk_export_purity", "chunk_renames", "import_order"]
+      "chunk_export_purity", "chunk_renames", "import_order", "chunk_imports"]
   let mainChunkId ← Yaml.getString raw "main_chunk_id"
   let moduleRoots ← match ← Yaml.find? raw "module_roots" with
     | none => pure #[("", mainChunkId)]
@@ -871,6 +877,10 @@ def parseAuthoringConfig (source : String) : Except String AuthoringConfig := do
   let importOrder ← match ← Yaml.find? raw "import_order" with
     | none => pure #[]
     | some value => parseStringListMap value
+  let chunkImports ← match ← Yaml.find? raw "chunk_imports" with
+    | none => pure #[]
+    | some value => (← Yaml.entries value).mapM fun (chunk, rows) => do
+      return (chunk, ← parseImportList s!"chunk_imports.{chunk}" rows)
   let inputs ← Yaml.find raw "inputs"
   knownKeys inputs "inputs" ["root", "js_list_path", "embedded_loaders_path"]
   let _root ← Yaml.getString inputs "root"
@@ -880,8 +890,8 @@ def parseAuthoringConfig (source : String) : Except String AuthoringConfig := do
   let _unassignedModeEntries ← Yaml.entries unassignedMode
   validateUnassignedModes unassignedMode
   let metadata := (← Yaml.entries raw).filter fun (key, _) =>
-    !["main_chunk_id", "module_roots", "import_order", "inputs", "unassigned_mode"].contains key
-  pure { mainChunkId, moduleRoots, importOrder, inputs, unassignedMode, metadata }
+    !["main_chunk_id", "module_roots", "import_order", "chunk_imports", "inputs", "unassigned_mode"].contains key
+  pure { mainChunkId, moduleRoots, importOrder, chunkImports, inputs, unassignedMode, metadata }
 
 def readModule (path : System.FilePath) : IO Module := do
   let source ← IO.FS.readFile path

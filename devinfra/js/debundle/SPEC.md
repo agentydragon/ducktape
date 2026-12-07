@@ -75,15 +75,21 @@ writer preflight; combining plans or changing inputs requires rechecking.
 ### Declared module imports
 
 A module YAML may declare its static imports with `imports:`, an ordered list
-of `{module: <logical path of the same chunk>}` and `{chunk: <chunk ID>}`
-entries. Only the Lean operations CLI honours it
-([Import order](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/lean/operations/README.md#import-order)); the
-transform pipeline refuses a spec that sets it. Loading a spec rejects an
-empty list, a repeated entry, a `module:` entry naming the module itself or no
-logical module of its chunk, and an unknown entry key. Whether the list covers
-the module's dependencies, and whether its order yields a checked evaluation
-order, is the consumer's check. Omitting `imports:` leaves the order to the
-consumer.
+of import entries. An entry with `module` alone names a logical module in the
+same chunk. An entry with `chunk` alone names the entry of that chunk. An
+entry with both keys names a logical module relative to the named chunk's
+module roots. Module paths are canonicalized as in `import_order`.
+
+The config's `chunk_imports` map uses the same entry forms for the static
+imports of chunk entries. List order is the declaration order. Omitting a
+chunk leaves its imports to the consumer to derive. An explicit `[]`
+declares that the entry has no static imports. Canonical placement JSON
+includes `chunk_imports` in the chunk's placement row only when declared.
+
+The transform pipeline rejects these declarations. Module YAML `imports:`
+requires a nonempty list. Both declaration sites reject repeated entries
+and unknown keys. The Lean operations checker verifies dependency coverage and
+evaluation order. [Operations import order](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/lean/operations/README.md#import-order)
 
 ## Unassigned source
 
