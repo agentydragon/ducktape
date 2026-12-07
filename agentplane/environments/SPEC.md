@@ -20,8 +20,8 @@ Sandboxes as their rows, and every other kind through an uncached Kubernetes cli
 they never use the leader's Runtime facts as inventory. A watch re-reads a Sandbox on its row's change notice
 and every Sandbox on each LISTEN connection change. Explicit resume and `WakeEnvironment` have no wake-budget
 dependency: a configured wake executor reserves its own automatic-wake budget before it calls
-`WakeEnvironment`. Sessions still executes automatic wake in-process through the shared
-lifecycle package.
+`WakeEnvironment`. The [Dispatcher wake manager](../session_dispatcher/dispatcher/wake/manager.go) reserves
+that budget and sends the RPC; Environments authorizes the requester and applies the guarded update.
 
 The listener uses `spiffe://agentplane/sandbox-controller`; configured per-method service roles,
 workload Identity resolution, typed delegation and handler authorization retain their existing

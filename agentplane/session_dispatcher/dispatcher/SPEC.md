@@ -283,10 +283,10 @@ storage, Get/List/Watch and `sessions__observe_input`. A changed assessment is a
 when delivery state and reason are unchanged. An absent stored assessment reads as
 `WAKE_STATE_NOT_EVALUATED`; this does not claim a wake request was authorized or attempted.
 
-Automatic wake is assessed and requested through the shared lifecycle manager by the Sessions
-binary's in-process DeliveryWorker. The worker preserves row attribution and records the manager's typed
-assessment; Action proof selects the actor's service broker grant for wake. See the lifecycle manager
-SPEC for its policy and mutation contract.
+The delivery worker preserves row attribution and reserves the requester's wake budget before
+calling `EnvironmentService.WakeEnvironment`. Environments checks the requester and expected
+generation before changing the Sandbox. The worker records the typed assessment; Action proof
+selects the service actor as requester. See the [lifecycle contract](../../environments/lifecycle/SPEC.md).
 
 ## Deletion admission fence
 
