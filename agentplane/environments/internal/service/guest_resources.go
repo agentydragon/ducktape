@@ -32,7 +32,7 @@ func (s *Service) guestReadings(target *identitypb.EnvironmentTarget, incarnatio
 		}
 		fraction := float64(free) / float64(total)
 		if fraction <= .15 {
-			memory.Warning = resourceWarning(memory, environmentpb.ResourceWarning_REASON_LOW_MEMORY, fraction <= .05)
+			memory.Warning = resourceWarning(memory, environmentpb.EnvironmentResourceWarning_REASON_LOW_MEMORY, fraction <= .05)
 		}
 	}
 	seen := map[string]bool{}

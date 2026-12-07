@@ -194,7 +194,7 @@ func containerReadings(pod *corev1.Pod, series []resourcemetrics.Series) []*envi
 		if memory.WorkingSetBytes != nil && memory.LimitBytes != nil {
 			used := float64(*memory.WorkingSetBytes) / float64(*memory.LimitBytes)
 			if used >= .85 {
-				reading.Warning = resourceWarning(reading, environmentpb.ResourceWarning_REASON_LOW_MEMORY, used >= .95)
+				reading.Warning = resourceWarning(reading, environmentpb.EnvironmentResourceWarning_REASON_LOW_MEMORY, used >= .95)
 			}
 		}
 		readings = append(readings, reading)
@@ -253,19 +253,19 @@ func (s *Service) backingReading(ctx context.Context, namespace, role, name, uid
 	return reading
 }
 
-func filesystemWarning(reading *environmentpb.ResourceReading, capacity, free int64, inodes, freeInodes *int64) *environmentpb.ResourceWarning {
-	var warning *environmentpb.ResourceWarning
+func filesystemWarning(reading *environmentpb.ResourceReading, capacity, free int64, inodes, freeInodes *int64) *environmentpb.EnvironmentResourceWarning {
+	var warning *environmentpb.EnvironmentResourceWarning
 	if capacity > 0 && (free < 512<<20 || float64(free)/float64(capacity) < .10) {
-		warning = resourceWarning(reading, environmentpb.ResourceWarning_REASON_LOW_DISK_SPACE, free == 0)
+		warning = resourceWarning(reading, environmentpb.EnvironmentResourceWarning_REASON_LOW_DISK_SPACE, free == 0)
 	}
 	if inodes != nil && *inodes > 0 && freeInodes != nil && *freeInodes >= 0 &&
 		float64(*freeInodes)/float64(*inodes) < .05 &&
 		(warning == nil || (*freeInodes == 0 && !warning.Critical)) {
-		warning = resourceWarning(reading, environmentpb.ResourceWarning_REASON_LOW_INODES, *freeInodes == 0)
+		warning = resourceWarning(reading, environmentpb.EnvironmentResourceWarning_REASON_LOW_INODES, *freeInodes == 0)
 	}
 	return warning
 }
 
-func resourceWarning(reading *environmentpb.ResourceReading, reason environmentpb.ResourceWarning_Reason, critical bool) *environmentpb.ResourceWarning {
-	return &environmentpb.ResourceWarning{ResourceId: reading.Id, Label: reading.Label, Reason: reason, Critical: critical}
+func resourceWarning(reading *environmentpb.ResourceReading, reason environmentpb.EnvironmentResourceWarning_Reason, critical bool) *environmentpb.EnvironmentResourceWarning {
+	return &environmentpb.EnvironmentResourceWarning{ResourceId: reading.Id, Label: reading.Label, Reason: reason, Critical: critical}
 }

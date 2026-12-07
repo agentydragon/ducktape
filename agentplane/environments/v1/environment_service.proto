@@ -199,7 +199,7 @@ message BatchGetEnvironmentResourceSummariesResponse {
 message EnvironmentResourceSummary {
   agentplane.proto.EnvironmentTarget target = 1;
   ResourceStatus status = 2;
-  repeated ResourceWarning warnings = 3;
+  repeated EnvironmentResourceWarning warnings = 3;
 }
 
 message EnvironmentResources {
@@ -228,7 +228,7 @@ message ResourceReading {
     GuestMemory guest_memory = 7;
     GuestFilesystem guest_filesystem = 8;
   }
-  ResourceWarning warning = 6;
+  EnvironmentResourceWarning warning = 6;
 }
 
 message ContainerMemory {
@@ -261,7 +261,7 @@ message BackingFilesystem {
   optional int64 inodes_total = 5;
 }
 
-message ResourceWarning {
+message EnvironmentResourceWarning {
   enum Reason {
     REASON_UNSPECIFIED = 0;
     REASON_LOW_MEMORY = 1;

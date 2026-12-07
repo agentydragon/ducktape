@@ -5,10 +5,9 @@ import { type JSX, useCallback, useEffect, useState } from "react";
 
 import {
   ResourceStatus,
-  ResourceWarning_Reason,
-  type EnvironmentResources,
+  EnvironmentResourceWarning_Reason,
   type ResourceReading,
-  type ResourceWarning,
+  type EnvironmentResourceWarning,
 } from "../../../environments/v1/environment_service_pb";
 import { EnvironmentTargetSchema, type EnvironmentTarget } from "../../../proto/identity_pb";
 import { getEnvironmentResources, getResourceSummaries } from "./client";
@@ -38,7 +37,7 @@ function useResourceRead<T>(key: string, read: (signal: AbortSignal) => Promise<
   return key && result?.key === key ? result.value : undefined;
 }
 
-export function useResourceWarnings(targets: EnvironmentTarget[]): Map<string, ResourceWarning[]> {
+export function useResourceWarnings(targets: EnvironmentTarget[]): Map<string, EnvironmentResourceWarning[]> {
   const key = JSON.stringify(targets.map(({ namespace, name, uid }) => [namespace, name, uid]));
   const read = useCallback(
     (signal: AbortSignal) => {
@@ -54,13 +53,13 @@ export function useResourceWarnings(targets: EnvironmentTarget[]): Map<string, R
   return new Map(items?.flatMap(({ target, warnings }) => (target?.uid ? [[target.uid, warnings] as const] : [])));
 }
 
-function warningPresentation(reason: ResourceWarning_Reason) {
+function warningPresentation(reason: EnvironmentResourceWarning_Reason) {
   switch (reason) {
-    case ResourceWarning_Reason.LOW_MEMORY:
+    case EnvironmentResourceWarning_Reason.LOW_MEMORY:
       return { text: "Low memory", Icon: IconMemory };
-    case ResourceWarning_Reason.LOW_DISK_SPACE:
+    case EnvironmentResourceWarning_Reason.LOW_DISK_SPACE:
       return { text: "Low disk space", Icon: IconHardDrive };
-    case ResourceWarning_Reason.LOW_INODES:
+    case EnvironmentResourceWarning_Reason.LOW_INODES:
       return { text: "Low inodes", Icon: IconHardDrive };
     default:
       return { text: "Resource pressure", Icon: IconAlertTriangle };
@@ -71,7 +70,7 @@ export function ResourceWarningBadge({
   warning,
   scoped = false,
 }: {
-  warning: ResourceWarning;
+  warning: EnvironmentResourceWarning;
   scoped?: boolean;
 }): JSX.Element {
   const { text, Icon } = warningPresentation(warning.reason);
