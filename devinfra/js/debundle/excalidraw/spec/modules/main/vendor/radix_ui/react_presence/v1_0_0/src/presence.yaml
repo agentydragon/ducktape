@@ -9,3 +9,40 @@ source_matches:
     bindings:
       - local: getAnimationName
         name: radixReactPresenceV1_0_0GetAnimationName
+
+  - match: |
+      function useStateMachine(initialState, machine) {
+        return (0, tabsPresenceReact.useReducer)((children, presence) => {
+          let child = machine[children][presence];
+          return child ?? children;
+        }, initialState);
+      }
+      var Presence = AST_CONTAINS_STRING("function");
+      Presence.displayName = "Presence";
+    bindings:
+      - local: Presence
+        name: tabsPresence
+
+  - match: |
+      function useStateMachine(initialState, machine) {
+        return (0, tabsPresenceReact.useReducer)((state, event) => {
+          let nextState = machine[state][event];
+          return nextState ?? state;
+        }, initialState);
+      }
+      var Presence = EXPR;
+      Presence.displayName = "Presence";
+    claim_statement: true
+
+  - match: |
+      tabsPresence.displayName = "Presence";
+      function usePresence(present) {
+        STMT_LIST;
+      }
+      function getAnimationName(present) {
+        return present?.animationName || "none";
+      }
+      var tabsName = "Tabs", DECLARATORS_AFTER = null;
+    bindings:
+      - local: usePresence
+        name: useTabsPresence

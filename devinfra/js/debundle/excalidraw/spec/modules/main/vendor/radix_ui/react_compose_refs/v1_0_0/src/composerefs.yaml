@@ -12,3 +12,9 @@ source_matches:
         name: radixReactComposeRefsV1_0_0SetRef
       - local: composeRefs
         name: radixReactComposeRefsV1_0_0ComposeRefs
+
+  - match: |
+      function reactComposeRefsUseComposedRefs(...refs) {
+        return (0, composeRefsReact.useCallback)(composeRefs(...refs), refs);
+      }
+    bindings: [reactComposeRefsUseComposedRefs]

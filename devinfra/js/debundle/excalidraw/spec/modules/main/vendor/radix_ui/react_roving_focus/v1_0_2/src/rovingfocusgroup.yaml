@@ -39,6 +39,17 @@ source_matches:
       - GROUP_NAME
       - ITEM_NAME
       - getDirectionAwareKey
+      - Collection
+      - useCollection
+      - createCollectionScope
+      - createRovingFocusGroupContext
+      - createRovingFocusGroupScope
+      - RovingFocusProvider
+      - useRovingFocusContext
+      - RovingFocusGroup
+      - RovingFocusGroupImpl
+      - RovingFocusGroupItem
+      - MAP_KEY_TO_FOCUS_INTENT
 
   - match: |
       function focusFirst(candidates) {
@@ -52,3 +63,18 @@ source_matches:
       - local: focusFirst
         name: radixReactRovingFocusV1_0_2FocusFirst
       - wrapArray
+
+  - match: |
+      function getFocusIntent(event, orientation, dir) {
+        let key = getDirectionAwareKey(event.key, dir);
+        STMT_LIST;
+      }
+    bindings: [getFocusIntent]
+
+  - match: |
+      var Root = RovingFocusGroup,
+        Item = RovingFocusGroupItem;
+    bindings:
+      - local: Root
+        name: rovingFocusRoot
+      - Item
