@@ -89,8 +89,3 @@ source_matches:
   - match: |
       var restoreLibraryItems = (libraryItems=[], defaultStatus) => { STMT_LIST; };
     bindings: [restoreLibraryItems]
-
-  # Scene restoration also consumes the element package's live-element filter.
-  - match: |
-      var getNonDeletedElements = (elements) => elements.filter((element) => !element.isDeleted);
-    bindings: [getNonDeletedElements]
