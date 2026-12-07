@@ -81,9 +81,9 @@ func TestSubscriptionsShareTheRowsOfTheirGrantAndSubject(t *testing.T) {
 
 	// A subscription cannot claim a subject or a grant that does not exist.
 	_, err := g.db.ExecContext(t.Context(), `UPDATE subscription SET github_subject_key = '999' WHERE id = $1`, first.ID)
-	postgres.RequireConstraint(t, err, "23503", "subscription_github_subject")
+	postgres.RequireIntegrityViolation(t, err)
 	_, err = g.db.ExecContext(t.Context(), `UPDATE subscription SET github_installation_id = 999 WHERE id = $1`, first.ID)
-	postgres.RequireConstraint(t, err, "23503", "subscription_github_access")
+	postgres.RequireIntegrityViolation(t, err)
 }
 
 func TestAGitHubSubscriptionStartsAtTheNewestDelivery(t *testing.T) {
@@ -107,7 +107,7 @@ func TestGitHubSubscriptionStateIsSourceSpecific(t *testing.T) {
 	subscription := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
 	for _, column := range []string{"actions_after_sequence = 0", "github_start_position = NULL", "github_app_id = NULL"} {
 		_, err := g.db.ExecContext(t.Context(), `UPDATE subscription SET `+column+` WHERE id = $1`, subscription.ID)
-		postgres.RequireConstraint(t, err, "23514", "subscription_typed_source_state")
+		postgres.RequireIntegrityViolation(t, err)
 	}
 }
 

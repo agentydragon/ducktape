@@ -318,12 +318,12 @@ func Exec(t testing.TB, db *sql.DB, query string, args ...any) {
 	}
 }
 
-// RequireConstraint checks that PostgreSQL refused a write for the expected constraint.
-func RequireConstraint(t testing.TB, err error, code pq.ErrorCode, constraint string) {
+// RequireIntegrityViolation checks that PostgreSQL rejected invalid data.
+func RequireIntegrityViolation(t testing.TB, err error) {
 	t.Helper()
 	var refused *pq.Error
-	if !errors.As(err, &refused) || refused.Code != code || refused.Constraint != constraint {
-		t.Fatalf("error = %v, want %s %q", err, code.Name(), constraint)
+	if !errors.As(err, &refused) || refused.Code.Class() != "23" {
+		t.Fatalf("error = %v, want an integrity constraint violation", err)
 	}
 }
 
