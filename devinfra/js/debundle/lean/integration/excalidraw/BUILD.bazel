@@ -1,6 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_test")
 load("@rules_lean//lean:defs.bzl", "lean_library")
-load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test")
+load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test", "test_runner")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load("//devinfra/python:defs.bzl", "py_test")
 
@@ -84,6 +84,25 @@ js_test(
         "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
         "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
     },
+)
+
+lean_library(
+    name = "editor_init_numbers",
+    srcs = ["EditorInit/Numbers.lean"],
+    deps = ["//devinfra/js/debundle/lean:corejs_value"],
+)
+
+test_runner(
+    name = "editor_init_numbers_test_runner",
+    src = "EditorInit/NumbersTest.lean",
+    deps = [":editor_init_numbers"],
+)
+
+js_test(
+    name = "editor_init_numbers_differential_test",
+    data = [":editor_init_numbers_test_runner"],
+    entry_point = "editor_init_numbers_differential_test.mjs",
+    env = {"EDITOR_NUMBERS": "$(rootpath :editor_init_numbers_test_runner)"},
 )
 
 # Resolve the authored spec in Operations itself; refusals are reported, not failures.
