@@ -1040,7 +1040,7 @@
   {
     "chunk": "main",
     "owner": "vendor/react_remove_scroll/dist/es2015/sideeffect",
-    "units": [421, 422, 423, 424, 425]
+    "units": [421, 422, 423, 424, 425, 429]
   },
   {
     "chunk": "main",
@@ -1371,6 +1371,11 @@
     "chunk": "editor",
     "owner": "generated/interop/editor_url",
     "units": [342]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/spinner",
+    "units": [831, 832]
   },
   {
     "chunk": "editor",
