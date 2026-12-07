@@ -1,4 +1,5 @@
 import EsmSplit.CoreJS.ClassParents
+import EsmSplit.CoreJS.DenseArraySpread
 import EsmSplit.CoreJS.EvaluatorFrame
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.LinkedCells
@@ -17,6 +18,11 @@ def memberRead : Expr → Bool
   | .get (.get (.var _) (.str (.text _))) (.str (.text _)) => true
   | _ => false
 
+/-- An array literal with a spread of a resolved variable. -/
+def variableSpread : Expr → Bool
+  | .arr es => es.any fun | .spreadArg (.var _) => true | _ => false
+  | _ => false
+
 /-- An object or array literal with member reads among values that otherwise
 only allocate: the projection may replace each read. -/
 def nestedReads : Expr → Bool
@@ -31,6 +37,7 @@ def nestedReads : Expr → Bool
 private inductive Shape where
   | number (value : Float)
   | text (value : JSString)
+  | denseStrings (values : List JSString)
   /-- Primitive fields and nested records of a record literal, keyed by name. -/
   | fields (fields : List (String × Expr))
 
@@ -41,6 +48,7 @@ private def OwnLiterals (fs : List (String × Expr)) (o : Obj) : Prop :=
 private def Shape.Holds (s : State w) : Shape → Val → Prop
   | .number x, v => v = .num x
   | .text str, v => v = .str str
+  | .denseStrings values, v => ∃ a, v = .obj a ∧ s.objAt a = some (arrayObject (values.map Val.str))
   | .fields fs, v =>
     ∃ a o, v = .obj a ∧ s.objAt a = some o ∧ OwnLiterals fs o ∧
       ∀ k inner, fs.lookup k = some (.obj (inner.map RecordOrigin.property)) →
@@ -53,6 +61,9 @@ private theorem Shape.transport {s t : State w} {shape : Shape} (h : shape.Holds
   cases shape with
   | number
   | text => exact h
+  | denseStrings =>
+    obtain ⟨a, value, atObj⟩ := h
+    exact ⟨a, value, objects _ _ atObj⟩
   | fields =>
     obtain ⟨a, o, value, atObj, fields, nested⟩ := h
     refine ⟨a, o, value, objects _ _ atObj, fields, ?_⟩
@@ -64,14 +75,16 @@ private structure Facts where
   live : Addr → Bool
   immutable : Addr → Bool
   entries : List (Addr × Shape) := []
+  nativeIteration : Bool := false
 
 private structure Holds (p : Facts) (s : State w) : Prop where
   live : ∀ c, p.live c = true → (s.cellAt c).isSome
   entry : ∀ c sh, (c, sh) ∈ p.entries → ∃ v m, s.cellAt c = some ⟨some v, m⟩ ∧ sh.Holds s v
+  native : p.nativeIteration = true → NativeArrayIteration s
 
 private theorem Holds.region {s : State w} (h : Holds p s) (r : Nat) :
     Holds p { s with region := r } := by
-  refine ⟨h.live, ?_⟩
+  refine ⟨h.live, ?_, fun flag => (h.native flag).extend (fun _ _ h => h)⟩
   intro c sh mem
   obtain ⟨v, m, cell, value⟩ := h.entry c sh mem
   exact ⟨v, m, cell, sh.transport value (fun _ _ h => h)⟩
@@ -89,7 +102,8 @@ private theorem Holds.extend {s t : State w} (h : Holds p s) (ext : Extends s t)
       simp [ext.cells _ _ hb],
     fun c sh mem => by
       obtain ⟨v, m, cell, value⟩ := h.entry c sh mem
-      exact ⟨v, m, ext.cells _ _ cell, sh.transport value ext.objs⟩⟩
+      exact ⟨v, m, ext.cells _ _ cell, sh.transport value ext.objs⟩,
+    fun flag => (h.native flag).extend ext.objs⟩
 
 private theorem read_own {s : State w} (receiver : evalExpr (n + 1) env e s = .ok (.obj a) s)
     (atObj : s.objAt a = some o)
@@ -491,6 +505,140 @@ private def stringStep? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p 
           exact ⟨Extends.refl _, fun sh h => by cases h; rfl⟩
         · contradiction⟩
 
+private def stringArgument (n : Nat) (env : Env) (e : Expr) : M W (List Val) := do
+  let (spread, operand) := e.argument
+  let v ← evalExpr n env operand
+  if spread then iteratorValues n (callFn n) v else pure [v]
+
+private structure StringArgument (p : Facts) (env : Env) (e : Expr) where
+  values : List JSString
+  depth : Nat
+  run : ∀ {w} n (s : State w), Holds p s → stringArgument n env e s =
+    if depth ≤ n then .ok (values.map Val.str) s else .fuel
+
+private def stringArgument? (p : Facts) (env : Env) : (e : Expr) → Option (StringArgument p env e)
+  | .str text => some ⟨[text], 1, fun n _ _ => by cases n <;> rfl⟩
+  | .spreadArg (.var x) => do
+    let ⟨c, ⟨lk⟩⟩ ← found? (env.vars.lookup x)
+    let ⟨.denseStrings values, ⟨fact⟩⟩ ← found? (p.entries.lookup c) | none
+    let snapshot ← denseStringSnapshot? (arrayObject (values.map Val.str))
+    if native : p.nativeIteration then
+      return ⟨snapshot.texts, snapshot.texts.length + 1, by
+        intro w n s hs
+        obtain ⟨_, read, a, rfl, atObj⟩ := hs.read lk fact
+        cases n with
+        | zero => rfl
+        | succ n =>
+          change (readVar env x >>= iteratorValues (n + 1) (callFn (n + 1))) s = _
+          simp only [M.bind_apply, read]
+          exact snapshot.iterate atObj (hs.native native) (callFn (n + 1)) (n + 1)⟩
+    else none
+  | _ => none
+
+private structure StringArguments (p : Facts) (env : Env) (es : List Expr) where
+  values : List JSString
+  depth : Nat
+  run : ∀ {w} n (s : State w), Holds p s → evalArgs n env es s =
+    if depth ≤ n then .ok (values.map Val.str) s else .fuel
+
+private def StringArguments.empty (p : Facts) (env : Env) : StringArguments p env [] :=
+  ⟨[], 1, fun n _ _ => by cases n <;> rfl⟩
+
+private def StringArguments.cons {p : Facts} {env : Env} {e : Expr} {es : List Expr}
+    (head : StringArgument p env e) (tail : StringArguments p env es) : StringArguments p env (e :: es) :=
+  ⟨head.values ++ tail.values, max head.depth tail.depth + 1, by
+    intro w n s hs
+    cases n with
+    | zero => rfl
+    | succ n =>
+      have eq : evalArgs (n + 1) env (e :: es) =
+          (stringArgument n env e >>= fun values => (values ++ ·) <$> evalArgs n env es : M w (List Val)) := by
+        simp only [evalArgs, stringArgument, M.bind_assoc]
+        apply M.bind_congr rfl
+        intro v
+        by_cases spread : e.argument.1 = true <;> simp only [spread, ↓reduceIte] <;> rfl
+      rw [eq, M.bind_apply, head.run n s hs]
+      simp only [List.map_append, Nat.add_le_add_iff_right, Nat.max_le]
+      by_cases hx : head.depth ≤ n
+      · simp only [hx, ↓reduceIte, true_and]
+        change (evalArgs n env es >>= fun vs => pure (head.values.map Val.str ++ vs)) s = _
+        rw [M.bind_apply, tail.run n s hs]
+        by_cases enough : tail.depth ≤ n <;> simp only [enough, ↓reduceIte] <;> rfl
+      · simp [hx]⟩
+
+private def stringArguments? (p : Facts) (env : Env) : (es : List Expr) → Option (StringArguments p env es)
+  | [] => some (.empty p env)
+  | e :: es => return StringArguments.cons (← stringArgument? p env e) (← stringArguments? p env es)
+
+private def literalStringArgs (p : Facts) (env : Env) :
+    (values : List JSString) → { a : StringArguments p env (values.map Expr.str) //
+      a.values = values ∧ a.depth = values.length + 1 }
+  | [] => ⟨.empty p env, rfl, rfl⟩
+  | text :: rest =>
+    let ⟨tail, same, depth⟩ := literalStringArgs p env rest
+    let head : StringArgument p env (.str text) := ⟨[text], 1, fun n _ _ => by cases n <;> rfl⟩
+    ⟨StringArguments.cons head tail, by simp [StringArguments.cons, head, same],
+      by simp [StringArguments.cons, head, depth]⟩
+
+private def StringArguments.withPadding {p : Facts} {env : Env} {es : List Expr}
+    (a : StringArguments p env es) (text : JSString) (pad : Nat) :
+    StringArguments p env (paddedString pad text :: es) :=
+  let head : StringArgument p env (paddedString pad text) := ⟨[text], pad + 1, by
+    intro w n s _
+    have ordinary : (paddedString pad text).argument = (false, paddedString pad text) := by
+      cases pad <;> rfl
+    simp only [stringArgument, ordinary, Bool.false_eq_true, ↓reduceIte, M.bind_apply, evalExpr_paddedString]
+    by_cases enough : pad + 1 ≤ n <;> simp only [enough, ↓reduceIte] <;> rfl⟩
+  StringArguments.cons head a
+
+private theorem evalStringArray {p : Facts} {env : Env} {es : List Expr} {w : World}
+    (a : StringArguments p env es) (s : State w) (hs : Holds p s) (n : Nat) :
+    evalExpr n env (.arr es) s =
+      if a.depth + 1 ≤ n then (.obj <$> alloc (arrayObject (a.values.map Val.str)) : M w Val) s else .fuel := by
+  cases n with
+  | zero => rfl
+  | succ n =>
+    simp only [evalExpr, M.bind_apply, a.run n s hs, Nat.add_le_add_iff_right]
+    by_cases enough : a.depth ≤ n <;> simp only [enough, ↓reduceIte] <;> rfl
+
+private def denseArrayStep (p : Facts) (env : Env) {es : List Expr} (a : StringArguments p env es)
+    (replacement : Expr) (same : ∀ {w} n (s : State w), Holds p s →
+      evalExpr n env (.arr es) s = evalExpr n env replacement s) : ExprStep p env (.arr es) :=
+  ⟨replacement, some (.denseStrings a.values), same, by
+    intro w n s t v hs run
+    rw [evalStringArray a s hs n] at run
+    split at run
+    · obtain ⟨addr, mid, allocates, result⟩ := bind_ok run
+      cases result
+      exact ⟨(alloc_ok allocates).2, by
+        intro sh eq
+        cases eq
+        exact ⟨addr, rfl, alloc_objAt allocates⟩⟩
+    · contradiction⟩
+
+private def denseArray? (p : Facts) (env : Env) (es : List Expr) : Option (ExprStep p env (.arr es)) := do
+  let a ← stringArguments? p env es
+  if !(Expr.arr es).allocOnly then
+    let ⟨.cons text rest, ⟨listEq⟩⟩ ← found? (some a.values) | none
+    let ⟨tail, tailValues, tailDepth⟩ := literalStringArgs p env rest
+    let pad := a.depth - 2
+    let flat := tail.withPadding text pad
+    if fits : rest.length + 2 ≤ a.depth then
+      return denseArrayStep p env a (.arr (paddedString pad text :: rest.map Expr.str)) (by
+        intro w n s hs
+        rw [evalStringArray a s hs n, evalStringArray flat s hs n]
+        have depths : flat.depth = a.depth := by
+          change max (pad + 1) tail.depth + 1 = a.depth
+          rw [tailDepth, Nat.max_eq_left (by omega)]
+          omega
+        have values : flat.values = a.values := by
+          change [text] ++ tail.values = a.values
+          simpa [tailValues] using (Option.some.inj listEq).symm
+        simp only [depths, values])
+    else none
+  else
+    some (denseArrayStep p env a (.arr es) fun _ _ _ => rfl)
+
 private def infer? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p env e) := do
   match he : e with
   | .binary .add .. | .unary .toString _ =>
@@ -566,6 +714,9 @@ private def infer? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p env e
         rw [r.same n s hs] at run
         exact ⟨(basic.result n s t v hs run).1, by simp⟩⟩
   | .arr es =>
+    if p.nativeIteration then
+      if let some checked := denseArray? p env es then
+        return he ▸ checked
     -- An allocation-only array stays as written (`keep`); only reads need cooking.
     guard !(Expr.arr es).allocOnly
     let c ← cookedArgs? p env es
@@ -643,11 +794,11 @@ private structure Step (p : Facts) (u : LinkedUnit) where
   post : ∀ {w} n (s t : State w) f, Holds p s → execStmt n u.env u.stmt s = .ok f t → Holds after t
 
 private def forgetEntries (p : Facts) (u : LinkedUnit) : Step p u :=
-  ⟨u.stmt, { p with entries := [] }, fun _ _ _ => rfl, by
+  ⟨u.stmt, { p with entries := [], nativeIteration := false }, fun _ _ _ => rfl, by
     intro w n s t f hs run
     have live := execStmt_preservesCellDomain n u.env u.stmt s
     rw [run] at live
-    exact ⟨fun c hc => live c (hs.live c hc), by simp⟩⟩
+    exact ⟨fun c hc => live c (hs.live c hc), by simp, by simp⟩⟩
 
 private def declStep (limit : Nat) (p : Facts) (id : Nat) (env : Env) (kind : DeclKind) (x : Name) (e : Expr)
     (c : Addr) (lk : env.vars.lookup x = some c) (ex : ExprStep p env e) :
@@ -709,7 +860,9 @@ private def declStep (limit : Nat) (p : Facts) (id : Nat) (env : Env) (kind : De
             ⟨val, m, by
               simpa only [State.cellAt_assign_other _ _ _ _ (bne_iff_ne.mp different)] using
                 ext.cells _ _ binding,
-              sh.transport witness (fun a o ho => ext.objs a o ho)⟩⟩
+              sh.transport witness (fun a o ho => ext.objs a o ho)⟩
+      · intro flag
+        exact (hs.native flag).extend (fun a o atObj => ext.objs a o atObj)⟩
 
 private def step (limit : Nat) (p : Facts) (recordPivots : Std.HashSet Nat) : (u : LinkedUnit) → Step p u
   | ⟨id, .decl kind x e, env⟩ =>
@@ -742,7 +895,9 @@ private def step (limit : Nat) (p : Facts) (recordPivots : Std.HashSet Nat) : (u
             simp [ext.cells _ _ hb]
           · intro a sh ha
             obtain ⟨v, m, hb, hv⟩ := hs.entry _ _ ha
-            exact ⟨v, m, ext.cells _ _ hb, sh.transport hv ext.objs⟩⟩
+            exact ⟨v, m, ext.cells _ _ hb, sh.transport hv ext.objs⟩
+          · intro flag
+            exact (hs.native flag).extend ext.objs⟩
     | none => forgetEntries p _
   | u => forgetEntries p u
 
@@ -775,13 +930,17 @@ def defaultFactLimit : Nat := 32
 facts. The probe only supplies domains of cells allocated by linking.
 Projection preserves every bounded result, including abrupt completion. -/
 def prepareExact (recordPivots : Std.HashSet Nat) (ready : State World.probe)
-    (units : List LinkedUnit) (limit := defaultFactLimit) :
+    (units : List LinkedUnit) (limit := defaultFactLimit) (arraySpread := false) :
     (result : List LinkedUnit) × PLift (∀ w display n,
       runUnits n units (LinkedBehavior.linkState w display ready) =
         runUnits n result (LinkedBehavior.linkState w display ready)) :=
-  let p : Facts := ⟨fun c => (ready.cellAt c).isSome, fun c => (ready.cellAt c).any (!·.mutable), []⟩
+  let native := if arraySpread then nativeArrayIteration? ready else none
+  let p : Facts := ⟨fun c => (ready.cellAt c).isSome, fun c => (ready.cellAt c).any (!·.mutable), [], native.isSome⟩
   let ⟨result, ⟨proof⟩⟩ := normalize limit recordPivots p units
-  ⟨result, ⟨fun w display n => proof n _ ⟨fun _ h => h, by simp [p]⟩⟩⟩
+  ⟨result, ⟨fun w display n => proof n _ ⟨fun _ h => h, by simp [p], fun enabled => by
+    obtain ⟨⟨known⟩, _⟩ := Option.isSome_iff_exists.mp enabled
+    obtain ⟨⟨obj, source, method⟩, ⟨iterator, prototype, next⟩⟩ := known
+    exact ⟨⟨obj, source, method⟩, ⟨iterator, prototype, next⟩⟩⟩⟩⟩
 
 def prepare (recordPivots : Std.HashSet Nat) (ready : State World.probe)
     (units : List LinkedUnit) :

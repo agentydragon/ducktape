@@ -133,18 +133,13 @@ Plug into `localPivotOk`/`completionChecked` (enum reads its own `var`: `varPivo
 
 ### Array spread of dense tables
 
-Own array indices establish its entries. Spread still reads the array's
-`[Symbol.iterator]` and the iterator's `next`, which are writable, and a custom
-iterator can run code or yield other values. `standard-globals` supplies
-neither iterator fact. Advancing a dense array spread would need to check its
-source and iterator state in the linked prefixes at both positions.
-
-The [array spread fixture](../fixtures/array_spread/) extracts a dense extension
-table and a spread into separate modules. The worker depends on the module
-that patches its iterator, preserving the patch before the spread. The
-[initializer effects test](../initializer_effects_test.mjs) checks the resulting
-log and exports in Node, then requests an import order that runs the spread
-before the patch and checks that Operations refuses it.
+The [native array iteration promise](../README.md#native-array-iteration)
+and [array spread fixtures](../fixtures/array_spread/) cover guarded
+advancement of dense string arrays in checked linked prefixes. To advance
+across general retained code, prove that it preserves the two iterator
+descriptors and every spread source. The current projection discards the
+facts at an unrecognized step. To cover larger combinations of spreads,
+represent the proof-only array with its original per-element fuel budget.
 
 ### D2. Intrinsic collections with an array-literal argument (host promises)
 

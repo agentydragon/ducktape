@@ -859,10 +859,17 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_dense_array_spread",
+    srcs = ["EsmSplit/CoreJS/DenseArraySpread.lean"],
+    deps = [":corejs_class_parents"],
+)
+
+lean_library(
     name = "corejs_prefix_projection",
     srcs = ["EsmSplit/CoreJS/PrefixProjection.lean"],
     deps = [
         ":corejs_class_parents",
+        ":corejs_dense_array_spread",
         ":corejs_evaluator_frame",
         ":corejs_link_world",
         ":corejs_linked_cells",
