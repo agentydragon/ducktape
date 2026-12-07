@@ -1,6 +1,7 @@
 package githubapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -32,6 +33,7 @@ type PullRequestPolicy struct {
 	EditOwn               bool
 	CloseOwn              bool
 	CredentialPrincipalID int64
+	Stacks                *StackPolicy
 }
 
 // Endpoint validates the repository and operations and returns the API root.
@@ -48,7 +50,7 @@ func (p PullRequestPolicy) Endpoint() (*url.URL, error) {
 	if !repositoryName.MatchString(p.Repository) || owner == "." || owner == ".." || repo == "." || repo == ".." {
 		return nil, errors.New("invalid GitHub repository")
 	}
-	if !p.Read && len(p.CreateHeadRefs) == 0 && !p.EditOwn && !p.CloseOwn {
+	if !p.Read && len(p.CreateHeadRefs) == 0 && !p.EditOwn && !p.CloseOwn && p.Stacks == nil {
 		return nil, errors.New("GitHub policy needs at least one permission")
 	}
 	if (p.EditOwn || p.CloseOwn) && p.CredentialPrincipalID <= 0 {
@@ -57,6 +59,11 @@ func (p PullRequestPolicy) Endpoint() (*url.URL, error) {
 	for _, pattern := range p.CreateHeadRefs {
 		if !gitref.ValidPattern(pattern) {
 			return nil, errors.New("GitHub PR creation requires valid head ref patterns")
+		}
+	}
+	if p.Stacks != nil {
+		if err := p.Stacks.validate(p.CredentialPrincipalID); err != nil {
+			return nil, err
 		}
 	}
 	return u, nil
@@ -150,7 +157,9 @@ func readPRFields(req *http.Request) (map[string]any, error) {
 		return nil, errors.New("pull request body too large")
 	}
 	fields := map[string]any{}
-	if err := json.Unmarshal(raw, &fields); err != nil || len(fields) == 0 {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	if err := decoder.Decode(&fields); err != nil || len(fields) == 0 || decoder.Decode(new(any)) != io.EOF {
 		return nil, errors.New("expected a JSON object for pull request write")
 	}
 	return fields, nil
