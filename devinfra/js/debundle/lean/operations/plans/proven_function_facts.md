@@ -44,6 +44,17 @@ Paths relative to `devinfra/js/debundle/lean/`. Bundle: Excalidraw 0.18.1 with R
    - Once handed, `W` can be written by any later world talk. Proof needs `W` never handed (§ 4).
 6. **Tana keeps React inside its untouched vendor chunk.** `ut.createContext(void 0)` reads `ut` from that chunk. Its Rollup-style interop calls `requireReact()` during the stand-in's init, so the world creates and holds `W`.
 
+Crossing main 123 can change the outcome of main 1529 (`AppContext`). Main 75's
+interop helper calls its captured `Object.getOwnPropertyNames` with `W`.
+An admitted host wrapper can retain `W`, then the actual reduction at 123
+can invoke an `Array.prototype.reduce` wrapper that replaces `W.createContext`.
+The original order throws `RangeError`. The advanced call creates the context
+before replacement. The literal's own writable `Provider` and `Consumer` slots
+bypass inherited setters, and the intact factory copies its captured tags into
+fresh objects. Moving a wrapper definition while leaving its call at 1529
+preserves the live method lookup and exception order in the checked slice.
+[Pinned factory and order test](../../integration/excalidraw/react_context_order_test.mjs)
+
 ## Design
 
 ### 1. Footprint locality (generalizes `Local`)
