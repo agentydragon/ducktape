@@ -9,6 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/sandbox/contract"
+	"github.com/agentydragon/ducktape/agentplane/action_service/testing/executortest"
 	workloadidentitytesting "github.com/agentydragon/ducktape/agentplane/identity/credentials/testing"
 	"github.com/google/uuid"
 	corev1 "k8s.io/api/core/v1"
@@ -16,51 +17,22 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// attempted is how one attempt ended.
-type attempted struct {
-	t       *testing.T
-	outcome store.ExecutionOutcome
-	err     error
-}
-
 // attempt runs one attempt at action as caller. Execute is attempt under worker.Hold, whose lease only the worker
 // makes, once the caller is one a box can be given.
-func (f fixture) attempt(t *testing.T, caller Identity, action, arguments string) attempted {
+func (f fixture) attempt(t *testing.T, caller Identity, action, arguments string) executortest.Attempt {
 	t.Helper()
 	executor, err := NewExecutor(f.binding, f.inventory(), time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// A create waits for its box's credential.
-	return workloadidentitytesting.While(t, f.issuance, func() attempted {
+	return workloadidentitytesting.While(t, f.issuance, func() executortest.Attempt {
 		outcome, err := executor.attempt(t.Context(), store.ExecutionRequest{
 			RequestID: uuid.New(), Action: store.ActionIdentity{Group: "sandbox", Name: action},
 			Arguments: json.RawMessage(arguments),
 		}, caller)
-		return attempted{t, outcome, err}
+		return executortest.Attempt{T: t, Outcome: outcome, Err: err}
 	})
-}
-
-// resultOf is the result of an attempt that succeeded.
-func resultOf[T any](a attempted) T {
-	a.t.Helper()
-	if a.err != nil || a.outcome.State != store.ExecutionSucceeded {
-		a.t.Fatalf("attempt = %s %s, %v; want it to succeed", a.outcome.State, a.outcome.Error, a.err)
-	}
-	var result T
-	if err := json.Unmarshal(a.outcome.Result, &result); err != nil {
-		a.t.Fatal(err)
-	}
-	return result
-}
-
-// failure is the kind of an attempt that failed with a reason the caller can act on.
-func (a attempted) failure() action_servicepb.ExecutionErrorKind {
-	a.t.Helper()
-	if a.err != nil || a.outcome.State != store.ExecutionFailed {
-		a.t.Fatalf("attempt = %s %s, %v; want it to fail", a.outcome.State, a.outcome.Result, a.err)
-	}
-	return a.outcome.Error.GetKind()
 }
 
 // The effective Identity comes from reviewed request delegation and never from an argument, so a platform
@@ -69,18 +41,18 @@ func TestEveryActionActsAsTheRequestCaller(t *testing.T) {
 	f := newFixture(t, nil)
 	other := workloadIdentity(t, f.identities, "test-other")
 	for _, caller := range []Identity{f.caller, other} {
-		resultOf[Info](f.attempt(t, caller, string(contract.Create), `{"name": "box", "template": "test-template"}`))
+		executortest.Result[Info](f.attempt(t, caller, string(contract.Create), `{"name": "box", "template": "test-template"}`))
 		if pod := f.pod(t, caller, "box"); pod.Spec.ServiceAccountName != defaultServiceAccount {
 			t.Errorf("%s's box runs as %q, want %q", caller.Name, pod.Spec.ServiceAccountName, defaultServiceAccount)
 		}
 	}
-	if listed := resultOf[SandboxList](f.attempt(t, f.caller, string(contract.List), `{}`)); len(listed.Sandboxes) != 1 {
+	if listed := executortest.Result[SandboxList](f.attempt(t, f.caller, string(contract.List), `{}`)); len(listed.Sandboxes) != 1 {
 		t.Errorf("list = %v, want the caller's one box", listed)
 	}
-	if disposed := resultOf[DisposeResult](f.attempt(t, f.caller, string(contract.Dispose), `{"name": "box"}`)); !disposed.Existed {
+	if disposed := executortest.Result[DisposeResult](f.attempt(t, f.caller, string(contract.Dispose), `{"name": "box"}`)); !disposed.Existed {
 		t.Errorf("dispose = %v, want the caller's box disposed of", disposed)
 	}
-	resultOf[Info](f.attempt(t, other, string(contract.Get), `{"name": "box"}`))
+	executortest.Result[Info](f.attempt(t, other, string(contract.Get), `{"name": "box"}`))
 }
 
 // No argument names an account: one that tries is refused rather than quietly ignored.
@@ -88,7 +60,7 @@ func TestAnAccountNamedInArgumentsIsNotRead(t *testing.T) {
 	f := newFixture(t, nil)
 	other := workloadIdentity(t, f.identities, "test-other")
 	arguments := `{"name": "box", "template": "test-template", "caller": "test-other", "namespace": "` + f.binding.Namespace + `"}`
-	if kind := f.attempt(t, f.caller, string(contract.Create), arguments).failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS {
+	if kind := f.attempt(t, f.caller, string(contract.Create), arguments).Failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS {
 		t.Errorf("kind = %q, want invalid_arguments", kind)
 	}
 	for _, caller := range []Identity{f.caller, other} {
@@ -116,7 +88,7 @@ func TestACallerThatIsNoIdentityIsRefused(t *testing.T) {
 			RequestID: uuid.New(), Action: store.ActionIdentity{Group: "sandbox", Name: string(contract.Create)},
 			Arguments: json.RawMessage(`{"name": "box", "template": "test-template"}`), Caller: caller,
 		}, nil)
-		if kind := (attempted{t, outcome, err}).failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_CALLER_UNKNOWN {
+		if kind := (executortest.Attempt{T: t, Outcome: outcome, Err: err}).Failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_CALLER_UNKNOWN {
 			t.Errorf("%T: kind = %v, want caller_unknown", caller, kind)
 		}
 	}
@@ -129,9 +101,9 @@ func TestACallerThatIsNoIdentityIsRefused(t *testing.T) {
 // A command that ran and failed is an answer: the Action did what it was asked.
 func TestANonzeroExitIsAResult(t *testing.T) {
 	f := newFixture(t, nil)
-	resultOf[Info](f.attempt(t, f.caller, string(contract.Create), `{"name": "box", "template": "test-template"}`))
+	executortest.Result[Info](f.attempt(t, f.caller, string(contract.Create), `{"name": "box", "template": "test-template"}`))
 	f.report(t, f.caller, "box", ready)
-	result := resultOf[map[string]any](f.attempt(t, f.caller, string(contract.Exec),
+	result := executortest.Result[map[string]any](f.attempt(t, f.caller, string(contract.Exec),
 		`{"name": "box", "script": "echo out; echo err >&2; exit 3", "timeout_seconds": 60, "max_output_bytes": 1000}`))
 	if _, timed := result["duration_seconds"].(float64); !timed {
 		t.Errorf("result %v has no duration", result)
@@ -147,7 +119,7 @@ func TestANonzeroExitIsAResult(t *testing.T) {
 func TestAnExecIsCutToThisGroupsCaps(t *testing.T) {
 	f := newFixture(t, nil)
 	f.binding.MaxTimeoutSeconds, f.binding.MaxOutputBytes = 1, 4
-	resultOf[Info](f.attempt(t, f.caller, string(contract.Create), `{"name": "box", "template": "test-template"}`))
+	executortest.Result[Info](f.attempt(t, f.caller, string(contract.Create), `{"name": "box", "template": "test-template"}`))
 	f.report(t, f.caller, "box", ready)
 	for _, test := range []struct {
 		script string
@@ -157,7 +129,7 @@ func TestAnExecIsCutToThisGroupsCaps(t *testing.T) {
 		{"sleep 60", "exit", map[string]any{"kind": "timed_out"}},
 		{"printf 0123456789", "stdout", map[string]any{"truncated_text": "0123", "total_bytes": 10.0}},
 	} {
-		result := resultOf[map[string]any](f.attempt(t, f.caller, string(contract.Exec),
+		result := executortest.Result[map[string]any](f.attempt(t, f.caller, string(contract.Exec),
 			`{"name": "box", "script": "`+test.script+`", "timeout_seconds": 3600, "max_output_bytes": 1000000}`))
 		if !reflect.DeepEqual(result[test.field], test.want) {
 			t.Errorf("%q ran to %v, want %s %v", test.script, result, test.field, test.want)
@@ -170,7 +142,7 @@ func TestARefusalBecomesAReasonTheCallerCanActOn(t *testing.T) {
 	// No node runs a box here, so the API server has no kubelet to hand an exec to.
 	f.exec.run = KubernetesExec(server.Config, server.Clientset)
 	for _, name := range []string{"box", "unready"} {
-		resultOf[Info](f.attempt(t, f.caller, string(contract.Create), `{"name": "`+name+`", "template": "test-template"}`))
+		executortest.Result[Info](f.attempt(t, f.caller, string(contract.Create), `{"name": "`+name+`", "template": "test-template"}`))
 	}
 	f.report(t, f.caller, "box", ready)
 	other := workloadIdentity(t, f.identities, "test-other")
@@ -198,7 +170,7 @@ func TestARefusalBecomesAReasonTheCallerCanActOn(t *testing.T) {
 		{"an Action this executor lacks", f.caller, "unoffered", `{}`, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if kind := f.attempt(t, test.caller, test.action, test.arguments).failure(); kind != test.kind {
+			if kind := f.attempt(t, test.caller, test.action, test.arguments).Failure(); kind != test.kind {
 				t.Errorf("kind = %v, want %v", kind, test.kind)
 			}
 		})
@@ -210,8 +182,8 @@ func TestARefusalBecomesAReasonTheCallerCanActOn(t *testing.T) {
 func TestAnUnexpectedFailureIsNotSwallowed(t *testing.T) {
 	f := newFixture(t, nil)
 	f.binding.Templates["missing-template"] = "a box with no template"
-	if attempt := f.attempt(t, f.caller, string(contract.GetTemplate), `{"template": "missing-template"}`); !apierrors.IsNotFound(attempt.err) {
-		t.Errorf("attempt = %v, %v; want the API server's NotFound", attempt.outcome, attempt.err)
+	if attempt := f.attempt(t, f.caller, string(contract.GetTemplate), `{"template": "missing-template"}`); !apierrors.IsNotFound(attempt.Err) {
+		t.Errorf("attempt = %v, %v; want the API server's NotFound", attempt.Outcome, attempt.Err)
 	}
 }
 
@@ -222,7 +194,7 @@ func TestATemplateComesBackAsThePodItself(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shown := resultOf[corev1.PodTemplateSpec](f.attempt(t, f.caller, string(contract.GetTemplate), `{"template": "test-template"}`))
+	shown := executortest.Result[corev1.PodTemplateSpec](f.attempt(t, f.caller, string(contract.GetTemplate), `{"template": "test-template"}`))
 	if !reflect.DeepEqual(shown, stored.Template) {
 		t.Errorf("get_template = %#v, want the stored template %#v", shown, stored.Template)
 	}
