@@ -26,7 +26,7 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 async def test_running_sandbox_status_hover(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_running_sandbox_conditions("ready-sandbox")
     await app.mount_app("/sandboxes/ready-sandbox")
-    await view.page.get_by_role("img", name="Sandbox status: Ready").hover()
+    await view.page.locator(".agentplane-topbar-title").get_by_role("button", name="Sandbox status: Ready").hover()
     tooltip = view.page.get_by_role("tooltip")
     await expect(tooltip).to_contain_text("EnvironmentRuntimeConnected")
     await expect(tooltip).to_contain_text("ContainersReady")
@@ -36,11 +36,18 @@ async def test_running_sandbox_status_hover(view: VisualPage, app: AgentplaneFix
 @DESKTOP_AND_MOBILE
 async def test_starting_sandbox_status_hover(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_app("/sandboxes/pending-sandbox")
-    await view.page.get_by_role("img", name="Sandbox status: Starting").hover()
+    await view.page.locator(".agentplane-topbar-title").get_by_role("button", name="Sandbox status: Starting").hover()
     tooltip = view.page.get_by_role("tooltip")
     await expect(tooltip).to_contain_text("ContainersNotReady")
     await expect(tooltip).to_contain_text("ImagePullBackOff")
+    await view.page.locator(".agentplane-topbar-title").get_by_role("button", name="Sandbox status: Starting").click()
+    viewport = view.page.viewport_size
+    assert viewport is not None
+    await view.page.mouse.move(1, viewport["height"] - 1)
+    await expect(tooltip).to_be_visible()
     await view.capture(target=view.page.locator("#app"))
+    await view.page.mouse.click(1, viewport["height"] - 1)
+    await expect(tooltip).to_be_hidden()
 
 
 @DESKTOP_AND_MOBILE

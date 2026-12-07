@@ -1,23 +1,10 @@
-import { SandboxStatusTooltip } from "./status_tooltip";
+import { SandboxStatusTrigger } from "./status_tooltip";
 import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
 import { SessionStatus_Materialization } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { clone, create } from "@bufbuild/protobuf";
 
 import { NotificationStatus } from "../notifications/notification_status";
-import {
-  ActionIcon,
-  Alert,
-  Anchor,
-  Button,
-  Group,
-  Menu,
-  Stack,
-  Switch,
-  Tabs,
-  Text,
-  Title,
-  Tooltip,
-} from "@mantine/core";
+import { ActionIcon, Alert, Anchor, Button, Group, Menu, Stack, Switch, Tabs, Text, Title } from "@mantine/core";
 import { IconDotsVertical, IconPlus, IconTrash } from "../ui/icons";
 import { type JSX, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
@@ -30,14 +17,12 @@ import { ActionPolicyWatch } from "../actions/policy";
 import { EgressLog } from "../egress/egress";
 import { EnvironmentIdentity } from "./identity";
 import { useEnvironmentWatch, sandboxInventoryFresh, useRequiredSandboxesLive } from "./live";
-import { MarkGlyph } from "../ui/mark_glyph";
 import { ConfirmDelete, deletable, DELETE_NEEDS_SUSPENDED, SuspendResume } from "./lifecycle";
 import { useIdentities, usePolicyResources } from "../policy/watch";
 import { PolicyBindingsSection } from "./policy_bindings";
 import { SandboxConsole } from "./sandbox_console";
 import { StatusView } from "./sandbox_status_view";
 import { containerStatuses, hasVmConsole, sandboxReady, sandboxSummary, sandboxSuspended } from "./sandbox_status";
-import { SANDBOX_STATUS_MARKS } from "../ui/status_mark";
 import { sessionActivityFresh } from "../sessions/thread_status";
 import { NewThreadForm } from "../sessions/new_thread_form";
 import { SandboxThreadsTable } from "../sessions/sandbox_threads";
@@ -368,18 +353,7 @@ export function SandboxPage({
     <Stack>
       <TopbarTitle>
         <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
-          {sandbox && (
-            <Tooltip label={<SandboxStatusTooltip sandbox={sandbox} />} multiline withArrow>
-              <span
-                role="img"
-                tabIndex={0}
-                aria-label={`Sandbox status: ${sandboxSummary(sandbox).label}`}
-                style={{ display: "inline-flex", flexShrink: 0 }}
-              >
-                <MarkGlyph mark={SANDBOX_STATUS_MARKS[sandboxSummary(sandbox).kind]} size="small" />
-              </span>
-            </Tooltip>
-          )}
+          {sandbox && <SandboxStatusTrigger sandbox={sandbox} />}
           <Anchor component="button" type="button" size="sm" c="dimmed" visibleFrom="sm" onClick={onBack}>
             Sandboxes ›
           </Anchor>

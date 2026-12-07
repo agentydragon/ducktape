@@ -249,7 +249,7 @@ async def test_current_sandbox_highlight(view: VisualPage, app: AgentplaneFixtur
     await _open_phone_navigation(page)
     current = page.locator('.agentplane-thread-list-group-link[aria-current="page"]')
     await expect(current.locator(".agentplane-thread-list-group-name")).to_have_text("ready-sandbox")
-    await expect(current).to_have_class(re.compile(r"\bcurrent\b"))
+    await expect(current.locator("..")).to_have_class(re.compile(r"\bcurrent\b"))
     await view.capture(target=page.locator("#app"))
 
 
@@ -276,7 +276,9 @@ async def test_pod_sandbox_hides_vm_console(view: VisualPage, app: AgentplaneFix
     """A Pod Sandbox has no Console tab, including when a link requests the VM-only tab."""
     await app.mount_app("/sandboxes/ready-sandbox?tab=console")
     page = view.page
-    await expect(page.get_by_label("Sandbox status: Ready")).to_be_visible()
+    await expect(
+        page.locator(".agentplane-topbar-title").get_by_role("button", name="Sandbox status: Ready")
+    ).to_be_visible()
     await expect(page.get_by_role("tab", name="Threads")).to_have_attribute("aria-selected", "true")
     await expect(page.get_by_role("tab", name="Console")).to_have_count(0)
     await expect(page.get_by_label("Console output")).to_have_count(0)
