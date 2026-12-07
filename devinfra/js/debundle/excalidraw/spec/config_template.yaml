@@ -188,9 +188,11 @@ import_order:
     - vendor/floating_ui/dom/dist/floating_ui.dom
     - vendor/floating_ui/react_dom/dist/floating_ui.react_dom
     - vendor/radix_ui/react_arrow/v1_1_2/src/arrow
+    - vendor/_radix_ui/react_use_size/src/usesize
     - vendor/radix_ui/react_popper/v1_2_2/src/popper
     - vendor/radix_ui/react_portal/v1_1_4/src/portal
     - vendor/radix_ui/react_presence/v1_1_2/src/presence
+    - vendor/_radix_ui/react_use_controllable_state/src/usecontrollablestate
     - vendor/aria_hidden/dist/es2015/index
     - vendor/tslib/tslib.es6
     - vendor/react_remove_scroll_bar/dist/es2015/constants

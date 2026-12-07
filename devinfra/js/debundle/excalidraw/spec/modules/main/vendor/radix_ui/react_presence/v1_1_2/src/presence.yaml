@@ -14,3 +14,33 @@ source_matches:
         name: radixReactPresenceV1_1_2GetAnimationName
       - local: getElementRef
         name: radixReactPresenceV1_1_2GetElementRef
+
+  - match: |
+      var presenceReact = toESM(requireReact(), 1);
+      var presenceMachineReact = toESM(requireReact(), 1);
+      function useStateMachine(initialState, machine) {
+        return presenceMachineReact.useReducer((state, event) => machine[state][event] ?? state, initialState);
+      }
+      var Presence = AST_CONTAINS_STRING("function");
+      Presence.displayName = "Presence";
+    bindings: [presenceReact, presenceMachineReact, useStateMachine, Presence]
+
+  - match: |
+      function useStateMachine(initialState, machine) {
+        return presenceMachineReact.useReducer((state, event) => machine[state][event] ?? state, initialState);
+      }
+      var Presence = EXPR;
+      Presence.displayName = "Presence";
+    claim_statement: true
+
+  - match: |
+      function usePresence(present) { STMT_LIST; }
+      function getAnimationName(styles) {
+        return styles?.animationName || "none";
+      }
+      function getElementRef(element) {
+        let getter = Object.getOwnPropertyDescriptor(element.props, "ref")?.get,
+          mayWarn = getter && "isReactWarning" in getter && getter.isReactWarning;
+        STMT_LIST;
+      }
+    bindings: [usePresence]

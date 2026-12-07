@@ -14,6 +14,7 @@ source_matches:
     bindings:
       - local: ANCHOR_NAME
         name: radixReactPopperV1_2_2ANCHOR_NAME
+      - PopperAnchor
 
   - match: |
       var CONTENT_NAME = "PopperContent",
@@ -22,6 +23,9 @@ source_matches:
     bindings:
       - local: CONTENT_NAME
         name: radixReactPopperV1_2_2CONTENT_NAME
+      - PopperContentProvider
+      - useContentContext
+      - PopperContent
 
   - match: |
       var ARROW_NAME = "PopperArrow",
@@ -46,3 +50,59 @@ source_matches:
       }
     bindings:
       - getSideAndAlignFromPlacement
+
+  - match: |
+      var reactPopperImport_jsx_runtime = toESM(requireJsxRuntime(),1);
+      var POPPER_NAME = "Popper",
+        [createPopperContext, createPopperScope] = createContextScope(POPPER_NAME),
+        [PopperProvider, usePopperContext] = createPopperContext(POPPER_NAME),
+        Popper = EXPR;
+    bindings: [reactPopperImport_jsx_runtime]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        [createPopperContext,createPopperScope] = createContextScope(POPPER_NAME),
+        [PopperProvider,usePopperContext] = createPopperContext(POPPER_NAME),
+        Popper = EXPR;
+    bindings: [createPopperContext, createPopperScope, PopperProvider, usePopperContext, Popper]
+
+  - match: |
+      var POPPER_NAME = "Popper",
+        [createPopperContext,createPopperScope] = createContextScope(POPPER_NAME),
+        [PopperProvider,usePopperContext] = createPopperContext(POPPER_NAME),
+        Popper = EXPR;
+      Popper.displayName=POPPER_NAME;
+    claim_statement: true
+
+  - match: |
+      var ANCHOR_NAME = "PopperAnchor",
+        PopperAnchor = EXPR;
+      PopperAnchor.displayName=ANCHOR_NAME;
+    claim_statement: true
+
+  - match: |
+      PopperContent.displayName = CONTENT_NAME;
+    claim_statement: true
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        PopperArrow = AST_CONTAINS_STRING("translateY(50%) rotate(90deg) translateX(-50%)");
+    bindings: [PopperArrow]
+
+  - match: |
+      var ARROW_NAME = "PopperArrow",
+        OPPOSITE_SIDE = {top:"bottom",right:"left",bottom:"top",left:"right"},
+        PopperArrow = AST_CONTAINS_STRING("translateY(50%) rotate(90deg) translateX(-50%)");
+      PopperArrow.displayName=ARROW_NAME;
+    claim_statement: true
+
+  - match: |
+      var transformOrigin = AST_CONTAINS_STRING("50%");
+    bindings: [transformOrigin]
+
+  - match: |
+      var reactPopperRoot = Popper,
+        Anchor = PopperAnchor,
+        Content = PopperContent,
+        reactPopperArrow = PopperArrow;
+    bindings: [reactPopperRoot, Anchor, Content, reactPopperArrow]
