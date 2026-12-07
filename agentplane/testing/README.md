@@ -64,6 +64,7 @@ here or in the owning service's `testing/`.
   Identity write helpers wait for all tracked views. Replacing an Identity deletes its current incarnation
   and creates another with a different UID, so a stream may see the name absent between the two writes.
 - [`wakeups`](wakeups/): LISTEN on PostgreSQL notification channels; `Observe` reports which channels a step woke.
+- [`listenertest`](listenertest/): hold a TCP listener and hand an independently owned `fd:` address to a service.
 - [`grpcserver`](grpcserver/): listeners/connections for test gRPC servers; `ServeRegistered`, `ConnectInMemory`.
 - [`grpcmethods`](grpcmethods/): call every RPC of a `grpc.ServiceDesc` by name to check `auth.Methods` caller
   policy; `ServeTLS` + `Caller`/`AsCaller` per client cert; `WithActionDelegation` delegation envelope.
