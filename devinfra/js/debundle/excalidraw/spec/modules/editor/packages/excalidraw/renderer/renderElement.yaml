@@ -49,3 +49,10 @@ source_matches:
         ANYTHING = ANYTHING;
     bindings:
       - cappedElementCanvasSize
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        DEFAULT_LINK_SIZE = 14,
+        IMAGE_PLACEHOLDER_IMG = AST_CONTAINS_STRING("img"),
+        DECLARATORS_AFTER = null;
+    bindings: [DEFAULT_LINK_SIZE]

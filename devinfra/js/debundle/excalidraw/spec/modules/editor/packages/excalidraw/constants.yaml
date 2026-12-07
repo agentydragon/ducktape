@@ -257,3 +257,7 @@ source_matches:
   - match: |
       var isBrave = () => navigator.brave?.isBrave?.name === "isBrave";
     bindings: [isBrave]
+
+  - match: |
+      var ORIG_ID = Symbol.for("__test__originalId__");
+    bindings: [ORIG_ID]

@@ -1,0 +1,5 @@
+# Original home: packages/excalidraw/change.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var Delta = AST_CONTAINS_STRING("full");
+    bindings: [Delta]

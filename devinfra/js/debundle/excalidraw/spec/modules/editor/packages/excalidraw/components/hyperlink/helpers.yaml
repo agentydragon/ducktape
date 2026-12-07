@@ -1,0 +1,5 @@
+# Original home: packages/excalidraw/components/hyperlink/helpers.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var getLinkHandleFromCoords = ([x1,y1,x2,y2], angle, appState) => { STMT_LIST; };
+    bindings: [getLinkHandleFromCoords]
