@@ -12,6 +12,15 @@ private def prototypeWorld (identity : String) : World :=
       | .property "intrinsic.Array" "isArray", state => some (.identity "intrinsic.Array.isArray", state)
       | _, _ => none }
 
+private def objectPrototypeWorld (identity : Option String) : World :=
+  { World.probe with
+    hostRef := fun
+      | .binding "window", state => some (.identity "window", state)
+      | .binding "Object", state
+      | .property "window" "Object", state => some (.identity "intrinsic.Object", state)
+      | .property "intrinsic.Object" "prototype", state => identity.map fun name => (.identity name, state)
+      | _, _ => none }
+
 private def proxyWorld : World :=
   let base := prototypeWorld "intrinsic.Array.prototype"
   { base with
@@ -122,6 +131,31 @@ private def checkPrototypeRefusals : IO Unit := do
   | .unknown (.model "ambient Array.prototype has an unsupported identity") _ => pure ()
   | _ => throw (IO.userError "a different Array.prototype identity was accepted")
 
+private def objectPrototypeExpr : Expr := .get (.prim (.globalRef "Object") []) (.str "prototype")
+
+private def observedObjectPrototypeScenario : M (objectPrototypeWorld (some "intrinsic.Object.prototype")) (List Bool) := do
+  let eval := evalExpr 30 ⟨[], .undef, none⟩
+  let call := callFn 30
+  let direct ← eval objectPrototypeExpr
+  let windowObject := Expr.get (.prim (.globalRef "window") []) (.str "Object")
+  let observedAlias ← eval (.get windowObject (.str "prototype"))
+  let ordinary ← eval (.obj [])
+  let actual ← prim call .getPrototypeOf [ordinary]
+  setProp call observedAlias (.str "extraProperty") (.num 42)
+  let ownValue ← getProp call direct (.str "extraProperty")
+  let inheritedValue ← getProp call ordinary (.str "extraProperty")
+  pure [direct == actual, observedAlias == direct, ownValue == .num 42, inheritedValue == .num 42]
+
+private def checkObjectPrototypeRefusals : IO Unit := do
+  let missing := UnknownReason.unansweredHostRef (.property "intrinsic.Object" "prototype")
+  let wrong := UnknownReason.model "ambient Object.prototype has an unsupported identity"
+  for (identity, expected) in [(none, missing), (some "another.prototype", wrong)] do
+    let w := objectPrototypeWorld identity
+    match evalExpr 30 ⟨[], .undef, none⟩ objectPrototypeExpr (initialState w 1 []) with
+    | .unknown actual _ =>
+      unless actual == expected do throw (IO.userError s!"wrong Object.prototype refusal: {actual.message}")
+    | _ => throw (IO.userError "an unverified Object.prototype observation was accepted")
+
 private def arrayBrandScenario : M proxyWorld (List Bool) := do
   let brand := fun args => evalExpr 30 ⟨[], .undef, none⟩ (arrayBrandCall args)
   let array := Expr.arr [.num 1]
@@ -154,7 +188,9 @@ private def printScenario {w : World} (run : M w (List Bool)) : IO Unit := do
 
 def main : IO Unit := do
   checkPrototypeRefusals
+  checkObjectPrototypeRefusals
   checkUnresolvedArrayBrand
   printScenario scenario
   printScenario observedPrototypeScenario
   printScenario arrayBrandScenario
+  printScenario observedObjectPrototypeScenario

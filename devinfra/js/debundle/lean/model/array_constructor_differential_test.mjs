@@ -53,8 +53,15 @@ const node = Array.from(
       Array.isArray(null) === false, Array.isArray() === false,
       Array.isArray(new Proxy([], {})) === true, Array.isArray(new Proxy({}, {})) === false,
       typeError(() => Array.isArray(revoked.proxy))];
+    const window = globalThis;
+    const objectProto = Object.prototype;
+    const alias = window.Object.prototype;
+    const instance = {};
+    alias.extraProperty = 42;
+    const objectPrototype = [objectProto === Object.getPrototypeOf(instance), alias === objectProto,
+      objectProto.extraProperty === 42, instance.extraProperty === 42];
     [...first, ...filled, ...frozenLength, ...denseOne, ...denseTwo, ...maximum, ...setter,
-      ...ranges, ...prototype, xs.at === undefined, ...brands];
+      ...ranges, ...prototype, xs.at === undefined, ...brands, ...objectPrototype];
   `)
 ).map(String);
 const model = execFileSync(process.env.ARRAY_CONSTRUCTOR_TEST, { encoding: "utf8" }).trimEnd().split("\n");
