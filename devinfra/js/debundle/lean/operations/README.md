@@ -44,7 +44,7 @@ The operation log is a replayable construction script. Each step still needs
 to be checked against the current state; the log alone is not a proof.
 
 A request file is a nonempty JSON array of operations in execution order:
-moves, [batches](#batches) and [renames](#renaming-bindings). This example
+moves, [startup phases](#startup-phases), [batches](#batches) and [renames](#renaming-bindings). This example
 moves source unit 0 into `elements.mjs`.
 
 ```json
@@ -63,6 +63,37 @@ then moves unit 1 (`b`) from the entry into `b.mjs`. The second move requests
 Replaying unit 0 from the entry on step two fails because it now belongs to
 `a.mjs`. A refusal identifies the failing operation (starting at 1) and
 prevents publication of the output directory.
+
+### Startup phases
+
+Use `phases` when an initializer must run at its current point in startup.
+For example, unit 1 registers components and unit 2 reads a factory method
+that registration can replace. This request gives each its own module and
+leaves the remaining entry body as their consumer.
+
+```json
+[
+  {
+    "op": "phases",
+    "source": "entry.mjs",
+    "phases": [
+      { "target": "registration.mjs", "units": [1] },
+      { "target": "context.mjs", "units": [2] }
+    ]
+  }
+]
+```
+
+Each phase selects original file ordinals from the same current owner. The
+planner infers named imports from the final placement and makes each phase
+import its predecessor, using a bare import when only its effects matter.
+The source module keeps its previous requests and imports the final phase.
+The checker compares the startup sequence of source unit IDs before and after
+the operation, including units in other modules. A different sequence reports
+the first changed position. The usual linking, live export, module location
+and emitted-source checks also apply. For ordinary imports and calls, the
+original syntax executes in the destination module, with the same lookup,
+receiver and argument order.
 
 ### Batches
 

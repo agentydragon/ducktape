@@ -178,6 +178,35 @@ test("the pinned factory installs two own links with the captured React tags", (
   assert.equal(existsSync(rejected.out), false);
 });
 
+test("startup phases extract the original context initializer after the reducer", () => {
+  writeFileSync(entry, [header, crossed, source, report].join("\n"));
+  const operations = path.join(tmp, "phases.json");
+  const out = path.join(tmp, "phases");
+  writeFileSync(
+    operations,
+    JSON.stringify([
+      {
+        op: "phases",
+        source: "entry.mjs",
+        phases: [
+          { target: "primitive.mjs", units: [1] },
+          { target: "context.mjs", units: [2] },
+        ],
+      },
+    ])
+  );
+  const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "standard-globals", entry, operations, out], {
+    encoding: "utf8",
+  });
+  assert.ifError(run.error);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const emitted = path.join(out, "entry.mjs");
+  assert.match(readFileSync(path.join(out, "context.mjs"), "utf8"), /\.createContext\(null\)/);
+  assert.deepEqual(observeModule(emitted), normal);
+  assert.deepEqual(observeModule(emitted, prototype), normal);
+  assert.deepEqual(observeModule(emitted, host), replaced);
+});
+
 test("Operations can move a wrapper definition and keep the live call after the reducer", () => {
   writeFileSync(
     entry,

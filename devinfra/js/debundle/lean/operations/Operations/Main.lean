@@ -50,6 +50,13 @@ private def operation (json : Json) : Except String Operation := do
       module := ← json.getObjValAs? String "module"
       binding := ← json.getObjValAs? String "binding"
       to := ← json.getObjValAs? String "to" }
+  | some "phases" =>
+    let source ← json.getObjValAs? String "source"
+    let phases ← json.getObjValAs? (Array Json) "phases"
+    if phases.isEmpty then throw "expected at least one startup phase"
+    let phases ← phases.toList.mapM fun phase => do
+      return (⟨← phase.getObjValAs? String "target", ← phase.getObjValAs? (List Nat) "units"⟩ : StartupPhase)
+    return .phases source phases
   | some "batch" =>
     let moves ← json.getObjValAs? (Array Json) "moves"
     if moves.isEmpty then throw "a batch needs at least one move"
@@ -87,7 +94,7 @@ private def standalone? (name : String) (nodes : Array ESTree.TopLevel) (request
   if uses.dependent && module != name then
     throw s!"the operation module `{module}` must name the input `{name}`, which uses import() or import.meta"
   let source ← CoreJS.LinkedInput.decodeOperationsSourceNodes nodes module absentKeys emptyMap
-  return if source.hasTemplates || requests.any (· matches .batch ..) then none else some (source, uses)
+  return if source.hasTemplates || requests.any (· matches .batch .. | .phases ..) then none else some (source, uses)
 
 /-- Record a refused operation in `refusal` before failing. -/
 private def ofLog (refusal : IO.Ref (Option LogRefusal)) : Except LogRefusal α → IO α
@@ -106,6 +113,7 @@ private def applyOperations {σ α : Type} (keepGoing : Bool) (refusal : IO.Ref 
 
 /-- The moves an operation makes. -/
 private def Operation.moveOps : Operation → List MoveOperation
+  | .phases source stages => stages.map (StartupPhase.move source)
   | .move m => [m]
   | .batch moves _ => moves
   | .rename _ => []
@@ -196,7 +204,7 @@ private def checkedStep (uses : LocationUses) (facts : RenameFacts) (existing : 
       (op.check facts state.2 (fun unit => current.body.any (·.1 == unit))
         (opaqueMeans state.1.program.modules)).mapError (Refusal.ofReason ∘ RenameRefusal.reason)
     return (state.1, state.2.set identity op.to)
-  | .batch .. => throw (Refusal.ofReason "a batch takes the graph route")
+  | .batch .. | .phases .. => throw (Refusal.ofReason "multi-module operations take the graph route")
 
 private def checked (promises : List CoreJS.HostPromise) (emptyMap : Bool)
     (source : CoreJS.LinkedInput.DecodedSource × LocationUses)

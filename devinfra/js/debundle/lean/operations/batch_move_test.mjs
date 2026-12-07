@@ -70,3 +70,26 @@ test("a batch move that cannot be planned is implicated by position", () => {
   assert.equal(verdict.refusal.operation, 1);
   assert.deepEqual(verdict.refusal.implicated, [3]);
 });
+
+test("startup phases infer both binding imports and effect-only predecessors", () => {
+  const phases = [
+    { target: "data.mjs", units: [0, 1] },
+    { target: "ready.mjs", units: [2] },
+    { target: "late.mjs", units: [3] },
+  ];
+  const { out, status, verdict } = split("phases", [{ op: "phases", source: "entry.mjs", phases }]);
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.deepEqual(observe(path.join(out, "entry.mjs")), observe(entry));
+  assert.match(readFileSync(path.join(out, "late.mjs"), "utf8"), /import ["']\.\/ready\.mjs["']/);
+
+  const reversed = split("reversed-phases", [
+    {
+      op: "phases",
+      source: "entry.mjs",
+      phases: [phases[0], phases[2], phases[1]],
+    },
+  ]);
+  assert.equal(reversed.status, 1);
+  assert.match(reversed.verdict.reason, /startup order.*entry\.mjs unit 2.*entry\.mjs unit 3/);
+  assert.equal(existsSync(reversed.out), false);
+});
