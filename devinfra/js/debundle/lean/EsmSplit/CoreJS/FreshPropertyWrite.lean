@@ -1,3 +1,4 @@
+import EsmSplit.CoreJS.AllocatingInitializer
 import EsmSplit.CoreJS.ReadyCompletion
 
 namespace CoreJS.FreshPropertyWrite
@@ -6,7 +7,37 @@ private def emptyObject : Obj := { proto := some objectProto, props := [] }
 
 private def withoutPrototype (o : Obj) : Obj := { o with proto := none }
 
-private def insertField (k : PropertyKey) (v : Val) (o : Obj) : Obj :=
+def literal : Expr := .obj [.proto .null]
+
+def allocate : M w Addr := do
+  let a ← alloc emptyObject
+  modifyObj a withoutPrototype
+  return a
+
+structure Created (s t : State w) (a : Addr) : Prop where
+  fresh : s.objAt a = none
+  object : t.objAt a = some { proto := none, props := [] }
+  extendsState : Extends s t
+  region : a.region = s.region
+
+theorem created {s t : State w} {a : Addr} (h : allocate s = .ok a t) : Created s t a := by
+  obtain ⟨_, mid, allocates, rest⟩ := bind_ok h
+  obtain ⟨u, _, modifies, eq⟩ := bind_ok rest
+  cases eq
+  cases u
+  have fresh := (alloc_ok allocates).1
+  have keep := modifyObj_keeps _ withoutPrototype (alloc_ok allocates).2 fresh
+  rw [modifies] at keep
+  exact ⟨fresh, modifyObj_self (alloc_objAt allocates) modifies, keep, alloc_region allocates⟩
+
+theorem local_allocate : Local r (fun _ => False) (allocate : M w Addr) := by
+  refine (local_alloc _).bind fun a ⟨s, t, hr, ha⟩ => ?_
+  exact (local_modifyObj ((alloc_region ha).trans hr) _).bind' fun _ => local_pure _
+
+theorem total_allocate : Total (Sized (W := w)) allocate :=
+  (total_alloc _).bind fun a _ => (total_modifyObj a _).bind fun _ _ => total_pure _ a
+
+def insertField (k : PropertyKey) (v : Val) (o : Obj) : Obj :=
   { o with props := setOwn o.props k (.data v true true true) }
 
 /-- On an extensible ordinary receiver with no prototype and no own key, the
@@ -28,18 +59,17 @@ theorem setFrom_nullProto {w : World} {s : State w} {a : Addr} {o : Obj} (call :
   rfl
 
 private def expression (key value : JSString) : Expr :=
-  .assign (.member (.obj [.proto .null]) (.str key)) (.str value)
+  .assign (.member literal (.str key)) (.str value)
 
 private def run (k : PropertyKey) (v : Val) : M w Val := do
-  let a ← alloc emptyObject
-  modifyObj a withoutPrototype
+  let a ← allocate
   writeObj a (insertField k v)
   pure v
 
 private theorem eval_write (env : Env) (n : Nat) {text : JSString} {key : String}
     (decodes : text.toString? = some key) (value : JSString) :
     evalExpr (W := w) (n + 5) env (expression text value) = run (.str key) (.str value) := by
-  simp only [expression, evalExpr, evalTarget, evalProps, M.pure_bind, M.bind_assoc, run]
+  simp only [expression, literal, evalExpr, evalTarget, evalProps, M.pure_bind, M.bind_assoc, run, allocate]
   apply M.bind_congr_ok
   intro s a s1 allocates
   simp only [M.bind_apply, modifyObj]
@@ -60,49 +90,42 @@ private theorem frames {text : JSString} {key : String} (decodes : text.toString
   match fuel with
   | 0 | 1 | 2 => exact local_outOfFuel
   | 3 | 4 =>
-    simp only [expression, evalExpr, evalTarget, evalProps, M.pure_bind, M.bind_assoc]
+    simp only [expression, literal, evalExpr, evalTarget, evalProps, M.pure_bind, M.bind_assoc]
     apply (local_alloc _).bind'
     intro a
     exact local_outOfFuel
   | n + 5 =>
     rw [eval_write env n decodes]
-    apply (local_alloc _).bind
+    apply local_allocate.bind
     rintro a ⟨s, t, hr, ha⟩
-    have own := (alloc_region ha).trans hr
-    exact (local_modifyObj own _).seq ((local_writeObj own _).bind' fun _ => local_pure _)
+    exact (local_writeObj ((created ha).region.trans hr) _).bind' fun _ => local_pure _
 
 private theorem completes {text : JSString} {key : String} (decodes : text.toString? = some key)
     (value : JSString) (n : Nat) (env : Env) (s : State w) (hs : Sized s) :
     ∃ v t, evalExpr (n + 5) env (expression text value) s = .ok v t ∧ Sized t ∧ Extends s t := by
   rw [eval_write env n decodes]
-  obtain ⟨a, t, ha, ht, _⟩ := total_alloc emptyObject s hs
-  have fresh := (alloc_ok ha).1
-  obtain ⟨u, t', hm, ht', _⟩ := total_modifyObj a withoutPrototype t ht
-  have keep := modifyObj_keeps a withoutPrototype (alloc_ok ha).2 fresh
-  rw [hm] at keep
-  have region : a.region ≠ 0 := alloc_region ha ▸ hs.2.2
+  obtain ⟨a, t, ha, ht, _⟩ := total_allocate s hs
+  have receiver := created ha
+  have region : a.region ≠ 0 := receiver.region ▸ hs.2.2
   let f := Obj.withWrite (insertField (.str key) (.str value))
-  obtain ⟨_, final, hw, hfinal, _⟩ := total_modifyObj a f t' ht'
-  have kept := modifyObj_keeps a f keep fresh
+  obtain ⟨_, final, hw, hfinal, _⟩ := total_modifyObj a f t ht
+  have kept := modifyObj_keeps a f receiver.extendsState receiver.fresh
   rw [hw] at kept
   refine ⟨.str value, final, ?_, hfinal, kept⟩
-  simp only [run, M.bind_apply, ha, hm, writeObj_of_region region, show Obj.withWrite _ = f from rfl, hw]
+  simp only [run, M.bind_apply, ha, writeObj_of_region region, show Obj.withWrite _ = f from rfl, hw]
   rfl
 
 /-- This assignment creates its own receiver. Every linked position evaluates
 the prototype initializer before putting the field, with no intervening call. -/
-def check (e : Expr) :
-    Option (PLift ((∀ w r fuel env, Local r (fun _ => False) (evalExpr (W := w) fuel env e)) ∧
-      ∃ bound, ∀ w fuel env (s : State w), bound ≤ fuel → Sized s →
-        ∃ v t, evalExpr fuel env e s = .ok v t ∧ Sized t ∧ Extends s t)) :=
+def check {promises : List HostPromise} (e : Expr) : Option (PLift (AllocatingInitializer promises e)) :=
   match e with
   | .assign (.member (.obj [.proto .null]) (.str key)) (.str value) =>
     match h : key.toString? with
     | none => none
     | some name =>
-      some ⟨fun _ => frames h value, 5, fun _ fuel env s enough hs => by
+      some ⟨⟨fun _ _ => frames h value, 5, fun _ _ fuel env s enough hs => by
         obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 5 := ⟨fuel - 5, by omega⟩
-        exact completes h value n env s hs⟩
+        exact completes h value n env s hs⟩⟩
   | _ => none
 
 end CoreJS.FreshPropertyWrite

@@ -895,16 +895,41 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_allocating_initializer",
+    srcs = ["EsmSplit/CoreJS/AllocatingInitializer.lean"],
+    deps = [
+        ":corejs_host_promise",
+        ":corejs_ready_completion",
+    ],
+)
+
+lean_library(
+    name = "corejs_fresh_enum",
+    srcs = ["EsmSplit/CoreJS/FreshEnum.lean"],
+    deps = [
+        ":corejs_allocating_initializer",
+        ":corejs_fresh_property_write",
+        ":corejs_fuel",
+        ":corejs_linked_cells",
+    ],
+)
+
+lean_library(
     name = "corejs_fresh_property_write",
     srcs = ["EsmSplit/CoreJS/FreshPropertyWrite.lean"],
-    deps = [":corejs_ready_completion"],
+    deps = [
+        ":corejs_allocating_initializer",
+        ":corejs_ready_completion",
+    ],
 )
 
 lean_library(
     name = "corejs_intrinsic_initializer",
     srcs = ["EsmSplit/CoreJS/IntrinsicInitializer.lean"],
     deps = [
+        ":corejs_allocating_initializer",
         ":corejs_class_initializer",
+        ":corejs_fresh_enum",
         ":corejs_fresh_property_write",
         ":corejs_host_promise",
         ":corejs_ready_completion",
