@@ -1,0 +1,422 @@
+import EditorInit.PageReads
+import EditorInit.ReactRoot
+import EditorInit.BoundFunctions
+import EditorInit.Dom
+import EditorInit.HostErrors
+import EditorInit.Listeners
+import EditorInit.Numbers
+import EditorInit.Text
+import EsmSplit.CoreJS.ApplyArrayLike
+import EsmSplit.CoreJS.ArrayCallbacks
+import EsmSplit.CoreJS.ArrayFlat
+import EsmSplit.CoreJS.ArrayIncludes
+import EsmSplit.CoreJS.MessageChannels
+import EsmSplit.CoreJS.ObjectAssign
+import EsmSplit.CoreJS.OwnEnumeration
+import EsmSplit.CoreJS.SetMethods
+import EsmSplit.CoreJS.StringCodeUnits
+import EsmSplit.CoreJS.TypedArrays
+import EsmSplit.CoreJS.HostPromise
+
+open CoreJS
+
+namespace EditorInit
+
+structure RegexRead where
+  receiver : WVal
+  input : JSString
+  source : String := ""
+  flags : String := ""
+
+inductive Continuation where
+  | enqueueMicrotask (handle : Nat)
+  | listenerKind (receiver : WVal) (args : List WVal)
+  | bind (pending : BoundFunctions.Pending)
+  | optionKind (receiver : WVal) (args : List WVal) (kind : String)
+  | ownEnumeration (pending : OwnEnumeration.Pending)
+  | arrayCallbacks (p : ArrayCallbacks.Pending)
+  | arrayFlat (p : ArrayFlat.Pending)
+  | arrayIncludes (p : ArrayIncludes.Pending)
+  | setIteration (p : SetMethods.Pending)
+  | regexExec (read : RegexRead)
+  | regexIndex (read : RegexRead)
+  | regexSource (read : RegexRead)
+  | regexFlag (read : RegexRead) (flag : Char) (rest : List Char)
+  | apply (pending : ApplyArrayLike.Pending)
+  | forward
+  | proxyType (target handler : WVal)
+  | eventOptions (read : OptionsRead)
+  | ownNames
+  | hasOwn (key : String)
+  | objectAssign (pending : ObjectAssign.Pending)
+
+structure PageState where
+  /-- Ordered calls shared with the browser recorder at synchronous module return. -/
+  calls : Array String := #[]
+  events : Events := {}
+  dom : Dom.State := {}
+  reactRoot : ReactRoot.State := {}
+  memory : TypedArrays.Memory := { littleEndian := true }
+  channels : MessageChannels.State := {}
+  errorMessages : Array JSString := #[]
+  microtasks : Array Nat := #[]
+  randomConsumed : Nat := 0
+  nowConsumed : Nat := 0
+  arraySortsConsumed : Nat := 0
+  imports : Array String := #[]
+  /-- The supported Function.prototype.bind instances retain their original call target and arguments. -/
+  boundFunctions : BoundFunctions.State := {}
+  /-- Each allocated proxy is distinct and keeps its target and handler alive. -/
+  proxies : Array (WVal × WVal) := #[]
+  /-- Outstanding primitive requests, including reentry through getters. -/
+  pending : List Continuation := []
+
+private def tracePortAssignment (s : PageState) (assignment : HostResult × MessageChannels.State) :
+    HostResult × PageState :=
+  let (result, channels) := assignment
+  let calls := match result with
+    | .ret _ => s.calls.push "onmessage"
+    | _ => s.calls
+  (result, { s with channels, calls })
+
+private def propertyName (key : String) : WVal := .prim (.str key)
+
+private def bindStep (s : PageState) (next : BoundFunctions.Next) : Request × PageState :=
+  let (request, pending, boundFunctions) := next
+  (request, {s with boundFunctions, pending := pending.toList.map .bind ++ s.pending})
+
+private def continueWith {α : Type} (wrap : α → Continuation) (s : PageState)
+    (next : Request × Option α) : Request × PageState :=
+  match next.2 with
+  | none => (next.1, s)
+  | some pending => (next.1, {s with pending := wrap pending :: s.pending})
+
+private def eventRequest (s : PageState) (result : EventStep × Events) : Request × PageState :=
+  let s := {s with events := result.2}
+  match result.1 with
+  | .finish request => (request, s)
+  | .read r => (.get r.options (propertyName r.member), {s with pending := .eventOptions r :: s.pending})
+
+private def addListener (s : PageState) (receiver : WVal) (args : List WVal) (kind : String)
+    (option : Lean.Json) : Request × PageState :=
+  let (step, events) := listenerCall (BoundFunctions.identities s.boundFunctions) false receiver args s.events
+  let events := if events.calls.size == s.events.calls.size then events
+    else {events with arguments := events.arguments.push ⟨kind, option⟩}
+  eventRequest s (step, events)
+
+private def regexFlags (read : RegexRead) (s : PageState) : List Char → Request × PageState
+  | flag :: rest =>
+    (.prim (.regExpGet (.flag flag)) [read.receiver], {s with pending := .regexFlag read flag rest :: s.pending})
+  | [] =>
+    match regexpSearch read.source read.flags read.input with
+    | some result => (.done (.prim (.bool result)), s)
+    | none => (.unknown "unsupported regular expression or input to RegExp.test", s)
+
+/-- Object.is compares primitive payloads using SameValue and preserves identity
+for objects handed to the host. Opaque host values require a separate identity witness. -/
+private def objectIs : WVal → WVal → Option Bool
+  | .prim x, .prim y => (CoreJS.sameValue x.val y.val).toOption
+  | .handle x, .handle y => some (x == y)
+  | .handle _, .prim _ | .prim _, .handle _ => some false
+  | _, _ => none
+
+private def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
+    (args : List Primitive) (s : PageState) : HostResult × PageState :=
+  let stringResult (result : Except Abort JSString) : HostResult := match result with
+    | .ok value => .ret (.str value)
+    | .error (.error kind msg) => .error kind msg
+    | .error (.unknown why) => .unknown why
+  match fn, self, args with
+  | "import()", _, [.str specifier] =>
+    match specifier.toString? with
+    | some target => (.ret .undef, {s with imports := s.imports.push target})
+    | none => (.unknown "ill-formed dynamic import specifier", s)
+  | "Math.random", _, [] =>
+    match deployment.random[s.randomConsumed]? with
+    | some draw => (.ret (.num (Float.ofBits draw.bits)), {s with randomConsumed := s.randomConsumed + 1, calls := s.calls.push "Math.random"})
+    | none => (.unknown "Math.random exhausted the deployment input", s)
+  | "String.fromCharCode", _, args => (stringResult (stringFromCharCode args), s)
+  | "Number.prototype.toString", .num n, [.num radix] =>
+    if radix == 36 then
+      match deployment.random.find? (fun draw => draw.bits == n.toBits) with
+      | some draw => (.ret (.str draw.radix36), s)
+      | none => (.unknown "no radix-36 observation for these Number bits", s)
+    else (.unknown "unsupported Number.toString radix", s)
+  | "String.prototype.slice", .str text, args => (stringResult (stringSlice text args), s)
+  | _, _, _ =>
+    let result := ((numericCall fn args).orElse fun _ => stringSearch fn self args).orElse fun _ => asciiCase fn self args
+    (result.getD (.unknown s!"unimplemented host function {fn}"), s)
+
+def page (origin : String) (deployment : Deployment) : World where
+  σ := PageState
+  init := {}
+  errorRealm := some .chromium
+  hostRef := fun r s =>
+    ((pageRead deployment r).map (·, s)).orElse fun _ => do
+      if let .property owner key := r then
+        if let some value := TypedArrays.read s.memory owner key then return (value, s)
+        if let some value := MessageChannels.portRef s.channels owner key then
+          return (value, {s with calls := s.calls.push key})
+      (Dom.read s.dom r).map (·, s)
+  hostSet := fun owner key value s =>
+    match TypedArrays.write owner key value s.memory with
+    | some (result, memory) => some (result, {s with memory})
+    | none =>
+      ((Dom.write s.dom owner key value).map fun (result, dom) => (result, {s with dom})).orElse fun _ =>
+        match MessageChannels.setPrimitive s.channels owner key value with
+        | some assignment => some (tracePortAssignment s assignment)
+        | none => (ReactRoot.setExpandoPrimitive deployment s.reactRoot owner key value).map fun (result, reactRoot) =>
+          (result, {s with reactRoot})
+  hostSetHandle := fun owner key handle callable s =>
+    match MessageChannels.setHandle s.channels owner key handle callable with
+    | some assignment => some (tracePortAssignment s assignment)
+    | none => (ReactRoot.setExpandoHandle deployment s.reactRoot owner key handle callable).map fun (result, reactRoot) =>
+        (result, {s with reactRoot})
+  hostGetValue := fun owner key s =>
+    let text : Option String := match owner, key with
+      | "window", "EXCALIDRAW_ASSET_PATH" => some "/"
+      | "location", "origin" => some origin
+      | "navigator", "platform" => deployment.navigator.map (·.platform)
+      | "navigator", "userAgent" => deployment.navigator.map (·.userAgent)
+      | _, _ => none
+    ((text.map fun value => WVal.prim (.str value)).orElse fun _ =>
+      (BoundFunctions.read s.boundFunctions owner key).orElse fun _ =>
+      ((MessageChannels.getHandler s.channels owner key).orElse fun _ => ReactRoot.getExpando deployment s.reactRoot owner key).orElse
+        fun _ => HostErrors.read s.errorMessages owner key).map (·, s)
+  globalTypeof := fun n s =>
+    if n == "Worker" then deployment.workerType.map fun t => (.ret (.str t), s)
+    else if ["window","self","globalThis","document","navigator","performance"].contains n then some (.ret (.str "object"), s)
+    else if ["require", "DO_NOT_EXPORT_CRC", "Buffer", "define", "exports", "module", "global", "setImmediate",
+        "__REACT_DEVTOOLS_GLOBAL_HOOK__"].contains n then
+      some (.ret (.str "undefined"), s)
+    else if ["Proxy", "reportError", "setTimeout", "clearTimeout", "queueMicrotask", "MessageChannel", "Error", "DOMException", "AbortController", "requestAnimationFrame", "Promise"].contains n ||
+        CollectionKind.all.any (fun k => k.global == n) ||
+        (TypedArrays.Kind.ofName? n).isSome then some (.ret (.str "function"), s)
+    else (Dom.globalTypeof n).map fun value => (.ret (.str value), s)
+  hostObject := fun name =>
+    if BoundFunctions.isIdentity name || ["window", "document", "root", "location", "navigator", "performance", "Math.clz32", "intrinsic.Object", "intrinsic.Object.assign",
+        "%Promise%", "AbortController", "requestAnimationFrame", "Array.prototype.at"].contains name ||
+        (CollectionKind.ofIdentity? name).isSome then
+      some { identity := name }
+    else ((MessageChannels.identity? name).orElse fun _ => Dom.hostObject name).orElse fun _ => HostErrors.identity? name
+  hostTypeof := fun n =>
+    if BoundFunctions.isIdentity n || n.startsWith "callable proxy " || ["Proxy", "reportError", "setTimeout", "clearTimeout", "queueMicrotask", "MessageChannel",
+        "%Promise%", "AbortController", "requestAnimationFrame", "Array.prototype.at", "Math.clz32", "Performance.prototype.now", "intrinsic.Object.is", "intrinsic.Object.assign", "Error.captureStackTrace", "Error.isError", "Error.prototype.toString",
+        "get DOMException.prototype.code", "get DOMException.prototype.name", "get DOMException.prototype.message"].contains n || (TypedArrays.Kind.ofName? n).isSome || (CollectionKind.ofIdentity? n).isSome then some "function"
+    else if ["window","document","root","navigator","performance"].contains n || n.startsWith "object proxy " ||
+        ((MessageChannels.identity? n).isSome || (HostErrors.identity? n).isSome) then some "object"
+    else Dom.hostTypeof n
+  hostInObject := fun n => Dom.canObserveIn n || ["navigator", "clipboard", "HTMLCanvasElement.prototype"].contains n
+  hostIn := fun owner key s =>
+    if owner == "window" && ["top", "showOpenFilePicker", "ResizeObserver"].contains key then some (true, s)
+    else ((deployment.clipboard.bind (·.has owner key)).orElse fun _ => Dom.inProperty s.dom owner key).map (·, s)
+  step := deploymentCall deployment
+  talk := fun msg s =>
+    if let some (request, memory) := TypedArrays.talk msg s.memory then (request, {s with memory}) else
+    if let some (request, dom) := Dom.talk msg s.dom then
+      let calls := if dom.canvasImage.contexts.size != s.dom.canvasImage.contexts.size then
+        s.calls.push "getContext" else s.calls
+      (request, {s with dom, calls})
+    else if let some (request, channels) := MessageChannels.talk msg s.channels then
+      (request, {s with channels, calls := s.calls.push "MessageChannel"})
+    else
+    match msg with
+    | .numbers _ => (.unknown "unexpected typed-array snapshot", s)
+    | .setEntry entry =>
+      match s.pending with
+      | .setIteration p :: rest => continueWith .setIteration {s with pending := rest} (SetMethods.resume p (.setEntry entry))
+      | _ => (.unknown "unexpected Set iteration entry", s)
+    | .host "%Error%" _ [.prim (.str message)] false =>
+      let (request, messages) := HostErrors.call s.errorMessages message
+      (request, {s with errorMessages := messages})
+    | .host "Function.prototype.bind" target args false =>
+      bindStep s (BoundFunctions.start s.boundFunctions target args)
+    | .host "queueMicrotask" (.prim .undef) [.handle handle] false
+    | .host "queueMicrotask" (.host "window") [.handle handle] false =>
+      (.prim .valueTypeof [.handle handle], {s with pending := .enqueueMicrotask handle :: s.pending})
+    | .host "intrinsic.Object.is" _ args false =>
+      match objectIs (args.getD 0 (.prim .undef)) (args.getD 1 (.prim .undef)) with
+      | some b => (.done (.prim (.bool b)), s)
+      | none => (.unknown "Object.is requires known JavaScript identities", s)
+    | .host "Date.now" _ [] false =>
+      match deployment.now[s.nowConsumed]? with
+      | none => (.unknown "Date.now exhausted the deployment input", s)
+      | some ms => (.done (.prim (.num (Float.ofNat ms))), {s with nowConsumed := s.nowConsumed + 1, calls := s.calls.push "Date.now"})
+    | .host "encodeURIComponent" _ [.prim (.str input)] false => (encodeComponent input, s)
+    | .host "RegExp.prototype.test" self@(.handle _) [.prim (.str text)] false =>
+      (.get self (propertyName "exec"), {s with pending := .regexExec ⟨self, text, "", ""⟩ :: s.pending})
+    | .host "String.prototype.toLocaleUpperCase" (.prim (.str text)) [] false =>
+      match asciiLocaleUpperCase text with
+      | some upper => (.done (.prim (.str upper)), s)
+      | none => (.unknown "toLocaleUpperCase requires locale-independent ASCII", s)
+    | .host "String.prototype.toLocaleUpperCase" _ _ _ =>
+      (.unknown "unsupported toLocaleUpperCase receiver or arguments", s)
+    -- The pinned HTML installs this unique root before importing the module graph.
+    -- DOM operations that could remove or rename it require a world transition.
+    | .host "Document.prototype.getElementById" (.host "document") [.prim (.str key)] false =>
+      if key == "root" then (.done (.host "root"), s)
+      else (.unknown "document.getElementById queries another element", s)
+    | .host "EventTarget.prototype.addEventListener" self args false =>
+      (.prim .valueTypeof [args.getD 1 (.prim .undef)], {s with calls := s.calls.push "addEventListener", pending := .listenerKind self args :: s.pending})
+    | .host "EventTarget.prototype.removeEventListener" self args false =>
+      eventRequest {s with calls := s.calls.push "removeEventListener"}
+        (listenerCall (BoundFunctions.identities s.boundFunctions) true self args s.events)
+    | .host "Proxy" _ [target@(.handle _), handler@(.handle _)] true =>
+      (.prim .valueTypeof [target], {s with pending := .proxyType target handler :: s.pending})
+    | .host "intrinsic.Object.assign" _ args false =>
+      match ObjectAssign.start args with
+      | some next => continueWith .objectAssign s next
+      | none => (.unknown "unimplemented host function intrinsic.Object.assign", s)
+    -- The deployment checks String.prototype has no own Symbol.split before entry.
+    -- The evaluator stops on writes it cannot model to the opaque String.prototype.
+    | .host "String.prototype.split" receiver args false =>
+      (.prim .stringSplit [receiver, args.headD (.prim .undef), args[1]?.getD (.prim .undef)],
+        {s with pending := .forward :: s.pending})
+    | .host "Set.prototype.forEach" receiver args false => continueWith .setIteration s (SetMethods.start receiver args)
+    | .host "Array.prototype.sort" receiver (compareFn :: _) false =>
+      match deployment.arraySorts[s.arraySortsConsumed]? with
+      | some observation =>
+        (.prim (.replayArraySort observation.property observation.keys observation.order) [receiver, compareFn],
+          {s with pending := .forward :: s.pending, arraySortsConsumed := s.arraySortsConsumed + 1})
+      | none => (.unknown "Array.sort has no deployment observation", s)
+    | .host "Function.prototype.apply" target [thisArg, arrayLike] false =>
+      let hostCallable := fun name =>
+        ["intrinsic.Object.assign", "String.fromCharCode"].contains name ||
+          (BoundFunctions.identities s.boundFunctions).contains name
+      continueWith .apply s (ApplyArrayLike.start hostCallable target thisArg arrayLike)
+    | .host "Function.prototype.call" fn (thisArg :: args) false =>
+      (.call fn thisArg args, {s with pending := .forward :: s.pending})
+    | .host "Object.prototype.hasOwnProperty" self [(.prim (.str k))] false =>
+      match k.toString? with
+      | some key => (.keys self, {s with pending := .hasOwn key :: s.pending})
+      | none => (.unknown "a property key contains an isolated UTF-16 surrogate", s)
+    | .host "intrinsic.Object.keys" _ args false =>
+      match OwnEnumeration.start .keys args with
+      | some next => continueWith .ownEnumeration s next
+      | none => (.unknown "unimplemented host function intrinsic.Object.keys", s)
+    | .host "intrinsic.Object.values" _ args false =>
+      match OwnEnumeration.start .values args with
+      | some next => continueWith .ownEnumeration s next
+      | none => (.unknown "unimplemented host function intrinsic.Object.values", s)
+    | .host "intrinsic.Object.getOwnPropertyNames" _ [v@(.handle _)] false =>
+      (.keys v, {s with pending := .ownNames :: s.pending})
+    | .host fn self args false =>
+      if let some request := BoundFunctions.call? s.boundFunctions fn args then
+        (request, {s with pending := .forward :: s.pending})
+      else if BoundFunctions.isIdentity fn then
+        (.unknown "unknown bound function identity", s)
+      else if fn == "Array.prototype.includes" then
+        match ArrayIncludes.start self args with
+        | some result => continueWith .arrayIncludes s result
+        | none => (.unknown "unsupported Array.prototype.includes arguments", s)
+      else if let some next := ArrayCallbacks.start fn self args then continueWith .arrayCallbacks s next
+      else if let some next := ArrayFlat.start fn self args then continueWith .arrayFlat s next else
+      match ([("intrinsic.Object.create", Prim.create),
+              ("intrinsic.Object.defineProperty", Prim.defineProperty),
+              ("intrinsic.Object.getOwnPropertyDescriptor", Prim.getOwnPropertyDescriptor),
+              ("intrinsic.Object.getPrototypeOf", Prim.getPrototypeOf)] : List _).lookup fn with
+      | some op => (.prim op args, {s with pending := .forward :: s.pending})
+      | none => (.unknown s!"unimplemented host function {fn}", s)
+    | .value v =>
+      match s.pending with
+      | .bind pending :: rest =>
+        bindStep {s with pending := rest} (BoundFunctions.resume s.boundFunctions pending (.value v))
+      | .enqueueMicrotask handle :: rest =>
+        let callable := match v with
+          | .prim (.str kind) => kind == "function"
+          | _ => false
+        if callable then (.done (.prim .undef), {s with calls := s.calls.push "queueMicrotask", microtasks := s.microtasks.push handle, pending := rest})
+        else (.unknown "queueMicrotask needs a callable", {s with pending := rest})
+      | .listenerKind self args :: rest =>
+        match v with
+        | .prim (.str name) =>
+          let s := {s with pending := rest}
+          let kind := toString name
+          match (args[2]? : Option WVal) with
+          | none => addListener s self args kind (.str "omitted")
+          | Option.some (WVal.prim Primitive.undef) => addListener s self args kind (.str "undefined")
+          | Option.some (WVal.prim Primitive.null) => addListener s self args kind (.str "null")
+          | Option.some (WVal.prim (Primitive.bool b)) => addListener s self args kind (.bool b)
+          | Option.some option => (.prim .valueTypeof [option], {s with pending := .optionKind self args kind :: rest})
+        | _ => (.unknown "invalid listener typeof result", s)
+      | .optionKind self args kind :: rest =>
+        match v with
+        | .prim (.str name) => addListener {s with pending := rest} self args kind (.str (toString name))
+        | _ => (.unknown "invalid options typeof result", s)
+      | .ownEnumeration pending :: rest =>
+        continueWith .ownEnumeration {s with pending := rest} (OwnEnumeration.resume pending (.value v))
+      | .arrayCallbacks p :: rest => continueWith .arrayCallbacks {s with pending := rest} (ArrayCallbacks.resume p v)
+      | .arrayFlat p :: rest => continueWith .arrayFlat {s with pending := rest} (ArrayFlat.resume p v)
+      | .arrayIncludes p :: rest => continueWith .arrayIncludes {s with pending := rest} (ArrayIncludes.resume p (.value v))
+      | .setIteration p :: rest => continueWith .setIteration {s with pending := rest} (SetMethods.resume p (.value v))
+      | .regexExec r :: rest =>
+        if v matches .host "RegExp.prototype.exec" then
+          (.get r.receiver (propertyName "lastIndex"), {s with pending := .regexIndex r :: rest})
+        else (.unknown "RegExp.test with a replaced exec", s)
+      | .regexIndex r :: rest =>
+        if (match v with | .prim (.num n) => n == 0 | _ => false) then
+          (.prim (.regExpGet .source) [r.receiver], {s with pending := .regexSource r :: rest})
+        else (.unknown "RegExp.test with a nonzero or nonnumeric lastIndex", s)
+      | .regexSource r :: rest =>
+        match v with
+        | .prim (.str source) =>
+          match source.toString? with
+          | some source => regexFlags {r with source} {s with pending := rest} "dgimsuvy".toList
+          | none => (.unknown "unpaired surrogate in RegExp source", s)
+        | _ => (.unknown "missing RegExp source", s)
+      | .regexFlag r flag flags :: rest =>
+        match v with
+        | .prim (.bool enabled) =>
+          regexFlags {r with flags := if enabled then r.flags.push flag else r.flags} {s with pending := rest} flags
+        | _ => (.unknown "invalid RegExp flag slot", s)
+      | .apply pending :: rest =>
+        continueWith .apply {s with pending := rest} (ApplyArrayLike.resume pending (.value v))
+      | .eventOptions r :: rest => eventRequest {s with pending := rest} (r.resume v s.events)
+      | .objectAssign pending :: rest =>
+        continueWith .objectAssign {s with pending := rest} (ObjectAssign.resume pending (.value v))
+      | .forward :: rest => (.done v, {s with pending := rest})
+      | .proxyType target handler :: rest =>
+        match v with
+        | .prim (.str ty) =>
+          let tag := if ty == "function" then "callable proxy" else "object proxy"
+          (.done (.host s!"{tag} {s.proxies.size}"), {s with pending := rest, proxies := s.proxies.push (target, handler)})
+        | _ => (.unknown "typeof returned a non-string", s)
+      | _ => (.unknown "unexpected host response", s)
+    | .keys keys =>
+      match s.pending with
+      | .bind pending :: rest =>
+        bindStep {s with pending := rest} (BoundFunctions.resume s.boundFunctions pending (.keys keys))
+      | .ownEnumeration pending :: rest =>
+        continueWith .ownEnumeration {s with pending := rest} (OwnEnumeration.resume pending (.keys keys))
+      | .hasOwn k :: rest => (.done (.prim (.bool (keys.contains k))), {s with pending := rest})
+      | .objectAssign pending :: rest =>
+        continueWith .objectAssign {s with pending := rest} (ObjectAssign.resume pending (.keys keys))
+      | .ownNames :: rest =>
+        (.prim (.sparseArray []) (keys.map propertyName), {s with pending := .forward :: rest})
+      | _ => (.unknown "unexpected host keys", s)
+    | .threw v =>
+      match s.pending with
+      | .apply pending :: rest =>
+        continueWith .apply {s with pending := rest} (ApplyArrayLike.resume pending (.threw v))
+      | .bind pending :: rest =>
+        bindStep {s with pending := rest} (BoundFunctions.resume s.boundFunctions pending (.threw v))
+      | .objectAssign pending :: rest =>
+        continueWith .objectAssign {s with pending := rest} (ObjectAssign.resume pending (.threw v))
+      | .ownEnumeration pending :: rest =>
+        continueWith .ownEnumeration {s with pending := rest} (OwnEnumeration.resume pending (.threw v))
+      | _ :: rest => (.throw v, {s with pending := rest})
+      | [] => (.unknown "unexpected host throw", s)
+    | .run code part .. => (.unknown s!"opaque unit {code}, part {part}", s)
+    | .host fn .. => (.unknown s!"unimplemented host constructor {fn}", s)
+
+private theorem stable {origin deployment ref value} (read : pageRead deployment ref = some value) :
+    (page origin deployment).StableRead ref value := by
+  intro s
+  simp [page, read]
+
+/-- The evaluated page is among the worlds admitted by the two CLI promises.
+In particular these host reads stay stable across every host continuation. -/
+theorem page_satisfies (origin : String) (deployment : Deployment) : HostPromise.Worlds promises (page origin deployment) :=
+  promises_of_pageReads (fun h => stable h)
+
+end EditorInit

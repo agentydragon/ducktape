@@ -312,6 +312,20 @@ is native evidence for those observations, not a full initialization proof.
 bbr test //devinfra/js/debundle/lean/integration/excalidraw:{excalidraw_original_editor_browser_smoke,bare_import_browser_test,native_metadata_browser_test}
 ```
 
+### Synchronous editor page
+
+`EditorInit.page` combines the recorded deployment inputs, DOM, React root,
+message channels and listener state into a CoreJS world. Its stable property
+reads satisfy the two host promises used for editor placement. The page test
+runs a React-style listener through bind, apply and registration.
+[Page](EditorInit/Page.lean) · [Listener test](FunctionBindTest.lean)
+
+The pinned startup calls `Error(message)` five times before returning. The page
+gives each call a distinct identity and retains its message. Other properties,
+including `.stack`, require additional host semantics. Errors remain reachable
+after startup, so this replay covers observations through synchronous return.
+[Error observations](https://app.buildbuddy.io/invocation/8f49d5e7-ce54-4ccd-a947-3cb3fce20262)
+
 ### Direct AST lowering for negated initializers
 
 On the same authored placement, adding logical negation and negated number literals to Lean's ESTree lowerer gave these historical counts. Each row counts source units after static imports are removed. The replay predates source-only diagnostics; `externallyLowered` records how many statements came from the supplied CoreJS program.
