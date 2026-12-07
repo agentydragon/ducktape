@@ -295,6 +295,7 @@ import_order:
     - vendor/radix_ui/react_presence/v1_0_0/src/presence
     - vendor/radix_ui/react_tabs/v1_0_2/src/tabs
     - packages/excalidraw/components/spinner
+    - vendor/radix_ui/react_dismissable_layer/v1_1_5/src/dismissable_layer/runtime
   vendor/clsx_lib:
     - clsx
   locale_percentages:
