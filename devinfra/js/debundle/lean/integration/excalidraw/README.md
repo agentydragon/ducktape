@@ -28,11 +28,14 @@ The browser test also compares the published owners with every active module
 YAML. A new placement or readable rename that Lean refuses fails the build.
 Code outside those requests stays in the original chunks.
 
-The [restoration backlog](../../../excalidraw/deferred_placements.md) identifies
-each of the 61 deferred owners and its first blocker on the pinned bundle.
+The [restoration backlog](../../../excalidraw/deferred_placements.md) tracks
+remaining declarations from the original 61 deferred owners. The [strict placement pin](operations_accepted_placements.json) lists
+every accepted owner and source unit.
 Jotai and Zustand both called their store constructor `createStore`. The active
 selectors use `createJotaiStore` and `createZustandStore` to give both bindings
-a distinct readable name within the main chunk.
+a distinct readable name within the main chunk. The interactive and static
+canvas modules likewise use canvas-specific names for their prop selectors
+and comparators.
 
 ### Historical full-spec refusals
 
@@ -71,95 +74,26 @@ and `history` shares one with `App`, so they fail on those owners' refusals.
   and retargeting alone in 14.
 - **Dynamic `import()`, 1 owner.** `components/App`: the class (main unit 1566) contains `import()`.
 
-### Roots: units that cannot move under today's checker
+### Current scope of the older refusals
 
-A unit with `import()` or `import.meta` stays in its chunk. So does every
-non-exported unit that reads it, or whose binding it assigns. Closing over
-that rule gives 309 `main` units and 62 `editor` units.
+The active Excalidraw rule supplies `import-meta-absent-env` for the static HTML
+deployment. Jotai's vanilla owner and part of Zustand's vanilla owner already
+pass. The React bindings still have separate setup-time call and dependency
+obligations. See the [setup-time proof work](../../operations/plans/setup_time_initializers.md)
+and the [current placement trials](../../../excalidraw/deferred_placements.md).
 
-| Root                                                                                                              |                                                                                                                                                                             Owners blocked |
-| ----------------------------------------------------------------------------------------------------------------- | -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------: |
-| bundled jotai `atom`/store: `import.meta.env` checks (`main` units 23–58)                                         |                                                                        17 `main` owners, every component except Card, PickerHeading, HotkeyLabel, ExcalidrawLogo, DragInput, ActionManager |
-| font subsetting: `WorkerPool` reads `import.meta.url`; the lazy `import()` loaders (`editor` 872, 877, 878)       | 12 `editor` owners through `Fonts` → `ExcalidrawFontFace` → `subset-main`: newElement, store, change, restore, clipboard, json, blob, both fonts owners, renderElement, both static scenes |
-| i18n: `setLanguage` assigns `currentLang`/`currentLangData` and reads the `import()` locale map (`main` 817, 825) |                                                                                                                                 `t` alone blocks 13 `main` owners (overlaps the jotai row) |
-| file-system and image loaders (`editor` 354, 357, 1751, 1767)                                                     |                                                                                                                                                                   `data/json`, `data/blob` |
+Operations can relocate literal relative `import()` calls and checks that the
+reparsed output requests the same target. Font subsetting still reaches
+`WorkerPool.create`, which inspects the module's own URL and compares it with
+the worker URL. Its [deployment decision](../../operations/PLAN.md#status-2026-12-06)
+is independent of literal import relocation.
+[Dynamic import contract](../../operations/README.md#dynamic-imports-and-importmeta)
 
-### Remaining blockers, by owners unblocked
-
-**Needs a checker extension**
-
-1. **`import.meta.env` in vendor code.** Blocks 17 `main` owners. Eleven
-   `main` units test `(import.meta.env ? import.meta.env.MODE : void 0) !== "production"`.
-   In this esbuild build `import.meta.env` is undefined in every module, so
-   relocation would not change the result. The checker needs a premise for that. The owner approved this premise, `import-meta-absent-env@1`, as a separate `--host-premise` flag.
-2. **Relocating `import()` and `import.meta.url`.** Blocks 12 `editor` owners
-   (font subsetting), `data/{json,blob}` and the i18n loader. That is 7 `editor`
-   and 1 `main` `import()` sites. Relocation needs the specifier rewritten
-   relative to the new module, and an `import.meta.url` premise for
-   `WorkerPool.create`. The owner has not decided this item; the spec does not claim `workers.ts` or its readers.
-3. **Init-time calls to bundler and intrinsic helpers ("may throw ahead").** The
-   remaining small owners hit these:
-   - `__toESM(require_x())` namespace aliases: 254 in `main`, 5 in `editor`.
-     Every React component has one for `react/jsx-runtime`. Card, PickerHeading,
-     HotkeyLabel and ExcalidrawLogo are refused only for this.
-   - `__commonJS` wrapper creation: 7 in `main`, 9 in `editor`. es6-promise-pool
-     blocks `utils` (65 units); lodash.throttle blocks `scene/Scene`.
-   - `__publicField(C, "f", new WeakMap)` static fields: 3 in `main`, 10 in `editor`.
-     `ElementBounds.boundsCache` blocks `getElementBounds`, and through it scroll,
-     collision, sizeHelpers, resizeElements, snapping and linearElementEditor.
-   - `new Set`/`Map`/`WeakMap`: 11 in `main`, 9 in `editor`, for example
-     analytics' `ALLOWED_CATEGORIES_TO_TRACK`.
-   - Host and intrinsic reads: `navigator.*` (`isAndroid` blocks transformHandles
-     and resizeTest), `devicePixelRatio` (appState), `Symbol.for` (`ORIG_ID`),
-     `"…".toLocaleUpperCase()` (`DUMMY_TEXT` blocks textMeasurements and
-     textWrapping), `new Random(Date.now())` (random) and
-     `getSpecificColorShades` calls (`COLOR_PALETTE`).
-
-   A `browser-page`-style premise for these (like `Math.PI`) covers most of it.
-   The bundler helpers are fixed, local functions and could get a proved summary.
-
-4. **Init-time member read of another live object.** `DEFAULT_ELEMENT_PROPS`
-   reads `COLOR_PALETTE.black` ("not a local allocating declaration"). It blocks
-   appState, newElement and restore.
-5. **Region exposure.** A non-exported declaration cannot move while an earlier
-   residual unit reads it. This blocks `getDiamondPoints` (read by
-   `deconstructDiamondElement`, so `element/utils` stays), `getBoundsFromPoints`
-   and `getLinearElementRotatedBounds` (read by `ElementBounds`),
-   `getCenterForBounds` (so `heading` stays) and `getVisibleElements` (so `scroll`
-   stays). A batch move would avoid it, but batch mode fails on App's `import()`.
-
-**Spec recuts tried** (none kept: each drops correct claims, and none makes
-the owner pass; each refusal points back to a checker item above)
-
-| Recut                                                                                                        | Next refusal                                                                                                                                                            |
-| ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `utils` without `PromisePool` and its `Pool` alias (63 units)                                                | Region exposure of `toBrandedType` (editor 601), even with `math/range` ordered first. [bbr](https://app.buildbuddy.io/invocation/dfbbfe40-9114-46d0-b1dc-bc5258e71f58) |
-| `App` as its contexts and hooks only, without the class and its state                                        | Main unit 75, `__toESM(require_react())`: may throw ahead (item 3). [bbr](https://app.buildbuddy.io/invocation/4241f8b3-fd8e-47bd-9103-2e8f2c510240)                    |
-| `textMeasurements` without `DUMMY_TEXT` and its readers `isMeasureTextSupported` and `getApproxMinLineWidth` | The `charWidth` IIFE: may throw ahead (item 3). [bbr](https://app.buildbuddy.io/invocation/dfbbfe40-9114-46d0-b1dc-bc5258e71f58)                                        |
-
-### CommonJS require thunks stay in the chunk
-
-`ns = __toESM(require_es6_promise_pool())` (editor unit 307) and
-`is = __toESM(require_lodash_throttle())` (306) stay unclaimed in the editor
-chunk. Each is the first call of a lazy CommonJS require thunk, which runs the
-vendor module body. First calls stay pinned because nothing yet proves a
-vendor module body free of observable effects. That is a modeling and proof
-gap; `vendor-proofs-design` is designing proven vendor-function summaries.
-
-- **`utils`** is refused only for `ns`: `PromisePool` reads it lazily, in its
-  constructor. A lazy read of a binding left in the chunk is still a refused
-  back edge ([no back edges](#full-spec-refusals)). Lazy cycles are admitted
-  only between moved owners.
-- **`scene/Scene`** is refused for four unclaimed Scene.ts helpers
-  (`getNonDeletedElements`, `validateIndicesThrottled`, `hashSelectionOpts`,
-  `isIdKey`; units 1688–1691). Claiming them would not help yet:
-  `validateIndicesThrottled = throttle(…)` reads `is` eagerly at module
-  initialization.
-
-Unblocking `utils` needs either a proof that es6-promise-pool's module body is
-effect-free, after which `ns` gets its own owner, or a policy decision on lazy
-reads of chunk bindings. `Scene` needs the lodash.throttle proof, because its
-read of `is` is eager.
+The first calls of the PromisePool and lodash.throttle CommonJS require
+thunks stay in the editor chunk and execute their vendor bodies there.
+`PromisePool` reads its alias in the constructor. `validateIndicesThrottled`
+reads its alias eagerly. These two cases remain subject to the
+[no-back-edge rule](../../operations/README.md#no-back-edges).
 
 ## Diagnostic census
 
