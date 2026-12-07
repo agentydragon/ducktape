@@ -71,6 +71,7 @@ class CentralSamplerProps:
     executor_cleanup_timeout_seconds: int | None = None
     interrupt_cleanup_timeout_seconds: int | None = None
     history_export_timeout_seconds: int | None = None
+    effect_journal_timeout_seconds: int | None = None
     provider_response_header_timeout_seconds: int | None = None
     provider_idle_timeout_seconds: int | None = None
     provider_retry_initial_backoff_seconds: int | None = None

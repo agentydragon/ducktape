@@ -3777,6 +3777,7 @@ data:
       "provider_capacity_retry_window_seconds": 600,
       "provider_attempt_budget": 10,
       "rpc_timeout_seconds": 30,
+      "effect_journal_timeout_seconds": 30,
       "executor_initialize_timeout_seconds": 30,
       "shutdown_drain_seconds": 40,
       "shutdown_budget_seconds": 55,

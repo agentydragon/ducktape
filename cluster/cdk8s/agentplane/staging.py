@@ -647,6 +647,7 @@ def environment(*, identity_catalog: bool) -> Environment:
             },
             max_live_sessions=32,
             rpc_timeout_seconds=30,
+            effect_journal_timeout_seconds=30,
             lease_seconds=60,
         ),
         settle_deltas=True,
