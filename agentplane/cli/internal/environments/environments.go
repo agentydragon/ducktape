@@ -93,14 +93,9 @@ func resumeFailure(ctx context.Context, err error) error {
 					}
 					if typed.GetState() == environmentlifecyclepb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN {
 						failure.Exit = invocation.ExitExecutionUnknown
-						failure.Message = "resume outcome is unknown; refresh the exact environment and use only its current resume token for any new explicit request"
 					}
 				}
 			}
-		}
-		if failure.Ambiguous() {
-			failure.Exit = invocation.ExitExecutionUnknown
-			failure.Message = "resume outcome is unknown; refresh the exact environment and use only its current resume token for any new explicit request"
 		}
 		if detailError != nil {
 			failure.Message += "; " + detailError.Error()

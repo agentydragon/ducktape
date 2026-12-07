@@ -3,12 +3,9 @@ package actions
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionstate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
@@ -18,10 +15,6 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/structpb"
 )
-
-// recoveryTimeout bounds the one lookup that follows a submit whose response was lost. It is its
-// own budget because the deadline may be what lost the response.
-const recoveryTimeout = 10 * time.Second
 
 const actionsHelp = `Live commands call the generated ActionService client (AGENTPLANE_ACTIONS_URL; optional AGENTPLANE_ACTIONS_CREDENTIAL bearer).
 
@@ -273,10 +266,10 @@ the Action's current schema; read it first with show. --title is one line for th
 --description adds detail.
 
 Without --key a random idempotency key is generated and written to stderr before submission. A repeated
-key is refused (exit 4), so the key is the only handle on a request whose response is lost: retry a
-failed submit with --key KEY, never without it, and recover with "get --key KEY". The CLI sends one
-submission per key. If the response is lost it looks the key up once: found, it carries on as if the response
-had arrived; not found, it exits 15 (never resubmit; look again later).
+key is refused (exit 4), so the key is the handle on a request whose response is lost. Recover
+with "get --key KEY" before considering another submission. The CLI sends one
+submission per key. If the response is lost, check the key with "get --key KEY" before deciding
+what to do; an absent request may still be in flight.
 
 Without --wait it prints the receipt and exits 0 once the request is recorded, whatever its state.
 --wait then follows WatchActionRequest, with its options and exit codes.`,
@@ -355,49 +348,17 @@ func (a *commands) readArguments(spec string) (*structpb.Struct, error) {
 	return structpb.NewStruct(object)
 }
 
-// post makes the one submission. A failure that may have committed it is followed by one lookup under the same key.
+// post makes one submission and returns the RPC failure without inferring its outcome.
 func (a *commands) post(ctx context.Context, client action_servicepb.ActionServiceClient, request *action_servicepb.SubmitActionRequestRequest) (*action_servicepb.ActionRequest, error) {
 	response, err := client.SubmitActionRequest(ctx, request)
-	if err == nil {
-		created, parseErr := checkedReceipt(response.GetActionRequest())
-		if parseErr == nil {
-			return created, nil
-		}
-		unreadable := invocation.ClientFailure(invocation.ExitRefused, "INTERNAL", "%v", parseErr)
-		unreadable.Sent = true
-		err = unreadable
-	} else {
-		err = invocation.GRPCFailure(ctx, err)
+	if err != nil {
+		return nil, invocation.GRPCFailure(ctx, err)
 	}
-	var failed *invocation.Failure
-	if !errors.As(err, &failed) {
-		return nil, err
+	created, err := checkedReceipt(response.GetActionRequest())
+	if err != nil {
+		return nil, invocation.ClientFailure(invocation.ExitRefused, "INTERNAL", "%v", err)
 	}
-	switch {
-	case failed.Exit == invocation.ExitConflict:
-		failed.Message = fmt.Sprintf("%s; idempotency key %s is in use: read that request with `agentplane actions get --key %s`",
-			failed.Message, request.GetIdempotencyKey(), request.GetIdempotencyKey())
-	case failed.Ambiguous():
-		lookup, cancel := context.WithTimeout(a.Context(), recoveryTimeout)
-		defer cancel()
-		found, lookupErr := lookupByKey(lookup, client, request.GetIdempotencyKey())
-		if errors.Is(lookupErr, invocation.ErrInterrupted) {
-			return nil, lookupErr
-		}
-		if lookupErr == nil {
-			return found, nil
-		}
-		var lookupFailure *invocation.Failure
-		if errors.As(lookupErr, &lookupFailure) && lookupFailure.Code == "NOT_FOUND" {
-			failed.Exit = invocation.ExitSubmitLost
-			failed.Message = fmt.Sprintf("%s; a lookup by the key found no request: look again later with `agentplane actions get --key %s`, and do not resubmit",
-				failed.Message, request.GetIdempotencyKey())
-			return nil, failed
-		}
-		return nil, invocation.ClientFailure(invocation.ExitTransient, failed.Code, "%s; submission outcome is unknown because lookup by the same key failed (%v): check `agentplane actions get --key %s` before retrying",
-			failed.Message, lookupErr, request.GetIdempotencyKey())
-	}
-	return nil, failed
+	return created, nil
 }
 
 func actionState(value string) (action_servicepb.ActionState, error) {

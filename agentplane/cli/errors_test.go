@@ -50,8 +50,8 @@ func TestGRPCFailuresMapToExitCodes(t *testing.T) {
 				t.Fatalf("exit %d, stdout %q, calls %+v; want exit %d after one RPC", code, stdout, fake.callLog(), tc.wantExit)
 			}
 			got := errorOf(t, stderr)
-			if got.Code != rpcCode.Code_name[int32(tc.code)] || got.Source != "service" || got.HTTPStatus != nil || !strings.Contains(got.Message, "test service refusal") {
-				t.Errorf("envelope %+v; want %s from service without an HTTP status", got, tc.code)
+			if got.Code != rpcCode.Code_name[int32(tc.code)] || got.Source != "grpc" || !strings.Contains(got.Message, "test service refusal") {
+				t.Errorf("envelope %+v; want %s from service with its gRPC status", got, tc.code)
 			}
 			if tc.code == codes.DeadlineExceeded && !strings.Contains(got.Message, "/agentplane.action_service.ActionService/GetActionRequest") {
 				t.Errorf("deadline error does not name the RPC: %q", got.Message)
@@ -85,8 +85,8 @@ func TestUnreachableServiceExitsTransient(t *testing.T) {
 	_ = listener.Close()
 	code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "get", missingID, "--json")
 	got := errorOf(t, stderr)
-	if code != invocation.ExitTransient || stdout != "" || got.Code != "UNAVAILABLE" || got.Source != "client" || got.HTTPStatus != nil {
-		t.Errorf("exit %d, stdout %q, envelope %+v; want exit 3 with UNAVAILABLE from the client", code, stdout, got)
+	if code != invocation.ExitTransient || stdout != "" || got.Code != "UNAVAILABLE" || got.Source != "grpc" {
+		t.Errorf("exit %d, stdout %q, envelope %+v; want exit 3 with UNAVAILABLE from gRPC", code, stdout, got)
 	}
 }
 
@@ -218,7 +218,7 @@ func TestGRPCConnectRefusalPreservesProxySourceAndReason(t *testing.T) {
 	if os.Getenv("AGENTPLANE_CLI_PROXY_CHILD") == "1" {
 		code, stdout, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_ACTIONS_URL")), "actions", "groups", "--json")
 		got := errorOf(t, stderr)
-		if code != invocation.ExitTransient || stdout != "" || got.Source != "client" || got.Reason != nil || !strings.Contains(got.Message, "no-rule") {
+		if code != invocation.ExitTransient || stdout != "" || got.Source != "grpc" || !strings.Contains(got.Message, "no-rule") {
 			t.Fatalf("exit %d, stdout %q, error %+v; want the egress CONNECT refusal", code, stdout, got)
 		}
 		return
@@ -247,7 +247,7 @@ func TestGRPCConnectRefusalShowsEgressDetailInTransportMessage(t *testing.T) {
 	if os.Getenv("AGENTPLANE_CLI_PROXY_CHILD") == "1" {
 		code, _, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_ACTIONS_URL")), "actions", "groups", "--json")
 		got := errorOf(t, stderr)
-		if code != invocation.ExitTransient || got.Source != "client" || got.Reason != nil || (!strings.Contains(got.Message, diagnostics.DestinationConnect) || !strings.Contains(got.Message, diagnostics.ConnectionRefused)) {
+		if code != invocation.ExitTransient || got.Source != "grpc" || (!strings.Contains(got.Message, diagnostics.DestinationConnect) || !strings.Contains(got.Message, diagnostics.ConnectionRefused)) {
 			t.Fatalf("exit %d, error %+v; want CONNECT detail in transport message", code, got)
 		}
 		return

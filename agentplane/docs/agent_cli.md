@@ -3,8 +3,8 @@
 `agentplane` ([`cli/`](../cli/)) is a Go command an agent runs from its shell to call the generated
 Action Service, Session Dispatcher, Environment Discovery/Lifecycle, History Service, Notification Service
 and Egress rules gRPC APIs. It adds no authority or state and no backend logic. What it takes off each agent
-is the part `curl` leaves to every model turn: JSON quoting, the idempotency and recovery protocol, long
-waits, telling an egress refusal from a service refusal, and exit status. `agentplane --help` is what an
+is the part `curl` leaves to every model turn: JSON quoting, idempotency keys, long
+waits, and exit status. `agentplane --help` is what an
 agent reads first; each command's `--help` says what it wraps and the exit codes that matter.
 For the end-to-end child Session workflow, read the Actions
 [Session delegation guide](../action_service/docs/agents/session_delegation.md) with
@@ -229,7 +229,7 @@ Credential scope:
 Action, Session, Notification and Egress RPC failures use the returned gRPC status code and message.
 The proxy and sidecar use a single JSON `X-Agentplane-Egress` header on HTTP refusals
 ([egress spec](../egress/SPEC.md)). Error envelopes use the same
-gRPC status vocabulary; gRPC calls leave `http_status` null. They appear
+gRPC status vocabulary. They appear
 as one line of JSON on stderr under `--json`:
 
 ```json
@@ -237,18 +237,16 @@ as one line of JSON on stderr under `--json`:
   "error": {
     "code": "NOT_FOUND",
     "message": "action request not found",
-    "source": "service",
-    "http_status": null,
-    "reason": null,
+    "source": "grpc",
     "retry_after_seconds": null
   }
 }
 ```
 
-`source` is `service` or `client` (the CLI itself: usage, configuration, or a lost
-connection). Direct HTTP callers can decode the diagnostic header as JSON. For gRPC CONNECT
-failures, grpc-go embeds the response headers in its transport error message; the CLI preserves
-that message, reports `source` as `client`, and leaves `reason` null. In text mode the same fields
+`source` is `grpc` for gRPC failures, whose status and message may originate in the service or
+its transport, or `client` for CLI errors. Direct HTTP callers can decode the diagnostic header
+as JSON. grpc-go can embed a CONNECT refusal, including headers and body, in its transport error
+message. The CLI preserves that message. In text mode the same fields
 print as one line. `retry_after_seconds` is the `google.rpc.RetryInfo` delay.
 `NOT_FOUND` exits `5`; `ALREADY_EXISTS` and `ABORTED` exit `4`; `RESOURCE_EXHAUSTED`,
 `UNAVAILABLE` and `DEADLINE_EXCEEDED` exit `3`; other service errors exit `1`.
@@ -287,15 +285,14 @@ A group defines outcome codes only for answers the caller must branch on, from `
 allocated once and never reused, so a script's `case` on an exit status means the same thing whichever
 group it called. `notifications` and `egress` define none. The `actions` outcomes:
 
-| Exit | Meaning                                                                     | Next step                              |
-| ---- | --------------------------------------------------------------------------- | -------------------------------------- |
-| `11` | Denied.                                                                     | Report the Decision note.              |
-| `12` | Failed without a result.                                                    | Report `execution.error`.              |
-| `13` | Cancelled.                                                                  |                                        |
-| `14` | `execution_unknown`.                                                        | Check the effects; never replay.       |
-| `15` | `submit`: the response was lost and a lookup by the same key found nothing. | Run `get --key` later; never resubmit. |
-| `16` | `cancel`: `too_late`; dispatch was already claimed.                         | Follow the original to its outcome.    |
-| `17` | `cancel`: `already_finished`.                                               | Read the original; do not repeat work. |
+| Exit | Meaning                                             | Next step                              |
+| ---- | --------------------------------------------------- | -------------------------------------- |
+| `11` | Denied.                                             | Report the Decision note.              |
+| `12` | Failed without a result.                            | Report `execution.error`.              |
+| `13` | Cancelled.                                          |                                        |
+| `14` | `execution_unknown`.                                | Check the effects; never replay.       |
+| `16` | `cancel`: `too_late`; dispatch was already claimed. | Follow the original to its outcome.    |
+| `17` | `cancel`: `already_finished`.                       | Read the original; do not repeat work. |
 
 `cancel` exits `0` only for `cancelled` and `already_cancelled`: exit `0` is the condition under which
 the [recovery guide](../action_service/docs/agents/recovery.md) allows an independent alternative.
@@ -305,18 +302,14 @@ the [recovery guide](../action_service/docs/agents/recovery.md) allows an indepe
 `--key` is optional. Absent, the CLI generates a random UUID and writes it to stderr before sending the
 `POST` (`idempotency key: KEY`, or `{"idempotency_key": "KEY"}` under `--json`), so a killed process
 leaves it in the captured stderr; the receipt on stdout carries it too. A repeated key is refused, so the
-key is the only handle on a request whose response is lost: a caller retrying a failed `submit` passes
-the printed key as `--key`, and a retry without it is a new request. The CLI never sends a second `POST`
+key is the handle on a request whose response is lost: use the printed key with `get --key`
+to investigate before considering another submission. The CLI never sends a second `POST`
 for a key.
 
-- `ALREADY_EXISTS` on `SubmitActionRequest` exits `4`. The text says the key is in use and names
-  `get --key`.
-- After a failure that may have left the RPC committed (`UNAVAILABLE`, `DEADLINE_EXCEEDED`, or an
-  unreadable response), the CLI makes **one** lookup by the same key, under its own 10 s budget because
-  the command deadline may be what lost the response. Found: it carries on as if the response had
-  arrived. A successful lookup with no request exits `15`; if the lookup itself fails, the CLI reports
-  a transient unknown outcome and tells the caller to check `get --key`. Admission may still be
-  running, so absence is not proof; the caller looks again later. The CLI does not resubmit.
+- `ALREADY_EXISTS` on `SubmitActionRequest` exits `4`. Use `get --key` to inspect the existing request.
+- A failed submission returns its error without looking up the key or retrying. The caller can
+  use `get --key` to investigate; an absent request is not proof it will never arrive. The CLI does
+  not resubmit.
 - `--wait` submits once, then watches the returned receipt ID under the same command deadline. A receipt
   that already satisfies the condition is not watched again.
 

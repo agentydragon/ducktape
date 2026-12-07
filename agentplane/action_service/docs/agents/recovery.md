@@ -7,9 +7,8 @@ Keep the request ID and original idempotency key until the task is settled.
 ## Lost submission response
 
 Find the original request with `agentplane actions get --key KEY`, using the original key. A repeated
-submission is refused; neither a retry nor a new key recovers the response. After a lost response
-`agentplane actions submit` makes one such lookup itself and exits `15` when it finds nothing; run
-`get --key` later and never resubmit. Admission can still be running when a lookup initially finds
+submission is refused; neither a retry nor a new key recovers the response. After a lost response, `agentplane actions submit` reports the error without a lookup; run
+`get --key` using the original key and never resubmit. Admission can still be running when a lookup initially finds
 nothing: use a bounded lookup of the same key and report unresolved submission rather than issuing
 another operation.
 
