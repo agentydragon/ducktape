@@ -60,13 +60,13 @@ import_order:
     - packages/excalidraw/binaryheap
     - packages/utils/withinbounds
     - packages/utils/bbox
-    - packages/excalidraw/frame
     - packages/excalidraw/scene/selection
     - packages/excalidraw/snapping
     - packages/excalidraw/actions/register
     - packages/excalidraw/cursor
     - packages/excalidraw/element/binding
     - packages/excalidraw/element/textelement
+    - packages/excalidraw/frame
     - packages/excalidraw/element/showselectedshapeactions
     - packages/excalidraw/element/elementlink
     - packages/excalidraw/fonts/cascadia/index
