@@ -251,6 +251,12 @@ frame checks at every temporary crossing. An intervening call through the class
 or function, or handing it to an opaque consumer, can expose the captured
 cell and prevent the move. [Prefix capture cases](capture_group_test.mjs)
 
+The checker can apply the same postponement during a temporary exchange
+when its region witness names another observer in the prefix or crossed
+window. It checks up to three successive capture witnesses per proof branch.
+The leaf exchanges still require the ordinary completion and frame proofs.
+[Prefix and crossed capture fixture](fixtures/prefix_and_crossed_capture/)
+
 A hoisted function's declaration step can sit in the crossed window while its
 closure already points into the moved region. The checker can omit inert steps
 from the frame check: linking installed those closures in both programs, and
@@ -287,13 +293,16 @@ ahead when Lean knows the value in both schedules
 to its own data property, and the last lookup must return a primitive literal.
 For a two-hop read, the first property must hold a second record literal with
 distinct static keys. The proof substitutes the same value at the same evaluator
-depth in both schedules. A write or call that can reach the receiver invalidates
-the recorded facts. For a refused read with one receiver, the checker can
+depth in both schedules. For a refused read with one receiver, the checker can
 keep a flat record's primitive fields across an effectful call. It checks
 that the binding and new record belong to the same region, that the initial
 heap and host have no references into it from outside, and that intervening
 units cannot access it. A closure that escapes with the binding prevents this
-proof. A getter or a prototype lookup supplies no
+proof. Under `standard-globals`, an intervening
+`new Set([o.k])` can preserve those facts. Lean checks the arguments against
+the actual prefix, then uses the intrinsic constructor’s heap effect on
+normal completion. The constructor still runs its iterator and adder checks.
+A getter or a prototype lookup supplies no
 own data descriptor. A lexical declaration also needs an allocated binding cell. Every statement
 preserves the presence of cells allocated by linking, including across opaque calls.
 The proof uses replacements that match by unit identity, syntax and linked
@@ -305,6 +314,12 @@ It checks that the fresh record omits the key, that its prototype is the
 null-terminated intrinsic root, and that the root lacks the key. The explicit
 `object-prototype-own-absent:<key>` promise preserves that last fact through
 the crossed prefix. A promise for another key cannot justify the read.
+The same receiver facts decide `"key" in record`. A known own primitive
+field, including one containing `undefined`, proves presence without a host
+promise. A missing field needs the matching prototype-key promise. In
+`"key" in record ? a : b`, a primitive literal in the selected branch
+suffices. The other branch can contain a throwing call. The projected guard
+and result preserve the source evaluator's fuel boundaries.
 The
 [stable member read fixture](fixtures/stable_member_read/) moves
 `chosen = sizes.large` past a host call.

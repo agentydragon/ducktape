@@ -2,7 +2,7 @@
 
 Goal: move a declaration whose initializer reads `o.k` (`o` bound to an allocation-only record literal) ahead of units it follows, across any unit that cannot reach `o`'s region. Real proofs only: no `sorry`, axioms or new trusted premises.
 
-Current behavior: [operations README](../README.md). For a single receiver with a flat, primitive-valued literal initializer, the checker can retain the exact fields across an effectful unit whose scope and reachable heap exclude the receiver's region.
+Current behavior: [operations README](../README.md). For a single receiver with a flat, primitive-valued literal initializer, the checker can retain the exact fields across an effectful unit whose scope and reachable heap exclude the receiver's region. An intrinsic Set constructor can also establish `Extends` under `standard-globals`.
 
 ## Remaining region checks
 

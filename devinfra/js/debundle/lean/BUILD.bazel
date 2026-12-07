@@ -889,6 +889,15 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_set_constructor_frame",
+    srcs = ["EsmSplit/CoreJS/SetConstructorFrame.lean"],
+    deps = [
+        ":corejs_frame",
+        ":corejs_host_promise",
+    ],
+)
+
+lean_library(
     name = "corejs_prefix_projection",
     srcs = ["EsmSplit/CoreJS/PrefixProjection.lean"],
     deps = [
@@ -902,6 +911,7 @@ lean_library(
         ":corejs_move",
         ":corejs_property_read_footprint",
         ":corejs_record_origin",
+        ":corejs_set_constructor_frame",
         ":corejs_string_initializer",
     ],
 )

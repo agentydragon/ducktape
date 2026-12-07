@@ -8,7 +8,6 @@ Run explicitly with ANTHROPIC_API_KEY available to the test action:
 import asyncio
 import json
 import os
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -42,7 +41,6 @@ from agentplane.sampler.testing import (
 )
 from agentplane.sampler.testing_store import IntentSnapshot, Store
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
-from testing.sqlalchemy_engines import postgres_async_engine
 
 # gazelle:include_dep //agentplane/sampler:testing_fixtures
 pytest_plugins = ("agentplane.sampler.testing_fixtures",)
@@ -53,12 +51,6 @@ FOLLOW_SECONDS = TURN_TIMEOUT_SECONDS + 30
 ROUTE = "anthropic-live"
 DEFAULT_MODEL = "claude-haiku-5-5"
 BASE_URL = "https://api.anthropic.com"
-
-
-@dataclass(frozen=True)
-class SessionState:
-    blocked: bool
-    intents: list[IntentSnapshot]
 
 
 async def wait_applied(stub: SamplerTestClient, session_id: str, command_id: str) -> None:
@@ -192,7 +184,7 @@ def blocks_with_type(response: dict[str, Any], kind: str) -> list[dict[str, Any]
 
 @pytest.mark.live_openai_api(credential_env="ANTHROPIC_API_KEY")
 async def test_live_anthropic_exec_compaction_restart_and_signed_thinking_replay(
-    database_url: str, execution_target: str, codex_binary: str, code_mode_host: str, tmp_path: Path
+    database_url: str, store: Store, execution_target: str, codex_binary: str, code_mode_host: str, tmp_path: Path
 ) -> None:
     model = os.environ.get("ANTHROPIC_MODEL", DEFAULT_MODEL)
     base = settings(
@@ -256,9 +248,8 @@ async def test_live_anthropic_exec_compaction_restart_and_signed_thinking_replay
         assert third.completed.status == event_pb2.TURN_STATUS_COMPLETED, third.completed.error
         assert any(fact_token in text for text in third.assistant_text), third.assistant_text
 
-        precompact = await sampler_session(request.session_id, database_url)
-        assert not precompact.blocked
-        first_request = request_for_user_marker(precompact.intents, first_marker)
+        precompact_intents = await store.unblocked_intents(request.session_id)
+        first_request = request_for_user_marker(precompact_intents, first_marker)
         first_body = body_of(first_request)
         assert first_body["stream"] is True
         exec_tools = [tool for tool in first_body.get("tools", []) if tool.get("name") == "exec"]
@@ -307,7 +298,7 @@ async def test_live_anthropic_exec_compaction_restart_and_signed_thinking_replay
         assert first_response.get("stop_reason") == "tool_use"
 
         later_bodies = [
-            body_of(intent) for intent in sampling_intents(precompact.intents) if intent.id != first_request.id
+            body_of(intent) for intent in sampling_intents(precompact_intents) if intent.id != first_request.id
         ]
         assert any(
             any(
@@ -319,8 +310,8 @@ async def test_live_anthropic_exec_compaction_restart_and_signed_thinking_replay
             for body in later_bodies
         ), "full tool result was not present in the following provider request"
 
-        second_request = request_for_user_marker(precompact.intents, second_marker)
-        third_request = request_for_user_marker(precompact.intents, third_marker)
+        second_request = request_for_user_marker(precompact_intents, second_marker)
+        third_request = request_for_user_marker(precompact_intents, third_marker)
         assert body_of(second_request).get("output_config", {}).get("effort") == "low"
         assert body_of(third_request).get("output_config", {}).get("effort") == "low"
         assert body_of(first_request).get("diagnostics", {}).get("previous_message_id") is None
@@ -336,8 +327,8 @@ async def test_live_anthropic_exec_compaction_restart_and_signed_thinking_replay
             sampler_admin_pb2.CompactRequest(session_id=request.session_id, command_id="anthropic-compact"), timeout=10
         )
         await wait_applied(stub, request.session_id, "anthropic-compact")
-        compacted = await sampler_session(request.session_id, database_url)
-        compact_intents = [intent for intent in compacted.intents if intent.request.get("kind") == "compaction"]
+        compacted_intents = await store.unblocked_intents(request.session_id)
+        compact_intents = [intent for intent in compacted_intents if intent.request.get("kind") == "compaction"]
         assert compact_intents, "manual compaction did not retain its provider request/result"
         compact_intent = compact_intents[-1]
         compact_body = body_of(compact_intent)
@@ -356,7 +347,6 @@ async def test_live_anthropic_exec_compaction_restart_and_signed_thinking_replay
         assert isinstance(compaction_block.get("signature"), str)
         assert compaction_block["signature"]
         assert compact_response.get("stop_reason") == "compaction"
-        assert not compacted.blocked
 
     async with service(config) as stub:
         await submit_input(
@@ -368,15 +358,14 @@ async def test_live_anthropic_exec_compaction_restart_and_signed_thinking_replay
             timeout_s=10,
         )
         resumed = await follow_turn(stub, request.session_id, "anthropic-resume", timeout_s=FOLLOW_SECONDS)
-        state = await sampler_session(request.session_id, database_url)
+        intents = await store.unblocked_intents(request.session_id)
 
     assert resumed.completed.status == event_pb2.TURN_STATUS_COMPLETED, resumed.completed.error
     assert any(fact_token in text for text in resumed.assistant_text), resumed.assistant_text
     assert any(token in text for text in resumed.assistant_text), resumed.assistant_text
-    assert not state.blocked
     resumed_requests = [
         intent
-        for intent in sampling_intents(state.intents)
+        for intent in sampling_intents(intents)
         if resumed_marker in json.dumps(body_of(intent).get("messages", []), sort_keys=True)
     ]
     assert resumed_requests, "restart continuation did not send a provider request"
@@ -419,7 +408,7 @@ async def test_live_anthropic_exec_compaction_restart_and_signed_thinking_replay
 
     resumed_calls = [
         intent
-        for intent in state.intents
+        for intent in intents
         if intent.request.get("kind") == "tool"
         and "exec_command" in json.dumps(intent.request.get("tool_name"))
         and intent.result is not None
@@ -429,7 +418,7 @@ async def test_live_anthropic_exec_compaction_restart_and_signed_thinking_replay
 
 @pytest.mark.live_openai_api(credential_env="ANTHROPIC_API_KEY")
 async def test_live_anthropic_prompt_cache_survives_effort_change(
-    database_url: str, execution_target: str, codex_binary: str, code_mode_host: str, tmp_path: Path
+    database_url: str, store: Store, execution_target: str, codex_binary: str, code_mode_host: str, tmp_path: Path
 ) -> None:
     model = os.environ.get("ANTHROPIC_MODEL", DEFAULT_MODEL)
     base = settings(
@@ -463,12 +452,11 @@ async def test_live_anthropic_prompt_cache_survives_effort_change(
             stub, request.session_id, "cache-third", f"{markers[2]}: reply READY once more.", timeout_s=FOLLOW_SECONDS
         )
         assert third.completed.status == event_pb2.TURN_STATUS_COMPLETED, third.completed.error
-        state = await sampler_session(request.session_id, database_url)
+        intents = await store.unblocked_intents(request.session_id)
 
-    assert not state.blocked
-    first_request = request_for_user_marker(state.intents, markers[0])
-    second_request = request_for_user_marker(state.intents, markers[1])
-    third_request = request_for_user_marker(state.intents, markers[2])
+    first_request = request_for_user_marker(intents, markers[0])
+    second_request = request_for_user_marker(intents, markers[1])
+    third_request = request_for_user_marker(intents, markers[2])
     first_body, second_body, third_body = map(body_of, (first_request, second_request, third_request))
     assert first_body["system"], "ordinary sampler instructions were omitted"
     for body in (first_body, second_body, third_body):
@@ -505,7 +493,7 @@ async def test_live_anthropic_prompt_cache_survives_effort_change(
 
 @pytest.mark.live_openai_api(credential_env="ANTHROPIC_API_KEY")
 async def test_live_anthropic_automatic_compaction_resumes_sampling(
-    database_url: str, execution_target: str, codex_binary: str, code_mode_host: str, tmp_path: Path
+    database_url: str, store: Store, execution_target: str, codex_binary: str, code_mode_host: str, tmp_path: Path
 ) -> None:
     model = os.environ.get("ANTHROPIC_MODEL", DEFAULT_MODEL)
     base = settings(
@@ -544,11 +532,10 @@ async def test_live_anthropic_automatic_compaction_resumes_sampling(
             timeout_s=FOLLOW_SECONDS,
         )
         assert second.completed.status == event_pb2.TURN_STATUS_COMPLETED, second.completed.error
-        state = await sampler_session(request.session_id, database_url)
+        intents = await store.unblocked_intents(request.session_id)
 
-    assert not state.blocked
-    first_request = request_for_user_marker(state.intents, initial_marker)
-    compaction_intents = [intent for intent in state.intents if intent.request.get("kind") == "compaction"]
+    first_request = request_for_user_marker(intents, initial_marker)
+    compaction_intents = [intent for intent in intents if intent.request.get("kind") == "compaction"]
     assert compaction_intents, "low Anthropic token threshold did not trigger automatic compaction"
     compaction_intent = compaction_intents[-1]
     compaction_body = body_of(compaction_intent)
@@ -566,7 +553,7 @@ async def test_live_anthropic_automatic_compaction_resumes_sampling(
     assert compaction_response.get("content") == [compaction_block]
 
     sampling_after_compaction = []
-    for intent in sampling_intents(state.intents):
+    for intent in sampling_intents(intents):
         if intent.id == first_request.id:
             continue
         body = body_of(intent)
@@ -583,12 +570,6 @@ async def test_live_anthropic_automatic_compaction_resumes_sampling(
         "automatic compaction did not shrink the serialized active model context"
     )
     assert any(fact.rsplit(maxsplit=1)[-1] in text for text in second.assistant_text), second.assistant_text
-
-
-async def sampler_session(session_id: str, database_url: str) -> SessionState:
-    async with postgres_async_engine(database_url) as engine:
-        store = Store(engine)
-        return SessionState(blocked=(await store.get_session(session_id)).blocked, intents=await store.intents())
 
 
 def context_size(value: Any) -> int:

@@ -187,3 +187,25 @@ for (const [name, source, units] of [
     assert.equal(checkMove(source, units, 1).status, "rejected");
   });
 }
+
+test("membership distinguishes an own undefined field from an absent field", () => {
+  const promise = ["--host-promise", "object-prototype-own-absent:key"];
+  for (const [fields, branch, args] of [
+    ["key: undefined", '("key" in props) ? 7 : fail()', []],
+    ["size: 24", '("key" in props) ? fail() : 7', promise],
+    ["size: 24", '"key" in props', promise],
+  ]) {
+    const source = `report(0); var props = { ${fields} }; var chosen = ${branch}; export { chosen };`;
+    assert.equal(checkMove(source, [1, 2], 0, args).status, "accepted");
+  }
+  for (const [record, intervening, args] of [
+    ["{}", "", []],
+    ["{ __proto__: { key: 1 } }", "", promise],
+    ["{}", "publish(props);", promise],
+    ["{ key: undefined }", "", promise],
+  ]) {
+    const source = `report(0); var props = ${record}; ${intervening}
+      var chosen = "key" in props ? fail() : 7; export { chosen };`;
+    assert.equal(checkMove(source, [1, intervening ? 3 : 2], 1, args).status, "rejected");
+  }
+});

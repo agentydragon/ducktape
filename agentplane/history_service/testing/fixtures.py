@@ -5,14 +5,12 @@ importing conftest imports beside them with `policy_controllers`, and resolve Id
 namespace.
 """
 
-import asyncio
 from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from contextlib import AbstractAsyncContextManager
 from pathlib import Path
 
 import pytest
 import pytest_asyncio
-import yaml
 
 from agentplane.history_service.testing.go_service import (
     WRITER,
@@ -24,18 +22,16 @@ from agentplane.history_service.testing.history import History, scripted_history
 from agentplane.net.peertls.config import HISTORY_SERVICE_URI
 from agentplane.policy_controller.testing.fixtures import run_policy_controllers
 from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
-from agentplane.testing.certificate_crd import certificate_crd_path
+from agentplane.testing.certificate_crd import install_certificate_crd
 from agentplane.testing.electric_role import ensure_electric_role
-from agentplane.testing.kubernetes_apiserver import KubernetesApiServer, kubernetes_api
+from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from testing.postgres import DatabaseClones, DatabaseNames, PostgresDatabaseTemplate
 
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session")
 async def history_certificate_crd(kubeconfig: Path) -> None:
     """Install the Certificate CRD needed when a fixture Policy Controller issues a History workload SVID."""
-    definition = yaml.safe_load(await asyncio.to_thread(certificate_crd_path().read_text))
-    async with kubernetes_api(kubeconfig) as api:
-        await api.install_crds(definition)
+    await install_certificate_crd(kubeconfig)
 
 
 @pytest.fixture(name="policy_controllers")

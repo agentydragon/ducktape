@@ -55,6 +55,11 @@ class Cluster:
             raise RuntimeError(f"kubectl {' '.join(args)}: {stderr.decode()}")
         return stdout.decode().strip()
 
+    async def get_object(self, kind: str, name: str) -> dict:
+        decoded = json.loads(await self.kubectl("get", kind, name, "-o", "json"))
+        assert isinstance(decoded, dict)
+        return decoded
+
     async def wait_for_rollout(self, deployment: str) -> None:
         await self.kubectl("rollout", "status", deployment, "--timeout=120s")
 
