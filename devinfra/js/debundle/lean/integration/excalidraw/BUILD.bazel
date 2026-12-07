@@ -143,6 +143,7 @@ js_test(
     name = "icon_jsx_footprint_test",
     data = [
         "//devinfra/js/debundle/excalidraw:bundle",
+        "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean/translation:parser",
         "//devinfra/js/debundle/lean/translation:scope_metadata",
     ],

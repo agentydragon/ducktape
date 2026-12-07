@@ -41,6 +41,40 @@ Start with editor 682, `PlusPromoIcon`, which builds JSX children and passes the
 
 Validate each rule against a positive corpus slice and a crossed effect that observes a different first exception. The bounds-cache control already demonstrates the danger. Advancing editor 1250 across a field installation lets a callback reach a throwing getter. The original throws `TypeError` and the reordered program throws `RangeError`. Keep this refusal and measure how many of the 179 icon placements pass the full checker after each rule. [Executable counterexample](../lean/integration/excalidraw/bounds_cache_write_test.mjs)
 
+#### Icon factory and ShapeCache in the nine-chunk layout
+
+At `78e5390a38`, advancing editor 682 (`PlusPromoIcon`) into the existing
+icons module puts its initializer before editor 675. That earlier unit installs
+the ShapeCache static fields. In the Operations refusal they appear as linked
+units 2351 and 2344 respectively. The [pinned runtime test](../lean/integration/excalidraw/icon_jsx_footprint_test.mjs)
+executes both orders with the original field installer, RoughJS constructor,
+React JSX namespace, clsx, icon factory and all five SVG children.
+
+In an ordinary realm both orders produce the same SVG. If a host supplies an
+inherited `rg` and wraps `Object.defineProperty`, ShapeCache's field installer
+can add `Object.prototype.mirror` during unit 675. In source order the icon
+then has class `rtl-mirror`. Advancing the icon yields the empty class.
+Checking just JSX's `key` and `ref` cannot justify this move. The wrapper reads
+`mirror` when destructuring its options. Even within JSX, `{ key: undefined }`
+takes the props-copy branch and `{}` reuses its input in an ordinary realm.
+
+The strict nine-chunk replay used the authored members, renames, import
+priorities and production host promises. Moving all 179 remaining icons to the
+icons module, or to a new module last in the editor import order, reached the
+same earlier-throw refusal at 682. Moving 745 alone leaves its SVG producer
+744 private. Including 744 brings the possible throw to that producer.
+Including the icons, both ShapeCache units and their transitive private
+producers makes 189 units. Both their reconstructed homes and a single new
+home reach editor 1211, `new WeakMap([])`, as the next possible early throw.
+
+A timing-preserving extraction could move icon construction code to its own
+module while invoking it at the original startup position. To count an icon
+as moved, the operation would need to prove that every consumer sees the same
+ESM binding and element identity, including reads before initialization and
+exceptions during construction. The membership rule in the Operations checker
+discharges a guarded lookup when the actual linked prefixes establish the
+selected branch. It does not establish those call-site or scheduling facts.
+
 ### 3. Distinguish retaining a closure from calling it during startup
 
 Editor 1142 defines `pointOnPolycurve`. Its proposed move crosses 1140, `isPointOnShape`, whose function body can reach it. The region witness establishes access. A more precise rule could exchange the units if it proves the captured cell stays live and no call, escape to unknown code or callback reentry in the crossed window can observe its value. Use this pair as a candidate and add a negative case that invokes the observer before initialization. This targets the 155 singleton reader refusals and the 69 reader refusals revealed by producer grouping. Those counts describe different trial shapes. [Deferred-capture fixture](../lean/operations/fixtures/deferred_capture) · [Region witness semantics](../lean/operations/README.md)
