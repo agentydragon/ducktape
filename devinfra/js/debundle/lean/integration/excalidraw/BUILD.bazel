@@ -70,6 +70,25 @@ executable_test(
     deps = [":editor_init_listeners"],
 )
 
+lean_library(
+    name = "editor_init_text",
+    srcs = ["EditorInit/Text.lean"],
+    deps = ["//devinfra/js/debundle/lean:corejs_value"],
+)
+
+test_runner(
+    name = "editor_init_text_test_runner",
+    src = "EditorInit/TextTest.lean",
+    deps = [":editor_init_text"],
+)
+
+js_test(
+    name = "editor_init_text_differential_test",
+    data = [":editor_init_text_test_runner"],
+    entry_point = "editor_init_text_differential_test.mjs",
+    env = {"EDITOR_INIT_TEXT_TEST": "$(rootpath :editor_init_text_test_runner)"},
+)
+
 js_test(
     name = "operations_browser_entry_test",
     size = "medium",
