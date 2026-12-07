@@ -1043,6 +1043,23 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_read_argument_frame",
+    srcs = ["EsmSplit/CoreJS/ReadArgumentFrame.lean"],
+    deps = [
+        ":corejs_evaluator_frame",
+        ":corejs_opaque_frame",
+        ":corejs_scope",
+    ],
+)
+
+lean_proof_test(
+    name = "read_argument_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.ReadArgumentFrame"],
+    required_theorems = ["CoreJS.readArgumentCall_frame"],
+    deps = [":corejs_read_argument_frame"],
+)
+
+lean_library(
     name = "corejs_hidden_region",
     srcs = ["EsmSplit/CoreJS/HiddenRegion.lean"],
     deps = [

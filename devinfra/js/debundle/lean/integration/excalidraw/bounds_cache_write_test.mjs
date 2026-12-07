@@ -129,6 +129,49 @@ evaluateHelper("absent", "{}");
 evaluateHelper("absent", "{}", "acorn");
 evaluateHelper("present", "{__proto__: {boundsCache: 0}}");
 evaluateHelper("shim", "{}");
+const fieldFile = path.join(tmp, "field.mjs");
+function checkAliasFrame(mode) {
+  const frame = spawnSync(process.env.FIELD_HELPER_TEST, [tmp, path.basename(runtime), mode], { encoding: "utf8" });
+  assert.ifError(frame.error);
+  assert.equal(frame.status, 0, frame.stdout + frame.stderr);
+}
+
+writeFileSync(
+  fieldFile,
+  [editor.slice(helper.start, helper.end), declarator(ctor), write, declarator(alias)].join("\n")
+);
+checkAliasFrame("pinned-alias");
+
+// Execute a callback that mutates the class, or reassigns its outer cell.
+// Only the latter can change the value copied by an intervening alias.
+const callbackHost = path.join(tmp, "callback-host.mjs");
+writeFileSync(
+  callbackHost,
+  `const define = Object.defineProperty;
+define(Function.prototype, "boundsCache", { value: 0, configurable: true });
+Object.defineProperty = function (target, key, descriptor) {
+  if (key === "boundsCache" && descriptor.value instanceof WeakMap) target.update();
+  return define(target, key, descriptor);
+};`
+);
+for (const [mode, update] of [
+  ["alias", "Local.updated = true"],
+  ["alias-callback", "C = class Replacement {}"],
+]) {
+  const header = `import { d as field } from "${runtime}";
+var C = class Local { static update() { ${update} } };`;
+  const set = 'field(C, "boundsCache", new WeakMap());';
+  const alias = "var Alias = C;";
+  const inspect = 'console.log("same", Alias === C);';
+  writeFileSync(fieldFile, [header, set, alias, inspect].join("\n"));
+  checkAliasFrame(mode);
+  assert.deepEqual(observeModule(fieldFile, callbackHost), { output: "same true\n", exports: {} });
+  writeFileSync(fieldFile, [header, alias, set, inspect].join("\n"));
+  assert.deepEqual(observeModule(fieldFile, callbackHost), {
+    output: mode === "alias" ? "same true\n" : "same false\n",
+    exports: {},
+  });
+}
 const runtimePath = path.join(tmp, runtime);
 const runtimeText = readFileSync(runtimePath, "utf8");
 // A matching writer with a different assigned value must run its own body.

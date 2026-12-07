@@ -131,6 +131,7 @@ test_runner(
     src = "EditorInit/FieldHelperTest.lean",
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_read_argument_frame",
         "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean/operations:operations_discover",
     ],
