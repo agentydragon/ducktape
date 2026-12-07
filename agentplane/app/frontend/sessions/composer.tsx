@@ -65,7 +65,8 @@ export function ThreadComposer({
     requestAnimationFrame(() => field.setSelectionRange(at + 1, at + 1));
   }
 
-  const draftLabel = drafts.drafts.length > 0 ? `Drafts (${drafts.drafts.length})` : "Drafts";
+  const otherDraftCount = drafts.drafts.filter((item) => item.revisionId !== drafts.editor?.revisionId).length;
+  const draftLabel = otherDraftCount > 0 ? `Drafts (${otherDraftCount})` : "Drafts";
   const syncHint =
     drafts.pendingSync === "local"
       ? "Saved on this device · waiting to sync"
