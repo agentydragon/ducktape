@@ -587,8 +587,14 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
     let digest := Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 source.source.toUTF8)
     let priority := (tree.config.importOrder.find? fun (id, _) => id == chunk).map (·.2) |>.getD #[]
     let chunkImports := (tree.config.chunkImports.find? (·.1 == chunk)).map (·.2)
-    let input := { chunk, program := source.ast, modules, sourceSha256 := some digest, importOrder := priority,
-      chunkImports }
+    let input := {
+      chunk
+      program := source.ast
+      modules
+      sourceSha256 := some digest
+      importOrder := priority
+      chunkImports
+    }
     let resolved ← match SelectorOutput.resolveChunkWithDiagnostics input ownershipSubset with
       | .ok resolved => pure resolved
       | .error failure => do

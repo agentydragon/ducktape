@@ -36,6 +36,7 @@ private def testModule : IO Unit := do
     "imports:",
     "  - module: /Helpers/Invoke/",
     "  - chunk: vendor",
+    "  - chunk: vendor",
     "    module: /Vendor/Adapter/"]
   let module ← IO.ofExcept (parseModule moduleYaml)
   check (module.members.size == 1) "module did not retain its member selector"
