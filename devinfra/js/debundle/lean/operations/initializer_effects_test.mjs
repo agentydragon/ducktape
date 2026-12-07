@@ -208,7 +208,7 @@ test("advance two dense string-array spread initializers under native array iter
     },
   };
   assert.deepEqual(observeModule(entry), expected);
-  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), expected);
+  assert.deepEqual(observeModule(path.join(out, path.basename(entry))), expected);
 });
 
 for (const [name, mutation, spreadUnit] of [
