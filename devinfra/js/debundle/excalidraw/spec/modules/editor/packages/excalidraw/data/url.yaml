@@ -1,0 +1,5 @@
+# Upstream: packages/excalidraw/data/url.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var isLocalLink = (link) => !!(link?.includes(location.origin) || link?.startsWith("/"));
+    bindings: [isLocalLink]

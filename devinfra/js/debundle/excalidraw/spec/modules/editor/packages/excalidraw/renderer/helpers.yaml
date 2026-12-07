@@ -1,0 +1,5 @@
+# Upstream: packages/excalidraw/renderer/helpers.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var getNormalizedCanvasDimensions = (canvas, scale) => [canvas.width / scale, canvas.height / scale];
+    bindings: [getNormalizedCanvasDimensions]

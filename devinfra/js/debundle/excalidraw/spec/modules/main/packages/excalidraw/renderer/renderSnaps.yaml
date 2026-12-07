@@ -1,0 +1,8 @@
+# Upstream: packages/excalidraw/renderer/renderSnaps.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var SNAP_COLOR_LIGHT = "#ff6b6b";
+    bindings: [SNAP_COLOR_LIGHT]
+  - match: |
+      var SNAP_COLOR_DARK = "#ff0000";
+    bindings: [SNAP_COLOR_DARK]

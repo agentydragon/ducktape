@@ -7,6 +7,10 @@ module_roots:
 write_js_tree: true
 import_order:
   editor:
+    - packages/excalidraw/scene/export
+    - packages/excalidraw/renderer/helpers
+    - packages/excalidraw/element/embeddable
+    - packages/excalidraw/data/url
     - packages/excalidraw/constants
     - packages/math/vector
     - packages/math/utils
@@ -31,8 +35,23 @@ import_order:
     - packages/excalidraw/groups
     - packages/excalidraw/scene/comparisons
   main:
+    - packages/excalidraw/renderer/rendersnaps
     - vendor/jotai/esm/vanilla
     - vendor/zustand/esm/vanilla
+    - packages/excalidraw/element/sortelements
     - packages/excalidraw/components/colorpicker/colorpickerutils
+    - packages/excalidraw/scene/zoom
+    - packages/excalidraw/renderer/roundrect
+    - packages/excalidraw/align
+    - packages/excalidraw/distribute
+    - packages/excalidraw/queue
+    - packages/excalidraw/components/dialog
+    - packages/excalidraw/deburr
     - packages/excalidraw/history
     - packages/excalidraw/data/transform
+    - packages/excalidraw/gesture
+    - packages/excalidraw/scene/scrollbars
+    - packages/excalidraw/components/ttddialog/common
+    - packages/excalidraw/components/stats/utils
+    - packages/excalidraw/animation-frame-handler
+    - packages/excalidraw/mermaid
