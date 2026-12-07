@@ -78,7 +78,10 @@ import_order:
     - packages/excalidraw/renderer/roundrect
     - packages/excalidraw/align
     - packages/excalidraw/distribute
+    - packages/excalidraw/hooks/uselibraryitemsvg
     - packages/excalidraw/queue
+    - packages/excalidraw/components/librarymenuheadercontent
+    - packages/excalidraw/components/librarymenu
     - packages/excalidraw/components/dialog
     - packages/excalidraw/deburr
     - packages/excalidraw/history
@@ -88,8 +91,11 @@ import_order:
     - packages/excalidraw/scene/scrollbars
     - packages/excalidraw/components/ttddialog/common
     - packages/excalidraw/components/stats/utils
+    - packages/excalidraw/components/canvases/interactivecanvas
+    - packages/excalidraw/components/canvases/staticcanvas
     - packages/excalidraw/animation-frame-handler
     - packages/excalidraw/mermaid
+    - packages/excalidraw/renderer/rendernewelementscene
     - packages/excalidraw/components/searchmenu
     - packages/excalidraw/components/actions
     - packages/excalidraw/components/layerui
