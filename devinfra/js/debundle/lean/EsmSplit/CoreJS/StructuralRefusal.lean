@@ -1,3 +1,5 @@
+import EsmSplit.CoreJS.Reachability
+
 namespace CoreJS
 
 /-- Actionable kinds of concrete lowering refusal. Keep these attached to the
@@ -48,47 +50,141 @@ def StructuralRefusalCode.label : StructuralRefusalCode → String
   | .opaqueUnitContext => "structural_opaque_unit_context"
   | .unsupportedSparseArrayHole => "structural_unsupported_sparse_array_hole"
 
-/-- Region evidence already available when the linked checker diagnoses a
-window reaching a moved region. `accessingUnit` is absent when the refusal
-only establishes that the region is exposed. -/
+/-- The position of an implicated unit in this particular frame check. -/
+inductive MovedRegionAccessPosition where
+  | alreadyEvaluated
+  | wouldBeCrossed
+  deriving DecidableEq, Repr
+
+structure RegionWindowUnit where
+  id : Nat
+  position : MovedRegionAccessPosition
+  deriving DecidableEq, Repr
+
+structure RegionBinding where
+  name : Name
+  addr : Addr
+  deriving DecidableEq, Repr
+
+inductive RegionCapture where
+  | binding (binding : RegionBinding)
+  | homeObject (addr : Addr)
+  | receiver (addr : Addr)
+  deriving DecidableEq, Repr
+
+def RegionCapture.node : RegionCapture → HeapNode
+  | .binding b => .cell b.addr
+  | .homeObject addr | .receiver addr => .obj addr
+
+/-- The reason the scope check cannot isolate a unit from a protected region. -/
+inductive UnitRegionAccess where
+  | runsInRegion
+  | captures (node : HeapNode) (capture : Option RegionCapture)
+  deriving DecidableEq, Repr
+
+/-- The root of a path through the linked state. The window can use each
+unit's whole region and its resolved captures. -/
+inductive RegionPathRoot where
+  | unitRegion (owner : RegionWindowUnit) (node : HeapNode)
+  | unitCapture (accessor : RegionWindowUnit) (node : HeapNode) (capture : Option RegionCapture)
+  | handedObject (addr : Addr)
+  | linkedRecord (node : HeapNode)
+  deriving DecidableEq, Repr
+
+def RegionPathRoot.node : RegionPathRoot → HeapNode
+  | .unitRegion _ node | .unitCapture _ node _ | .linkedRecord node => node
+  | .handedObject addr => .obj addr
+
+def RegionPathRoot.windowUnit? : RegionPathRoot → Option RegionWindowUnit
+  | .unitRegion unit _ | .unitCapture unit _ _ => some unit
+  | .handedObject _ | .linkedRecord _ => none
+
+inductive RegionPathStep where
+  | record (node : HeapNode)
+  | closureCapture (capture : RegionCapture)
+  | opaqueCapture (slot : Nat) (addr : Addr)
+  deriving DecidableEq, Repr
+
+def RegionPathStep.node : RegionPathStep → HeapNode
+  | .record node => node
+  | .closureCapture capture => capture.node
+  | .opaqueCapture _ addr => .cell addr
+
+/-- An actual record path, in order from its root to the protected region. -/
+structure RegionAccessPath where
+  root : RegionPathRoot
+  steps : List RegionPathStep
+  deriving DecidableEq, Repr
+
+inductive ProtectedRegion where
+  | movedAllocation (pivot : Nat) (bindings : List RegionBinding)
+  | readBinding (pivot : Nat) (binding : RegionBinding)
+  deriving DecidableEq, Repr
+
+def ProtectedRegion.region : ProtectedRegion → Nat
+  | .movedAllocation pivot _ => pivot + 1
+  | .readBinding _ binding => binding.addr.region
+
+def ProtectedRegion.pivot : ProtectedRegion → Nat
+  | .movedAllocation pivot _ | .readBinding pivot _ => pivot
+
+def regionOwner? : Nat → Option Nat
+  | 0 => none
+  | id + 1 => some id
+
+inductive RegionRefusalCause where
+  | windowScope (unit : RegionWindowUnit) (access : UnitRegionAccess)
+  | linkedState (path : Option RegionAccessPath)
+  | readOutsideUnits
+  deriving DecidableEq, Repr
+
 structure RegionWitness where
-  unit : Nat
-  accessingUnit : Option Nat := none
-  deriving Repr, DecidableEq
+  subject : ProtectedRegion
+  cause : RegionRefusalCause
+  deriving DecidableEq, Repr
+
+def RegionWitness.windowUnit? (witness : RegionWitness) : Option RegionWindowUnit :=
+  match witness.cause with
+  | .windowScope unit _ => some unit
+  | .linkedState path => path.bind (·.root.windowUnit?)
+  | .readOutsideUnits => none
 
 /-- The source text and optional stable category travel together through the
 structural decoder and checker. Unclassified failures still retain their text. -/
 inductive StructuralRefusal where
   | unclassified (reason : String)
   | coded (code : StructuralRefusalCode) (reason : String)
-  | withRegionWitness (code : Option StructuralRefusalCode) (reason : String) (witness : RegionWitness)
+  | region (witness : RegionWitness) (reason : String)
   | concreteLowering (error : CoreJS.LoweringError)
   deriving Repr, Inhabited
 
 def StructuralRefusal.reason : StructuralRefusal → String
   | .unclassified reason | .coded _ reason => reason
-  | .withRegionWitness _ reason _ => reason
+  | .region _ reason => reason
   | .concreteLowering error => error.reason
 
 def StructuralRefusal.reasonCode : StructuralRefusal → Option StructuralRefusalCode
   | .unclassified _ => none
   | .coded code _ => some code
-  | .withRegionWitness code _ _ => code
+  | .region witness _ =>
+    match witness.cause with
+    | .windowScope _ _ => some .movedRegionAccess
+    | .linkedState _ | .readOutsideUnits => none
   | .concreteLowering _ => none
 
 def StructuralRefusal.loweringCause? : StructuralRefusal → Option CoreJS.LoweringRefusalCause
   | .concreteLowering error => error.cause?
-  | .unclassified _ | .coded _ _ | .withRegionWitness _ _ _ => none
+  | .unclassified _ | .coded _ _ | .region _ _ => none
 
 def StructuralRefusal.regionWitness? : StructuralRefusal → Option RegionWitness
   | .unclassified _ | .coded _ _ => none
-  | .withRegionWitness _ _ witness => some witness
+  | .region witness _ => some witness
   | .concreteLowering _ => none
 
 def StructuralRefusal.mapReason (f : String → String) : StructuralRefusal → StructuralRefusal
   | .unclassified reason => .unclassified (f reason)
   | .coded code reason => .coded code (f reason)
-  | .withRegionWitness code reason witness => .withRegionWitness code (f reason) witness
+  | .region witness reason => .region witness (f reason)
   | .concreteLowering error => .concreteLowering (error.mapReason f)
 
 end CoreJS.LinkedBehavior

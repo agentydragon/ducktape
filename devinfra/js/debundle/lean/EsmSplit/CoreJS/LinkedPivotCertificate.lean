@@ -495,7 +495,7 @@ private def checkMove (promises : List HostPromise) (ready : State World.probe)
         throw (.unclassified
           s!"unit {pivot.unit.id} reads a computed key that may not hold a primitive")
       let some ⟨init⟩ := checkInit? ready pre pivot.unit | throw tdz
-      let ⟨checks⟩ ← checkReads ready incoming pre crossed pivot.unit (foreignReads pivot.unit)
+      let ⟨checks⟩ ← checkReads ready incoming pre crossed pivot.unit
       let some ⟨done⟩ :=
         (if h : completionChecked promises ready (foreignReads pivot.unit) pivot.unit = true then
           some (PLift.up h) else none) | throw notCompleted

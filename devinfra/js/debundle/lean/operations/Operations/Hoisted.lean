@@ -118,10 +118,79 @@ structure ScheduleFailure where
   obligationCode : Option StructuralRefusalCode := none
   deriving Repr, BEq
 
+private def ownerField (region : Nat) : List (String × Lean.Json) :=
+  (regionOwner? region).toList.map fun id => ("unit", Lean.toJson id)
+
+private def addrToJson (addr : Addr) : Lean.Json :=
+  Lean.Json.mkObj <|
+    [("region", Lean.toJson addr.region), ("index", Lean.toJson addr.index)] ++ ownerField addr.region
+
+private def bindingToJson (binding : RegionBinding) : Lean.Json :=
+  Lean.Json.mkObj [("name", .str binding.name), ("address", addrToJson binding.addr)]
+
+private def nodeToJson (node : HeapNode) : Lean.Json :=
+  let kind := match node with | .obj _ => "object" | .cell _ => "binding"
+  Lean.Json.mkObj [("kind", .str kind), ("address", addrToJson node.addr)]
+
+private def captureToJson : RegionCapture → Lean.Json
+  | .binding b => Lean.Json.mkObj [("kind", .str "binding"), ("binding", bindingToJson b)]
+  | .homeObject addr => Lean.Json.mkObj [("kind", .str "home-object"), ("address", addrToJson addr)]
+  | .receiver addr => Lean.Json.mkObj [("kind", .str "receiver"), ("address", addrToJson addr)]
+
+private def captureField (capture : Option RegionCapture) : List (String × Lean.Json) :=
+  capture.toList.map fun c => ("capture", captureToJson c)
+
+private def windowUnitFields (unit : RegionWindowUnit) : List (String × Lean.Json) :=
+  let position := match unit.position with
+    | .alreadyEvaluated => "already-evaluated"
+    | .wouldBeCrossed => "would-be-crossed"
+  [("unit", Lean.toJson unit.id), ("position", .str position)]
+
+private def unitAccessToJson : UnitRegionAccess → Lean.Json
+  | .runsInRegion => Lean.Json.mkObj [("kind", .str "runs-in-region")]
+  | .captures node capture => Lean.Json.mkObj <|
+      [("kind", .str "capture"), ("node", nodeToJson node)] ++ captureField capture
+
+private def pathRootToJson (root : RegionPathRoot) : Lean.Json :=
+  let fields := match root with
+    | .unitRegion unit _ => [("kind", .str "unit-region")] ++ windowUnitFields unit
+    | .unitCapture unit _ capture =>
+      [("kind", .str "unit-capture")] ++ windowUnitFields unit ++ captureField capture
+    | .handedObject _ => [("kind", .str "handed-object")]
+    | .linkedRecord _ => [("kind", .str "linked-record")]
+  Lean.Json.mkObj (fields ++ [("node", nodeToJson root.node)])
+
+private def pathStepToJson (step : RegionPathStep) : Lean.Json :=
+  let fields := match step with
+    | .record _ => [("kind", .str "record")]
+    | .closureCapture capture => [("kind", .str "closure-capture"), ("capture", captureToJson capture)]
+    | .opaqueCapture slot _ => [("kind", .str "opaque-capture"), ("slot", Lean.toJson slot)]
+  Lean.Json.mkObj (fields ++ [("node", nodeToJson step.node)])
+
+private def regionPathToJson (path : RegionAccessPath) : Lean.Json :=
+  Lean.Json.mkObj [
+    ("root", pathRootToJson path.root),
+    ("steps", .arr (path.steps.map pathStepToJson).toArray)]
+
+private def regionCauseToJson : RegionRefusalCause → Lean.Json
+  | .windowScope unit access => Lean.Json.mkObj <|
+      [("kind", .str "window-scope"), ("access", unitAccessToJson access)] ++ windowUnitFields unit
+  | .linkedState path => Lean.Json.mkObj <|
+      [("kind", .str "linked-state")] ++ path.toList.map (fun p => ("path", regionPathToJson p))
+  | .readOutsideUnits => Lean.Json.mkObj [("kind", .str "read-outside-units")]
+
+private def regionSubjectToJson : ProtectedRegion → Lean.Json
+  | .movedAllocation _ bindings => Lean.Json.mkObj [
+      ("kind", .str "moved-allocation"), ("bindings", .arr (bindings.map bindingToJson).toArray)]
+  | .readBinding _ binding => Lean.Json.mkObj [
+      ("kind", .str "read-binding"), ("binding", bindingToJson binding)]
+
 private def regionWitnessToJson (witness : RegionWitness) : Lean.Json :=
   Lean.Json.mkObj <|
-    [("unit", Lean.toJson witness.unit), ("region", Lean.toJson (witness.unit + 1))] ++
-    (witness.accessingUnit.map fun id => [("accessingUnit", Lean.toJson id)]).getD []
+    [("region", Lean.toJson witness.subject.region), ("pivotUnit", Lean.toJson witness.subject.pivot),
+     ("subject", regionSubjectToJson witness.subject), ("cause", regionCauseToJson witness.cause)] ++
+    ownerField witness.subject.region ++
+    (witness.windowUnit?.toList.map fun unit => ("accessingUnit", Lean.toJson unit.id))
 
 def ScheduleFailure.toJson (failure : ScheduleFailure) : Lean.Json :=
   Lean.Json.mkObj <|
@@ -153,7 +222,10 @@ private def scheduleFailure (source candidate : Program) (before after : List Li
     candidate := {
       module := (candidateModules[id]?).getD "no module",
       position := candidatePositions[id]? } }
-  let namedUnits := ids.eraseDups.map unit
+  let witnessIds := regionWitness.toList.flatMap fun witness =>
+    [witness.subject.pivot] ++ (regionOwner? witness.subject.region).toList ++
+      witness.windowUnit?.toList.map (·.id)
+  let namedUnits := (ids ++ witnessIds).eraseDups.map unit
   let scheduleIds := before.map (·.id)
   let advances := scheduleIds.filter fun id =>
     match sourcePositions[id]?, candidatePositions[id]? with
