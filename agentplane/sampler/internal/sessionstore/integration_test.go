@@ -123,6 +123,33 @@ func TestStoreOperationsExpireBeforeTheirCallerWhenBlockedOnDatabaseLocks(t *tes
 	}
 }
 
+func TestFinishNestedDeadlineNamesTransactionAndAttemptedLock(t *testing.T) {
+	store := newTestStore(t)
+	session := openSessionForStore(t, store, "")
+	owner := claim(t, store, session)
+	intent, err := store.RecordNested(t.Context(), owner, IntentExecutor, map[string]any{"method": "process/read"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := store.DB().BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(t.Context(), "SELECT id FROM sampler_conversation WHERE id=$1 FOR UPDATE", session.ConversationID); err != nil {
+		t.Fatal(err)
+	}
+	err = New(store.DB(), 100*time.Millisecond, nil).FinishNested(t.Context(), owner, intent, map[string]any{"outcome": "completed"})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("FinishNested error = %v, want deadline exceeded", err)
+	}
+	for _, detail := range []string{"sampler.finish_nested", "backend PID", "started", "elapsed", "sampler_conversation row FOR UPDATE"} {
+		if !strings.Contains(err.Error(), detail) {
+			t.Errorf("FinishNested error %q missing %q", err, detail)
+		}
+	}
+}
+
 func fixtureExecutionIdentity() *identitypb.Identity {
 	return &identitypb.Identity{Name: "fixture-session-identity", Uid: "fixture-session-identity-uid"}
 }
