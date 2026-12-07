@@ -67,7 +67,7 @@ from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session
-from agentplane.session_dispatcher.testing.gateway_process import GatewayProcess
+from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.frontend_visual.capture import VisualPage
 from testing.frontend_visual.viewports import DESKTOP, MOBILE, SMALL_MOBILE, Viewport
@@ -163,7 +163,7 @@ async def test_archived_thread_page_survives_deleted_sandbox_and_reload(
         assert scope == f"{ingress.url}/"
         await expect(
             page.get_by_text(
-                "Sandbox no longer exists. Showing archived Thread history; sending and runtime controls are unavailable.",
+                "Sandbox no longer exists. Showing retained Thread history; sending and runtime controls are unavailable.",
                 exact=True,
             )
         ).to_be_visible()
@@ -178,7 +178,7 @@ async def test_archived_thread_page_survives_deleted_sandbox_and_reload(
         await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
         await expect(
             page.get_by_text(
-                "Sandbox no longer exists. Showing archived Thread history; sending and runtime controls are unavailable.",
+                "Sandbox no longer exists. Showing retained Thread history; sending and runtime controls are unavailable.",
                 exact=True,
             )
         ).to_be_visible()
@@ -769,7 +769,7 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
     history_service: GoHistoryService,
     electric: ElectricService,
     sandbox: SandboxCluster,
-    gateway_service: GatewayProcess,
+    gateway_service: DispatcherProcess,
     sandbox_control: SandboxControlClient,
     session_dispatcher: SessionDispatcherClient,
     gateway_access: GatewayAccess,

@@ -28,7 +28,7 @@ from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session, admitted
-from agentplane.session_dispatcher.testing.gateway_process import GatewayProcess
+from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.testing.scripted_model import ScriptedModel, Text
 
 # gazelle:include_dep @pypi//protobuf
@@ -53,7 +53,7 @@ async def recorded(
 
 
 async def test_runtime_transport_outage_retains_history_and_accepts_next_input(
-    gateway_service: GatewayProcess,
+    gateway_service: DispatcherProcess,
     dispatcher: SessionDispatcherClient,
     history_service: GoHistoryService,
     sandbox: SandboxCluster,
@@ -135,7 +135,7 @@ async def runtime_ready(remote: SandboxControlClient, sandbox: SandboxCluster, s
 
 
 async def test_runtime_admission_is_idempotent_after_restart_without_dispatcher_replay(
-    gateway_service: GatewayProcess,
+    gateway_service: DispatcherProcess,
     dispatcher: SessionDispatcherClient,
     history_service: GoHistoryService,
     sandbox: SandboxCluster,
@@ -194,7 +194,7 @@ async def test_runtime_admission_is_idempotent_after_restart_without_dispatcher_
 
 
 async def test_active_runtime_crash_preserves_history_and_does_not_resubmit_the_turn(
-    gateway_service: GatewayProcess,
+    gateway_service: DispatcherProcess,
     dispatcher: SessionDispatcherClient,
     history_service: GoHistoryService,
     sandbox: SandboxCluster,
@@ -267,7 +267,7 @@ async def test_active_runtime_crash_preserves_history_and_does_not_resubmit_the_
 
 
 async def test_history_outage_replays_the_runtime_journal_and_resumes_the_reader_cursor(
-    gateway_service: GatewayProcess,
+    gateway_service: DispatcherProcess,
     dispatcher: SessionDispatcherClient,
     history_service: GoHistoryService,
     sandbox: SandboxCluster,

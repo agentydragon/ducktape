@@ -30,7 +30,7 @@ from agentplane.history_service.testing.history import History
 from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.sandboxes.testing.sandbox_namespace import SandboxNamespace
-from agentplane.session_dispatcher.testing.gateway_process import GatewayProcess
+from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.electric_role import ensure_electric_role
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
@@ -163,7 +163,7 @@ def app_config() -> dict[str, object]:
 
 
 @pytest.fixture
-def gateway_access(gateway_service: GatewayProcess) -> GatewayAccess:
+def gateway_access(gateway_service: DispatcherProcess) -> GatewayAccess:
     return GatewayAccess(
         gateway_service.target,
         policy_controller=gateway_service.policy_controller,

@@ -30,7 +30,7 @@ from agentplane.proto import identity_pb2, session_pb2
 from agentplane.sandboxes.testing.sandbox_namespace import SandboxNamespace
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
-from agentplane.session_dispatcher.testing.gateway_process import GatewayProcess, run_gateway
+from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess, run_dispatcher_with_environment
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 
 # gazelle:include_dep //agentplane/app/testing:integration_fixtures
@@ -95,8 +95,8 @@ async def gateway_service(
     api_server: KubernetesApiServer,
     policy_controllers: PolicyControllers,
     dispatcher_database_url: str,
-) -> AsyncIterator[GatewayProcess]:
-    async with run_gateway(
+) -> AsyncIterator[DispatcherProcess]:
+    async with run_dispatcher_with_environment(
         api_server.kubeconfig,
         database_url=dispatcher_database_url,
         policy_controller=await policy_controllers.serving(namespace.name),

@@ -19,7 +19,7 @@ from agentplane.sandboxes.testing.kubernetes import SANDBOX, SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session, admitted
-from agentplane.session_dispatcher.testing.gateway_process import GatewayProcess
+from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.testing.scripted_model import ScriptedModel, Text
 
 # gazelle:include_dep @pypi//protobuf
@@ -44,7 +44,7 @@ def _exact_session_spec(spec: session_pb2.SessionSpec, sandbox: str, sandbox_uid
 
 async def test_production_bridge_reads_runner_history_across_gateway_restarts(
     sandbox: SandboxCluster,
-    gateway_service: GatewayProcess,
+    gateway_service: DispatcherProcess,
     sandbox_control: SandboxControlClient,
     session_dispatcher: SessionDispatcherClient,
     event_logs: SessionHistory,
@@ -178,7 +178,7 @@ async def test_production_bridge_reads_runner_history_across_gateway_restarts(
 async def test_runtime_proxy_is_independent_of_dispatcher_and_never_bypasses_environments(
     sandbox: SandboxCluster,
     sandbox_control: SandboxControlClient,
-    gateway_service: GatewayProcess,
+    gateway_service: DispatcherProcess,
     runner: RunningRunner,
 ) -> None:
     assert await sandbox_control.runner(sandbox.destination).list_sessions() == []
@@ -198,7 +198,7 @@ async def test_runtime_proxy_is_independent_of_dispatcher_and_never_bypasses_env
 
 async def test_dispatcher_resumes_a_dormant_session_and_proxy_reports_it(
     sandbox: SandboxCluster,
-    gateway_service: GatewayProcess,
+    gateway_service: DispatcherProcess,
     sandbox_control: SandboxControlClient,
     session_dispatcher: SessionDispatcherClient,
     runner: RunningRunner,

@@ -3982,7 +3982,7 @@ Identities. Today three other shapes remain:
 
 - **Sandbox-scoped operator grants** (`GrantSandboxPolicyBinding`): owned by one Sandbox incarnation, but
   the subject is the Sandbox's Identity by name. Any Sandbox or Session sharing that Identity gets the
-  grant while the Sandbox lives. The RPC comment still describes a ServiceAccount check.
+  grant while the Sandbox lives.
 - **Launcher grants** (`orchestration_v1`, `<sandbox>.launcher`): a Sandbox-owned PolicySet whose rules are
   pinned to that Sandbox's UID, bound to the launcher as a ServiceAccount or an Identity.
 - **ServiceAccount subjects** (`Subject{namespace, name}`): ServiceAccount callers and the

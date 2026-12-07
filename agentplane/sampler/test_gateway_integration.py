@@ -50,7 +50,7 @@ from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session, admitted
 from agentplane.session_dispatcher.settings import CentralSamplerTarget
-from agentplane.session_dispatcher.testing.gateway_process import run_dispatcher
+from agentplane.session_dispatcher.testing.dispatcher_process import run_dispatcher
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.electric_role import ensure_electric_role
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer

@@ -13,8 +13,8 @@ import "google/protobuf/timestamp.proto";
 // PolicyService exposes observed PolicyBindings and PolicySets. A watch starts with a snapshot,
 // then reports resource changes; reconnecting starts a new snapshot.
 service PolicyService {
-  // Creates an operator grant for one exact live Sandbox incarnation. The controller owns the
-  // binding and verifies that the Sandbox still runs as its controller-owned ServiceAccount.
+  // Grants PolicySets to the acting Identity of the exact live Sandbox. Other workloads using
+  // that Identity share the grant; the Sandbox incarnation owns the binding for cleanup.
   rpc GrantSandboxPolicyBinding(GrantSandboxPolicyBindingRequest) returns (GrantSandboxPolicyBindingResponse) {
     option (google.api.http) = {
       post: "/v1/sandboxes/{sandbox_namespace}/{sandbox_name}/policy-bindings"

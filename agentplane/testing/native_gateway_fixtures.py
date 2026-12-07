@@ -12,7 +12,7 @@ from agentplane.policy_controller.testing.policy_controller_process import Polic
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
-from agentplane.session_dispatcher.testing.gateway_process import GatewayProcess, run_gateway
+from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess, run_dispatcher_with_environment
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.kubernetes_apiserver_fixtures import api_server, kubeconfig
 from agentplane.testing.sandbox_fixtures import sandbox
@@ -63,8 +63,8 @@ async def gateway_service(
     sandbox: SandboxCluster,
     dispatcher_database_url: str,
     controller_enabled: bool,
-) -> AsyncIterator[GatewayProcess]:
-    async with run_gateway(
+) -> AsyncIterator[DispatcherProcess]:
+    async with run_dispatcher_with_environment(
         api_server.kubeconfig,
         database_url=dispatcher_database_url,
         policy_controller=await policy_controllers.serving(sandbox.namespace),
@@ -74,12 +74,12 @@ async def gateway_service(
 
 
 @pytest.fixture
-def runtime_client(gateway_service: GatewayProcess) -> SandboxControlClient:
+def runtime_client(gateway_service: DispatcherProcess) -> SandboxControlClient:
     return gateway_service.environment_runtime_client()
 
 
 @pytest.fixture
-async def dispatcher(gateway_service: GatewayProcess) -> AsyncIterator[SessionDispatcherClient]:
+async def dispatcher(gateway_service: DispatcherProcess) -> AsyncIterator[SessionDispatcherClient]:
     async with SessionDispatcherClient.connect(
         gateway_service.target,
         request_timeout_s=10,
@@ -89,12 +89,12 @@ async def dispatcher(gateway_service: GatewayProcess) -> AsyncIterator[SessionDi
 
 
 @pytest.fixture
-def control(gateway_service: GatewayProcess, sandbox: SandboxCluster, tmp_path: Path) -> EnvironmentRuntimeControl:
+def control(gateway_service: DispatcherProcess, sandbox: SandboxCluster, tmp_path: Path) -> EnvironmentRuntimeControl:
     return runtime_control(gateway_service, sandbox, tmp_path)
 
 
 def runtime_control(
-    gateway_service: GatewayProcess, sandbox: SandboxCluster, tmp_path: Path
+    gateway_service: DispatcherProcess, sandbox: SandboxCluster, tmp_path: Path
 ) -> EnvironmentRuntimeControl:
     return EnvironmentRuntimeControl(
         listen_address="127.0.0.1:9090",

@@ -68,7 +68,7 @@ def _migrate(binary: Path, database_url: str, log_path: Path) -> None:
 
 
 @dataclass
-class GatewayProcess:
+class DispatcherProcess:
     """Dispatcher process controls plus its separately addressed Environments peer."""
 
     process: asyncio.subprocess.Process
@@ -135,7 +135,7 @@ class GatewayProcess:
 
 
 @asynccontextmanager
-async def run_gateway(
+async def run_dispatcher_with_environment(
     kubeconfig: Path,
     *,
     database_url: str,
@@ -143,7 +143,7 @@ async def run_gateway(
     runtime_proxy_controller_callers: Sequence[str] = (),
     runtime_proxy_executor_callers: Sequence[str] = (),
     environment_runtime_ca: CertificateAuthority | None = None,
-) -> AsyncIterator[GatewayProcess]:
+) -> AsyncIterator[DispatcherProcess]:
     """Run the Dispatcher and an independent production Environments Runtime proxy peer.
 
     Both read Identities through `policy_controller`, whose namespace is the Sandbox namespace.
@@ -169,7 +169,7 @@ async def run_dispatcher(
     *,
     database_url: str,
     central_sampler: CentralSamplerTarget | None = None,
-) -> AsyncIterator[GatewayProcess]:
+) -> AsyncIterator[DispatcherProcess]:
     """Run Dispatcher against separately started Environments and sampler peers."""
     binary = Runfiles.CreateOrRaise().root() / _SESSIONS_BINARY
     migration_log = undeclared_outputs_dir() / f"go-sessions-migration-{uuid4().hex}.log"
@@ -232,7 +232,7 @@ async def run_dispatcher(
                 )
 
             async with restartable_go_process(process_context) as (started, restart_process):
-                gateway = GatewayProcess(
+                gateway = DispatcherProcess(
                     process=started.process,
                     target=f"localhost:{rpc_listener.port}",
                     environment_service=environment_service,

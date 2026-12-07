@@ -61,10 +61,12 @@ export function waitingReasonLabel(reason: string | null | undefined): string | 
   const deadline = detailOf("wake_deadline_expired");
   if (deadline !== null) return `Sandbox did not become Ready within 10 minutes: ${deadline}`;
   const wake = detailOf("sandbox_wake_failed");
-  if (wake !== null) return `Dispatcher could not wake the Sandbox through Kubernetes and keeps retrying: ${wake}`;
+  if (wake !== null) return `Dispatcher could not wake the Sandbox and keeps retrying: ${wake}`;
   const runner = detailOf("runner_unreachable");
   if (runner !== null) return `Dispatcher could not reach the runner and keeps retrying: ${runner}`;
   switch (reason) {
+    case "sandbox_wake_failed":
+      return "Dispatcher could not wake the Sandbox and keeps retrying";
     case "sandbox_resuming":
       return "Sandbox is waking; message is queued";
     case "wake_on_send_disabled":

@@ -202,7 +202,7 @@ py_test(
         "//agentplane/session_dispatcher:settings",
         "//agentplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
-        "//agentplane/session_dispatcher/testing:gateway_process",
+        "//agentplane/session_dispatcher/testing:dispatcher_process",
         "//agentplane/testing:codex_fixtures",
         "//agentplane/testing:electric_role",
         "//agentplane/testing:kubernetes_apiserver",

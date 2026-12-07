@@ -1065,7 +1065,7 @@ async def test_detail_of_a_short_message_stays_on_the_page(
         await indicator.hover()
     tooltip = row.get_by_role("tooltip")
     await expect(tooltip).to_be_visible()
-    await expect(tooltip).to_contain_text("cannot update resource")
+    await expect(tooltip).to_contain_text("could not wake the Sandbox")
     await expect(tooltip).to_be_in_viewport(ratio=1)
     assert await view.page.evaluate(
         "() => document.documentElement.scrollWidth <= document.documentElement.clientWidth"

@@ -1175,12 +1175,10 @@ function outstandingCommandConversation(): void {
       : original(id);
 }
 
-// Real reason from a staging Dispatcher whose Role lacked a verb, on a message short enough that
-// its indicator sits near the right edge of the page.
+// A short message puts its wake failure indicator near the right edge.
 function rememberShortRefusedWake(): void {
   const commandId = "short-wake-refused";
-  const reason =
-    'sandbox_wake_failed: sandboxes.agentplane.allegedly.works "box" is forbidden: User "system:serviceaccount:agentplane-staging:runner-gateway" cannot update resource "sandboxes" in API group "agentplane.allegedly.works" in the namespace "agentplane-staging"';
+  const reason = "sandbox_wake_failed";
   queuedReasons.set(commandId, reason);
   rememberDispatched(RUNNING_THREAD, commandId, "Short", { state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER", reason });
 }

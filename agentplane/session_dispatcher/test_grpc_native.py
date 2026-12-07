@@ -29,7 +29,7 @@ from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient, SandboxRunner
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2, session_dispatcher_pb2_grpc
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session, admitted
-from agentplane.session_dispatcher.testing.gateway_process import GatewayProcess
+from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.scripted_model import ScriptedModel, Text
 from testing.postgres import DatabaseNames
@@ -82,7 +82,7 @@ async def history_snapshot(runner: RunningRunner, session_id: str) -> session_pb
     return await runner.history_snapshot(session_id)
 
 
-async def test_dispatcher_get_session_requires_workload_certificate(gateway_service: GatewayProcess) -> None:
+async def test_dispatcher_get_session_requires_workload_certificate(gateway_service: DispatcherProcess) -> None:
     request = session_dispatcher_pb2.GetSessionRequest(session_id=str(uuid4()))
     async with (
         dial(gateway_service.target, channel_credentials=gateway_service.service_credentials(APP_URI)) as app,
@@ -97,7 +97,7 @@ async def test_dispatcher_get_session_requires_workload_certificate(gateway_serv
 
 
 async def test_workload_listener_requires_svid_and_refuses_bearer(
-    gateway_service: GatewayProcess, sandbox: SandboxCluster, tmp_path: Path, app_token_file: Path
+    gateway_service: DispatcherProcess, sandbox: SandboxCluster, tmp_path: Path, app_token_file: Path
 ) -> None:
     bearer = (await asyncio.to_thread(app_token_file.read_text)).strip()
     root_certificates = gateway_service.environment_service.ca_file.read_bytes()
@@ -132,7 +132,7 @@ async def test_workload_listener_requires_svid_and_refuses_bearer(
 
 
 async def test_gateway_dispatches_sessions_and_environment_service_owns_runtime_receiver(
-    gateway_service: GatewayProcess,
+    gateway_service: DispatcherProcess,
     sandbox_control: SandboxControlClient,
     sandbox: SandboxCluster,
     runner: RunningRunner,
@@ -311,7 +311,7 @@ async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
     remote: SandboxControlClient,
     session_dispatcher: SessionDispatcherClient,
     sandbox: SandboxCluster,
-    gateway_service: GatewayProcess,
+    gateway_service: DispatcherProcess,
     model: ScriptedModel,
     spec: session_pb2.SessionSpec,
     workspace: Path,
