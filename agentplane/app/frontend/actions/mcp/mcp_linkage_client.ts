@@ -1,4 +1,4 @@
-import { create, fromJson, fromJsonString, toJson } from "@bufbuild/protobuf";
+import { create, fromJson, fromJsonString, toJsonString } from "@bufbuild/protobuf";
 import { fetchText, fetchWithLogin, type Fetcher } from "../../transport/client";
 import { required } from "../../transport/response_fields";
 import type { StreamConnection } from "../../transport/stream_reader";
@@ -27,7 +27,7 @@ export async function startMcpLinkage(
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(toJson(StartMcpServerLinkageRequestSchema, request)),
+        body: toJsonString(StartMcpServerLinkageRequestSchema, request),
       },
       fetcher
     )

@@ -355,17 +355,17 @@ func TestProviderAttemptMigrationBackfillsUnresolvedIntentWithoutRetryAllowance(
 
 	removePostV17SamplerMigrations(t, store.DB())
 	// Recreate the committed v15 baseline shape and reapply all later migrations to the live row.
-	migrationExec(t, store.DB(), `DROP INDEX sampler_intent_provider_retry_due_idx`)
-	migrationExec(t, store.DB(), `DROP INDEX sampler_intent_provider_predecessor_idx`)
-	migrationExec(t, store.DB(), `DROP INDEX sampler_intent_provider_attempt_step_idx`)
-	migrationExec(t, store.DB(), `ALTER TABLE sampler_intent DROP CONSTRAINT sampler_intent_provider_attempt_fields_check`)
-	migrationExec(t, store.DB(), `ALTER TABLE sampler_intent DROP CONSTRAINT sampler_intent_provider_previous_fk`)
-	migrationExec(t, store.DB(), `ALTER TABLE sampler_intent DROP CONSTRAINT sampler_intent_provider_step_fk`)
-	migrationExec(t, store.DB(), `ALTER TABLE sampler_intent
+	postgres.Exec(t, store.DB(), `DROP INDEX sampler_intent_provider_retry_due_idx`)
+	postgres.Exec(t, store.DB(), `DROP INDEX sampler_intent_provider_predecessor_idx`)
+	postgres.Exec(t, store.DB(), `DROP INDEX sampler_intent_provider_attempt_step_idx`)
+	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_intent DROP CONSTRAINT sampler_intent_provider_attempt_fields_check`)
+	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_intent DROP CONSTRAINT sampler_intent_provider_previous_fk`)
+	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_intent DROP CONSTRAINT sampler_intent_provider_step_fk`)
+	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_intent
 		DROP COLUMN provider_step_id, DROP COLUMN provider_attempt_no, DROP COLUMN provider_attempt_budget,
 		DROP COLUMN provider_attempt_lease_until, DROP COLUMN provider_retry_not_before,
 		DROP COLUMN previous_provider_intent_id, DROP COLUMN provider_command_id`)
-	migrationExec(t, store.DB(), `DELETE FROM central_sampler_goose_version WHERE version_id>=16 AND is_applied`)
+	postgres.Exec(t, store.DB(), `DELETE FROM central_sampler_goose_version WHERE version_id>=16 AND is_applied`)
 	if err := migrations.Up(t.Context(), store.DB()); err != nil {
 		t.Fatalf("apply provider-attempt migration to old unresolved intent: %v", err)
 	}

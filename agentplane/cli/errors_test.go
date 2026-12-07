@@ -14,6 +14,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
+	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
 	rpcCode "google.golang.org/genproto/googleapis/rpc/code"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
@@ -237,6 +238,25 @@ func TestGRPCConnectRefusalPreservesProxySourceAndReason(t *testing.T) {
 	default:
 		t.Fatal("grpc-go did not send CONNECT through the configured proxy")
 	}
+}
+
+func TestGRPCConnectRefusalShowsEgressDetailInTransportMessage(t *testing.T) {
+	if os.Getenv("AGENTPLANE_CLI_PROXY_CHILD") == "1" {
+		code, _, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_ACTIONS_URL")), "actions", "groups", "--json")
+		got := errorOf(t, stderr)
+		if code != invocation.ExitTransient || got.Reason == nil || *got.Reason != "workload-central-proxy-unavailable" || (!strings.Contains(got.Message, diagnostics.DestinationConnect) || !strings.Contains(got.Message, diagnostics.ConnectionRefused)) {
+			t.Fatalf("exit %d, error %+v; want CONNECT detail in transport message", code, got)
+		}
+		return
+	}
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(diagnostics.SidecarHeader, diagnostics.ReasonMarker+"workload-central-proxy-unavailable")
+		w.Header().Set(diagnostics.DecisionHeader, diagnostics.DeniedMarker+diagnostics.Unavailable)
+		w.Header().Set(diagnostics.DetailHeader, diagnostics.EncodeDetail(diagnostics.DestinationConnect, diagnostics.ConnectionRefused))
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer proxy.Close()
+	runProxyChild(t, "TestGRPCConnectRefusalShowsEgressDetailInTransportMessage", "http://actions.test.invalid:8080", proxy.URL)
 }
 
 func TestCredentialIsSentAsBearerAndNeverPrinted(t *testing.T) {

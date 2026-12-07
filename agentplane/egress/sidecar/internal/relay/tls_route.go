@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
 	"github.com/agentydragon/ducktape/agentplane/net/httpconnect"
 )
 
@@ -20,8 +21,9 @@ func (s *sidecar) routeEstablishmentContext(ctx context.Context) (context.Contex
 
 // routeFailure carries a safe stage name; the wrapped cause stays in operator logs.
 type routeFailure struct {
-	reason string
-	cause  error
+	reason  string
+	headers http.Header
+	cause   error
 }
 
 func (e *routeFailure) Error() string { return e.reason + ": " + e.cause.Error() }
@@ -54,16 +56,23 @@ func (s *sidecar) dialRouteTunnel(ctx context.Context, target string) (net.Conn,
 
 func centralConnectFailure(err error) error {
 	reason := "workload-central-proxy-connect-failed"
+	var headers http.Header
 	var refusal *httpconnect.RefusedError
 	if errors.As(err, &refusal) {
 		reason = "workload-central-proxy-connect-refused"
-		// The central proxy is trusted, but relay only known, non-sensitive reasons.
-		switch refusal.Response.Header.Get("X-Agentplane-Egress") {
-		case "denied; reason=unavailable":
+		// This authenticated response is from the central proxy, which owns these diagnostics.
+		headers = http.Header{}
+		for _, name := range []string{diagnostics.DecisionHeader, diagnostics.DetailHeader} {
+			if values := refusal.Response.Header.Values(name); len(values) > 0 {
+				headers[name] = append([]string(nil), values...)
+			}
+		}
+		switch refusal.Response.Header.Get(diagnostics.DecisionHeader) {
+		case diagnostics.DeniedMarker + diagnostics.Unavailable:
 			reason = "workload-central-proxy-unavailable"
-		case "denied; reason=host-unresolved":
+		case diagnostics.DeniedMarker + diagnostics.HostUnresolved:
 			reason = "workload-central-proxy-host-unresolved"
 		}
 	}
-	return &routeFailure{reason: reason, cause: fmt.Errorf("central proxy CONNECT: %w", err)}
+	return &routeFailure{reason: reason, headers: headers, cause: fmt.Errorf("central proxy CONNECT: %w", err)}
 }

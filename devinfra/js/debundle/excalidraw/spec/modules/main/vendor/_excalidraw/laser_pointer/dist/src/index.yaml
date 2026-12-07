@@ -1,0 +1,18 @@
+# Published module wrapper for @excalidraw/laser-pointer@1.3.1 src/index.ts.
+source_matches:
+  - match: |
+      function defineExport(moduleExports, name, getter, setter) {
+        Object.defineProperty(moduleExports, name, {
+          get: getter,
+          set: setter,
+          enumerable: !0,
+          configurable: !0,
+        });
+      }
+      var laserPointerExports = {};
+      defineExport(laserPointerExports, "LaserPointer", EXPR);
+    bindings:
+      - local: defineExport
+        name: laserPointerDefineExport
+      - local: laserPointerExports
+        name: laserPointerExports

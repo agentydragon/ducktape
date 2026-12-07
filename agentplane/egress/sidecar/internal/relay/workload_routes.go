@@ -12,6 +12,7 @@ import (
 	"net/http/httputil"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 )
 
@@ -54,6 +55,11 @@ func (s *sidecar) prepareWorkloadRoutes() error {
 		}
 		route.handler = &httputil.ReverseProxy{
 			Transport: route.transport,
+			ModifyResponse: func(response *http.Response) error {
+				response.Header.Del(diagnostics.DecisionHeader)
+				response.Header.Del(diagnostics.DetailHeader)
+				return nil
+			},
 			Rewrite: func(r *httputil.ProxyRequest) {
 				r.Out.RequestURI = ""
 				r.Out.URL.Scheme = "https"
@@ -66,7 +72,7 @@ func (s *sidecar) prepareWorkloadRoutes() error {
 			},
 			ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 				slog.Warn("workload TLS route refused", "upstream", config.Upstream, "error", err)
-				refuse(w, http.StatusBadGateway, workloadRouteReason(err))
+				refuseWorkloadRoute(w, err)
 			},
 		}
 		s.workloadRoutes[authority] = route
@@ -115,7 +121,7 @@ func (s *sidecar) exchangeWorkloadConnectRoute(w http.ResponseWriter, route *wor
 	upstream, err := s.dialTLSRoute(s.workloadContext, route.config.Upstream, route.security)
 	if err != nil {
 		slog.Warn("workload CONNECT route refused", "upstream", route.config.Upstream, "error", err)
-		refuse(w, http.StatusBadGateway, workloadRouteReason(err))
+		refuseWorkloadRoute(w, err)
 		return
 	}
 	defer upstream.Close()
@@ -133,4 +139,14 @@ func (s *sidecar) exchangeWorkloadConnectRoute(w http.ResponseWriter, route *wor
 	}); err != nil {
 		slog.Warn("workload CONNECT route ended with connection error", "upstream", route.config.Upstream, "error", err)
 	}
+}
+
+func refuseWorkloadRoute(w http.ResponseWriter, err error) {
+	var failure *routeFailure
+	if errors.As(err, &failure) {
+		for name, values := range failure.headers {
+			w.Header()[name] = append([]string(nil), values...)
+		}
+	}
+	refuse(w, http.StatusBadGateway, workloadRouteReason(err))
 }

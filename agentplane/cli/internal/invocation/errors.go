@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
 	"google.golang.org/genproto/googleapis/rpc/code"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
@@ -46,7 +47,7 @@ var (
 	// ErrInterrupted means SIGINT or SIGTERM ended the command; the exit status is 128 plus the signal.
 	ErrInterrupted = errors.New("interrupted")
 
-	reasonPattern = regexp.MustCompile(`reason=([^;\s\\]+)`)
+	reasonPattern = regexp.MustCompile(regexp.QuoteMeta(diagnostics.ReasonMarker) + `([^;\s\\]+)`)
 )
 
 // Outcome is a nonzero exit whose answer the command has already printed on stdout.
@@ -118,14 +119,16 @@ func GRPCFailure(ctx context.Context, err error) error {
 	// refusal carries the proxy's reason header in its error text, so preserve that diagnostic.
 	message := strings.ToLower(f.Message)
 	switch {
-	case strings.Contains(message, "x-agentplane-egress-sidecar:"):
+	case strings.Contains(message, strings.ToLower(diagnostics.SidecarHeader)+":"):
 		f.Source = sourceSidecar
-		if match := reasonPattern.FindStringSubmatch(f.Message); match != nil {
+		start := strings.Index(message, strings.ToLower(diagnostics.SidecarHeader)+":")
+		if match := reasonPattern.FindStringSubmatch(f.Message[start:]); match != nil {
 			f.Reason = &match[1]
 		}
-	case strings.Contains(message, "x-agentplane-egress:"):
+	case strings.Contains(message, strings.ToLower(diagnostics.DecisionHeader)+":"):
 		f.Source = sourceEgress
-		if match := reasonPattern.FindStringSubmatch(f.Message); match != nil {
+		start := strings.Index(message, strings.ToLower(diagnostics.DecisionHeader)+":")
+		if match := reasonPattern.FindStringSubmatch(f.Message[start:]); match != nil {
 			f.Reason = &match[1]
 		}
 	case transportStatus(st.Code(), f.Message):

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Agentplane egress CONNECT failure detail",
+  "type": "object",
+  "required": ["stage", "cause"],
+  "properties": {
+    "stage": { "type": "string", "minLength": 1 },
+    "cause": { "type": "string", "minLength": 1 }
+  },
+  "additionalProperties": true
+}

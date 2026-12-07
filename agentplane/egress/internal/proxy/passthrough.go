@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"errors"
 	"io"
 	"log/slog"
@@ -8,8 +9,10 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
@@ -46,6 +49,7 @@ func (p *Proxy) connectPassthrough(w http.ResponseWriter, request *http.Request,
 	}
 	if !p.options.Policy.Health.Available() {
 		logFailure("policy_before_pin", caller, nil)
+		setConnectDetail(w, diagnostics.PolicyCheck, diagnostics.Unavailable)
 		refuse(decision.Unavailable, caller)
 		return
 	}
@@ -56,15 +60,18 @@ func (p *Proxy) connectPassthrough(w http.ResponseWriter, request *http.Request,
 		return
 	case errors.Is(err, upstream.ErrHostUnresolved):
 		logFailure("resolve_destination", caller, err)
+		setConnectDetail(w, diagnostics.DestinationResolution, diagnostics.Unavailable)
 		refuse(decision.HostUnresolved, caller)
 		return
 	case err != nil:
 		logFailure("pin_destination", caller, err)
+		setConnectDetail(w, diagnostics.DestinationResolution, diagnostics.Failed)
 		refuse(decision.Unavailable, caller)
 		return
 	}
 	if !p.options.Policy.Health.Available() {
 		logFailure("policy_after_pin", caller, nil)
+		setConnectDetail(w, diagnostics.PolicyCheck, diagnostics.Unavailable)
 		refuse(decision.Unavailable, caller)
 		return
 	}
@@ -72,6 +79,7 @@ func (p *Proxy) connectPassthrough(w http.ResponseWriter, request *http.Request,
 		caller: caller, pin: pin, decision: policy.Allowed{ClusterInternal: true},
 	}) {
 		logFailure("commit_admission_or_recheck_identity", caller, request.Context().Err())
+		setConnectDetail(w, diagnostics.AdmissionOrIdentityCheck, diagnostics.Unavailable)
 		deny(w, decision.Unavailable)
 		return
 	}
@@ -81,6 +89,7 @@ func (p *Proxy) connectPassthrough(w http.ResponseWriter, request *http.Request,
 	}, client.abort)
 	if !ok {
 		logFailure("track_identity", caller, request.Context().Err())
+		setConnectDetail(w, diagnostics.IdentityCheck, diagnostics.Unavailable)
 		deny(w, decision.Unavailable)
 		return
 	}
@@ -88,23 +97,27 @@ func (p *Proxy) connectPassthrough(w http.ResponseWriter, request *http.Request,
 	upstream, err := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "tcp", net.JoinHostPort(pin.Address.String(), strconv.Itoa(port)))
 	if err != nil {
 		logFailure("dial_destination", caller, err)
+		setConnectDetail(w, diagnostics.DestinationConnect, connectCause(err))
 		refuse(decision.Unavailable, caller)
 		return
 	}
 	defer upstream.Close()
 	if !p.options.Policy.Health.Available() {
 		logFailure("policy_after_dial", caller, nil)
+		setConnectDetail(w, diagnostics.PolicyCheck, diagnostics.Unavailable)
 		refuse(decision.Unavailable, caller)
 		return
 	}
 	if _, err := p.authenticate(ctx, client, false); err != nil {
 		logFailure("authenticate_after_dial", caller, nil)
+		setConnectDetail(w, diagnostics.IdentityCheck, diagnostics.Failed)
 		refuse(authenticationFailure(request, host, port, err), nil)
 		return
 	}
 	incoming, buffered, err := http.NewResponseController(w).Hijack()
 	if err != nil {
 		logFailure("hijack_client", caller, err)
+		setConnectDetail(w, diagnostics.ClientHandoff, diagnostics.Failed)
 		refuse(decision.Unavailable, caller)
 		return
 	}
@@ -134,4 +147,28 @@ func validatePassthroughTargets(targets []string) error {
 		}
 	}
 	return nil
+}
+
+// Only fixed categories leave the proxy; raw errors can contain internal addresses.
+func setConnectDetail(w http.ResponseWriter, stage, cause string) {
+	w.Header().Set(diagnostics.DetailHeader, diagnostics.EncodeDetail(stage, cause))
+}
+
+func connectCause(err error) string {
+	switch {
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return diagnostics.ConnectionRefused
+	case errors.Is(err, context.DeadlineExceeded):
+		return diagnostics.TimedOut
+	case errors.Is(err, context.Canceled):
+		return diagnostics.Canceled
+	case errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EHOSTUNREACH):
+		return diagnostics.NetworkUnreachable
+	default:
+		var netErr net.Error
+		if errors.As(err, &netErr) && netErr.Timeout() {
+			return diagnostics.TimedOut
+		}
+		return diagnostics.Failed
+	}
 }
