@@ -1,6 +1,7 @@
 // Resolver export in, checked moves out: `operations --placements`.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -397,11 +398,11 @@ test("an authored import list replaces the derived one", () => {
   assert.deepEqual(verdict.moves[2].importOrder, ["main/geometry/area.mjs", "main/geometry/size.mjs"]);
 });
 
-test("authored imports must identify exactly one module or chunk with a string", () => {
+test("authored imports accept only string chunk and module keys", () => {
   const bad = [
     { module: "geometry/area", chunk: 7 },
     { module: 7, chunk: "main" },
-    { module: "geometry/area", chunk: "main" },
+    { module: "geometry/area", chunk: "main", extra: true },
     { module: "geometry/area", extra: true },
     { module: 7 },
     {},
@@ -557,4 +558,79 @@ test("authored selectors resolve in Lean and execute the emitted modules", async
   assert.equal(unknownVerdict.status, "rejected");
   assert.match(unknownVerdict.reason, /excluded owner main::geometry\/missing is not in any resolved import order/);
   assert.equal(existsSync(unknownOut), false);
+});
+
+test("the original chunk declares its exact requests using qualified owner references", async () => {
+  const requests = ["text/describe", "geometry/area", "geometry/size"];
+  const run = split("chunk-requests", (p) => ({
+    ...p,
+    chunk_imports: requests.map((module) => ({ chunk: "main", module })),
+  }));
+  assert.equal(run.status, 0, JSON.stringify(run.verdict));
+  const emitted = readFileSync(path.join(run.out, "main.js"), "utf8");
+  assert.deepEqual(
+    [...emitted.matchAll(/^import .*?["']\.\/main\/(.*?)\.mjs["']/gm)].map((m) => m[1]),
+    requests
+  );
+  assert.equal((await load(run.out, "main.js")).describe(), "area: 42");
+});
+
+test("an explicitly empty chunk list refuses missing providers", () => {
+  const run = split("empty-chunk-requests", (p) => ({ ...p, chunk_imports: [] }));
+  assert.equal(run.status, 1, JSON.stringify(run.verdict));
+  assert.match(run.verdict.reason, /missing/);
+  assert.equal(existsSync(run.out), false);
+});
+
+test("chunk requests validate qualified reference fields and chunk bindings", () => {
+  for (const [name, entry, reason] of [
+    ["bad-shape", { chunk: false, module: "geometry/size" }, /chunk_imports\[0\]/],
+    ["extra-field", { chunk: "main", module: "geometry/size", x: 2 }, /chunk_imports\[0\]/],
+    ["unbound", { chunk: "absent", module: "geometry/size" }, /chunk `absent` has no --chunk binding/],
+  ]) {
+    const run = split(name, (p) => ({ ...p, chunk_imports: [entry] }));
+    assert.equal(run.status, 1, JSON.stringify(run.verdict));
+    assert.match(run.verdict.reason, reason);
+    assert.equal(existsSync(run.out), false);
+  }
+});
+
+test("a chunk with no moves can request a generated owner from a nested provider chunk", async () => {
+  const dir = path.join(tmp, "nested-provider");
+  mkdirSync(path.join(dir, "lib"), { recursive: true });
+  copyFileSync(source, path.join(dir, "lib", "input.js"));
+  const main = path.join(dir, "main.js");
+  const wrapper = 'import { describe } from "./lib/input.js";\nexport { describe };\n';
+  writeFileSync(main, wrapper);
+  const file = path.join(dir, "placements.json");
+  writeFileSync(
+    file,
+    JSON.stringify({
+      placements: [
+        {
+          chunk_id: "main",
+          source_sha256: createHash("sha256").update(wrapper).digest("hex"),
+          import_order: [],
+          units: [
+            { ordinal: 0, owner: null },
+            { ordinal: 1, owner: null },
+          ],
+          chunk_imports: [{ chunk: "provider", module: "text/describe" }, { chunk: "provider" }],
+        },
+        { ...placement, chunk_id: "provider" },
+      ],
+    })
+  );
+  const out = path.join(dir, "out");
+  const run = spawnSync(
+    process.env.OPERATIONS,
+    ["--placements", file, "--chunk", "main=main.js", "--chunk", "provider=lib/input.js", main, out],
+    { encoding: "utf8" }
+  );
+  assert.ifError(run.error);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const emitted = readFileSync(path.join(out, "main.js"), "utf8");
+  assert.ok(emitted.indexOf("./lib/provider/text/describe.mjs") >= 0);
+  assert.ok(emitted.indexOf("./lib/provider/text/describe.mjs") < emitted.indexOf("./lib/input.js"));
+  assert.equal((await load(out, "main.js")).describe(), "area: 42");
 });

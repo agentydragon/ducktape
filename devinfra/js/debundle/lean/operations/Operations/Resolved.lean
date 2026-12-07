@@ -97,6 +97,7 @@ def distinct (claims : RenameClaims) (r : Rename) : Except RenameRefusal Unit :=
 inductive ImportEntry where
   | module (owner : String)
   | chunk (id : String)
+  | qualified (id owner : String)
   deriving BEq
 
 private structure PlacementOrigin where
@@ -108,6 +109,8 @@ structure Placement where
   sourceSha256 : String
   members : Array (List (String × String))
   imports : List (String × List ImportEntry)
+  /-- Exact requests of the original chunk after extraction, including side-effect imports. -/
+  chunkImports : Option (List ImportEntry) := none
   /-- Input file and optional batch position, for validation errors. -/
   origin : Option PlacementOrigin := none
 
@@ -131,12 +134,16 @@ def ChunkModule.lookup (chunkModules : List ChunkModule) (chunk : String) : Opti
   (chunkModules.find? (·.chunk == chunk)).map (·.module)
 
 private def importEntry (entry : Json) : Except PlacementError ImportEntry := do
-  unless (← PlacementError.lift entry.getObj?).size == 1 do
-    invalid s!"imports: expected one string `module` or `chunk` key, got {entry.compress}"
-  match entry.getObjVal? "module", entry.getObjVal? "chunk" with
-  | .ok (.str owner), .error _ => pure (.module owner)
-  | .error _, .ok (.str id) => pure (.chunk id)
-  | _, _ => invalid s!"imports: expected one string `module` or `chunk` key, got {entry.compress}"
+  let fields ← PlacementError.lift entry.getObj?
+  match fields.size, fields.get? "module", fields.get? "chunk" with
+  | 1, some (.str owner), none => return .module owner
+  | 1, none, some (.str id) => return .chunk id
+  | 2, some (.str owner), some (.str id) => return .qualified id owner
+  | _, _, _ => invalid s!"imports: expected one string `module` or `chunk` key, or both strings, got {entry.compress}"
+
+private def importList (entries : Json) : Except PlacementError (List ImportEntry) := do
+  let entries ← PlacementError.lift entries.getArr?
+  entries.toList.zipIdx.mapM fun (entry, i) => index i (importEntry entry)
 
 private def memberNames (unit : Json) : Except PlacementError (List (String × String)) := do
   match unit.getObjVal? "members" with
@@ -147,13 +154,15 @@ private def memberNames (unit : Json) : Except PlacementError (List (String × S
 
 /-- Decode a placement once, before it is used by conversion and diagnostics. -/
 def Placement.decode (json : Json) : Except PlacementError Placement := do
-  let ownership := Json.mkObj ((← PlacementError.lift json.getObj?).toList.filter (·.1 != "module_imports"))
+  let ownership := Json.mkObj ((← PlacementError.lift json.getObj?).toList.filter (fun (k, _) => k != "module_imports" && k != "chunk_imports"))
   let imports ← match json.getObjVal? "module_imports" with
     | .error _ => pure []
     | .ok lists => field "module_imports" do
         (← PlacementError.lift lists.getObj?).toList.mapM fun (owner, entries) => key owner do
-          let entries ← PlacementError.lift entries.getArr?
-          return (owner, ← entries.toList.zipIdx.mapM fun (entry, i) => index i (importEntry entry))
+          return (owner, ← importList entries)
+  let chunkImports ← match json.getObjVal? "chunk_imports" with
+    | .error _ => pure none
+    | .ok entries => field "chunk_imports" (some <$> importList entries)
   let owner ← EsmSplit.decodeResolvedOwnership ownership
   let fingerprint ← required json "source_sha256"
   return {
@@ -162,7 +171,7 @@ def Placement.decode (json : Json) : Except PlacementError Placement := do
     members := ← field "units" do
       let rows ← PlacementError.lift (json.getObjVal? "units" >>= Json.getArr?)
       rows.mapIdxM fun i unit => index i (memberNames unit)
-    imports }
+    imports, chunkImports }
 
 /-- The chunk exports in a resolver output: one object, or `{"placements": [...]}` from a batch. -/
 def exports (file : String) (json : Json) : Except String (List Placement) := do
@@ -197,9 +206,11 @@ private def importPath (chunk file : String) (chunkModules : List ChunkModule) (
     Except String String := do
   match entry with
   | .module owner => return directory file ++ chunk ++ "/" ++ owner ++ ".mjs"
-  | .chunk id =>
+  | .chunk id | .qualified id _ =>
     let some module := ChunkModule.lookup chunkModules id
       | throw s!"chunk {chunk}: imports: chunk `{id}` has no --chunk binding"
+    if let .qualified _ owner := entry then
+      return directory module ++ id ++ "/" ++ owner ++ ".mjs"
     return module
 
 /-- Convert each `(chunk ID, graph module path, export)` in order and pass
@@ -256,6 +267,11 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
     let authored := placement.imports
     let order := placement.ownership.owners.filter fun owner =>
       !excluded.contains { chunk, owner }
+    let chunkImports ← placement.chunkImports.mapM (m := Except String) fun entries =>
+      entries.mapM (importPath chunk file chunkModules)
+    if order.isEmpty then
+      if let some requests := chunkImports then
+        let _ ← accept { moves := [], imports := [(file, requests)] } none
     let selectedOf (owner : String) : List Nat :=
       ((spec.modules.lookup (owner ++ ".mjs")).getD []).filterMap fun
         | .stmt i => some i
@@ -319,7 +335,7 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
           match step.getLast? with
           | some last => (last :: step.dropLast).map target
           | none => []
-        let imports := redeclared.map (fun (k, list) => (target k, list)) ++ [(file, chunkList)]
+        let imports := redeclared.map (fun (k, list) => (target k, list)) ++ [(file, chunkImports.getD chunkList)]
         let refusal ← accept { moves := moves.toList, imports } (if i == 1 then known else none)
         let accepted := refusal.isNone
         if i == 0 then
