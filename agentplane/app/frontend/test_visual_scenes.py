@@ -430,12 +430,22 @@ async def test_central_sampler_unavailable_executor(view: VisualPage, app: Agent
 
 
 @DESKTOP_AND_MOBILE
-async def test_sandbox_resources(view: VisualPage, app: AgentplaneFixture) -> None:
+@pytest.mark.parametrize("kind", ["pod", "vm"])
+async def test_sandbox_resources(view: VisualPage, app: AgentplaneFixture, kind: str) -> None:
+    if kind == "vm":
+        await app.as_vm_sandbox("ready-sandbox")
     await app.mount_app("/sandboxes/ready-sandbox?tab=status")
-    progress = view.page.get_by_role("progressbar", name="environment-runtime used")
-    await expect(progress).to_be_visible()
-    await expect(view.page.get_by_text("Low memory", exact=False)).to_be_visible()
-    await view.capture(target=view.page.get_by_role("heading", name="Resources", exact=True).locator("../.."))
+    resources = view.page.get_by_role("heading", name="Resources", exact=True).locator("../..")
+    if kind == "pod":
+        for container in ("environment-runtime", "codex-executor", "egress-sidecar"):
+            await expect(resources.get_by_role("progressbar", name=f"{container} used")).to_be_visible()
+        await expect(resources.get_by_role("progressbar", name="Workspace backing filesystem used")).to_be_visible()
+    else:
+        await expect(resources.get_by_role("progressbar", name="Guest RAM used")).to_be_visible()
+        await expect(resources.get_by_role("progressbar", name="Guest workspace used")).to_be_visible()
+        await expect(resources.get_by_text("Workspace backing filesystem")).to_have_count(0)
+    await expect(resources.get_by_text("Low memory", exact=False)).to_be_visible()
+    await view.capture(target=resources)
 
 
 @DESKTOP_AND_MOBILE

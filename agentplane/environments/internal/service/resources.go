@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -162,7 +163,14 @@ func (s *Service) environmentResources(ctx context.Context, target *identitypb.E
 // Require the immutable Pod UID in the cAdvisor cgroup path, and fence out earlier runs of the same container.
 func containerReadings(pod *corev1.Pod, series []resourcemetrics.Series) []*environmentpb.ResourceReading {
 	var readings []*environmentpb.ResourceReading
-	for _, container := range pod.Spec.Containers {
+	containers := slices.Clone(pod.Spec.Containers)
+	for _, container := range pod.Spec.InitContainers {
+		if container.RestartPolicy != nil && *container.RestartPolicy == corev1.ContainerRestartPolicyAlways {
+			containers = append(containers, container)
+		}
+	}
+	statuses := slices.Concat(pod.Status.ContainerStatuses, pod.Status.InitContainerStatuses)
+	for _, container := range containers {
 		memory := &environmentpb.ContainerMemory{IncarnationUid: string(pod.UID), Container: container.Name}
 		reading := &environmentpb.ResourceReading{
 			Id: "container/" + container.Name, Label: container.Name,
@@ -172,7 +180,7 @@ func containerReadings(pod *corev1.Pod, series []resourcemetrics.Series) []*envi
 			value := limit.Value()
 			memory.LimitBytes = &value
 		}
-		for _, current := range pod.Status.ContainerStatuses {
+		for _, current := range statuses {
 			if current.Name != container.Name || current.State.Running == nil {
 				continue
 			}
