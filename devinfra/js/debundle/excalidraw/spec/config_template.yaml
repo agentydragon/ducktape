@@ -31,5 +31,19 @@ import_order:
   main:
     - vendor/jotai/esm/vanilla
     - vendor/zustand/esm/vanilla
+    - packages/excalidraw/element/sortelements
     - packages/excalidraw/components/colorpicker/colorpickerutils
+    - packages/excalidraw/scene/zoom
+    - packages/excalidraw/renderer/roundrect
+    - packages/excalidraw/align
+    - packages/excalidraw/distribute
+    - packages/excalidraw/queue
+    - packages/excalidraw/components/dialog
+    - packages/excalidraw/deburr
     - packages/excalidraw/history
+    - packages/excalidraw/gesture
+    - packages/excalidraw/scene/scrollbars
+    - packages/excalidraw/components/ttddialog/common
+    - packages/excalidraw/components/stats/utils
+    - packages/excalidraw/animation-frame-handler
+    - packages/excalidraw/mermaid

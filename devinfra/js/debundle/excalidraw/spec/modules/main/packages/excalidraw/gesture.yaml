@@ -1,0 +1,22 @@
+# Upstream owner: packages/excalidraw/gesture.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var getCenter = (pointers) => {
+        let coordinates = Array.from(pointers.values());
+        return {
+          x: sum(coordinates, coords => coords.x) / coordinates.length,
+          y: sum(coordinates, coords => coords.y) / coordinates.length
+        };
+      };
+    bindings:
+      - getCenter
+
+  - match: |
+      var getDistance = ([a, b]) => Math.hypot(a.x - b.x, a.y - b.y);
+    bindings:
+      - getDistance
+
+  - match: |
+      var sum = (array, mapper) => array.reduce((acc, item) => acc + mapper(item), 0);
+    bindings:
+      - sum
