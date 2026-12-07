@@ -231,3 +231,20 @@ func TestPassthroughLogsDestinationDialFailure(t *testing.T) {
 		t.Error("logged request header")
 	}
 }
+
+func TestPassthroughRefusedDialReturnsSafeDetails(t *testing.T) {
+	lab := newLab(t)
+	server, _ := lab.upstream(t, fixtureHost, false, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	port := portOf(server)
+	server.Close()
+	authority := fixtureHost + ":" + port
+	lab.proxy.options.TLSPassthroughTargets = []string{authority}
+	_, response := lab.connect(t, authority, "")
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusBadGateway || response.Header.Get(deniedHeader) != "denied; reason=unavailable" {
+		t.Fatalf("CONNECT = %s, %s", response.Status, response.Header.Get(deniedHeader))
+	}
+	if detail := response.Header.Get(connectDetailHeader); detail != "stage=destination-connect; cause=connection-refused" {
+		t.Fatalf("detail = %q", detail)
+	}
+}

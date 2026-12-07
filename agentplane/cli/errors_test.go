@@ -239,6 +239,24 @@ func TestGRPCConnectRefusalPreservesProxySourceAndReason(t *testing.T) {
 	}
 }
 
+func TestGRPCConnectRefusalExposesSafeEgressStageAndCause(t *testing.T) {
+	if os.Getenv("AGENTPLANE_CLI_PROXY_CHILD") == "1" {
+		code, _, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_ACTIONS_URL")), "actions", "groups", "--json")
+		got := errorOf(t, stderr)
+		if code != invocation.ExitTransient || got.Source != "sidecar" || got.Stage == nil || *got.Stage != "destination-connect" || got.Cause == nil || *got.Cause != "connection-refused" {
+			t.Fatalf("exit %d, error %+v; want sidecar stage and cause", code, got)
+		}
+		return
+	}
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("x-agentplane-egress-sidecar", "reason=workload-central-proxy-unavailable")
+		w.Header().Set("x-agentplane-egress-detail", "stage=destination-connect; cause=connection-refused")
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer proxy.Close()
+	runProxyChild(t, "TestGRPCConnectRefusalExposesSafeEgressStageAndCause", "http://actions.test.invalid:8080", proxy.URL)
+}
+
 func TestCredentialIsSentAsBearerAndNeverPrinted(t *testing.T) {
 	fake, endpoint := newActionFake(t)
 	fake.getRequest = func(context.Context, *action_servicepb.GetActionRequestRequest) (*action_servicepb.GetActionRequestResponse, error) {

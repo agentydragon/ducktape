@@ -46,7 +46,8 @@ var (
 	// ErrInterrupted means SIGINT or SIGTERM ended the command; the exit status is 128 plus the signal.
 	ErrInterrupted = errors.New("interrupted")
 
-	reasonPattern = regexp.MustCompile(`reason=([^;\s\\]+)`)
+	reasonPattern        = regexp.MustCompile(`reason=([^;\s\\]+)`)
+	connectDetailPattern = regexp.MustCompile(`(?i)x-agentplane-egress-detail:\s*stage=(policy-check|destination-resolution|admission-or-identity-check|identity-check|destination-connect|client-handoff);\s*cause=(unavailable|failed|connection-refused|timed-out|canceled|network-unreachable)`)
 )
 
 // Outcome is a nonzero exit whose answer the command has already printed on stdout.
@@ -70,6 +71,8 @@ type APIError struct {
 	Source            string          `json:"source"`
 	HTTPStatus        *int            `json:"http_status"`
 	Reason            *string         `json:"reason"`
+	Stage             *string         `json:"stage,omitempty"`
+	Cause             *string         `json:"cause,omitempty"`
 	RetryAfterSeconds *int            `json:"retry_after_seconds"`
 	ResumeEligibility json.RawMessage `json:"resume_eligibility,omitempty"`
 	WakeAssessment    json.RawMessage `json:"wake_assessment,omitempty"`
@@ -130,6 +133,11 @@ func GRPCFailure(ctx context.Context, err error) error {
 		}
 	case transportStatus(st.Code(), f.Message):
 		f.Source = sourceClient
+	}
+	if f.Source == sourceEgress || f.Source == sourceSidecar {
+		if match := connectDetailPattern.FindStringSubmatch(f.Message); match != nil {
+			f.Stage, f.Cause = &match[1], &match[2]
+		}
 	}
 	switch st.Code() {
 	case codes.NotFound:

@@ -376,6 +376,7 @@ func (p *Proxy) relay(w http.ResponseWriter, req *http.Request, admitted policy.
 		ModifyResponse: func(resp *http.Response) error {
 			// This header identifies a decision made by the proxy, never the upstream.
 			resp.Header.Del(deniedHeader)
+			resp.Header.Del(connectDetailHeader)
 			if scoped && resp.StatusCode >= 300 && resp.StatusCode < 400 && resp.Header.Get("Location") != "" {
 				return errors.New("protocol upstream redirects are not supported")
 			}

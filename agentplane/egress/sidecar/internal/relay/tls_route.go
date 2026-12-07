@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/net/httpconnect"
@@ -21,6 +22,7 @@ func (s *sidecar) routeEstablishmentContext(ctx context.Context) (context.Contex
 // routeFailure carries a safe stage name; the wrapped cause stays in operator logs.
 type routeFailure struct {
 	reason string
+	detail string
 	cause  error
 }
 
@@ -54,9 +56,11 @@ func (s *sidecar) dialRouteTunnel(ctx context.Context, target string) (net.Conn,
 
 func centralConnectFailure(err error) error {
 	reason := "workload-central-proxy-connect-failed"
+	detail := ""
 	var refusal *httpconnect.RefusedError
 	if errors.As(err, &refusal) {
 		reason = "workload-central-proxy-connect-refused"
+		detail = safeConnectDetail(refusal.Response.Header.Get("X-Agentplane-Egress-Detail"))
 		// The central proxy is trusted, but relay only known, non-sensitive reasons.
 		switch refusal.Response.Header.Get("X-Agentplane-Egress") {
 		case "denied; reason=unavailable":
@@ -65,5 +69,26 @@ func centralConnectFailure(err error) error {
 			reason = "workload-central-proxy-host-unresolved"
 		}
 	}
-	return &routeFailure{reason: reason, cause: fmt.Errorf("central proxy CONNECT: %w", err)}
+	return &routeFailure{reason: reason, detail: detail, cause: fmt.Errorf("central proxy CONNECT: %w", err)}
+}
+
+// Accept only documented categories, never arbitrary upstream text.
+func safeConnectDetail(value string) string {
+	parts := strings.Split(value, "; ")
+	if len(parts) != 2 {
+		return ""
+	}
+	stages := map[string]bool{
+		"stage=policy-check": true, "stage=destination-resolution": true,
+		"stage=admission-or-identity-check": true, "stage=identity-check": true,
+		"stage=destination-connect": true, "stage=client-handoff": true,
+	}
+	causes := map[string]bool{
+		"cause=unavailable": true, "cause=failed": true, "cause=connection-refused": true,
+		"cause=timed-out": true, "cause=canceled": true, "cause=network-unreachable": true,
+	}
+	if !stages[parts[0]] || !causes[parts[1]] {
+		return ""
+	}
+	return value
 }

@@ -398,3 +398,24 @@ func TestWorkloadRouteReasonKeepsCentralProxyFailureStage(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkloadConnectRefusalForwardsOnlySafeDetails(t *testing.T) {
+	for _, tc := range []struct{ detail, want string }{
+		{"stage=destination-connect; cause=connection-refused", "stage=destination-connect; cause=connection-refused"},
+		{"stage=destination-connect; cause=private-secret", ""},
+		{"stage=private-secret; cause=failed", ""},
+	} {
+		headers := http.Header{}
+		headers.Set("X-Agentplane-Egress", "denied; reason=unavailable")
+		headers.Set("X-Agentplane-Egress-Detail", tc.detail)
+		err := centralConnectFailure(&httpconnect.RefusedError{Response: &http.Response{Status: "502 Bad Gateway", Header: headers}})
+		response := httptest.NewRecorder()
+		refuseWorkloadRoute(response, err)
+		if got := response.Header().Get("X-Agentplane-Egress-Detail"); got != tc.want {
+			t.Errorf("detail %q forwarded as %q, want %q", tc.detail, got, tc.want)
+		}
+		if got := response.Header().Get(refusedHeader); got != "reason=workload-central-proxy-unavailable" {
+			t.Errorf("sidecar reason = %q", got)
+		}
+	}
+}

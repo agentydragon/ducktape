@@ -174,6 +174,13 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   `address-forbidden`, `host-unresolved`, `unavailable`. Git protocol refusals with one of the
   encoding or push reasons also include a short plain-text explanation. The HTTP relay removes any upstream
   `x-agentplane-egress` response header: an upstream 403 is not a proxy refusal.
+- An unsuccessful workload CONNECT may also carry `x-agentplane-egress-detail` as
+  `stage=<stage>; cause=<cause>`. Stages are `policy-check`, `destination-resolution`,
+  `admission-or-identity-check`, `identity-check`, `destination-connect`, and `client-handoff`.
+  Causes are `unavailable`, `failed`, `connection-refused`, `timed-out`, `canceled`, or
+  `network-unreachable`. These describe only the attempted tunnel setup, before the proxy returns
+  CONNECT success; raw errors, resolved addresses and credentials stay out of the response. The
+  sidecar forwards only these known categories and strips this header from service responses.
 
 ## Upstream address
 

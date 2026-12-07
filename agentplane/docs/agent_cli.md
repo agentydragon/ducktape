@@ -247,7 +247,9 @@ as one line of JSON on stderr under `--json`:
 
 `source` is `service`, `egress`, `sidecar` or `client` (the CLI itself: usage, configuration, or a lost
 connection). `reason` is the `reason=` token of an HTTP refusal header when there is one. In text mode
-the same fields print as one line. `retry_after_seconds` is the `google.rpc.RetryInfo` delay.
+the same fields print as one line. Workload CONNECT failures can also include `stage` and `cause`
+from the proxy's bounded `x-agentplane-egress-detail` header; these fields are absent otherwise.
+`retry_after_seconds` is the `google.rpc.RetryInfo` delay.
 `NOT_FOUND` exits `5`; `ALREADY_EXISTS` and `ABORTED` exit `4`; `RESOURCE_EXHAUSTED`,
 `UNAVAILABLE` and `DEADLINE_EXCEEDED` exit `3`; other service errors exit `1`.
 
