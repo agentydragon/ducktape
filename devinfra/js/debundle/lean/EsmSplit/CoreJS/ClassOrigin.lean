@@ -135,6 +135,9 @@ private theorem evalExpr_plainClass_origin {n : Nat} {env : Env} {name : Display
       rw [he, alloc_objAt hp] at hfree
       cases hfree
     obtain ⟨_, s3, hback, hmembers⟩ := bind_ok h
+    have current : proto.region = s2.region :=
+      (alloc_region hp).trans ((alloc_ok hp).2.region.symm.trans (alloc_ok hc).2.region.symm)
+    simp only [initializeObj, current, ↓reduceIte] at hback
     have hsame : s3.objAt c = s2.objAt c := by
       cases hback
       exact objAt_modify _ _ _ _ hne

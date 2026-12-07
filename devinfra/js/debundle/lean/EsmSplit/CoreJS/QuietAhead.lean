@@ -62,8 +62,8 @@ theorem makeOpaque_cells {code part : Nat} {cells : List (Option Addr)} {name : 
   split at h2
   · unfold addPrototype at h2
     obtain ⟨p, s3, h3, h4⟩ := bind_ok h2
-    cases h4
-    exact (alloc_ok h3).2.cells a b k1
+    unfold initializeObj at h4
+    split at h4 <;> cases h4 <;> exact (alloc_ok h3).2.cells a b k1
   · cases h2
     exact k1
 

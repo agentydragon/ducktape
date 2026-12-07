@@ -26,7 +26,7 @@ theorem reachFrame_newCell {r R cells A} (away : Away r R A)
     unfold newCell
     split
     · rename_i bs hb
-      refine ⟨rfl, by simp [hr.1], ?_, rfl, ?_⟩
+      refine ⟨rfl, by simp [hr.1], ?_, rfl, ?_, fun _ _ _ => rfl⟩
       · intro a ha
         rw [cellAt_push hb]
         split
@@ -317,7 +317,7 @@ theorem reachFrame_addPrototype {r R cells A} {kind : FuncKind} (away : Away r R
   unfold addPrototype
   apply (allocate _ ?_).bind
   · intro p hp
-    apply reachFrame_modifyObj away a ha
+    apply reachFrame_initializeObj away a ha
     intro o node hn
     simp [Obj.nodes, Property.nodes, Val.nodes] at hn ⊢
     rcases hn with h | h | rfl | h

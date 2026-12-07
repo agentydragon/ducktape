@@ -77,10 +77,16 @@ private theorem wi_alloc (w : World) (o : Obj) : WorldIndependent w display (all
   simp only [alloc, linkState]
   split <;> rfl
 
+private theorem wi_initializeObj (w : World) (a : Addr) (f : Obj → Obj) :
+    WorldIndependent w display (initializeObj a f) (initializeObj a f) := by
+  intro s
+  by_cases same : a.region = s.region <;>
+    simp only [initializeObj, linkState, same, ↓reduceIte, modifyObj, transportResult]
+
 private theorem wi_addPrototype (w : World) (a : Addr) (kind : FuncKind) :
     WorldIndependent w display (addPrototype a kind) (addPrototype a kind) := by
   unfold addPrototype
-  exact (wi_alloc w _).bind fun _ _ => rfl
+  exact (wi_alloc w _).bind fun _ => wi_initializeObj w _ _
 
 private theorem wi_initVar (w : World) (env : Env) (name : Name) (v : Val) :
     WorldIndependent w display (initVar env name v) (initVar env name v) := by

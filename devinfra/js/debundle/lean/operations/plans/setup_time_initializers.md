@@ -137,10 +137,11 @@ Plug into `localPivotOk`/`completionChecked` (enum reads its own `var`: `varPivo
 
 The [native array iteration promise](../README.md#native-array-iteration)
 and [array spread fixtures](../fixtures/array_spread/) cover guarded
-advancement of dense string arrays in checked linked prefixes. To advance
-across general retained code, prove that it preserves the two iterator
-descriptors and every spread source. The current projection discards the
-facts at an unrecognized step. To cover larger combinations of spreads,
+advancement of dense string arrays in checked linked prefixes. The frame
+preserves sealed iterator descriptors across opaque prefixes. A producer can
+establish its dense-array fact after that prefix. To keep an earlier
+producer's fact across arbitrary work, prove that work preserves its binding
+and array. To cover larger combinations of spreads,
 represent the proof-only array with its original per-element fuel budget.
 
 ### D2. Intrinsic collections with an array-literal argument (host promises)

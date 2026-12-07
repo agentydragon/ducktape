@@ -153,7 +153,7 @@ private theorem classInitializer_local (stable : StableSymbol W) {name self ctor
     have hp : proto.region = r := (alloc_region h2).trans hr2
     refine (local_alloc _).bind fun c ⟨s3, s3', hr3, h3⟩ => ?_
     have hc : c.region = r := (alloc_region h3).trans hr3
-    refine (local_modifyObj hp _).bind' fun _ => ?_
+    refine (local_initializeObj hp _).bind' fun _ => ?_
     refine (local_members stable env1 proto c r hp hc n ms hm).bind' fun _ => ?_
     refine (local_modifyObj hc _).bind' fun _ => ?_
     refine Local.bind' ?_ fun _ => (local_pure ()).bind' fun _ => local_pure _
@@ -242,7 +242,10 @@ private theorem classInitializer_completes (stable : StableSymbol W) {name self 
     intro eq
     rw [eq, (alloc_ok run3).1] at protoAt
     cases protoAt
-  refine ok_bind ((total_modifyObj _ _).run hs3.1) fun u4 s4 run4 hs4 => ?_
+  refine ok_bind ((total_initializeObj _ _).run hs3.1) fun u4 s4 run4 hs4 => ?_
+  have current : proto.region = s3.region :=
+    (alloc_region run2).trans ((alloc_ok run2).2.region.symm.trans (alloc_ok run3).2.region.symm)
+  simp only [initializeObj, current, ↓reduceIte] at run4
   have cAt' : s4.objAt c = s3.objAt c := by
     cases run4
     exact objAt_modify s3 proto _ c distinct.symm

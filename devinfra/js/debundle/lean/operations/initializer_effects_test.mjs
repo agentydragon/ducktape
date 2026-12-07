@@ -233,6 +233,30 @@ test("advance two dense string-array spread initializers under native array iter
   assert.deepEqual(observeModule(path.join(out, path.basename(entry))), expected);
 });
 
+test("advance a dense spread whose producer runs after an opaque prefix", () => {
+  const fixture = path.join(import.meta.dirname, "fixtures", "array_spread");
+  const entry = path.join(fixture, "reacquired.mjs");
+  const operations = path.join(fixture, "reacquired.json");
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "reacquire-array-"));
+  const out = path.join(dir, "split");
+  const invoke = (promise) => {
+    const result = spawnSync(process.env.OPERATIONS, ["--host-promise", promise, entry, operations, out], {
+      encoding: "utf8",
+    });
+    assert.ifError(result.error);
+    return result;
+  };
+  const refusal = invoke("standard-globals");
+  assert.equal(refusal.status, 1, refusal.stdout + refusal.stderr);
+  assert.ok(JSON.parse(refusal.stdout).refusal.scheduleFailure);
+  assert.equal(existsSync(out), false);
+  const accepted = invoke("native-array-iteration");
+  assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
+  const expected = { output: "initialize\n", exports: { prefixes: ["date:", "name:", "path:", "type:"] } };
+  assert.deepEqual(observeModule(entry), expected);
+  assert.deepEqual(observeModule(path.join(out, path.basename(entry))), expected);
+});
+
 test("advance two native spreads that finish before their flattened literal", () => {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "unequal-spread-depths-"));
   const entry = path.join(dir, "entry.mjs");
@@ -285,6 +309,7 @@ for (const [name, mutation, spreadUnit] of [
     4,
   ],
   ["intervening index assignment", 'extensions[0] = "other";', 2],
+  ["indirect array mutation", `function mutate(xs) { xs[0] = "other"; } mutate(extensions);`, 3],
   ["intervening index accessor", `Object.defineProperty(extensions, "0", { get() { return "other"; } });`, 2],
 ]) {
   test(`refuse advancing a dense spread across an ${name} change`, () => {

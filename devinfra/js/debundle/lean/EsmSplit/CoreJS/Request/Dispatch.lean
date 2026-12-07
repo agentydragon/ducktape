@@ -18,7 +18,7 @@ private theorem reachFrame_logLine {r R cells A} (line : List String) :
   · intros
     rfl
   · intro s _ _
-    exact ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h⟩
+    exact ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl⟩
   · intro s hs _
     exact
       ⟨(fun _ h => by cases h), hs.handed, hs.supplied, fun n b hn edge => by
@@ -167,7 +167,7 @@ private theorem reachFrame_startForInWatch {r R cells A} (away : Away r R A) (wa
     ReachFrame G r R cells A (fun _ => True) (startForInWatch watch a o : M W Unit) := by
   unfold startForInWatch
   split
-  · apply reachFrame_modifyObj away a address
+  · refine reachFrame_modifyObj away a address (fun o => { o with forInRevision := some 0 }) ?_ (fun _ _ => rfl)
     intro object node member
     exact Or.inl (by simpa [Obj.nodes] using member)
   · exact reachFrame_pure r R cells A _ trivial
