@@ -35,6 +35,21 @@ describe("Markdown", () => {
     const link = rendered.querySelector("a");
     expect(link?.getAttribute("href")).toBe("https://example.test/x");
     expect(link?.textContent).toBe("a link");
+    expect(link?.hasAttribute("target")).toBe(false);
+  });
+
+  it("opens opted-in links in a separate tab without trusting source attributes", async () => {
+    mounted = await mountWithMantine(
+      <Markdown
+        source={'[safe](https://example.test) <a href="javascript:alert(1)" target="_self">unsafe</a>'}
+        openLinksInNewTab
+      />
+    );
+    const links = mounted.container.querySelectorAll("a");
+    expect(links[0].getAttribute("target")).toBe("_blank");
+    expect(links[0].getAttribute("rel")).toBe("noopener noreferrer");
+    expect(links[1].hasAttribute("href")).toBe(false);
+    expect(links[1].hasAttribute("target")).toBe(false);
   });
 
   it("keeps preview link text inert while expanded Markdown links remain navigable", async () => {
