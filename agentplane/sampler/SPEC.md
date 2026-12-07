@@ -156,7 +156,7 @@ transport and TLS behavior. The semantic-idle budget bounds provider silence: ti
 waits on the stream for the next semantic event. It starts after the response head is durably
 recorded and stops while any provider evidence is being written, so a slow store never counts as a
 silent provider, cancels a healthy stream or aborts its own write; each write is bounded by the
-store's operation timeout (`rpc_timeout_seconds`) instead. Recording a validated semantic event
+store's operation timeout (`database_operation_timeout_seconds`, falling back to `rpc_timeout_seconds`) instead. Recording a validated semantic event
 starts a fresh window: nonempty content,
 function-argument, and custom-tool-input deltas; first valid item-added/item-done transitions for a
 real item identity; and valid message start or finish transitions. SSE comments, keep-alives, ping
@@ -885,11 +885,16 @@ Transport
 bytes, HTTP status/request ID, ordered native events, partial streams, errors, final content and
 usage are retained; credentials and authentication headers are excluded. Parsing buffers are capped
 at 64 MiB per response; received bytes are recorded before parsing, including incomplete SSE tails.
-Database operations are bounded by `rpc_timeout_seconds` and the caller's earlier cancellation or
+Database operations are bounded by `database_operation_timeout_seconds` (or `rpc_timeout_seconds` when omitted) and the caller's earlier cancellation or
 deadline. Expiry does not establish the outcome of a dispatched effect.
+`executor_cleanup_timeout_seconds` bounds individual executor process and cell termination requests
+and transport close waits (default 5 seconds); `interrupt_cleanup_timeout_seconds` bounds the
+interrupt cleanup context (default 15 seconds). Termination requests honor the interrupt deadline;
+transport close uses its own timeout and its in-process mutex is not deadline-aware.
+`history_export_timeout_seconds` bounds History connection and push attempts (default 30 seconds).
 A received executor response gets a bounded evidence and outcome journal window independent of the
 RPC deadline, configured by `effect_journal_timeout_seconds` (default 5 seconds). Each write is also
-bounded by the store's `rpc_timeout_seconds` and checks the owner lease. A DB write failure prevents further effect
+bounded by the store's database operation timeout and checks the owner lease. A DB write failure prevents further effect
 dispatch or leaves an already-dispatched intent unknown. History is a separate retained evidence/read model. A transactional event outbox emits
 raw `BoundaryRecord` observations plus source-linked normalized reasoning, text, tool and turn
 records. `ExecutionProgress` preserves code-cell visibility where upstream native APIs lack it.

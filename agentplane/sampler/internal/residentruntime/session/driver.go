@@ -220,7 +220,7 @@ func (r *Driver) cleanupTimeout() time.Duration {
 	timeout := time.Duration(r.settings.RPCTimeoutSeconds) * time.Second
 	shutdownDeadline := r.slot.ShutdownDeadline()
 	if !shutdownDeadline.IsZero() {
-		timeout = min(timeout, 5*time.Second, time.Until(shutdownDeadline))
+		timeout = min(timeout, r.settings.ExecutorCleanupTimeout(), time.Until(shutdownDeadline))
 	}
 	return timeout
 }
@@ -310,7 +310,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 	var live *liveHost
 	defer func() {
 		if live != nil {
-			closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			closeCtx, cancel := context.WithTimeout(context.Background(), r.settings.ExecutorCleanupTimeout())
 			if err := live.Close(closeCtx); err != nil {
 				slog.Error("central sampler host close failed", "session_id", sessionID, "error", err)
 			}
@@ -333,7 +333,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 			held = true
 		}
 		if live != nil && live.code.Err() != nil {
-			closeCtx, closeCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			closeCtx, closeCancel := context.WithTimeout(context.Background(), r.settings.ExecutorCleanupTimeout())
 			_ = live.Close(closeCtx)
 			closeCancel()
 			live = nil
@@ -373,7 +373,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 			}
 			if len(state.Cells) == 0 && !runningProcess {
 				if live != nil {
-					closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					closeCtx, cancel := context.WithTimeout(context.Background(), r.settings.ExecutorCleanupTimeout())
 					closeErr := live.Close(closeCtx)
 					cancel()
 					live = nil
@@ -498,7 +498,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 		} else {
 			for {
 				if live != nil && live.code.Err() != nil {
-					closeCtx, closeCancel := context.WithTimeout(context.Background(), 5*time.Second)
+					closeCtx, closeCancel := context.WithTimeout(context.Background(), r.settings.ExecutorCleanupTimeout())
 					_ = live.Close(closeCtx)
 					closeCancel()
 					live = nil
@@ -612,7 +612,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 			return nil, nil
 		}
 		if result == sessionstore.TurnInterrupted && live != nil {
-			closeCtx, closeCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			closeCtx, closeCancel := context.WithTimeout(context.Background(), r.settings.ExecutorCleanupTimeout())
 			_ = live.Close(closeCtx)
 			closeCancel()
 			live = nil

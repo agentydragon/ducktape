@@ -181,7 +181,7 @@ func (r *CodeMode) observe(ctx context.Context, observation tooloutput.Observati
 	return r.store.CellResult(ctx, r.owner, r.CellHandle(observation.Cell.CellID), status)
 }
 
-func (r *CodeMode) Interrupt(ctx context.Context) (map[string]any, error) {
+func (r *CodeMode) Interrupt(ctx context.Context, timeout time.Duration) (map[string]any, error) {
 	state, err := r.store.ExecutionState(ctx, r.owner)
 	if err != nil {
 		return nil, err
@@ -196,7 +196,7 @@ func (r *CodeMode) Interrupt(ctx context.Context) (map[string]any, error) {
 			outcomes[cell.ID] = map[string]any{"error": err.Error()}
 			continue
 		}
-		requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		requestCtx, cancel := context.WithTimeout(ctx, timeout)
 		value, requestErr := r.Request(requestCtx, codemode.TerminateOperation{SessionOperation: codemode.SessionOperation{Method: "session/terminate", SessionID: r.ID()}, CellID: nativeID}, false)
 		cancel()
 		if requestErr != nil {

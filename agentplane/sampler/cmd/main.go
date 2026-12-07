@@ -105,7 +105,7 @@ func run(ctx context.Context, settings samplersettings.Settings) error {
 	if err := os.MkdirAll(settings.Logs, 0700); err != nil {
 		return atStartupStage("logs_directory", err)
 	}
-	store := sessionstore.New(db, time.Duration(settings.RPCTimeoutSeconds)*time.Second, &settings)
+	store := sessionstore.New(db, settings.DatabaseOperationTimeout(), &settings)
 	hub, err := wakeups.Listen(ctx, settings.DatabaseURL, sessionstore.OutboxChannel, sessionstore.WorkChannel, sessionstore.TurnChannel)
 	if err != nil {
 		return atStartupStage("database_wakeups", err)
@@ -155,7 +155,7 @@ func run(ctx context.Context, settings samplersettings.Settings) error {
 	if settings.HistoryTarget != "" {
 		running.Go(func() error {
 			return historyexport.Run(runningCtx, store, settings.HistoryTarget, settings.HistoryTokenFile, sessionstore.OutboxChannel, hub, settings.HistoryTLS, historyexport.Paging{
-				PageEntries: settings.ExportPageEntries(), PagesPerTurn: settings.ExportPagesPerTurn(),
+				PageEntries: settings.ExportPageEntries(), PagesPerTurn: settings.ExportPagesPerTurn(), Timeout: settings.HistoryExportTimeout(),
 			})
 		})
 	}

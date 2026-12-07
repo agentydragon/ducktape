@@ -42,8 +42,8 @@ type Outbox interface {
 
 // dialHistory connects with the sampler's own credential; each push delegates to the Identity the
 // Session executes as.
-func dialHistory(target, tokenFile string, tls *peertls.ClientTLS) (*grpc.ClientConn, error) {
-	return workloadgrpc.DialDelegated(target, tokenFile, 30*time.Second, tls, workloadgrpc.ClientInterceptors{})
+func dialHistory(target, tokenFile string, tls *peertls.ClientTLS, timeout time.Duration) (*grpc.ClientConn, error) {
+	return workloadgrpc.DialDelegated(target, tokenFile, timeout, tls, workloadgrpc.ClientInterceptors{})
 }
 
 // pushContext delegates one Session's push to the exact Identity recorded at admission.
@@ -69,10 +69,18 @@ const (
 type Paging struct {
 	PageEntries  int
 	PagesPerTurn int
+	Timeout      time.Duration
+}
+
+func (p Paging) timeout() time.Duration {
+	if p.Timeout <= 0 {
+		return 30 * time.Second
+	}
+	return p.Timeout
 }
 
 func ExportSession(ctx context.Context, outbox Outbox, sessionID, target, tokenFile string, tls *peertls.ClientTLS, paging Paging) error {
-	history, err := dialHistory(target, tokenFile, tls)
+	history, err := dialHistory(target, tokenFile, tls, paging.timeout())
 	if err != nil {
 		return err
 	}
@@ -89,7 +97,7 @@ func exportSession(ctx context.Context, outbox Outbox, sessionID, target string,
 		if err != nil {
 			return false, err
 		}
-		callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		callCtx, cancel := context.WithTimeout(ctx, paging.timeout())
 		err = func() error {
 			pushCtx, err := pushContext(callCtx, session.Description.GetAttached())
 			if err != nil {
@@ -321,7 +329,7 @@ func Run(ctx context.Context, outbox Outbox, target, tokenFile, outboxChannel st
 		return err
 	}
 	defer unsubscribe()
-	history, err := dialHistory(target, tokenFile, tls)
+	history, err := dialHistory(target, tokenFile, tls, paging.timeout())
 	if err != nil {
 		return err
 	}

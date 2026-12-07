@@ -374,6 +374,34 @@ class Settings(BaseModel):
         exclude_if=lambda value: value is None,
         description="Time allowed to record executor outcomes and native evidence; defaults to five seconds.",
     )
+    database_operation_timeout_seconds: int | None = Field(
+        default=None,
+        gt=0,
+        le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
+        exclude_if=lambda v: v is None,
+        description="Database operation deadline; defaults to rpc_timeout_seconds.",
+    )
+    executor_cleanup_timeout_seconds: int | None = Field(
+        default=None,
+        gt=0,
+        le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
+        exclude_if=lambda v: v is None,
+        description="Per-operation process and cell termination and close deadline; defaults to 5 seconds.",
+    )
+    interrupt_cleanup_timeout_seconds: int | None = Field(
+        default=None,
+        gt=0,
+        le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
+        exclude_if=lambda v: v is None,
+        description="Overall interrupt cleanup deadline; defaults to 15 seconds.",
+    )
+    history_export_timeout_seconds: int | None = Field(
+        default=None,
+        gt=0,
+        le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
+        exclude_if=lambda v: v is None,
+        description="Deadline for a History export push, including connection establishment; defaults to 30 seconds.",
+    )
     code_mode_observation_timeout_seconds: int | None = Field(
         default=None,
         gt=0,
@@ -422,7 +450,9 @@ class Settings(BaseModel):
     def provider_attempt_budgets_fit(self) -> Self:
         if (self.provider_retry_initial_backoff_seconds or 1) > (self.provider_retry_max_backoff_seconds or 30):
             raise ValueError("provider retry initial backoff must fit within maximum backoff")
-        progress = (self.provider_idle_timeout_seconds or 600) + 2 * self.rpc_timeout_seconds
+        progress = (self.provider_idle_timeout_seconds or 600) + 2 * max(
+            self.rpc_timeout_seconds, self.database_operation_timeout_seconds or 0
+        )
         if progress + (self.provider_progress_lease_coalescing_seconds or 30) > MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS:
             raise ValueError("rounded provider progress lease must fit in time.Duration")
         return self
@@ -466,7 +496,9 @@ class Settings(BaseModel):
             header = config.response_header_timeout_seconds
             if (
                 header is not None
-                and header + (self.provider_idle_timeout_seconds or 600) + 3 * self.rpc_timeout_seconds
+                and header
+                + (self.provider_idle_timeout_seconds or 600)
+                + 3 * max(self.rpc_timeout_seconds, self.database_operation_timeout_seconds or 0)
                 > MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS
             ):
                 raise ValueError("model response-header, idle, and RPC budgets must fit together in time.Duration")

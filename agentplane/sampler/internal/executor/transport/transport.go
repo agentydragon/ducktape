@@ -168,6 +168,7 @@ type Config struct {
 	InitialSessionID     string
 	RPCTimeout           time.Duration
 	EffectJournalTimeout time.Duration
+	CleanupTimeout       time.Duration
 	InitializeTimeout    time.Duration
 	ReconnectTimeout     time.Duration
 }
@@ -193,6 +194,7 @@ type Transport struct {
 
 	rpcTimeout           time.Duration
 	effectJournalTimeout time.Duration
+	cleanupTimeout       time.Duration
 	initializeTimeout    time.Duration
 	reconnectTimeout     time.Duration
 	lifetime             context.Context
@@ -207,6 +209,9 @@ func New(config Config) *Transport {
 	if config.EffectJournalTimeout <= 0 {
 		config.EffectJournalTimeout = 5 * time.Second
 	}
+	if config.CleanupTimeout <= 0 {
+		config.CleanupTimeout = 5 * time.Second
+	}
 	return &Transport{
 		client: config.Client, connection: config.Connection, journal: config.Journal,
 		bindings: config.Bindings, processChanges: config.ProcessChanges,
@@ -214,6 +219,7 @@ func New(config Config) *Transport {
 		reconnectRequired: initialSessionID != "",
 		rpcTimeout:        config.RPCTimeout, initializeTimeout: config.InitializeTimeout,
 		effectJournalTimeout: config.EffectJournalTimeout,
+		cleanupTimeout:       config.CleanupTimeout,
 		reconnectTimeout:     config.ReconnectTimeout,
 	}
 }
