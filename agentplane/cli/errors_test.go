@@ -50,8 +50,11 @@ func TestGRPCFailuresMapToExitCodes(t *testing.T) {
 				t.Fatalf("exit %d, stdout %q, calls %+v; want exit %d after one RPC", code, stdout, fake.callLog(), tc.wantExit)
 			}
 			got := errorOf(t, stderr)
-			if got.Code != rpcCode.Code_name[int32(tc.code)] || got.Source != "service" || got.HTTPStatus != nil || got.Message != "test service refusal" {
+			if got.Code != rpcCode.Code_name[int32(tc.code)] || got.Source != "service" || got.HTTPStatus != nil || !strings.Contains(got.Message, "test service refusal") {
 				t.Errorf("envelope %+v; want %s from service without an HTTP status", got, tc.code)
+			}
+			if tc.code == codes.DeadlineExceeded && !strings.Contains(got.Message, "/agentplane.action_service.ActionService/GetActionRequest") {
+				t.Errorf("deadline error does not name the RPC: %q", got.Message)
 			}
 		})
 	}
