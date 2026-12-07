@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	transport "github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -244,7 +245,7 @@ func TestPassthroughRefusedDialReturnsSafeDetails(t *testing.T) {
 	if response.StatusCode != http.StatusBadGateway || response.Header.Get(deniedHeader) != "denied; reason=unavailable" {
 		t.Fatalf("CONNECT = %s, %s", response.Status, response.Header.Get(deniedHeader))
 	}
-	if detail := response.Header.Get(connectDetailHeader); detail != "stage=destination-connect; cause=connection-refused" {
+	if detail := response.Header.Get(diagnostics.DetailHeader); detail != "stage=destination-connect; cause=connection-refused" {
 		t.Fatalf("detail = %q", detail)
 	}
 }

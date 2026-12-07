@@ -12,6 +12,7 @@ import (
 	"net/http/httputil"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 )
 
@@ -55,8 +56,8 @@ func (s *sidecar) prepareWorkloadRoutes() error {
 		route.handler = &httputil.ReverseProxy{
 			Transport: route.transport,
 			ModifyResponse: func(response *http.Response) error {
-				response.Header.Del("X-Agentplane-Egress")
-				response.Header.Del("X-Agentplane-Egress-Detail")
+				response.Header.Del(diagnostics.DecisionHeader)
+				response.Header.Del(diagnostics.DetailHeader)
 				return nil
 			},
 			Rewrite: func(r *httputil.ProxyRequest) {

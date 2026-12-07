@@ -89,12 +89,6 @@ func (a *Invocation) report(f *Failure) {
 	if f.Reason != nil {
 		line += ", reason " + *f.Reason
 	}
-	if f.Stage != nil {
-		line += ", stage " + *f.Stage
-	}
-	if f.Cause != nil {
-		line += ", cause " + *f.Cause
-	}
 	line += "): " + f.Message
 	if f.RetryAfterSeconds != nil {
 		line += fmt.Sprintf(" (retry after %ds)", *f.RetryAfterSeconds)

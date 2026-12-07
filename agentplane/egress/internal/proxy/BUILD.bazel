@@ -15,6 +15,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/egress/internal/proxy",
     visibility = ["//agentplane/egress:__subpackages__"],
     deps = [
+        "//agentplane/egress/diagnostics",
         "//agentplane/egress/internal/decision",
         "//agentplane/egress/internal/git_smart_http",
         "//agentplane/egress/internal/identity",
@@ -50,6 +51,7 @@ go_test(
     x_defs = {"github.com/agentydragon/ducktape/agentplane/egress/internal/proxy.revocationTestConfigRlocation": "$(rlocationpath testdata/revocation.yaml)"},
     deps = [
         "//agentplane/configfile",
+        "//agentplane/egress/diagnostics",
         "//agentplane/egress/internal/decision",
         "//agentplane/egress/internal/identity",
         "//agentplane/egress/internal/informer",

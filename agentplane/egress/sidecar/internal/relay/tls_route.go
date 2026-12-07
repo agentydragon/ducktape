@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
 	"github.com/agentydragon/ducktape/agentplane/net/httpconnect"
 )
 
@@ -61,12 +62,12 @@ func centralConnectFailure(err error) error {
 		reason = "workload-central-proxy-connect-refused"
 		// This authenticated response is from the central proxy, which owns these diagnostics.
 		headers = http.Header{}
-		for _, name := range []string{"X-Agentplane-Egress", "X-Agentplane-Egress-Detail"} {
+		for _, name := range []string{diagnostics.DecisionHeader, diagnostics.DetailHeader} {
 			if values := refusal.Response.Header.Values(name); len(values) > 0 {
 				headers[name] = append([]string(nil), values...)
 			}
 		}
-		switch refusal.Response.Header.Get("X-Agentplane-Egress") {
+		switch refusal.Response.Header.Get(diagnostics.DecisionHeader) {
 		case "denied; reason=unavailable":
 			reason = "workload-central-proxy-unavailable"
 		case "denied; reason=host-unresolved":

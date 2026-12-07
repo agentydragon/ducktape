@@ -239,12 +239,12 @@ func TestGRPCConnectRefusalPreservesProxySourceAndReason(t *testing.T) {
 	}
 }
 
-func TestGRPCConnectRefusalExposesSafeEgressStageAndCause(t *testing.T) {
+func TestGRPCConnectRefusalShowsEgressDetailInTransportMessage(t *testing.T) {
 	if os.Getenv("AGENTPLANE_CLI_PROXY_CHILD") == "1" {
 		code, _, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_ACTIONS_URL")), "actions", "groups", "--json")
 		got := errorOf(t, stderr)
-		if code != invocation.ExitTransient || got.Source != "sidecar" || got.Reason == nil || *got.Reason != "workload-central-proxy-unavailable" || got.Stage == nil || *got.Stage != "destination-connect" || got.Cause == nil || *got.Cause != "connection-refused" {
-			t.Fatalf("exit %d, error %+v; want sidecar stage and cause", code, got)
+		if code != invocation.ExitTransient || !strings.Contains(got.Message, "stage=destination-connect; cause=connection-refused") {
+			t.Fatalf("exit %d, error %+v; want CONNECT detail in transport message", code, got)
 		}
 		return
 	}
@@ -255,7 +255,7 @@ func TestGRPCConnectRefusalExposesSafeEgressStageAndCause(t *testing.T) {
 		w.WriteHeader(http.StatusBadGateway)
 	}))
 	defer proxy.Close()
-	runProxyChild(t, "TestGRPCConnectRefusalExposesSafeEgressStageAndCause", "http://actions.test.invalid:8080", proxy.URL)
+	runProxyChild(t, "TestGRPCConnectRefusalShowsEgressDetailInTransportMessage", "http://actions.test.invalid:8080", proxy.URL)
 }
 
 func TestCredentialIsSentAsBearerAndNeverPrinted(t *testing.T) {

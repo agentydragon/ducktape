@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
@@ -23,7 +24,7 @@ import (
 const proxyAuthorization = "Proxy-Authorization"
 
 // deniedHeader carries the machine-readable reason of a refusal.
-const deniedHeader = "x-agentplane-egress"
+const deniedHeader = diagnostics.DecisionHeader
 
 // authenticated is the SVID a connection proved.
 type authenticated struct {
