@@ -651,7 +651,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/actions/actionproperties",
-    "units": [82, 935, 936, 937, 938, 939]
+    "units": [82, 935, 936, 937, 938, 939, 954]
   },
   {
     "chunk": "main",
@@ -2078,10 +2078,5 @@
     "chunk": "main",
     "owner": "packages/excalidraw/components/range",
     "units": [934]
-  },
-  {
-    "chunk": "main",
-    "owner": "packages/excalidraw/actions/arrowheadoptions",
-    "units": [954]
   }
 ]

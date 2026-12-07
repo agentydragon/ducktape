@@ -12,6 +12,186 @@ module_roots:
   package_runtime: package_runtime
   bundle_runtime: chunk-BLPUKQJE
 write_js_tree: true
+# Enter the i18n and editor-controls cycle at the original actionProperties
+# request. ActionProperties can create its React namespace and helpers
+# while both providers are still pending.
+chunk_imports:
+  main:
+    - chunk: locale_percentages
+    - chunk: locale_en
+    - chunk: editor
+    - chunk: build_environment
+    - chunk: package_runtime
+    - chunk: vendor/clsx_lib
+    - chunk: vendor/roughjs_lib
+    - chunk: chunk-BLPUKQJE
+    - module: vendor/react-dom/index
+    - module: vendor/fuzzy/lib/fuzzy
+    - module: vendor/use_sync_external_store/shim/with_selector
+    - module: vendor/lodash.debounce/index
+    - module: vendor/react-dom/client
+    - module: packages/excalidraw/index
+    - module: packages/excalidraw/components/initializeapp
+    - module: vendor/jotai/esm/vanilla
+    - module: vendor/jotai/esm/react
+    - module: vendor/jotai_scope/src/reactruntime
+    - module: vendor/jotai_scope/src/createisolation
+    - module: vendor/jotai_scope/src/scopeprovider/scope
+    - module: vendor/jotai_scope/src/scopeprovider/scopeprovider
+    - module: generated/interop/loading_components
+    - module: packages/excalidraw/components/app
+    - module: packages/excalidraw/components/toolbutton
+    - module: packages/excalidraw/actions/actiondeleteselected
+    - module: packages/excalidraw/actions/actionzindex
+    - module: packages/excalidraw/actions/actionduplicateselection
+    - module: packages/excalidraw/i18n
+    - module: packages/excalidraw/components/buttonicon
+    - module: packages/excalidraw/components/buttoniconselect
+    - module: packages/excalidraw/components/colorpicker/toppicks
+    - module: packages/excalidraw/components/buttonseparator
+    - module: generated/interop/color_picker
+    - module: packages/excalidraw/components/colorpicker/colorpickerutils
+    - module: packages/excalidraw/components/colorpicker/hotkeylabel
+    - module: packages/excalidraw/components/colorpicker/shadelist
+    - module: packages/excalidraw/components/colorpicker/pickercolorlist
+    - module: packages/excalidraw/components/colorpicker/customcolorlist
+    - module: packages/excalidraw/components/colorpicker/pickerheading
+    - module: packages/excalidraw/components/colorpicker/picker
+    - module: vendor/radix_ui/react_popover/v1_1_6/src/popover/runtime
+    - module: generated/interop/editor_controls
+    - module: vendor/tunnel_rat/dist/index
+    - module: generated/interop/editor_panels
+    - module: vendor/radix_ui/react_tabs/v1_0_2/src/tabs
+    - module: generated/interop/sidebar_and_canvas
+    - module: generated/interop/interactive_canvas
+    - module: packages/excalidraw/editor-jotai
+    - module: packages/excalidraw/components/spinner
+    - module: packages/excalidraw/components/loadingmessage
+    - module: packages/excalidraw/components/initializeapp/bootstrap
+    - module: packages/excalidraw/zindex
+    - module: packages/excalidraw/element/sortelements
+    - module: packages/excalidraw/components/colorpicker/keyboardnavhandlers
+    - module: packages/excalidraw/components/colorpicker/colorpicker
+    - module: packages/excalidraw/components/dropdownmenu/dropdownmenugroup
+    - module: packages/excalidraw/components/dropdownmenu/common
+    - module: packages/excalidraw/components/dropdownmenu/dropdownmenuitem
+    - module: packages/excalidraw/components/fontpicker/keyboardnavhandlers
+    - module: packages/excalidraw/scene/zoom
+    - module: packages/excalidraw/components/tooltip
+    - module: packages/excalidraw/actions/actioncanvas
+    - module: packages/excalidraw/data/index
+    - module: packages/excalidraw/data/resave
+    - module: packages/excalidraw/actions/actiongroup
+    - module: packages/excalidraw/clients
+    - module: packages/excalidraw/actions/actionalign
+    - module: packages/excalidraw/actions/actiondistribute
+    - module: packages/excalidraw/actions/actionboundtext
+    - module: packages/excalidraw/components/hyperlink/hyperlink
+    - module: packages/excalidraw/actions/actionelementlock
+    - module: packages/excalidraw/hooks/usecallbackrefstate
+    - module: packages/excalidraw/hooks/uselibraryitemsvg
+    - module: packages/excalidraw/queue
+    - module: packages/excalidraw/data/library
+    - module: packages/excalidraw/components/librarymenucontrolbuttons
+    - module: packages/excalidraw/components/trans
+    - module: packages/excalidraw/components/dialogactionbutton
+    - module: packages/excalidraw/data/editorlocalstorage
+    - module: packages/excalidraw/components/publishlibrary
+    - module: packages/excalidraw/components/librarymenuheadercontent
+    - module: packages/excalidraw/components/libraryunit
+    - module: packages/excalidraw/components/librarymenusection
+    - module: packages/excalidraw/components/librarymenuitems
+    - module: packages/excalidraw/components/librarymenu
+    - module: packages/excalidraw/components/dialog
+    - module: packages/excalidraw/components/button
+    - module: packages/excalidraw/deburr
+    - module: packages/excalidraw/components/actions
+    - module: packages/excalidraw/components/commandpalette/defaultcommandpaletteitems
+    - module: packages/excalidraw/components/commandpalette/commandpalette
+    - module: packages/excalidraw/history
+    - module: packages/excalidraw/actions/actionhistory
+    - module: packages/excalidraw/gesture
+    - module: packages/excalidraw/components/popover
+    - module: packages/excalidraw/components/contextmenu
+    - module: packages/excalidraw/components/radiogroup
+    - module: packages/excalidraw/components/switch
+    - module: packages/excalidraw/hooks/usecopiedindicator
+    - module: packages/excalidraw/element/flowchart
+    - module: packages/excalidraw/components/hintviewer
+    - module: packages/excalidraw/components/lockbutton
+    - module: packages/excalidraw/scene/scrollbars
+    - module: packages/excalidraw/components/penmodebutton
+    - module: packages/excalidraw/components/pastechartdialog
+    - module: packages/excalidraw/components/helpdialog
+    - module: packages/excalidraw/components/userlist
+    - module: packages/excalidraw/components/card
+    - module: packages/excalidraw/components/helpbutton
+    - module: packages/excalidraw/components/sidebar/sidebartabtriggers
+    - module: packages/excalidraw/components/sidebar/sidebartabtrigger
+    - module: packages/excalidraw/components/sidebar/sidebartab
+    - module: packages/excalidraw/components/main-menu/defaultitems
+    - module: packages/excalidraw/components/searchmenu
+    - module: packages/excalidraw/components/laserpointerbutton
+    - module: packages/excalidraw/components/ttddialog/common
+    - module: packages/excalidraw/components/ttddialog/ttddialogpanels
+    - module: packages/excalidraw/components/ttddialog/ttddialogpanel
+    - module: packages/excalidraw/components/ttddialog/ttddialoginput
+    - module: packages/excalidraw/components/ttddialog/ttddialogoutput
+    - module: packages/excalidraw/components/ttddialog/ttddialogsubmitshortcut
+    - module: packages/excalidraw/components/ttddialog/mermaidtoexcalidraw
+    - module: packages/excalidraw/components/ttddialog/ttddialogtabtriggers
+    - module: packages/excalidraw/components/ttddialog/ttddialogtabtrigger
+    - module: packages/excalidraw/components/ttddialog/ttddialogtab
+    - module: packages/excalidraw/components/ttddialog/ttddialog
+    - module: packages/excalidraw/components/stats/utils
+    - module: packages/excalidraw/components/stats/dimension
+    - module: packages/excalidraw/components/stats/angle
+    - module: packages/excalidraw/components/stats/fontsize
+    - module: packages/excalidraw/components/stats/multidimension
+    - module: packages/excalidraw/components/stats/multiangle
+    - module: packages/excalidraw/components/stats/multifontsize
+    - module: packages/excalidraw/components/stats/position
+    - module: packages/excalidraw/components/stats/multiposition
+    - module: packages/excalidraw/components/stats/canvasgrid
+    - module: packages/excalidraw/components/stats/index
+    - module: packages/excalidraw/components/layerui
+    - module: packages/excalidraw/components/toast
+    - module: packages/excalidraw/actions/actionframe
+    - module: packages/excalidraw/data/transform
+    - module: packages/excalidraw/renderer/interactivescene
+    - module: packages/excalidraw/components/canvases/interactivecanvas
+    - module: packages/excalidraw/components/canvases/staticcanvas
+    - module: packages/excalidraw/components/svglayer
+    - module: packages/excalidraw/element/elementcanvasbuttons
+    - module: packages/excalidraw/components/magicbutton
+    - module: packages/excalidraw/animation-frame-handler
+    - module: packages/excalidraw/animated-trail
+    - module: packages/excalidraw/laser-trails
+    - module: packages/excalidraw/element/textwysiwyg
+    - module: packages/excalidraw/mermaid
+    - module: packages/excalidraw/renderer/rendernewelementscene
+    - module: packages/excalidraw/polyfill
+    - module: packages/excalidraw/hooks/useoutsideclick
+    - module: packages/excalidraw/hooks/usestable
+    - module: packages/excalidraw/components/inlineicon
+    - module: packages/excalidraw/components/stats/collapsible
+    - module: packages/excalidraw/components/scrollablelist
+    - module: packages/excalidraw/components/checkboxitem
+    - module: packages/excalidraw/components/avatar
+    - module: packages/excalidraw/components/dropdownmenu/dropdownmenuseparator
+    - module: packages/excalidraw/components/dropdownmenu/dropdownmenuitemcustom
+    - module: packages/excalidraw/components/dropdownmenu/dropdownmenu
+    - module: packages/excalidraw/hooks/usetransition
+    - module: packages/excalidraw/hooks/usestablecallback
+    - module: packages/excalidraw/hooks/useemitter
+    - module: packages/excalidraw/components/imageexportdialog
+    - module: packages/excalidraw/components/fixedsidecontainer
+    - module: packages/excalidraw/components/bravemeasuretexterror
+    - module: packages/excalidraw/reactutils
+    - module: packages/excalidraw/components/followmode/followmode
+    - module: packages/excalidraw/components/excalidrawlogo
+    - module: packages/excalidraw/components/range
+    - module: packages/excalidraw/actions/actionproperties
 import_order:
   editor:
     - vendor/react/cjs/react.production
@@ -385,7 +565,6 @@ import_order:
     - packages/excalidraw/components/followmode/followmode
     - packages/excalidraw/components/excalidrawlogo
     - packages/excalidraw/components/range
-    - packages/excalidraw/actions/arrowheadoptions
   vendor/clsx_lib:
     - clsx
   vendor/roughjs_lib:
