@@ -595,11 +595,10 @@ Units pinned for `import()` or `import.meta` stay in the original module.
 
 ### Untouched modules as opaque stand-ins
 
-A dependency that no operation names as its source is not lowered. The
-frontend reports its imports, export
+For a dependency that no operation names as its source, the frontend reports its imports, export
 table, top-level bindings with their `var`/`let`/`const` kinds, hoisted
 function declarations, the imports it reads, and its `import()` and
-`import.meta` uses. Lean builds the module as one opaque unit
+`import.meta` uses. By default Lean builds the module as one opaque unit
 ([`StandIn.lean`](../EsmSplit/CoreJS/StandIn.lean)): linking gives it cells
 for its bindings and opaque function objects for its declarations, and the
 world interprets the whole module body when the unit runs and every call of
@@ -607,6 +606,17 @@ its functions. The move, frame and export checks run unchanged on the program
 that contains it, so the stand-in only needs to stand for the module, not to
 be checked line by line. Publication copies it byte for byte, and the output
 check compares those bytes with the input instead of reparsing it.
+For declaration-only providers of esbuild's public-field helper, the frontend
+supplies the resolved syntax. Lean follows the exported wrapper's call to its
+module-local writer and the writer's call to the binding initialized from
+`Object.defineProperty`. It lowers those three initializers from their source.
+Each other declaration, including initialization of the dynamic require shim,
+runs in source order as a separate opaque unit with its own captured cells.
+The captured member is read from the current world. A present field key can
+therefore call user code or throw. If the bindings or syntax fail the check,
+the whole module uses its ordinary opaque stand-in.
+[Pinned runtime and cache test](../integration/excalidraw/bounds_cache_write_test.mjs)
+
 Operations collects typed stand-in summaries in Lean when the source parser is Lean. The native
 resolver refuses direct `eval` in stand-in modules. With `DEBUNDLE_LEAN_JS_FRONTEND=acorn`, summaries
 default to Acorn through the Node helper. Set `DEBUNDLE_LEAN_STAND_IN_FRONTEND=acorn` or
@@ -1154,16 +1164,16 @@ gives only answers that a browser with unreplaced intrinsics gives too: the
 global bindings `Symbol`, `Array`, `Object`, `Math`, `Number` and `String` as
 CoreJS's identities for those intrinsics, and members of an intrinsic as
 `receiver.key`. It declines every other host binding or property read, host
-function calls, `typeof` of host names and all opaque code. Opaque code includes
-every [stand-in](#untouched-modules-as-opaque-stand-ins), so a graph with
-stand-ins stops at its first stand-in that evaluates. It is the cheapest honest
+function calls, `typeof` of host names and all opaque code, including whole
+[stand-ins](#untouched-modules-as-opaque-stand-ins) and the individual opaque
+initializers in a selectively lowered field-helper provider. It is the cheapest honest
 world: it never invents a result, so its run is a prefix of such a browser's run.
 Running stand-ins as JavaScript would need a world that executes their source.
 
 Coverage follows the stand-in premise's reading (i) ([SPEC § Acceptance](../SPEC.md#acceptance)):
 a faithful world runs a stand-in as its JavaScript and calls back the lowered
 functions it is handed, so it stops no later than the first stop on that path.
-The reference world declines the stand-in itself, so it stops at or before the
+The reference world declines each opaque unit, so it stops at or before the
 faithful world's first stop. The reported prefix is therefore a lower bound on
 the prefix a faithful world covers: `before-stop` is covered in every faithful
 world, while `after-stop` may be covered in one that runs further.

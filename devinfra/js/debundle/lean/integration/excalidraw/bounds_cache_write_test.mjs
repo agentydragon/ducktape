@@ -104,3 +104,39 @@ assert.deepEqual(observeModule(entry), afterMarker);
 assert.deepEqual(observeModule(independentEntry), afterMarker);
 assert.deepEqual(observeModule(entry, host), { output: "", error: "RangeError" });
 assert.deepEqual(observeModule(independentEntry, host), { output: "", error: "RangeError" });
+
+// Exercise the production stand-in and the live imported function in CoreJS.
+// The shim can stop execution between the defineProperty read and the exported arrow.
+const evaluateHelper = (mode, init, frontend = "native") => {
+  writeFileSync(
+    path.join(tmp, "field.mjs"),
+    `import { d as field } from "${runtime}";
+var receiver = ${init};
+if (field(receiver, "boundsCache", 42) !== 42 || receiver.boundsCache !== 42) throw "wrong field or result";`
+  );
+  const run = spawnSync(process.env.FIELD_HELPER_TEST, [tmp, path.basename(runtime), mode], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      DEBUNDLE_LEAN_STAND_IN_FRONTEND: frontend,
+      DEBUNDLE_LEAN_MODULE_IO: path.resolve(process.env.MODULE_IO),
+    },
+  });
+  assert.ifError(run.error);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+};
+evaluateHelper("absent", "{}");
+evaluateHelper("absent", "{}", "acorn");
+evaluateHelper("present", "{__proto__: {boundsCache: 0}}");
+evaluateHelper("shim", "{}");
+const runtimePath = path.join(tmp, runtime);
+const runtimeText = readFileSync(runtimePath, "utf8");
+// A matching writer with a different assigned value must run its own body.
+const changedValue = runtimeText.replace(":e[r]=o,", ":e[r]=0,");
+assert.notEqual(changedValue, runtimeText);
+writeFileSync(runtimePath, changedValue);
+evaluateHelper("different-value", "{}");
+const interposed = runtimeText.replace("r in e?t(e,r,", "r in e?o(e,r,");
+assert.notEqual(interposed, runtimeText);
+writeFileSync(runtimePath, interposed);
+evaluateHelper("near-miss", "{}");

@@ -126,17 +126,31 @@ js_test(
     env = {"EDITOR_INIT_TEXT_TEST": "$(rootpath :editor_init_text_test_runner)"},
 )
 
+test_runner(
+    name = "field_helper_test_runner",
+    src = "EditorInit/FieldHelperTest.lean",
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:module_files",
+        "//devinfra/js/debundle/lean/operations:operations_discover",
+    ],
+)
+
 js_test(
     name = "bounds_cache_write_test",
     data = [
+        ":field_helper_test_runner",
         "//devinfra/js/debundle/excalidraw:bundle",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
+        "//devinfra/js/debundle/lean/translation:module_io",
         "//devinfra/js/debundle/lean/translation:parser",
         "//devinfra/js/debundle/lean/translation:scope_metadata",
     ],
     entry_point = "bounds_cache_write_test.mjs",
     env = {
+        "FIELD_HELPER_TEST": "$(rootpath :field_helper_test_runner)",
+        "MODULE_IO": "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
         "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
         "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
     },

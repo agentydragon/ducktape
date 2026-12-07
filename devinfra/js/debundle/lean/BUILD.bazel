@@ -1806,6 +1806,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Eval.lean"],
     module_system = True,
     visibility = [
+        "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
         "//devinfra/js/debundle/lean/model:__pkg__",
         "//devinfra/js/debundle/lean/x/corejs_research:__pkg__",
         "//devinfra/js/debundle/lean/x/ordered_plan:__pkg__",
