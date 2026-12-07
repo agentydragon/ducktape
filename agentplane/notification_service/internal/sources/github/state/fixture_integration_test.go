@@ -96,7 +96,7 @@ func (g fixture) refreshSubject(t *testing.T, subject SubjectKey, base AccessFen
 
 func (g fixture) addRevisions(t *testing.T, subject SubjectKey, revisions ...githubmodel.HeadRevision) {
 	t.Helper()
-	err := g.state.transaction(t.Context(), func(tx transaction.Tx) error {
+	err := g.state.runner.Run(t.Context(), func(tx transaction.Tx) error {
 		if err := Lock(t.Context(), tx); err != nil {
 			return err
 		}
@@ -124,7 +124,7 @@ func (g fixture) invalidateInstallation(t *testing.T) {
 	t.Helper()
 	payload := []byte(`{"action":"suspend"}`)
 	digest := sha256.Sum256(append([]byte("installation\x00"), payload...))
-	err := g.state.transaction(t.Context(), func(tx transaction.Tx) error {
+	err := g.state.runner.Run(t.Context(), func(tx transaction.Tx) error {
 		created, err := IngestTx(t.Context(), tx, Ingest{
 			AppID: g.app, InstallationID: g.installation, DeliveryID: uuid.New(),
 			Event: "installation", Digest: digest[:], Payload: payload,

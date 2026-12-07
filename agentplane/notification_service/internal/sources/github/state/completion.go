@@ -13,7 +13,7 @@ import (
 
 // completeRefresh validates the lease and access fences in the same transaction as its writes.
 func (g *State) completeRefresh(ctx context.Context, lease RefreshLease, fences []AccessFence, write func(transaction.Tx) error) error {
-	return g.transaction(ctx, func(tx transaction.Tx) error {
+	return g.runner.Run(ctx, func(tx transaction.Tx) error {
 		if err := Lock(ctx, tx); err != nil {
 			return err
 		}
@@ -134,7 +134,7 @@ func (g *State) completeCommit(ctx context.Context, lease RefreshLease, fences [
 			return err
 		}
 		if changed {
-			return g.publish(ctx, tx, commit.AppID)
+			return g.publication.Publish(ctx, tx, commit.AppID)
 		}
 		return nil
 	})
@@ -192,7 +192,7 @@ func (g *State) CompleteReviews(ctx context.Context, lease RefreshLease, fences 
 			return err
 		}
 		if changed {
-			return g.publish(ctx, tx, review.AppID)
+			return g.publication.Publish(ctx, tx, review.AppID)
 		}
 		return nil
 	})

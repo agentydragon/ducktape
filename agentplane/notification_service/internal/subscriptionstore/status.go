@@ -13,7 +13,7 @@ import (
 func (s *Store) SessionSubscriptions(ctx context.Context, sessionID string, owner *Owner) ([]Subscription, time.Time, error) {
 	observed := now()
 	var result []Subscription
-	err := s.transaction(ctx, func(tx transaction.Tx) error {
+	err := s.runner.Run(ctx, func(tx transaction.Tx) error {
 		query := `SELECT ` + subscriptionColumns + ` FROM subscription s WHERE s.session_id = $1`
 		args := []any{sessionID}
 		if owner != nil {

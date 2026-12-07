@@ -87,7 +87,7 @@ func (g *State) RevisionGrants(ctx context.Context, appID int64, subject Subject
 // Grant records the installation's access to the repository, and the installation and the repository with it,
 // unless they are known. The grant is not valid until it is refreshed.
 func (g *State) Grant(ctx context.Context, key AccessKey, repositoryName string) error {
-	return g.transaction(ctx, func(tx transaction.Tx) error {
+	return g.runner.Run(ctx, func(tx transaction.Tx) error {
 		if err := Lock(ctx, tx); err != nil {
 			return err
 		}

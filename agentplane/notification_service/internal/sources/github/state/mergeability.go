@@ -140,7 +140,7 @@ func (s *State) observePullRequest(ctx context.Context, tx transaction.Tx, subje
 		return err
 	}
 	if lifecycleChanged {
-		if err := s.publish(ctx, tx, access.AppID); err != nil {
+		if err := s.publication.Publish(ctx, tx, access.AppID); err != nil {
 			return err
 		}
 	}
@@ -172,7 +172,7 @@ func (s *State) observePullRequest(ctx context.Context, tx transaction.Tx, subje
 		access.AppID, access.InstallationID, subject.RepositoryID, number, string(payload)); err != nil {
 		return err
 	}
-	if err := s.publish(ctx, tx, access.AppID); err != nil {
+	if err := s.publication.Publish(ctx, tx, access.AppID); err != nil {
 		return err
 	}
 	return nil

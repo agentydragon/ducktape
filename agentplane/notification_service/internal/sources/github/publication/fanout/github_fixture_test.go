@@ -271,7 +271,7 @@ func (g githubFixture) refreshSubject(t *testing.T, subject githubstate.SubjectK
 // addRevisions records commits the subject is known at, as its refresh does.
 func (g githubFixture) addRevisions(t *testing.T, subject githubstate.SubjectKey, revisions ...githubmodel.HeadRevision) {
 	t.Helper()
-	err := g.transaction(t.Context(), func(tx transaction.Tx) error { return githubstate.AddRevisionsTx(t.Context(), tx, subject, revisions) })
+	err := g.runner.Run(t.Context(), func(tx transaction.Tx) error { return githubstate.AddRevisionsTx(t.Context(), tx, subject, revisions) })
 	if err != nil {
 		t.Fatal(err)
 	}

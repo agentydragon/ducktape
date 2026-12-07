@@ -35,7 +35,7 @@ type Claim struct {
 // ClaimSource leases the subscription whose source has been due longest, or returns nil when no source is due.
 func (s *Store) ClaimSource(ctx context.Context) (*Claim, error) {
 	var claim *Claim
-	err := s.transaction(ctx, func(tx transaction.Tx) error {
+	err := s.runner.Run(ctx, func(tx transaction.Tx) error {
 		var found Claim
 		err := tx.QueryRowContext(ctx, `
 			SELECT id, session_id, owner_identity_name, owner_identity_uid FROM subscription
@@ -78,7 +78,7 @@ func FenceClaimTx(ctx context.Context, tx transaction.Tx, claim Claim) error {
 
 // fencedTransaction runs f in a transaction that holds the claimed subscription locked.
 func (s *Store) fencedTransaction(ctx context.Context, claim Claim, f func(tx transaction.Tx) error) error {
-	return s.transaction(ctx, func(tx transaction.Tx) error {
+	return s.runner.Run(ctx, func(tx transaction.Tx) error {
 		if err := FenceClaimTx(ctx, tx, claim); err != nil {
 			return err
 		}
