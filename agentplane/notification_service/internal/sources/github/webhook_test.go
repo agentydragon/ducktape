@@ -18,15 +18,6 @@ import (
 
 var notificationGoldenRlocation string
 
-// sameJSON compares two documents as values, for what a JSONB column keeps: not key order, whitespace or
-// duplicate keys.
-func sameJSON(t *testing.T, got, want []byte) {
-	t.Helper()
-	if !jsonassert.Equal(t, got, want) {
-		t.Errorf("payload %s, want %s", got, want)
-	}
-}
-
 func TestJSONAssertionValueSemantics(t *testing.T) {
 	compare := func(got, want string, equal bool) {
 		t.Helper()
@@ -76,7 +67,7 @@ func TestDeliveriesPythonAcceptsAreStoredAsPythonStoresThem(t *testing.T) {
 				})
 			}
 
-			sameJSON(t, got.Payload, vector.Ingest.Payload)
+			jsonassert.RequireEqual(t, got.Payload, vector.Ingest.Payload)
 			got.Payload = nil
 			// These vectors pin raw receipt correlation. Complete current-state facts have separate tests.
 			got.CheckRun = nil
@@ -172,7 +163,7 @@ func TestMinimalCIWebhooksRemainRawWithoutClaimingCoverage(t *testing.T) {
 			if ingest.CheckRun != nil || ingest.CommitStatus != nil {
 				t.Errorf("ingest claims coverage from incomplete webhook: %+v", ingest)
 			}
-			sameJSON(t, ingest.Payload, test.raw)
+			jsonassert.RequireEqual(t, ingest.Payload, test.raw)
 		})
 	}
 }
@@ -214,5 +205,5 @@ func TestReviewBodyEditsRetainTheirRawActionAndPayload(t *testing.T) {
 	if ingest.Action == nil || *ingest.Action != "edited" || ingest.Review != nil || ingest.Lifecycle != nil {
 		t.Fatalf("ingest = %+v, want raw edited review activity", ingest)
 	}
-	sameJSON(t, ingest.Payload, raw)
+	jsonassert.RequireEqual(t, ingest.Payload, raw)
 }
