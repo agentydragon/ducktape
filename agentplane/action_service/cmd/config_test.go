@@ -47,13 +47,7 @@ const requiredFile = requiredRPC + requiredPolicyService + `policy_namespace: te
 caller_service_account_namespaces: [test-agentplane]
 `
 
-func loadTestConfig(t *testing.T, file string, environ ...string) (config, error) {
-	t.Helper()
-	return configtest.Load(t, settingPrefix, loadConfig, append([]string{
-		settingPrefix + "CONFIG_FILE=" + configtest.WriteSettings(t, file),
-		databaseURLEnv,
-	}, environ...))
-}
+var loadTestConfig = configtest.FileLoader(settingPrefix, loadConfig, databaseURLEnv)
 
 func TestWhatADeploymentLeavesUnsetTakesItsDefault(t *testing.T) {
 	c, err := loadTestConfig(t, requiredFile)

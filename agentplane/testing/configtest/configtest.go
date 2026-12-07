@@ -30,3 +30,21 @@ func WriteSettings(t *testing.T, contents string) string {
 	}
 	return path
 }
+
+// FileLoader exercises a service's real config loader with a temporary settings file.
+// Per-call environment entries override the service's normal startup environment.
+func FileLoader[T any](prefix string, load func() (T, error), defaults ...string) func(*testing.T, string, ...string) (T, error) {
+	return func(t *testing.T, contents string, overrides ...string) (T, error) {
+		t.Helper()
+		env := append([]string{prefix + "CONFIG_FILE=" + WriteSettings(t, contents)}, defaults...)
+		return Load(t, prefix, load, append(env, overrides...))
+	}
+}
+
+// WithoutKubernetes clears in-cluster discovery and points kubeconfig at a missing file.
+func WithoutKubernetes(t *testing.T) {
+	t.Helper()
+	t.Setenv("KUBERNETES_SERVICE_HOST", "")
+	t.Setenv("KUBERNETES_SERVICE_PORT", "")
+	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "missing-kubeconfig"))
+}
