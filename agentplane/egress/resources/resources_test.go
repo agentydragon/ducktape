@@ -89,6 +89,21 @@ func TestCredentialFromAPIRefusesWhatItDoesNotUnderstand(t *testing.T) {
 	}
 }
 
+func TestJSONFieldLimitCountsUTF8Bytes(t *testing.T) {
+	for _, tc := range []struct {
+		field string
+		valid bool
+	}{
+		{strings.Repeat("é", 128), true},
+		{strings.Repeat("é", 129), false},
+	} {
+		_, err := CredentialFromAPI(credential(secretSource, &policypb.EgressCredentialSpec_Target{Method: "jsonField", Field: tc.field}))
+		if (err == nil) != tc.valid {
+			t.Fatalf("field of %d bytes: %v", len(tc.field), err)
+		}
+	}
+}
+
 // The API server fixes this form: it is what `impersonate` on `serviceaccounts` authorizes.
 func TestKubernetesServiceAccountUsernameIsTheAPIServersServiceAccountForm(t *testing.T) {
 	account := KubernetesServiceAccount{Namespace: "accounts", Name: "diagnostics"}

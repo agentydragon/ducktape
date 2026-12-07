@@ -1,6 +1,7 @@
 package rpc
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -337,6 +338,31 @@ func TestCredentialCatalogPublishesDefinitionsAndFencesWrites(t *testing.T) {
 	if !strings.Contains(err.Error(), "targets[0].method") {
 		t.Fatalf("validation error did not explain the invalid target: %v", err)
 	}
+	invalidCases := map[string]func(*policypb.EgressCredentialSpec){
+		"no-source":      func(c *policypb.EgressCredentialSpec) { c.Source = nil },
+		"no-targets":     func(c *policypb.EgressCredentialSpec) { c.Targets = nil },
+		"missing-scheme": func(c *policypb.EgressCredentialSpec) { c.Targets[0].Scheme = "" },
+		"json-with-header": func(c *policypb.EgressCredentialSpec) {
+			c.Targets[0] = &policypb.EgressCredentialSpec_Target{Method: "jsonField", Header: "Authorization", Field: "token"}
+		},
+		"json-too-many-bytes": func(c *policypb.EgressCredentialSpec) {
+			c.Targets[0] = &policypb.EgressCredentialSpec_Target{Method: "jsonField", Field: strings.Repeat("é", 129)}
+		},
+		"invalid-account-target": func(c *policypb.EgressCredentialSpec) {
+			c.Source = &policypb.EgressCredentialSpec_Source{Source: &policypb.EgressCredentialSpec_Source_KubernetesServiceAccount_{KubernetesServiceAccount: &policypb.EgressCredentialSpec_Source_KubernetesServiceAccount{Namespace: "accounts", Name: "reader"}}}
+			c.Targets[0].Header = "X-Token"
+		},
+		"invalid-secret-name": func(c *policypb.EgressCredentialSpec) { c.GetSource().GetSecretRef().Name = "Not-a-secret" },
+		"invalid-header":      func(c *policypb.EgressCredentialSpec) { c.Targets[0].Header = "bad header" },
+	}
+	for name, mutate := range invalidCases {
+		t.Run(name, func(t *testing.T) {
+			candidate := proto.CloneOf(spec)
+			mutate(candidate)
+			_, err := f.provider.CreateEgressCredential(ctx, &policypb.CreateEgressCredentialRequest{Name: name, Spec: candidate})
+			wantCode(t, name, err, codes.InvalidArgument)
+		})
+	}
 	req := &policypb.CreateEgressCredentialRequest{Name: "example", Spec: spec, IdempotencyKey: "declaration"}
 	_, err = f.proxy.CreateEgressCredential(ctx, req)
 	wantCode(t, "proxy cannot write definitions", err, codes.PermissionDenied)
@@ -361,6 +387,22 @@ func TestCredentialCatalogPublishesDefinitionsAndFencesWrites(t *testing.T) {
 	}
 	if frame, err := stream.Recv(); err != nil || frame.GetRemoved().GetUid() != uid {
 		t.Fatalf("removal was not published: %v", err)
+	}
+	validTargets := []*policypb.EgressCredentialSpec_Target{
+		{Method: "wholeValue", Header: "X-Key"},
+		{Method: "schemeToken", Header: "Authorization", Scheme: "Bearer"},
+		{Method: "basicUsername", Header: "Authorization"},
+		{Method: "basicPassword", Header: "Authorization"},
+		{Method: "basicWhole", Header: "Authorization"},
+		{Method: "jsonField", Field: strings.Repeat("é", 128)},
+	}
+	for i, target := range validTargets {
+		candidate := proto.CloneOf(spec)
+		candidate.Targets = []*policypb.EgressCredentialSpec_Target{target}
+		name := fmt.Sprintf("valid-target-%d", i)
+		if _, err := f.provider.CreateEgressCredential(ctx, &policypb.CreateEgressCredentialRequest{Name: name, Spec: candidate}); err != nil {
+			t.Fatalf("create %s: %v", name, err)
+		}
 	}
 }
 

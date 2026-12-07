@@ -22,6 +22,12 @@ async def test_generated_crds_validate_the_agentplane_specs() -> None:
     directory = Runfiles.CreateOrRaise().root() / "ducktape/cluster/providers/agentplane/apis/v1alpha1/crds"
     crd_paths = sorted(directory.glob("*.yaml"))
     assert crd_paths
+    credential_crd = yaml.safe_load(next(path for path in crd_paths if "egresscredentials" in path.name).read_text())
+    fields = credential_crd["spec"]["versions"][0]["schema"]["openAPIV3Schema"]["properties"]["spec"]["properties"][
+        "forProvider"
+    ]["properties"]
+    assert "never include its value" in fields["description"]["description"]
+    assert "case-insensitively" in fields["targets"]["items"]["properties"]["header"]["description"]
 
     async with kubernetes_apiserver() as server:
         await server.install_crds(*(yaml.safe_load(path.read_text()) for path in crd_paths))

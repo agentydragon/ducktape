@@ -3,7 +3,6 @@ package rpc
 import (
 	"context"
 
-	"buf.build/go/protovalidate"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -22,9 +21,6 @@ func (s *Service) egressCredential(name string, wire *policypb.EgressCredentialS
 	}
 	if wire == nil {
 		return nil, status.Error(codes.InvalidArgument, "credential spec is required")
-	}
-	if err := protovalidate.Validate(wire); err != nil {
-		return nil, status.Errorf(codes.InvalidArgument, "invalid credential definition: %v", err)
 	}
 	object := &identitystore.CredentialObject{ObjectMeta: newPolicyMeta(s.namespace, name), Spec: proto.CloneOf(wire)}
 	if _, err := resources.CredentialFromAPI(&policypb.EgressCredential{Identity: identity(object.ObjectMeta), Spec: wire}); err != nil {

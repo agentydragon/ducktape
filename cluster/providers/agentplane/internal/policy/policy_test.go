@@ -1,7 +1,10 @@
 package policy
 
 import (
+	"bufio"
 	"context"
+	"os/exec"
+	"strings"
 	"testing"
 
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
@@ -10,9 +13,9 @@ import (
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/records"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/records/recordstest"
+	"github.com/bazelbuild/rules_go/go/runfiles"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
+	"google.golang.org/grpc/credentials/insecure"
 )
 
 func TestGeneratedCredentialProjection(t *testing.T) {
@@ -22,7 +25,7 @@ func TestGeneratedCredentialProjection(t *testing.T) {
 		Source:      &v1alpha1.EgressCredentialParametersSource{SecretRef: &v1alpha1.EgressCredentialParametersSourceSecretRef{Name: "api", Key: "token"}},
 		Targets:     []v1alpha1.EgressCredentialParametersTargets{{Method: "schemeToken", Header: "Authorization", Scheme: "Bearer"}},
 	}
-	got, err := egressCredentialOperations(rejectingCredentialService{}).Desired(cr)
+	got, err := egressCredentialOperations(nil).Desired(cr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,20 +34,38 @@ func TestGeneratedCredentialProjection(t *testing.T) {
 	}
 }
 
-type rejectingCredentialService struct{ policypb.PolicyServiceClient }
-
-func (rejectingCredentialService) GetEgressCredential(context.Context, *policypb.GetEgressCredentialRequest, ...grpc.CallOption) (*policypb.GetEgressCredentialResponse, error) {
-	return nil, status.Error(codes.NotFound, "not found")
-}
-
-func (rejectingCredentialService) CreateEgressCredential(context.Context, *policypb.CreateEgressCredentialRequest, ...grpc.CallOption) (*policypb.CreateEgressCredentialResponse, error) {
-	return nil, status.Error(codes.InvalidArgument, "credential target requires a scheme")
-}
+var credentialServerRlocation string
 
 func TestCredentialServiceRejectionReachesStatus(t *testing.T) {
+	binary, err := runfiles.Rlocation(credentialServerRlocation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), binary)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	address, err := bufio.NewReader(stdout).ReadString('\n')
+	if err != nil {
+		t.Fatalf("credential service did not start: %v", err)
+	}
+	connection, err := grpc.NewClient(strings.TrimSpace(address), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = connection.Close() })
 	cr := &v1alpha1.EgressCredential{}
-	cr.Spec.ForProvider.Description = "test"
-	recordstest.CheckCreateError(t, cr, egressCredentialOperations(rejectingCredentialService{}), "credential target requires a scheme")
+	cr.Spec.ForProvider = v1alpha1.EgressCredentialParameters{
+		Description: "API key",
+		Source:      &v1alpha1.EgressCredentialParametersSource{SecretRef: &v1alpha1.EgressCredentialParametersSourceSecretRef{Name: "api", Key: "token"}},
+		Targets:     []v1alpha1.EgressCredentialParametersTargets{{Method: "schemeToken", Header: "Authorization"}},
+	}
+	recordstest.CheckCreateError(t, cr, egressCredentialOperations(policypb.NewPolicyServiceClient(connection)), "target fields must match method")
 }
 
 func identity(key records.Key) *policypb.PolicyResourceIdentity {

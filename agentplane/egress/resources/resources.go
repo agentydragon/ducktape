@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"buf.build/go/protovalidate"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/git_smart_http"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/github_api"
 
@@ -33,7 +34,6 @@ const (
 
 	maxHostsPerRule = 256
 	maxHostLength   = 256
-	maxFieldLength  = 256
 )
 
 // Placeholder is what a sandbox sends where the credential goes. It is derived and never
@@ -123,11 +123,11 @@ func CredentialFromAPI(credential *policypb.EgressCredential) (Credential, error
 	if name == "" {
 		return Credential{}, errors.New("EgressCredential: metadata.name is required")
 	}
-	if credential.GetSpec().GetDescription() == "" {
-		return Credential{}, fmt.Errorf("EgressCredential %s: spec.description is required", name)
+	if credential.GetSpec() == nil {
+		return Credential{}, fmt.Errorf("EgressCredential %s: spec is required", name)
 	}
-	if len(credential.GetSpec().GetTargets()) == 0 {
-		return Credential{}, fmt.Errorf("EgressCredential %s: spec.targets needs at least one target", name)
+	if err := protovalidate.Validate(credential.GetSpec()); err != nil {
+		return Credential{}, fmt.Errorf("EgressCredential %s: %w", name, err)
 	}
 	source, err := sourceFromAPI(credential.GetSpec().GetSource())
 	if err != nil {
@@ -141,47 +141,35 @@ func CredentialFromAPI(credential *policypb.EgressCredential) (Credential, error
 		}
 		parsed.Targets = append(parsed.Targets, targeted)
 	}
-	if _, ok := source.(KubernetesServiceAccount); ok && !onlyAuthorizationBearer(parsed.Targets) {
-		// The value is the proxy's own API server bearer: anywhere but that header, a JSON field above
-		// all, it could be written into an object other callers read.
-		return Credential{}, fmt.Errorf(
-			"EgressCredential %s: spec.targets: a kubernetesServiceAccount credential has exactly one target, "+
-				"schemeToken Bearer on Authorization", name,
-		)
-	}
 	return parsed, nil
 }
 
-func onlyAuthorizationBearer(targets []Target) bool {
-	if len(targets) != 1 {
-		return false
-	}
-	bearer, ok := targets[0].(SchemeToken)
-	return ok && strings.EqualFold(bearer.Header, "Authorization") && strings.EqualFold(bearer.Scheme, "Bearer")
-}
-
 func sourceFromAPI(source *policypb.EgressCredentialSpec_Source) (Source, error) {
-	var parsed []Source
-	if source.GetSecretRef() != nil {
-		if len(validation.IsDNS1123Subdomain(source.GetSecretRef().GetName())) != 0 || len(validation.IsConfigMapKey(source.GetSecretRef().GetKey())) != 0 {
+	switch source := source.GetSource().(type) {
+	case *policypb.EgressCredentialSpec_Source_SecretRef:
+		if source == nil {
+			return nil, errors.New("secretRef is required")
+		}
+		if len(validation.IsDNS1123Subdomain(source.SecretRef.GetName())) != 0 || len(validation.IsConfigMapKey(source.SecretRef.GetKey())) != 0 {
 			return nil, errors.New("secretRef must name a valid Secret and key")
 		}
-		parsed = append(parsed, SecretKey{Name: source.GetSecretRef().GetName(), Key: source.GetSecretRef().GetKey()})
-	}
-	if account := source.GetKubernetesServiceAccount(); account != nil {
+		return SecretKey{Name: source.SecretRef.GetName(), Key: source.SecretRef.GetKey()}, nil
+	case *policypb.EgressCredentialSpec_Source_KubernetesServiceAccount_:
+		if source == nil {
+			return nil, errors.New("kubernetesServiceAccount is required")
+		}
+		account := source.KubernetesServiceAccount
 		// The API server builds the username from these, so a name it would not accept must not reach a header.
-		if problems := validation.IsDNS1123Label(account.Namespace); len(problems) > 0 {
-			return nil, fmt.Errorf("kubernetesServiceAccount.namespace %q: %s", account.Namespace, strings.Join(problems, "; "))
+		if problems := validation.IsDNS1123Label(account.GetNamespace()); len(problems) > 0 {
+			return nil, fmt.Errorf("kubernetesServiceAccount.namespace %q: %s", account.GetNamespace(), strings.Join(problems, "; "))
 		}
-		if problems := validation.IsDNS1123Subdomain(account.Name); len(problems) > 0 {
-			return nil, fmt.Errorf("kubernetesServiceAccount.name %q: %s", account.Name, strings.Join(problems, "; "))
+		if problems := validation.IsDNS1123Subdomain(account.GetName()); len(problems) > 0 {
+			return nil, fmt.Errorf("kubernetesServiceAccount.name %q: %s", account.GetName(), strings.Join(problems, "; "))
 		}
-		parsed = append(parsed, KubernetesServiceAccount{Namespace: account.Namespace, Name: account.Name})
+		return KubernetesServiceAccount{Namespace: account.GetNamespace(), Name: account.GetName()}, nil
+	default:
+		return nil, errors.New("source must name a Secret or ServiceAccount")
 	}
-	if len(parsed) != 1 {
-		return nil, errors.New("source must set exactly one of secretRef or kubernetesServiceAccount")
-	}
-	return parsed[0], nil
 }
 
 func targetFromAPI(target *policypb.EgressCredentialSpec_Target) (Target, error) {
@@ -189,30 +177,15 @@ func targetFromAPI(target *policypb.EgressCredentialSpec_Target) (Target, error)
 		return nil, errors.New("target is required")
 	}
 	if target.Method == "jsonField" {
-		if target.Header != "" || target.Scheme != "" {
-			return nil, errors.New("jsonField takes only a field")
-		}
-		if target.Field == "" || len(target.Field) > maxFieldLength {
-			return nil, fmt.Errorf("jsonField.field must be 1 to %d characters", maxFieldLength)
-		}
 		return JSONField{Field: target.Field}, nil
 	}
 	if !httpguts.ValidHeaderFieldName(target.Header) {
 		return nil, errors.New("valid header name is required")
 	}
-	if target.Field != "" {
-		return nil, fmt.Errorf("%s takes no field", target.Method)
-	}
-	if target.Method != "schemeToken" && target.Scheme != "" {
-		return nil, fmt.Errorf("%s takes no scheme", target.Method)
-	}
 	switch target.Method {
 	case "wholeValue":
 		return WholeValue{Header: target.Header}, nil
 	case "schemeToken":
-		if target.Scheme == "" {
-			return nil, errors.New("schemeToken needs a scheme")
-		}
 		return SchemeToken{Header: target.Header, Scheme: target.Scheme}, nil
 	case "basicUsername":
 		return BasicUsername{Header: target.Header}, nil

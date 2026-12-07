@@ -43,6 +43,9 @@ func (r *Reconciler) ensureAccountUse(ctx context.Context, account *policyapi.Ma
 		}}},
 		Targets: []*policypb.EgressCredentialSpec_Target{{Header: "Authorization", Method: "schemeToken", Scheme: "Bearer"}},
 	}
+	if _, err := resources.CredentialFromAPI(&policypb.EgressCredential{Identity: &policypb.PolicyResourceIdentity{Name: name}, Spec: credential}); err != nil {
+		return fmt.Errorf("generated account credential: %w", err)
+	}
 	spec := policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
 		Type: resources.EgressRuleType, Hosts: []string{localAPIServerHost}, ClusterInternal: true,
 		CredentialRef: &policyapi.CredentialRef{Name: name},

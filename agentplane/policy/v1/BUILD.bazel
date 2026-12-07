@@ -12,6 +12,10 @@ package(default_visibility = ["//agentplane:__subpackages__"])
 proto_library(
     name = "policy_service_proto",
     srcs = ["policy_service.proto"],
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/providers/agentplane:__subpackages__",
+    ],
     deps = [
         "//agentplane/policy/api/v1alpha1:policy_types_proto",
         "//agentplane/proto:identity_proto",

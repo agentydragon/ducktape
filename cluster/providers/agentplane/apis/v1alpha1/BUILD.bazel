@@ -1,4 +1,5 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_path")
+load("//cluster/providers/agentplane/credential_codegen:descriptor.bzl", "credential_descriptor")
 load("//devinfra/go:controller_gen.bzl", "controller_crds")
 load("//devinfra/go:crossplane_codegen.bzl", "provider_codegen")
 load("//devinfra/python:defs.bzl", "py_test")
@@ -138,10 +139,16 @@ genrule(
     visibility = ["//cluster:__subpackages__"],
 )
 
+credential_descriptor(
+    name = "credential_descriptor",
+    proto = "//agentplane/policy/v1:policy_service_proto",
+)
+
 genrule(
     name = "credential_parameters",
+    srcs = [":credential_descriptor"],
     outs = ["credential_parameters.go"],
-    cmd = "$(location //cluster/providers/agentplane/credential_codegen) > $@",
+    cmd = "$(location //cluster/providers/agentplane/credential_codegen) $(location :credential_descriptor) > $@",
     tools = ["//cluster/providers/agentplane/credential_codegen"],
 )
 

@@ -10,8 +10,8 @@ import (
 	"unicode"
 
 	validate "buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go/buf/validate"
-	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/descriptorpb"
 )
@@ -67,11 +67,24 @@ func rule(field protoreflect.FieldDescriptor) (bool, []string) {
 	return required, nil
 }
 
-func emit(out *bytes.Buffer, msg protoreflect.MessageDescriptor, name string) {
+func emit(out *bytes.Buffer, msg protoreflect.MessageDescriptor, name string, visiting map[protoreflect.FullName]bool) {
+	if visiting[msg.FullName()] {
+		panic("recursive credential message: " + string(msg.FullName()))
+	}
+	visiting[msg.FullName()] = true
+	defer delete(visiting, msg.FullName())
 	fmt.Fprintf(out, "type %s struct {\n", name)
 	fields := msg.Fields()
 	for i := 0; i < fields.Len(); i++ {
 		f := fields.Get(i)
+		if f.IsMap() {
+			panic("unsupported map field: " + string(f.FullName()))
+		}
+		if doc := f.ParentFile().SourceLocations().ByDescriptor(f).LeadingComments; doc != "" {
+			for _, line := range strings.Split(strings.TrimSpace(doc), "\n") {
+				fmt.Fprintf(out, "// %s\n", strings.TrimSpace(line))
+			}
+		}
 		required, values := rule(f)
 		if f.ContainingOneof() != nil {
 			required = false
@@ -99,7 +112,7 @@ func emit(out *bytes.Buffer, msg protoreflect.MessageDescriptor, name string) {
 	for i := 0; i < fields.Len(); i++ {
 		f := fields.Get(i)
 		if f.Kind() == protoreflect.MessageKind {
-			emit(out, f.Message(), name+goName(f.Name()))
+			emit(out, f.Message(), name+goName(f.Name()), visiting)
 		}
 	}
 }
@@ -107,7 +120,26 @@ func emit(out *bytes.Buffer, msg protoreflect.MessageDescriptor, name string) {
 func main() {
 	var out bytes.Buffer
 	fmt.Fprintln(&out, "// Code generated from PolicyService EgressCredentialSpec. DO NOT EDIT.\npackage v1alpha1")
-	emit(&out, (&policypb.EgressCredentialSpec{}).ProtoReflect().Descriptor(), "EgressCredentialParameters")
+	if len(os.Args) != 2 {
+		panic("usage: credential_codegen descriptor.pb")
+	}
+	data, err := os.ReadFile(os.Args[1])
+	if err != nil {
+		panic(err)
+	}
+	set := &descriptorpb.FileDescriptorSet{}
+	if err := proto.Unmarshal(data, set); err != nil {
+		panic(err)
+	}
+	files, err := protodesc.NewFiles(set)
+	if err != nil {
+		panic(err)
+	}
+	descriptor, err := files.FindDescriptorByName("agentplane.policy.v1.EgressCredentialSpec")
+	if err != nil {
+		panic(err)
+	}
+	emit(&out, descriptor.(protoreflect.MessageDescriptor), "EgressCredentialParameters", make(map[protoreflect.FullName]bool))
 	formatted, err := format.Source(out.Bytes())
 	if err != nil {
 		panic(err)

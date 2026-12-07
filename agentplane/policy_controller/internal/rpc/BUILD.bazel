@@ -42,7 +42,6 @@ _DEPS = [
     "//agentplane/proto:identity_go_proto",
     "//agentplane/proto:kubernetes_go_proto",
     "//agentplane/sandboxes/api",
-    "@build_buf_go_protovalidate//:protovalidate",
     "@com_github_google_uuid//:uuid",
     "@io_k8s_apimachinery//pkg/api/equality",
     "@io_k8s_apimachinery//pkg/api/errors",
@@ -71,6 +70,7 @@ go_library(
     visibility = [
         "//agentplane/policy_controller/cmd:__pkg__",
         "//agentplane/policy_controller/internal/controller:__pkg__",
+        "//agentplane/policy_controller/testing/credential_server:__pkg__",
         "//agentplane/policy_controller/testing/policyservice:__pkg__",
     ],
     deps = _DEPS,
