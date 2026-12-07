@@ -71,10 +71,8 @@ source_matches:
       function runLength(points) {
         if (points.length < 2) return 0;
         let length = 0;
-        for (let i = 1; i <= points.length - 1; i++) {
-          length += dist(points[i - 1], points[i]);
-        }
-        return (length += dist(points[points.length - 2], points[points.length - 1]), length);
+        for (let i = 1; i <= points.length - 1; i++) length += dist(points[i - 1], points[i]);
+        return EXPR;
       }
     bindings: [runLength]
 
