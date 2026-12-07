@@ -35,3 +35,13 @@
       limits. Start by evaluating Notifications' existing observations, including their access
       scope and freshness. Keep live GitHub lookups for stack-write authorization so stale
       membership, PR state, or auto-merge settings cannot authorize a write.
+
+## Extend Git smart HTTP where workflows need it
+
+- [ ] Consider opt-in support for Git push options (`git push -o`). Parse and bound the separate
+      option section and allow only reviewed options for the upstream, since options can change CI
+      behavior or create merge requests. Verify the whole request before forwarding it.
+- [ ] Add Git LFS when a repository needs it. Scope the batch API to the authorized repository
+      and enforce separate destination and credential rules for object transfers, including URLs
+      returned by the server. Test upload and download without forwarding repository credentials
+      to a separate storage host.

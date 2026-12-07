@@ -22,6 +22,11 @@ const (
 	InvalidBody                        Reason = "invalid-body"
 	ProtocolRuleForbidden              Reason = "protocol-rule-forbidden"
 	ProtocolContentEncodingUnsupported Reason = "protocol-content-encoding-unsupported"
+	GitPushInvalidCommands             Reason = "git-push-invalid-commands"
+	GitPushUnsupportedCapability       Reason = "git-push-unsupported-capability"
+	GitPushRefNotAllowed               Reason = "git-push-ref-not-allowed"
+	GitPushOperationNotAllowed         Reason = "git-push-operation-not-allowed"
+	GitPushFastForwardUnverified       Reason = "git-push-fast-forward-unverified"
 	PlaceholderUnresolved              Reason = "placeholder-unresolved"
 	CredentialUnavailable              Reason = "credential-unavailable"
 	// ImpersonationForbidden is a request decided by a kubernetesServiceAccount credential that

@@ -164,12 +164,15 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   placeholder presentation remain the only substitution authority.
 - Nothing else is forwarded: no binding, no rule, an unproven token, a Pod that does not match,
   or any failure to reach the API server all refuse. A refusal is `403`
-  (`502` when the proxy itself could not decide) with an empty body and
+  (`502` when the proxy itself could not decide) with
   `x-agentplane-egress: denied; reason=<reason>`, where reason is one of `token-missing`,
   `token-rejected`, `pod-mismatch`, `no-binding`, `no-rule`,
   `placeholder-unresolved`, `credential-unavailable`, `impersonation-forbidden`, `invalid-body`,
   `protocol-rule-forbidden`, `protocol-content-encoding-unsupported`,
-  `address-forbidden`, `host-unresolved`, `unavailable`. The HTTP relay removes any upstream
+  `git-push-invalid-commands`, `git-push-unsupported-capability`, `git-push-ref-not-allowed`,
+  `git-push-operation-not-allowed`, `git-push-fast-forward-unverified`,
+  `address-forbidden`, `host-unresolved`, `unavailable`. Git protocol refusals with one of the
+  encoding or push reasons also include a short plain-text explanation. The HTTP relay removes any upstream
   `x-agentplane-egress` response header: an upstream 403 is not a proxy refusal.
 
 ## Upstream address
