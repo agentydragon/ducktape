@@ -16,7 +16,7 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
-// WatchCredentials sends an initial snapshot followed by redacted resource changes.
+// WatchCredentials sends an initial snapshot followed by credential configuration changes.
 // It ends on loss of cache health or authorization; healthy streams have no fixed lease.
 func (s *Service) WatchCredentials(_ *egressadminpb.WatchCredentialsRequest, stream grpc.ServerStreamingServer[egressadminpb.WatchCredentialsResponse]) error {
 	ctx := stream.Context()
@@ -54,10 +54,7 @@ func (s *Service) WatchCredentials(_ *egressadminpb.WatchCredentialsRequest, str
 			if credential.UID == "" {
 				return status.Error(codes.Unavailable, "credential identity unavailable")
 			}
-			item, err := rules.CredentialOf(credential)
-			if err != nil {
-				return status.Error(codes.Internal, "credential metadata invalid")
-			}
+			item := rules.CredentialOf(credential)
 			next[item.Name] = item
 			snapshot = append(snapshot, item)
 		}

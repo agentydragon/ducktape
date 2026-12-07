@@ -195,9 +195,8 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   TLS through an exact opaque CONNECT route; the destination verifies the actual peer and live
   Sandbox credential. No caller header selects the subject.
   The response contains only the caller -- its ServiceAccount, or its Identity by name and current UID -- and its
-  redacted rules: hosts, methods, paths,
-  credential descriptions, placeholders and presentation targets, never Secret names, keys or
-  values. Missing, ambiguous, invalid or stale credentials fail before reading rules; unavailable
+  rules: hosts, methods, paths, credential descriptions, source references, placeholders and
+  presentation targets, never Secret values. Missing, ambiguous, invalid or stale credentials fail before reading rules; unavailable
   verification returns gRPC `Unavailable`. The response is an informational snapshot of the
   answering replica's enforcement index.
   Rules uses the shared native gRPC port 8081. With forward TLS configured, authenticated Rules
@@ -278,8 +277,8 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   SPIFFE client CA. Service callers gain no Rules, Identity or ServiceAccount authority. Bearers
   are rejected, including when combined with a certificate. Decision and credential watches
   revalidate the admitted certificate without a forced lease and end on expiry or proxy drain. Credential watches send an initial snapshot followed by upserts and UID-fenced removals,
-  and end when informer health is unavailable. Their protobuf contains only public descriptions, placeholders and presentation targets;
-  it never exposes sources or Secret values. The standard gRPC health service beside it reports
+  and end when informer health is unavailable. Their protobuf includes source references, descriptions, placeholders and presentation targets;
+  it never exposes Secret values. The standard gRPC health service beside it reports
   readiness (the empty service) and liveness (`livez`) to any caller.
 - Responses contain at most 200 recent records by default, ordered by decision time then event
   ID, oldest first within that window. This is not a global causal or insertion order.

@@ -10,6 +10,11 @@ import (
 	"strings"
 	"testing"
 
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+
+	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
+	"google.golang.org/protobuf/proto"
+
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/presentation"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
@@ -27,15 +32,15 @@ const (
 
 var (
 	caller = reader.ServiceAccount{Namespace: namespace, Name: "sb"}
-	bearer = resources.SchemeToken{Header: authorization, Scheme: "Bearer"}
+	bearer = &egressrulespb.Target{Method: egressrulespb.Target_METHOD_SCHEME_TOKEN, Header: proto.String(authorization), Scheme: proto.String("Bearer")}
 
-	githubCredential = secretCredential("github-pat", "token", bearer, resources.BasicPassword{Header: authorization})
+	githubCredential = secretCredential("github-pat", "token", bearer, &egressrulespb.Target{Method: egressrulespb.Target_METHOD_BASIC_PASSWORD, Header: proto.String(authorization)})
 	appCredential    = secretCredential("app-token", "app", bearer)
 	patSecret        = resources.NewSecret("pat", map[string]string{"token": secretValue, "app": appSecretValue})
 )
 
-func secretCredential(name, key string, targets ...resources.Target) resources.Credential {
-	return resources.Credential{Name: name, Source: resources.SecretKey{Name: "pat", Key: key}, Targets: targets}
+func secretCredential(name, key string, targets ...*egressrulespb.Target) resources.Credential {
+	return resources.Credential{Name: name, Source: &policypb.EgressCredentialSpec_Source{Source: &policypb.EgressCredentialSpec_Source_SecretRef{SecretRef: &policypb.EgressCredentialSpec_Source_SecretKeyRef{Name: "pat", Key: key}}}, Targets: targets}
 }
 
 func egress(hosts []string, methods []string, paths []string, credential string) policyapi.Rule {
@@ -276,7 +281,7 @@ func scopedIndex(credential resources.Credential) *Index {
 
 func TestABasicUsernameTargetTakesTheHalfBeforeTheFirstColon(t *testing.T) {
 	// What `https://<token>@github.com` sends.
-	credential := secretCredential("github-pat", "token", resources.BasicUsername{Header: authorization})
+	credential := secretCredential("github-pat", "token", &egressrulespb.Target{Method: egressrulespb.Target_METHOD_BASIC_USERNAME, Header: proto.String(authorization)})
 	request := outbound(header(authorization, basic(credential.Placeholder()+":")))
 
 	got := scopedIndexWithSecret(credential).Evaluate(caller, request)
@@ -289,7 +294,7 @@ func TestABasicUsernameTargetTakesTheHalfBeforeTheFirstColon(t *testing.T) {
 
 func TestAWholeValueTargetTakesTheHeaderEntire(t *testing.T) {
 	// The shape an API key travels in: `x-api-key: <key>`, no scheme to strip.
-	credential := secretCredential("github-pat", "token", resources.WholeValue{Header: "X-Api-Key"})
+	credential := secretCredential("github-pat", "token", &egressrulespb.Target{Method: egressrulespb.Target_METHOD_WHOLE_VALUE, Header: proto.String("X-Api-Key")})
 
 	got := scopedIndexWithSecret(credential).Evaluate(caller, outbound(header("x-api-key", credential.Placeholder())))
 
@@ -364,7 +369,7 @@ func TestABlanketDoesNotSendAKnownCredentialToAnotherHostOrPath(t *testing.T) {
 	}
 }
 
-var matrixCredential = secretCredential("matrix-login", "token", resources.JSONField{Field: "password"})
+var matrixCredential = secretCredential("matrix-login", "token", &egressrulespb.Target{Method: egressrulespb.Target_METHOD_JSON_FIELD, Field: proto.String("password")})
 
 const matrixPath = "/_matrix/client/v3/login"
 
@@ -532,8 +537,8 @@ const apiServerHost = "kubernetes.test.invalid"
 
 var accountCredential = resources.Credential{
 	Name:    "k8s-account-diagnostics",
-	Source:  resources.KubernetesServiceAccount{Namespace: "accounts", Name: "diagnostics"},
-	Targets: []resources.Target{bearer},
+	Source:  &policypb.EgressCredentialSpec_Source{Source: &policypb.EgressCredentialSpec_Source_KubernetesServiceAccount_{KubernetesServiceAccount: &policypb.EgressCredentialSpec_Source_KubernetesServiceAccount{Namespace: "accounts", Name: "diagnostics"}}},
+	Targets: []*egressrulespb.Target{bearer},
 }
 
 // accountIndex binds the caller to act as the account on the local API server, with token as the

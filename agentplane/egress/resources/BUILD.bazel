@@ -11,6 +11,7 @@ go_library(
         "//agentplane/policy_controller/internal/rpc:__pkg__",
     ],
     deps = [
+        "//agentplane/egress/api/rules:egress_rules_go_proto",
         "//agentplane/egress/internal/git_smart_http",
         "//agentplane/egress/internal/github_api",
         "//agentplane/policy/api/v1alpha1",
@@ -18,6 +19,7 @@ go_library(
         "@build_buf_go_protovalidate//:protovalidate",
         "@io_k8s_api//core/v1:core",
         "@io_k8s_apimachinery//pkg/util/validation",
+        "@org_golang_google_protobuf//proto",
         "@org_golang_x_net//http/httpguts",
     ],
 )
@@ -27,7 +29,9 @@ go_test(
     srcs = ["resources_test.go"],
     embed = [":resources"],
     deps = [
+        "//agentplane/egress/api/rules:egress_rules_go_proto",
         "//agentplane/policy/api/v1alpha1",
         "//agentplane/policy/v1:policy_service_go_proto",
+        "@org_golang_google_protobuf//proto",
     ],
 )

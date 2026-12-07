@@ -5,6 +5,9 @@ import (
 	"strings"
 	"testing"
 
+	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
+	"google.golang.org/protobuf/proto"
+
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 )
@@ -25,14 +28,14 @@ func accountSource(namespace, name string) *policypb.EgressCredentialSpec_Source
 func TestCredentialFromAPISources(t *testing.T) {
 	for name, tc := range map[string]struct {
 		source *policypb.EgressCredentialSpec_Source
-		want   Source
+		want   *policypb.EgressCredentialSpec_Source
 	}{
-		"secret":  {secretSource, SecretKey{Name: "pat", Key: "token"}},
-		"account": {accountSource("accounts", "shared.diagnostics"), KubernetesServiceAccount{Namespace: "accounts", Name: "shared.diagnostics"}},
+		"secret":  {secretSource, &policypb.EgressCredentialSpec_Source{Source: &policypb.EgressCredentialSpec_Source_SecretRef{SecretRef: &policypb.EgressCredentialSpec_Source_SecretKeyRef{Name: "pat", Key: "token"}}}},
+		"account": {accountSource("accounts", "shared.diagnostics"), &policypb.EgressCredentialSpec_Source{Source: &policypb.EgressCredentialSpec_Source_KubernetesServiceAccount_{KubernetesServiceAccount: &policypb.EgressCredentialSpec_Source_KubernetesServiceAccount{Namespace: "accounts", Name: "shared.diagnostics"}}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := CredentialFromAPI(credential(tc.source, bearer))
-			if err != nil || got.Source != tc.want || got.UID != "uid-github" || got.Placeholder() != "agentplane-credential-github-pat" {
+			if err != nil || !proto.Equal(got.Source, tc.want) || got.UID != "uid-github" || got.Placeholder() != "agentplane-credential-github-pat" {
 				t.Fatalf("got %#v, %v", got, err)
 			}
 		})
@@ -42,18 +45,18 @@ func TestCredentialFromAPISources(t *testing.T) {
 func TestCredentialFromAPITargets(t *testing.T) {
 	for name, tc := range map[string]struct {
 		target *policypb.EgressCredentialSpec_Target
-		want   Target
+		want   *egressrulespb.Target
 	}{
-		"whole value":    {&policypb.EgressCredentialSpec_Target{Method: "wholeValue", Header: "X-Api-Key"}, WholeValue{Header: "X-Api-Key"}},
-		"scheme token":   {bearer, SchemeToken{Header: "Authorization", Scheme: "Bearer"}},
-		"basic username": {&policypb.EgressCredentialSpec_Target{Method: "basicUsername", Header: "Authorization"}, BasicUsername{Header: "Authorization"}},
-		"basic password": {&policypb.EgressCredentialSpec_Target{Method: "basicPassword", Header: "Authorization"}, BasicPassword{Header: "Authorization"}},
-		"basic whole":    {&policypb.EgressCredentialSpec_Target{Method: "basicWhole", Header: "Authorization"}, BasicWhole{Header: "Authorization"}},
-		"json field":     {&policypb.EgressCredentialSpec_Target{Method: "jsonField", Field: "password"}, JSONField{Field: "password"}},
+		"whole value":    {&policypb.EgressCredentialSpec_Target{Method: "wholeValue", Header: "X-Api-Key"}, &egressrulespb.Target{Method: egressrulespb.Target_METHOD_WHOLE_VALUE, Header: proto.String("X-Api-Key")}},
+		"scheme token":   {bearer, &egressrulespb.Target{Method: egressrulespb.Target_METHOD_SCHEME_TOKEN, Header: proto.String("Authorization"), Scheme: proto.String("Bearer")}},
+		"basic username": {&policypb.EgressCredentialSpec_Target{Method: "basicUsername", Header: "Authorization"}, &egressrulespb.Target{Method: egressrulespb.Target_METHOD_BASIC_USERNAME, Header: proto.String("Authorization")}},
+		"basic password": {&policypb.EgressCredentialSpec_Target{Method: "basicPassword", Header: "Authorization"}, &egressrulespb.Target{Method: egressrulespb.Target_METHOD_BASIC_PASSWORD, Header: proto.String("Authorization")}},
+		"basic whole":    {&policypb.EgressCredentialSpec_Target{Method: "basicWhole", Header: "Authorization"}, &egressrulespb.Target{Method: egressrulespb.Target_METHOD_BASIC_WHOLE, Header: proto.String("Authorization")}},
+		"json field":     {&policypb.EgressCredentialSpec_Target{Method: "jsonField", Field: "password"}, &egressrulespb.Target{Method: egressrulespb.Target_METHOD_JSON_FIELD, Field: proto.String("password")}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := CredentialFromAPI(credential(secretSource, tc.target))
-			if err != nil || got.Targets[0] != tc.want {
+			if err != nil || !proto.Equal(got.Targets[0], tc.want) {
 				t.Fatalf("got %#v, %v", got.Targets, err)
 			}
 		})
@@ -101,14 +104,6 @@ func TestJSONFieldLimitCountsUTF8Bytes(t *testing.T) {
 		if (err == nil) != tc.valid {
 			t.Fatalf("field of %d bytes: %v", len(tc.field), err)
 		}
-	}
-}
-
-// The API server fixes this form: it is what `impersonate` on `serviceaccounts` authorizes.
-func TestKubernetesServiceAccountUsernameIsTheAPIServersServiceAccountForm(t *testing.T) {
-	account := KubernetesServiceAccount{Namespace: "accounts", Name: "diagnostics"}
-	if got := account.Username(); got != "system:serviceaccount:accounts:diagnostics" {
-		t.Errorf("Username() = %q", got)
 	}
 }
 

@@ -20,6 +20,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 )
 
@@ -34,25 +35,25 @@ type Parsed struct {
 
 // Parse returns the credential component target reads out of this header value, or false when the
 // value is not of that target's shape.
-func Parse(target resources.Target, value string) (Parsed, bool) {
-	switch target := target.(type) {
-	case resources.WholeValue:
+func Parse(target *egressrulespb.Target, value string) (Parsed, bool) {
+	switch target.GetMethod() {
+	case egressrulespb.Target_METHOD_WHOLE_VALUE:
 		return Parsed{Component: value, Rebuild: func(credential string) string { return credential }}, true
-	case resources.SchemeToken:
+	case egressrulespb.Target_METHOD_SCHEME_TOKEN:
 		sent, token, found := strings.Cut(value, " ")
-		if !found || !strings.EqualFold(sent, target.Scheme) {
+		if !found || !strings.EqualFold(sent, target.GetScheme()) {
 			return Parsed{}, false
 		}
 		// The scheme goes back as the client sent it: clients disagree on case, and git's own
 		// documented form is a lowercase `bearer`.
 		return Parsed{Component: token, Rebuild: func(credential string) string { return sent + " " + credential }}, true
-	case resources.BasicWhole:
+	case egressrulespb.Target_METHOD_BASIC_WHOLE:
 		scheme, payload, ok := basicPayload(value)
 		if !ok {
 			return Parsed{}, false
 		}
 		return Parsed{Component: payload, Rebuild: func(credential string) string { return basicValue(scheme, credential) }}, true
-	case resources.BasicUsername:
+	case egressrulespb.Target_METHOD_BASIC_USERNAME:
 		scheme, username, password, ok := basicPair(value)
 		if !ok {
 			return Parsed{}, false
@@ -60,7 +61,7 @@ func Parse(target resources.Target, value string) (Parsed, bool) {
 		return Parsed{Component: username, Rebuild: func(credential string) string {
 			return basicValue(scheme, credential+":"+password)
 		}}, true
-	case resources.BasicPassword:
+	case egressrulespb.Target_METHOD_BASIC_PASSWORD:
 		scheme, username, password, ok := basicPair(value)
 		if !ok {
 			return Parsed{}, false
@@ -177,8 +178,8 @@ func Present(credential resources.Credential, headers http.Header, body *JSONObj
 	}
 	var fields []string
 	for _, target := range credential.Targets {
-		if target, ok := target.(resources.JSONField); ok && body.hasString(target.Field, placeholder) {
-			fields = append(fields, target.Field)
+		if target.GetMethod() == egressrulespb.Target_METHOD_JSON_FIELD && body.hasString(target.GetField(), placeholder) {
+			fields = append(fields, target.GetField())
 		}
 	}
 	var presentedBody *bodyPresentation
@@ -211,18 +212,10 @@ func headersOf(credential resources.Credential) []declaredHeader {
 	return headers
 }
 
-func headerOf(target resources.Target) (string, bool) {
-	switch target := target.(type) {
-	case resources.WholeValue:
-		return target.Header, true
-	case resources.SchemeToken:
-		return target.Header, true
-	case resources.BasicUsername:
-		return target.Header, true
-	case resources.BasicPassword:
-		return target.Header, true
-	case resources.BasicWhole:
-		return target.Header, true
+func headerOf(target *egressrulespb.Target) (string, bool) {
+	switch target.GetMethod() {
+	case egressrulespb.Target_METHOD_WHOLE_VALUE, egressrulespb.Target_METHOD_SCHEME_TOKEN, egressrulespb.Target_METHOD_BASIC_USERNAME, egressrulespb.Target_METHOD_BASIC_PASSWORD, egressrulespb.Target_METHOD_BASIC_WHOLE:
+		return target.GetHeader(), true
 	}
 	return "", false
 }

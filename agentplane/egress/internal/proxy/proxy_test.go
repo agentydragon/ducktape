@@ -25,6 +25,11 @@ import (
 	"testing"
 	"time"
 
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+
+	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
+	"google.golang.org/protobuf/proto"
+
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
@@ -142,8 +147,8 @@ type lab struct {
 }
 
 var keyCredential = resources.Credential{
-	Name: "key", Source: resources.SecretKey{Name: "keys", Key: "key"},
-	Targets: []resources.Target{resources.WholeValue{Header: "x-api-key"}},
+	Name: "key", Source: &policypb.EgressCredentialSpec_Source{Source: &policypb.EgressCredentialSpec_Source_SecretRef{SecretRef: &policypb.EgressCredentialSpec_Source_SecretKeyRef{Name: "keys", Key: "key"}}},
+	Targets: []*egressrulespb.Target{{Method: egressrulespb.Target_METHOD_WHOLE_VALUE, Header: proto.String("x-api-key")}},
 }
 
 // failWatch makes kind's list or watch fail, as an unreachable API server does.

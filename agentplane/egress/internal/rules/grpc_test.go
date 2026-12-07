@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+
 	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
@@ -134,6 +136,7 @@ func TestGetRulesTellsTheCallerHowToPresentEveryCredential(t *testing.T) {
 				Paths:   &egressrulespb.StringList{Values: []string{"/repos/**"}},
 				Credential: &egressrulespb.Credential{
 					Name: "github-pat", Description: description, Placeholder: "agentplane-credential-github-pat",
+					Source: &policypb.EgressCredentialSpec_Source{Source: &policypb.EgressCredentialSpec_Source_SecretRef{SecretRef: &policypb.EgressCredentialSpec_Source_SecretKeyRef{Name: "vault-entry", Key: "credential-key"}}},
 					Targets: []*egressrulespb.Target{
 						{Method: egressrulespb.Target_METHOD_SCHEME_TOKEN, Header: proto.String("Authorization"), Scheme: proto.String("Bearer")},
 						{Method: egressrulespb.Target_METHOD_BASIC_PASSWORD, Header: proto.String("Authorization")},
@@ -146,7 +149,7 @@ func TestGetRulesTellsTheCallerHowToPresentEveryCredential(t *testing.T) {
 	if !proto.Equal(got, want) {
 		t.Errorf("response = %v, want %v", got, want)
 	}
-	for _, forbidden := range []string{secretValue, "vault-entry", "credential-key", "secretRef", workload.URI} {
+	for _, forbidden := range []string{secretValue, workload.URI} {
 		if strings.Contains(got.String(), forbidden) {
 			t.Errorf("%q reached a sandbox-readable response", forbidden)
 		}
@@ -160,14 +163,14 @@ func TestGetRulesNamesEachTargetByItsOwnFields(t *testing.T) {
 	index.Rules.PutPolicySet(policySet(workload.policy.Namespace(), "all-targets", githubRule))
 	index.Rules.PutBinding(binding(workload.policy.Namespace(), "sb", "b", "all-targets"))
 	index.PutCredential(resources.Credential{
-		Name: "github-pat", Description: description, Source: resources.SecretKey{Name: "github", Key: "token"},
-		Targets: []resources.Target{
-			resources.WholeValue{Header: "X-Key"},
-			resources.SchemeToken{Header: "Authorization", Scheme: "Bearer"},
-			resources.BasicUsername{Header: "Authorization"},
-			resources.BasicPassword{Header: "Authorization"},
-			resources.BasicWhole{Header: "Authorization"},
-			resources.JSONField{Field: "password"},
+		Name: "github-pat", Description: description, Source: &policypb.EgressCredentialSpec_Source{Source: &policypb.EgressCredentialSpec_Source_SecretRef{SecretRef: &policypb.EgressCredentialSpec_Source_SecretKeyRef{Name: "github", Key: "token"}}},
+		Targets: []*egressrulespb.Target{
+			{Method: egressrulespb.Target_METHOD_WHOLE_VALUE, Header: proto.String("X-Key")},
+			{Method: egressrulespb.Target_METHOD_SCHEME_TOKEN, Header: proto.String("Authorization"), Scheme: proto.String("Bearer")},
+			{Method: egressrulespb.Target_METHOD_BASIC_USERNAME, Header: proto.String("Authorization")},
+			{Method: egressrulespb.Target_METHOD_BASIC_PASSWORD, Header: proto.String("Authorization")},
+			{Method: egressrulespb.Target_METHOD_BASIC_WHOLE, Header: proto.String("Authorization")},
+			{Method: egressrulespb.Target_METHOD_JSON_FIELD, Field: proto.String("password")},
 		},
 	})
 	fixture := serveGRPC(t, workload, index)

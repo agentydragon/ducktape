@@ -4,11 +4,12 @@ syntax = "proto3";
 package agentplane.egress;
 
 import "agentplane/proto/identity.proto";
+import "agentplane/policy/v1/policy_service.proto";
 
 service EgressRules {
-  // The egress rules of the authenticated caller, redacted.
+  // The egress rules of the authenticated caller.
   //
-  // The answer holds no credential value and no Secret it is read from. The caller is the
+  // The answer holds no credential value. The caller is the
   // ServiceAccount or Identity resolved from its verified credential; no field of the request
   // selects a subject.
   rpc GetRules(GetRulesRequest) returns (GetRulesResponse);
@@ -68,6 +69,8 @@ message Credential {
   // The ServiceAccount the proxy acts as by impersonation, present only for a kubernetesServiceAccount
   // credential. It is a name, not a secret: impersonation holds no token for the account.
   agentplane.proto.ServiceAccount kubernetes_service_account = 6;
+  // Source metadata, including the Secret name and key when applicable.
+  agentplane.policy.v1.EgressCredentialSpec.Source source = 7;
 }
 
 // One exact location a credential may be presented in. The method selects the fields a target

@@ -243,7 +243,7 @@ The proxy asserts no identity. Rules has no separate audience, certificate or HT
 
 `EgressAdmin` (<api/admin/egress_admin.proto>) serves the operator reads on the admin listener:
 `ListDecisions` lists a subject's recent decisions, `WatchDecisions` sends that window on subscribing
-and then its changes, `WatchCredentials` sends the redacted credential inventory and then its changes,
+and then its changes, `WatchCredentials` sends the credential inventory without Secret values and then its changes,
 and `GetHealth` carries the readiness verdict as `ready` with the facts it rests on (`synced`,
 `draining`, the `failing` kinds, `decision_history`). Decision reads go through `Decisions` and
 `Changes`, credential reads through the `Index`.

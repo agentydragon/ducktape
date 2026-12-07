@@ -10,6 +10,7 @@ proto_library(
     name = "egress_rules_proto",
     srcs = ["egress_rules.proto"],
     deps = [
+        "//agentplane/policy/v1:policy_service_proto",
         "//agentplane/proto:identity_proto",
     ],
 )
@@ -35,6 +36,7 @@ go_proto_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb",
     proto = ":egress_rules_proto",
     deps = [
+        "//agentplane/policy/v1:policy_service_go_proto",
         "//agentplane/proto:identity_go_proto",
     ],
 )
@@ -46,6 +48,7 @@ ts_proto_library(
     proto = ":egress_rules_proto",
     visibility = ["//agentplane:__subpackages__"],
     deps = [
+        "//agentplane/policy/v1:policy_service_pb",
         "//agentplane/proto:identity_pb",
     ],
 )

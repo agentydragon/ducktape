@@ -52,6 +52,7 @@ go_test(
     x_defs = {"github.com/agentydragon/ducktape/agentplane/egress/internal/proxy.revocationTestConfigRlocation": "$(rlocationpath testdata/revocation.yaml)"},
     deps = [
         "//agentplane/configfile",
+        "//agentplane/egress/api/rules:egress_rules_go_proto",
         "//agentplane/egress/diagnostics",
         "//agentplane/egress/internal/decision",
         "//agentplane/egress/internal/identity",
@@ -83,6 +84,7 @@ go_test(
         "@io_k8s_sigs_controller_runtime//pkg/client",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",
+        "@org_golang_google_protobuf//proto",
         "@org_golang_x_net//http2",
     ],
 )

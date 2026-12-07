@@ -4,6 +4,11 @@ import (
 	"os"
 	"testing"
 
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+
+	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
+	"google.golang.org/protobuf/proto"
+
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -33,10 +38,10 @@ var (
 	githubCredential = resources.Credential{
 		Name:        "github-pat",
 		Description: description,
-		Source:      resources.SecretKey{Name: "vault-entry", Key: "credential-key"},
-		Targets: []resources.Target{
-			resources.SchemeToken{Header: "Authorization", Scheme: "Bearer"},
-			resources.BasicPassword{Header: "Authorization"},
+		Source:      &policypb.EgressCredentialSpec_Source{Source: &policypb.EgressCredentialSpec_Source_SecretRef{SecretRef: &policypb.EgressCredentialSpec_Source_SecretKeyRef{Name: "vault-entry", Key: "credential-key"}}},
+		Targets: []*egressrulespb.Target{
+			{Method: egressrulespb.Target_METHOD_SCHEME_TOKEN, Header: proto.String("Authorization"), Scheme: proto.String("Bearer")},
+			{Method: egressrulespb.Target_METHOD_BASIC_PASSWORD, Header: proto.String("Authorization")},
 		},
 	}
 	githubRule = policyapi.Rule{
