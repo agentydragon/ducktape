@@ -863,6 +863,26 @@ theorem runUnit_region_zero {n id : Nat} {env : Env} {st : Stmt} {s s' : State W
   obtain ⟨u, _, rfl⟩ := runUnit_ok h
   rfl
 
+/-- An inert statement leaves the entire current state intact when it runs. -/
+theorem execStmt_inert {env : Env} {st : Stmt} (hst : st.inert = true)
+    (n : Nat) (s : State W) : execStmt (n + 1) env st s = .ok .normal s := by
+  cases st with
+  | «opaque» code decls funs free run =>
+    cases decls with
+    | cons => simp [Stmt.inert] at hst
+    | nil =>
+      cases run with
+      | world => simp [Stmt.inert] at hst
+      | closures fns =>
+        cases fns with
+        | cons => simp [Stmt.inert] at hst
+        | nil =>
+          unfold execStmt; rfl
+  | _ =>
+    first
+    | (unfold execStmt; rfl)
+    | simp [Stmt.inert] at hst
+
 theorem inert_unit {n id : Nat} {env : Env} {st : Stmt} (hst : st.inert = true) {u s' : State W}
     {f : Flow} (h : runUnit n env id st u = .ok f s') :
     f = .normal ∧
@@ -874,24 +894,7 @@ theorem inert_unit {n id : Nat} {env : Env} {st : Stmt} (hst : st.inert = true) 
     unfold execStmt at hu0; cases hu0
   | succ
     n =>
-    have hrun : ∀ x : State W, execStmt (n + 1) env st x = .ok .normal x := by
-      intro x
-      cases st with
-      | «opaque» code decls funs free run =>
-        cases decls with
-        | cons => simp [Stmt.inert] at hst
-        | nil =>
-          cases run with
-          | world => simp [Stmt.inert] at hst
-          | closures fns =>
-            cases fns with
-            | cons => simp [Stmt.inert] at hst
-            | nil =>
-              unfold execStmt; rfl
-      | _ =>
-        first
-        | (unfold execStmt; rfl)
-        | simp [Stmt.inert] at hst
+    have hrun : ∀ x : State W, execStmt (n + 1) env st x = .ok .normal x := execStmt_inert hst n
     rw [hrun] at hu0
     cases hu0
     exact ⟨rfl, rfl, fun x => runUnit_of (s := x) (u := { x with region := id + 1 }) (hrun _)⟩

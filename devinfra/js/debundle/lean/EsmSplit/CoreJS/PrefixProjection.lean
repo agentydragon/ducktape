@@ -3,6 +3,7 @@ import EsmSplit.CoreJS.DenseArraySpread
 import EsmSplit.CoreJS.EvaluatorFrame
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.LinkedCells
+import EsmSplit.CoreJS.Move
 import EsmSplit.CoreJS.RecordOrigin
 import EsmSplit.CoreJS.StringInitializer
 
@@ -899,7 +900,17 @@ private def step (limit : Nat) (p : Facts) (recordPivots : Std.HashSet Nat) : (u
           · intro flag
             exact (hs.native flag).extend ext.objs⟩
     | none => forgetEntries p _
-  | u => forgetEntries p u
+  | u =>
+    if idle : u.stmt.inert = true then
+      ⟨u.stmt, p, fun _ _ _ => rfl, by
+        intro w n s t f hs run
+        cases n with
+        | zero => cases run
+        | succ n =>
+          rw [execStmt_inert idle n s] at run
+          cases run
+          exact hs⟩
+    else forgetEntries p u
 
 private def normalize (limit : Nat) (recordPivots : Std.HashSet Nat) (p : Facts) (units : List LinkedUnit) :
     (result : List LinkedUnit) ×
