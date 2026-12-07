@@ -63,7 +63,7 @@ func TestStackAuthorization(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			req := httptest.NewRequest(test.method, root+test.path, strings.NewReader(test.body))
-			body, err := p.Authorize(req, func(_ context.Context, target url.URL, out any) error {
+			forward, err := p.Authorize(req, func(_ context.Context, target url.URL, out any) error {
 				suffix, ok := strings.CutPrefix(target.String(), root)
 				payload, found := fixture[suffix]
 				if !ok || !found {
@@ -74,8 +74,8 @@ func TestStackAuthorization(t *testing.T) {
 			if (err == nil) != test.want {
 				t.Fatalf("authorize = %v, want allowed %v", err, test.want)
 			}
-			if test.want && test.method == http.MethodPost && string(body) != test.body {
-				t.Fatalf("forwarded body = %s", body)
+			if test.want && test.method == http.MethodPost && string(forward.Body) != test.body {
+				t.Fatalf("forwarded body = %s", forward.Body)
 			}
 		})
 	}

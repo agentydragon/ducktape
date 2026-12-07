@@ -60,13 +60,13 @@ func (g FeatureGates) admits(rule *resources.Rule, authorTimeout time.Duration) 
 // prepareProtocolRequest installs the only headers and body the protocol rule may forward. In particular
 // an agent cannot send method overrides, cookies or additional auth alongside the
 // installation token. The caller retains ownership of the original body.
-func prepareProtocolRequest(req *http.Request, admitted policy.Allowed, transport http.RoundTripper, lookupTimeout time.Duration) error {
+func prepareProtocolRequest(req *http.Request, admitted policy.Allowed, transport http.RoundTripper, lookupTimeout time.Duration) (func(*http.Response) error, error) {
 	if len(admitted.Rewrites) != 1 || admitted.BodyRewrite != nil || admitted.Impersonated != nil {
-		return errors.New("protocol rule requires one Authorization credential")
+		return nil, errors.New("protocol rule requires one Authorization credential")
 	}
 	rewrite := admitted.Rewrites[0]
 	if !strings.EqualFold(rewrite.Header, "Authorization") || len(rewrite.Values) != 1 {
-		return errors.New("invalid protocol authorization header")
+		return nil, errors.New("invalid protocol authorization header")
 	}
 	auth := rewrite.Values[0]
 	scheme, value, ok := strings.Cut(auth, " ")
@@ -75,9 +75,10 @@ func prepareProtocolRequest(req *http.Request, admitted policy.Allowed, transpor
 		expected = "Bearer"
 	}
 	if !ok || value == "" || strings.ContainsAny(value, " \r\n\t,") || !strings.EqualFold(scheme, expected) {
-		return errors.New("authorization scheme does not match protocol rule")
+		return nil, errors.New("authorization scheme does not match protocol rule")
 	}
 
+	var translateResponse func(*http.Response) error
 	headers := make(http.Header)
 	headers.Set("Authorization", auth)
 	if userAgent := req.UserAgent(); userAgent != "" {
@@ -86,7 +87,7 @@ func prepareProtocolRequest(req *http.Request, admitted policy.Allowed, transpor
 	if git := admitted.ProtocolRule.GitSmartHTTP; git != nil {
 		body, err := git.Authorize(req, nil)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if body != nil {
 			req.Body = &replayedBody{Reader: body, Closer: req.Body}
@@ -102,22 +103,27 @@ func prepareProtocolRequest(req *http.Request, admitted policy.Allowed, transpor
 	} else {
 		lookupContext, cancel := context.WithTimeout(req.Context(), lookupTimeout)
 		defer cancel()
-		body, err := admitted.ProtocolRule.GitHubAPI.Authorize(req, func(_ context.Context, target url.URL, result any) error {
+		forward, err := admitted.ProtocolRule.GitHubAPI.Authorize(req, func(_ context.Context, target url.URL, result any) error {
 			return lookupGitHubJSON(lookupContext, target, transport, auth, result)
 		})
 		if err != nil {
-			return err
+			return nil, err
 		}
 		headers.Set("Accept", "application/vnd.github+json")
-		if body != nil {
-			req.Body = &replayedBody{Reader: bytes.NewReader(body), Closer: req.Body}
-			req.ContentLength = int64(len(body))
+		if forward.Draft != nil {
+			req.Method, req.URL = http.MethodPost, &forward.Draft.URL
+			headers.Set("Accept", "application/json")
+			translateResponse = forward.Draft.TranslateResponse
+		}
+		if forward.Body != nil {
+			req.Body = &replayedBody{Reader: bytes.NewReader(forward.Body), Closer: req.Body}
+			req.ContentLength = int64(len(forward.Body))
 			req.TransferEncoding = nil
 			headers.Set("Content-Type", "application/json")
 		}
 	}
 	req.Header, req.Trailer, req.GetBody = headers, nil, nil
-	return nil
+	return translateResponse, nil
 }
 
 func lookupGitHubJSON(ctx context.Context, target url.URL, transport http.RoundTripper, auth string, result any) error {

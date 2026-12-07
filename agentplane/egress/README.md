@@ -44,6 +44,14 @@ GitHub uses an Authorization Bearer target and defaults to `https://api.github.c
 For PR edits and closures, set the rule's `credentialPrincipalId` to the credential's GitHub
 account ID and configure a lookup timeout. See the [policy examples](../plans/gaffer_private_push.md#proposed-configuration).
 
+A scoped PR editor can send `PATCH /repos/{owner}/{repo}/pulls/{number}` with
+`{"draft":false}` to mark its PR ready or `{"draft":true}` to convert it to a draft.
+Send the draft field on its own. The proxy verifies the PR author and obtains the
+node ID in one REST lookup, then sends the corresponding fixed GitHub GraphQL
+mutation. The response is `{"draft":<boolean>}` with the confirmed state. GitHub
+GraphQL errors and responses that fail to confirm the requested state return a
+proxy error.
+
 GitHub native stack access is opt-in under `githubApi.stacks`. Grant `read`, `create`, `append`, and
 `unstack` separately. Stack writes require an explicit member selector and the rule's
 `credentialPrincipalId`:

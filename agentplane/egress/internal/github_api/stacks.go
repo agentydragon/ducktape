@@ -84,28 +84,22 @@ func positiveNumber(raw string) (int64, bool) {
 	return id, err == nil && id > 0 && strconv.FormatInt(id, 10) == raw
 }
 
-// Authorize checks either the PR or stack route. It returns canonical JSON for writes.
-func (p PullRequestPolicy) Authorize(req *http.Request, lookup LookupJSON) ([]byte, error) {
+// Authorize checks either the PR or stack operation and returns the request
+// body to forward and any draft-state translation.
+func (p PullRequestPolicy) Authorize(req *http.Request, lookup LookupJSON) (AuthorizedRequest, error) {
 	root, err := p.Endpoint()
 	if err != nil {
-		return nil, err
+		return AuthorizedRequest{}, err
 	}
 	if !httpsendpoint.MatchesOrigin(root, req.URL) {
-		return nil, errors.New("request does not match GitHub API origin")
+		return AuthorizedRequest{}, errors.New("request does not match GitHub API origin")
 	}
 	repoPath := strings.TrimRight(root.Path, "/") + "/repos/" + p.Repository
 	if path := req.URL.EscapedPath(); path == repoPath+"/stacks" || strings.HasPrefix(path, repoPath+"/stacks/") {
-		return p.authorizeStack(req, *root, repoPath, lookup)
+		body, err := p.authorizeStack(req, *root, repoPath, lookup)
+		return AuthorizedRequest{Body: body}, err
 	}
-	var author PullRequestAuthor
-	if lookup != nil {
-		author = func(ctx context.Context, target url.URL) (int64, error) {
-			var pr stackPR
-			err := lookup(ctx, target, &pr)
-			return pr.User.ID, err
-		}
-	}
-	return p.AuthorizePullRequest(req, author)
+	return p.authorizePullRequest(req, root, repoPath, lookup)
 }
 
 func (p PullRequestPolicy) authorizeStack(req *http.Request, root url.URL, repoPath string, lookup LookupJSON) ([]byte, error) {

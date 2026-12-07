@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -61,11 +62,44 @@ func TestProtocolFeatureGates(t *testing.T) {
 					if r.URL.Path == prPath+"2" {
 						id = 57
 					}
-					fmt.Fprintf(w, `{"user":{"id":%d}}`, id)
+					number := strings.TrimPrefix(r.URL.Path, prPath)
+					fmt.Fprintf(w, `{"number":%s,"user":{"id":%d},"node_id":%q,"base":{"repo":{"full_name":"example/project"}}}`,
+						number, id, "PR_fixture_"+number)
 					return
 				}
 				if r.UserAgent() != "fixture-client" {
 					t.Errorf("GitHub mutation User-Agent = %q, want the client value", r.UserAgent())
+				}
+				if r.URL.Path == "/graphql" {
+					var body struct {
+						Query     string
+						Variables struct {
+							Input struct{ PullRequestID string }
+						}
+					}
+					if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&body) != nil {
+						t.Error("expected a GraphQL POST")
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
+					draft := strings.Contains(body.Query, "convertPullRequestToDraft(input: $input)")
+					field := "markPullRequestReadyForReview"
+					if draft {
+						field = "convertPullRequestToDraft"
+					}
+					if !strings.Contains(body.Query, field+"(input: $input) { pullRequest { isDraft } }") {
+						t.Error("unexpected GraphQL mutation")
+					}
+					switch body.Variables.Input.PullRequestID {
+					case "PR_fixture_1":
+						fmt.Fprintf(w, `{"data":{"%s":{"pullRequest":{"isDraft":%t}}}}`, field, draft)
+					case "PR_fixture_3":
+						io.WriteString(w, `{"errors":[{"message":"fixture upstream detail"}],"data":{"markPullRequestReadyForReview":{"pullRequest":{"isDraft":false}}}}`)
+					default:
+						t.Error("mutation did not use the authorized lookup's node ID")
+						w.WriteHeader(http.StatusBadRequest)
+					}
+					return
 				}
 				if r.Method != http.MethodPatch || r.URL.Path != prPath+"1" {
 					t.Error("unauthorized API operation reached the upstream")
@@ -110,7 +144,7 @@ func TestProtocolFeatureGates(t *testing.T) {
 			l.options.FeatureGates = tc.gates
 			l.options.GitHubAuthorTimeout = time.Second * 5
 			l.start(t, "127.0.0.1:0")
-			send := func(port, method, path, payload string, basic bool, status int) {
+			send := func(port, method, path, payload string, basic bool, status int) string {
 				t.Helper()
 				_, client := l.tunnel(t, port, true)
 				var body io.Reader
@@ -133,24 +167,42 @@ func TestProtocolFeatureGates(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				resp.Body.Close()
+				defer resp.Body.Close()
 				if resp.StatusCode != status {
 					t.Errorf("%s %s: status %d, want %d", method, path, resp.StatusCode, status)
 				}
+				response, err := io.ReadAll(resp.Body)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return string(response)
 			}
 			gitStatus, apiStatus := http.StatusForbidden, http.StatusForbidden
+			draftStatus, draftErrorStatus := http.StatusForbidden, http.StatusForbidden
 			wantHits, wantLookups := int64(1), int64(0)
 			if tc.gates.GitSmartHTTP {
 				gitStatus = http.StatusNoContent
 				wantHits++
 			}
 			if tc.gates.GitHubAPI {
-				apiStatus, wantLookups = http.StatusNoContent, 2
-				wantHits += 3 // Two author lookups and the allowed mutation.
+				apiStatus, wantLookups = http.StatusNoContent, 6
+				draftStatus, draftErrorStatus = http.StatusOK, http.StatusBadGateway
+				wantHits += wantLookups + 4 // One metadata edit and three GraphQL mutations.
 			}
 			send(portOf(git), "GET", gitPath, "", true, gitStatus)
 			send(portOf(api), "PATCH", prPath+"1", `{"title":"updated"}`, false, apiStatus)
 			send(portOf(api), "PATCH", prPath+"2", `{"title":"updated"}`, false, http.StatusForbidden)
+			for _, draft := range []bool{true, false} {
+				body := fmt.Sprintf(`{"draft":%t}`, draft)
+				if got := send(portOf(api), "PATCH", prPath+"1", body, false, draftStatus); draftStatus == http.StatusOK && got != body {
+					t.Errorf("draft response = %q, want %q", got, body)
+				}
+			}
+			send(portOf(api), "PATCH", prPath+"2", `{"draft":false}`, false, http.StatusForbidden)
+			send(portOf(api), "PATCH", prPath+"1", `{"draft":false,"title":"mixed"}`, false, http.StatusForbidden)
+			if got := send(portOf(api), "PATCH", prPath+"3", `{"draft":false}`, false, draftErrorStatus); strings.Contains(got, "fixture upstream detail") {
+				t.Error("response exposed the GraphQL error body")
+			}
 			send(portOf(api), "POST", "/graphql", "{}", false, http.StatusForbidden)
 			send(portOf(api), "GET", "/other-read", "", false, http.StatusNoContent)
 			if hits.Load() != wantHits || lookups.Load() != wantLookups {

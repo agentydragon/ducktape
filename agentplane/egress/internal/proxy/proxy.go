@@ -341,9 +341,13 @@ func (p *Proxy) relay(w http.ResponseWriter, req *http.Request, admitted policy.
 		// An upgrade (WebSocket) is HTTP/1.1 only.
 		attemptHTTP2: req.Header.Get("Upgrade") == "",
 	})
+	authority := req.URL.Host
 	scoped := admitted.ProtocolRule != nil
+	var translateResponse func(*http.Response) error
 	if scoped {
-		if err := prepareProtocolRequest(req, admitted, transport, p.options.GitHubAuthorTimeout); err != nil {
+		var err error
+		translateResponse, err = prepareProtocolRequest(req, admitted, transport, p.options.GitHubAuthorTimeout)
+		if err != nil {
 			reason, detail := protocolRefusal(err)
 			recordDenial(reason)
 			if detail != "" {
@@ -370,7 +374,6 @@ func (p *Proxy) relay(w http.ResponseWriter, req *http.Request, admitted policy.
 			req.TransferEncoding = nil
 		}
 	}
-	authority := req.URL.Host
 	(&httputil.ReverseProxy{
 		Rewrite: func(out *httputil.ProxyRequest) { out.Out.Host = "" },
 		ModifyResponse: func(resp *http.Response) error {
@@ -378,6 +381,9 @@ func (p *Proxy) relay(w http.ResponseWriter, req *http.Request, admitted policy.
 			resp.Header.Del(deniedHeader)
 			if scoped && resp.StatusCode >= 300 && resp.StatusCode < 400 && resp.Header.Get("Location") != "" {
 				return errors.New("protocol upstream redirects are not supported")
+			}
+			if translateResponse != nil {
+				return translateResponse(resp)
 			}
 			return nil
 		},
