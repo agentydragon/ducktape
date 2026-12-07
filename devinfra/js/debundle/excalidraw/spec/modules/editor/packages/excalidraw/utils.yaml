@@ -1,6 +1,5 @@
 # Upstream owner: packages/excalidraw/utils.ts (Excalidraw v0.18.1)
 source_matches:
-
   - match: |
       var getUpdatedTimestamp = ()=>isTestEnv()?1:Date.now();
     bindings: [getUpdatedTimestamp]
