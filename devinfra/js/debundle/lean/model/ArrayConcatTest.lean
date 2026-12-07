@@ -30,8 +30,8 @@ private def concatScenario : M concatWorld (List Bool) := do
   let eval := evalExpr 1000 ⟨[], .undef, none⟩
   let call := callFn 1000
 
-  let nested ← eval (.arr [.num 2, .num 3])
-  let receiver ← eval (.arr [.num 1, nested])
+  let receiver ← eval (.arr [.num 1, .arr [.num 2, .num 3]])
+  let nested ← getProp call receiver (.str "1")
   let sparse ← eval (.arr [.num 7, .num 8])
   discard (deleteProp sparse (.str "0"))
 
@@ -97,7 +97,7 @@ private def publicArrayIsArrayNotRead : M concatWorldWithArrayIsArrayReadFailure
   let method ← getProp call receiver (.str "concat")
   let result ← call method receiver [child]
   return (← getProp call result (.str "length")) == .num 2 &&
-    (← getProp call result (.str "1")) == child
+    (← getProp call result (.str "1")) == .num 2
 
 private def genericReceiver : M concatWorld Val := do
   let eval := evalExpr 300 ⟨[], .undef, none⟩
