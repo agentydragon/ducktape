@@ -7,6 +7,25 @@ source_matches:
       var slotJsx = toESM(N(),1), Slot = EXPR;
     bindings: [slotReact, slotJsx]
   - match: |
+      var import_jsx_runtime = toESM(N(),1),
+        Slot = EXPR;
+      Slot.displayName="Slot";
+      var SlotClone = EXPR;
+      SlotClone.displayName="SlotClone";
+      var Slottable = ({children:children})=>(0,import_jsx_runtime.jsx)(import_jsx_runtime.Fragment,{children:children});
+      function isSlottable(child){return externalReact.isValidElement(child)&&child.type===Slottable}
+    bindings:
+      - Slot
+      - SlotClone
+      - Slottable
+      - isSlottable
+  - match: |
+      Slot.displayName="Slot";
+    claim_statement: true
+  - match: |
+      SlotClone.displayName="SlotClone";
+    claim_statement: true
+  - match: |
       function mergeProps(slotProps, childProps) {
         let overrideProps = { ...childProps };
         STMT_LIST;
