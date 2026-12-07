@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import grpc
 import pytest_bazel
+from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.notification_service.api.notifications import notifications_pb2, notifications_pb2_grpc
 from agentplane.notification_service.testing.notification_process import PROCESS_NAMESPACE, notification_process
@@ -23,9 +24,16 @@ async def test_python_process_reads_owned_seed_and_stops(postgres_admin_url: str
             ) as notification,
             grpc.aio.secure_channel(notification.address, notification.caller_credentials) as channel,
         ):
-            listed = await notifications_pb2_grpc.NotificationsStub(channel).ListSubscriptions(
-                notifications_pb2.ListSubscriptionsRequest(), timeout=5
-            )
+            stub = notifications_pb2_grpc.NotificationsStub(channel)
+            async for attempt in AsyncRetrying(
+                stop=stop_after_delay(30),
+                wait=wait_fixed(0.05),
+                retry=retry_if_exception_type(grpc.aio.AioRpcError),
+                reraise=True,
+            ):
+                with attempt:
+                    assert notification.process.returncode is None, notification.stderr_path
+                    listed = await stub.ListSubscriptions(notifications_pb2.ListSubscriptionsRequest(), timeout=1)
             assert len(listed.subscriptions) == 1
             row = listed.subscriptions[0]
             assert row.id == str(notification.subscription_id)

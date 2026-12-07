@@ -8,13 +8,10 @@ py_library(
     visibility = ["//agentplane/notification_service:__subpackages__"],
     deps = [
         "//agentplane/net/peertls:config",
-        "//agentplane/notification_service/api/notifications:notifications_pb2",
-        "//agentplane/notification_service/api/notifications:notifications_pb2_grpc",
         "//agentplane/testing:tls",
         "//devinfra/testing:undeclared_outputs",
         "//util:db_url",
         "@pypi//grpcio",
-        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@rules_python//python/runfiles",
     ],
 )
@@ -79,6 +76,7 @@ py_test(
         "@pypi//grpcio",
         "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@pypi//pytest_bazel",
+        "@pypi//tenacity",
     ],
 )
 
