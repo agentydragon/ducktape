@@ -890,7 +890,7 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/change",
-    "units": [1462, 1463, 1469]
+    "units": [1462, 1463]
   },
   {
     "chunk": "editor",
@@ -1450,7 +1450,7 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/store",
-    "units": [1468, 1470, 1471, 1472]
+    "units": [1468, 1469, 1470, 1471, 1472]
   },
   {
     "chunk": "editor",

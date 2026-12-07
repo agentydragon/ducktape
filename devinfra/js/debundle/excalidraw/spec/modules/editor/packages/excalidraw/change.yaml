@@ -7,24 +7,3 @@ source_matches:
   - match: |
       var AppStateChange = AST_CONTAINS_STRING("Couldn't postprocess appstate change deltas.");
     bindings: [AppStateChange]
-
-  # store.ts defines this projection. Keeping it with AppStateChange preserves
-  # its initialization order while allowing the store to import it.
-  - match: |
-      var DECLARATORS_BEFORE = null,
-        hiddenObservedAppStateProp = "__observedAppState",
-        getObservedAppState = appState => {
-          let observed = {
-            name: appState.name,
-            editingGroupId: appState.editingGroupId,
-            viewBackgroundColor: appState.viewBackgroundColor,
-            selectedElementIds: appState.selectedElementIds,
-            selectedGroupIds: appState.selectedGroupIds,
-            editingLinearElementId: appState.editingLinearElement?.elementId || null,
-            selectedLinearElementId: appState.selectedLinearElement?.elementId || null,
-            croppingElementId: appState.croppingElementId
-          };
-          return Reflect.defineProperty(observed, hiddenObservedAppStateProp, {value: !0, enumerable: !1}), observed;
-        },
-        DECLARATORS_AFTER = null;
-    bindings: [getObservedAppState]
