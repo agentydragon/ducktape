@@ -326,7 +326,7 @@ editor=chunk-PN7KOLDJ.js bundle/main.js OUT`, which is the pilot's single
 
 - [ ] **Import cycles: open questions** ([import cycles](../docs/import_cycles.md)).
   - Derived import lists show only in the verdict (each move's `importOrder`, the batch `imports`). If review needs them: a verdict field `derivedImports`, or a tool writing them into YAML (deferred by the owner).
-  - An authored override for the chunk residual's list (tree-config `chunk_imports`): not planned; revisit if a derived chunk list must be hand-fixed.
+  - Excalidraw icon startup requires the original main chunk to request an editor continuation before the editor chunk. The resolved-input path accepts `chunk_imports` and chunk-qualified module targets for this order.
   - Splitting resolver `--spec-gaps-out` `later` rows into lazy/eager would add analysis to the resolver; the Lean refusal explanation covers it today.
   - Firefox and Safari module-depth limits are unmeasured ([import depth](README.md#import-depth)).
   - Tana's eager cycle `features/ai/conversation/generationcommands` ↔ `app/commands/rewrite/runrewrite` is spec work (merge the owners or move the init-time read), not a checker change.

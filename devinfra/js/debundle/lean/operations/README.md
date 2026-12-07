@@ -864,7 +864,13 @@ reads the graph as usual, then converts each chunk before any move runs:
   list. The spec's `imports:` (the export's `module_imports`) is used as
   written: `module:` entries name targets of the same chunk, `chunk:` entries
   the module of a `--chunk` binding (a binding without a placement only names
-  a module for these entries). Otherwise the list is derived: within a step,
+  a module for these entries). An entry with both keys names a generated module
+  of that chunk, relative to its bound source directory. A placement can also
+  set `chunk_imports` to the exact request list of the original module. An
+  explicit empty list requires that module to have no dependencies. Each
+  sequential step checks the supplied list against the modules available at
+  that step. A batch can refer to any target created in the batch.
+  Without an explicit list, the request order is derived: within a step,
   the owner's predecessor first; then the providers of the chunk's imports
   that its units use, the other moved owners it reads (in `import_order`), and
   the chunk itself for a back edge. Each step also declares the chunk's list:

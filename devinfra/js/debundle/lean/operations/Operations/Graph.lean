@@ -811,10 +811,13 @@ private def GraphState.settle (state : GraphState) (parts : Array GraphPart) :
       for entry in order do
         unless names.contains entry do
           throw { reason := s!"{m.name}: imports: {entry} is not moved" }
-      return { m with imports := order.flatMap fun source =>
+      let imports := order.flatMap fun source =>
         match m.imports.filter fun req => req.source == source && !req.names.isEmpty with
         | [] => [⟨source, []⟩]
-        | named => named }
+        | named => named
+      if part.standIn && imports != part.original.imports then
+        throw { reason := s!"{m.name}: cannot rewrite the imports of an opaque stand-in" }
+      return { m with imports }
     return { part with modules }
 
 /-- `planAll` in one plan per part, for a batch of moves that each leave

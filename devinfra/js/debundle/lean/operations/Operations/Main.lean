@@ -270,7 +270,9 @@ private def publishGraph (graph : CheckedGraph) (out work : System.FilePath) (ma
   let mut parts := #[]
   for (part, i) in graph.parts.zipIdx do
     let file := part.file
-    let verbatim := part.modules.length == 1
+    let verbatim := match part.modules with
+      | [m] => m.imports == part.original.imports
+      | _ => false
     let input := work / s!"original-{i}.mjs"
     let programs ← if verbatim then pure ((∅ : ESTree.Files).insert file.name file.ast)
       else do
