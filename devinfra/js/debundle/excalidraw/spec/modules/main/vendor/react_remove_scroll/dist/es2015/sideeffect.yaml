@@ -33,3 +33,34 @@ source_matches:
         return outermost;
       }
     bindings: [getOutermostShadowParent]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        idCounter = 0,
+        lockStack = [];
+    bindings: [idCounter, lockStack]
+
+  - match: |
+      var getTouchXY = AST_CONTAINS_STRING("changedTouches"),
+        getDeltaXY = function (props) {
+          return [props.deltaX, props.deltaY];
+        },
+        extractRef = function (props) {
+          return props && "current" in props ? props.current : props;
+        },
+        deltaCompare = function (props, shouldPreventQueue) {
+          return props[0] === shouldPreventQueue[0] && props[1] === shouldPreventQueue[1];
+        },
+        generateStyle = EXPR,
+        idCounter = 0,
+        lockStack = [];
+      function RemoveScrollSideCar(props) {
+        STMT_LIST;
+      }
+      function getOutermostShadowParent(props) {
+        for (var shouldPreventQueue = null; props !== null;)
+          (props instanceof ShadowRoot && ((shouldPreventQueue = props.host), (props = props.host)),
+            (props = props.parentNode));
+        STMT_LIST;
+      }
+    bindings: [RemoveScrollSideCar]

@@ -5,3 +5,25 @@ source_matches:
         currentValues = new WeakMap();
     bindings:
       - currentValues
+
+  - match: |
+      var mergeRefsReact = toESM(requireReact());
+      var useIsomorphicLayoutEffect = typeof window < "u" ? mergeRefsReact.useLayoutEffect : mergeRefsReact.useEffect,
+        currentValues = new WeakMap();
+    bindings: [mergeRefsReact]
+
+  - match: |
+      var useIsomorphicLayoutEffect = typeof window < "u" ? mergeRefsReact.useLayoutEffect : mergeRefsReact.useEffect,
+        DECLARATORS_AFTER = null;
+    bindings: [useIsomorphicLayoutEffect]
+
+  - match: |
+      function useMergeRefs(refs, defaultValue) {
+        var callbackRef = useScrollCallbackRef(defaultValue || null, function (oldValue) {
+          return refs.forEach(function (prevRefs_1) {
+            return assignRef(prevRefs_1, oldValue);
+          });
+        });
+        STMT_LIST;
+      }
+    bindings: [useMergeRefs]

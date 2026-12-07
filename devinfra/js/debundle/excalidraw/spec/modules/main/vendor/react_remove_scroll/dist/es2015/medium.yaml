@@ -1,0 +1,5 @@
+# Published module: react-remove-scroll/dist/es2015/medium.js.
+source_matches:
+  - match: |
+      var effectCar = createSidecarMedium();
+    bindings: [effectCar]

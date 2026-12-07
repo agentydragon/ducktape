@@ -14,3 +14,15 @@ source_matches:
       - lockAttribute
       - getStyles
       - getCurrentUseCounter
+
+  - match: |
+      var Style = styleSingleton(),
+        lockAttribute = "data-scroll-locked",
+        getStyles = AST_CONTAINS_STRING("position: relative "),
+        getCurrentUseCounter = function () {
+          var _a = parseInt(document.body.getAttribute(lockAttribute) || "0", 10);
+          return isFinite(_a) ? _a : 0;
+        },
+        useLockAttribute = EXPR,
+        RemoveScrollBar = AST_CONTAINS_STRING("!important");
+    bindings: [Style, useLockAttribute, RemoveScrollBar]
