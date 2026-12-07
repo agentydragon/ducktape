@@ -97,7 +97,10 @@ exit "$status"
     for line in response.splitlines():
         name, _, value = line.partition(":")
         if name.strip().lower() == "x-agentplane-egress":
-            return json.loads(value.strip())["reason"]
+            reason = json.loads(value.strip())["reason"]
+            if not isinstance(reason, str):
+                raise ValueError("egress refusal reason must be a string")
+            return reason
     return None
 
 
