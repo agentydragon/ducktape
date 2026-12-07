@@ -553,7 +553,10 @@ lean_library(
 lean_library(
     name = "corejs_class_parents",
     srcs = ["EsmSplit/CoreJS/ClassParents.lean"],
-    deps = [":corejs_scope"],
+    deps = [
+        ":corejs_class_origin",
+        ":corejs_scope",
+    ],
 )
 
 lean_library(
@@ -901,6 +904,7 @@ lean_library(
     name = "corejs_prefix_projection",
     srcs = ["EsmSplit/CoreJS/PrefixProjection.lean"],
     deps = [
+        ":corejs_class_origin",
         ":corejs_class_parents",
         ":corejs_dense_array_spread",
         ":corejs_evaluator_frame",
@@ -2171,7 +2175,9 @@ lean_proof_test(
         "CoreJS.WrapperLinked.normal_iff",
         "CoreJS.cellFootprint_lift",
         "CoreJS.CellFootprint.bind",
-        "CoreJS.plainClassVar_origin",
+        "CoreJS.classVar_origin",
+        "CoreJS.classBinding_origin",
+        "CoreJS.derivedHeritageLocal",
         "CoreJS.RecordOrigin.literalVar_origin",
         "CoreJS.RecordOrigin.literalRecord_origin",
         "CoreJS.CellFootprint.preserves",

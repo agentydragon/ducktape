@@ -48,6 +48,23 @@ private def subclass? : Stmt → Option (Name × Name)
     if plainClassMembers ms then some (x, base) else none
   | _ => none
 
+private def literalInstanceMembers : List ClassMember → Bool
+  | [] => true
+  | .method false (.str _) _ :: rest | .getter false (.str _) _ :: rest |
+    .setter false (.str _) _ :: rest => literalInstanceMembers rest
+  | _ :: _ => false
+
+private theorem literalInstanceMembers_heritage {ms : List ClassMember}
+    (h : literalInstanceMembers ms = true) : heritageMembers ms = true := by
+  induction ms with
+  | nil => rfl
+  | cons m ms ih =>
+    cases m <;> try simp only [literalInstanceMembers, Bool.false_eq_true] at h
+    all_goals
+      rename_i static k f
+      cases static <;> cases k <;> simp only [literalInstanceMembers, Bool.false_eq_true] at h
+    all_goals simpa [heritageMembers] using ih h
+
 private def baseClass (base : Name) : Stmt → Bool
   | .decl .var x (.cls _ false f ms) =>
     x == base && f.kind == .classCtor && literalInstanceMembers ms
@@ -124,10 +141,11 @@ private theorem establishes_resolved {s t : State W} {st : Stmt} (hj : ss[j]? = 
   · rename_i x name ctor ms
     simp only [Bool.and_eq_true, beq_iff_eq] at hbase
     obtain ⟨⟨rfl, hk⟩, hm⟩ := hbase
-    obtain ⟨cell, a, p, o, hl, hc, hb, ha, ho, hcode, hp⟩ :=
-      plainClassVar_origin hm (fun _ => decl_region fp fr reg ud hj) run
-    exact
-      ⟨cell, a, p, hc, ha, hl, ⟨true, hb⟩, o, ctor, _, [], false, false, false, ho, hcode, hk, hp⟩
+    obtain ⟨cell, hl, hc, a, p, f, closed, fields, mutable, hb, ha, kind, o, ho, hcode, hp⟩ :=
+      classVar_origin (literalInstanceMembers_heritage hm) hk
+        (fun _ => decl_region fp fr reg ud hj) run
+    exact ⟨cell, a, p, hc, ha.trans hc, hl, ⟨mutable, hb⟩, o, f, closed, fields, false, false,
+      false, ho, hcode, kind, hp⟩
   · contradiction
 
 private theorem preserves_resolved {s t : State W} {st : Stmt} (hj : ss[j]? = some st)

@@ -332,6 +332,11 @@ inside that set, including code that can run via a capture or host callback.
 An unreachable hoisted closure may still capture the binding. A local
 initializer can also allocate a method that captures it in an excluded
 region when the locality proof shows that only that region changes.
+For a class with literal methods, the checker can carry the constructor fact
+through steps that preserve its binding and region. A subclass can use the
+base constructor's own data `prototype` to prove that heritage lookup runs
+without invoking code. The checker verifies that building the subclass only
+writes its own excluded region.
 For `new Set([o.k])`, the retry checks the own read after the global lookup
 and uses the resulting primitive to check whether construction can reach
 the record. Under `standard-globals`, the intrinsic constructor can also

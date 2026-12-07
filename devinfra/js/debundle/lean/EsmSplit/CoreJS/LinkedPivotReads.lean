@@ -34,17 +34,24 @@ abbrev OwnsRegion (u : LinkedUnit) : Prop :=
 
 /-- Local initialization can replace its excluded region without exposing
 it to the rest of the envelope. Every other region keeps its rows. -/
+theorem localRowsIn {w : World} {id : Nat} {m : M w Flow} {R : Addr → Prop}
+    {s t : State w} {f : Flow} {A : HeapNode → Prop} (step : Local (id + 1) R m)
+    (access : Access [] A s) (away : ∀ node, A node → node.addr.region ≠ id + 1)
+    (run : CoreJS.inRegion id m s = .ok f t) :
+    Access [] A t ∧ ∀ q, q ≠ id + 1 → t.heap[q]? = s.heap[q]? ∧ t.cells[q]? = s.cells[q]? := by
+  obtain ⟨v, hv, rfl⟩ := inRegion_ok_state run
+  obtain ⟨H, C, rfl, _⟩ := step _ _ f v (Sees.refl rfl) hv
+  refine ⟨Access.withRegion (Access.put_away (Access.withRegion access _) away H C) 0, ?_⟩
+  intro q different
+  simp [State.put, different.symm]
+
 theorem OwnsRegion.rowsIn {w : World} {n : Nat} {u : LinkedUnit} (owns : OwnsRegion u)
     {s t : State w} {f : Flow} {A : HeapNode → Prop} (access : Access [] A s)
     (away : ∀ node, A node → node.addr.region ≠ u.id + 1)
     (run : runUnit n u.env u.id u.stmt s = .ok f t) :
     Access [] A t ∧ ∀ q, q ≠ u.id + 1 → t.heap[q]? = s.heap[q]? ∧ t.cells[q]? = s.cells[q]? := by
-  obtain ⟨v, hv, rfl⟩ := runUnit_ok run
-  obtain ⟨R, localStep⟩ := owns w n
-  obtain ⟨H, C, rfl, _⟩ := localStep _ _ f v (Sees.refl rfl) hv
-  refine ⟨Access.withRegion (Access.put_away (Access.withRegion access _) away H C) 0, ?_⟩
-  intro q different
-  simp [State.put, set!_getElem?, different.symm]
+  obtain ⟨R, step⟩ := owns w n
+  exact localRowsIn step access away run
 
 theorem OwnsRegion.accessIn {w : World} {n : Nat} {u : LinkedUnit} (owns : OwnsRegion u)
     {s t : State w} {f : Flow} {A : HeapNode → Prop} (access : Access [] A s)

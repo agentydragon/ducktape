@@ -250,40 +250,6 @@ theorem applyDesc_ok {cur : Option Property}
           simp only [hvalue, Option.all_some] at hv
           exact DescOk.some (by simp [Property.configurable]) (by simp [Property.plain, hv])
 
-private theorem lookup_map_replace {k k' : PropertyKey} {p : Property} (h : k' ≠ k) :
-    ∀ props : List (PropertyKey × Property),
-      (props.map fun (q : PropertyKey × Property) =>
-          if q.1 == k then (q.1, p) else (q.1, q.2)).lookup k' = props.lookup k'
-  | [] => rfl
-  | (k0, p0) :: qs => by
-    have rest := lookup_map_replace (p := p) h qs
-    by_cases h0 : k0 = k
-    · subst h0
-      have hk' : (k' == k0) = false := by simpa using h
-      simp only [List.map_cons, beq_self_eq_true, ↓reduceIte, List.lookup, hk']
-      exact rest
-    · have hb : (k0 == k) = false := by simpa using h0
-      simp only [List.map_cons, hb, Bool.false_eq_true, ↓reduceIte, List.lookup]
-      split
-      · rfl
-      · exact rest
-
-private theorem lookup_append_ne {k k' : PropertyKey} {p : Property} (h : k' ≠ k) :
-    ∀ props : List (PropertyKey × Property), (props ++ [(k, p)]).lookup k' = props.lookup k'
-  | [] => by simp [List.lookup, show (k' == k) = false by simpa using h]
-  | (k0, p0) :: qs => by
-    simp only [List.cons_append, List.lookup]
-    split
-    · rfl
-    · exact lookup_append_ne (p := p) h qs
-
-theorem lookup_setOwn_ne {props : List (PropertyKey × Property)} {k k' : PropertyKey}
-    {p : Property} (h : k' ≠ k) : (setOwn props k p).lookup k' = props.lookup k' := by
-  unfold setOwn
-  split
-  · exact lookup_map_replace h props
-  · exact lookup_append_ne h props
-
 /-- Defining a property whose definition succeeds on an existing ordinary
 object completes, and changes only that object. -/
 theorem defineOwn_total {a : Addr} {k : PropertyKey} {d : Desc} {s : State W} {o : Obj}
