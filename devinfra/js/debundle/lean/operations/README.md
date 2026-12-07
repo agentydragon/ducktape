@@ -326,13 +326,16 @@ For a two-hop read, the first property must hold a second record literal with
 distinct static keys. The proof substitutes the same value at the same evaluator
 depth in both schedules. For a refused read with one receiver, the checker can
 keep a flat record's primitive fields across an effectful call. It checks
-that the binding and new record belong to the same region, that the initial
-heap and host have no references into it from outside, and that intervening
-units cannot access it. A closure that escapes with the binding prevents this
-proof. Under `standard-globals`, an intervening
-`new Set([o.k])` can preserve those facts. Lean checks the arguments against
-the actual prefix, then uses the intrinsic constructor’s heap effect on
-normal completion. The constructor still runs its iterator and adder checks.
+that the binding and new record belong to the same region, then checks a
+closed set of regions that excludes them. Each executing unit must stay
+inside that set, including code that can run via a capture or host callback.
+An unreachable hoisted closure may still capture the binding. A local
+initializer can also allocate a method that captures it in an excluded
+region when the locality proof shows that only that region changes.
+For `new Set([o.k])`, the retry checks the own read after the global lookup
+and uses the resulting primitive to check whether construction can reach
+the record. Under `standard-globals`, the intrinsic constructor can also
+preserve prefix facts through its iterator and adder checks.
 A getter or a prototype lookup supplies no
 own data descriptor. A lexical declaration also needs an allocated binding cell. Every statement
 preserves the presence of cells allocated by linking, including across opaque calls.

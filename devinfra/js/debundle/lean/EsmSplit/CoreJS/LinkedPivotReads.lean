@@ -11,19 +11,20 @@ TDZ is the caller's concern. -/
 namespace CoreJS.LinkedBehavior
 
 /-- Replacing a region keeps every edge from outside it. -/
-private theorem Access.put_outside {w q} {s : State w} (access : Access [] (Outside q) s) (H C) :
-    Access [] (Outside q) (s.put q H C) := by
+private theorem Access.put_away {w q A} {s : State w} (access : Access [] A s)
+    (away : ∀ node, A node → node.addr.region ≠ q) (H C) :
+    Access [] A (s.put q H C) := by
   refine ⟨access.handed, access.supplied, ?_⟩
   intro src dst hsrc edge
   cases edge with
   | obj ho hm =>
     rename_i a o
-    have hr : a.region ≠ q := hsrc
+    have hr : a.region ≠ q := away (.obj a) hsrc
     rw [State.objAt_put, ite_eq_right hr] at ho
     exact access.closed _ _ hsrc (.obj ho hm)
   | cell hc hm =>
     rename_i a b
-    have hr : a.region ≠ q := hsrc.1
+    have hr : a.region ≠ q := away (.cell a) hsrc
     rw [State.cellAt_put, ite_eq_right hr] at hc
     exact access.closed _ _ hsrc (.cell hc hm)
 
@@ -31,14 +32,30 @@ private theorem Access.put_outside {w q} {s : State w} (access : Access [] (Outs
 abbrev OwnsRegion (u : LinkedUnit) : Prop :=
   ∀ (w : World) n, ∃ R : Addr → Prop, Local (u.id + 1) R (execStmt n u.env u.stmt : M w Flow)
 
-/-- The locality lemma: a successful owner keeps other regions' pointers out of its region. -/
-theorem OwnsRegion.access {w : World} {n : Nat} {u : LinkedUnit} (owns : OwnsRegion u)
-    {s t : State w} {f : Flow} (access : Access [] (Outside (u.id + 1)) s)
-    (run : runUnit n u.env u.id u.stmt s = .ok f t) : Access [] (Outside (u.id + 1)) t := by
+/-- Local initialization can replace its excluded region without exposing
+it to the rest of the envelope. Every other region keeps its rows. -/
+theorem OwnsRegion.rowsIn {w : World} {n : Nat} {u : LinkedUnit} (owns : OwnsRegion u)
+    {s t : State w} {f : Flow} {A : HeapNode → Prop} (access : Access [] A s)
+    (away : ∀ node, A node → node.addr.region ≠ u.id + 1)
+    (run : runUnit n u.env u.id u.stmt s = .ok f t) :
+    Access [] A t ∧ ∀ q, q ≠ u.id + 1 → t.heap[q]? = s.heap[q]? ∧ t.cells[q]? = s.cells[q]? := by
   obtain ⟨v, hv, rfl⟩ := runUnit_ok run
   obtain ⟨R, localStep⟩ := owns w n
   obtain ⟨H, C, rfl, _⟩ := localStep _ _ f v (Sees.refl rfl) hv
-  exact Access.withRegion (Access.put_outside (Access.withRegion access _) H C) 0
+  refine ⟨Access.withRegion (Access.put_away (Access.withRegion access _) away H C) 0, ?_⟩
+  intro q different
+  simp [State.put, set!_getElem?, different.symm]
+
+theorem OwnsRegion.accessIn {w : World} {n : Nat} {u : LinkedUnit} (owns : OwnsRegion u)
+    {s t : State w} {f : Flow} {A : HeapNode → Prop} (access : Access [] A s)
+    (away : ∀ node, A node → node.addr.region ≠ u.id + 1)
+    (run : runUnit n u.env u.id u.stmt s = .ok f t) : Access [] A t :=
+  (owns.rowsIn access away run).1
+
+theorem OwnsRegion.access {w : World} {n : Nat} {u : LinkedUnit} (owns : OwnsRegion u)
+    {s t : State w} {f : Flow} (access : Access [] (Outside (u.id + 1)) s)
+    (run : runUnit n u.env u.id u.stmt s = .ok f t) : Access [] (Outside (u.id + 1)) t :=
+  owns.accessIn access (unprotected_away _ _).region run
 
 /-- An isolated unit frames the whole region `q`, including its fresh allocations. -/
 theorem isolatedFrame {w : World} {q : Nat} (hq : q ≠ 0) (n : Nat) {u : LinkedUnit}
