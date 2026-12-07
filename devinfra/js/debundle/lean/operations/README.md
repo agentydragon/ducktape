@@ -237,8 +237,10 @@ controls refuse an earlier call and a host hand-off.
 A previously evaluated class or function initializer may also capture the
 pivot in a deferred body. The checker temporarily postpones that initializer
 until after the exchange, proves the pivot move, then restores the initializer
-to its place in the candidate prefix. Both temporary moves must pass the
-ordinary completion and frame checks. An intervening call through the class
+to its place in the candidate prefix. If the next declaration is another
+deferred class or function that captures the first, the checker may postpone
+the pair in order. Each declaration must pass the ordinary completion and
+frame checks at every temporary crossing. An intervening call through the class
 or function, or handing it to an opaque consumer, can expose the captured
 cell and prevent the move. [Prefix capture cases](capture_group_test.mjs)
 

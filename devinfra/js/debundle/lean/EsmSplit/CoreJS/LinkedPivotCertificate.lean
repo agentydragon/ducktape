@@ -589,11 +589,51 @@ private def checkDirectMove (promises : List HostPromise) (ready : State World.p
     | some ⟨agreed⟩ => return ⟨agreed⟩
     | none => throw refusal
 
-/-- A prefix declaration captures the pivot, but may itself be postponed.
-For prefix `left ++ [observer] ++ rest`, postpone the observer after the entire
-exchange in both orders. Each temporary move checks completion and isolation
-of the observer against all intervening units, including the pivot. Thus an
-early call, escaped alias, or eager read cannot disappear from the check. -/
+private abbrev CheckOne (promises : List HostPromise) (ready : State World.probe) :=
+  (pre crossed suffix : List PreparedUnit) → (pivot : PreparedUnit) →
+    Except StructuralRefusal (PLift (Agrees true promises ready (original (pre ++ crossed ++ [pivot] ++ suffix))
+      (original (pre ++ [pivot] ++ crossed ++ suffix))))
+
+/-- Move an ordered run across the same crossed code one declaration at a time.
+Each check sees the prefix produced by the previous one. -/
+private def checkRun? {promises : List HostPromise} {ready : State World.probe} (checkOne : CheckOne promises ready)
+    (pre crossed suffix : List PreparedUnit) :
+    (group : List PreparedUnit) →
+      Option
+        (PLift
+          (Agrees true promises ready (original (pre ++ crossed ++ group ++ suffix))
+            (original (pre ++ group ++ crossed ++ suffix))))
+  | [] => some ⟨by simpa using Agrees.refl true promises ready (original (pre ++ crossed ++ suffix))⟩
+  | a :: rest => do
+    let ⟨first⟩ ← (checkOne pre crossed (rest ++ suffix) a).toOption
+    let ⟨tail⟩ ← checkRun? checkOne (pre ++ [a]) crossed suffix rest
+    return ⟨by
+        simp only [original, List.map_append, List.map_cons, List.append_assoc,
+          List.cons_append, List.nil_append] at first tail ⊢
+        exact first.trans tail⟩
+
+/-- Postpone the observers until after the exchange in both orders. Move them
+one at a time in the same order, checking completion and isolation at every
+step; then exchange the pivot with the observers in the suffix. -/
+private def postponeObservers? {promises : List HostPromise} {ready : State World.probe}
+    (checkOne : CheckOne promises ready) (left observers rest crossed suffix : List PreparedUnit)
+    (pivot : PreparedUnit) :
+    Option (PLift (Agrees true promises ready (original (left ++ observers ++ rest ++ crossed ++ [pivot] ++ suffix))
+      (original (left ++ observers ++ rest ++ [pivot] ++ crossed ++ suffix)))) := do
+  let ⟨source⟩ ← checkRun? checkOne left (rest ++ crossed ++ [pivot]) suffix observers
+  let ⟨exchange⟩ ← (checkOne (left ++ rest) crossed (observers ++ suffix) pivot).toOption
+  let ⟨candidate⟩ ← checkRun? checkOne left (rest ++ [pivot] ++ crossed) suffix observers
+  return ⟨by
+    simp only [original, List.map_append, List.map_cons, List.map_nil, List.append_assoc,
+      List.cons_append, List.nil_append] at source exchange candidate ⊢
+    exact source.symm.trans (exchange.trans candidate)⟩
+
+private def deferredDeclaration (u : PreparedUnit) : Bool :=
+  u.unit.stmt matches .decl _ _ (.func _) | .decl _ _ (.cls ..)
+
+/-- If postponing one observer fails, its immediate successor can join it
+when the successor is a deferred declaration capturing that observer. Other
+prefix and crossed units remain subject to both full frame checks. -/
 private def postponePrefixCapture? (promises : List HostPromise) (ready : State World.probe)
     (incoming : Thunk (Option (IncomingRegions ready))) (pre crossed suffix : List PreparedUnit)
     (pivot : PreparedUnit) (id : Nat) :
@@ -601,24 +641,23 @@ private def postponePrefixCapture? (promises : List HostPromise) (ready : State 
       (original (pre ++ [pivot] ++ crossed ++ suffix)))) := do
   let other := fun u : PreparedUnit => u.unit.id != id
   let left := pre.takeWhile other
+  let checkOne := checkDirectMove promises ready incoming
   match tail : pre.dropWhile other with
   | [] => none
   | observer :: rest => do
-    guard (observer.unit.stmt matches .decl _ _ (.func _) | .decl _ _ (.cls ..))
+    guard (deferredDeclaration observer)
     have split : pre = left ++ observer :: rest := by
       rw [← tail]
       exact (List.takeWhile_append_dropWhile (p := other) (l := pre)).symm
-    let ⟨source⟩ ← (checkDirectMove promises ready incoming left (rest ++ crossed ++ [pivot])
-      suffix observer).toOption
-    let ⟨exchange⟩ ← (checkDirectMove promises ready incoming (left ++ rest) crossed
-      (observer :: suffix) pivot).toOption
-    let ⟨candidate⟩ ← (checkDirectMove promises ready incoming left (rest ++ [pivot] ++ crossed)
-      suffix observer).toOption
-    return ⟨by
-      rw [split]
-      simp only [original, List.map_append, List.map_cons, List.map_nil, List.append_assoc,
-        List.cons_append, List.nil_append] at source exchange candidate ⊢
-      exact source.symm.trans (exchange.trans candidate)⟩
+    if let some ⟨proof⟩ := postponeObservers? checkOne left [observer] rest crossed suffix pivot then
+      return ⟨by simpa only [split, List.append_assoc, List.singleton_append] using proof⟩
+    match r : rest with
+    | [] => none
+    | dependent :: after_ => do
+      guard (deferredDeclaration dependent &&
+        dependent.nodes.get.any (fun node => node.addr.region == observer.unit.id + 1))
+      let ⟨proof⟩ ← postponeObservers? checkOne left [observer, dependent] after_ crossed suffix pivot
+      return ⟨by simpa only [split, r, List.append_assoc, List.cons_append, List.nil_append] using proof⟩
 
 private def checkMove (promises : List HostPromise) (ready : State World.probe)
     (incoming : Thunk (Option (IncomingRegions ready))) (pre crossed suffix : List PreparedUnit)
@@ -633,25 +672,6 @@ private def checkMove (promises : List HostPromise) (ready : State World.probe)
       if let some proof := postponePrefixCapture? promises ready incoming pre crossed suffix pivot id then
         return proof
     throw why
-
-/-- Move an ordered run across the same crossed code one declaration at a time.
-Each check sees the prefix produced by the previous one. -/
-private def checkRun? (promises : List HostPromise) (ready : State World.probe)
-    (incoming : Thunk (Option (IncomingRegions ready)))
-    (pre crossed suffix : List PreparedUnit) :
-    (group : List PreparedUnit) →
-      Option
-        (PLift
-          (Agrees true promises ready (original (pre ++ crossed ++ group ++ suffix))
-            (original (pre ++ group ++ crossed ++ suffix))))
-  | [] => some ⟨by simpa using Agrees.refl true promises ready (original (pre ++ crossed ++ suffix))⟩
-  | a :: rest => do
-    let ⟨first⟩ ← (checkMove promises ready incoming pre crossed (rest ++ suffix) a).toOption
-    let ⟨tail⟩ ← checkRun? promises ready incoming (pre ++ [a]) crossed suffix rest
-    return ⟨by
-        simp only [original, List.map_append, List.map_cons, List.append_assoc,
-          List.cons_append, List.nil_append] at first tail ⊢
-        exact first.trans tail⟩
 
 /-- For crossed code X, a local group G and its later initializer b, prove
 X G b ≃ X b G ≃ b X G ≃ b G X ≃ G b X. Only the two rotations use
@@ -676,7 +696,7 @@ private def checkGroup? (promises : List HostPromise) (ready : State World.probe
       if checked : group.all (fun a => (checkedLocal? promises a.unit).isSome) then
         let ⟨rows⟩ ← checkRows? ready (pre ++ crossed) (b :: group)
         let ⟨moveB⟩ ← (checkMove promises ready incoming pre crossed (group ++ suffix) b).toOption
-        let ⟨moveGroup⟩ ← checkRun? promises ready incoming (pre ++ [b]) crossed suffix group
+        let ⟨moveGroup⟩ ← checkRun? (checkMove promises ready incoming) (pre ++ [b]) crossed suffix group
         have ids : ((b.unit :: original group).map (·.id)).Nodup := by
           simpa only [original, List.map_cons, List.map_map, Function.comp_def] using nodup
         have locals : ∀ w, HostPromise.Worlds promises w → ∀ n,
