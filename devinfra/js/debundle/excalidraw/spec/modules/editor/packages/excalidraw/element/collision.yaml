@@ -29,3 +29,9 @@ source_matches:
     bindings:
       - local: selected
         name: hitElementBoundingBoxOnly
+
+  - match: |
+      var hitElementBoundText = (x, y, textShape) =>
+        !!textShape && isPointInShape(pointFrom(x, y), textShape);
+    bindings:
+      - hitElementBoundText
