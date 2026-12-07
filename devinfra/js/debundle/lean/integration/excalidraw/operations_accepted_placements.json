@@ -1230,7 +1230,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/initializeapp",
-    "units": [21]
+    "units": [21, 834]
   },
   {
     "chunk": "main",
@@ -1818,11 +1818,6 @@
     "chunk": "main",
     "owner": "packages/excalidraw/components/loadingmessage",
     "units": [833]
-  },
-  {
-    "chunk": "main",
-    "owner": "packages/excalidraw/components/initializeapp/bootstrap",
-    "units": [834]
   },
   {
     "chunk": "main",

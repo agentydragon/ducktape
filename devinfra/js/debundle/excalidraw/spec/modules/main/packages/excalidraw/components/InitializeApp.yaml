@@ -18,3 +18,10 @@ source_matches:
       var excalidrawReact = toESM(requireReact()),
         initializeAppReact = toESM(requireReact());
     bindings: [initializeAppReact]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        LoadingMessage = AST_CONTAINS_STRING("labels.loadingScene"),
+        InitializeApp = EXPR,
+        ToolButton = EXPR;
+    bindings: [InitializeApp]
