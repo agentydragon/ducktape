@@ -194,7 +194,7 @@ async def test_sandboxes(view: VisualPage, app: AgentplaneFixture) -> None:
     ("sandbox", "pending", "reason"),
     [
         ("suspended-sandbox", False, "Resume it or enable wake on send"),
-        ("pending-sandbox", False, "Waiting for the runner image"),
+        ("pending-sandbox", False, "Waiting for the environment-runtime image"),
         ("ready-sandbox", True, "Check its status"),
     ],
     ids=["suspended", "not-ready", "unconfirmed-create"],
