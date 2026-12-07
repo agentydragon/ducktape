@@ -86,6 +86,16 @@ func NamedTransaction(ctx context.Context, db *sql.DB, options sql.TxOptions, op
 			"succeeded", err == nil,
 		)
 	}
+	if err != nil && ctx.Err() != nil {
+		// PostgreSQL reports a canceled query as SQLSTATE 57014, which alone does
+		// not say whether the caller's deadline expired or which backend to find
+		// in lock-wait logs. Preserve both the driver and context errors.
+		if pid == 0 {
+			return fmt.Errorf("PostgreSQL transaction %s before backend identification: %w; %w", operation, ctx.Err(), err)
+		}
+		return fmt.Errorf("PostgreSQL transaction %s (backend PID %d, started %s, elapsed %s): %w; %w",
+			operation, pid, started.UTC().Format(time.RFC3339Nano), ended.Sub(started).Round(time.Millisecond), ctx.Err(), err)
+	}
 	return err
 }
 

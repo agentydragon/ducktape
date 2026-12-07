@@ -245,7 +245,7 @@ func lockOwnerWithContextRefs(ctx context.Context, tx *sql.Tx, owner Owner) (*Co
 		return nil, &LostOwnershipError{Reason: "conversation no longer exists"}
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("select sampler_conversation row FOR UPDATE: %w", err)
 	}
 	if err := fenceOwner(ctx, tx, owner); err != nil {
 		return nil, err
@@ -269,7 +269,7 @@ func lockOwnerHeader(ctx context.Context, tx *sql.Tx, owner Owner) (*Conversatio
 		return nil, &LostOwnershipError{Reason: "conversation no longer exists"}
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("select sampler_conversation row FOR UPDATE: %w", err)
 	}
 	if err := fenceOwner(ctx, tx, owner); err != nil {
 		return nil, err
