@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 import { create } from "@bufbuild/protobuf";
-import { MantineProvider } from "@mantine/core";
+import { MantineProvider, Modal } from "@mantine/core";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { IdentitySchema } from "../../../proto/identity_pb";
-import { PolicyBindingSchema } from "../../../policy/v1/policy_service_pb";
+import { PolicyBindingSchema, PolicySetSchema } from "../../../policy/v1/policy_service_pb";
 import { CallerGrants } from "./caller_grants";
 
 const watch = vi.hoisted(() => vi.fn());
@@ -20,7 +20,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
 });
-async function render(): Promise<void> {
+async function render(onModalClose?: () => void): Promise<void> {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -28,7 +28,13 @@ async function render(): Promise<void> {
     root.render(
       <MantineProvider env="test" defaultColorScheme="auto">
         <MemoryRouter>
-          <CallerGrants identity={identity} />
+          {onModalClose ? (
+            <Modal opened onClose={onModalClose} title="Settings">
+              <CallerGrants identity={identity} />
+            </Modal>
+          ) : (
+            <CallerGrants identity={identity} />
+          )}
         </MemoryRouter>
       </MantineProvider>
     )
@@ -57,4 +63,30 @@ it("does not show stale empty grants after the watch fails", async () => {
   await render();
   expect(container.textContent).toContain("Could not load grants: watch failed");
   expect(container.textContent).not.toContain("No binding names");
+});
+
+it("closes a grant disclosure on Escape without closing the Settings modal", async () => {
+  const policySet = create(PolicySetSchema, {
+    identity: { name: "shared", uid: "set-1" },
+    generation: 1n,
+    spec: { rules: [{ type: "egress", hosts: ["shared.example.org"] }] },
+  });
+  const binding = create(PolicyBindingSchema, {
+    identity: { namespace: "policies", name: "grant", uid: "1" },
+    spec: { subject: { identity: { name: "caller" } }, policySets: ["shared"] },
+  });
+  const onModalClose = vi.fn();
+  watch.mockReturnValue({ resources: { bindings: [binding], sets: [policySet] }, error: null });
+  await render(onModalClose);
+  const button = [...document.body.querySelectorAll("button")].find((candidate) => candidate.textContent === "shared");
+  if (!button) throw new Error("Missing PolicySet button");
+  await act(async () => button.click());
+  expect(document.body.querySelector('[aria-label="Rules for shared"]')?.textContent).toContain("shared.example.org");
+  await act(async () => {
+    button.focus();
+    button.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  });
+  expect(document.body.querySelector('[aria-label="Rules for shared"]')).toBeNull();
+  expect(onModalClose).not.toHaveBeenCalled();
+  expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
 });

@@ -480,12 +480,49 @@ async def test_identity_bindings_stale_refusal_hover(view: VisualPage, app: Agen
 
 @DESKTOP_AND_MOBILE
 async def test_identity_bindings_rules(view: VisualPage, app: AgentplaneFixture) -> None:
-    open_rules = "ready-sandbox-k2m9x,ready-sandbox-github-public,ready-sandbox-push-afternoon"
-    await app.mount_app(f"/identities/sandbox-policy-identity?tab=bindings&rules={open_rules}")
-    await expect(view.page.get_by_role("button", name="Hide rules")).to_have_count(3)
-    await expect(view.page.get_by_text("harness-release: missing PolicySet")).to_be_visible()
-    await expect(view.page.get_by_text("rules[0] · egress · resolves for egress", exact=True)).to_be_visible()
-    await view.capture(target=view.page.locator("#app"))
+    await app.mount_app("/identities/sandbox-policy-identity?tab=bindings")
+    page = view.page
+    row = page.get_by_role("row").filter(has_text="ready-sandbox-github-public")
+    target = row.get_by_role("button", name="github-public")
+    await target.focus()
+    preview = page.get_by_role("tooltip")
+    await expect(preview).to_contain_text("api.github.com")
+    await view.capture("effective-policy-set-preview", target=page.locator("#app"))
+
+    await target.press("Enter")
+    await expect(target).to_have_attribute("aria-expanded", "true")
+    details = page.get_by_role("region", name="Rules for github-public")
+    await expect(details).to_contain_text("api.github.com")
+    await expect(details).to_contain_text("resolves for egress")
+    await view.capture("identity-policy-set-details", target=page.locator("#app"))
+
+    await target.click()
+    await expect(details).to_have_count(0)
+    await target.press("Enter")
+    await expect(details).to_be_visible()
+    await page.keyboard.press("Escape")
+    await expect(details).to_have_count(0)
+
+
+@DESKTOP_AND_MOBILE
+async def test_identity_policy_set_details(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.mount_app("/identities/sandbox-policy-identity")
+    page = view.page
+    sets = page.get_by_role("table", name="Effective policy sets")
+    target = sets.get_by_role("button", name="github-public")
+    await target.focus()
+    preview = page.get_by_role("tooltip")
+    await expect(preview).to_contain_text("api.github.com")
+    await view.capture("identity-policy-set-preview", target=page.locator("#app"))
+
+    await target.press("Enter")
+    details = page.get_by_role("region", name="Rules for github-public")
+    await expect(details).to_contain_text("api.github.com")
+    await expect(details).to_contain_text("resolves for egress")
+    await view.capture("effective-policy-set-details", target=page.locator("#app"))
+
+    await target.click()
+    await expect(details).to_have_count(0)
 
 
 @DESKTOP_AND_MOBILE

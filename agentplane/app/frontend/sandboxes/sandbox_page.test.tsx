@@ -18,7 +18,14 @@ import {
   type TraceSearchSettings,
 } from "../../app_service_pb";
 import { FeedStatus, SessionSummarySchema } from "../../../history_service/api/history/history_service_pb";
-import { IdentitySchema, PolicyBindingSchema, type PolicyBinding } from "../../../policy/v1/policy_service_pb";
+import {
+  EgressBindingDiagnosticsSchema,
+  IdentitySchema,
+  PolicyBindingSchema,
+  PolicySetSchema,
+  type PolicyBinding,
+  type PolicySet,
+} from "../../../policy/v1/policy_service_pb";
 
 import { readySandbox as makeReadySandbox } from "../testing/sandbox";
 import { MantineProvider } from "@mantine/core";
@@ -71,6 +78,7 @@ const policyWatch = vi.hoisted(() => ({
   identities: [] as unknown[] | null,
   identityError: null as string | null,
   bindings: [] as PolicyBinding[],
+  sets: [] as PolicySet[],
 }));
 
 const live = vi.hoisted(
@@ -106,7 +114,7 @@ vi.mock("../policy/watch", () => ({
   usePolicyResources: (selector: unknown, fence?: string) => {
     policyWatch.selector = selector;
     policyWatch.fence = fence;
-    return { resources: { bindings: policyWatch.bindings, sets: [] }, error: null };
+    return { resources: { bindings: policyWatch.bindings, sets: policyWatch.sets }, error: null };
   },
   useIdentities: () => ({ identities: policyWatch.identities, error: policyWatch.identityError }),
 }));
@@ -206,6 +214,7 @@ afterEach(async () => {
   policyWatch.identities = [policyIdentity];
   policyWatch.identityError = null;
   policyWatch.bindings = [];
+  policyWatch.sets = [];
 });
 afterAll(() => vi.unstubAllGlobals());
 
@@ -452,6 +461,12 @@ it("watches and labels policy bindings for the selected Identity", async () => {
 });
 
 it("offers revocation only for grants tied to this Sandbox incarnation", async () => {
+  const policySet = create(PolicySetSchema, {
+    identity: { name: "pypi", uid: "pypi-uid" },
+    generation: 1n,
+    spec: { rules: [{ type: "egress", hosts: ["packages.example.org"] }] },
+  });
+  policyWatch.sets = [policySet];
   policyWatch.bindings = [
     ["local-grant", readySandbox.target!.uid],
     ["other-grant", "other-uid"],
@@ -459,6 +474,9 @@ it("offers revocation only for grants tied to this Sandbox incarnation", async (
     create(PolicyBindingSchema, {
       identity: { name, uid: `uid-${name}` },
       spec: { policySets: ["pypi"] },
+      egressDiagnostics: create(EgressBindingDiagnosticsSchema, {
+        resolvedSets: [{ identity: policySet.identity, generation: 1n, ruleIndices: [0] }],
+      }),
       ownerReferences: [
         { apiVersion: "agentplane.allegedly.works/v1alpha1", kind: "Sandbox", name: readySandbox.target!.name, uid },
       ],
@@ -470,6 +488,13 @@ it("offers revocation only for grants tied to this Sandbox incarnation", async (
   expect(container.querySelector('[aria-label="Revoke local-grant"]')).not.toBeNull();
   expect(container.querySelector('[aria-label="Revoke other-grant"]')).toBeNull();
   expect(container.textContent).not.toContain("other-grant");
+  const policySetButton = Array.from(container.querySelectorAll("button")).find(
+    (button) => button.textContent === "pypi"
+  );
+  if (!(policySetButton instanceof HTMLButtonElement)) throw new Error("Missing Sandbox grant PolicySet button");
+  await act(async () => policySetButton.click());
+  expect(container.textContent).toContain("packages.example.org");
+  expect(container.textContent).toContain("resolves for egress");
 });
 
 it("clears an unfinished grant when the bound Identity is recreated", async () => {
