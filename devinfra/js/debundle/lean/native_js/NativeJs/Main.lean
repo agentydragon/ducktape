@@ -1,11 +1,14 @@
 import EsmSplit.ESTree.Encode
 import NativeJs.Input
+import NativeJs.ConstructorSites
 
 open Lean
 
 private def run (mode path : String) : IO Json := do
+  if mode == "constructor-sites" then
+    return toJson (← IO.ofExcept (NativeJs.constructorSites (← IO.FS.readFile path)))
   unless mode == "parse" || mode == "parse-with-import-writes" do
-    throw (IO.userError "expected parse or parse-with-import-writes")
+    throw (IO.userError "expected parse, parse-with-import-writes or constructor-sites")
   let result ← NativeJs.readModule path
   let program := ESTree.Encode.program result.program
   return if mode == "parse" then program else
@@ -20,5 +23,5 @@ def main : List String → IO UInt32
       IO.eprintln s!"native-js: {error}"
       return 1
   | _ => do
-    IO.eprintln "usage: native-js (parse | parse-with-import-writes) <module.mjs>"
+    IO.eprintln "usage: native-js (parse | parse-with-import-writes | constructor-sites) <module.mjs>"
     return 2

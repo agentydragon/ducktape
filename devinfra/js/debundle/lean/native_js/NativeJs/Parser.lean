@@ -27,6 +27,7 @@ private structure ParseState where
   last : Nat := 0
   goal : Goal := {}
   identifierSpans : Bool := false
+  constructorOffsets : Option (Array Nat) := none
   allowUninitializedDeclarator : String → Bool := fun _ => false
 
 private abbrev P := StateT ParseState (Except String)
@@ -465,6 +466,8 @@ private partial def primary (calls : Bool) : P Expr := do
         unless (← get).goal.newTarget do failAt t "new.target outside a callable or class initializer"
         need "target"
         return .metaProperty { name := "new" } { name := "target" }
+      if (← get).constructorOffsets.isSome then
+        modify fun s => { s with constructorOffsets := s.constructorOffsets.map (·.push t.span.start) }
       let callee ← leftHand false
       let args ← if ← eat "(" then arguments else pure #[]
       return .new callee args
@@ -1170,14 +1173,24 @@ private def parseModule : P (Array TopLevel) := do
     body := body.push ⟨← rangeFrom first.span.start, item⟩
   return body
 
-/-- Parse a source module. Use `resolve` before consuming the binding information. -/
-def parse (source : String) (identifierSpans := false)
-    (allowUninitializedDeclarator : String → Bool := fun _ => false) : Except String Program := do
-  let (body, _) ← parseModule.run { cursor := Cursor.start source, identifierSpans, allowUninitializedDeclarator }
+private def parseSource (source : String) (identifierSpans : Bool) (allowUninitializedDeclarator : String → Bool)
+    (constructorOffsets : Option (Array Nat)) : Except String (Program × Array Nat) := do
+  let (body, state) ← parseModule.run {
+    cursor := Cursor.start source, identifierSpans, allowUninitializedDeclarator, constructorOffsets }
   let hashbang :=
     if source.startsWith "#!" then
       some (source.takeWhile fun c => !['\n', '\r', '\u2028', '\u2029'].contains c).toString
     else none
-  return { body, sourceType := .module, sourceText := some source, annotationVersion := some 2, hashbang }
+  return ({ body, sourceType := .module, sourceText := some source, annotationVersion := some 2, hashbang }, state.constructorOffsets.getD #[])
+
+/-- Parse a source module. Use `resolve` before consuming the binding information. -/
+def parse (source : String) (identifierSpans := false)
+    (allowUninitializedDeclarator : String → Bool := fun _ => false) : Except String Program :=
+  Prod.fst <$> parseSource source identifierSpans allowUninitializedDeclarator none
+
+/-- Start of each syntactic constructor expression in lexical order (UTF-16 code units).
+The callee may be arbitrary. In particular this does not identify a realm intrinsic. -/
+def parseWithConstructorOffsets (source : String) : Except String (Program × Array Nat) :=
+  parseSource source false (fun _ => false) (some #[])
 
 end NativeJs
