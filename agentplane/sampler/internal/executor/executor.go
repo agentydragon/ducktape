@@ -111,8 +111,9 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 	executor.transport = transport.New(transport.Config{
 		Client: client, Connection: connection, Journal: bindings, Bindings: bindings, ProcessChanges: processChanges,
 		Scope: scope, Lifetime: ctx, InitialSessionID: initialSessionID,
-		RPCTimeout:        time.Duration(settings.RPCTimeoutSeconds) * time.Second,
-		InitializeTimeout: settings.ExecutorInitializeTimeout(), ReconnectTimeout: settings.ExecutorReconnectTimeout(),
+		RPCTimeout:           time.Duration(settings.RPCTimeoutSeconds) * time.Second,
+		EffectJournalTimeout: settings.EffectJournalTimeout(),
+		InitializeTimeout:    settings.ExecutorInitializeTimeout(), ReconnectTimeout: settings.ExecutorReconnectTimeout(),
 	})
 	return executor, executor.close, nil
 }

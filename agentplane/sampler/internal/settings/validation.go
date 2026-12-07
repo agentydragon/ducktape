@@ -15,6 +15,7 @@ import (
 
 const (
 	defaultSetupTimeoutSeconds                    = 3600
+	defaultEffectJournalTimeoutSeconds            = 5
 	defaultCodeModeObservationTimeoutSeconds      = 300
 	defaultExecutorInitializeTimeoutSeconds       = 30
 	defaultExecutorReconnectTimeoutSeconds        = 120
@@ -281,6 +282,7 @@ func (s Settings) Validate() error {
 	}
 	if err := boundedTimeouts([]namedSeconds{
 		{"setup_timeout_seconds", s.SetupTimeoutSeconds},
+		{"effect_journal_timeout_seconds", s.EffectJournalTimeoutSeconds},
 		{"turn_timeout_seconds", s.TurnTimeoutSeconds},
 		{"executor_initialize_timeout_seconds", s.ExecutorInitializeTimeoutSeconds},
 		{"executor_reconnect_timeout_seconds", s.ExecutorReconnectTimeoutSeconds},
@@ -343,6 +345,10 @@ func (s Settings) Connection(model string) (ConnectionConfig, error) {
 
 func (s Settings) SetupTimeout() time.Duration {
 	return secondsTimeout(s.SetupTimeoutSeconds, defaultSetupTimeoutSeconds)
+}
+
+func (s Settings) EffectJournalTimeout() time.Duration {
+	return secondsTimeout(s.EffectJournalTimeoutSeconds, defaultEffectJournalTimeoutSeconds)
 }
 
 func (s Settings) CodeModeObservationTimeout() time.Duration {

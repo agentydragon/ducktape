@@ -158,17 +158,18 @@ type Shell struct {
 }
 
 type Config struct {
-	Client            executorpb.ExecutorClient
-	Connection        Connection
-	Journal           Journal
-	Bindings          Bindings
-	ProcessChanges    ProcessChangeBroadcaster
-	Scope             *executorpb.ExecutionScope
-	Lifetime          context.Context
-	InitialSessionID  string
-	RPCTimeout        time.Duration
-	InitializeTimeout time.Duration
-	ReconnectTimeout  time.Duration
+	Client               executorpb.ExecutorClient
+	Connection           Connection
+	Journal              Journal
+	Bindings             Bindings
+	ProcessChanges       ProcessChangeBroadcaster
+	Scope                *executorpb.ExecutionScope
+	Lifetime             context.Context
+	InitialSessionID     string
+	RPCTimeout           time.Duration
+	EffectJournalTimeout time.Duration
+	InitializeTimeout    time.Duration
+	ReconnectTimeout     time.Duration
 }
 
 type Transport struct {
@@ -190,25 +191,30 @@ type Transport struct {
 	sessionError         error
 	closing              bool
 
-	rpcTimeout        time.Duration
-	initializeTimeout time.Duration
-	reconnectTimeout  time.Duration
-	lifetime          context.Context
-	sessionStream     grpc.ServerStreamingClient[executorpb.OpenSessionResponse]
-	sessionCancel     context.CancelFunc
-	sessionDone       chan struct{}
-	sessionID         string
+	rpcTimeout           time.Duration
+	effectJournalTimeout time.Duration
+	initializeTimeout    time.Duration
+	reconnectTimeout     time.Duration
+	lifetime             context.Context
+	sessionStream        grpc.ServerStreamingClient[executorpb.OpenSessionResponse]
+	sessionCancel        context.CancelFunc
+	sessionDone          chan struct{}
+	sessionID            string
 }
 
 func New(config Config) *Transport {
 	initialSessionID := config.InitialSessionID
+	if config.EffectJournalTimeout <= 0 {
+		config.EffectJournalTimeout = 5 * time.Second
+	}
 	return &Transport{
 		client: config.Client, connection: config.Connection, journal: config.Journal,
 		bindings: config.Bindings, processChanges: config.ProcessChanges,
 		scope: config.Scope, lifetime: config.Lifetime, sessionID: initialSessionID,
 		reconnectRequired: initialSessionID != "",
 		rpcTimeout:        config.RPCTimeout, initializeTimeout: config.InitializeTimeout,
-		reconnectTimeout: config.ReconnectTimeout,
+		effectJournalTimeout: config.EffectJournalTimeout,
+		reconnectTimeout:     config.ReconnectTimeout,
 	}
 }
 

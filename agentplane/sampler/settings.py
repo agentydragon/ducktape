@@ -367,6 +367,13 @@ class Settings(BaseModel):
         description="Maximum setup script duration; the service uses 3600 seconds when omitted.",
     )
     rpc_timeout_seconds: int = Field(gt=0)
+    effect_journal_timeout_seconds: int | None = Field(
+        default=None,
+        gt=0,
+        le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
+        exclude_if=lambda value: value is None,
+        description="Time allowed to record executor outcomes and native evidence; defaults to five seconds.",
+    )
     code_mode_observation_timeout_seconds: int | None = Field(
         default=None,
         gt=0,

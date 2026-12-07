@@ -766,8 +766,8 @@ before another attempt starts. A temporary Gateway outage therefore leaves the n
 process handles and read cursor intact while reconnection is in progress, including during idle
 process reconciliation. Once the retry budget expires, the failed read is settled as unknown and its
 handle is abandoned with the last observed output. A read can occupy its driver for the initial RPC,
-the reconnect window, and a final read or fresh-session handshake, plus five seconds for
-outcome journaling (up to 185 seconds with the default 30-second RPC and initialization limits);
+the reconnect window, and a final read or fresh-session handshake, plus the configured effect
+journal timeout (up to 185 seconds with the default 30-second RPC and initialization limits);
 caller cancellation and shutdown drain stop the wait. Other
 typed operations keep their ordinary RPC deadline and are never replayed.
 The original and retried read RPCs keep their prior per-page deadline (the requested wait plus
@@ -888,7 +888,8 @@ at 64 MiB per response; received bytes are recorded before parsing, including in
 Database operations are bounded by `rpc_timeout_seconds` and the caller's earlier cancellation or
 deadline. Expiry does not establish the outcome of a dispatched effect.
 A received executor response gets a bounded evidence and outcome journal window independent of the
-RPC deadline; each write still checks the owner lease. A DB write failure prevents further effect
+RPC deadline, configured by `effect_journal_timeout_seconds` (default 5 seconds). Each write is also
+bounded by the store's `rpc_timeout_seconds` and checks the owner lease. A DB write failure prevents further effect
 dispatch or leaves an already-dispatched intent unknown. History is a separate retained evidence/read model. A transactional event outbox emits
 raw `BoundaryRecord` observations plus source-linked normalized reasoning, text, tool and turn
 records. `ExecutionProgress` preserves code-cell visibility where upstream native APIs lack it.
