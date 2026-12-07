@@ -161,7 +161,7 @@ export function ThreadComposer({
           <Menu.Item onClick={() => drafts.open(null)}>+ New draft</Menu.Item>
         </Menu.Dropdown>
       </Menu>
-      {(drafts.undo || drafts.notice) && (
+      {drafts.notice && (
         <Notification
           className="agentplane-composer-draft-feedback"
           role="status"
@@ -169,23 +169,9 @@ export function ThreadComposer({
           withCloseButton={false}
           styles={{ root: { padding: "var(--mantine-spacing-xs)", boxShadow: "var(--mantine-shadow-sm)" } }}
         >
-          <Group gap="xs" wrap="nowrap">
-            {drafts.undo && (
-              <>
-                <Text size="xs" c="dimmed">
-                  Draft discarded
-                </Text>
-                <Button size="compact-xs" variant="subtle" onClick={drafts.undoDiscard}>
-                  Undo
-                </Button>
-              </>
-            )}
-            {drafts.notice && (
-              <Text size="xs" c="dimmed">
-                {drafts.notice}
-              </Text>
-            )}
-          </Group>
+          <Text size="xs" c="dimmed">
+            {drafts.notice}
+          </Text>
         </Notification>
       )}
     </div>
