@@ -85,13 +85,7 @@ github:
 request_timeout_s: 15
 `
 
-func loadTestConfig(t *testing.T, file string, environ ...string) (config, error) {
-	t.Helper()
-	return configtest.Load(t, settingPrefix, loadConfig, append([]string{
-		settingPrefix + "CONFIG_FILE=" + configtest.WriteSettings(t, file),
-		databaseURLEnv,
-	}, environ...))
-}
+var loadTestConfig = configtest.FileLoader(settingPrefix, loadConfig, databaseURLEnv)
 
 func TestTheSettingsTheDeploymentManifestsSetLoadWithTheirSecretsFromTheEnvironment(t *testing.T) {
 	c, err := loadTestConfig(t, deploymentFile, webhookSecretEnv, privateKeyEnv)

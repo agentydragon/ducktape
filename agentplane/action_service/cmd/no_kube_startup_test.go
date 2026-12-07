@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net"
 	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -19,6 +18,7 @@ import (
 	peertesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -42,7 +42,7 @@ func TestMain(m *testing.M) {
 }
 
 func TestRunServesPolicyServiceWorkloadSVIDWithoutKubernetes(t *testing.T) {
-	setKubernetesUnavailable(t)
+	configtest.WithoutKubernetes(t)
 
 	ca := peertesting.NewCA(t)
 	policy := policyservice.NewAPIOnlyWithWorkloadReader(
@@ -175,13 +175,6 @@ func TestRunServesPolicyServiceWorkloadSVIDWithoutKubernetes(t *testing.T) {
 	if err := stop(); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Actions stopped with %v, want context cancellation", err)
 	}
-}
-
-func setKubernetesUnavailable(t *testing.T) {
-	t.Helper()
-	t.Setenv("KUBERNETES_SERVICE_HOST", "")
-	t.Setenv("KUBERNETES_SERVICE_PORT", "")
-	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "missing-kubeconfig"))
 }
 
 func freeTCPAddress(t *testing.T) string {
