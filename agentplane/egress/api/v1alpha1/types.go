@@ -71,6 +71,8 @@ type Target struct {
 	Scheme string `json:"scheme,omitempty"`
 }
 
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
+
 // +kubebuilder:validation:XValidation:rule="!has(self.source.kubernetesServiceAccount) || (size(self.targets) == 1 && self.targets[0].method == 'schemeToken' && has(self.targets[0].header) && self.targets[0].header.lowerAscii() == 'authorization' && has(self.targets[0].scheme) && self.targets[0].scheme.lowerAscii() == 'bearer')",message="a kubernetesServiceAccount credential has exactly one target: schemeToken Bearer on Authorization"
 type EgressCredentialSpec struct {
 	// What this credential is and what it can do, in prose, for the sandbox that will present it

@@ -361,6 +361,7 @@ message PolicyResourceIdentity {
   string name = 2;
   string uid = 3;
 }
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
 message PolicyBinding {
   PolicyResourceIdentity identity = 1;
   int64 generation = 2;
@@ -394,6 +395,7 @@ message EgressBindingDiagnostics {
   }
 }
 
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
 message PolicySet {
   PolicyResourceIdentity identity = 1;
   int64 generation = 2;
@@ -463,6 +465,7 @@ message WatchPolicySetsResponse {
   }
 }
 
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
 message ManagedServiceAccount {
   PolicyResourceIdentity identity = 1;
   agentplane.policy.resource.v1.ManagedServiceAccountSpec spec = 2;
@@ -495,6 +498,7 @@ message DeleteManagedServiceAccountRequest {
 }
 message DeleteManagedServiceAccountResponse {}
 
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
 message ServiceAccountGrant {
   PolicyResourceIdentity identity = 1;
   agentplane.policy.resource.v1.ServiceAccountGrantSpec spec = 2;
@@ -527,6 +531,7 @@ message DeleteServiceAccountGrantRequest {
 }
 message DeleteServiceAccountGrantResponse {}
 
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
 message KubernetesRoleSet {
   PolicyResourceIdentity identity = 1;
   agentplane.policy.resource.v1.KubernetesRoleSetSpec spec = 2;
@@ -556,6 +561,7 @@ message DeleteKubernetesRoleSetRequest {
 }
 message DeleteKubernetesRoleSetResponse {}
 
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
 message EgressCredentialSpec {
   message Source {
     message SecretKeyRef {

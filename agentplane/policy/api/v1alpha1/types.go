@@ -226,6 +226,8 @@ type ActionPolicy struct {
 	Entities map[string]ActionNames `json:"entities,omitempty" proto:"6"`
 }
 
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
+
 // PolicySetSpec contains the reusable policy rules.
 type PolicySetSpec struct {
 	// +kubebuilder:validation:MinItems=1
@@ -295,6 +297,8 @@ type Subject struct {
 	Identity *IdentityRef `json:"identity,omitempty" proto:"3"`
 }
 
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
+
 type PolicyBindingSpec struct {
 	// The subject this binding grants to. Native bindings also carry a ServiceAccount subject's UID so
 	// that recreating a same-named account replaces the grant.
@@ -348,6 +352,8 @@ type KubernetesRule struct {
 	ClusterRole string `json:"clusterRole,omitempty" proto:"4"`
 }
 
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
+
 type KubernetesRoleSetSpec struct {
 	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:MaxItems=256
@@ -373,6 +379,8 @@ type ServiceAccountTarget struct {
 	// +kubebuilder:validation:MinLength=1
 	Name string `json:"name" proto:"3"`
 }
+
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
 
 type ServiceAccountGrantSpec struct {
 	ServiceAccount ServiceAccountTarget `json:"serviceAccount" proto:"1"`
@@ -402,6 +410,8 @@ type ServiceAccountGrant struct {
 	Spec              ServiceAccountGrantSpec   `json:"spec"`
 	Status            ServiceAccountGrantStatus `json:"status,omitempty"`
 }
+
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
 
 // The ServiceAccount is created on the apiserver the egress proxy and the Policy Controller themselves authenticate to: impersonation
 // only works there. A named apiserver field is the intended extension for remote clusters, left out because no

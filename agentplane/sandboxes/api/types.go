@@ -66,6 +66,8 @@ type FirecrackerTemplate struct {
 	MemoryMiB int64 `json:"memoryMiB"`
 }
 
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
+
 // SandboxTemplateSpec sets the Sandbox's kind: exactly one of Pod, VM and Firecracker.
 // +kubebuilder:validation:ExactlyOneOf=pod;vm;firecracker
 // +kubebuilder:validation:XValidation:rule="!has(self.workspaceVolume) || !has(self.pod) || self.workspaceVolume.layout.type == 'DirectoryTree'",message="Pod workspaces require DirectoryTree layout"
@@ -87,6 +89,8 @@ type SandboxTemplateSpec struct {
 	StateVolume     StateVolume                    `json:"stateVolume"`
 	WorkspaceVolume *WorkspaceVolume               `json:"workspaceVolume,omitempty"`
 }
+
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
 
 type SandboxSpec struct {
 	// Template names an Environments template, read again at every start.

@@ -13,6 +13,8 @@ type RecordObservation struct {
 	UID string `json:"uid,omitempty"`
 }
 
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
+
 type PolicySetSpec struct {
 	xpv2.ManagedResourceSpec `json:",inline"`
 	ForProvider              policyapi.PolicySetSpec `json:"forProvider"`

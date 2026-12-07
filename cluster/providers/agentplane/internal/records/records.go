@@ -53,6 +53,8 @@ type Operations[M Declaration, S proto.Message] struct {
 	Delete  func(context.Context, Key) error
 }
 
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
+
 // ToProto converts a forProvider spec to the record's message: proto field JSON names come from the same Kubernetes
 // API structs used in spec.forProvider.
 func ToProto[S proto.Message](from any, to S) (S, error) {

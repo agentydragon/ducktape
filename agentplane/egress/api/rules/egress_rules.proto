@@ -73,6 +73,7 @@ message Credential {
 // One exact location a credential may be presented in. The method selects the fields a target
 // carries: header (WHOLE_VALUE, SCHEME_TOKEN, BASIC_USERNAME, BASIC_PASSWORD, BASIC_WHOLE), scheme
 // (SCHEME_TOKEN), field (JSON_FIELD).
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
 message Target {
   enum Method {
     METHOD_UNSPECIFIED = 0;

@@ -264,6 +264,8 @@ func identity(obj metav1.ObjectMeta) *policypb.PolicyResourceIdentity {
 	return &policypb.PolicyResourceIdentity{Namespace: obj.Namespace, Name: obj.Name, Uid: string(obj.UID)}
 }
 
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
+
 func convert(value any, message proto.Message) error {
 	data, err := json.Marshal(value)
 	if err != nil {

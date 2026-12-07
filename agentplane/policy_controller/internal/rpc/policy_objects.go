@@ -58,6 +58,8 @@ func newPolicyMeta(namespace, name string) metav1.ObjectMeta {
 	}
 }
 
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
+
 func decodeSpec(wire proto.Message, out any) error {
 	data, err := protojson.Marshal(wire)
 	if err == nil {

@@ -9,6 +9,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
+
 type ManagedServiceAccountSpec struct {
 	xpv2.ManagedResourceSpec `json:",inline"`
 	ForProvider              policyapi.ManagedServiceAccountSpec `json:"forProvider"`
@@ -41,6 +43,8 @@ type ManagedServiceAccountList struct {
 	metav1.ListMeta `json:"metadata,omitempty"`
 	Items           []ManagedServiceAccount `json:"items"`
 }
+
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
 
 type ServiceAccountGrantSpec struct {
 	xpv2.ManagedResourceSpec `json:",inline"`
@@ -75,6 +79,8 @@ type ServiceAccountGrantList struct {
 	Items           []ServiceAccountGrant `json:"items"`
 }
 
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
+
 type KubernetesRoleSetSpec struct {
 	xpv2.ManagedResourceSpec `json:",inline"`
 	ForProvider              policyapi.KubernetesRoleSetSpec `json:"forProvider"`
@@ -107,6 +113,8 @@ type KubernetesRoleSetList struct {
 	metav1.ListMeta `json:"metadata,omitempty"`
 	Items           []KubernetesRoleSet `json:"items"`
 }
+
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
 
 type EgressCredentialSpec struct {
 	xpv2.ManagedResourceSpec `json:",inline"`

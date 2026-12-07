@@ -15,6 +15,8 @@ import (
 	"unicode"
 )
 
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
+
 var types = []string{
 	"RoleRef", "Rule", "SandboxTargets", "SandboxTarget", "EnvironmentSelector", "BoundIdentitySelector", "CredentialRef", "ActionPolicy", "PolicySetSpec", "MissingRole", "Status", "IdentityRef", "Subject", "PolicyBindingSpec",
 	"KubernetesRule", "KubernetesRoleSetSpec", "ServiceAccountTarget",
