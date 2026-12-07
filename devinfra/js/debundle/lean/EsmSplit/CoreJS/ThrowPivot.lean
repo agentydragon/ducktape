@@ -52,34 +52,36 @@ private structure PivotWindow (n : Nat) (ready : State W) (pre crossed : List Li
     unitStep n u (t.put (pivot.id + 1) H C) = (unitStep n u t).put (pivot.id + 1) H C
 
 private theorem checkedReads_window {ready : State W} {pre crossed : List LinkedUnit}
-    {pivot : LinkedUnit} {reads : List Addr} {A : HeapNode → Prop} (n : Nat)
+    {pivot : LinkedUnit} {reads : List Addr} {A : HeapNode → Prop} {P : State W → Prop} (n : Nat)
     (localStep : Local (pivot.id + 1) (· ∈ reads) (execStmt n pivot.env pivot.stmt : M W Flow))
-    (checks : CheckedReads ready pre crossed pivot reads A) (region0 : ready.region = 0)
+    (checks : ReadWindow ready pre crossed pivot reads A P) (region0 : ready.region = 0)
     (hinit : ∀ t, runUnits n pre ready = .ok () t → ∀ a ∈ reads, ReadReady pivot t a)
     (completes : ∀ t : State W, PivotReady ready pivot reads t →
       ∃ f u, execStmt n pivot.env pivot.stmt { t with region := pivot.id + 1 } = .ok f u) :
     PivotWindow n ready pre crossed pivot
-      (fun s => ReadsAccess reads A s ∧ PivotReady ready pivot reads s) where
+      (fun s => P s ∧ PivotReady ready pivot reads s) where
   start := by
     intro t run
-    obtain ⟨_, heap, cells, region⟩ := KeptPivot.prefix checks.pivot pre
-      (fun u hu => List.mem_append_left _ hu) ready t checks.pivot.access run
-    exact ⟨checks.prefix n t run, region region0, heap, cells, hinit t run⟩
+    obtain ⟨_, heap, cells, region⟩ := KeptPivot.prefix checks.kept pre
+      (fun u hu => List.mem_append_left _ hu) ready t checks.kept.access run
+    exact ⟨checks.start n t run, region region0, heap, cells, hinit t run⟩
   keep := by
     intro u hu t t' f ht run
-    obtain ⟨_, heap, cells, region⟩ := checks.pivot.step (List.mem_append_right _ hu) ht.1.1 run
+    obtain ⟨_, heap, cells, region⟩ := checks.kept.step (List.mem_append_right _ hu) (checks.access _ ht.1) run
     obtain ⟨_, heap0, cells0, init⟩ := ht.2
     refine ⟨checks.keep n u hu t t' f ht.1 run, region, heap.trans heap0,
       cells.trans cells0, fun a ha => ?_⟩
-    have region := checks.regions a ha
-    have same := isolated_cellAt region.nonzero (region.crossed u hu) (ht.1.2 a ha) run rfl
+    obtain ⟨v, hv, rfl⟩ := runUnit_ok run
+    have preserves := (checks.frame n u hu t ht.1).preserves
+    rw [hv] at preserves
+    have same := preserves.reads a ha
     obtain ⟨⟨b, x, hb, hx⟩, key⟩ := init a ha
     refine ⟨⟨b, x, same.trans hb, hx⟩, fun hk => ?_⟩
     obtain ⟨b', x', hb', hx', keyable⟩ := key hk
     exact ⟨b', x', same.trans hb', hx', keyable⟩
   comm u hu :=
-    ⟨CommuteOn.mono (local_frame_units_commuteOn localStep (checks.frame n hu)) fun _ h => h.1,
-      CommuteOn.mono (frame_local_units_commuteOn localStep (checks.frame n hu)) fun _ h => h.1⟩
+    ⟨CommuteOn.mono (local_frame_units_commuteOn localStep (checks.frame n u hu)) fun _ h => h.1,
+      CommuteOn.mono (frame_local_units_commuteOn localStep (checks.frame n u hu)) fun _ h => h.1⟩
   completes := by
     intro t ht
     obtain ⟨f, u, hu⟩ := completes t ht.2
@@ -87,14 +89,14 @@ private theorem checkedReads_window {ready : State W} {pre crossed : List Linked
     refine ⟨f, H, C, ?_⟩
     rw [← put_region ht.2.1]
     exact runUnit_of hu
-  replace u hu t ht H C := FramesAt.runUnit_replace (checks.frame n hu t ht.1) H C
+  replace u hu t ht H C := FramesAt.runUnit_replace (checks.frame n u hu t ht.1) H C
 
 /-- A checked reading pivot that completes ends with the same uncaught
 exceptions in both orders. With no reads this is the plain pivot. -/
 theorem checkedReads_throw {ready : State W} {pre crossed suffix : List LinkedUnit}
-    {pivot : LinkedUnit} {reads : List Addr} {A : HeapNode → Prop} (n : Nat)
+    {pivot : LinkedUnit} {reads : List Addr} {A : HeapNode → Prop} {P : State W → Prop} (n : Nat)
     (localStep : Local (pivot.id + 1) (· ∈ reads) (execStmt n pivot.env pivot.stmt : M W Flow))
-    (checks : CheckedReads ready pre crossed pivot reads A) (region0 : ready.region = 0)
+    (checks : ReadWindow ready pre crossed pivot reads A P) (region0 : ready.region = 0)
     (hinit : ∀ t, runUnits n pre ready = .ok () t → ∀ a ∈ reads, ReadReady pivot t a)
     (completes : ∀ t : State W, PivotReady ready pivot reads t →
       ∃ f u, execStmt n pivot.env pivot.stmt { t with region := pivot.id + 1 } = .ok f u)
@@ -102,13 +104,13 @@ theorem checkedReads_throw {ready : State W} {pre crossed suffix : List LinkedUn
     ThrowsAt n (pre ++ crossed ++ [pivot] ++ suffix) ready v out world view ↔
       ThrowsAt n (pre ++ [pivot] ++ crossed ++ suffix) ready v out world view := by
   have window := checkedReads_window n localStep checks region0 hinit completes
-  have hidden : ∀ t, ReadsAccess reads A t ∧ PivotReady ready pivot reads t →
+  have hidden : ∀ t, P t ∧ PivotReady ready pivot reads t →
       ∀ v t', runUnits n crossed t = .throw v t' → ∀ H C,
         View (t'.put (pivot.id + 1) H C) v = View t' v := by
     intro t ht v t' run H C
-    obtain ⟨access, safe⟩ := KeptPivot.throw checks.pivot crossed
-      (fun u hu => List.mem_append_right _ hu) t t' v ht.1.1 run
-    exact view_put access safe checks.pivot.away H C
+    obtain ⟨access, safe⟩ := KeptPivot.throw checks.kept crossed
+      (fun u hu => List.mem_append_right _ hu) t t' v (checks.access _ ht.1) run
+    exact view_put access safe checks.kept.away H C
   exact runUnits_pivot_throw n (pivot.id + 1) pre crossed suffix pivot _ ready window.start
     window.keep window.comm window.completes window.replace hidden v out world view
 
@@ -116,9 +118,9 @@ theorem checkedReads_throw {ready : State W} {pre crossed suffix : List LinkedUn
 orders: a crossed unit that stops cannot reach the pivot's region from the
 handed objects. -/
 theorem checkedReads_stop {ready : State W} {pre crossed suffix : List LinkedUnit}
-    {pivot : LinkedUnit} {reads : List Addr} {A : HeapNode → Prop} (n : Nat)
+    {pivot : LinkedUnit} {reads : List Addr} {A : HeapNode → Prop} {P : State W → Prop} (n : Nat)
     (localStep : Local (pivot.id + 1) (· ∈ reads) (execStmt n pivot.env pivot.stmt : M W Flow))
-    (checks : CheckedReads ready pre crossed pivot reads A) (region0 : ready.region = 0)
+    (checks : ReadWindow ready pre crossed pivot reads A P) (region0 : ready.region = 0)
     (hinit : ∀ t, runUnits n pre ready = .ok () t → ∀ a ∈ reads, ReadReady pivot t a)
     (completes : ∀ t : State W, PivotReady ready pivot reads t →
       ∃ f u, execStmt n pivot.env pivot.stmt { t with region := pivot.id + 1 } = .ok f u)
@@ -126,13 +128,13 @@ theorem checkedReads_stop {ready : State W} {pre crossed suffix : List LinkedUni
     StopsAt n (pre ++ crossed ++ [pivot] ++ suffix) ready out world view ↔
       StopsAt n (pre ++ [pivot] ++ crossed ++ suffix) ready out world view := by
   have window := checkedReads_window n localStep checks region0 hinit completes
-  have hidden : ∀ t, ReadsAccess reads A t ∧ PivotReady ready pivot reads t →
+  have hidden : ∀ t, P t ∧ PivotReady ready pivot reads t →
       ∀ why t', runUnits n crossed t = .unknown why t' → ∀ H C,
         View (t'.put (pivot.id + 1) H C) .undef = View t' .undef := by
     intro t ht why t' run H C
-    have access := KeptPivot.stop checks.pivot crossed
-      (fun u hu => List.mem_append_right _ hu) t t' why ht.1.1 run
-    exact view_put access (fun _ h => by simp [Val.nodes] at h) checks.pivot.away H C
+    have access := KeptPivot.stop checks.kept crossed
+      (fun u hu => List.mem_append_right _ hu) t t' why (checks.access _ ht.1) run
+    exact view_put access (fun _ h => by simp [Val.nodes] at h) checks.kept.away H C
   exact runUnits_pivot_stop n (pivot.id + 1) pre crossed suffix pivot _ ready window.start
     window.keep window.comm window.completes window.replace hidden out world view
 

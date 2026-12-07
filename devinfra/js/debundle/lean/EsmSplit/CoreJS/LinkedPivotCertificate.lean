@@ -1,3 +1,4 @@
+import EsmSplit.CoreJS.ClassAliasWindow
 import EsmSplit.CoreJS.ExactProjectedSwap
 import EsmSplit.CoreJS.FreshEnum
 import EsmSplit.CoreJS.HiddenRegion
@@ -42,28 +43,29 @@ private theorem pivotAgree {promises : List HostPromise} {ready : State World.pr
     bound, fun w hw display n hn v out world view => ?_⟩,
     fun _ => ⟨bound, fun w hw display n hn out world view => ?_⟩⟩
   · exact checkedReads_throw n (Local.of_false (localStep w hw n))
-      ⟨checks.forWorld w display, fun _ h => by simp at h⟩
+      ((⟨checks.forWorld w display, fun _ h => by simp at h⟩ : CheckedReads _ _ _ _ [] _).window)
       region0 (fun _ _ _ h => by simp at h) (fun t ht => completes w hw display n hn t ht) v out world view
   · exact checkedReads_stop n (Local.of_false (localStep w hw n))
-      ⟨checks.forWorld w display, fun _ h => by simp at h⟩
+      ((⟨checks.forWorld w display, fun _ h => by simp at h⟩ : CheckedReads _ _ _ _ [] _).window)
       region0 (fun _ _ _ h => by simp at h) (fun t ht => completes w hw display n hn t ht) out world view
 
 /-- A checked reading pivot that completes agrees on every outcome. -/
 private theorem readsAgree {promises : List HostPromise} {ready : State World.probe}
-    {pre crossed suffix : List LinkedUnit} {pivot : LinkedUnit} {A : HeapNode → Prop}
-    (reads : ReadsLocal pivot) (checks : CheckedReads ready pre crossed pivot (foreignReads pivot) A)
-    (init : CheckedInit ready pre pivot) (region0 : ready.region = 0)
+    {pre crossed suffix : List LinkedUnit} {pivot : LinkedUnit}
+    (reads : ReadsLocal pivot) (checks : FramedReads ready pre crossed pivot) (region0 : ready.region = 0)
     (done : completionChecked promises ready (foreignReads pivot) pivot = true) :
     Agrees true promises ready (pre ++ crossed ++ [pivot] ++ suffix)
       (pre ++ [pivot] ++ crossed ++ suffix) := by
   obtain ⟨bound, completes⟩ := completionChecked_sound done
-  refine ⟨⟨fun w _ display n final => checkedReads_move n final (reads w n) (checks.forWorld w display),
-    bound, fun w hw display n hn v out world view => ?_⟩, fun _ => ⟨bound, fun w hw display n hn out world view => ?_⟩⟩
-  · exact checkedReads_throw n (reads w n) (checks.forWorld w display) region0
-      (CheckedInit.initialized (checks.forWorld w display) (init.forWorld w display) n)
+  refine ⟨⟨fun w _ display n final => ?_, bound, fun w hw display n hn v out world view => ?_⟩,
+    fun _ => ⟨bound, fun w hw display n hn out world view => ?_⟩⟩
+  · obtain ⟨_, _, window, _⟩ := checks w display
+    exact checkedReads_move n final (reads w n) window
+  · obtain ⟨_, _, window, init⟩ := checks w display
+    exact checkedReads_throw n (reads w n) window region0 (init n)
       (fun t ht => completes w hw display n hn t ht) v out world view
-  · exact checkedReads_stop n (reads w n) (checks.forWorld w display) region0
-      (CheckedInit.initialized (checks.forWorld w display) (init.forWorld w display) n)
+  · obtain ⟨_, _, window, init⟩ := checks w display
+    exact checkedReads_stop n (reads w n) window region0 (init n)
       (fun t ht => completes w hw display n hn t ht) out world view
 
 /-- An inert pivot leaves every reset state as it is. -/
@@ -561,14 +563,21 @@ private def checkDirectMove (promises : List HostPromise) (ready : State World.p
         throw (.unclassified
           s!"unit {pivot.unit.id} reads a computed key that may not hold a primitive")
       let some ⟨init⟩ := checkInit? ready pre pivot.unit | throw tdz
-      let ⟨checks⟩ ← checkReads ready incoming pre crossed pivot.unit
+      let checks ← match checkReads ready incoming pre crossed pivot.unit with
+        | .ok ⟨standard⟩ => pure (PLift.up (show FramedReads ready (original pre) (original crossed) pivot.unit from by
+            obtain ⟨_, checked⟩ := standard
+            intro w display
+            let window := checked.forWorld w display
+            exact ⟨_, _, window.window, fun n => CheckedInit.initialized window (init.forWorld w display) n⟩))
+        | .error refusal =>
+          let some semantic := classAliasWindow? ready incoming pre crossed pivot.unit | throw refusal
+          pure semantic
       let some ⟨done⟩ :=
         (if h : completionChecked promises ready (foreignReads pivot.unit) pivot.unit = true then
           some (PLift.up h) else none) | throw notCompleted
       return ⟨by
-          obtain ⟨A, checks⟩ := checks
           simpa only [List.map_append, List.map_cons, List.map_nil] using
-            readsAgree (suffix := original suffix) reads checks init region0 done⟩
+            readsAgree (suffix := original suffix) reads checks.down region0 done⟩
     | none =>
       throw
         (.coded .nonLocalAllocation s!"unit {pivot.unit.id} is not a local allocating declaration")
