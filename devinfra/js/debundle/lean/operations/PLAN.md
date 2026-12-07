@@ -41,6 +41,13 @@ Use a checked-in JavaScript input, operation log and Node consumer for each new 
 
 ## Deployment-level evidence
 
+The [initializer call rule](../EsmSplit/CoreJS/InitializerCallBody.lean)
+checks a live zero-parameter arrow with the same body and captured cells. It
+preserves the declaration's region and outcomes, with four extra fuel steps
+and a private wrapper row in the resulting heap. Linking must reserve the row,
+preserve its privacy through the schedule, and authenticate the emitted code
+before publication.
+
 Goal from the [contract](../SPEC.md#target), not met yet: evidence that ties a split to the deployment, not just to equal initialization runs. Evidence (supplied by the caller or derived by the CLI) should describe:
 
 - **The input graph.** Identify the captured chunk bytes and their URLs, the public entries, and the resolution inputs that affect them, such as an import map or the bundle loader's module table. A statement ordinal is local to a particular chunk. The verifier must resolve an evidence reference against that exact input.
