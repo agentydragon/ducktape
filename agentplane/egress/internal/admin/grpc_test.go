@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"maps"
-	"net"
 	"slices"
 	"strings"
 	"sync"
@@ -18,18 +17,13 @@ import (
 	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/history"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
-	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -101,48 +95,10 @@ func serveGRPC(t *testing.T, options ServiceOptions) (egressadminpb.EgressAdminC
 	if err != nil {
 		t.Fatal(err)
 	}
-	connection := serveServicePeer(t, methods, func(server *grpc.Server) {
+	connection := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.EgressProxyURI, methods, func(server *grpc.Server) {
 		egressadminpb.RegisterEgressAdminServer(server, service)
 	}, peertls.AppURI)
-	return egressadminpb.NewEgressAdminClient(connection), service
-}
-
-func serveServicePeer(t *testing.T, methods auth.Methods, register func(*grpc.Server), caller string) *grpc.ClientConn {
-	t.Helper()
-	ca := peertlstesting.NewCA(t)
-	svid := ca.Issue(t, peertls.EgressProxyURI)
-	rpc := listener.Config{
-		ListenAddress: "127.0.0.1:0",
-		TLS:           &listener.TLS{CertFile: svid.CertFile, KeyFile: svid.KeyFile},
-		Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
-	}
-	serverCredentials, err := rpc.ServerCredentialsWithServices(peertls.EgressProxyURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-	transport := bufconn.Listen(1 << 20)
-	server := grpc.NewServer(append(methods.ServerOptions(0), grpc.Creds(serverCredentials))...)
-	register(server)
-	go func() { _ = server.Serve(transport) }()
-	t.Cleanup(server.Stop)
-	clientTLS := peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.EgressProxyURI}
-	tlsConfig, err := clientTLS.TLSConfig()
-	if caller != "" {
-		tlsConfig, err = ca.Issue(t, caller).ClientTLSConfig(peertls.EgressProxyURI)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	connection, err := grpc.NewClient(
-		"passthrough:///egress-admin-test",
-		grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)),
-		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return transport.Dial() }),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = connection.Close() })
-	return connection
+	return egressadminpb.NewEgressAdminClient(grpcmethods.AsCaller(connection, peertls.AppURI)), service
 }
 
 func ofSubject(namespace, name string) *egressadminpb.DecisionFilter {
@@ -169,6 +125,7 @@ func TestEveryRPCAdmitsOnlyAllowedCallers(t *testing.T) {
 	register := func(server *grpc.Server) {
 		egressadminpb.RegisterEgressAdminServer(server, egressadminpb.UnimplementedEgressAdminServer{})
 	}
+	connection := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.EgressProxyURI, methods, register, peertls.AppURI, peertls.NotificationsURI)
 	for _, method := range grpcmethods.Of(egressadminpb.EgressAdmin_ServiceDesc) {
 		t.Run(method.Name, func(t *testing.T) {
 			// The stand-in servicer answers Unimplemented to a call the policy admitted.
@@ -184,13 +141,14 @@ func TestEveryRPCAdmitsOnlyAllowedCallers(t *testing.T) {
 				{"allowed", peertls.AppURI, context.Background(), codes.Unimplemented},
 				{"certificate with bearer", peertls.AppURI, metadata.AppendToOutgoingContext(context.Background(), "authorization", "Bearer test-token"), codes.Unauthenticated},
 			} {
-				if got := status.Code(method.Call(test.ctx, serveServicePeer(t, methods, register, test.caller))); got != test.want {
+				if got := status.Code(method.Call(grpcmethods.Caller(test.ctx, test.caller), connection)); got != test.want {
 					t.Errorf("%s: %v, want %v", test.name, got, test.want)
 				}
 			}
 			unlisted := maps.Clone(methods)
 			delete(unlisted, method.Name)
-			if got := status.Code(method.Call(context.Background(), serveServicePeer(t, unlisted, register, peertls.AppURI))); got != codes.PermissionDenied {
+			unlistedConn := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.EgressProxyURI, unlisted, register, peertls.AppURI)
+			if got := status.Code(method.Call(grpcmethods.Caller(t.Context(), peertls.AppURI), unlistedConn)); got != codes.PermissionDenied {
 				t.Errorf("unlisted, an allowed caller got %v", got)
 			}
 		})

@@ -35,13 +35,12 @@ go_test(
     deps = [
         "//agentplane/env/runtime/execution:executor_go_proto",
         "//agentplane/proto:identity_go_proto",
+        "//agentplane/testing/grpcserver",
         "@com_github_coder_websocket//:websocket",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",
-        "@org_golang_google_grpc//credentials/insecure",
         "@org_golang_google_grpc//metadata",
         "@org_golang_google_grpc//status",
-        "@org_golang_google_grpc//test/bufconn",
         "@org_golang_google_protobuf//proto",
     ],
 )
