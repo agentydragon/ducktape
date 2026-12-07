@@ -1,0 +1,31 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_test")
+load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+
+# gazelle:resolve proto buf/validate/validate.proto @protovalidate//proto/protovalidate/buf/validate:validate_proto
+
+proto_library(
+    name = "credential_proto",
+    srcs = ["credential.proto"],
+    visibility = ["//visibility:public"],
+    deps = ["@protovalidate//proto/protovalidate/buf/validate:validate_proto"],
+)
+
+go_proto_library(
+    name = "credential_go_proto",
+    importpath = "github.com/agentydragon/ducktape/agentplane/egress/x/credential_schema",
+    proto = ":credential_proto",
+    deps = ["@build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go//buf/validate"],
+)
+
+go_test(
+    name = "credential_test",
+    srcs = ["credential_test.go"],
+    deps = [
+        ":credential_go_proto",
+        "//agentplane/egress/api/v1alpha1",
+        "@build_buf_go_protovalidate//:protovalidate",
+        "@org_golang_google_protobuf//encoding/protojson",
+        "@org_golang_google_protobuf//proto",
+    ],
+)

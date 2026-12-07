@@ -37,5 +37,7 @@ go_test(
         "//cluster/providers/agentplane/internal/records",
         "//cluster/providers/agentplane/internal/records/recordstest",
         "@agentplane_provider_grpc//:grpc",
+        "@agentplane_provider_grpc//codes",
+        "@agentplane_provider_grpc//status",
     ],
 )

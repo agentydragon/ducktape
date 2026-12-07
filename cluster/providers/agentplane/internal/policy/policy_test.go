@@ -11,7 +11,25 @@ import (
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/records"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/records/recordstest"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
+
+type rejectingCredentialService struct{ policypb.PolicyServiceClient }
+
+func (rejectingCredentialService) GetEgressCredential(context.Context, *policypb.GetEgressCredentialRequest, ...grpc.CallOption) (*policypb.GetEgressCredentialResponse, error) {
+	return nil, status.Error(codes.NotFound, "not found")
+}
+
+func (rejectingCredentialService) CreateEgressCredential(context.Context, *policypb.CreateEgressCredentialRequest, ...grpc.CallOption) (*policypb.CreateEgressCredentialResponse, error) {
+	return nil, status.Error(codes.InvalidArgument, "credential target requires a scheme")
+}
+
+func TestCredentialServiceRejectionReachesStatus(t *testing.T) {
+	cr := &v1alpha1.EgressCredential{}
+	cr.Spec.ForProvider.Description = "test"
+	recordstest.CheckCreateError(t, cr, egressCredentialOperations(rejectingCredentialService{}), "credential target requires a scheme")
+}
 
 func identity(key records.Key) *policypb.PolicyResourceIdentity {
 	return &policypb.PolicyResourceIdentity{Name: key.Name, Uid: key.UID}

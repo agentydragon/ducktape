@@ -91,6 +91,9 @@ single_version_override(
 
 bazel_dep(name = "rules_proto", version = "7.1.0")
 
+bazel_dep(name = "protovalidate", version = "1.2.2", dev_dependency = True)
+bazel_dep(name = "cel-spec", version = "0.25.3", dev_dependency = True)
+
 # Only for `//bazel:python_rules.bzl`'s py_grpc_library (//devinfra/python:grpc.bzl); the
 # pinned grpcio/grpcio-tools wheels stay the runtime and are the same 1.85.4.
 bazel_dep(name = "grpc", version = "1.85.4")

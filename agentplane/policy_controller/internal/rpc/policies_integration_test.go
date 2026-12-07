@@ -331,8 +331,12 @@ func TestCredentialCatalogPublishesDefinitionsAndFencesWrites(t *testing.T) {
 	}
 	invalid := proto.CloneOf(spec)
 	invalid.Targets[0].Method = "not-a-method"
+	invalid.Targets[0].Scheme = ""
 	_, err = f.provider.CreateEgressCredential(ctx, &policypb.CreateEgressCredentialRequest{Name: "example", Spec: invalid})
 	wantCode(t, "invalid presentation", err, codes.InvalidArgument)
+	if !strings.Contains(err.Error(), `unknown target method "not-a-method"`) {
+		t.Fatalf("validation error did not explain the invalid target: %v", err)
+	}
 	req := &policypb.CreateEgressCredentialRequest{Name: "example", Spec: spec, IdempotencyKey: "declaration"}
 	_, err = f.proxy.CreateEgressCredential(ctx, req)
 	wantCode(t, "proxy cannot write definitions", err, codes.PermissionDenied)
