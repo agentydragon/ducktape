@@ -255,6 +255,9 @@ beforeEach(() => {
   const sandboxFetch = globalThis.fetch;
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), window.location.href);
+    if (/^\/upstream\/app\/v1\/threads\/[^/]+\/drafts$/.test(url.pathname)) {
+      return Promise.resolve(Response.json({ accountKey: "test-operator", drafts: [] }));
+    }
     if (
       url.pathname.includes("/notice-acknowledgements") ||
       /^\/upstream\/dispatcher\/v1\/sessions\/[^/]+\/dispatches$/.test(url.pathname)
@@ -839,7 +842,7 @@ it("queues a message through the Dispatcher for a fresh suspended Sandbox with w
   expect(sentOperations()).toMatchObject([{ case: "submitInput", value: { text: "Continue after resume" } }]);
 });
 
-it("disables the composer and offers resume for a fresh suspended Sandbox without wake-on-message", async () => {
+it("allows drafting and offers resume for a fresh suspended Sandbox without wake-on-message", async () => {
   vi.mocked(resumeSandbox).mockResolvedValue(undefined);
   sandboxes = [changedSandbox(inventorySandbox("suspended", false), { observedState: { suspendedBy: "Requested" } })];
   sharedThread = {
@@ -856,7 +859,7 @@ it("disables the composer and offers resume for a fresh suspended Sandbox withou
   const sealedThread = threadState({ rows: [viewState({ harness: "stopped", status: ThreadFeedStatus.ENDED })] });
   const container = await render(sealedThread);
   const field = composer(container);
-  expect(field.disabled).toBe(true);
+  expect(field.disabled).toBe(false);
   expect(field.placeholder).toBe(
     "Sandbox is suspended (on request). Wake on message is off; submitted commands stay queued until you resume it manually."
   );
@@ -891,7 +894,7 @@ it.each([SetupState.FAILED, SetupState.INTERRUPTED])(
     };
     const sealedThread = threadState({ rows: [viewState({ harness: "stopped", status: ThreadFeedStatus.ENDED })] });
     const container = await render(sealedThread);
-    expect(composer(container).disabled).toBe(true);
+    expect(composer(container).disabled).toBe(false);
     await type(composer(container), "Do not send");
     await press(composer(container), {});
     expect(submitInput).not.toHaveBeenCalled();
@@ -905,17 +908,17 @@ it.each<[string, Inventory, boolean]>([
   sandboxes = inventory;
   inventoryFresh = fresh;
   const container = await render();
-  expect(composer(container).disabled).toBe(true);
+  expect(composer(container).disabled).toBe(false);
   await type(composer(container), "Do not send");
   await press(composer(container), {});
   expect(submitInput).not.toHaveBeenCalled();
 });
 
-it("keeps an archived Thread read-only when its suspended Sandbox would wake on message", async () => {
+it("blocks sending on an archived Thread when its suspended Sandbox would wake on message", async () => {
   sandboxes = [inventorySandbox("suspended", true)];
   sharedThread = { metadata: { archived: true } };
   const container = await render();
-  expect(composer(container).disabled).toBe(true);
+  expect(composer(container).disabled).toBe(false);
   await type(composer(container), "Do not send");
   await press(composer(container), {});
   expect(submitInput).not.toHaveBeenCalled();
@@ -1011,9 +1014,9 @@ it("queues input while one-shot setup runs", async () => {
 it.each([
   ["a failed Thread operation", threadState({ rows: [viewState({ status: ThreadFeedStatus.FAILED })] })],
   ["failed Thread synchronization", threadState({ windowError: "shape unavailable" })],
-] as const)("keeps the composer read-only during %s", async (_label, state) => {
+] as const)("allows drafting but blocks sending during %s", async (_label, state) => {
   const container = await render(state);
-  expect(composer(container).disabled).toBe(true);
+  expect(composer(container).disabled).toBe(false);
   await type(composer(container), "Do not submit");
   await press(composer(container), {});
   expect(submitInput).not.toHaveBeenCalled();
@@ -1101,7 +1104,7 @@ it.each([
   [
     "a stale",
     false,
-    "Last observed Sandbox and Pod: Not started. Showing retained Thread history; controls are disabled.",
+    "Last observed Sandbox and Pod: Not started. Showing retained Thread history; sending and runtime controls are unavailable.",
   ],
 ])("words a waking Sandbox on %s inventory without calling it a lasting state", async (_, fresh, notice) => {
   sandboxes = [waking];
@@ -1111,7 +1114,7 @@ it.each([
   expect(container.querySelector(".agentplane-composer-autosuspend")?.textContent).toBe(
     fresh ? "Autosuspend waiting: Sandbox starting" : "Autosuspend timing unavailable"
   );
-  expect(composer(container).disabled).toBe(!fresh);
+  expect(composer(container).disabled).toBe(false);
 });
 
 it.each([null, "2026-01-01T12:12:00Z"])(
@@ -1148,7 +1151,7 @@ it("does not call a failed Pod a Sandbox that is starting", async () => {
   ];
   const container = await render();
   expect(container.querySelector('[role="status"]')?.textContent).toBe(
-    "Last observed Sandbox and Pod: Failed. Showing retained Thread history; controls are disabled."
+    "Last observed Sandbox and Pod: Failed. Showing retained Thread history; sending and runtime controls are unavailable."
   );
   expect(container.querySelector(".agentplane-composer-autosuspend")?.textContent).toBe(
     "Autosuspend timing unavailable"
@@ -1248,40 +1251,38 @@ it.each([
   expect(container.textContent).toContain(`Session materialization ${label} · invalid model`);
   expect(container.textContent).not.toContain("Sandbox no longer exists");
   expect(container.textContent).toContain("composer-test · Central sampler");
-  expect(container.querySelector("textarea")).toBeNull();
+  expect(composer(container).disabled).toBe(false);
+  expect(button(container, "Send").disabled).toBe(true);
 });
 
 it.each([
   ["failed", SessionStatus_Materialization.SESSION_MATERIALIZATION_FAILED],
   ["unknown", SessionStatus_Materialization.SESSION_MATERIALIZATION_UNKNOWN],
-])(
-  "keeps retained History visible and the composer disabled after materialization %s",
-  async (label, materialization) => {
-    sharedThread = {
-      summary: { projectionEpoch: "retained-epoch" },
-      session: {
-        sessionId: THREAD.metadata.threadId,
-        status: {
-          materialization,
-          reason: "invalid model",
-        },
+])("keeps retained History visible and allows drafting after materialization %s", async (label, materialization) => {
+  sharedThread = {
+    summary: { projectionEpoch: "retained-epoch" },
+    session: {
+      sessionId: THREAD.metadata.threadId,
+      status: {
+        materialization,
+        reason: "invalid model",
       },
-    };
-    const container = await renderAfterThreadsSnapshot(
-      threadState({ rows: [viewState(), testItem(1, ItemKind.TOOL_CALL, { toolName: "retained-tool" })] })
-    );
-    expect(container.textContent).toContain(`Session materialization ${label} · invalid model`);
-    expect(container.textContent).toContain("retained-tool");
-    expect(composer(container).disabled).toBe(true);
-  }
-);
+    },
+  };
+  const container = await renderAfterThreadsSnapshot(
+    threadState({ rows: [viewState(), testItem(1, ItemKind.TOOL_CALL, { toolName: "retained-tool" })] })
+  );
+  expect(container.textContent).toContain(`Session materialization ${label} · invalid model`);
+  expect(container.textContent).toContain("retained-tool");
+  expect(composer(container).disabled).toBe(false);
+});
 
 it("does not infer deletion when no exact Sandbox identity is known", async () => {
   sharedThread = { summary: { sandbox: undefined, attached: undefined }, session: undefined };
   const container = await renderAfterThreadsSnapshot();
   expect(container.textContent).toContain("Sandbox identity unavailable");
   expect(container.textContent).not.toContain("Sandbox no longer exists");
-  expect(composer(container).disabled).toBe(true);
+  expect(composer(container).disabled).toBe(false);
 });
 
 // The Sandbox inventory controls whether commands can run or queue; Dispatcher activity owns the

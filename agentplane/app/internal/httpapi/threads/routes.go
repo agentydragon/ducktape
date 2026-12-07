@@ -28,6 +28,12 @@ func (h *Handler) RegisterRoutes(server httpapi.RouteRegistrar) error {
 	server.RegisterRawRoute("POST /upstream/app/v1/threads/{thread_id}/notice-acknowledgements", gateway, true)
 	server.RegisterRawRoute("POST /upstream/app/v1/threads/{thread_id}/notice-acknowledgements:batchGet", gateway, true)
 	server.RegisterRawRoute("GET /upstream/app/v1/threads/{thread_id}/notice-acknowledgements", gateway, true)
+	for _, method := range []string{"GET", "POST"} {
+		server.RegisterRawRoute(method+" /upstream/app/v1/threads/{thread_id}/drafts", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			gateway.ServeHTTP(w, r)
+		}), true)
+	}
 	// grpc-gateway's in-process registration supports unary calls only. Forward the same typed
 	// watch through its standard stream encoder, without a local gRPC listener or transport.
 	server.RegisterRawRoute("GET /upstream/app/v1/threads:watch", h.WatchHandler(mux), false)

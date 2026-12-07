@@ -5,6 +5,7 @@ package(default_visibility = ["//agentplane/app:__subpackages__"])
 go_library(
     name = "threads",
     srcs = [
+        "drafts.go",
         "handler.go",
         "notices.go",
         "routes.go",

@@ -169,6 +169,21 @@ with its original ID and payload. An incomplete or contradictory receipt, or a l
 the command unconfirmed. Older commands with uncertain or Sandbox-addressed destinations offer
 Check status and retain their original input.
 
+## Composer drafts
+
+- Drafts are private to the signed-in operator and Thread. The picker lists saved drafts; each tab
+  chooses its own editor and keeps the selected text when switching Threads. Sync updates the list,
+  never the text in an open editor.
+- Draft editing does not require fresh History, a running Sandbox, or permission to send. Local
+  edits retry sync on reconnect. If a stale tab edits a revision already changed or discarded,
+  the edit is saved as a separate draft.
+- A dot on the Drafts button marks changes waiting for App confirmation. Its tooltip and accessible
+  label explain whether the changes are saved locally. The dot clears once the App confirms the last
+  pending change.
+- Emptying the editor discards its revision and offers Undo. Send transfers the text to the durable
+  command outbox and retires only the sent revision; the composer stays blank until the next edit
+  or draft selection. The Dispatcher still owns delivery.
+
 ## Composer activity
 
 The composer shows the controller's next idle-suspension deadline from the current live Sandbox

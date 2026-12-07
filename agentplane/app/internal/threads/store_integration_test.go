@@ -283,3 +283,49 @@ func TestCommandNoticeAcknowledgementsRemainScopedToExactRevisions(t *testing.T)
 		t.Fatalf("older revisions: %v, %v", next, err)
 	}
 }
+
+func TestDraftsForkWithoutResurrectingRetiredText(t *testing.T) {
+	store, _, _ := openStore(t)
+	ctx := t.Context()
+	scope := NoticeScope{ThreadID: uuid.New(), Issuer: "https://issuer.example", Subject: "operator"}
+	root, left, right := uuid.New(), uuid.New(), uuid.New()
+
+	write := func(base, id uuid.UUID, text string, wantSeparated bool) {
+		t.Helper()
+		if separated, err := store.WriteDraft(ctx, scope, base, id, text); err != nil || separated != wantSeparated {
+			t.Fatalf("write separated=%v, err=%v; want separated=%v", separated, err, wantSeparated)
+		}
+	}
+	assertTexts := func(scope NoticeScope, want ...string) {
+		t.Helper()
+		drafts, err := store.ListDrafts(ctx, scope)
+		if err != nil || len(drafts) != len(want) {
+			t.Fatalf("list drafts=%v, err=%v; want %v", drafts, err, want)
+		}
+		for i, draft := range drafts {
+			if draft.Text != want[i] {
+				t.Fatalf("list draft %d=%q; want %q", i, draft.Text, want[i])
+			}
+		}
+	}
+
+	if _, err := store.WriteDraft(ctx, scope, root, left, "out of order"); !errors.Is(err, ErrDraftBaseUnknown) {
+		t.Fatalf("unknown base: %v", err)
+	}
+	assertTexts(scope)
+	write(uuid.Nil, root, "starting draft", false)
+	write(root, left, "laptop edit", false)
+	write(root, right, "phone edit", true)
+	assertTexts(scope, "phone edit", "laptop edit")
+	write(left, uuid.New(), "", false)
+	write(root, left, "laptop edit", false) // Delayed retry of the original write.
+	write(root, right, "phone edit", true)
+	write(root, uuid.New(), "", false) // A stale discard cannot remove either successor.
+	assertTexts(scope, "phone edit")
+	other := scope
+	other.Subject = "another operator"
+	assertTexts(other)
+	other = scope
+	other.ThreadID = uuid.New()
+	assertTexts(other)
+}
