@@ -41,16 +41,17 @@ async function observe(dir, adapt) {
   });
 }
 Error.stackTraceLimit = 1;
-for (const [round, worker] of ["owner.mjs", "renamed-owner.mjs"].entries()) {
+for (const [round, worker] of ["owner.mjs", "nested/renamed-owner.mjs"].entries()) {
   // Identical throws on one line; filename, message, function and line cannot
   // distinguish the sites. Rebuild at a different layout in the second round.
   const dir = path.join(source, String(round));
   mkdirSync(dir);
+  writeFileSync(path.join(dir, "sibling.mjs"), 'export const value = "sibling";\n');
   writeFileSync(
     path.join(dir, entry),
     "\n".repeat(round * 7) +
       "function registration() { return new Error().stack; }\n" +
-      'function requireElement(side) { if (side) throw new Error("missing"); throw new Error("missing"); }\n' +
+      'function requireElement(side) { if (side === "load") return import("./sibling.mjs"); if (side) throw new Error("missing"); throw new Error("missing"); }\n' +
       "export { registration, requireElement };\n"
   );
   writeFileSync(
@@ -65,6 +66,10 @@ for (const [round, worker] of ["owner.mjs", "renamed-owner.mjs"].entries()) {
     execFileSync(process.env.OPERATIONS, ["--frame-map", path.join(dir, entry), operations, out], { encoding: "utf8" })
   );
   assert.equal(report.status, "accepted");
+  // The nested owner must request the same sibling from its new directory.
+  writeFileSync(path.join(out, "sibling.mjs"), readFileSync(path.join(dir, "sibling.mjs")));
+  const moved = await import(pathToFileURL(path.join(out, entry)).href);
+  assert.equal((await moved.requireElement("load")).value, "sibling");
   const map = report.frameMap;
   const deployment = { source: (m) => artifact(dir, m), output: (m) => artifact(out, m) };
   const run = (candidate) => observe(out, (p) => reporterParser(p, candidate, deployment));

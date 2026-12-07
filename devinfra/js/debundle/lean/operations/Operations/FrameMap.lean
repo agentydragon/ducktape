@@ -75,7 +75,10 @@ def build (parts : List OutputPart) (original : OriginalUnits) (pinned : List St
         if emittedSites.isEmpty && toSites.isEmpty then continue
         let (some orig, some emit, some reread) := (original.nodes[id]?, logical[slot]?, physical[slot]?) |
           throw (IO.userError s!"{name}: missing constructor unit {id}")
-        unless emittedSites.size == toSites.size && CoreJS.LinkedInput.sameSiteSyntax orig.item emit.item do
+        let some origin := original.paths[id]? |
+          throw (IO.userError s!"{name}: missing original constructor unit path {id}")
+        unless emittedSites.size == toSites.size &&
+            CoreJS.LinkedInput.sameSiteSyntax orig.item emit.item origin name do
           throw (IO.userError s!"{name}: cannot pair constructor occurrences in original unit {id}")
         let fromName := declarationName reread
         let toName := declarationName orig

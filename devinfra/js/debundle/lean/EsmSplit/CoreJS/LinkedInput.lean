@@ -667,9 +667,11 @@ def executableSlots (nodes : Array ESTree.TopLevel) : Array Nat := Id.run do
   return slots
 
 /-- Equal ordered expression trees (including nested constructors) after spelling
-restoration. Use this before pairing lexical constructor occurrences. -/
-def sameSiteSyntax (source emitted : ESTree.ModuleItem) : Bool :=
-  unitSyntax (unwrapExportedDeclaration source) true == unitSyntax (unwrapExportedDeclaration emitted) true
+restoration. Relative dynamic imports are compared by their resolved targets.
+Use this before pairing lexical constructor occurrences. -/
+def sameSiteSyntax (source emitted : ESTree.ModuleItem) (sourcePath emittedPath : String) : Bool :=
+  unitSyntax (unwrapExportedDeclaration source) true (importer := sourcePath) ==
+    unitSyntax (unwrapExportedDeclaration emitted) true (importer := emittedPath)
 
 /-- Lower linked output syntax using its original executable ordinals. Imports
 and exports come from the syntax, and the body must account for every ordinal.
