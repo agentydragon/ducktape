@@ -19,6 +19,31 @@
       "chunk": "vendor/clsx_lib",
       "module": "clsx",
       "bindings": ["toVal"]
+    },
+    {
+      "chunk": "build_environment",
+      "module": "generated/environment",
+      "bindings": ["buildEnvironment"]
+    },
+    {
+      "chunk": "locale_en",
+      "module": "packages/excalidraw/locales/en",
+      "bindings": ["englishTranslations"]
+    },
+    {
+      "chunk": "locale_percentages",
+      "module": "packages/excalidraw/locales/percentages",
+      "bindings": ["percentages"]
+    },
+    {
+      "chunk": "package_runtime",
+      "module": "generated/package_runtime",
+      "bindings": ["publicField"]
+    },
+    {
+      "chunk": "chunk-BLPUKQJE",
+      "module": "generated/esbuild_runtime",
+      "bindings": ["toESM"]
     }
   ]
 }

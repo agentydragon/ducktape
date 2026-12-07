@@ -22,6 +22,11 @@ def test_proposal_fragments(runfiles: Runfiles) -> None:
     assert directory is not None
     expected = {
         "editor": {"linesIntersectAt": "packages/math/line", "triangleIncludesPoint": "packages/math/triangle"},
+        "build_environment": {"buildEnvironment": "generated/environment"},
+        "locale_en": {"englishTranslations": "packages/excalidraw/locales/en"},
+        "locale_percentages": {"percentages": "packages/excalidraw/locales/percentages"},
+        "package_runtime": {"publicField": "generated/package_runtime"},
+        "chunk-BLPUKQJE": {"toESM": "generated/esbuild_runtime"},
         "vendor/clsx_lib": {"toVal": "clsx"},
         "main": {
             "calculateContrast": "packages/excalidraw/components/colorpicker/colorpickerutils",
