@@ -1,0 +1,15 @@
+[
+  {
+    "op": "batch",
+    "moves": [
+      { "source": "entry.mjs", "target": "extensions.mjs", "units": [0] },
+      { "source": "entry.mjs", "target": "iterator.mjs", "units": [1, 2], "importOrder": ["extensions.mjs"] },
+      {
+        "source": "entry.mjs",
+        "target": "formats.mjs",
+        "units": [3],
+        "importOrder": ["extensions.mjs", "iterator.mjs"]
+      }
+    ]
+  }
+]
