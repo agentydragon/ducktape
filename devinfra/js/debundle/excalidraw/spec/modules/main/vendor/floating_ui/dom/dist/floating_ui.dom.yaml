@@ -17,6 +17,13 @@ source_matches:
       - getScale
 
   - match: |
+      var noOffsets = createCoords(0);
+      function getVisualOffsets(element){ let win=getWindow(element); STMT_LIST; }
+    bindings:
+      - noOffsets
+      - getVisualOffsets
+
+  - match: |
       function shouldAddVisualOffsets(element, isFixed, floatingOffsetParent) {
         return (
           isFixed === void 0 && (isFixed = !1),
@@ -27,6 +34,17 @@ source_matches:
       - shouldAddVisualOffsets
 
   - match: |
+      function getBoundingClientRect(element,includeScale,isFixedStrategy,offsetParent){ includeScale===void 0&&(includeScale=!1),isFixedStrategy===void 0&&(isFixedStrategy=!1); STMT_LIST; }
+      function getWindowScrollBarX(element,rect){let leftScroll=getNodeScroll(element).scrollLeft;return rect?rect.left+leftScroll:getBoundingClientRect(getDocumentElement(element)).left+leftScroll}
+      function getHTMLOffset(documentElement,scroll){ STMT_LIST; }
+      function convertOffsetParentRelativeRectToViewportRelativeRect(_ref){ STMT_LIST; }
+    bindings:
+      - getBoundingClientRect
+      - getWindowScrollBarX
+      - getHTMLOffset
+      - convertOffsetParentRelativeRectToViewportRelativeRect
+
+  - match: |
       function getClientRects(element) {
         return element.getClientRects ? Array.from(element.getClientRects()) : [];
       }
@@ -34,9 +52,23 @@ source_matches:
       - getClientRects
 
   - match: |
+      function getDocumentRect(html){let scroll=getNodeScroll(html),body=html.ownerDocument.body,width=max(html.scrollWidth,html.clientWidth,body.scrollWidth,body.clientWidth),height=max(html.scrollHeight,html.clientHeight,body.scrollHeight,body.clientHeight),x=-scroll.scrollLeft+getWindowScrollBarX(html),y=-scroll.scrollTop; STMT_LIST; }
+    bindings:
+      - getDocumentRect
+
+  - match: |
       var SCROLLBAR_MAX = 25;
     bindings:
       - SCROLLBAR_MAX
+
+  - match: |
+      function getViewportRect(element,strategy,rootBoundary){ rootBoundary===void 0&&(rootBoundary="viewport"); STMT_LIST; }
+      function getInnerBoundingClientRect(element,strategy){ STMT_LIST; }
+      function getClientRectFromClippingAncestor(element,clippingAncestor,strategy){ let rect; STMT_LIST; }
+    bindings:
+      - getViewportRect
+      - getInnerBoundingClientRect
+      - getClientRectFromClippingAncestor
 
   - match: |
       function getClippingElementAncestors(element, cache) {
@@ -47,12 +79,22 @@ source_matches:
       - getClippingElementAncestors
 
   - match: |
+      function getClippingRect(_ref){let{element:element,boundary:boundary,rootBoundary:rootBoundary,strategy:strategy}=_ref,clippingAncestors=[...boundary==="clippingAncestors"?isTopLayer(element)?[]:getClippingElementAncestors(element,this._c):[].concat(boundary),rootBoundary],firstRect=getClientRectFromClippingAncestor(element,clippingAncestors[0],strategy),top=firstRect.top,right=firstRect.right,bottom=firstRect.bottom,left=firstRect.left; STMT_LIST; }
+    bindings:
+      - getClippingRect
+
+  - match: |
       function getDimensions(element) {
         let { width: width, height: height } = getCssDimensions(element);
         return { width: width, height: height };
       }
     bindings:
       - getDimensions
+
+  - match: |
+      function getRectRelativeToOffsetParent(element,offsetParent,strategy){let isOffsetParentAnElement=isHTMLElement(offsetParent),documentElement=getDocumentElement(offsetParent),isFixed=strategy==="fixed",rect=getBoundingClientRect(element,!0,isFixed,offsetParent),scroll={scrollLeft:0,scrollTop:0},offsets=createCoords(0); STMT_LIST; }
+    bindings:
+      - getRectRelativeToOffsetParent
 
   - match: |
       function isStaticPositioned(element) {
@@ -72,11 +114,21 @@ source_matches:
       - getOffsetParent
 
   - match: |
+      var getElementRects = async function(data){let getOffsetParentFn=this.getOffsetParent||getOffsetParent,getDimensionsFn=this.getDimensions,floatingDimensions=await getDimensionsFn(data.floating);return{reference:getRectRelativeToOffsetParent(data.reference,await getOffsetParentFn(data.floating),data.strategy),floating:{x:0,y:0,width:floatingDimensions.width,height:floatingDimensions.height}}};
+    bindings:
+      - getElementRects
+
+  - match: |
       function isRTL(element) {
         return getComputedStyle(element).direction === "rtl";
       }
     bindings:
       - isRTL
+
+  - match: |
+      var platform = {convertOffsetParentRelativeRectToViewportRelativeRect:convertOffsetParentRelativeRectToViewportRelativeRect,getDocumentElement:getDocumentElement,getClippingRect:getClippingRect,getOffsetParent:getOffsetParent,getElementRects:getElementRects,getClientRects:getClientRects,getDimensions:getDimensions,getScale:getScale,isElement:isElement,isRTL:isRTL};
+    bindings:
+      - platform
 
   - match: |
       function rectsAreEqual(a, b) {
@@ -91,6 +143,14 @@ source_matches:
     bindings:
       - rectsAreEqual
       - observeMove
+
+  - match: |
+      function autoUpdate(reference,floating,update,options){ options===void 0&&(options={}); STMT_LIST; }
+      var offset = coreOffset;
+    bindings:
+      - autoUpdate
+      - local: offset
+        name: floatingDomOffset
 
   - match: |
       var shift = coreShift,
@@ -109,3 +169,12 @@ source_matches:
         name: floatingDomHide
       - local: arrow
         name: floatingDomArrow
+
+  - match: |
+      var limitShift = coreLimitShift,
+        computePosition = (reference,floating,options)=>{let cache=new Map,mergedOptions=options??{},platformWithCache={...domPlatform,...mergedOptions.platform,_c:cache};return coreComputePosition(reference,floating,{...mergedOptions,platform:platformWithCache})};
+    bindings:
+      - local: limitShift
+        name: floatingDomLimitShift
+      - local: computePosition
+        name: floatingDomComputePosition

@@ -42,12 +42,23 @@ source_matches:
         name: floatingCoreHide
 
   - match: |
+      var originSides = new Set(["left","top"]);
+      async function convertValueToCoords(state,options){ STMT_LIST; }
+    bindings:
+      - originSides
+      - convertValueToCoords
+
+  - match: |
       var offset = AST_CONTAINS_STRING("offset"),
         shift = AST_CONTAINS_STRING("shift"),
         limitShift = AST_CONTAINS_STRING("number"),
         size = AST_CONTAINS_STRING("size");
     bindings:
+      - local: offset
+        name: floatingCoreOffset
       - local: shift
         name: floatingCoreShift
+      - local: limitShift
+        name: floatingCoreLimitShift
       - local: size
         name: floatingCoreSize

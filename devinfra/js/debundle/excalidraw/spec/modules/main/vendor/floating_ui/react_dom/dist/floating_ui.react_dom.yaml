@@ -19,10 +19,25 @@ source_matches:
         return Math.round(value * dpr) / dpr;
       }
     bindings:
+      - local: React
+        name: floatingReactDomReact
+      - local: import_react
+        name: floatingReactDomImport_react
+      - local: ReactDOM
+        name: floatingReactDomReactDOM
+      - isClient
       - noop
+      - index
       - deepEqual
       - getDPR
       - roundByDPR
+
+  - match: |
+      function useLatestRef(value){let ref=Et.useRef(value);return index(()=>{ref.current=value}),ref}
+      function useFloating(options){ options===void 0&&(options={}); STMT_LIST; }
+    bindings:
+      - useLatestRef
+      - useFloating
 
   - match: |
       var arrow$1 = AST_CONTAINS_STRING("arrow"),
@@ -53,8 +68,12 @@ source_matches:
       };
     bindings:
       - arrow$1
+      - local: offset
+        name: floatingReactDomOffset
       - local: shift
         name: floatingReactDomShift
+      - local: limitShift
+        name: floatingReactDomLimitShift
       - local: flip
         name: floatingReactDomFlip
       - local: size
