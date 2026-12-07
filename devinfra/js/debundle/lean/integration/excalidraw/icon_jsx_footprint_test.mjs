@@ -74,38 +74,85 @@ const declaration = (index) => `var ${source(units[index].node.declarations[0])}
 const initialization = source(units[675].node);
 assert.equal(units[675].node.expression.expressions[0].arguments[1].value, "rg");
 const icon = units[682].node.declarations[0].id.name;
-function wholeIcon(advance, ...preloads) {
-  const entry = path.join(tmp, "icon.mjs");
+const icons = units.slice(682, 861).map(({ node }) => node.declarations[0].id.name);
+const iconInitializers = [677, 678, 679, 680, 681, ...icons.map((_, index) => 682 + index)].map(declaration);
+
+function wholeIcons(advance, ...preloads) {
+  const entry = path.join(tmp, "icons.mjs");
   writeFileSync(
     entry,
     [
       ...imports,
-      ...[16, 17, 332, 674, 679, 680].map(declaration),
-      ...(advance ? [declaration(682), initialization] : [initialization, declaration(682)]),
-      `export const result = [${icon}.type, ${icon}.props.viewBox, ${icon}.props.className,
-      ${icon}.props.children.type, ${icon}.props.children.props.children.length];`,
+      ...[5, 6, 16, 17, 331, 332, 674].map(declaration),
+      ...(advance ? [...iconInitializers, initialization] : [initialization, ...iconInitializers]),
+      `export const plus = [${icon}.type, ${icon}.props.viewBox, ${icon}.props.className,
+        ${icon}.props.children.type, ${icon}.props.children.props.children.length];`,
+      `const values = [${icons.join(",")}];
+       export const classes = values.map(value => value.props?.className ?? null);
+       export const keys = values.map(value => Object.hasOwn(value, "key") ? value.key : null);
+       export const memoNames = values.map(value => value.displayName ?? null);`,
     ].join("\n")
   );
-  return observeModule(entry, ...preloads);
+  const observed = observeModule(entry, ...preloads);
+  assert.equal(observed.error, undefined);
+  assert.equal(observed.output, "");
+  return observed.exports;
 }
-const normal = { output: "", exports: { result: ["svg", "0 0 24 24", "", "g", 5] } };
-assert.deepEqual(wholeIcon(false), normal);
-assert.deepEqual(wholeIcon(true), normal);
+const normal = wholeIcons(false);
+assert.deepEqual(normal.plus, ["svg", "0 0 24 24", "", "g", 5]);
+assert.deepEqual(wholeIcons(true), normal);
 
 // The field helper uses defineProperty when the name already exists. A
 // permitted host wrapper can change the prototype during the crossed unit.
-const preload = path.join(tmp, "static-field-host.mjs");
-writeFileSync(
-  preload,
+function duringShapeCache(name, setup, update) {
+  const preload = path.join(tmp, name + ".mjs");
+  writeFileSync(
+    preload,
+    `
+    const define = Object.defineProperty;
+    define(Function.prototype, "rg", { value: 0, configurable: true });
+    ${setup}
+    Object.defineProperty = function (target, key, descriptor) {
+      if (key === "rg" && typeof target === "function") { ${update} }
+      return define(target, key, descriptor);
+    };
   `
-  const define = Object.defineProperty;
-  define(Function.prototype, "rg", { value: 0, configurable: true });
-  Object.defineProperty = function (target, key, descriptor) {
-    if (key === "rg" && typeof target === "function")
-      define(Object.prototype, "mirror", { value: true, configurable: true });
-    return define(target, key, descriptor);
-  };
-`
+  );
+  const original = wholeIcons(false, preload);
+  assert.deepEqual(wholeIcons(true, preload), normal);
+  return original;
+}
+const mirrored = duringShapeCache("mirror", "", 'define(Object.prototype, "mirror", { value: true });');
+assert.deepEqual(mirrored.plus, ["svg", "0 0 24 24", "rtl-mirror", "g", 5]);
+assert.equal(mirrored.classes.filter((name, index) => name !== normal.classes[index]).length, 158);
+
+// An inherited JSX key changes the element values, including the two SVG
+// producers that call JSX directly and the icons with their own mirror option.
+const keyed = duringShapeCache("element-key", "", 'define(Object.prototype, "key", { value: "late-key" });');
+const hasNewKey = keyed.keys.map((key, index) => key === "late-key" && key !== normal.keys[index]);
+assert.equal(hasNewKey.filter(Boolean).length, 162);
+
+// The interop helper calls getOwnPropertyNames on React's exports at unit 331.
+// Replacing the writable memo method later changes the 17 memo results.
+const memo = duringShapeCache(
+  "memo",
+  `
+    let react;
+    const names = Object.getOwnPropertyNames;
+    Object.getOwnPropertyNames = function (target) {
+      if (Object.hasOwn(target, "memo") && Object.hasOwn(target, "createContext")) react = target;
+      return names(target);
+    };
+  `,
+  `
+    const original = react.memo;
+    react.memo = function (...args) {
+      const component = Reflect.apply(original, this, args);
+      component.displayName = "late-memo";
+      return component;
+    };
+  `
 );
-assert.deepEqual(wholeIcon(false, preload).exports.result, ["svg", "0 0 24 24", "rtl-mirror", "g", 5]);
-assert.deepEqual(wholeIcon(true, preload), normal);
+const hasNewName = memo.memoNames.map((name, index) => name === "late-memo" && name !== normal.memoNames[index]);
+assert.equal(hasNewName.filter(Boolean).length, 17);
+assert.ok(hasNewKey.every((changed, index) => changed !== hasNewName[index]));

@@ -58,6 +58,17 @@ Checking just JSX's `key` and `ref` cannot justify this move. The wrapper reads
 `mirror` when destructuring its options. Even within JSX, `{ key: undefined }`
 takes the props-copy branch and `{}` reuses its input in an ordinary realm.
 
+The same test executes the entire contiguous group, editor 682–860, on both
+sides of 675. The inherited `mirror` changes 158 SVG class names. A separate
+inherited `key` changes the own element keys of all 162 JSX results, including
+the two direct JSX producers. The remaining 17 initializers call
+`React.memo`. An interop wrapper for `Object.getOwnPropertyNames` can retain
+React's exports at 331. Replacing its writable `memo` during 675 gives each of
+those 17 results a different display name. The controls check the two sets are
+disjoint and cover all 179 declarations. This comparison concerns initialization
+across 675 in the pinned slice. It leaves open placements that preserve that
+order.
+
 The strict nine-chunk replay used the authored members, renames, import
 priorities and production host promises. Moving all 179 remaining icons to the
 icons module, or to a new module last in the editor import order, reached the
