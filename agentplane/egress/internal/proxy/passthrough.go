@@ -151,7 +151,7 @@ func validatePassthroughTargets(targets []string) error {
 
 // Only fixed categories leave the proxy; raw errors can contain internal addresses.
 func setConnectDetail(w http.ResponseWriter, stage, cause string) {
-	w.Header().Set(diagnostics.DetailHeader, diagnostics.Detail(stage, cause))
+	w.Header().Set(diagnostics.DetailHeader, diagnostics.EncodeDetail(stage, cause))
 }
 
 func connectCause(err error) string {

@@ -1,15 +1,14 @@
 // Package diagnostics defines the egress proxy's CONNECT refusal headers.
 package diagnostics
 
+import "encoding/json"
+
 const (
-	DecisionHeader  = "X-Agentplane-Egress"
-	DetailHeader    = "X-Agentplane-Egress-Detail"
-	SidecarHeader   = "X-Agentplane-Egress-Sidecar"
-	ReasonMarker    = "reason="
-	DeniedMarker    = "denied; " + ReasonMarker
-	StageMarker     = "stage="
-	CauseMarker     = "cause="
-	DetailSeparator = "; "
+	DecisionHeader = "X-Agentplane-Egress"
+	DetailHeader   = "X-Agentplane-Egress-Detail"
+	SidecarHeader  = "X-Agentplane-Egress-Sidecar"
+	ReasonMarker   = "reason="
+	DeniedMarker   = "denied; " + ReasonMarker
 
 	PolicyCheck              = "policy-check"
 	DestinationResolution    = "destination-resolution"
@@ -27,7 +26,18 @@ const (
 	HostUnresolved     = "host-unresolved"
 )
 
-// Detail formats the central proxy's bounded, non-sensitive failure categories.
-func Detail(stage, cause string) string {
-	return StageMarker + stage + DetailSeparator + CauseMarker + cause
+// ConnectDetail is the JSON schema for the central proxy's CONNECT failure header.
+// Stage and Cause are bounded, non-sensitive categories; unknown values are reserved for future use.
+type ConnectDetail struct {
+	Stage string `json:"stage"`
+	Cause string `json:"cause"`
+}
+
+// EncodeDetail serializes the two string fields, which cannot fail JSON marshaling.
+func EncodeDetail(stage, cause string) string {
+	encoded, err := json.Marshal(ConnectDetail{Stage: stage, Cause: cause})
+	if err != nil {
+		panic(err)
+	}
+	return string(encoded)
 }

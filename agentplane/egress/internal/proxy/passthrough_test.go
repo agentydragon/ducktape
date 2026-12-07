@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -245,7 +246,11 @@ func TestPassthroughRefusedDialReturnsSafeDetails(t *testing.T) {
 	if response.StatusCode != http.StatusBadGateway || response.Header.Get(deniedHeader) != "denied; reason=unavailable" {
 		t.Fatalf("CONNECT = %s, %s", response.Status, response.Header.Get(deniedHeader))
 	}
-	if detail := response.Header.Get(diagnostics.DetailHeader); detail != "stage=destination-connect; cause=connection-refused" {
-		t.Fatalf("detail = %q", detail)
+	var detail diagnostics.ConnectDetail
+	if err := json.Unmarshal([]byte(response.Header.Get(diagnostics.DetailHeader)), &detail); err != nil {
+		t.Fatalf("invalid JSON detail: %v", err)
+	}
+	if detail.Stage != diagnostics.DestinationConnect || detail.Cause != diagnostics.ConnectionRefused {
+		t.Fatalf("detail = %+v", detail)
 	}
 }

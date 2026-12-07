@@ -402,8 +402,8 @@ func TestWorkloadRouteReasonKeepsCentralProxyFailureStage(t *testing.T) {
 
 func TestWorkloadConnectRefusalForwardsCentralDiagnostics(t *testing.T) {
 	for _, tc := range []struct{ detail, want string }{
-		{"stage=destination-connect; cause=connection-refused", "stage=destination-connect; cause=connection-refused"},
-		{"stage=future-stage; cause=future-cause", "stage=future-stage; cause=future-cause"},
+		{`{"stage":"destination-connect","cause":"connection-refused"}`, `{"stage":"destination-connect","cause":"connection-refused"}`},
+		{`{"stage":"future-stage","cause":"future-cause"}`, `{"stage":"future-stage","cause":"future-cause"}`},
 	} {
 		headers := http.Header{}
 		headers.Set(diagnostics.DecisionHeader, "denied; reason=unavailable")

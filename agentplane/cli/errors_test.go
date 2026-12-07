@@ -244,7 +244,7 @@ func TestGRPCConnectRefusalShowsEgressDetailInTransportMessage(t *testing.T) {
 	if os.Getenv("AGENTPLANE_CLI_PROXY_CHILD") == "1" {
 		code, _, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_ACTIONS_URL")), "actions", "groups", "--json")
 		got := errorOf(t, stderr)
-		if code != invocation.ExitTransient || got.Reason == nil || *got.Reason != "workload-central-proxy-unavailable" || !strings.Contains(got.Message, "stage=destination-connect; cause=connection-refused") {
+		if code != invocation.ExitTransient || got.Reason == nil || *got.Reason != "workload-central-proxy-unavailable" || (!strings.Contains(got.Message, diagnostics.DestinationConnect) || !strings.Contains(got.Message, diagnostics.ConnectionRefused)) {
 			t.Fatalf("exit %d, error %+v; want CONNECT detail in transport message", code, got)
 		}
 		return
@@ -252,7 +252,7 @@ func TestGRPCConnectRefusalShowsEgressDetailInTransportMessage(t *testing.T) {
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(diagnostics.SidecarHeader, diagnostics.ReasonMarker+"workload-central-proxy-unavailable")
 		w.Header().Set(diagnostics.DecisionHeader, diagnostics.DeniedMarker+diagnostics.Unavailable)
-		w.Header().Set(diagnostics.DetailHeader, diagnostics.Detail(diagnostics.DestinationConnect, diagnostics.ConnectionRefused))
+		w.Header().Set(diagnostics.DetailHeader, diagnostics.EncodeDetail(diagnostics.DestinationConnect, diagnostics.ConnectionRefused))
 		w.WriteHeader(http.StatusBadGateway)
 	}))
 	defer proxy.Close()
