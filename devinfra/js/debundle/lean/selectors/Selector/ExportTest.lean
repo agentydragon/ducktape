@@ -70,6 +70,7 @@ def main : IO Unit := do
     logicalModule := "packages/Demo"
     placementModule := "packages/demo"
     selectorKind := .sourceMatches
+    selectorIndex := 0
     targets := #[{ entity := .export "Readable", targetBinding := some "local" }]
     selectorPreview := some "function local() { return local; }"
   }
@@ -132,6 +133,7 @@ def main : IO Unit := do
       logicalModule := "packages/demo"
       entity := .export "Widget"
       selectorKind := .sourceMatches
+      selectorIndex := 4
       targetBinding := none
       selectorPreview := some "class Widget { open() { STMT_LIST; } }"
       outcome := .noMatch #[{
@@ -146,6 +148,7 @@ def main : IO Unit := do
       logicalModule := "packages/demo"
       entity := .export "AnyFormatter"
       selectorKind := .binding
+      selectorIndex := 7
       targetBinding := none
       selectorPreview := some "function f() { return format(EXPR); }"
       outcome := .ambiguous #[{ bodyIndex := 0 }, { bodyIndex := 1 }] false #[{
@@ -157,6 +160,15 @@ def main : IO Unit := do
   let diagnosticJson := diagnosticReport.toJson.compress
   check (diagnosticJson.contains "nearest_unclaimed" && diagnosticJson.contains "differentiators" &&
     diagnosticJson.contains "string_literal") "selector diagnostic payloads did not survive JSON export"
+  let failureJson := diagnosticReport.failureDiagnosticsJson?.getD .null
+  let failureRows := (failureJson.getObjVal? "outcomes").toOption.bind (·.getArr?.toOption) |>.getD #[]
+  let failureAddresses := failureRows.map fun row =>
+    let exportName := (row.getObjVal? "placement").toOption.bind fun placement =>
+      (placement.getObjVal? "entity").toOption.bind fun entity =>
+        (entity.getObjValAs? String "export").toOption
+    (exportName.getD "", (row.getObjValAs? Nat "selector_index").toOption.getD 0)
+  check (failureAddresses == #[("AnyFormatter", 7), ("Widget", 4)])
+    "typed selector failures lost the authored selector indices"
   let diagnosticRows := (diagnosticReport.toRowsJson.getArr?).toOption.getD #[]
   check (diagnosticRows.all fun row =>
     (row.getObjValAs? String "severity").toOption == some "error" &&
@@ -167,6 +179,7 @@ def main : IO Unit := do
     logicalModule := "packages/demo"
     entity := .anonymousStatement 2
     selectorKind := .anonymousStatement
+    selectorIndex := 2
     targetBinding := none
     selectorPreview := none
     outcome := .resolved 8 none #[]

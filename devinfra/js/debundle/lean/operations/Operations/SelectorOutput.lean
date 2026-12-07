@@ -13,6 +13,13 @@ namespace EsmSplit.Approaches.Operations.SelectorOutput
 open EsmSplit.Approaches.Operations.SelectorCandidates
 open EsmSplit.Approaches.Operations.AuthoredSpec
 
+structure SelectorRefusal where
+  reason : String
+  selectorFailure : Option Json := none
+  deriving Inhabited
+
+instance : ToString SelectorRefusal := ⟨SelectorRefusal.reason⟩
+
 structure OwnershipSubsetModule where
   chunk : String
   /-- Canonical module path, matching `AuthoredSpec.canonicalModulePath`. -/
@@ -156,6 +163,7 @@ private def sourceEntityInfo (chunk : ChunkCandidates) (candidate : Candidate) :
     logicalModule := candidate.identity.modulePath
     placementModule := candidate.identity.canonicalModulePath
     selectorKind := selectorKind candidate.identity.kind
+    selectorIndex := candidate.identity.selectorIndex
     targets
     selectorPreview := some (sourceMatchPreview candidate.identity.selectorPreview)
     references
@@ -173,6 +181,7 @@ private def pinEntity (chunk : ChunkCandidates) (pin : PinnedMember) :
       logicalModule := pin.modulePath
       placementModule := pin.canonicalModulePath
       selectorKind := .binding
+      selectorIndex := pin.memberIndex
       targets := #[{ entity := .export pin.exportName }]
       selectorPreview := some (pinPreview pin)
     })
@@ -310,6 +319,7 @@ private def duplicateClaimRow? (settled : SettledChunk) : Except String (Option 
         logicalModule := claim.modulePath
         entity := claim.entity
         selectorKind := claim.selectorKind
+        selectorIndex := claim.selectorIndex
         targetBinding := claim.targetBinding
         selectorPreview := claim.selectorPreview
         outcome := .duplicateClaim claim.binding declaration {
@@ -465,6 +475,19 @@ private def exportPlacement (settled : SettledChunk) : Except String Selector.Ex
     settled.candidates.sourceIndex (settledEntities settled) (settledInfos settled)
     (settledResults settled)
 
+private def exportPlacementWithDiagnostics (settled : SettledChunk) :
+    Except SelectorRefusal Selector.Export.Placement := do
+  match exportPlacement settled with
+  | .ok placement => pure placement
+  | .error reason =>
+    let report ← (Selector.Export.buildOutcomeReport settled.candidates.program
+      settled.candidates.sourceIndex (settledEntities settled) (settledInfos settled)
+      (settledResults settled)).mapError fun reportError => { reason := reportError }
+    throw {
+      reason
+      selectorFailure := report.failureDiagnosticsJson?
+    }
+
 /-- Resolve candidates and construct the resolver-compatible typed output.
 `sourceSha256` is required because placements must fingerprint the exact bytes
 that produced the parsed program. -/
@@ -475,25 +498,30 @@ def resolveOutput (input : ChunkProgram) : Except String Selector.Export.Output 
     (settledEntities settled) (settledInfos settled) (settledResults settled)
   return { outcomes, placement := ← exportPlacement settled }
 
+/-- Resolve placement while retaining selector outcomes for the Operations
+rejection boundary. The ordinary placement APIs project this back to the
+existing reason string. -/
+def resolveChunkWithDiagnostics (input : ChunkProgram) (subset : Option OwnershipSubset := none) :
+    Except SelectorRefusal EsmSplit.Approaches.Operations.Resolved.Placement := do
+  let settled ← (settleChunk input).mapError fun reason => { reason }
+  rejectDuplicateBindingClaims settled |>.mapError fun reason => { reason }
+  let canonical ← exportPlacementWithDiagnostics settled
+  let placement ← match subset with
+    | none => pure canonical
+    | some subset =>
+      (exportSelectedPlacement settled subset).mapError fun reason => { reason }
+  return EsmSplit.Approaches.Operations.Resolved.Placement.fromSelector placement
+
 /-- Return a typed placement suitable for direct move construction. -/
 def resolveChunk (input : ChunkProgram) :
-    Except String EsmSplit.Approaches.Operations.Resolved.Placement := do
-  let settled ← settleChunk input
-  rejectDuplicateBindingClaims settled
-  return EsmSplit.Approaches.Operations.Resolved.Placement.fromSelector (← exportPlacement settled)
+    Except String EsmSplit.Approaches.Operations.Resolved.Placement :=
+  (resolveChunkWithDiagnostics input).mapError (·.reason)
 
 /-- Resolve the full authored context, then expose only the claims named by a
 typed selection. This mirrors the Rust ownership-subset view while keeping the
 placement in memory and leaving ordinary `--exclude` planning semantics alone. -/
 def resolveChunkSubset (input : ChunkProgram) (subset : OwnershipSubset) :
-    Except String EsmSplit.Approaches.Operations.Resolved.Placement := do
-  let settled ← settleChunk input
-  rejectDuplicateBindingClaims settled
-  -- Rust validates the complete canonical tree before it projects a subset.
-  -- Keep that fail-closed boundary so an omitted ambiguous or unresolved
-  -- selector cannot silently make an invalid authored tree look valid.
-  let _canonical ← exportPlacement settled
-  let placement ← exportSelectedPlacement settled subset
-  return EsmSplit.Approaches.Operations.Resolved.Placement.fromSelector placement
+    Except String EsmSplit.Approaches.Operations.Resolved.Placement :=
+  (resolveChunkWithDiagnostics input (some subset)).mapError (·.reason)
 
 end EsmSplit.Approaches.Operations.SelectorOutput
