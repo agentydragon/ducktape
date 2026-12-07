@@ -1,8 +1,8 @@
 import EsmSplit.CoreJS.LinkedPivotReads
 import EsmSplit.CoreJS.PrefixProjection
 
-/-! Which units the linked move check can use as a pivot. An adjacent exchange
-can use either unit as its pivot. -/
+/-! Which units the linked move check can use as a pivot. A window can also be
+exchanged by checking each crossed unit as a pivot in the reverse direction. -/
 
 namespace CoreJS
 

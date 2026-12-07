@@ -79,3 +79,32 @@ test("an enum IIFE cannot cross another observable action", () => {
   assert.equal(JSON.parse(run.stdout).status, "rejected");
   assert.equal(existsSync(out), false);
 });
+
+for (const [name, initializer, field] of [
+  ["string", 'e.enumMember = "label"', "enumMember"],
+  ["numeric reverse", 'e[e.enumMember = 731] = "label"', "731"],
+]) {
+  test(`advance a ${name} enum across two independent declarations with a live setter`, () => {
+    const source = [
+      'const first = "a";',
+      'const second = "b";',
+      `var Kind = (e => (${initializer}, e))(Kind || {});`,
+      `console.log(first, second, Object.hasOwn(Kind, "${field}"));`,
+    ].join("\n");
+    const { entry, out, run } = split(source, [2]);
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    const host = path.join(path.dirname(entry), "setter.mjs");
+    writeFileSync(host, `Object.defineProperty(Object.prototype, "${field}", { set(v) { console.log(v); } });`);
+    const before = observeModule(entry, host);
+    assert.deepEqual(before, { output: "label\na b false\n", exports: {} });
+    assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), before);
+  });
+}
+
+test("an enum cannot cross a local declaration that its initializer reads", () => {
+  const source = 'const first = "a"; const second = "b"; var Kind = (e => (e.member = second, e))(Kind || {});';
+  const { out, run } = split(source, [2]);
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.equal(JSON.parse(run.stdout).status, "rejected");
+  assert.equal(existsSync(out), false);
+});

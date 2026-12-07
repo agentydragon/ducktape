@@ -55,7 +55,7 @@ for (const [name, source] of [
   ],
   [
     "a local Symbol function",
-    'function Symbol() { return "brand"; } const state = {}; export const key = Symbol("brand");',
+    'function Symbol() { throw "local"; } console.log("before"); export const key = Symbol("brand");',
   ],
 ]) {
   test(`${name} stays under standard-globals`, () => {

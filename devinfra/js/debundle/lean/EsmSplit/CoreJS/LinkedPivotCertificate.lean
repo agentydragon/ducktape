@@ -888,14 +888,11 @@ private def checkSchedule (promises : List HostPromise) (ready : State World.pro
         match checkMove promises ready incoming prefixRev.reverse crossed suffix pivot with
         | .ok move => pure move
         | .error why => do
-          -- An adjacent exchange has two possible local pivots. The earlier
-          -- declaration may commute even if the later initializer calls user code.
-          match h : crossed with
-          | [earlier] =>
-            let .ok ⟨reverse⟩ := checkMove promises ready incoming prefixRev.reverse [pivot] suffix earlier |
-              throw why
-            pure ⟨by simpa only [h] using reverse.symm⟩
-          | _ => throw why
+          -- From the candidate order, move each crossed unit back ahead of the
+          -- pivot. Each inverse check sees the prefix left by the previous one.
+          let some ⟨reverse⟩ :=
+            checkRun? (checkMove promises ready incoming) prefixRev.reverse [pivot] suffix crossed | throw why
+          pure ⟨reverse.symm⟩
       let next ← checkSchedule promises ready incoming (pivot :: prefixRev) (crossed ++ suffix) rest
       return ⟨next.units, next.moves + 1, true && next.stops, by
           rw [split]
