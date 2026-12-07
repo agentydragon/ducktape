@@ -784,6 +784,12 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_array_concat",
+    srcs = ["EsmSplit/CoreJS/ArrayConcat.lean"],
+    deps = [":corejs_value"],
+)
+
+lean_library(
     name = "corejs_stable_intrinsic",
     srcs = ["EsmSplit/CoreJS/StableIntrinsic.lean"],
     deps = [":corejs_stable_intrinsic_descriptor"],
