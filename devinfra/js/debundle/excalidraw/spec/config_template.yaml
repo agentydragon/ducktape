@@ -197,3 +197,4 @@ import_order:
     - vendor/react_remove_scroll/dist/es2015/sideeffect
     - vendor/zustand/esm/index
     - vendor/babel/runtime/helpers/esm/extends
+    - vendor/jotai_scope/src/createisolation

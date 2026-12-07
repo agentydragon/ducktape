@@ -982,5 +982,10 @@
     "chunk": "main",
     "owner": "vendor/babel/runtime/helpers/esm/extends",
     "units": [634]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/jotai_scope/src/createisolation",
+    "units": [66]
   }
 ]
