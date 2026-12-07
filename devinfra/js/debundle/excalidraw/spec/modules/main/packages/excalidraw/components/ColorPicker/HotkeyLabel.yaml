@@ -3,3 +3,15 @@ source_matches:
       var shadeListReact = toESM(requireReact()), hotkeyLabelJsx = toESM(requireJsx()), shadeListJsx = toESM(requireJsx());
       var pickerColorListReact = toESM(requireReact()), pickerColorListJsx = toESM(requireJsx());
     bindings: [hotkeyLabelJsx]
+
+  - match: |
+      var JU = ({color:e,keyLabel:t,isCustomColor:a=!1,isShade:n=!1}) => EXPR;
+    bindings:
+      - local: JU
+        name: HotkeyLabel
+
+  - match: |
+      var Gx = AST_CONTAINS_BINDING(HotkeyLabel);
+    bindings:
+      - local: Gx
+        name: HotkeyLabel_default

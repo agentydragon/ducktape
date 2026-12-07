@@ -6,3 +6,9 @@ source_matches:
         buttonSeparatorJsx = toESM(requireJsx()),
         pickerReact = toESM(requireReact());
     bindings: [topPicksJsx]
+
+  - match: |
+      var qU = ({onChange:e,type:t,activeColor:a,topPicks:n}) => { let i; return EXPR; };
+    bindings:
+      - local: qU
+        name: TopPicks
