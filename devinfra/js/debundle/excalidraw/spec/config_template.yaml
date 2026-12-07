@@ -9,7 +9,7 @@ module_roots:
   locale_en: locale_en
   build_environment: build_environment
   package_runtime: package_runtime
-  chunk-BLPUKQJE: bundle_runtime
+  bundle_runtime: chunk-BLPUKQJE
 write_js_tree: true
 import_order:
   editor:
