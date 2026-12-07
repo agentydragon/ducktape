@@ -103,6 +103,11 @@ devinfra/js/debundle/excalidraw/spec/modules/main/packages/excalidraw/components
 # Vendor module directories mirror npm package names, which can contain dashes.
 devinfra/js/debundle/excalidraw/spec/modules/main/vendor/react-dom/** filename-conventions-ignored=true
 
+# Excalidraw vendor module paths mirror the published npm package names.
+devinfra/js/debundle/excalidraw/spec/modules/editor/vendor/fractional-indexing/** filename-conventions-ignored=true
+devinfra/js/debundle/excalidraw/spec/modules/editor/vendor/open-color/** filename-conventions-ignored=true
+devinfra/js/debundle/excalidraw/spec/modules/editor/vendor/perfect-freehand/** filename-conventions-ignored=true
+
 # Dotfiles/dotdirs follow their own naming conventions
 .* filename-conventions-ignored=true
 .*/** filename-conventions-ignored=true
