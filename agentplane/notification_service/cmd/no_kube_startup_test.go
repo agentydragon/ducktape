@@ -4,11 +4,8 @@ import (
 	"context"
 	"crypto/x509"
 	"errors"
-	"fmt"
-	"net"
 	"os"
 	"path/filepath"
-	"syscall"
 	"testing"
 	"time"
 
@@ -20,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health/grpc_health_v1"
@@ -77,13 +75,7 @@ func TestRunServesAuthenticatedNotificationsWithoutKubernetes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	grpcListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = grpcListener.Close() })
-	grpcAddress := grpcListener.Addr().String()
-	grpcFD := duplicateListenerFD(t, grpcListener)
+	grpcListener, grpcAddressFD := listenertest.InheritedTCP(t)
 	tokens := t.TempDir()
 	tokenFile := func(name string) string {
 		path := filepath.Join(tokens, name)
@@ -98,7 +90,7 @@ func TestRunServesAuthenticatedNotificationsWithoutKubernetes(t *testing.T) {
 	c.Namespace = noKubeTestNamespace
 	c.Host, c.HTTPPort = "127.0.0.1", 0
 	c.RPC = listener.Config{
-		ListenAddress: fmt.Sprintf("fd:%d", grpcFD),
+		ListenAddress: grpcAddressFD,
 		TLS:           &listener.TLS{CertFile: serving.CertFile, KeyFile: serving.KeyFile},
 		Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
 	}
@@ -131,7 +123,7 @@ func TestRunServesAuthenticatedNotificationsWithoutKubernetes(t *testing.T) {
 		}
 	})
 
-	connection, err := grpc.NewClient(grpcAddress, grpc.WithTransportCredentials(callerCredentials))
+	connection, err := grpc.NewClient(grpcListener.Addr().String(), grpc.WithTransportCredentials(callerCredentials))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,26 +164,4 @@ func setKubernetesUnavailable(t *testing.T) {
 	t.Setenv("KUBERNETES_SERVICE_HOST", "")
 	t.Setenv("KUBERNETES_SERVICE_PORT", "")
 	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "missing-kubeconfig"))
-}
-
-func duplicateListenerFD(t *testing.T, listener net.Listener) int {
-	t.Helper()
-	tcpListener, ok := listener.(*net.TCPListener)
-	if !ok {
-		t.Fatalf("listener %T is not a TCP listener", listener)
-	}
-	file, err := tcpListener.File()
-	if err != nil {
-		t.Fatal(err)
-	}
-	fd, dupErr := syscall.Dup(int(file.Fd()))
-	closeErr := file.Close()
-	if dupErr != nil {
-		t.Fatal(dupErr)
-	}
-	if closeErr != nil {
-		syscall.Close(fd)
-		t.Fatal(closeErr)
-	}
-	return fd
 }

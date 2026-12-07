@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"os"
@@ -11,7 +10,6 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -30,6 +28,7 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -332,39 +331,11 @@ func TestACallThatOutlastsTheConfiguredRequestTimeoutIsAbandoned(t *testing.T) {
 	}
 }
 
-func duplicateListenerFD(t *testing.T, listener net.Listener) int {
-	t.Helper()
-	tcpListener, ok := listener.(*net.TCPListener)
-	if !ok {
-		t.Fatalf("listener %T is not a TCP listener", listener)
-	}
-	file, err := tcpListener.File()
-	if err != nil {
-		t.Fatal(err)
-	}
-	fd, dupErr := syscall.Dup(int(file.Fd()))
-	closeErr := file.Close()
-	if dupErr != nil {
-		t.Fatal(dupErr)
-	}
-	if closeErr != nil {
-		syscall.Close(fd)
-		t.Fatal(closeErr)
-	}
-	return fd
-}
-
 func TestRunServesTheReadAPIAndTheIngressOnOneConfiguredListener(t *testing.T) {
-	readerListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { readerListener.Close() })
-	readerAddress := readerListener.Addr().(*net.TCPAddr)
-	readerFD := duplicateListenerFD(t, readerListener)
+	readerListener, readerAddressFD := listenertest.InheritedTCP(t)
 	ca := peertlstesting.NewCA(t)
 	c := svidConfig(t, ca)
-	c.RPC.ListenAddress = fmt.Sprintf("fd:%d", readerFD)
+	c.RPC.ListenAddress = readerAddressFD
 	// The PolicyService is never dialed successfully; the view only starts.
 	policyClient := ca.Issue(t, peertls.HistoryIngressURI)
 	c.PolicyService = identitycache.Peer{Target: "127.0.0.1:1", TLS: peertls.ClientTLS{
@@ -378,7 +349,7 @@ func TestRunServesTheReadAPIAndTheIngressOnOneConfiguredListener(t *testing.T) {
 		cancel()
 		<-served
 	})
-	readTarget := net.JoinHostPort("127.0.0.1", strconv.Itoa(readerAddress.Port))
+	readTarget := readerListener.Addr().String()
 	clientTLS := peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.HistoryIngressURI}
 	security, err := clientTLS.Credentials()
 	if err != nil {
