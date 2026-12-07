@@ -503,10 +503,9 @@ integration app
                                                                model traffic through egress
 ```
 
-Kubernetes is the sandbox inventory, including a compact annotation holding its live preset
-association plus explicit thread-default edits; the runner holds the live session;
-PostgreSQL holds the raw event archive and materialized fold that outlives the sandbox. Preset definitions remain app
-configuration, and each launch sends only resolved concrete fields to the runtime.
+Environments owns Sandbox inventory and reconciles workloads in Kubernetes. A Sandbox carries its
+preset label; the app resolves Session defaults from its configured catalog at launch. History
+retains the event archive and Thread projection after a Sandbox is deleted.
 
 ## External-client consent
 
