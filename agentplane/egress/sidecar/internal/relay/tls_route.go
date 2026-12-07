@@ -2,6 +2,7 @@ package relay
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -17,6 +18,23 @@ func (s *sidecar) routeEstablishmentContext(ctx context.Context) (context.Contex
 	return context.WithTimeout(ctx, max(10*time.Second, s.config.Proxy.connectLimits().HandshakeTimeout))
 }
 
+// routeFailure carries a safe stage name; the wrapped cause stays in operator logs.
+type routeFailure struct {
+	reason string
+	cause  error
+}
+
+func (e *routeFailure) Error() string { return e.reason + ": " + e.cause.Error() }
+func (e *routeFailure) Unwrap() error { return e.cause }
+
+func workloadRouteReason(err error) string {
+	var failure *routeFailure
+	if errors.As(err, &failure) {
+		return failure.reason
+	}
+	return "workload-upstream-request-failed"
+}
+
 // dialRouteTunnel opens a CONNECT tunnel through the central proxy, authenticated by the hop SVID.
 func (s *sidecar) dialRouteTunnel(ctx context.Context, target string) (net.Conn, error) {
 	ctx, cancel := s.routeEstablishmentContext(ctx)
@@ -25,11 +43,27 @@ func (s *sidecar) dialRouteTunnel(ctx context.Context, target string) (net.Conn,
 	rewriteRequest(request)
 	connection, err := s.proxyHop.transport.dial(ctx, s.proxyHop.address)
 	if err != nil {
-		return nil, err
+		return nil, &routeFailure{reason: "workload-central-proxy-connection-failed", cause: err}
 	}
 	tunnel, err := httpconnect.Open(ctx, connection, target, request.Header, s.config.Proxy.connectLimits())
 	if err != nil {
-		return nil, fmt.Errorf("central proxy CONNECT: %w", err)
+		return nil, centralConnectFailure(err)
 	}
 	return tunnel, nil
+}
+
+func centralConnectFailure(err error) error {
+	reason := "workload-central-proxy-connect-failed"
+	var refusal *httpconnect.RefusedError
+	if errors.As(err, &refusal) {
+		reason = "workload-central-proxy-connect-refused"
+		// The central proxy is trusted, but relay only known, non-sensitive reasons.
+		switch refusal.Response.Header.Get("X-Agentplane-Egress") {
+		case "denied; reason=unavailable":
+			reason = "workload-central-proxy-unavailable"
+		case "denied; reason=host-unresolved":
+			reason = "workload-central-proxy-host-unresolved"
+		}
+	}
+	return &routeFailure{reason: reason, cause: fmt.Errorf("central proxy CONNECT: %w", err)}
 }
