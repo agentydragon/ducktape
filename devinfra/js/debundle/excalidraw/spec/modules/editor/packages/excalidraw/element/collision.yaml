@@ -29,6 +29,7 @@ source_matches:
     bindings:
       - local: selected
         name: hitElementBoundingBoxOnly
+      - hitElementItself
 
   - match: |
       var hitElementBoundText = (x, y, textShape) =>
@@ -49,3 +50,13 @@ source_matches:
       };
     bindings:
       - intersectRectanguloidWithLineSegment
+
+  - match: |
+      var intersectEllipseWithLineSegment = (element, segment, offset = 0) => {
+        STMT_LIST;
+        return ellipseLineIntersectionPoints(
+          ellipse(center, element.width / 2 + offset, element.height / 2 + offset),
+          line(rotatedA, rotatedB),
+        ).map(point => pointRotateRads(point, center, element.angle));
+      };
+    bindings: [intersectEllipseWithLineSegment]
