@@ -92,18 +92,34 @@ structure TraceUnitReport where
   ordinal : FileUnitOrdinal
   declarations : List String
   node : ESTree.TopLevel
+  /-- This row allocates a template object; the source statement itself has not run. -/
+  templatePart : Option Nat := none
   deriving BEq
 
-private def GraphState.traceUnitReport (state : GraphState) (unit : LinkedUnit) :
-    Except String TraceUnitReport := do
-  let id := GraphUnitId.ofNat unit.id
-  let source ← state.locateUnitSource id
+/-- Only rows of the installed, model-only provider use a template site as
+their source location. An unmapped ordinary unit is still an error. -/
+private def GraphState.templateLocations (state : GraphState) :
+    Except String (Std.HashMap Nat LinkedInput.TemplateSite) := do
+  let some provider := state.installed.find templateProviderName | return {}
+  let sites := Std.HashMap.ofList (state.templates.map fun site => (site.binding, site))
+  let mut locations : Std.HashMap Nat LinkedInput.TemplateSite := {}
+  for (id, stmt) in provider.body do
+    let .decl .const name _ := stmt | throw "unexpected template provider row"
+    let some site := sites[name]? | throw s!"no source site for template provider binding {name}"
+    locations := locations.insert id site
+  return locations
+
+private def GraphState.traceUnitReport (state : GraphState) (sites : Std.HashMap Nat LinkedInput.TemplateSite)
+    (unit : LinkedUnit) : Except String TraceUnitReport := do
+  let site := sites[unit.id]?
+  let source ← state.locateUnitSource (GraphUnitId.ofNat ((site.map (·.unit)).getD unit.id))
   return {
-    id,
-    module := source.module,
-    ordinal := source.ordinal,
-    declarations := Lower.topDefs source.node.item,
-    node := source.node,
+    id := GraphUnitId.ofNat unit.id
+    module := source.module
+    ordinal := source.ordinal
+    declarations := Lower.topDefs source.node.item
+    node := source.node
+    templatePart := site.map (·.part)
   }
 
 /-- The completed source prefix and, when evaluation stops, the actionable
@@ -123,6 +139,7 @@ def GraphState.reportTrace (state : GraphState) (units : List LinkedUnit) (trace
     | .stopped count _ unit _ => (count, some unit)
   if count > units.length then
     throw "trace completed count exceeds the schedule"
+  let sites ← state.templateLocations
   let failed ← match failedUnit with
     | none =>
       if count != units.length then
@@ -133,8 +150,8 @@ def GraphState.reportTrace (state : GraphState) (units : List LinkedUnit) (trace
         throw "trace stopped without a failing scheduled unit"
       unless expected.id == unit.id do
         throw "trace stopped at a unit outside the completed prefix"
-      some <$> state.traceUnitReport unit
-  let completed ← (units.take count).mapM state.traceUnitReport
+      some <$> state.traceUnitReport sites unit
+  let completed ← (units.take count).mapM (state.traceUnitReport sites)
   return { completed := completed.toArray, failed }
 
 end EsmSplit.Approaches.Operations
