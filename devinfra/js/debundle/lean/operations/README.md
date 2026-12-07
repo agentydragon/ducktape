@@ -293,8 +293,12 @@ ahead when Lean knows the value in both schedules
 to its own data property, and the last lookup must return a primitive literal.
 For a two-hop read, the first property must hold a second record literal with
 distinct static keys. The proof substitutes the same value at the same evaluator
-depth in both schedules. A write or opaque call between the record and the read
-invalidates the recorded facts. Under `standard-globals`, an intervening
+depth in both schedules. For a refused read with one receiver, the checker can
+keep a flat record's primitive fields across an effectful call. It checks
+that the binding and new record belong to the same region, that the initial
+heap and host have no references into it from outside, and that intervening
+units cannot access it. A closure that escapes with the binding prevents this
+proof. Under `standard-globals`, an intervening
 `new Set([o.k])` can preserve those facts. Lean checks the arguments against
 the actual prefix, then uses the intrinsic constructor’s heap effect on
 normal completion. The constructor still runs its iterator and adder checks.

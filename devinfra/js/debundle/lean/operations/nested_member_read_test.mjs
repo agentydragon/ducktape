@@ -192,3 +192,39 @@ test("forget the record after its data descriptor is replaced following a promis
   const source = `${setInput} ${construct} Object.defineProperty(table, 'large', { get() { return 'changed'; } }); ${choose}`;
   assert.equal(checkMove(source, [0, 3], 1, stableSet).status, "rejected");
 });
+
+const flatTable = "const table = { first: 'one', second: 'two' };";
+const readRows = "const rows = [[table.first], [table.second]]; export { rows };";
+
+test("a nested own read crosses a host call isolated from the table", () => {
+  const { entry, operation, out } = stageMove(`${flatTable} report(0); ${readRows}`, [0, 2]);
+  const verdict = run([entry, operation, out], 0);
+  assert.equal(verdict.status, "accepted");
+  const original = observeModule(entry, host);
+  assert.deepEqual(original, { output: "[0]\n", exports: { rows: [["one"], ["two"]] } });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);
+});
+
+test("a host call can invoke an escaped closure that changes the table", () => {
+  const source = `${flatTable} remember(() => { table.second = "changed"; }); notify(); ${readRows}`;
+  const { entry, operation, out } = stageMove(source, [0, 3]);
+  const preload = path.join(path.dirname(entry), "callback.mjs");
+  writeFileSync(
+    preload,
+    "let saved; globalThis.remember = callback => { saved = callback; }; globalThis.notify = () => saved();"
+  );
+  assert.deepEqual(observeModule(entry, preload), { output: "", exports: { rows: [["one"], ["changed"]] } });
+  assert.equal(run([entry, operation, out], 1).status, "rejected");
+  assert.equal(existsSync(out), false);
+});
+
+test("a host call can reach the table through a closure installed at link time", () => {
+  const source = `function change() { table.second = "changed"; } ${flatTable} report(change); ${readRows}`;
+  const { entry, operation, out } = stageMove(source, [1, 3]);
+  const preload = path.join(path.dirname(entry), "invoke.mjs");
+  writeFileSync(preload, "globalThis.report = callback => callback();");
+  assert.deepEqual(observeModule(entry, preload), { output: "", exports: { rows: [["one"], ["changed"]] } });
+  const refusal = run([entry, operation, out], 1);
+  assert.equal(refusal.refusal.scheduleFailure.obligationCode, "structural_non_local_allocation");
+  assert.equal(existsSync(out), false);
+});

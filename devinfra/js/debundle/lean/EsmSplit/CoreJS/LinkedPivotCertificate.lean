@@ -581,7 +581,7 @@ private def checkDirectMove (promises : List HostPromise) (ready : State World.p
             readsAgree (suffix := original suffix) reads checks.down region0 done⟩
     | none =>
       throw
-        (.coded .nonLocalAllocation s!"unit {pivot.unit.id} is not a local allocating declaration")
+        (.coded (.nonLocalAllocation pivot.unit.id) s!"unit {pivot.unit.id} is not a local allocating declaration")
   let some ⟨done⟩ :=
       (if h : completionChecked promises ready [] pivot.unit = true then some (PLift.up h)
         else none) | throw notCompleted
@@ -1205,21 +1205,32 @@ def checkLinkedSchedules (promises : List HostPromise) {source candidate : Progr
           | .decl _ _ (.unary .toString _) => true
           | _ => false) do
       throw why
-    let project (units : List LinkedUnit) (keepOriginal : Std.HashSet Nat) :=
-      PrefixProjection.prepareAtOrAbove true promises recordPivots before.ready units
-        (keepOriginal := keepOriginal)
-    let sourceProjection := project sourceUnits {}
-    let candidateProjection := project candidateUnits {}
-    let keepOriginal := unmatchedUnitIds sourceProjection.1 candidateProjection.1
-    let ⟨beforeUnits, beforeBound, ⟨left⟩⟩ :=
-      if keepOriginal.isEmpty then sourceProjection else project sourceUnits keepOriginal
-    let ⟨afterUnits, afterBound, ⟨right⟩⟩ :=
-      if keepOriginal.isEmpty then candidateProjection else project candidateUnits keepOriginal
-    let ⟨count, stops, ⟨middle⟩⟩ ← checkRuns promises before.ready incoming beforeUnits afterUnits
-    return finishProjected before after initial sameExports beforeUnits afterUnits (max beforeBound afterBound)
-      (fun w hw display n hn => left w hw display n (by simpa using (Nat.le_trans (Nat.le_max_left _ _) hn)))
-      (fun w hw display n hn => right w hw display n (by simpa using (Nat.le_trans (Nat.le_max_right _ _) hn)))
-      count stops middle
+    let projected (leftReceiver rightReceiver : Option (PrefixProjection.RecordReceiver before.ready)) : Except StructuralRefusal (ScheduleResult promises source candidate) := do
+      let project (units : List LinkedUnit) (keepOriginal : Std.HashSet Nat) receiver :=
+        PrefixProjection.prepareAtOrAbove true promises recordPivots before.ready units
+          (keepOriginal := keepOriginal) (receiver := receiver)
+      let sourceProjection := project sourceUnits {} leftReceiver
+      let candidateProjection := project candidateUnits {} rightReceiver
+      let keepOriginal := unmatchedUnitIds sourceProjection.1 candidateProjection.1
+      let ⟨beforeUnits, beforeBound, ⟨left⟩⟩ :=
+        if keepOriginal.isEmpty then sourceProjection else project sourceUnits keepOriginal leftReceiver
+      let ⟨afterUnits, afterBound, ⟨right⟩⟩ :=
+        if keepOriginal.isEmpty then candidateProjection else project candidateUnits keepOriginal rightReceiver
+      let ⟨count, stops, ⟨middle⟩⟩ ← checkRuns promises before.ready incoming beforeUnits afterUnits
+      return finishProjected before after initial sameExports beforeUnits afterUnits (max beforeBound afterBound)
+        (fun w hw display n hn => left w hw display n (by simpa using (Nat.le_trans (Nat.le_max_left _ _) hn)))
+        (fun w hw display n hn => right w hw display n (by simpa using (Nat.le_trans (Nat.le_max_right _ _) hn)))
+        count stops middle
+    match projected none none with
+    | .ok result => return result
+    | .error reason =>
+      let some (.nonLocalAllocation pivot) := reason.reasonCode | throw reason
+      let receiver := PrefixProjection.recordReceiver? before.ready incoming
+      let left := receiver sourceUnits pivot
+      let right := receiver candidateUnits pivot
+      if left.isNone && right.isNone then throw reason
+      let .ok result := projected left right | throw reason
+      return result
 
 def checkStructuralSchedule (promises : List HostPromise) (source candidate : Program)
     (recordPivots : Std.HashSet Nat) (exactProjectedSwap := false) :

@@ -188,18 +188,8 @@ theorem isolated_cellAt {w : World} {q n : Nat} (hq : q ≠ 0) {u : LinkedUnit}
     (safe : IsolatedUnit q u) {s t : State w} {f : Flow} (access : Access [] (Outside q) s)
     (run : runUnit n u.env u.id u.stmt s = .ok f t) {c : Addr} (hc : c.region = q) :
     t.cellAt c = s.cellAt c := by
-  have frame :=
-    (evaluatorFrames w hq (R := fun _ => False) (fun _ _ h => h) n).stmt [] _ u.stmt safe.2
-  rw [capture_faithful n u.env u.stmt u.stmt.free (fun _ h => h)] at frame
-  obtain ⟨v, hv, rfl⟩ := runUnit_ok run
-  have keeps := frame.preserves { s with region := u.id + 1 }
-    ⟨access.handed, access.supplied, fun src dst hsrc edge => by
-      cases edge with
-      | obj ho hm => exact access.closed _ _ hsrc (.obj ho hm)
-      | cell hc' hm => exact access.closed _ _ hsrc (.cell hc' hm)⟩ ⟨safe.1, trivial⟩
-  rw [hv] at keeps
-  change (v.cells[c.region]?).bind (·[c.index]?) = (s.cells[c.region]?).bind (·[c.index]?)
-  rw [hc, keeps.cells]
+  obtain ⟨_, _, cells⟩ := isolated_rows hq safe access run
+  simp only [State.cellAt, hc, cells]
 
 /-- A completed declaration whose initializer only allocates stores the
 initializer's value in its existing binding. -/

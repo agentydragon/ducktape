@@ -39,7 +39,7 @@ namespace CoreJS.LinkedBehavior
 
 /-- Stable categories for known limits of the compiled structural checker. -/
 inductive StructuralRefusalCode where
-  | nonLocalAllocation
+  | nonLocalAllocation (pivot : Nat)
   | movedRegionAccess
   | opaqueUnitContext
   | unsupportedSparseArrayHole
@@ -47,7 +47,7 @@ inductive StructuralRefusalCode where
   deriving Repr, DecidableEq, Inhabited
 
 def StructuralRefusalCode.label : StructuralRefusalCode → String
-  | .nonLocalAllocation => "structural_non_local_allocation"
+  | .nonLocalAllocation _ => "structural_non_local_allocation"
   | .movedRegionAccess => "structural_moved_region_access"
   | .opaqueUnitContext => "structural_opaque_unit_context"
   | .unsupportedSparseArrayHole => "structural_unsupported_sparse_array_hole"

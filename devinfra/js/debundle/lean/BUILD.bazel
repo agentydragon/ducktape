@@ -907,6 +907,7 @@ lean_library(
         ":corejs_host_promise",
         ":corejs_link_world",
         ":corejs_linked_cells",
+        ":corejs_linked_pivot_reads",
         ":corejs_move",
         ":corejs_property_read_footprint",
         ":corejs_record_origin",
