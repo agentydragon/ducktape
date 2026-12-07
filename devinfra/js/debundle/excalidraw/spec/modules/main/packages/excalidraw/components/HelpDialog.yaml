@@ -14,3 +14,17 @@ source_matches:
         ANYTHING = ANYTHING;
     bindings:
       - upperCaseSingleChars
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        Header = AST_CONTAINS_STRING("HelpDialog__header"),
+        Section = AST_CONTAINS_STRING("HelpDialog__islands-container"),
+        ShortcutIsland = AST_CONTAINS_STRING("HelpDialog__island-content");
+    bindings: [Header, Section, ShortcutIsland]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        Shortcut = AST_CONTAINS_STRING("HelpDialog__key-container"),
+        ShortcutKey = (appState) => (0, jsx.jsx)("kbd", { className: "HelpDialog__key", ...appState }),
+        DECLARATORS_AFTER = null;
+    bindings: [Shortcut, ShortcutKey]

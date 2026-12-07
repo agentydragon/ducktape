@@ -10,3 +10,17 @@ source_matches:
       });
     bindings:
       - exportLibraryItemToSvg
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        exportLibraryItemToSvg = async (elements) =>
+          await EXPR({
+            elements: elements,
+            appState: { exportBackground: !1, viewBackgroundColor: EXPR.white },
+            files: null,
+            renderEmbeddables: !1,
+            skipInliningFonts: !0,
+          }),
+        useLibraryItemSvg = AST_CONTAINS_STRING(".style-fonts"),
+        DECLARATORS_AFTER = null;
+    bindings: [useLibraryItemSvg]

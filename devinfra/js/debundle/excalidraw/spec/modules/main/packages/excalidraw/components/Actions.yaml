@@ -16,3 +16,9 @@ source_matches:
     bindings:
       - local: selected
         name: canChangeBackgroundColor
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        UndoRedoActions = AST_CONTAINS_STRING("undo-button-container"),
+        DECLARATORS_AFTER = null;
+    bindings: [UndoRedoActions]

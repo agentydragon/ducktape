@@ -259,6 +259,7 @@ import_order:
     - packages/excalidraw/components/colorpicker/colorpickerutils
     - packages/excalidraw/components/colorpicker/keyboardnavhandlers
     - packages/excalidraw/components/colorpicker/colorpicker
+    - packages/excalidraw/components/dropdownmenu/dropdownmenugroup
     - packages/excalidraw/components/dropdownmenu/common
     - packages/excalidraw/components/dropdownmenu/dropdownmenuitem
     - packages/excalidraw/components/fontpicker/keyboardnavhandlers
@@ -266,6 +267,7 @@ import_order:
     - packages/excalidraw/components/tooltip
     - packages/excalidraw/actions/actioncanvas
     - packages/excalidraw/data/index
+    - packages/excalidraw/data/resave
     - packages/excalidraw/actions/actiongroup
     - packages/excalidraw/renderer/roundrect
     - packages/excalidraw/clients
@@ -276,16 +278,23 @@ import_order:
     - packages/excalidraw/actions/actionboundtext
     - packages/excalidraw/components/hyperlink/hyperlink
     - packages/excalidraw/actions/actionelementlock
+    - packages/excalidraw/hooks/usecallbackrefstate
     - packages/excalidraw/hooks/uselibraryitemsvg
     - packages/excalidraw/queue
     - packages/excalidraw/data/library
+    - packages/excalidraw/components/librarymenubrowsebutton
+    - packages/excalidraw/components/librarymenucontrolbuttons
     - packages/excalidraw/components/trans
+    - packages/excalidraw/components/dialogactionbutton
     - packages/excalidraw/data/editorlocalstorage
     - packages/excalidraw/components/publishlibrary
     - packages/excalidraw/components/librarymenuheadercontent
+    - packages/excalidraw/components/libraryunit
+    - packages/excalidraw/components/librarymenusection
     - packages/excalidraw/components/librarymenuitems
     - packages/excalidraw/components/librarymenu
     - packages/excalidraw/components/dialog
+    - packages/excalidraw/components/button
     - packages/excalidraw/deburr
     - packages/excalidraw/components/actions
     - packages/excalidraw/components/commandpalette/defaultcommandpaletteitems
@@ -293,19 +302,37 @@ import_order:
     - packages/excalidraw/history
     - packages/excalidraw/actions/actionhistory
     - packages/excalidraw/gesture
+    - packages/excalidraw/components/popover
     - packages/excalidraw/components/contextmenu
+    - packages/excalidraw/components/radiogroup
+    - packages/excalidraw/components/switch
     - packages/excalidraw/hooks/usecopiedindicator
     - packages/excalidraw/element/flowchart
+    - packages/excalidraw/components/hintviewer
     - packages/excalidraw/components/lockbutton
     - packages/excalidraw/scene/scrollbars
     - packages/excalidraw/components/penmodebutton
+    - packages/excalidraw/components/pastechartdialog
     - packages/excalidraw/components/helpdialog
     - packages/excalidraw/components/userlist
+    - packages/excalidraw/components/card
+    - packages/excalidraw/components/helpbutton
+    - packages/excalidraw/components/sidebar/sidebartabtriggers
+    - packages/excalidraw/components/sidebar/sidebartabtrigger
+    - packages/excalidraw/components/sidebar/sidebartab
     - packages/excalidraw/components/main-menu/defaultitems
     - packages/excalidraw/components/searchmenu
     - packages/excalidraw/components/laserpointerbutton
     - packages/excalidraw/components/ttddialog/common
+    - packages/excalidraw/components/ttddialog/ttddialogpanels
+    - packages/excalidraw/components/ttddialog/ttddialogpanel
+    - packages/excalidraw/components/ttddialog/ttddialoginput
+    - packages/excalidraw/components/ttddialog/ttddialogoutput
+    - packages/excalidraw/components/ttddialog/ttddialogsubmitshortcut
     - packages/excalidraw/components/ttddialog/mermaidtoexcalidraw
+    - packages/excalidraw/components/ttddialog/ttddialogtabtriggers
+    - packages/excalidraw/components/ttddialog/ttddialogtabtrigger
+    - packages/excalidraw/components/ttddialog/ttddialogtab
     - packages/excalidraw/components/ttddialog/ttddialog
     - packages/excalidraw/components/stats/utils
     - packages/excalidraw/components/stats/dimension
@@ -326,9 +353,12 @@ import_order:
     - packages/excalidraw/renderer/interactivescene
     - packages/excalidraw/components/canvases/interactivecanvas
     - packages/excalidraw/components/canvases/staticcanvas
+    - packages/excalidraw/components/svglayer
     - packages/excalidraw/element/elementcanvasbuttons
     - packages/excalidraw/components/magicbutton
     - packages/excalidraw/animation-frame-handler
+    - packages/excalidraw/animated-trail
+    - packages/excalidraw/laser-trails
     - packages/excalidraw/element/textwysiwyg
     - packages/excalidraw/mermaid
     - packages/excalidraw/renderer/rendernewelementscene

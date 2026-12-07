@@ -20,3 +20,9 @@ source_matches:
     bindings:
       - local: isCommandPaletteToggleShortcut
         name: isCommandPaletteToggleShortcut
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        CommandShortcutHint = AST_CONTAINS_STRING("shortcut-wrapper"),
+        DECLARATORS_AFTER = null;
+    bindings: [CommandShortcutHint]

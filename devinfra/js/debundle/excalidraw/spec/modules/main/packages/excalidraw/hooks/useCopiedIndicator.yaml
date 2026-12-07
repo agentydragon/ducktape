@@ -5,3 +5,10 @@ source_matches:
     bindings:
       - local: TIMEOUT
         name: TIMEOUT
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        TIMEOUT = 2e3,
+        useCopyStatus = AST_CONTAINS_STRING("success"),
+        DECLARATORS_AFTER = null;
+    bindings: [useCopyStatus]

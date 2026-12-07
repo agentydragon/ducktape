@@ -11,3 +11,10 @@ source_matches:
       });
     bindings:
       - getPendingElements
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        LibraryMenuWrapper = ({ children: appState }) =>
+          (0, jsx.jsx)("div", { className: "layer-ui__library", children: appState }),
+        DECLARATORS_AFTER = null;
+    bindings: [LibraryMenuWrapper]

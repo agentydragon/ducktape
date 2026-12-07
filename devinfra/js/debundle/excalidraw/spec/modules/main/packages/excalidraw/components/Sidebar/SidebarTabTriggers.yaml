@@ -1,0 +1,5 @@
+source_matches:
+  - match: |
+      var SidebarTabTriggers = ({ children: children, ...rest }) =>
+        (0, jsx.jsx)(List, { className: "sidebar-triggers", ...rest, children: children });
+    bindings: [SidebarTabTriggers]

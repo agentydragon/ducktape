@@ -8,3 +8,9 @@ source_matches:
     bindings:
       - local: DEFAULT_SIZE
         name: magicButtonDEFAULT_SIZE
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        ElementCanvasButton = AST_CONTAINS_STRING("ToolIcon ToolIcon__MagicButton"),
+        DECLARATORS_AFTER = null;
+    bindings: [ElementCanvasButton]

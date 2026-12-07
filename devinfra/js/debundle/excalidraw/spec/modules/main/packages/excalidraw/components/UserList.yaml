@@ -20,3 +20,10 @@ source_matches:
     bindings:
       - local: collaboratorComparatorKeys
         name: collaboratorComparatorKeys
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        ConditionalTooltipWrapper = AST_CONTAINS_STRING("Unknown user"),
+        renderCollaborator = AST_CONTAINS_STRING("goToCollaborator"),
+        DECLARATORS_AFTER = null;
+    bindings: [ConditionalTooltipWrapper, renderCollaborator]
