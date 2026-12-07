@@ -228,11 +228,18 @@ the pivot and crossed initializers are quiet, complete, local allocations,
 that their linked regions are distinct, and that the prefix cannot already
 reach those regions. Because the crossed window contains only closure
 initializers, it cannot call a closure or hand one to a host before the pivot
-initializes the captured binding. Calls, opaque statements and other kinds of
-initializers in that window still refuse. The
+initializes the captured binding. The
 [deferred capture fixture](fixtures/deferred_capture/) checks a post-initialization
 call, the exported live aliases and the function's name and source text; its
 controls refuse an earlier call and a host hand-off.
+
+A crossed closure initializer, including `var`, may also capture the pivot in
+a deferred body. The checker tries postponing that initializer until after
+the crossed window in both schedules. Every temporary move must pass the
+ordinary completion and frame checks. The checker then exchanges the pivot
+and restores the closure's position. Independent startup effects may remain
+between the two initializers. A call through the closure or handing it to a
+host can prevent the move. [Crossed capture fixture](fixtures/crossed_capture/)
 
 A previously evaluated class or function initializer may also capture the
 pivot in a deferred body. The checker temporarily postpones that initializer
