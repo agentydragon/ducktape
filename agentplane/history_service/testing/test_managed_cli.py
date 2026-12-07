@@ -123,7 +123,7 @@ async def test_session_history_is_scoped_to_the_workload_identity_uid(
                 assert denied.returncode != 0, denied
                 error = json.loads(denied.stderr)["error"]
                 assert error["code"] == "NOT_FOUND", denied
-                assert error["source"] == "service", denied
+                assert error["source"] == "grpc", denied
 
 
 if __name__ == "__main__":

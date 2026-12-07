@@ -85,7 +85,7 @@ async def sandbox_cli_denies_create_but_lists_its_identity_session(
     refused_create = json.loads(outputs[0])
     listed = json.loads(outputs[1])
     assert refused_create["error"]["code"] == "PERMISSION_DENIED", refused_create
-    assert refused_create["error"]["source"] == "service", refused_create
+    assert refused_create["error"]["source"] == "grpc", refused_create
 
     rows = listed["sessions"]
     assert not any(row["sessionId"] == session_id for row in rows), listed
