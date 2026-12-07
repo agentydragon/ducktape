@@ -1223,6 +1223,21 @@ modules that run first; an object key, which ToString converts with user code,
 stays refused. One declaration is a `var`, as in React's bundles, the other a
 `const`.
 
+`--host-promise native-object-freeze` applies when reading the global `Object`
+binding and its `freeze` property has no observable effects and returns the
+native constructor and method in every host state during initialization.
+Before selecting it, check preload scripts, opaque units and imported modules
+for replacements or getters. The promise must be selected separately from
+`standard-globals`.
+
+With this promise the scheduler can advance `const options = Object.freeze({
+enabled: true })` when the fresh object literal completes using only local
+allocation and has no immediate binding or property-key reads. Native freeze
+returns that same object, prevents extensions and makes every own property
+non-configurable and every own data property non-writable. The
+[Object.freeze test](object_freeze_test.mjs) also exercises a locally bound
+`Object` and freezing an existing object that an earlier statement writes.
+
 Each call to `Symbol(<string literal>)` allocates a fresh identity in the running
 unit's region. The schedule check requires every crossed unit to be isolated
 from that region. The [fresh symbol fixture](fixtures/fresh_symbol/) moves

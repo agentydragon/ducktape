@@ -142,7 +142,7 @@ def reads : HostPromise → List (HostRef × HostValue)
 /-- Every promise the CLI accepts by name. The facts a bundle implies are listed
 in the verdict but are not promises of their own. -/
 def catalog : List HostPromise :=
-  [.standardGlobals, .importMetaAbsent "env", .nativeArrayIteration]
+  [.standardGlobals, .importMetaAbsent "env", .nativeArrayIteration, .intrinsic .objectFreeze]
 
 def ofId (name : String) : Except String HostPromise :=
   match catalog.find? (·.id == name) with
