@@ -797,6 +797,16 @@
     "units": [1570, 1571]
   },
   {
+    "chunk": "main",
+    "owner": "vendor/react-dom/cjs/react-dom.production",
+    "units": [8]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/react-dom/index",
+    "units": [9]
+  },
+  {
     "chunk": "editor",
     "owner": "packages/excalidraw/snapping",
     "units": [1359, 1360, 1361, 1365, 1367, 1384]
