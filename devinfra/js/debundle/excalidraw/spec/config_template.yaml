@@ -4,6 +4,7 @@ main_chunk_id: main
 module_roots:
   editor: editor
   main: main
+  vendor/clsx_lib: vendor/clsx_lib
 write_js_tree: true
 import_order:
   editor:
@@ -286,3 +287,5 @@ import_order:
     - vendor/radix_ui/react_presence/v1_0_0/src/presence
     - vendor/radix_ui/react_tabs/v1_0_2/src/tabs
     - packages/excalidraw/components/spinner
+  vendor/clsx_lib:
+    - clsx

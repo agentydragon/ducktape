@@ -17,19 +17,20 @@ def test_proposal_fragments(runfiles: Runfiles) -> None:
 
     canonical_by_chunk = {p["chunk_id"]: p for p in json.loads(resolve("CANONICAL").read_text())["placements"]}
     selected_by_chunk = {p["chunk_id"]: p for p in json.loads(resolve("SELECTED").read_text())["placements"]}
-    assert set(canonical_by_chunk) == set(selected_by_chunk) == {"main", "editor"}
     (chunks,) = (f for f in os.environ["INPUTS"].split() if f.endswith("/chunks"))
     directory = runfiles.Rlocation(chunks)
     assert directory is not None
     expected = {
         "editor": {"linesIntersectAt": "packages/math/line", "triangleIncludesPoint": "packages/math/triangle"},
+        "vendor/clsx_lib": {"toVal": "clsx"},
         "main": {
             "calculateContrast": "packages/excalidraw/components/colorpicker/colorpickerutils",
             "getContrastYIQ": "packages/excalidraw/components/colorpicker/colorpickerutils",
         },
     }
 
-    for chunk in ("editor", "main"):
+    assert set(canonical_by_chunk) == set(selected_by_chunk) == set(expected)
+    for chunk, expected_names in expected.items():
         canonical = canonical_by_chunk[chunk]
         selected = selected_by_chunk[chunk]
         digest = hashlib.sha256((Path(directory) / f"{chunk}.js").read_bytes()).hexdigest()
@@ -42,8 +43,8 @@ def test_proposal_fragments(runfiles: Runfiles) -> None:
 
         selected_units = [unit for unit in selected["units"] if unit["owner"] is not None]
         names = {name: unit["owner"] for unit in selected_units for name in unit.get("members", {}).values()}
-        assert names == expected[chunk]
-        assert len(selected_units) == len(expected[chunk])
+        assert names == expected_names
+        assert len(selected_units) == len(expected_names)
 
     # The projection drops one member from the same multi-binding selector,
     # and leaves the previously proposed bounds and shape selectors intact.

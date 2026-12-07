@@ -1438,5 +1438,10 @@
     "chunk": "main",
     "owner": "packages/excalidraw/components/spinner",
     "units": [831, 832]
+  },
+  {
+    "chunk": "vendor/clsx_lib",
+    "owner": "clsx",
+    "units": [0, 1]
   }
 ]

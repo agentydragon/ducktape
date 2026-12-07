@@ -206,6 +206,8 @@ js_test(
         "import-meta-absent-env",
     ],
     data = [
+        "chunk_paths.mjs",
+        "//:node_modules/yaml",
         "//devinfra/js/debundle/excalidraw:bundle",
         "//devinfra/js/debundle/excalidraw:inputs",
         "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
@@ -236,6 +238,8 @@ js_test(
         "import-meta-absent-env",
     ],
     data = [
+        "chunk_paths.mjs",
+        "//:node_modules/yaml",
         "//devinfra/js/debundle/excalidraw:bundle",
         "//devinfra/js/debundle/excalidraw:inputs",
         "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
@@ -268,6 +272,8 @@ js_test(
         "import-meta-absent-env",
     ],
     data = [
+        "chunk_paths.mjs",
+        "//:node_modules/yaml",
         "//devinfra/js/debundle/excalidraw:bundle",
         "//devinfra/js/debundle/excalidraw:inputs",
         "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
@@ -388,6 +394,7 @@ js_test(
     name = "excalidraw_authored_placements",
     size = "large",
     data = _SOURCE_AST_DATA + [
+        "chunk_paths.mjs",
         _AUTHORED_PLACEMENTS,
         _SPLIT_DIAGNOSTIC,
         "//devinfra/js/debundle/excalidraw:bundle",
@@ -546,6 +553,7 @@ _EXCALIDRAW_BROWSER_DEPS = [
     "@pypi//playwright",
     "@pypi//pytest",
     "@pypi//pytest_bazel",
+    "@pypi//pyyaml",
     "@pypi//starlette",
     "@rules_python//python/runfiles",
 ]
