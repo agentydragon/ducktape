@@ -12,7 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/eventblock"
+	historytesting "github.com/agentydragon/ducktape/agentplane/history_service/testing"
+
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/threadfold"
@@ -30,21 +31,6 @@ import (
 )
 
 const testPageSize = 8
-
-func projectorTestPackers(t *testing.T) map[historypb.EventKind]*eventblock.Packer {
-	t.Helper()
-	packer, err := eventblock.NewPacker(eventblock.Profile{TargetBytes: 4 << 10, TargetEntries: 4, Level: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	packers := make(map[historypb.EventKind]*eventblock.Packer, len(historypb.EventKind_name)-1)
-	for number := range historypb.EventKind_name {
-		if number != 0 {
-			packers[historypb.EventKind(number)] = packer
-		}
-	}
-	return packers
-}
 
 var (
 	testWriter = storage.ServiceAccountWriter{Namespace: "test-sandbox-namespace", Name: "test-sandbox-runner", UID: "test-runner-account-uid"}
@@ -225,7 +211,7 @@ func TestProjectBatchFoldsAPageAtATimeUntilCaughtUp(t *testing.T) {
 
 func TestProjectorResumesInsideCompactedActiveItem(t *testing.T) {
 	f := newProjectorFixture(t)
-	writer := storage.NewStore(f.db, storage.Options{EventPackers: projectorTestPackers(t)})
+	writer := storage.NewStore(f.db, storage.Options{EventPackers: historytesting.EventPackers(t, 4)})
 	chunks := make([]string, 96)
 	for index := range chunks {
 		chunks[index] = "hello "
