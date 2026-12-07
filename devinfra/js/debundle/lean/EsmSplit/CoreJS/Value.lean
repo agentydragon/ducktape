@@ -230,6 +230,10 @@ def Obj.withWrite (f : Obj → Obj) (old : Obj) : Obj :=
     let changed := old.proto != next.proto || old.forInShape != next.forInShape
     { next with forInRevision := some (if changed then revision + 1 else revision) }
 
+@[simp] theorem Obj.withWrite_proto (f : Obj → Obj) (o : Obj) : (o.withWrite f).proto = (f o).proto := by
+  unfold Obj.withWrite
+  split <;> rfl
+
 @[simp] theorem Obj.withWrite_props (f : Obj → Obj) (o : Obj) : (o.withWrite f).props = (f o).props := by
   unfold Obj.withWrite
   split <;> rfl
@@ -356,6 +360,10 @@ structure HostObjectIdentity where
 inductive ErrorRealmSnapshot where
   | chromium
 
+/-- The ordinary-object root in the initial realm heap. -/
+def objectProto : Addr :=
+  ⟨0, 0⟩
+
 /-- **The world**: the host functions that work on primitives, without their definitions. It has a state of its own
 and one deterministic step: the host function `fn`, called with the receiver `this` and the arguments `args` in a
 state, ends as `step` says and leaves the next state. The model says which functions it asks the world about
@@ -380,6 +388,9 @@ structure World where
   /-- Region-0 objects the bundle promises no code modifies, by index, each with the id of
   the promise a modification breaks (`writeObj`). -/
   sealed : List (Nat × String) := []
+  /-- Keys promised absent from the null-prototype ordinary-object root. Each
+  entry carries the promise id to report if a write would break the condition. -/
+  absentRootKeys : List (PropertyKey × String) := []
   /-- `typeof` of the host value with this name, if the world says. ECMAScript `typeof` runs no code and an object's
   type never changes, so the answer depends on the value alone; a value whose type would change is another value. -/
   hostTypeof : String → Option String := fun _ => none
@@ -512,6 +523,32 @@ def lift {α : Type} : Except Abort α → M W α
 def State.objAt (s : State W) (a : Addr) : Option Obj :=
   (s.heap[a.region]?).bind (·[a.index]?)
 
+/-- Ordinary property lookup for this key stops at the root with no own descriptor. -/
+def State.RootOwnAbsent (s : State W) (key : PropertyKey) : Prop :=
+  ∃ root, s.objAt objectProto = some root ∧ root.proto = none ∧ root.props.lookup key = none
+
+def State.rootWriteViolation (s : State W) (a : Addr) (f : Obj → Obj) : Option String :=
+  if a = objectProto then
+    (s.objAt a).bind fun o =>
+      let next := f o
+      (W.absentRootKeys.find? fun slot => next.proto.isSome || (next.props.lookup slot.1).isSome).map Prod.snd
+  else none
+
+theorem State.rootWriteViolation_of_region {s : State W} {a : Addr} (h : a.region ≠ 0) (f : Obj → Obj) :
+    s.rootWriteViolation a f = none := by
+  have different : a ≠ objectProto := fun eq => h (congrArg Addr.region eq)
+  simp [rootWriteViolation, different]
+
+theorem State.rootWriteViolation_sound {s : State W} {o : Obj} {f : Obj → Obj} {key : PropertyKey}
+    {promise : String} (found : s.objAt objectProto = some o) (offered : (key, promise) ∈ W.absentRootKeys)
+    (allows : s.rootWriteViolation objectProto f = none) :
+    (f o).proto = none ∧ (f o).props.lookup key = none := by
+  simp only [rootWriteViolation, ↓reduceIte, found, Option.bind_some, Option.map_eq_none_iff,
+    List.find?_eq_none] at allows
+  have valid := allows _ offered
+  cases proto : (f o).proto <;> cases property : (f o).props.lookup key <;>
+    simp [proto, property] at valid ⊢
+
 def State.cellAt (s : State W) (a : Addr) : Option Binding :=
   (s.cells[a.region]?).bind (·[a.index]?)
 
@@ -538,7 +575,7 @@ def initializeObj (a : Addr) (f : Obj → Obj) : M W Unit := fun s =>
 (`defineOwn`, property deletion, `[[SetPrototypeOf]]`) goes through here; `modifyObj` alone only
 initializes objects the same operation allocated. -/
 def writeObj (a : Addr) (f : Obj → Obj) : M W Unit := fun s =>
-  match W.sealedBy a with
+  match (W.sealedBy a).orElse (fun _ => s.rootWriteViolation a f) with
   | some promise => violate promise s
   | none => modifyObj a (Obj.withWrite f) s
 
@@ -547,13 +584,14 @@ theorem writeObj_ok {a : Addr} {f : Obj → Obj} {s t : State W} {x : Unit}
   cases hs : W.sealedBy a with
   | some p => simp [writeObj, hs, violate] at h
   | none =>
-    simp only [writeObj, hs] at h
-    exact ⟨rfl, h⟩
+    cases allowed : s.rootWriteViolation a f with
+    | some p => simp [writeObj, hs, allowed, violate] at h
+    | none => exact ⟨rfl, by simpa [writeObj, hs, allowed] using h⟩
 
 theorem writeObj_of_region {a : Addr} (h : a.region ≠ 0) (f : Obj → Obj) :
     (writeObj a f : M W Unit) = modifyObj a (Obj.withWrite f) := by
   funext s
-  simp [writeObj, World.sealedBy_of_region h]
+  simp [writeObj, World.sealedBy_of_region h, State.rootWriteViolation_of_region h]
 
 def newCell (b : Binding) : M W Addr := fun s =>
   match s.cells[s.region]? with
@@ -653,9 +691,6 @@ def initVar (env : Env) (x : Name) (v : Val) : M W Unit :=
   | none => unknown "model: a declaration outside its scope"
 
 /-! ## The objects of the host that every program reaches -/
-
-def objectProto : Addr :=
-  ⟨0, 0⟩
 
 def functionProto : Addr :=
   ⟨0, 1⟩

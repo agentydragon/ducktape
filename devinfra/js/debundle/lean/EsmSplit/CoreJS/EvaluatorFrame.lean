@@ -290,6 +290,15 @@ private theorem existsUnusedRegion (s : State W) (env : Env) :
       | obj found mem => exact safe dst (by simp [refs, mem_rowNodes found mem])
       | cell found mem => exact safe dst (by simp [refs, mem_rowNodes found mem])
 
+private theorem execStmt_preservesOutside (n : Nat) (env : Env) (st : Stmt) (s : State W) :
+    ∃ r, (execStmt n env st s).Preserves r (fun _ => False) s := by
+  obtain ⟨r, nonzero, outside, safe, access⟩ := existsUnusedRegion s env
+  let A := fun (node : HeapNode) => node.addr.region ≠ r
+  have away : Away r (fun _ => False) A := ⟨fun _ h => h, fun _ _ h => h⟩
+  have frame := evaluatorFramesIn W (G := fun _ => True) away (fun _ h => ⟨h.1, h.1⟩)
+    (fun _ => Ne.symm nonzero) n
+  exact ⟨r, (frame.stmt [] env st safe).preserves s access ⟨outside, trivial⟩⟩
+
 /-- A bounded statement retains all allocated binding addresses and own
 properties of sealed objects outside its allocation region. Throws retain
 both facts when an opaque request or catch handler resumes evaluation. -/
@@ -300,13 +309,20 @@ theorem execStmt_preservesLiveAndSealed (n : Nat) (env : Env) (st : Stmt) (s : S
         ∀ a, a.region ≠ s.region → W.sealedBy a ≠ none →
           (t.objAt a).map Obj.props = (s.objAt a).map Obj.props
     | .fuel | .violated _ => True := by
-  obtain ⟨r, nonzero, outside, safe, access⟩ := existsUnusedRegion s env
-  let A := fun (node : HeapNode) => node.addr.region ≠ r
-  have away : Away r (fun _ => False) A := ⟨fun _ h => h, fun _ _ h => h⟩
-  have frame := evaluatorFramesIn W (G := fun _ => True) away (fun _ h => ⟨h.1, h.1⟩)
-    (fun _ => Ne.symm nonzero) n
-  have post := (frame.stmt [] env st safe).preserves s access ⟨outside, trivial⟩
+  obtain ⟨_, post⟩ := execStmt_preservesOutside n env st s
   cases run : execStmt n env st s <;> rw [run] at post
   all_goals first | exact ⟨post.live, post.sealedProps⟩ | trivial
+
+/-- Once checked at the linked state, a promised root key stays absent in
+every stateful statement outcome, including across opaque callback requests. -/
+theorem execStmt_preservesRootOwnAbsent (n : Nat) (env : Env) (st : Stmt) (s : State W)
+    {key : PropertyKey} {promise : String} (active : s.region ≠ 0)
+    (offered : (key, promise) ∈ W.absentRootKeys) (absent : s.RootOwnAbsent key) :
+    match execStmt n env st s with
+    | .ok _ t | .throw _ t | .unknown _ t => t.RootOwnAbsent key
+    | .fuel | .violated _ => True := by
+  obtain ⟨_, post⟩ := execStmt_preservesOutside n env st s
+  cases run : execStmt n env st s <;> rw [run] at post
+  all_goals first | exact post.rootOwnAbsent active key promise offered absent | trivial
 
 end CoreJS

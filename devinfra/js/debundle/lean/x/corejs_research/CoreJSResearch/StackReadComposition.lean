@@ -124,7 +124,7 @@ theorem movedWithReachedReads (stack : String) (genuine : Val → Prop) (left ri
       .ok () (written W stack value) := by
     simp [setProp, setFrom, setOnReceiver, stringKey, registry, lookupProp, getState,
       State.objectCount, findProp, State.objAt, getObj, defineOwn, ownIndexWrite, applyDesc,
-      writeObj, World.sealedBy, modifyObj, Obj.withWrite, defineOwnProps, setOwn, initial, marked, written,
+      writeObj, World.sealedBy, State.rootWriteViolation, objectProto, modifyObj, Obj.withWrite, defineOwnProps, setOwn, initial, marked, written,
       SharedStackString.initial, emptyObject, receiverObject, StackReadBoundary.overrideObject, bind, pure, lift,
       Except.pure]
   have putInitial (value : Val) :
@@ -132,7 +132,7 @@ theorem movedWithReachedReads (stack : String) (genuine : Val → Prop) (left ri
       .ok () (writtenBeforeMark W stack value) := by
     simp [setProp, setFrom, setOnReceiver, stringKey, registry, lookupProp, getState,
       State.objectCount, findProp, State.objAt, getObj, defineOwn, ownIndexWrite, applyDesc,
-      writeObj, World.sealedBy, modifyObj, Obj.withWrite, defineOwnProps, setOwn, initial, marked, written,
+      writeObj, World.sealedBy, State.rootWriteViolation, objectProto, modifyObj, Obj.withWrite, defineOwnProps, setOwn, initial, marked, written,
       writtenBeforeMark, SharedStackString.initial, emptyObject, receiverObject, StackReadBoundary.overrideObject,
       bind, pure, lift, Except.pure]
   have markWritten (value : Val) :

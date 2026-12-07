@@ -11,7 +11,7 @@ def literal : Expr := .obj [.proto .null]
 
 def allocate : M w Addr := do
   let a ← alloc emptyObject
-  modifyObj a withoutPrototype
+  initializeObj a withoutPrototype
   return a
 
 structure Created (s t : State w) (a : Addr) : Prop where
@@ -26,16 +26,19 @@ theorem created {s t : State w} {a : Addr} (h : allocate s = .ok a t) : Created 
   cases eq
   cases u
   have fresh := (alloc_ok allocates).1
-  have keep := modifyObj_keeps _ withoutPrototype (alloc_ok allocates).2 fresh
+  have extended := (alloc_ok allocates).2
+  have current := (alloc_region allocates).trans extended.region.symm
+  have keep := initializeObj_keeps _ withoutPrototype extended fresh
   rw [modifies] at keep
+  simp only [initializeObj, current, ↓reduceIte] at modifies
   exact ⟨fresh, modifyObj_self (alloc_objAt allocates) modifies, keep, alloc_region allocates⟩
 
 theorem local_allocate : Local r (fun _ => False) (allocate : M w Addr) := by
   refine (local_alloc _).bind fun a ⟨s, t, hr, ha⟩ => ?_
-  exact (local_modifyObj ((alloc_region ha).trans hr) _).bind' fun _ => local_pure _
+  exact (local_initializeObj ((alloc_region ha).trans hr) _).bind' fun _ => local_pure _
 
 theorem total_allocate : Total (Sized (W := w)) allocate :=
-  (total_alloc _).bind fun a _ => (total_modifyObj a _).bind fun _ _ => total_pure _ a
+  (total_alloc _).bind fun a _ => (total_initializeObj a _).bind fun _ _ => total_pure _ a
 
 def insertField (k : PropertyKey) (v : Val) (o : Obj) : Obj :=
   { o with props := setOwn o.props k (.data v true true true) }
@@ -72,9 +75,11 @@ private theorem eval_write (env : Env) (n : Nat) {text : JSString} {key : String
   simp only [expression, literal, evalExpr, evalTarget, evalProps, M.pure_bind, M.bind_assoc, run, allocate]
   apply M.bind_congr_ok
   intro s a s1 allocates
-  simp only [M.bind_apply, modifyObj]
-  let s2 : State w := { s1 with heap := s1.heap.modify a.region (·.modify a.index withoutPrototype) }
-  have modified : modifyObj a withoutPrototype s1 = .ok () s2 := rfl
+  have current := (alloc_region allocates).trans (alloc_ok allocates).2.region.symm
+  simp only [M.bind_apply, initializeObj, current, ↓reduceIte, modifyObj]
+  let s2 : State w := { s1 with heap := s1.heap.modify s1.region (·.modify a.index withoutPrototype) }
+  have modified : modifyObj a withoutPrototype s1 = .ok () s2 := by
+    simp only [modifyObj, current, s2]
   have receiver := modifyObj_self (alloc_objAt allocates) modified
   change (setProp (callFn (n + 4)) (.obj a) (.str text) (.str value) >>= fun _ => pure (Val.str value)) s2 =
     (writeObj a (insertField (.str key) (.str value)) >>= fun _ => pure (Val.str value)) s2

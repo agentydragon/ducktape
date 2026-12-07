@@ -2013,6 +2013,8 @@ lean_proof_test(
         "CoreJS.evaluatorFrames",
         "CoreJS.evaluatorFramesIn",
         "CoreJS.execStmt_preservesLiveAndSealed",
+        "CoreJS.execStmt_preservesRootOwnAbsent",
+        "CoreJS.Local.rootOwnAbsent_of_ok",
         "CoreJS.split_import_alias",
         "CoreJS.split_import_original_cell",
         "CoreJS.LinkedBehavior.keptPivot_move",

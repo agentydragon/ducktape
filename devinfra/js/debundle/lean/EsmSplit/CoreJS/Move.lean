@@ -132,6 +132,17 @@ section local_
 
 variable {r : Nat} {R : Addr → Prop}
 
+/-- A successful step local to an allocation region retains checked root
+absence without a host promise. -/
+theorem Local.rootOwnAbsent_of_ok {α : Type} {m : M W α} {s t : State W} {v : α}
+    {key : PropertyKey} (frame : Local r R m) (region : s.region = r) (nonzero : r ≠ 0)
+    (run : m s = .ok v t) (absent : s.RootOwnAbsent key) : t.RootOwnAbsent key := by
+  have sees : Sees r R s s := ⟨region, region, rfl, rfl, fun _ _ => rfl⟩
+  obtain ⟨H, C, rfl, _⟩ := frame s s v t sees run
+  obtain ⟨root, atRoot, rootProto, missing⟩ := absent
+  have outside : objectProto.region ≠ r := Ne.symm nonzero
+  exact ⟨root, by simp only [State.objAt_put, outside, ↓reduceIte, atRoot], rootProto, missing⟩
+
 /-- A successful write that changes an object outside the running region rules
 out locality, even if the computation may read arbitrary binding cells. -/
 theorem not_local_of_foreign_object_change {α : Type} {m : M W α} {s t : State W} {a : Addr} {v : α}
@@ -310,11 +321,14 @@ theorem local_initializeObj {a : Addr} (ha : a.region = r) (f : Obj → Obj) :
 theorem local_writeObj {a : Addr} (ha : a.region = r) (f : Obj → Obj) :
     Local r R (writeObj a f : M W Unit) := by
   intro s t u s' hst h
-  cases hs : W.sealedBy a with
-  | some p => simp [writeObj, hs, violate] at h
-  | none =>
-    simp only [writeObj, hs] at h ⊢
-    exact local_modifyObj ha (Obj.withWrite f) s t u s' hst h
+  have guard : t.rootWriteViolation a f = s.rootWriteViolation a f := by
+    simp [State.rootWriteViolation, hst.objAt ha]
+  unfold writeObj at h ⊢
+  rw [guard]
+  generalize (W.sealedBy a).orElse (fun _ => s.rootWriteViolation a f) = violation at h ⊢
+  cases violation with
+  | some promise => cases h
+  | none => exact local_modifyObj ha (Obj.withWrite f) s t u s' hst h
 
 theorem local_setCell {c : Addr} (hc : c.region = r) (v : Val) :
     Local r R (setCell c v : M W Unit) := by

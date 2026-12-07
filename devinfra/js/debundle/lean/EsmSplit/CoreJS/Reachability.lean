@@ -439,7 +439,7 @@ theorem Access.assign {cells : List (Option Addr)} {A : HeapNode → Prop} {s : 
 theorem State.assign_preserves {r : Nat} {R : Addr → Prop} {A : HeapNode → Prop} (away : Away r R A)
     {a : Addr} (ha : A (.cell a)) (s : State W) (v : Val) : Preserves r R s (s.assign a v) := by
   have har : a.region ≠ r := away.region _ ha
-  refine ⟨rfl, ?_, fun c hc => ?_, rfl, ?_, fun _ _ _ => rfl⟩
+  refine ⟨rfl, ?_, fun c hc => ?_, rfl, ?_, fun _ _ _ => rfl, fun _ _ _ _ h => h⟩
   · simp [State.assign, Array.getElem?_modify, har]
   · apply State.cellAt_assign_other
     intro hca

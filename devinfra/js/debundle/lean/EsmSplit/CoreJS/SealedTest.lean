@@ -29,6 +29,32 @@ private def objectPrototype : Expr :=
 private def arrayPrototype : Expr :=
   .prim .getPrototypeOf [.arr []]
 
+private def rootWorld (target : String) : World :=
+  { World.probe with
+    absentRootKeys := [(.str "locked", "test-root-key")]
+    talk := fun
+      | .host "writeRoot" _ [.handle root] false, state =>
+        (.set (.handle root) (.prim (.str (.text target))) (.prim (.num 1)), state)
+      | .host "invoke" _ [.handle callback] false, state =>
+        (.call (.handle callback) (.prim .undef) [], state)
+      | .value result, state => (.done result, state)
+      | message, state => World.probe.talk message state }
+
+private def editRoot (k : String) : Stmt :=
+  .expr (.assign (.member objectPrototype (key k)) (.num 1))
+
+private def observeRoot (k : String) : Stmt :=
+  .ite (.binary .strictEq (.get objectPrototype (key k)) (.num 1))
+    (.block []) (.throw (.str "unrelated write was lost"))
+
+private def checkRoot (name target : String) (program : List Stmt) (expected : String)
+    (observeUnprotected : List Stmt := []) : IO Unit := do
+  let world := rootWorld target
+  let observed := ending (runProgram world [] 1000 (.single program))
+  require (observed == expected) s!"{name}, protected root: {observed}"
+  let ordinary := ending (runProgram { world with absentRootKeys := [] } [] 1000 (.single (program ++ observeUnprotected)))
+  require (ordinary == "normal") s!"{name}, unrestricted root: {ordinary}"
+
 /-- `program` ends `sealed` in the sealed world and normally in the probe world, which seals nothing. -/
 private def check (name : String) (program : List Stmt) (sealed : String) : IO Unit := do
   let inSealed := ending (runProgram sealedWorld [] 1000 (.single program))
@@ -54,3 +80,23 @@ def main : IO Unit := do
     "normal"
   -- Only a modification breaks the promise: deleting an absent key changes nothing.
   check "delete Object.prototype.absent" [.expr (.delete objectPrototype (key "absent"))] "normal"
+  checkRoot "allow an unrelated own property" "" [editRoot "other", observeRoot "other"] "normal"
+  checkRoot "preserve an absent key on direct write" "" [editRoot "locked"] "violated test-root-key"
+    [observeRoot "locked"]
+  checkRoot "preserve the null prototype link" ""
+    [.expr (.prim .setPrototypeOf [objectPrototype, .prim .create [.null]])] "violated test-root-key"
+  checkRoot "allow unrelated writes from opaque code" "other"
+    [.expr (.call (.host "writeRoot") [objectPrototype]), observeRoot "other"] "normal"
+  checkRoot "preserve an absent key from opaque request writes" "locked"
+    [.expr (.call (.host "writeRoot") [objectPrototype])] "violated test-root-key" [observeRoot "locked"]
+  let callback := Expr.func (.mk (.fixed "") .normal false [] [editRoot "locked"])
+  checkRoot "preserve an absent key when opaque code calls back" ""
+    [.expr (.call (.host "invoke") [callback])] "violated test-root-key" [observeRoot "locked"]
+  let setter := Expr.func (.mk (.fixed "") .normal false ["value"]
+    [.expr (.assign (.member (.var "root") (key "locked")) (.var "value"))])
+  checkRoot "preserve an absent key when a setter writes through an alias" ""
+    [.decl .const "root" objectPrototype,
+      .decl .const "receiver" (.obj []),
+      .expr (.prim .defineProperty [.var "receiver", key "entry", .obj [.init (key "set") setter]]),
+      .expr (.assign (.member (.var "receiver") (key "entry")) (.num 1))]
+    "violated test-root-key" [observeRoot "locked"]

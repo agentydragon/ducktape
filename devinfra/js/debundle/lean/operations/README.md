@@ -1296,6 +1296,14 @@ needed by both projections and the schedule exchange. Raising the depth preserve
 a completed, throwing, or stopped execution. Emitted JavaScript retains the spreads.
 [Array spread fixtures](fixtures/array_spread/)
 
+### Own keys on the ordinary-object root
+
+`--host-promise 'object-prototype-own-absent:<key>'` promises that
+`%Object.prototype%` has a null prototype and lacks the exact named own string
+property throughout initialization. Give each key separately. The evaluator
+preserves a checked initial absence through modeled writes and opaque callbacks
+while allowing changes to other properties.
+
 The verdict adds `hostPromises`: every promise in force, each with `id`,
 `text` and `impliedBy` (the given promise that implies it, or `null` for a
 given one). It lists the promises offered to every move, not which moves

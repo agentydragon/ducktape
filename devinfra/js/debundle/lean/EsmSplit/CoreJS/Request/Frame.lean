@@ -386,31 +386,47 @@ private theorem modifyObj_replace {r} (a : Addr) (ha : a.region ≠ r) (f : Obj 
   simp only [modifyObj, Res.put, State.put]
   rw [modify_eq_set! _ _ _ #[], modify_eq_set! _ _ _ #[], hh, set!_comm _ (Ne.symm ha)]
 
+private theorem objAt_modified (s : State W) (a : Addr) (f : Obj → Obj) :
+    ({ s with heap := s.heap.modify a.region (·.modify a.index f) } : State W).objAt a =
+      (s.objAt a).map f := by
+  simp only [State.objAt, Array.getElem?_modify, ↓reduceIte]
+  cases s.heap[a.region]? <;> simp [Array.getElem?_modify]
+
 private theorem modifyObj_preserves {r R} (a : Addr) (ha : a.region ≠ r) (f : Obj → Obj)
-    (s : State W) (props : a.region ≠ s.region → W.sealedBy a ≠ none → ∀ o, (f o).props = o.props) :
+    (s : State W) (props : a.region ≠ s.region → W.sealedBy a ≠ none → ∀ o, (f o).props = o.props)
+    (root : a = objectProto → s.region ≠ 0 → ∀ key promise o, (key, promise) ∈ W.absentRootKeys →
+      s.objAt a = some o → o.proto = none → o.props.lookup key = none →
+      (f o).proto = none ∧ (f o).props.lookup key = none) :
     (modifyObj a f s).Preserves r R s := by
-  refine ⟨by simp [Array.getElem?_modify, ha], rfl, (fun _ _ => rfl), rfl, (fun _ h => h), ?_⟩
-  intro b outside isSealed
-  by_cases same : b = a
-  · subst b
-    have own :
-        ({ s with heap := s.heap.modify a.region (·.modify a.index f) } : State W).objAt a =
-          (s.objAt a).map f := by
-      simp only [State.objAt, Array.getElem?_modify, ↓reduceIte]
-      cases s.heap[a.region]? <;> simp [Array.getElem?_modify]
-    change (({ s with heap := _ } : State W).objAt a).map Obj.props = _
-    rw [own]
-    cases h : s.objAt a with
-    | none => rfl
-    | some o => simp [props outside isSealed o]
-  · change (({ s with heap := _ } : State W).objAt b).map Obj.props = _
-    rw [objAt_modify _ _ _ _ same]
+  refine ⟨by simp [Array.getElem?_modify, ha], rfl, (fun _ _ => rfl), rfl, (fun _ h => h), ?_, ?_⟩
+  · intro b outside isSealed
+    by_cases same : b = a
+    · subst b
+      change (({ s with heap := _ } : State W).objAt a).map Obj.props = _
+      rw [objAt_modified]
+      cases h : s.objAt a with
+      | none => rfl
+      | some o => simp [props outside isSealed o]
+    · change (({ s with heap := _ } : State W).objAt b).map Obj.props = _
+      rw [objAt_modify _ _ _ _ same]
+  · intro active key promise offered ⟨o, found, proto, absent⟩
+    by_cases same : a = objectProto
+    · subst a
+      refine ⟨f o, ?_, root rfl active key promise o offered found proto absent⟩
+      change ({ s with heap := _ } : State W).objAt objectProto = _
+      rw [objAt_modified, found]
+      rfl
+    · refine ⟨o, ?_, proto, absent⟩
+      change ({ s with heap := _ } : State W).objAt objectProto = _
+      rw [objAt_modify _ _ _ _ (Ne.symm same), found]
 
 theorem frames_modifyObj {r R} (a : Addr) (ha : a.region ≠ r) (f : Obj → Obj)
-    (props : W.sealedBy a ≠ none → ∀ o, (f o).props = o.props) :
+    (props : W.sealedBy a ≠ none → ∀ o, (f o).props = o.props)
+    (root : a = objectProto → ∀ o, (f o).proto = o.proto ∧ (f o).props = o.props) :
     Frames r R (modifyObj a f : M W Unit) :=
   ⟨fun s H C _ => modifyObj_replace a ha f s H C,
-    fun s _ => modifyObj_preserves a ha f s (fun _ => props)⟩
+    fun s _ => modifyObj_preserves a ha f s (fun _ => props) fun eq _ _ _ o _ _ hp hk =>
+      ⟨(root eq o).1.trans hp, by rw [(root eq o).2, hk]⟩⟩
 
 private theorem frames_initializeObj {r R} (a : Addr) (ha : a.region ≠ r) (f : Obj → Obj) :
     Frames r R (initializeObj a f : M W Unit) := by
@@ -422,7 +438,8 @@ private theorem frames_initializeObj {r R} (a : Addr) (ha : a.region ≠ r) (f :
   · intro s _
     by_cases same : a.region = s.region
     · simpa only [initializeObj, same, ↓reduceIte] using
-        (modifyObj_preserves (r := r) (R := R) a ha f s (fun h => (h same).elim))
+        (modifyObj_preserves (r := r) (R := R) a ha f s (fun h => (h same).elim)
+          (fun eq active => (active (same.symm.trans (congrArg Addr.region eq))).elim))
     · simpa only [initializeObj, same, ↓reduceIte, Res.Preserves] using Preserves.refl r R s
 
 private theorem modifyObj_accessible {cells A} {s : State W} (hs : Access cells A s)
@@ -454,9 +471,10 @@ private theorem modifyObj_accessible {cells A} {s : State W} (hs : Access cells 
 /-- Raw bookkeeping updates preserve every sealed descriptor. -/
 theorem reachFrame_modifyObj {r R cells A} (away : Away r R A) (a : Addr) (ha : A (.obj a))
     (f : Obj → Obj) (edges : ∀ o n, n ∈ (f o).nodes → n ∈ o.nodes ∨ A n)
-    (props : W.sealedBy a ≠ none → ∀ o, (f o).props = o.props) :
+    (props : W.sealedBy a ≠ none → ∀ o, (f o).props = o.props)
+    (root : a = objectProto → ∀ o, (f o).proto = o.proto ∧ (f o).props = o.props) :
     ReachFrame G r R cells A (fun _ => True) (modifyObj a f : M W Unit) :=
-  ReachFrame.of_frames (frames_modifyObj a (away.region _ ha) f props) fun _ hs _ =>
+  ReachFrame.of_frames (frames_modifyObj a (away.region _ ha) f props root) fun _ hs _ =>
     modifyObj_accessible hs a f edges
 
 theorem reachFrame_initializeObj {r R cells A} (away : Away r R A) (a : Addr) (ha : A (.obj a))
@@ -472,36 +490,35 @@ theorem reachFrame_initializeObj {r R cells A} (away : Away r R A) (a : Addr) (h
 
 theorem frames_writeObj {r R} (a : Addr) (ha : a.region ≠ r) (f : Obj → Obj) :
     Frames r R (writeObj a f : M W Unit) := by
-  cases hs : W.sealedBy a with
-  | some p =>
-    have : (writeObj a f : M W Unit) = violate p := by
-      funext s
-      simp [writeObj, hs]
-    rw [this]
-    exact ⟨fun _ _ _ _ => rfl, fun _ _ => trivial⟩
-  | none =>
-    have : (writeObj a f : M W Unit) = modifyObj a (Obj.withWrite f) := by
-      funext s
-      simp [writeObj, hs]
-    rw [this]
-    exact frames_modifyObj a ha (Obj.withWrite f) (fun h => (h hs).elim)
+  constructor
+  · intro s H C _
+    have guard : (s.put r H C).rootWriteViolation a f = s.rootWriteViolation a f := by
+      simp [State.rootWriteViolation, State.objAt_put, ha]
+    simp only [writeObj, guard]
+    split
+    · rfl
+    · exact modifyObj_replace a ha (Obj.withWrite f) s H C
+  · intro s _
+    cases hs : W.sealedBy a with
+    | some p => simp [writeObj, hs, violate, Res.Preserves]
+    | none =>
+      cases allows : s.rootWriteViolation a f with
+      | some p => simp [writeObj, hs, allows, violate, Res.Preserves]
+      | none =>
+        simp only [writeObj, hs, Option.orElse, allows]
+        refine modifyObj_preserves a ha (Obj.withWrite f) s (fun _ h => (h hs).elim) ?_
+        rintro rfl _ key promise o offered found _ _
+        simpa using State.rootWriteViolation_sound found offered allows
 
 theorem reachFrame_writeObj {r R cells A} (away : Away r R A) (a : Addr) (ha : A (.obj a))
     (f : Obj → Obj) (edges : ∀ o n, n ∈ (f o).nodes → n ∈ o.nodes ∨ A n) :
     ReachFrame G r R cells A (fun _ => True) (writeObj a f : M W Unit) := by
-  cases hs : W.sealedBy a with
-  | some p =>
-    have : (writeObj a f : M W Unit) = violate p := by
-      funext s
-      simp [writeObj, hs]
-    rw [this]
-    exact ⟨fun _ _ _ _ _ => rfl, fun _ _ _ => trivial, fun _ _ _ => trivial⟩
-  | none =>
-    have : (writeObj a f : M W Unit) = modifyObj a (Obj.withWrite f) := by
-      funext s
-      simp [writeObj, hs]
-    rw [this]
-    apply reachFrame_modifyObj away a ha _ ?_ (fun h => (h hs).elim)
+  refine ReachFrame.of_frames (frames_writeObj a (away.region _ ha) f) ?_
+  intro s hs _
+  unfold writeObj
+  split
+  · trivial
+  · apply modifyObj_accessible hs a _
     intro o n h
     apply edges o n
     unfold Obj.withWrite at h

@@ -20,13 +20,16 @@ theorem frames_alloc (r R) (o : Obj) : Frames r R (alloc o : M W Addr) := by
     unfold alloc
     split
     · rename_i objs entry
-      refine ⟨by simp [hr], rfl, (fun _ _ => rfl), rfl, (fun _ h => h), ?_⟩
-      intro a outside _
-      rw [objAt_push entry]
-      split
-      · rename_i eq
-        exact (outside (congrArg Addr.region eq)).elim
-      · rfl
+      refine ⟨by simp [hr], rfl, (fun _ _ => rfl), rfl, (fun _ h => h), ?_, ?_⟩
+      · intro a outside _
+        rw [objAt_push entry]
+        split
+        · rename_i eq
+          exact (outside (congrArg Addr.region eq)).elim
+        · rfl
+      · intro active key _ _ ⟨root, found, proto, absent⟩
+        have different : objectProto ≠ ⟨s.region, objs.size⟩ := fun h => active ((congrArg Addr.region h).symm)
+        exact ⟨root, by simp only [objAt_push entry, different, ↓reduceIte, found], proto, absent⟩
     · exact Preserves.refl r R s
 
 private def withObject (A : HeapNode → Prop) (a : Addr) (node : HeapNode) : Prop :=
