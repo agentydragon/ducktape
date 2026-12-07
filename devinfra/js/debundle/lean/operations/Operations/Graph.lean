@@ -568,10 +568,29 @@ structure GraphState where
   bindings : Thunk BindingCache
   layout : CheckedLayout promises installed
 
+/-- The source file, local ordinal, and node for a graph-wide unit. -/
+structure GraphUnitSource where
+  module : String
+  ordinal : FileUnitOrdinal
+  node : ESTree.TopLevel
+
+private def GraphState.locatePartUnit (state : GraphState) (unit : GraphUnitId) :
+    Option (GraphPart × FileUnitOrdinal) :=
+  state.parts.toList.findSome? fun part =>
+    (unit.localOrdinal part.base part.file.nodes.size).map fun ordinal => (part, ordinal)
+
 /-- The source file and its local ordinal for a graph-wide unit. -/
 def GraphState.locateUnit (state : GraphState) (unit : GraphUnitId) : Option (String × FileUnitOrdinal) :=
-  state.parts.toList.findSome? fun part =>
-    (unit.localOrdinal part.base part.file.nodes.size).map fun ordinal => (part.file.name, ordinal)
+  (state.locatePartUnit unit).map fun (part, ordinal) => (part.file.name, ordinal)
+
+/-- Resolve the source node for a graph-wide unit, using the same bounded
+module scan as `locateUnit`. -/
+def GraphState.locateUnitSource (state : GraphState) (unit : GraphUnitId) : Except String GraphUnitSource := do
+  let some (part, ordinal) := state.locatePartUnit unit
+    | throw s!"no source for scheduled unit {unit.toNat}"
+  let some node := part.file.nodes[ordinal.toNat]?
+    | throw "invalid source ordinal"
+  return { module := part.file.name, ordinal, node }
 
 /-- Every accepted operation, a batch included, preserves the original graph. -/
 theorem GraphState.preservesBaseline (state : GraphState) :

@@ -661,9 +661,3 @@ executable_test(
     src = "EditorInit/PageReadsTest.lean",
     deps = [":editor_init_page_reads"],
 )
-
-lean_library(
-    name = "editor_init_trace",
-    srcs = ["EditorInit/Trace.lean"],
-    deps = ["//devinfra/js/debundle/lean:corejs_throw_equivalent"],
-)

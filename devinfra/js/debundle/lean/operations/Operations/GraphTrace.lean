@@ -1,22 +1,33 @@
+import Operations.Graph
+import EsmSplit.CoreJS.Run
 import EsmSplit.CoreJS.ThrowEquivalent
+import EsmSplit.Lower
+
+/-! A pure trace of a linked Operations graph, with each completed or failing
+unit resolved back to its source node. Editor-specific worlds and reporting
+stay with their caller. -/
+
+namespace EsmSplit.Approaches.Operations
 
 open CoreJS CoreJS.LinkedBehavior
 
-namespace EditorInit
+/-- The evaluator schedule of a checked graph link, with its source identities. -/
+def linkedUnitsOf {p w display} (link : CheckedLink p w display) : List LinkedUnit :=
+  unitsOf link.linked
 
-inductive Stop where
+inductive GraphTraceStop where
   | unknown (reason : String)
   | threw (value : Val)
   | fuel
   | violated (promise : String)
 
-inductive Trace (w : World) where
+inductive GraphTrace (w : World) where
   | normal (completed : Nat) (state : State w)
-  | stopped (completed : Nat) (state : State w) (unit : LinkedUnit) (ending : Stop)
+  | stopped (completed : Nat) (state : State w) (unit : LinkedUnit) (ending : GraphTraceStop)
 
 /-- Count only units which actually return. On failure, retain the unit and
 the diagnostic state, including host calls made by the failing unit. -/
-def traceUnits (fuel : Nat) (count : Nat) (units : List LinkedUnit) (s : State w) : Trace w :=
+def traceUnits (fuel : Nat) (count : Nat) (units : List LinkedUnit) (s : State w) : GraphTrace w :=
   match units with
   | [] => .normal count s
   | unit :: rest =>
@@ -29,11 +40,12 @@ def traceUnits (fuel : Nat) (count : Nat) (units : List LinkedUnit) (s : State w
 
 /-- A normal trace counts the complete schedule and has the exact final state
 of the evaluator used in the placement theorem. -/
-theorem traceUnits_normal {fuel start units s count final} (h : traceUnits (w := w) fuel start units s = .normal count final) :
+theorem traceUnits_normal {fuel start units s count final}
+    (h : traceUnits (w := w) fuel start units s = .normal count final) :
     count = start + units.length ∧ runUnits fuel units s = .ok () final := by
   induction units generalizing start s with
   | nil =>
-    simp only [traceUnits, Trace.normal.injEq] at h
+    simp only [traceUnits, GraphTrace.normal.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
     exact ⟨rfl, rfl⟩
   | cons unit rest ih =>
@@ -71,4 +83,58 @@ theorem certified_normal_of_trace {worlds : World → Prop} {strength : Strength
   have hu : Ends w display candidate (.unknown why s) := ⟨n, stopped, by intro h; cases h⟩
   cases hc.unique hu
 
-end EditorInit
+/-- Source identity and declarations for one linked unit. `node` is the exact
+source node, while `module` and `ordinal` provide its stable human-readable
+location. -/
+structure TraceUnitReport where
+  id : GraphUnitId
+  module : String
+  ordinal : FileUnitOrdinal
+  declarations : List String
+  node : ESTree.TopLevel
+  deriving BEq
+
+private def GraphState.traceUnitReport (state : GraphState) (unit : LinkedUnit) :
+    Except String TraceUnitReport := do
+  let id := GraphUnitId.ofNat unit.id
+  let source ← state.locateUnitSource id
+  return {
+    id,
+    module := source.module,
+    ordinal := source.ordinal,
+    declarations := Lower.topDefs source.node.item,
+    node := source.node,
+  }
+
+/-- The completed source prefix and, when evaluation stops, the actionable
+source node that failed. -/
+structure GraphTraceReport where
+  completed : Array TraceUnitReport
+  failed : Option TraceUnitReport
+
+def GraphTraceReport.count (report : GraphTraceReport) : Nat :=
+  report.completed.size
+
+/-- Resolve the successful prefix and the first failing unit of a trace. -/
+def GraphState.reportTrace (state : GraphState) (units : List LinkedUnit) (trace : GraphTrace w) :
+    Except String GraphTraceReport := do
+  let (count, failedUnit) := match trace with
+    | .normal count _ => (count, none)
+    | .stopped count _ unit _ => (count, some unit)
+  if count > units.length then
+    throw "trace completed count exceeds the schedule"
+  let failed ← match failedUnit with
+    | none =>
+      if count != units.length then
+        throw "normal trace did not complete the schedule"
+      pure none
+    | some unit => do
+      let some expected := units[count]? |
+        throw "trace stopped without a failing scheduled unit"
+      unless expected.id == unit.id do
+        throw "trace stopped at a unit outside the completed prefix"
+      some <$> state.traceUnitReport unit
+  let completed ← (units.take count).mapM state.traceUnitReport
+  return { completed := completed.toArray, failed }
+
+end EsmSplit.Approaches.Operations

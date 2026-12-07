@@ -945,6 +945,18 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_graph_trace",
+    testonly = False,
+    srcs = ["Operations/GraphTrace.lean"],
+    deps = [
+        ":operations_graph",
+        "//devinfra/js/debundle/lean:corejs_run",
+        "//devinfra/js/debundle/lean:corejs_throw_equivalent",
+        "//devinfra/js/debundle/lean:lower_module",
+    ],
+)
+
+lean_library(
     name = "operations_selector_spec",
     testonly = False,
     srcs = ["Operations/SelectorSpec.lean"],
@@ -1019,6 +1031,19 @@ lean_library(
     testonly = False,
     srcs = ["Operations/Reference.lean"],
     deps = ["//devinfra/js/debundle/lean:corejs_link_world"],
+)
+
+executable_test(
+    name = "operations_graph_trace_test",
+    src = "Operations/GraphTraceTest.lean",
+    deps = [
+        ":operations_graph",
+        ":operations_graph_trace",
+        "//devinfra/js/debundle/lean:corejs_linked_behavior",
+        "//devinfra/js/debundle/lean:corejs_run",
+        "//devinfra/js/debundle/lean:estree_node",
+        "//devinfra/js/debundle/lean:lower_module",
+    ],
 )
 
 executable_test(
