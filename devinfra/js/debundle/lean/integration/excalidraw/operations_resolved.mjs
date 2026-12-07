@@ -47,7 +47,7 @@ const args = [
   "--modules-root",
   modulesRoot,
   ...resolvedOptions,
-  ...Object.keys(parse(readFileSync(specTemplate, "utf8")).module_roots).flatMap((chunk) => [
+  ...Array.from(new Set(Object.values(parse(readFileSync(specTemplate, "utf8")).module_roots))).flatMap((chunk) => [
     "--chunk",
     `${chunk}=${original.get(chunk)}`,
   ]),

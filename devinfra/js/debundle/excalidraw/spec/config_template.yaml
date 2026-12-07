@@ -5,6 +5,11 @@ module_roots:
   editor: editor
   main: main
   vendor/clsx_lib: vendor/clsx_lib
+  locale_percentages: locale_percentages
+  locale_en: locale_en
+  build_environment: build_environment
+  package_runtime: package_runtime
+  bundle_runtime: chunk-BLPUKQJE
 write_js_tree: true
 import_order:
   editor:
@@ -281,3 +286,13 @@ import_order:
     - packages/excalidraw/components/spinner
   vendor/clsx_lib:
     - clsx
+  locale_percentages:
+    - packages/excalidraw/locales/percentages
+  locale_en:
+    - packages/excalidraw/locales/en
+  build_environment:
+    - generated/environment
+  package_runtime:
+    - generated/package_runtime
+  chunk-BLPUKQJE:
+    - generated/esbuild_runtime

@@ -1,0 +1,29 @@
+# Esbuild emitted this runtime while bundling the corpus. The chunk has no source input in the metafile.
+source_matches:
+  - match: |
+      var createObject = Object.create;
+      var defineProperty = Object.defineProperty;
+      var getOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
+      var getOwnPropertyNames = Object.getOwnPropertyNames;
+      var getPrototypeOf = Object.getPrototypeOf,
+        hasOwnProperty = Object.prototype.hasOwnProperty;
+      var dynamicRequire = AST_CONTAINS_STRING('Dynamic require of "');
+      var commonJS = (factory, module) => () => (
+        module || factory((module = { exports: {} }).exports, module),
+        module.exports
+      );
+      var copyProperties = EXPR;
+      var toESM = AST_CONTAINS_STRING("default");
+    bindings:
+      [
+        createObject,
+        defineProperty,
+        getOwnPropertyDescriptor,
+        getOwnPropertyNames,
+        getPrototypeOf,
+        hasOwnProperty,
+        dynamicRequire,
+        commonJS,
+        copyProperties,
+        toESM,
+      ]

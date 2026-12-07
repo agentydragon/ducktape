@@ -1,0 +1,7 @@
+# The published locale percentages expose en and kaa as named exports alongside the complete JSON object.
+source_matches:
+  - match: |
+      var englishPercentage = 100,
+        karakalpakPercentage = 36,
+        percentages = EXPR;
+    bindings: [englishPercentage, karakalpakPercentage, percentages]
