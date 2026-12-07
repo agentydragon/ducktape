@@ -7,6 +7,7 @@ import EsmSplit.CoreJS.LinkedCells
 import EsmSplit.CoreJS.Move
 import EsmSplit.CoreJS.PropertyReadFootprint
 import EsmSplit.CoreJS.RecordOrigin
+import EsmSplit.CoreJS.SetConstructorFrame
 import EsmSplit.CoreJS.StringInitializer
 
 /-! After a schedule check fails, prove selected own reads against the two
@@ -89,6 +90,7 @@ private structure Facts where
   entries : List (Addr × Shape) := []
   nativeIteration : Bool := false
   absentKeys : List String := []
+  unreplacedSet : Bool := false
 
 /-- The linked root has been inspected for these keys. The explicit per-key
 promise lets a successful opaque prefix preserve each observation. -/
@@ -105,11 +107,12 @@ private structure Holds (p : Facts) (s : State w) : Prop where
   live : ∀ c, p.live c = true → (s.cellAt c).isSome
   entry : ∀ c sh, (c, sh) ∈ p.entries → ∃ v m, s.cellAt c = some ⟨some v, m⟩ ∧ sh.Holds s v
   roots : RootFacts p.absentKeys s
+  setBinding : p.unreplacedSet = true → (HostPromise.unreplacedCollection .set).Satisfied w
   native : p.nativeIteration = true → NativeArrayIteration s ∧ HostPromise.nativeArrayIteration.Satisfied w
 
 private theorem Holds.region {s : State w} (h : Holds p s) (r : Nat) :
     Holds p { s with region := r } := by
-  refine ⟨h.live, ?_, h.roots, fun flag => ⟨(h.native flag).1.extend (fun _ _ h => h), (h.native flag).2⟩⟩
+  refine ⟨h.live, ?_, h.roots, h.setBinding, fun flag => ⟨(h.native flag).1.extend (fun _ _ h => h), (h.native flag).2⟩⟩
   intro c sh mem
   obtain ⟨v, m, cell, value⟩ := h.entry c sh mem
   exact ⟨v, m, cell, sh.transport value (fun _ _ h => h)⟩
@@ -128,7 +131,7 @@ private theorem Holds.extend {s t : State w} (h : Holds p s) (ext : Extends s t)
     fun c sh mem => by
       obtain ⟨v, m, cell, value⟩ := h.entry c sh mem
       exact ⟨v, m, ext.cells _ _ cell, sh.transport value ext.objs⟩,
-    h.roots.transport (ext.objs _), fun flag => ⟨(h.native flag).1.extend ext.objs, (h.native flag).2⟩⟩
+    h.roots.transport (ext.objs _), h.setBinding, fun flag => ⟨(h.native flag).1.extend ext.objs, (h.native flag).2⟩⟩
 
 private theorem read_own {s : State w} (receiver : evalExpr (n + 1) env e s = .ok (.obj a) s)
     (atObj : s.objAt a = some o)
@@ -858,6 +861,18 @@ private def infer? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p env e
         intro w n s t v hs run
         rw [r.same n s hs] at run
         exact ⟨(basic.result n s t v hs run).1, by simp⟩⟩
+  | .new (.prim (.globalRef "Set") []) args =>
+    if stable : p.unreplacedSet = true then
+      let cooked ← cookedArgs? p env args
+      return ⟨e, none, fun _ _ _ => rfl, by
+        intro w n s t v hs run
+        rw [he] at run
+        refine ⟨intrinsicSet_extends (hs.setBinding stable) (fun m vs mid evaluated => ?_) run, by simp⟩
+        rw [cooked.same m s hs] at evaluated
+        have keeps := (allocOnly_keeps m).2.1 env cooked.elems s s cooked.allocs (Extends.refl s)
+        rw [evaluated] at keeps
+        exact keeps⟩
+    else none
   | .arr es =>
     if p.nativeIteration then
       if let some checked := denseArray? p env es then
@@ -941,7 +956,7 @@ private def forgetEntries (p : Facts) (u : LinkedUnit) : Step p u :=
     intro w n s t f active hs run
     have keeps := execStmt_preservesLiveAndSealed n u.env u.stmt s
     rw [run] at keeps
-    refine ⟨fun c hc => keeps.1 c (hs.live c hc), by simp, ?_, ?_⟩
+    refine ⟨fun c hc => keeps.1 c (hs.live c hc), by simp, ?_, hs.setBinding, ?_⟩
     · intro k mem
       obtain ⟨absent, offered⟩ := hs.roots k mem
       have nonzero : s.region ≠ 0 := by omega
@@ -1022,6 +1037,7 @@ private def declStep (limit : Nat) (p : Facts) (id : Nat) (env : Env) (kind : De
                 ext.cells _ _ binding,
               sh.transport witness (fun a o ho => ext.objs a o ho)⟩
       · exact hs.roots.transport (ext.objs _)
+      · exact hs.setBinding
       · intro flag
         exact ⟨(hs.native flag).1.extend ext.objs, (hs.native flag).2⟩⟩
 
@@ -1058,6 +1074,7 @@ private def step (limit : Nat) (p : Facts) (recordPivots : Std.HashSet Nat) : (u
             obtain ⟨v, m, hb, hv⟩ := hs.entry _ _ ha
             exact ⟨v, m, ext.cells _ _ hb, sh.transport hv ext.objs⟩
           · exact hs.roots.transport (ext.objs _)
+          · exact hs.setBinding
           · intro flag
             exact ⟨(hs.native flag).1.extend ext.objs, (hs.native flag).2⟩⟩
     | none => forgetEntries p _
@@ -1172,9 +1189,11 @@ def prepareAtOrAbove (bounded : Bool) (promises : List HostPromise) (recordPivot
       runUnits n units (LinkedBehavior.linkState w display ready) =
         runUnits n result (LinkedBehavior.linkState w display ready)) :=
   let native := if HostPromise.nativeArrayIteration ∈ promises then nativeArrayIteration? ready else none
-  let p : Facts := ⟨fun c => (ready.cellAt c).isSome, fun c => (ready.cellAt c).any (!·.mutable), [], native.isSome, absentKeys promises ready⟩
+  let p : Facts := ⟨fun c => (ready.cellAt c).isSome, fun c => (ready.cellAt c).any (!·.mutable), [], native.isSome, absentKeys promises ready,
+    HostPromise.closure promises |>.contains (HostPromise.unreplacedCollection .set)⟩
   let ⟨result, bound, ⟨proof⟩⟩ := normalize bounded limit recordPivots keepOriginal p units
-  ⟨result, bound, ⟨fun w hw display n enough => proof n _ ⟨fun _ h => h, by simp [p], linkedRootFacts hw, fun enabled => by
+  ⟨result, bound, ⟨fun w hw display n enough => proof n _ ⟨fun _ h => h, by simp [p], linkedRootFacts hw,
+    fun enabled => HostPromise.closure_worlds hw _ (List.contains_iff_mem.mp enabled), fun enabled => by
     have offered : HostPromise.nativeArrayIteration ∈ promises := by
       by_cases offered : HostPromise.nativeArrayIteration ∈ promises
       · exact offered
