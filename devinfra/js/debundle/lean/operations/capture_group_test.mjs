@@ -129,3 +129,35 @@ for (const [label, effects] of [
     assert.equal(existsSync(out), false);
   });
 }
+
+function dependentObservers(interaction) {
+  return [
+    "const inspect = (n) => apply(n) + offset();",
+    "const wrap = (n) => inspect(n);",
+    "const offset = () => 3;",
+    interaction,
+    "const apply = (n) => n * 2;",
+    "console.log(wrap(4));",
+  ].join("\n");
+}
+
+test("keep two deferred observers in order while advancing their captured initializer", () => {
+  const { entry, out, verdict } = split(dependentObservers('console.log("begin");'), [0, 1, 2, 4], 0);
+  assert.equal(verdict.guarantee, "up-to-stop");
+  const observed = observeModule(entry);
+  assert.deepEqual(observed, { output: "begin\n11\n", exports: {} });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observed);
+});
+
+for (const [label, interaction] of [
+  ["an early call through the second observer", "wrap(4);"],
+  ["an opaque hand-off of the second observer", "register(wrap);"],
+  ["an escape through a property", "globalThis.reader = wrap;"],
+]) {
+  test(`refuse to advance the initializer across ${label}`, () => {
+    const { entry, out, verdict } = split(dependentObservers(interaction), [0, 1, 2, 4], 1);
+    assert.match(verdict.reason, /moved region/);
+    assert.equal(existsSync(out), false);
+    if (interaction === "wrap(4);") assert.deepEqual(observeModule(entry), { output: "", error: "ReferenceError" });
+  });
+}
