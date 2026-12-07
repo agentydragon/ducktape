@@ -5,8 +5,12 @@ source_matches:
         subsetWorker = null,
         subsetShared = null,
         DECLARATORS_AFTER = null;
-    bindings: [subsetWorker]
+    bindings: [subsetWorker, subsetShared]
 
   - match: |
       var lazyLoadWorkerSubsetChunk = AST_CONTAINS_STRING("./subset-worker.chunk-RPUG463Z.js");
     bindings: [lazyLoadWorkerSubsetChunk]
+
+  - match: |
+      var lazyLoadSharedSubsetChunk = AST_CONTAINS_STRING("./subset-shared.chunk-VM6EX75R.js");
+    bindings: [lazyLoadSharedSubsetChunk]
