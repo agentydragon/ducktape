@@ -1,0 +1,14 @@
+const quotient = 12 / /[\/]/.source.length;
+const pattern = /a[\/]b/g;
+const nested = `outer${`inner${quotient}`}`;
+let bits = 8;
+bits >>>= 1;
+bits &= 3;
+bits ||= 1;
+bits &&= 2;
+bits ??= 3;
+bits **= 1;
+const values = [bits, ...[1, 2]];
+const optional = values?.[0] ?? 0;
+const comparisons = [bits === 1, bits !== 0];
+export { quotient, pattern, nested, bits, values, optional, comparisons };
