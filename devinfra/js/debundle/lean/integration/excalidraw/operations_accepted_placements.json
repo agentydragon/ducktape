@@ -203,5 +203,30 @@
     "chunk": "editor",
     "owner": "packages/excalidraw/scene/comparisons",
     "units": [1218, 1219, 1220, 1221, 1223, 1224]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/scene/export",
+    "units": [1545]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/renderer/helpers",
+    "units": [1525]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/element/embeddable",
+    "units": [1476, 1477, 1478, 1479, 1480, 1481, 1482, 1483, 1484, 1485, 1486, 1487, 1490]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/data/url",
+    "units": [1413]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/renderer/rendersnaps",
+    "units": [1470, 1471]
   }
 ]
