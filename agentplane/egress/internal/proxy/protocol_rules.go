@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/git_smart_http"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/github_api"
@@ -37,6 +38,24 @@ func protocolRefusal(err error) (decision.Reason, string) {
 	default:
 		return decision.ProtocolRuleForbidden, ""
 	}
+}
+
+// GitHub CLI reads the message field from JSON HTTP errors.
+func denyGitHubGraphQL(w http.ResponseWriter, refusal githubapi.GraphQLRefusal) {
+	const docs = "https://github.com/agentydragon/ducktape/blob/devel/agentplane/egress/README.md#github-cli-draft-operations"
+	w.Header().Set(diagnostics.Header, diagnostics.Encode(diagnostics.Refusal{
+		Source: diagnostics.Egress, Reason: string(decision.ProtocolRuleForbidden),
+	}))
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusForbidden)
+	_ = json.NewEncoder(w).Encode(struct {
+		Message          string `json:"message"`
+		DocumentationURL string `json:"documentation_url"`
+	}{
+		Message:          "Agentplane egress: " + refusal.Error() + " See " + docs,
+		DocumentationURL: docs,
+	})
 }
 
 // GitHub requires a User-Agent on the proxy's own author lookup.

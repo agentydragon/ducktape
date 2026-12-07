@@ -114,18 +114,19 @@ func TestGitHubCLIDraft(t *testing.T) {
 	for _, tc := range []struct {
 		name, body string
 		status     int
+		detail     string
 	}{
-		{"CLI lookup", lookup, http.StatusOK},
-		{"CLI ready", ready, http.StatusOK},
-		{"CLI undo", undo, http.StatusOK},
-		{"lookup outside grant", strings.Replace(lookup, `"repo": "REPO"`, `"repo": "OTHER"`, 1), http.StatusForbidden},
-		{"another author's PR", strings.Replace(ready, "PR_fixture", "PR_human", 1), http.StatusForbidden},
-		{"PR outside grant", strings.Replace(ready, "PR_fixture", "PR_other_repo", 1), http.StatusForbidden},
-		{"unexpected node type", strings.Replace(ready, "PR_fixture", "PR_wrong_kind", 1), http.StatusForbidden},
-		{"identity lookup error", strings.Replace(ready, "PR_fixture", "PR_lookup_error", 1), http.StatusForbidden},
-		{"modified document", strings.Replace(ready, "pullRequest{id}", "pullRequest{id,title}", 1), http.StatusForbidden},
-		{"extra variable", strings.Replace(ready, `"input": {`, `"other":1,"input": {`, 1), http.StatusForbidden},
-		{"duplicate node ID", strings.Replace(ready, `"pullRequestId":`, `"pullRequestId":"PR_other_repo","pullRequestId":`, 1), http.StatusForbidden},
+		{"CLI lookup", lookup, http.StatusOK, ""},
+		{"CLI ready", ready, http.StatusOK, ""},
+		{"CLI undo", undo, http.StatusOK, ""},
+		{"lookup outside grant", strings.Replace(lookup, `"repo": "REPO"`, `"repo": "OTHER"`, 1), http.StatusForbidden, "lacks pull request read access"},
+		{"another author's PR", strings.Replace(ready, "PR_fixture", "PR_human", 1), http.StatusForbidden, "authored by the credential's GitHub account"},
+		{"PR outside grant", strings.Replace(ready, "PR_fixture", "PR_other_repo", 1), http.StatusForbidden, "in a granted repository"},
+		{"unexpected node type", strings.Replace(ready, "PR_fixture", "PR_wrong_kind", 1), http.StatusForbidden, "Could not verify the pull request identity and author"},
+		{"identity lookup error", strings.Replace(ready, "PR_fixture", "PR_lookup_error", 1), http.StatusForbidden, "Could not verify the pull request identity and author"},
+		{"modified document", strings.Replace(ready, "pullRequest{id}", "pullRequest{id,title}", 1), http.StatusForbidden, "gh pr ready NUMBER --repo OWNER/REPO"},
+		{"extra variable", strings.Replace(ready, `"input": {`, `"other":1,"input": {`, 1), http.StatusForbidden, "exactly one pullRequestId"},
+		{"duplicate node ID", strings.Replace(ready, `"pullRequestId":`, `"pullRequestId":"PR_other_repo","pullRequestId":`, 1), http.StatusForbidden, "Expected a single, uncompressed JSON GraphQL POST"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, client := l.tunnel(t, port, true)
@@ -144,11 +145,34 @@ func TestGitHubCLIDraft(t *testing.T) {
 			if resp.StatusCode != tc.status {
 				t.Errorf("status = %d, want %d", resp.StatusCode, tc.status)
 			}
+			body, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if tc.status == http.StatusOK {
-				body, err := io.ReadAll(resp.Body)
-				if err != nil || string(body) != `{"data":{"fixture":"original response"}}` {
-					t.Errorf("response was not forwarded unchanged: %q, %v", body, err)
+				if string(body) != `{"data":{"fixture":"original response"}}` {
+					t.Errorf("response was not forwarded unchanged: %q", body)
 				}
+				return
+			}
+			if resp.Header.Get("Content-Type") != "application/json" ||
+				resp.Header.Get(deniedHeader) != egressRefusal("protocol-rule-forbidden") {
+				t.Errorf("unexpected GraphQL refusal headers: %v", resp.Header)
+			}
+			var refusal struct {
+				Message          string `json:"message"`
+				DocumentationURL string `json:"documentation_url"`
+			}
+			if err := json.Unmarshal(body, &refusal); err != nil {
+				t.Fatalf("expected a JSON GraphQL refusal: %v, body %q", err, body)
+			}
+			if !strings.Contains(refusal.Message, tc.detail) ||
+				!strings.Contains(refusal.Message, refusal.DocumentationURL) ||
+				!strings.HasSuffix(refusal.DocumentationURL, "#github-cli-draft-operations") {
+				t.Errorf("expected a useful GitHub CLI message and documentation URL, got %q", body)
+			}
+			if strings.Contains(refusal.Message, "fixture lookup failed") {
+				t.Error("refusal exposed internal GitHub error details")
 			}
 		})
 	}

@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/github_api"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/presentation"
@@ -344,6 +345,11 @@ func (p *Proxy) relay(w http.ResponseWriter, req *http.Request, admitted policy.
 	scoped := admitted.ProtocolRule != nil
 	if scoped {
 		if err := prepareProtocolRequest(req, admitted, transport, p.options.GitHubAuthorTimeout); err != nil {
+			if refusal, ok := err.(githubapi.GraphQLRefusal); ok {
+				recordDenial(decision.ProtocolRuleForbidden)
+				denyGitHubGraphQL(w, refusal)
+				return
+			}
 			reason, detail := protocolRefusal(err)
 			recordDenial(reason)
 			if detail != "" {
