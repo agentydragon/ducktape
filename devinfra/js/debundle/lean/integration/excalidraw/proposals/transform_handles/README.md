@@ -1,6 +1,6 @@
 # Transform handles and resize hit tests
 
-The [selectors, now in the spec,](../../../../../excalidraw/spec/modules/editor/packages/excalidraw/element/transformHandles.yaml) traces nine declarations to [`packages/excalidraw/element/transformHandles.ts` at v0.18.1](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/excalidraw/element/transformHandles.ts#L43). Three of the nine are public functions:
+The [recorded selectors](https://github.com/agentydragon/ducktape/blob/957926c0b9b54fa8a9868afc5f6ad31906cb8210/devinfra/js/debundle/excalidraw/spec/modules/editor/packages/excalidraw/element/transformHandles.yaml) trace nine declarations to [`packages/excalidraw/element/transformHandles.ts` at v0.18.1](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/excalidraw/element/transformHandles.ts#L43). Three of the nine are public functions:
 
 - `getTransformHandlesFromCoords` (1713) selects the mouse/pen/touch size (8/16/28), scales it by zoom and constructs the rotated corner and rotation handles. The [coordinate hit test](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/excalidraw/element/resizeTest.ts#L151) calls it on the selection bounds.
 - `getTransformHandles` (1714) excludes locked elements and elbow arrows, chooses which handles to omit, and calls the coordinate constructor. [`resizeTest`](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/excalidraw/element/resizeTest.ts#L57) uses its result to test the rotation handle before other handles.

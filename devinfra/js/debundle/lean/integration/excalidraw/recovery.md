@@ -164,7 +164,7 @@ owner and records nine retries. The largest passing addition on that baseline wa
 
 The [pinned heading source](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/excalidraw/element/heading.ts)
 defines the four direction vectors and the functions that use them. The
-[production selector](../../../excalidraw/spec/modules/editor/packages/excalidraw/element/heading.yaml)
+[production selector](https://github.com/agentydragon/ducktape/blob/957926c0b9b54fa8a9868afc5f6ad31906cb8210/devinfra/js/debundle/excalidraw/spec/modules/editor/packages/excalidraw/element/heading.yaml)
 pins the direction order and the diamond angle boundaries. Nine heading
 bindings retain that owner; the smoke also selects `isLinearElementType` in
 the canonical type-check module. [All 316 bindings in one placement](https://app.buildbuddy.io/invocation/06adc7df-16c6-49b6-b80f-1082a9c6fefa)

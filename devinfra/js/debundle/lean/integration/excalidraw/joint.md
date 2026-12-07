@@ -7,7 +7,7 @@ Excalidraw placement under the stated strict observation contract, its files pas
 a separate disk recheck, and Chromium exercises an observable result from those
 files.
 
-One [ownership subset](../../../excalidraw/deployment_smoke_subset.json)
+One [ownership subset](https://github.com/agentydragon/ducktape/blob/957926c0b9b54fa8a9868afc5f6ad31906cb8210/devinfra/js/debundle/excalidraw/deployment_smoke_subset.json)
 selected `strokeEllipseWithRotation` from main and 365 editor bindings. Rust
 exported canonical and selected placements from the same selector solve. Lean
 checked their source digests and original unit identities, staged both splits

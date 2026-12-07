@@ -8,9 +8,8 @@
 // Writes `report.json` to the undeclared outputs.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { parse as parseYaml } from "yaml";
 
 // The resolver reads chunks staged under stable IDs (`gen_inputs.py`); the
 // esbuild output keeps the hashed names its imports use, so it is the graph.
@@ -27,29 +26,15 @@ const original = new Map(
 const specFiles = process.env.EXCALIDRAW_SPEC_FILES.split(" ").map((file) => path.resolve(file));
 const specConfig = process.env.EXCALIDRAW_INPUTS.split(" ").find((file) => file.endsWith("/config.yaml"));
 assert(specConfig, "missing generated authoring config");
-const config = parseYaml(readFileSync(specConfig, "utf8"));
 const specTemplate = specFiles.find((file) => file.endsWith("/spec/config_template.yaml"));
 assert(specTemplate, "missing authored config template");
 const modulesRoot = path.join(path.dirname(specTemplate), "modules");
-const configured = Object.entries(config.import_order ?? {}).flatMap(([chunk, owners]) =>
-  owners.map((owner) => ({ chunk, owner }))
-);
-const configuredSet = new Set(configured.map(({ chunk, owner }) => `${chunk}::${owner}`));
-const withoutModuleFile = configured.find(({ chunk, owner }) => {
-  const root = config.module_roots?.[chunk] ?? "";
-  return !existsSync(path.join(modulesRoot, root, `${owner}.yaml`));
-});
-assert(withoutModuleFile, "expected a configured owner without a module file");
 let subset = null;
-let subsetPath = null;
 const resolvedOptions = [];
 if (process.env.SELECT_DEPLOYMENT_SMOKE_SUBSET) {
-  subsetPath = specFiles.find((file) => file.endsWith("/deployment_smoke_subset.json"));
+  const subsetPath = specFiles.find((file) => file.endsWith("/deployment_smoke_subset.json"));
   assert(subsetPath, "missing deployment smoke subset");
   subset = JSON.parse(readFileSync(subsetPath, "utf8"));
-  const selected = new Set(subset.modules.map(({ chunk, module }) => `${chunk}::${module}`));
-  for (const owner of selected) assert(configuredSet.has(owner), `subset owner absent from import_order: ${owner}`);
-  assert(!selected.has(`${withoutModuleFile.chunk}::${withoutModuleFile.owner}`));
   resolvedOptions.push("--ownership-subset", subsetPath);
 }
 const leading = [];
@@ -159,15 +144,19 @@ writeFileSync(
   JSON.stringify(report, null, 2) + "\n"
 );
 assert.notEqual(result.status, 1, verdict.reason);
-if (process.env.SELECT_DEPLOYMENT_SMOKE_SUBSET) {
+if (subset) {
+  const selectedBindings = new Set(
+    subset.modules.flatMap(({ chunk, module, bindings }) =>
+      bindings.map((binding) => `${chunk}::${module}::${binding}`)
+    )
+  );
+  const renamedBindings = new Set(report.renames.map(({ chunk, owner, to }) => `${chunk}::${owner}::${to}`));
+  assert.equal(result.status, 0);
+  assert.equal(report.status, "accepted");
   assert.equal(report.accepted.length, subset.modules.length);
   assert.equal(
     report.accepted.reduce((sum, move) => sum + move.units, 0),
-    366
+    selectedBindings.size
   );
-  assert.equal(report.refused.length, 0);
+  assert.deepEqual(renamedBindings, selectedBindings);
 }
-assert(
-  !report.accepted.some((move) => move.chunk === withoutModuleFile.chunk && move.owner === withoutModuleFile.owner),
-  "configured owner without a module file unexpectedly produced a move"
-);

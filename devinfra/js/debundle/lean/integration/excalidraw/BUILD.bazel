@@ -175,7 +175,6 @@ js_test(
         "import-meta-absent-env",
     ],
     data = [
-        "//:node_modules/yaml",
         "//devinfra/js/debundle/excalidraw:bundle",
         "//devinfra/js/debundle/excalidraw:inputs",
         "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
@@ -206,7 +205,6 @@ js_test(
         "import-meta-absent-env",
     ],
     data = [
-        "//:node_modules/yaml",
         "//devinfra/js/debundle/excalidraw:bundle",
         "//devinfra/js/debundle/excalidraw:inputs",
         "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
@@ -225,8 +223,7 @@ js_test(
     ],
 )
 
-# The deployment smoke subset selected from the same authored spec by excluding
-# owners outside the checked-in subset.
+# Exercise in-process ownership filtering against the pinned bundle.
 js_test(
     name = "operations_resolved_selected",
     size = "large",
@@ -240,7 +237,6 @@ js_test(
         "import-meta-absent-env",
     ],
     data = [
-        "//:node_modules/yaml",
         "//devinfra/js/debundle/excalidraw:bundle",
         "//devinfra/js/debundle/excalidraw:inputs",
         "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
@@ -394,7 +390,7 @@ _EXCALIDRAW_SCROLL_DATA = [
     _SPLIT_DIAGNOSTIC,
     "//devinfra/js/debundle/lean/x/ordered_plan/testing:split",
     "//devinfra/js/debundle/lean/x/ordered_plan/testing:deployment_manifest",
-    _AUTHORED_PLACEMENTS,
+    "//devinfra/js/debundle/excalidraw:scroll_proposal_placement",
     "//devinfra/js/debundle/lean/translation:parser",
     "//devinfra/js/debundle/lean/translation:scope_metadata",
     "//devinfra/js/debundle/lean/translation:syntax_inventory",
@@ -406,10 +402,10 @@ _EXCALIDRAW_SCROLL_DATA = [
 
 _EXCALIDRAW_SCROLL_ENV = dict(
     _SPLIT_DIAGNOSTIC_ENV,
-    AUTHORED_PLACEMENTS = "$(rootpath " + _AUTHORED_PLACEMENTS + ")",
     EXCALIDRAW_INPUTS = "$(rootpaths //devinfra/js/debundle/excalidraw:inputs)",
     EXCALIDRAW_OUTPUTS = "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
     LOWERSPLIT = "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:lowersplit)",
+    SCROLL_PROPOSAL_PLACEMENT = "$(rootpath //devinfra/js/debundle/excalidraw:scroll_proposal_placement)",
 )
 
 js_test(
