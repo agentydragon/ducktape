@@ -1,0 +1,17 @@
+# Upstream owner: packages/excalidraw/components/icons.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var iconFillColor = theme=>"var(--icon-fill-color)";
+    bindings: [iconFillColor]
+
+  - match: |
+      var handlerColor = theme=>theme===THEME.LIGHT?oc.white:"#1e1e1e";
+    bindings: [handlerColor]
+
+  - match: |
+      var tablerIconProps = {width:24,height:24,fill:"none",strokeWidth:2,stroke:"currentColor",strokeLinecap:"round",strokeLinejoin:"round"};
+    bindings: [tablerIconProps]
+
+  - match: |
+      var modifiedTablerIconProps = {width:20,height:20,fill:"none",stroke:"currentColor",strokeLinecap:"round",strokeLinejoin:"round"};
+    bindings: [modifiedTablerIconProps]

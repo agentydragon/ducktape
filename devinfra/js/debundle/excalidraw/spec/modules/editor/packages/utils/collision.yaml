@@ -13,3 +13,10 @@ source_matches:
       };
     bindings:
       - isPointInShape
+  - match: |
+      var cubicBezierEquation = (curve) => { let[p0,p1,p2,p3]=curve; STMT_LIST; };
+    bindings: [cubicBezierEquation]
+
+  - match: |
+      var polyLineFromCurve = (curve, segments=10) => { STMT_LIST; };
+    bindings: [polyLineFromCurve]

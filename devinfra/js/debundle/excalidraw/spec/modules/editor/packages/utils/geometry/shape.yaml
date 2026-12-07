@@ -29,3 +29,33 @@ source_matches:
       };
     bindings:
       - pointInEllipse
+  - match: |
+      var getPolygonShape = (element) => { let{angle:angle,width:width,height:height,x:x,y:y}=element,cx=x+width/2,cy=y+height/2,center=pointFrom(cx,cy),data; STMT_LIST; };
+    bindings: [getPolygonShape]
+
+  - match: |
+      var getSelectionBoxShape = (element, elementsMap, padding=10) => { STMT_LIST; };
+    bindings: [getSelectionBoxShape]
+
+  - match: |
+      var getEllipseShape = (element) => { let{width:width,height:height,angle:angle,x:x,y:y}=element; STMT_LIST; };
+    bindings: [getEllipseShape]
+
+  - match: |
+      var getCurveShape = AST_CONTAINS_STRING("Ops data is not a point");
+    bindings: [getCurveShape]
+
+  - match: |
+      var polylineFromPoints = (points) => { let previousPoint=points[0],polyline=[]; STMT_LIST; };
+    bindings: [polylineFromPoints]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getFreedrawShape = EXPR,
+        getClosedCurveShape = AST_CONTAINS_STRING("lineTo"),
+        DECLARATORS_AFTER = null;
+    bindings: [getFreedrawShape]
+
+  - match: |
+      var getClosedCurveShape = AST_CONTAINS_STRING("lineTo");
+    bindings: [getClosedCurveShape]

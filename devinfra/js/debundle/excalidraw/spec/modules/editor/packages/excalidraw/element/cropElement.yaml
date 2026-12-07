@@ -24,3 +24,20 @@ source_matches:
     bindings:
       - local: selected
         name: getFlipAdjustedCropPosition
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        MINIMAL_CROP_SIZE = 10,
+        cropElement = (element, transformHandle, naturalWidth, naturalHeight, pointerX, pointerY, widthAspectRatio) => { STMT_LIST; },
+        DECLARATORS_AFTER = null;
+    bindings: [MINIMAL_CROP_SIZE]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getUncroppedImageElement = EXPR,
+        getUncroppedWidthAndHeight = (element) => { STMT_LIST; return{width:element.width,height:element.height}; },
+        DECLARATORS_AFTER = null;
+    bindings: [getUncroppedImageElement]
+
+  - match: |
+      var adjustCropPosition = (crop, scale) => { let cropX=crop.x,cropY=crop.y,flipX=scale[0]===-1,flipY=scale[1]===-1; STMT_LIST; };
+    bindings: [adjustCropPosition]

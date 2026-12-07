@@ -1,0 +1,12 @@
+# Upstream owner: packages/excalidraw/subset/subset-main.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        subsetWorker = null,
+        subsetShared = null,
+        DECLARATORS_AFTER = null;
+    bindings: [subsetWorker]
+
+  - match: |
+      var lazyLoadWorkerSubsetChunk = AST_CONTAINS_STRING("./subset-worker.chunk-RPUG463Z.js");
+    bindings: [lazyLoadWorkerSubsetChunk]

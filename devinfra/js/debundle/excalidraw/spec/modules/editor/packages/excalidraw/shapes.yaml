@@ -1,0 +1,66 @@
+# Upstream owner: packages/excalidraw/shapes.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        SHAPES = AST_CONTAINS_STRING("eraser"),
+        findShapeByKey = (key) => EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [findShapeByKey]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        findShapeByKey = AST_CONTAINS_STRING("string"),
+        getElementShape = AST_CONTAINS_STRING("text"),
+        DECLARATORS_AFTER = null;
+    bindings: [getElementShape]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getBoundTextShape = (element, elementsMap) => { STMT_LIST; },
+        getControlPointsForBezierCurve = AST_CONTAINS_STRING("move"),
+        DECLARATORS_AFTER = null;
+    bindings: [getBoundTextShape]
+
+  - match: |
+      var getControlPointsForBezierCurve = AST_CONTAINS_STRING("The returned ops is not compatible with a point");
+    bindings: [getControlPointsForBezierCurve]
+
+  - match: |
+      var getBezierXY = (p0, p1, p2, p3, t) => { STMT_LIST; return pointFrom(tx,ty); };
+    bindings: [getBezierXY]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getBezierXY = (p0, p1, p2, p3, t) => { STMT_LIST; return pointFrom(tx,ty); },
+        getPointsInBezierCurve = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [getPointsInBezierCurve]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getBezierCurveArcLengths = EXPR,
+        getBezierCurveLength = (element,endPoint)=>getBezierCurveArcLengths(element,endPoint).at(-1),
+        DECLARATORS_AFTER = null;
+    bindings: [getBezierCurveArcLengths]
+
+  - match: |
+      var getBezierCurveLength = (element,endPoint)=>getBezierCurveArcLengths(element,endPoint).at(-1);
+    bindings: [getBezierCurveLength]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getBezierCurveLength = (element,endPoint)=>getBezierCurveArcLengths(element,endPoint).at(-1),
+        mapIntervalToBezierT = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [mapIntervalToBezierT]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        aabbForElement = EXPR,
+        pointInsideBounds = (p,bounds)=>p[0]>bounds[0]&&p[0]<bounds[2]&&p[1]>bounds[1]&&p[1]<bounds[3],
+        DECLARATORS_AFTER = null;
+    bindings: [aabbForElement]
+
+  - match: |
+      var pointInsideBounds = (p,bounds)=>p[0]>bounds[0]&&p[0]<bounds[2]&&p[1]>bounds[1]&&p[1]<bounds[3];
+    bindings: [pointInsideBounds]

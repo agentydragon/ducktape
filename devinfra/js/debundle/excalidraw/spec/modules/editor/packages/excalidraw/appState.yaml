@@ -1,0 +1,9 @@
+# Upstream owner: packages/excalidraw/appState.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var isEraserActive = ({activeTool:activeTool})=>activeTool.type==="eraser";
+    bindings: [isEraserActive]
+
+  - match: |
+      var isHandToolActive = ({activeTool:activeTool})=>activeTool.type==="hand";
+    bindings: [isHandToolActive]

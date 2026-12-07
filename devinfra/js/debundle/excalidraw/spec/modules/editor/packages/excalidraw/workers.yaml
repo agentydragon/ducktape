@@ -1,0 +1,5 @@
+# Upstream owner: packages/excalidraw/workers.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var IdleWorker = AST_CONTAINS_STRING("module");
+    bindings: [IdleWorker]

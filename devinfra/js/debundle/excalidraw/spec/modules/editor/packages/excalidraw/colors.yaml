@@ -14,3 +14,48 @@ source_matches:
         DECLARATORS_AFTER = null;
     bindings:
       - getSpecificColorShades
+  - match: |
+      var pick = (source,keys)=>keys.reduce((acc,key)=>(key in source&&(acc[key]=source[key]),acc),{});
+    bindings: [pick]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        MAX_CUSTOM_COLORS_USED_IN_CANVAS = 5,
+        COLORS_PER_ROW = 5,
+        DECLARATORS_AFTER = null;
+    bindings: [MAX_CUSTOM_COLORS_USED_IN_CANVAS]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        MAX_CUSTOM_COLORS_USED_IN_CANVAS = 5,
+        COLORS_PER_ROW = 5,
+        DECLARATORS_AFTER = null;
+    bindings: [COLORS_PER_ROW]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        COLORS_PER_ROW = 5,
+        DEFAULT_CHART_COLOR_INDEX = 4,
+        DECLARATORS_AFTER = null;
+    bindings: [DEFAULT_CHART_COLOR_INDEX]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        DEFAULT_CHART_COLOR_INDEX = 4,
+        DEFAULT_ELEMENT_STROKE_COLOR_INDEX = 4,
+        DECLARATORS_AFTER = null;
+    bindings: [DEFAULT_ELEMENT_STROKE_COLOR_INDEX]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        DEFAULT_ELEMENT_STROKE_COLOR_INDEX = 4,
+        DEFAULT_ELEMENT_BACKGROUND_COLOR_INDEX = 1,
+        DECLARATORS_AFTER = null;
+    bindings: [DEFAULT_ELEMENT_BACKGROUND_COLOR_INDEX]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getAllColorsSpecificShade = EXPR,
+        rgbToHex = (r,g,b)=>`#${((1<<24)+(r<<16)+(g<<8)+b).toString(16).slice(1)}`,
+        DECLARATORS_AFTER = null;
+    bindings: [getAllColorsSpecificShade]
