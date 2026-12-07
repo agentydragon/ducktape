@@ -12,7 +12,6 @@ py_library(
         "//devinfra/testing:undeclared_outputs",
         "//util:db_url",
         "@pypi//grpcio",
-        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@rules_python//python/runfiles",
     ],
 )
