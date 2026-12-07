@@ -121,12 +121,14 @@ func GRPCFailure(ctx context.Context, err error) error {
 	switch {
 	case strings.Contains(message, strings.ToLower(diagnostics.SidecarHeader)+":"):
 		f.Source = sourceSidecar
-		if match := reasonPattern.FindStringSubmatch(f.Message); match != nil {
+		start := strings.Index(message, strings.ToLower(diagnostics.SidecarHeader)+":")
+		if match := reasonPattern.FindStringSubmatch(f.Message[start:]); match != nil {
 			f.Reason = &match[1]
 		}
 	case strings.Contains(message, strings.ToLower(diagnostics.DecisionHeader)+":"):
 		f.Source = sourceEgress
-		if match := reasonPattern.FindStringSubmatch(f.Message); match != nil {
+		start := strings.Index(message, strings.ToLower(diagnostics.DecisionHeader)+":")
+		if match := reasonPattern.FindStringSubmatch(f.Message[start:]); match != nil {
 			f.Reason = &match[1]
 		}
 	case transportStatus(st.Code(), f.Message):

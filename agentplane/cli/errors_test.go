@@ -244,7 +244,7 @@ func TestGRPCConnectRefusalShowsEgressDetailInTransportMessage(t *testing.T) {
 	if os.Getenv("AGENTPLANE_CLI_PROXY_CHILD") == "1" {
 		code, _, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_ACTIONS_URL")), "actions", "groups", "--json")
 		got := errorOf(t, stderr)
-		if code != invocation.ExitTransient || !strings.Contains(got.Message, "stage=destination-connect; cause=connection-refused") {
+		if code != invocation.ExitTransient || got.Reason == nil || *got.Reason != "workload-central-proxy-unavailable" || !strings.Contains(got.Message, "stage=destination-connect; cause=connection-refused") {
 			t.Fatalf("exit %d, error %+v; want CONNECT detail in transport message", code, got)
 		}
 		return
