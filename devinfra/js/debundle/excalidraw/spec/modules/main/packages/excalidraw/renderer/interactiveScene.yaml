@@ -1,0 +1,44 @@
+# Original home: packages/excalidraw/renderer/interactiveScene.ts
+source_matches:
+  - match: |
+      var selected = (context, appState) => {
+        ANYTHING(appState.selectedLinearElement, "selectedLinearElement is null");
+        let { segmentMidPointHoveredCoords } = appState.selectedLinearElement;
+        STMT_LIST;
+      };
+    bindings:
+      - local: selected
+        name: renderElbowArrowMidPointHighlight
+
+  - match: |
+      var selected = (context, appState, elementsMap) => {
+        let { elementId, hoverPointIndex } = appState.selectedLinearElement;
+        STMT_LIST;
+      };
+    bindings:
+      - local: selected
+        name: renderLinearElementPointHighlight
+
+  - match: |
+      var selected = (point, context, appState) => {
+        context.fillStyle = "rgba(105, 101, 219, 0.4)", EXPR;
+      };
+    bindings:
+      - local: selected
+        name: highlightPoint
+
+  - match: |
+      var selected = (context, width, height, cx, cy, angle) => {
+        context.beginPath(), context.ellipse(cx, cy, width / 2, height / 2, angle, 0, Math.PI * 2), context.stroke();
+      };
+    bindings:
+      - local: selected
+        name: strokeEllipseWithRotation
+
+  - match: |
+      var selected = (context, appState, point, radius, isSelected, isPhantomPoint = !1) => {
+        context.strokeStyle = "#5e5ad8", SEQ_EXPRS;
+      };
+    bindings:
+      - local: selected
+        name: renderSingleLinearPoint

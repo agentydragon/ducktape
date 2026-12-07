@@ -1,0 +1,31 @@
+# Original home: packages/excalidraw/clipboard.ts
+source_matches:
+  - match: |
+      var selected = (contents) => !!([
+        types.excalidraw, types.excalidrawClipboard, types.excalidrawClipboardWithAPI
+      ].includes(contents?.type) && Array.isArray(contents.elements));
+    bindings:
+      - local: selected
+        name: clipboardContainsElements
+
+  - match: |
+      var selected = AST_CONTAINS_STRING("createPasteEvent: no types or files provided");
+    bindings:
+      - local: selected
+        name: createPasteEvent
+
+  - match: |
+      var selected = AST_CONTAINS_STRING("copyToClipboard: attempting to file element(s) without providing associated `files` object.");
+    bindings:
+      - local: selected
+        name: serializeAsClipboardJSON
+
+  - match: |
+      var selected = async (blob) => {
+        try {
+          await navigator.clipboard.write([new window.ClipboardItem({[EXPR.png]: blob})]);
+        } catch (error) { STMT_LIST; }
+      };
+    bindings:
+      - local: selected
+        name: copyBlobToClipboardAsPng

@@ -1,0 +1,18 @@
+# Original home: packages/excalidraw/components/Actions.tsx
+source_matches:
+  - match: |
+      var selected = (appState, targetElements) => {
+        let type = targetElements[0]?.type || null;
+        STMT_LIST;
+        return EXPR;
+      };
+    bindings:
+      - local: selected
+        name: canChangeStrokeColor
+
+  - match: |
+      var selected = (appState, targetElements) =>
+        ANYTHING(appState.activeTool.type) || targetElements.some((element) => ANYTHING(element.type));
+    bindings:
+      - local: selected
+        name: canChangeBackgroundColor
