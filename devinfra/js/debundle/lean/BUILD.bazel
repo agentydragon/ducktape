@@ -1131,6 +1131,33 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_initializer_call_body",
+    srcs = ["EsmSplit/CoreJS/InitializerCallBody.lean"],
+    deps = [
+        ":corejs_hidden_region",
+        ":corejs_linked_pivot_check",
+        ":corejs_scope",
+        ":corejs_syntax_match",
+    ],
+)
+
+lean_proof_test(
+    name = "initializer_call_body_axioms_test",
+    modules = ["EsmSplit.CoreJS.InitializerCallBody"],
+    required_theorems = [
+        "CoreJS.InitializerCallBody.checkPrivateUnitAt?",
+        "CoreJS.InitializerCallBody.evalAt",
+    ],
+    deps = [":corejs_initializer_call_body"],
+)
+
+executable_test(
+    name = "initializer_call_body_test",
+    src = "InitializerCallBodyTest.lean",
+    deps = [":corejs_initializer_call_body"],
+)
+
+lean_library(
     name = "corejs_class_binding_access",
     srcs = ["EsmSplit/CoreJS/ClassBindingAccess.lean"],
     deps = [
