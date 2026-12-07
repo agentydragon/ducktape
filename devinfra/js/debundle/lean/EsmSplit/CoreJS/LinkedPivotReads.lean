@@ -204,19 +204,35 @@ theorem CheckedReads.frame {W : World} {ready : State W} {pre crossed : List Lin
   obtain ⟨_, frameQ⟩ := isolatedFrame (w := W) region.nonzero n (region.crossed u hu)
   exact frameQ.preserves _ (Access.withRegion (hs.2 a ha) _) ⟨(region.crossed u hu).1, trivial⟩
 
-theorem checkedReads_move {W : World} {ready : State W} {pre crossed suffix : List LinkedUnit}
-    {pivot : LinkedUnit} {reads : List Addr} {A : HeapNode → Prop} (n : Nat) (final : State W)
-    (localStep : Local (pivot.id + 1) (· ∈ reads) (execStmt n pivot.env pivot.stmt : M W Flow))
+/-- Semantic window facts for a pivot that reads foreign cells. The invariant
+can protect individual cells without excluding every object in the same region. -/
+structure ReadWindow {W : World} (ready : State W) (pre crossed : List LinkedUnit)
+    (pivot : LinkedUnit) (reads : List Addr) (A : HeapNode → Prop) (P : State W → Prop) : Prop where
+  kept : KeptPivot ready pre crossed pivot A
+  access : ∀ s, P s → Access [] A s
+  start : ∀ n t, runUnits n pre ready = .ok () t → P t
+  keep : ∀ n u, u ∈ crossed → ∀ t t' f, P t → unitStep n u t = .ok f t' → P t'
+  frame : ∀ n u, u ∈ crossed → ∀ s, P s →
+    FramesAt (pivot.id + 1) (· ∈ reads) (execStmt n u.env u.stmt) { s with region := u.id + 1 }
+
+theorem CheckedReads.window {W : World} {ready : State W} {pre crossed pivot reads A}
     (checks : CheckedReads ready pre crossed pivot reads A) :
+    ReadWindow ready pre crossed pivot reads A (ReadsAccess reads A) :=
+  ⟨checks.pivot, fun _ h => h.1, checks.prefix, checks.keep, fun n _ hu => checks.frame n hu⟩
+
+theorem checkedReads_move {W : World} {ready : State W} {pre crossed suffix : List LinkedUnit}
+    {pivot : LinkedUnit} {reads : List Addr} {A : HeapNode → Prop} {P : State W → Prop} (n : Nat) (final : State W)
+    (localStep : Local (pivot.id + 1) (· ∈ reads) (execStmt n pivot.env pivot.stmt : M W Flow))
+    (checks : ReadWindow ready pre crossed pivot reads A P) :
     runUnits n (pre ++ crossed ++ [pivot] ++ suffix) ready = .ok () final ↔
       runUnits n (pre ++ [pivot] ++ crossed ++ suffix) ready = .ok () final := by
   have hcomm :
       ∀ u ∈ crossed,
-        CommuteOn (ReadsAccess reads A) (unitStep n pivot) (unitStep n u) ∧
-          CommuteOn (ReadsAccess reads A) (unitStep n u) (unitStep n pivot) :=
-    fun u hu => ⟨local_frame_units_commuteOn localStep (checks.frame n hu),
-      frame_local_units_commuteOn localStep (checks.frame n hu)⟩
-  exact (runUnits_pivot n pre crossed suffix pivot _ ready final (checks.prefix n) (checks.keep n)
+        CommuteOn P (unitStep n pivot) (unitStep n u) ∧
+          CommuteOn P (unitStep n u) (unitStep n pivot) :=
+    fun u hu => ⟨local_frame_units_commuteOn localStep (checks.frame n u hu),
+      frame_local_units_commuteOn localStep (checks.frame n u hu)⟩
+  exact (runUnits_pivot n pre crossed suffix pivot _ ready final (checks.start n) (checks.keep n)
     hcomm).symm
 
 /-- Check one region holding a read binding, naming the obligation that fails. -/

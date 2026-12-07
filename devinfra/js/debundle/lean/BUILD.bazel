@@ -1061,6 +1061,22 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_class_binding_access",
+    srcs = ["EsmSplit/CoreJS/ClassBindingAccess.lean"],
+    deps = [
+        ":corejs_object_frame",
+        ":corejs_read_argument_frame",
+    ],
+)
+
+lean_proof_test(
+    name = "class_binding_access_axioms_test",
+    modules = ["EsmSplit.CoreJS.ClassBindingAccess"],
+    required_theorems = ["CoreJS.classBinding_access"],
+    deps = [":corejs_class_binding_access"],
+)
+
+lean_library(
     name = "corejs_hidden_region",
     srcs = ["EsmSplit/CoreJS/HiddenRegion.lean"],
     deps = [
@@ -1172,9 +1188,20 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_class_alias_window",
+    srcs = ["EsmSplit/CoreJS/ClassAliasWindow.lean"],
+    deps = [
+        ":corejs_class_binding_access",
+        ":corejs_linked_pivot_init",
+        ":corejs_throw_pivot",
+    ],
+)
+
+lean_library(
     name = "corejs_linked_pivot_certificate",
     srcs = ["EsmSplit/CoreJS/LinkedPivotCertificate.lean"],
     deps = [
+        ":corejs_class_alias_window",
         ":corejs_exact_projected_swap",
         ":corejs_fresh_enum",
         ":corejs_hidden_region",

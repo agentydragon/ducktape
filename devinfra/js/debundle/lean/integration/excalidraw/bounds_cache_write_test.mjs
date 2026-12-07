@@ -142,6 +142,15 @@ writeFileSync(
 );
 checkAliasFrame("pinned-alias");
 
+// Move only the class and its alias into the owner. The field call stays in
+// the entry module and must preserve the same descriptor and thrown effects.
+writeFileSync(entry, program([write]));
+const retainedField = split("retained-field", [1, 3]);
+assert.equal(retainedField.run.status, 0, retainedField.run.stdout + retainedField.run.stderr);
+const retainedEntry = path.join(retainedField.out, "entry.mjs");
+assert.deepEqual(observeModule(retainedEntry), observeModule(entry));
+assert.deepEqual(observeModule(retainedEntry, host), observeModule(entry, host));
+
 // Execute a callback that mutates the class, or reassigns its outer cell.
 // Only the latter can change the value copied by an intervening alias.
 const callbackHost = path.join(tmp, "callback-host.mjs");
@@ -157,14 +166,29 @@ Object.defineProperty = function (target, key, descriptor) {
 for (const [mode, update] of [
   ["alias", "Local.updated = true"],
   ["alias-callback", "C = class Replacement {}"],
+  ["alias-tail", "Local.updated = true"],
 ]) {
   const header = `import { d as field } from "${runtime}";
 var C = class Local { static update() { ${update} } };`;
-  const set = 'field(C, "boundsCache", new WeakMap());';
+  const value = mode === "alias-tail" ? "(C = class Replacement {}, new WeakMap())" : "new WeakMap()";
+  const set = `field(C, "boundsCache", ${value});`;
   const alias = "var Alias = C;";
   const inspect = 'console.log("same", Alias === C);';
   writeFileSync(fieldFile, [header, set, alias, inspect].join("\n"));
   checkAliasFrame(mode);
+  writeFileSync(entry, [header, set, alias, inspect].join("\n"));
+  const candidate = split(mode, [1, 3]);
+  assert.equal(candidate.run.status, mode === "alias" ? 0 : 1, candidate.run.stdout + candidate.run.stderr);
+  if (mode === "alias") {
+    assert.deepEqual(
+      observeModule(path.join(candidate.out, "entry.mjs"), callbackHost),
+      observeModule(entry, callbackHost)
+    );
+  } else if (mode === "alias-callback") {
+    assert.ok(candidate.verdict.refusal.scheduleFailure, candidate.run.stdout);
+  } else {
+    assert.match(candidate.verdict.reason, /assignment to imported binding C/);
+  }
   assert.deepEqual(observeModule(fieldFile, callbackHost), { output: "same true\n", exports: {} });
   writeFileSync(fieldFile, [header, alias, set, inspect].join("\n"));
   assert.deepEqual(observeModule(fieldFile, callbackHost), {

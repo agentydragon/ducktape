@@ -582,7 +582,7 @@ theorem Same.cls_succ (env env' : Env) (name : DisplayName) (self : Bool) (ctor 
               exact ⟨hx, by cases h : (self && x == name.spelling) <;> simp_all⟩)
   · have h2 : Agree (ctor.free ++ freeMembers members) env1 env1' :=
       h1.mono fun x hx => List.mem_append_right _ hx
-    dsimp only
+    dsimp only [buildBaseClass]
     refine M.bind_congr rfl fun proto => ?_
     rw [capture_agree (h2.withHome (some proto))]
     refine M.bind_congr rfl fun c => M.bind_congr rfl fun _ => ?_

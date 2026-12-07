@@ -335,18 +335,18 @@ theorem reachFrame_addPrototype {r R cells A} {kind : FuncKind} (away : Away r R
       subst node
       exact root
 
-theorem reachFrame_makeFunc {r R cells A} (away : Away r R A)
-    (outside : ∀ a, Runs G r a.region → A (.cell a))
+theorem reachFrame_makeFuncWithScope {r R cells A} (away : Away r R A)
     (prototypeRoot : ∀ kind : FuncKind, A (.obj kind.instanceProto))
     (functionRoot : ∀ f : Func, A (.obj f.intrinsicProto))
     (allocate :
       ∀ o : Obj,
         (∀ node ∈ o.nodes, A node) →
           ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
-    (env : Env) (safe : ∀ node ∈ env.nodes, A node) (f : Func) (displayName : DisplayName := f.display) :
+    (env : Env) (f : Func)
+    (scope : ReachFrame G r R cells A (fun e => ∀ node ∈ Env.nodes e, A node) (selfScope env f.self f.name : M W Env)) (displayName : DisplayName := f.display) :
     ReachFrame G r R cells A (SafeVal A) (makeFunc env f displayName : M W Val) := by
   unfold makeFunc
-  apply (reachFrame_selfScope away outside env f.self f.name safe).bind
+  apply scope.bind
   intro e he
   apply (allocate _ ?_).bind
   · intro a ha
@@ -371,6 +371,19 @@ theorem reachFrame_makeFunc {r R cells A} (away : Away r R A)
         split at captures
         · exact Env.nodes_setHome closed none (by simp) node captures
         · exact closed node captures
+
+theorem reachFrame_makeFunc {r R cells A} (away : Away r R A)
+    (outside : ∀ a, Runs G r a.region → A (.cell a))
+    (prototypeRoot : ∀ kind : FuncKind, A (.obj kind.instanceProto))
+    (functionRoot : ∀ f : Func, A (.obj f.intrinsicProto))
+    (allocate :
+      ∀ o : Obj,
+        (∀ node ∈ o.nodes, A node) →
+          ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
+    (env : Env) (safe : ∀ node ∈ env.nodes, A node) (f : Func) (displayName : DisplayName := f.display) :
+    ReachFrame G r R cells A (SafeVal A) (makeFunc env f displayName : M W Val) :=
+  reachFrame_makeFuncWithScope away prototypeRoot functionRoot allocate env f
+    (reachFrame_selfScope away outside env f.self f.name safe) displayName
 
 private theorem ReachFrame.forM {r R cells A} {α : Type} {f : α → M W PUnit} (xs : List α)
     (step : ∀ x ∈ xs, ReachFrame G r R cells A (fun _ => True) (f x)) :
