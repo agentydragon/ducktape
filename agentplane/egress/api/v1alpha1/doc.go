@@ -1,5 +1,5 @@
-// Package v1alpha1 defines Agentplane's v1alpha1 EgressCredential Kubernetes API, the credential a
-// sandbox presents as a placeholder and the egress proxy substitutes.
+// Package v1alpha1 defines the stored and Crossplane adapter shape of an EgressCredential.
+// PolicyService's protobuf contract owns its validation rules.
 //
 // +kubebuilder:object:generate=true
 // +groupName=agentplane.allegedly.works

@@ -1,4 +1,4 @@
-package credential_schema_test
+package policypb_test
 
 import (
 	"encoding/json"
@@ -6,32 +6,32 @@ import (
 
 	"buf.build/go/protovalidate"
 	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
-	credential "github.com/agentydragon/ducktape/agentplane/egress/x/credential_schema"
+	credential "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
 func TestCredentialValidation(t *testing.T) {
-	valid := &credential.Credential{
+	valid := &credential.EgressCredentialSpec{
 		Description: "cluster account",
-		Source: &credential.Credential_Source{Source: &credential.Credential_Source_KubernetesServiceAccount{
-			KubernetesServiceAccount: &credential.Credential_KubernetesServiceAccount{Namespace: "accounts", Name: "reader"},
+		Source: &credential.EgressCredentialSpec_Source{Source: &credential.EgressCredentialSpec_Source_KubernetesServiceAccount_{
+			KubernetesServiceAccount: &credential.EgressCredentialSpec_Source_KubernetesServiceAccount{Namespace: "accounts", Name: "reader"},
 		}},
-		Targets: []*credential.Credential_Target{{Method: "schemeToken", Header: "Authorization", Scheme: "Bearer"}},
+		Targets: []*credential.EgressCredentialSpec_Target{{Method: "schemeToken", Header: "Authorization", Scheme: "Bearer"}},
 	}
 	cases := []struct {
 		name  string
-		edit  func(*credential.Credential)
+		edit  func(*credential.EgressCredentialSpec)
 		valid bool
 	}{
-		{"valid", func(*credential.Credential) {}, true},
-		{"missing source", func(c *credential.Credential) { c.Source = nil }, false},
-		{"missing target", func(c *credential.Credential) { c.Targets = nil }, false},
-		{"unknown method", func(c *credential.Credential) { c.Targets[0].Method = "unknown" }, false},
-		{"account in JSON", func(c *credential.Credential) {
-			c.Targets[0] = &credential.Credential_Target{Method: "jsonField", Field: "token"}
+		{"valid", func(*credential.EgressCredentialSpec) {}, true},
+		{"missing source", func(c *credential.EgressCredentialSpec) { c.Source = nil }, false},
+		{"missing target", func(c *credential.EgressCredentialSpec) { c.Targets = nil }, false},
+		{"unknown method", func(c *credential.EgressCredentialSpec) { c.Targets[0].Method = "unknown" }, false},
+		{"account in JSON", func(c *credential.EgressCredentialSpec) {
+			c.Targets[0] = &credential.EgressCredentialSpec_Target{Method: "jsonField", Field: "token"}
 		}, false},
-		{"extra field", func(c *credential.Credential) { c.Targets[0].Field = "token" }, false},
+		{"extra field", func(c *credential.EgressCredentialSpec) { c.Targets[0].Field = "token" }, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -55,7 +55,7 @@ func TestCrossplaneShapeConvertsToProto(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	message := &credential.Credential{}
+	message := &credential.EgressCredentialSpec{}
 	if err := protojson.Unmarshal(data, message); err != nil {
 		t.Fatalf("convert provider spec: %v", err)
 	}

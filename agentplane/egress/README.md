@@ -130,9 +130,11 @@ Also here:
   It drives the real binaries against envtest API servers (<../testing/kubernetes_apiserver.py>) and
   a PostgreSQL container; the package tests beside the code cover the decision itself.
 
-The credential definition types in `api/v1alpha1/` are shared by PolicyService and the Agentplane
-Crossplane provider. Kubernetes client generation is only for native resources the service still
-uses, such as WorkloadCredential.
+The EgressCredential protobuf in `policy/v1/policy_service.proto` defines the service contract and
+its portable validation rules. PolicyService validates every credential write; the proxy also checks
+definitions while converting them into its closed presentation types. The Go types in `api/v1alpha1/`
+are the current storage and Crossplane adapter shape. Crossplane admission checks structure; semantic
+validation failures are reported by the provider in the managed resource's Synced condition.
 
 ## Running
 

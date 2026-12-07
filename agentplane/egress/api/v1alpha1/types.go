@@ -6,10 +6,8 @@ import (
 
 // SecretKeyRef names a key of a Secret in the proxy's configured credentials namespace.
 type SecretKeyRef struct {
-	// +kubebuilder:validation:MinLength=1
 	Name string `json:"name"`
-	// +kubebuilder:validation:MinLength=1
-	Key string `json:"key"`
+	Key  string `json:"key"`
 }
 
 // KubernetesServiceAccountSource names a ServiceAccount the proxy acts as by impersonation on the API
@@ -18,18 +16,11 @@ type SecretKeyRef struct {
 // intended extension for remote clusters, not modelled for lack of a use case and additive when one
 // appears.
 type KubernetesServiceAccountSource struct {
-	// +kubebuilder:validation:MinLength=1
-	// +kubebuilder:validation:MaxLength=63
-	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
 	Namespace string `json:"namespace"`
-	// +kubebuilder:validation:MinLength=1
-	// +kubebuilder:validation:MaxLength=253
-	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`
-	Name string `json:"name"`
+	Name      string `json:"name"`
 }
 
 // CredentialSource is exactly one source for the substituted value.
-// +kubebuilder:validation:ExactlyOneOf=secretRef;kubernetesServiceAccount
 type CredentialSource struct {
 	SecretRef                *SecretKeyRef                   `json:"secretRef,omitempty"`
 	KubernetesServiceAccount *KubernetesServiceAccountSource `json:"kubernetesServiceAccount,omitempty"`
@@ -51,7 +42,6 @@ const (
 // Target is one exact location a credential may be presented in. A target fires only where a
 // request presents the placeholder in that position, so declaring one does not make it apply to
 // traffic that does not use it.
-// +kubebuilder:validation:XValidation:rule="self.method == 'schemeToken' ? (has(self.header) && has(self.scheme) && !has(self.field)) : self.method == 'jsonField' ? (has(self.field) && !has(self.header) && !has(self.scheme)) : has(self.header) && !has(self.field) && !has(self.scheme)",message="header, field, and scheme must match method"
 type Target struct {
 	// How the header value is parsed, and which whole component the placeholder must equal.
 	// wholeValue uses the value itself; schemeToken uses `<scheme> <credential>`; basicUsername and
@@ -60,23 +50,17 @@ type Target struct {
 	// with JSON-safe encoding, without substring replacement or templates.
 	Method TargetMethod `json:"method"`
 	// Request header the placeholder goes in, matched case-insensitively.
-	// +kubebuilder:validation:MinLength=1
 	Header string `json:"header,omitempty"`
 	// Top-level JSON object field whose entire string value must equal the placeholder (jsonField only).
-	// +kubebuilder:validation:MinLength=1
-	// +kubebuilder:validation:MaxLength=256
 	Field string `json:"field,omitempty"`
 	// The scheme schemeToken expects, compared case-insensitively. It is meaningful only for schemeToken.
-	// +kubebuilder:validation:MinLength=1
 	Scheme string `json:"scheme,omitempty"`
 }
 
-// +kubebuilder:validation:XValidation:rule="!has(self.source.kubernetesServiceAccount) || (size(self.targets) == 1 && self.targets[0].method == 'schemeToken' && has(self.targets[0].header) && self.targets[0].header.lowerAscii() == 'authorization' && has(self.targets[0].scheme) && self.targets[0].scheme.lowerAscii() == 'bearer')",message="a kubernetesServiceAccount credential has exactly one target: schemeToken Bearer on Authorization"
 type EgressCredentialSpec struct {
 	// What this credential is and what it can do, in prose, for the sandbox that will present it
 	// without ever seeing it. It is served to agents over the rules endpoint, so it must contain
 	// nothing secret: name the identity and its reach, never the value.
-	// +kubebuilder:validation:MinLength=1
 	Description string `json:"description"`
 	// Exactly one source for the substituted value. secretRef is resolved in the proxy's configured
 	// credentials namespace, never this object's; kubernetesServiceAccount substitutes the proxy's
@@ -85,7 +69,6 @@ type EgressCredentialSpec struct {
 	// Every exact location this credential may be presented in. A kubernetesServiceAccount credential
 	// takes exactly one, schemeToken Bearer on Authorization: it substitutes the proxy's own bearer,
 	// which anywhere else, such as a JSON field, could be written into an object.
-	// +kubebuilder:validation:MinItems=1
 	Targets []Target `json:"targets"`
 }
 

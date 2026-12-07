@@ -334,7 +334,7 @@ func TestCredentialCatalogPublishesDefinitionsAndFencesWrites(t *testing.T) {
 	invalid.Targets[0].Scheme = ""
 	_, err = f.provider.CreateEgressCredential(ctx, &policypb.CreateEgressCredentialRequest{Name: "example", Spec: invalid})
 	wantCode(t, "invalid presentation", err, codes.InvalidArgument)
-	if !strings.Contains(err.Error(), `unknown target method "not-a-method"`) {
+	if !strings.Contains(err.Error(), "targets[0].method") {
 		t.Fatalf("validation error did not explain the invalid target: %v", err)
 	}
 	req := &policypb.CreateEgressCredentialRequest{Name: "example", Spec: spec, IdempotencyKey: "declaration"}

@@ -43,6 +43,7 @@ _DEPS = [
     "//agentplane/proto:identity_go_proto",
     "//agentplane/proto:kubernetes_go_proto",
     "//agentplane/sandboxes/api",
+    "@build_buf_go_protovalidate//:protovalidate",
     "@com_github_google_uuid//:uuid",
     "@io_k8s_apimachinery//pkg/api/equality",
     "@io_k8s_apimachinery//pkg/api/errors",

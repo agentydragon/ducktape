@@ -1,5 +1,7 @@
 # gazelle:resolve proto agentplane/policy/api/v1alpha1/policy_types.proto //agentplane/policy/api/v1alpha1:policy_types_proto
+# gazelle:resolve proto buf/validate/validate.proto //buf/validate:validate_proto
 load("@aspect_rules_ts//ts:proto.bzl", "ts_proto_library")
+load("@io_bazel_rules_go//go:def.bzl", "go_test")
 load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
 load("@protobuf//bazel:proto_library.bzl", "proto_library")
 load("//devinfra/python:grpc.bzl", "py_grpc_service_library")
@@ -14,6 +16,7 @@ proto_library(
         "//agentplane/policy/api/v1alpha1:policy_types_proto",
         "//agentplane/proto:identity_proto",
         "//agentplane/proto:kubernetes_proto",
+        "//buf/validate:validate_proto",
         "@googleapis//google/api:annotations_proto",
         "@protobuf//:empty_proto",
         "@protobuf//:timestamp_proto",
@@ -22,13 +25,28 @@ proto_library(
 
 py_proto_library_with_mypy_stubs(
     name = "policy_service_pb2",
-    deps = [":policy_service_proto"],
+    deps = [
+        ":policy_service_proto",
+        "//buf/validate:validate_proto",
+    ],
 )
 
 py_grpc_service_library(
     name = "policy_service_pb2_grpc",
     proto = ":policy_service_proto",
     py_proto = ":policy_service_pb2",
+)
+
+go_test(
+    name = "credential_validation_test",
+    srcs = ["credential_validation_test.go"],
+    deps = [
+        ":policy_service_go_proto",
+        "//agentplane/egress/api/v1alpha1",
+        "@build_buf_go_protovalidate//:protovalidate",
+        "@org_golang_google_protobuf//encoding/protojson",
+        "@org_golang_google_protobuf//proto",
+    ],
 )
 
 go_proto_library(
@@ -48,6 +66,7 @@ go_proto_library(
         "//agentplane/policy/api/v1alpha1:policy_types_go_proto",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:kubernetes_go_proto",
+        "@build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go//buf/validate",
         "@org_golang_google_genproto_googleapis_api//annotations",
         "@org_golang_google_protobuf//types/known/emptypb",
         "@org_golang_google_protobuf//types/known/timestamppb",
@@ -63,6 +82,7 @@ ts_proto_library(
         "//agentplane/policy/api/v1alpha1:policy_types_pb",
         "//agentplane/proto:identity_pb",
         "//agentplane/proto:kubernetes_pb",
+        "//buf/validate:validate_pb",
         "//google/api:annotations_pb",
     ],
 )
