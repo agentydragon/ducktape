@@ -624,7 +624,7 @@ private def postponeObservers? {promises : List HostPromise} {ready : State Worl
   let ⟨exchange⟩ ← (checkOne (left ++ rest) crossed (observers ++ suffix) pivot).toOption
   let ⟨candidate⟩ ← checkRun? checkOne left (rest ++ [pivot] ++ crossed) suffix observers
   return ⟨by
-    simp only [original, List.map_append, List.map_cons, List.map_nil, List.append_assoc,
+    simp only [original, List.map_append, List.map_cons, List.append_assoc,
       List.cons_append, List.nil_append] at source exchange candidate ⊢
     exact source.symm.trans (exchange.trans candidate)⟩
 
