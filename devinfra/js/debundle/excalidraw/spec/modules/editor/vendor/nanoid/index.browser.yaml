@@ -1,0 +1,5 @@
+# Upstream: nanoid@3.3.3 index.browser.js.
+source_matches:
+  - match: |
+      var nanoid = (size = 21) => crypto.getRandomValues(new Uint8Array(size)).reduce((id, byte) => EXPR, "");
+    bindings: [nanoid]
