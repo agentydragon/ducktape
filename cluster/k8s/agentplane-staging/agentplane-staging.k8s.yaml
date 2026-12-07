@@ -14911,11 +14911,30 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    description: Git over HTTPS and GitHub pull requests for gaffer-private, restricted by the SCM proxy.
+    description: Scoped Git and GitHub API access to agentydragon/gaffer-private.
     source:
       secretRef:
         key: token
         name: gaffer-private-contribute
+    targets:
+      - header: Authorization
+        method: basicPassword
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: EgressCredential
+metadata:
+  name: ducktape-scoped-contribute
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    description: Scoped Git and GitHub API access to agentydragon/ducktape.
+    source:
+      secretRef:
+        key: token
+        name: ducktape-scoped-contribute
     targets:
       - header: Authorization
         method: basicPassword
@@ -14957,6 +14976,51 @@ spec:
               author: credentialPrincipal
             read: true
           repository: agentydragon/gaffer-private
+          stacks:
+            append: true
+            create: true
+            memberPullRequests:
+              author: credentialPrincipal
+              headRefs:
+                - refs/heads/agent/*
+            read: true
+            unstack: true
+        type: githubApi
+      - credentialRef:
+          name: ducktape-scoped-contribute
+        gitSmartHttp:
+          fetch: true
+          push:
+            - operations:
+                - create
+                - forcePush
+                - delete
+              refs: refs/heads/agent/*
+          repositoryUrl: https://github.com/agentydragon/ducktape.git
+        type: gitSmartHttp
+      - credentialRef:
+          name: ducktape-scoped-contribute
+        githubApi:
+          credentialPrincipalId: "281469510"
+          pullRequests:
+            close:
+              author: credentialPrincipal
+            create:
+              headRefs:
+                - refs/heads/agent/*
+            edit:
+              author: credentialPrincipal
+            read: true
+          repository: agentydragon/ducktape
+          stacks:
+            append: true
+            create: true
+            memberPullRequests:
+              author: credentialPrincipal
+              headRefs:
+                - refs/heads/agent/*
+            read: true
+            unstack: true
         type: githubApi
 ---
 apiVersion: rbac.authorization.k8s.io/v1
