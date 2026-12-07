@@ -1543,6 +1543,26 @@ state and reject stale results after context or ownership changes. Exit: determi
 coverage, plus one bounded direct real-model continuation from the background summary. No worker
 or priority is assigned, and this follow-up does not gate ordinary Anthropic compaction.
 
+### `ACTION_CATALOG_WATCH` — keep the sampler's Action catalog current
+
+**Unscheduled; operator requested tracking, 2026-12-06 PST.** The sampler calls
+`ListActionGroups` before each new JavaScript cell, including cells that use no Actions. A slow
+catalog RPC blocked a cell on 2026-12-06. Replace the per-cell list with an initial snapshot and
+maintained watch, with bounded startup and reconnect behavior that lets Sessions recover across
+service rolls. The existing `WatchActionGroups` reports MCP groups only; account for built-in
+groups, Session delegation and Identity isolation when choosing the contract. Verify that updates,
+withdrawals and reconnects reach new cells and that dispatch still enforces current authorization.
+
+### `MCP_CATALOG_RECHECK` — avoid redundant upstream discovery at execution
+
+**Unscheduled; operator requested tracking, 2026-12-06 PST.** Action Service already serves
+`ListActionGroups` from its in-memory catalog and supervises background MCP discovery; that list
+does not itself call upstream servers. However, each MCP Action execution calls upstream
+`tools/list` again to recheck its schema. Evaluate a cached, watched catalog instead, including MCP
+change notifications, servers that do not send them, freshness and fail-closed schema/authorization
+behavior. Verify changes, removed tools, disconnections and recovery without an upstream list for
+every execution. No dependency on the sampler watch is assumed.
+
 ### `CENTRAL_SAMPLER_DYNAMIC_TOOLS` — change tool definitions during a Session
 
 **Deferred; operator requested DAG tracking, 2026-10-30 PDT.** Revisit when a concrete Actions/MCP
