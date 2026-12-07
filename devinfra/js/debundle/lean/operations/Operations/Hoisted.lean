@@ -259,9 +259,8 @@ def MoveRefusal.ofReason (reason : String) : MoveRefusal := { reason }
 
 /-- The first executable unit that runs ahead of a unit it followed in the
 source and that the linked pivot check has no arm for (`runsAhead`). The pivot
-proof also admits an adjacent exchange if the earlier unit can be the pivot
-in the reverse direction. This filter only nominates pivots. The linked
-checker verifies the actual frames and completions. -/
+proof can also move all crossed units in the reverse direction. This filter
+only nominates pivots. The linked checker verifies their frames and completions. -/
 private def throwingAdvance? (promises : List HostPromise) (source candidate : List LinkedUnit) :
     Option Nat := Id.run do
   let position : Std.HashMap Nat Nat := source.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
@@ -269,18 +268,19 @@ private def throwingAdvance? (promises : List HostPromise) (source candidate : L
   let mut seen : Std.HashSet Nat := {}
   -- Every source unit before `done` has already run in the candidate.
   let mut done := 0
-  -- The second outstanding source position, for an adjacent exchange.
-  let mut next := 1
+  -- Below this cursor, every outstanding source unit is a possible reverse
+  -- pivot. Extend the checked prefix only when a forward pivot fails.
+  let mut reverse := 0
   for u in candidate do
     let i := position.getD u.id 0
     if done < i && !runsAhead promises u then
-      unless i == next && units[done]?.any (runsAhead promises) do return some u.id
+      reverse := max reverse done
+      while reverse < i do
+        unless seen.contains reverse || units[reverse]?.any (runsAhead promises) do return some u.id
+        reverse := reverse + 1
     seen := seen.insert i
     while seen.contains done do
       done := done + 1
-    next := max next (done + 1)
-    while seen.contains next do
-      next := next + 1
   return none
 
 /-- What a move check established against the source, in every world that

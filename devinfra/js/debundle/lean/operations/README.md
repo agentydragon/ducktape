@@ -1103,11 +1103,11 @@ stop lies before or after it in both orders. Otherwise a rotated unit may stop,
 its local frame says nothing about a run that stops, and the move gets `endings`.
 
 For an allocating pivot Lean proves normal completion at the new position.
-An adjacent exchange can use either neighbor as that pivot. For example, a
-subclass can run ahead of an independent literal declaration when the checker
-proves the reverse move of the literal. The subclass still evaluates its
-heritage. The same rule covers an enum IIFE even when its assignment calls an
-inherited setter. [Completion proof](../EsmSplit/CoreJS/ReadyCompletion.lean)
+A subclass or enum IIFE can run ahead of several independent declarations
+when the checker proves the reverse move of each declaration. Each check
+uses the prefix left by the preceding exchange. Enum assignments can still
+invoke inherited setters or throw. An initializer that reads one of the
+crossed declarations can observe its TDZ and fails the reverse check. [Completion proof](../EsmSplit/CoreJS/ReadyCompletion.lean)
 and [adjacent exchange tests](adjacent_exchange_test.mjs).
 
 If each unit can throw, reordering them can change which exception escapes.
