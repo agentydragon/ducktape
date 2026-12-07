@@ -1072,12 +1072,12 @@
   {
     "chunk": "main",
     "owner": "vendor/radix_ui/react_slot/v1_1_2/src/slot",
-    "units": [111, 112, 119, 120]
+    "units": [111, 112, 113, 114, 115, 116, 117, 118, 119, 120]
   },
   {
     "chunk": "main",
     "owner": "vendor/radix_ui/react_primitive/v2_0_2/src/primitive",
-    "units": [109, 110, 122]
+    "units": [109, 110, 122, 124]
   },
   {
     "chunk": "main",

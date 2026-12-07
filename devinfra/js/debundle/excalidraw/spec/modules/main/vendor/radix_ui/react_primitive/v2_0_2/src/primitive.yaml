@@ -30,3 +30,6 @@ source_matches:
     bindings:
       - local: NODES
         name: radixReactPrimitiveV2_0_2NODES
+  - match: |
+      function dispatchDiscreteCustomEvent(e,t){e&&ReactDOM.flushSync(()=>e.dispatchEvent(t))}
+    bindings: [dispatchDiscreteCustomEvent]
