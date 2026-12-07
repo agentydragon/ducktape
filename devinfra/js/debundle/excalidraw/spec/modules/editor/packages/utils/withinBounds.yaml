@@ -1,0 +1,38 @@
+# Upstream owner: packages/utils/withinBounds.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var getNonLinearElementRelativePoints = element => element.type === "diamond" ? [pointFrom(element.width / 2, 0), ARRAY_ELEMENTS] : [pointFrom(0, 0), ARRAY_ELEMENTS];
+    bindings:
+      - getNonLinearElementRelativePoints
+  - match: |
+      var getElementRelativePoints = element => isLinearElement(element) || isFreeDrawElement(element) ? element.points : getNonLinearElementRelativePoints(element);
+    bindings:
+      - getElementRelativePoints
+  - match: |
+      var getMinMaxPoints = points => {
+        let extrema = points.reduce(EXPR, {minX: 1 / 0, minY: 1 / 0, maxX: -1 / 0, maxY: -1 / 0, cx: 0, cy: 0});
+        STMT_LIST;
+      };
+    bindings:
+      - getMinMaxPoints
+  - match: |
+      var getRotatedBBox = element => {
+        let points = getElementRelativePoints(element), {cx, cy} = getMinMaxPoints(points), DECLARATORS_REST = null;
+        STMT_LIST;
+      };
+    bindings:
+      - getRotatedBBox
+  - match: |
+      var isElementInsideBBox = (element, bbox, eitherDirection = !1) => {
+        let elementBBox = getRotatedBBox(element), inside = bbox[0] <= elementBBox[0] && bbox[2] >= elementBBox[2] && bbox[1] <= elementBBox[1] && bbox[3] >= elementBBox[3];
+        STMT_LIST;
+      };
+    bindings:
+      - isElementInsideBBox
+  - match: |
+      var elementPartiallyOverlapsWithOrContainsBBox = (element, bbox) => {
+        let elementBBox = getRotatedBBox(element);
+        return (rangeIncludesValue(elementBBox[0], rangeInclusive(bbox[0], bbox[2])) || EXPR) && EXPR;
+      };
+    bindings:
+      - elementPartiallyOverlapsWithOrContainsBBox

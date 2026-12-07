@@ -1,0 +1,38 @@
+# Upstream owner: packages/excalidraw/frame.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var isCursorInFrame = (cursor, frame, map) => {
+        let [x1, y1, x2, y2] = EXPR(frame, map);
+        return EXPR(pointFrom(x1, y1), pointFrom(cursor.x, cursor.y), pointFrom(x2, y2));
+      };
+    bindings:
+      - isCursorInFrame
+
+  - match: |
+      var groupByFrameLikes = elements => {
+        let frames = new Map;
+        for (let element of elements) {
+          let id = isFrameLikeElement(element) ? element.id : element.frameId;
+          id && !frames.has(id) && frames.set(id, getFrameChildren(elements, id));
+        }
+        return frames;
+      };
+    bindings:
+      - groupByFrameLikes
+
+  - match: |
+      var getFrameChildren = (elements, frameId) => {
+        let children = [];
+        for (let element of elements.values()) element.frameId === frameId && children.push(element);
+        return children;
+      };
+    bindings:
+      - getFrameChildren
+
+  - match: |
+      var frameAndChildrenSelectedTogether = elements => {
+        let map = EXPR(elements);
+        return elements.length > 1 && elements.some(element => element.frameId && map.has(element.frameId));
+      };
+    bindings:
+      - frameAndChildrenSelectedTogether

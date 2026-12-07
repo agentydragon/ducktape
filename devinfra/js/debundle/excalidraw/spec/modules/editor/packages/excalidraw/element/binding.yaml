@@ -1,0 +1,20 @@
+# Upstream owner: packages/excalidraw/element/binding.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var shouldEnableBindingForPointerEvent = event => !event[EXPR.CTRL_OR_CMD];
+    bindings:
+      - shouldEnableBindingForPointerEvent
+
+  - match: |
+      var isBindingEnabled = appState => appState.isBindingEnabled;
+    bindings:
+      - isBindingEnabled
+
+  - match: |
+      var newBoundElements = (elements, removed, added = []) => {
+        if (!elements) return null;
+        let remaining = elements.filter(element => !removed.has(element.id));
+        return (remaining.push(...added.map(element => ({id: element.id, type: element.type}))), remaining);
+      };
+    bindings:
+      - newBoundElements

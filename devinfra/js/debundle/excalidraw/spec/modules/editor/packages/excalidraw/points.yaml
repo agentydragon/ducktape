@@ -1,0 +1,17 @@
+# Upstream owner: packages/excalidraw/points.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var getSizeFromPoints = points => {
+        let xs = points.map(point => point[0]), ys = points.map(point => point[1]);
+        return {width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys)};
+      };
+    bindings:
+      - getSizeFromPoints
+  - match: |
+      var rescalePoints = (dimension, size, points, normalize) => {
+        let coordinates = points.map(point => point[dimension]),
+          max = Math.max(...coordinates), min = Math.min(...coordinates), DECLARATORS_REST = null;
+        STMT_LIST;
+      };
+    bindings:
+      - rescalePoints

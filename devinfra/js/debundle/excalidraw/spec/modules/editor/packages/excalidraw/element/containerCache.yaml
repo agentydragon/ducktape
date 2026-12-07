@@ -1,0 +1,24 @@
+# Upstream owner: packages/excalidraw/element/containerCache.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null, originalContainerCache = {}, updateContainer = (id, height) => {
+        let data = originalContainerCache[id] || (originalContainerCache[id] = {height});
+        return data.height = height, data;
+      }, DECLARATORS_REST = null;
+    bindings:
+      - originalContainerCache
+  - match: |
+      var updateOriginalContainerCache = (id, height) => {
+        let data = originalContainerCache[id] || (originalContainerCache[id] = {height});
+        return data.height = height, data;
+      };
+    bindings:
+      - updateOriginalContainerCache
+  - match: |
+      var resetOriginalContainerCache = id => { originalContainerCache[id] && delete originalContainerCache[id]; };
+    bindings:
+      - resetOriginalContainerCache
+  - match: |
+      var getOriginalContainerHeightFromCache = id => originalContainerCache[id]?.height ?? null;
+    bindings:
+      - getOriginalContainerHeightFromCache
