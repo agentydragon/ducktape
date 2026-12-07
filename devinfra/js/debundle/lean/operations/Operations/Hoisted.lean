@@ -117,6 +117,7 @@ structure ScheduleFailure where
   crossedUnits : List ScheduleUnit
   regionWitness : Option RegionWitness := none
   obligationCode : Option StructuralRefusalCode := none
+  scheduleDifference : Option LinkedScheduleDifference := none
   deriving Repr, BEq
 
 private def ownerField (region : Nat) : List (String × Lean.Json) :=
@@ -193,6 +194,23 @@ private def regionWitnessToJson (witness : RegionWitness) : Lean.Json :=
     ownerField witness.subject.region ++
     (witness.windowUnit?.toList.map fun unit => ("accessingUnit", Lean.toJson unit.id))
 
+private def linkedScheduleDifferenceToJson : LinkedScheduleDifference → Lean.Json
+  | .unitOrder position sourceUnit candidateUnit => Lean.Json.mkObj [
+      ("kind", .str "unit-order"), ("position", Lean.toJson position),
+      ("sourceUnit", Lean.toJson sourceUnit), ("candidateUnit", Lean.toJson candidateUnit)]
+  | .unitCount sourceCount candidateCount => Lean.Json.mkObj [
+      ("kind", .str "unit-count"), ("sourceCount", Lean.toJson sourceCount),
+      ("candidateCount", Lean.toJson candidateCount)]
+  | .statement position unit => Lean.Json.mkObj [
+      ("kind", .str "statement"), ("position", Lean.toJson position), ("unit", Lean.toJson unit)]
+  | .receiver position unit => Lean.Json.mkObj [
+      ("kind", .str "receiver"), ("position", Lean.toJson position), ("unit", Lean.toJson unit)]
+  | .homeObject position unit => Lean.Json.mkObj [
+      ("kind", .str "home-object"), ("position", Lean.toJson position), ("unit", Lean.toJson unit)]
+  | .scopeBinding position unit name => Lean.Json.mkObj [
+      ("kind", .str "scope-binding"), ("position", Lean.toJson position),
+      ("unit", Lean.toJson unit), ("name", .str name)]
+
 def ScheduleFailure.toJson (failure : ScheduleFailure) : Lean.Json :=
   Lean.Json.mkObj <|
     [("obligation", .str failure.obligation), ("exactExchange", .str failure.exactExchange),
@@ -200,6 +218,8 @@ def ScheduleFailure.toJson (failure : ScheduleFailure) : Lean.Json :=
      ("movedUnits", .arr (failure.movedUnits.map ScheduleUnit.toJson |>.toArray)),
      ("crossedUnits", .arr (failure.crossedUnits.map ScheduleUnit.toJson |>.toArray))] ++
     (failure.regionWitness.map fun witness => [("regionWitness", regionWitnessToJson witness)]).getD [] ++
+    (failure.scheduleDifference.map fun difference =>
+      [("scheduleDifference", linkedScheduleDifferenceToJson difference)]).getD [] ++
     (failure.obligationCode.toList.flatMap fun code =>
       [("obligationCode", .str code.label)] ++ match code with
       | .initializerMayThrowAhead pivot missing =>
@@ -210,7 +230,8 @@ def ScheduleFailure.toJson (failure : ScheduleFailure) : Lean.Json :=
 /-- Build refusal diagnostics from one pass over each linked program and schedule. -/
 private def scheduleFailure (source candidate : Program) (before after : List LinkedUnit)
     (ids : List Nat) (obligation exactExchange : String) (obligationCode : Option StructuralRefusalCode)
-    (regionWitness : Option RegionWitness) : ScheduleFailure := Id.run do
+    (regionWitness : Option RegionWitness)
+    (scheduleDifference : Option LinkedScheduleDifference := none) : ScheduleFailure := Id.run do
   let positions (units : List LinkedUnit) : Std.HashMap Nat Nat :=
     units.zipIdx.foldl (fun index (unit, position) => index.insert unit.id position) {}
   let modules (program : Program) : Std.HashMap Nat String :=
@@ -253,7 +274,7 @@ private def scheduleFailure (source candidate : Program) (before after : List Li
     obligation, exactExchange, namedUnits,
     movedUnits := advances.map unit,
     crossedUnits := crossed.map unit,
-    regionWitness, obligationCode }
+    regionWitness, obligationCode, scheduleDifference }
 
 /-- A schedule refusal preserves the checker's diagnostic evidence for the CLI. -/
 structure MoveRefusal where
@@ -328,10 +349,11 @@ def checkLinkedMoveNaming (promises : List HostPromise) {source candidate : Prog
     -- Names the units in each refusal's schedules (a diagnostic suffix only).
     let located (ids : List Nat) (why obligation exactExchange : String)
         (obligationCode : Option StructuralRefusalCode := none)
-        (regionWitness : Option RegionWitness := none) : MoveRefusal :=
+        (regionWitness : Option RegionWitness := none)
+        (scheduleDifference : Option LinkedScheduleDifference := none) : MoveRefusal :=
       { reason := if ids.isEmpty then why else s!"{why} ({describeUnits source candidate before after ids})"
         units := ids.eraseDups
-        scheduleFailure := some (scheduleFailure source candidate before after ids obligation exactExchange obligationCode regionWitness) }
+        scheduleFailure := some (scheduleFailure source candidate before after ids obligation exactExchange obligationCode regionWitness scheduleDifference) }
     unless allowInitializerSwap do throw (located refusal.units exact exact exact)
     if let some id := throwingAdvance? promises before after then
       let missing := ((before.find? (·.id == id)).bind fun u =>
@@ -351,7 +373,8 @@ def checkLinkedMoveNaming (promises : List HostPromise) {source candidate : Prog
         else
           return ⟨.endings, exports, ⟨normal, throws⟩⟩
     | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}" pivot.reason exact
-        (StructuralRefusal.reasonCode pivot) (StructuralRefusal.regionWitness? pivot))
+        (StructuralRefusal.reasonCode pivot) (StructuralRefusal.regionWitness? pivot)
+        (StructuralRefusal.linkedScheduleDifference? pivot))
 
 def checkLinkedMove (promises : List HostPromise) {source candidate : Program}
     (pair : CheckedProbePair source candidate) (allowInitializerSwap := false) :

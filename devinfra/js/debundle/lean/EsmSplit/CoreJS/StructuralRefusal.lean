@@ -146,6 +146,32 @@ structure RegionWitness where
   cause : RegionRefusalCause
   deriving DecidableEq, Repr
 
+/-- The first observable difference between two linked schedules after the
+schedule checker has produced an order. Positions are zero based in their
+respective lists. -/
+inductive LinkedScheduleDifference where
+  | unitOrder (position sourceUnit candidateUnit : Nat)
+  | unitCount (sourceCount candidateCount : Nat)
+  | statement (position unit : Nat)
+  | receiver (position unit : Nat)
+  | homeObject (position unit : Nat)
+  | scopeBinding (position unit : Nat) (name : Name)
+  deriving DecidableEq, BEq, Repr, Inhabited
+
+def LinkedScheduleDifference.reason : LinkedScheduleDifference → String
+  | .unitOrder position sourceUnit candidateUnit =>
+    s!"the linked schedules differ in unit order at position {position} (source unit {sourceUnit}, candidate unit {candidateUnit})"
+  | .unitCount sourceCount candidateCount =>
+    s!"the linked schedules differ in unit count (source has {sourceCount}, candidate has {candidateCount})"
+  | .statement position unit =>
+    s!"linked unit {unit} has different statements at position {position}"
+  | .receiver position unit =>
+    s!"linked unit {unit} has a different receiver environment at position {position}"
+  | .homeObject position unit =>
+    s!"linked unit {unit} has a different home object at position {position}"
+  | .scopeBinding position unit name =>
+    s!"linked unit {unit} resolves free binding {name} differently at position {position}"
+
 def RegionWitness.windowUnit? (witness : RegionWitness) : Option RegionWindowUnit :=
   match witness.cause with
   | .windowScope unit _ => some unit
@@ -158,12 +184,14 @@ inductive StructuralRefusal where
   | unclassified (reason : String)
   | coded (code : StructuralRefusalCode) (reason : String)
   | region (witness : RegionWitness) (reason : String)
+  | linkedSchedule (difference : LinkedScheduleDifference) (reason : String)
   | concreteLowering (error : CoreJS.LoweringError)
   deriving Repr, Inhabited
 
 def StructuralRefusal.reason : StructuralRefusal → String
   | .unclassified reason | .coded _ reason => reason
   | .region _ reason => reason
+  | .linkedSchedule _ reason => reason
   | .concreteLowering error => error.reason
 
 def StructuralRefusal.reasonCode : StructuralRefusal → Option StructuralRefusalCode
@@ -173,21 +201,26 @@ def StructuralRefusal.reasonCode : StructuralRefusal → Option StructuralRefusa
     match witness.cause with
     | .windowScope _ _ => some .movedRegionAccess
     | .linkedState _ | .readOutsideUnits => none
-  | .concreteLowering _ => none
+  | .linkedSchedule _ _ | .concreteLowering _ => none
 
 def StructuralRefusal.loweringCause? : StructuralRefusal → Option CoreJS.LoweringRefusalCause
   | .concreteLowering error => error.cause?
-  | .unclassified _ | .coded _ _ | .region _ _ => none
+  | .unclassified _ | .coded _ _ | .region _ _ | .linkedSchedule _ _ => none
 
 def StructuralRefusal.regionWitness? : StructuralRefusal → Option RegionWitness
   | .unclassified _ | .coded _ _ => none
   | .region witness _ => some witness
-  | .concreteLowering _ => none
+  | .linkedSchedule _ _ | .concreteLowering _ => none
+
+def StructuralRefusal.linkedScheduleDifference? : StructuralRefusal → Option LinkedScheduleDifference
+  | .linkedSchedule difference _ => some difference
+  | .unclassified _ | .coded _ _ | .region _ _ | .concreteLowering _ => none
 
 def StructuralRefusal.mapReason (f : String → String) : StructuralRefusal → StructuralRefusal
   | .unclassified reason => .unclassified (f reason)
   | .coded code reason => .coded code (f reason)
   | .region witness reason => .region witness (f reason)
+  | .linkedSchedule difference reason => .linkedSchedule difference (f reason)
   | .concreteLowering error => .concreteLowering (error.mapReason f)
 
 end CoreJS.LinkedBehavior

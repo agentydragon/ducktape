@@ -257,6 +257,32 @@ private def sameUnit? (u v : LinkedUnit) (iu iv : ScopeIndex) (hu : iu.vars = u.
   else
     none
 
+/-- Identify the first reason two linked unit lists fail `sameUnits?`. The
+check is diagnostic only; `sameUnits?` remains the proof-producing authority. -/
+private def firstLinkedScheduleDifferenceFrom (position : Nat)
+    (cu cv : Option ScopeIndex) : List LinkedUnit → List LinkedUnit → Option LinkedScheduleDifference
+  | [], [] => none
+  | source :: sources, candidate :: candidates => Id.run do
+    let ⟨is, _⟩ := ScopeIndex.of source.env.vars cu
+    let ⟨ic, _⟩ := ScopeIndex.of candidate.env.vars cv
+    if source.id != candidate.id then
+      return some (.unitOrder position source.id candidate.id)
+    if (SyntaxMatch.stmtEq source.stmt candidate.stmt).isNone then
+      return some (.statement position source.id)
+    if !(isModuleReceiver source.env.this && isModuleReceiver candidate.env.this) then
+      return some (.receiver position source.id)
+    if source.env.home != candidate.env.home then
+      return some (.homeObject position source.id)
+    if let some name := source.stmt.free.find? (fun name => is.map[name]? != ic.map[name]?) then
+      return some (.scopeBinding position source.id name)
+    firstLinkedScheduleDifferenceFrom (position + 1) (some is) (some ic) sources candidates
+  | sources, candidates =>
+    some (.unitCount (position + sources.length) (position + candidates.length))
+
+def firstLinkedScheduleDifference (source candidate : List LinkedUnit) :
+    Option LinkedScheduleDifference :=
+  firstLinkedScheduleDifferenceFrom 0 none none source candidate
+
 private def sameUnitsFrom (cu cv : Option ScopeIndex) :
     (u v : List LinkedUnit) → Option (PLift (SameUnits u v))
   | [], [] => some ⟨.nil⟩
