@@ -4,7 +4,7 @@
 
 **Where we are.**
 
-- The stock Operations CLI resolves the pinned Excalidraw spec and emits 25 owners containing 238 moved units. The [Chromium regression](../integration/excalidraw/README.md#browser-deployment-replay) checks the emitted files. The CLI reports `up-to-stop` for these moves. Proving that both CoreJS runs finish initialization and reach all 25 owners remains open.
+- The stock Operations CLI resolves the pinned Excalidraw spec and emits 25 owners containing 238 moved units. The [Chromium regression](../integration/excalidraw/README.md#browser-deployment-replay) checks the emitted files. The stock CLI reports `up-to-stop` for these moves. In the recorded page world, full lowering certifies normal completion of the reconstructed candidate. Both graphs run all 3,531 initialization units and reach every moved unit. [Certified replay and traces](https://app.buildbuddy.io/invocation/26bb1fe9-177a-4a24-b512-3907a4077833)
 - **Tana web:** the Lean Operations spec in gaffer `tana/re/web/78d928dca7/operations/` runs in ~15–26 s (151 owners / 497 units: 15 s, [scaling plan](plans/schedule_check_scaling.md)).
 
 **Remaining / where we're going.**

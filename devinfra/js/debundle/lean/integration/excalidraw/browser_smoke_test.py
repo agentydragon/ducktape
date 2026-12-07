@@ -2,10 +2,12 @@
 
 # gazelle:include_dep //testing/frontend_visual:fixtures
 
+import asyncio
 import json
 import os
+import subprocess
 from pathlib import Path, PurePosixPath
-from typing import TypedDict, cast
+from typing import NotRequired, TypedDict, cast
 
 import httpx
 import pytest
@@ -29,14 +31,65 @@ SCROLL = "packages/excalidraw/scene/scroll.mjs"
 FILE_SYSTEM_FAMILIES = ("file-open-", "directory-open-", "file-save-")
 
 
+class ResolvedMove(TypedDict):
+    chunk: str
+    owner: str
+    units: list[int]
+    source: str
+    target: str
+    members: dict[str, dict[str, str]]
+
+
+class Placement(TypedDict):
+    moves: list[ResolvedMove]
+    renames: dict[tuple[str, str], str]
+
+
 class RandomDraw(TypedDict):
     bits: str
     radix36: str
 
 
+class ArraySortObservation(TypedDict):
+    property: str
+    keys: list[list[int]]
+    order: list[int]
+
+
 class StartupInputs(TypedDict):
     random: list[RandomDraw]
     now: list[int]
+
+
+class BrowserDeployment(StartupInputs):
+    clipboard: dict[str, bool]
+    workerType: str
+    platform: str
+    userAgent: str
+    arraySorts: list[ArraySortObservation]
+
+
+class CoreJSRun(TypedDict):
+    end: str
+    units: int
+    module: NotRequired[str]
+    ordinal: NotRequired[int]
+    reason: NotRequired[str]
+    evaluated: dict[str, list[int]]
+    declarations: dict[str, dict[str, list[str]]]
+    output: list[str]
+    registrations: list[dict[str, str]]
+    calls: list[str]
+    removals: list[dict[str, str]]
+    listenerArguments: list[dict[str, str | bool]]
+    reactRoot: dict[str, bool]
+    canvas2d: list[int]
+    imageSources: list[str | None]
+    imports: list[str]
+    randomConsumed: int
+    nowConsumed: int
+    queuedMicrotasks: int
+    messageChannels: dict[str, int]
 
 
 def resolve(runfiles: Runfiles, path: str) -> Path:
@@ -127,6 +180,7 @@ async def smoke(
         if trace_startup:
             await page.add_init_script(
                 r"""(replay => {
+                if (globalThis !== globalThis.top) return;
                 const registrations = globalThis.__debundleStartupRegistrations = [];
                 const removals = globalThis.__debundleStartupRemovals = [];
                 const apply = Reflect.apply;
@@ -168,6 +222,7 @@ async def smoke(
                     scheduler.push(event);
                 };
                 const ports = new WeakMap();
+                const startedPorts = new Set();
                 const restore = [];
                 // Observe the native operations without probing ports or running a queued callback early.
                 const wrap = (owner, key, member, handler) => {
@@ -219,6 +274,7 @@ async def smoke(
                 }
                 wrap(MessagePort.prototype, 'onmessage', 'set', {apply(target, port, args) {
                     const result = Reflect.apply(target, port, args);
+                    startedPorts.add(port);
                     recordScheduler([ports.get(port), 'onmessage', typeof args[0]]);
                     return result;
                 }});
@@ -304,6 +360,7 @@ async def smoke(
                 globalThis.__finishDebundleStartup = () => {
                     recording = false;
                     globalThis.__debundleStartupScheduler = scheduler.slice();
+                    globalThis.__debundleStartedPorts = startedPorts.size;
                     globalThis.__debundleStartupCalls = calls.slice();
                     const randomWasIntact = sameDescriptor(
                         Object.getOwnPropertyDescriptor(Math, 'random'), observedRandomDescriptor
@@ -427,6 +484,7 @@ async def smoke(
                 imageSources: globalThis.__debundleStartupImageSources ?? null,
                 inputs: globalThis.__debundleStartupInputs ?? null,
                 features: globalThis.__debundleStartupFeatures ?? null,
+                startedPorts: globalThis.__debundleStartedPorts ?? null,
                 scheduler: globalThis.__debundleStartupScheduler ?? null,
                 reactRootAtReturn: globalThis.__debundleStartupRoot ?? null,
                 addedKeys: globalThis.__debundleAddedKeys ?? null,
@@ -442,7 +500,6 @@ async def smoke(
         )
 
         imported_files: dict[str, Path] = {}
-        file_system_requests: list[str] = []
         if trace_startup:
             await page.wait_for_load_state("networkidle")
             # The pinned bundle ships two implementations per operation. Capture the
@@ -512,13 +569,7 @@ async def smoke(
             f"/{editor}",
         )
         assert probe == [True, True, True, 8, 8, "nw", True, True, "nw", False, "e", "e", True]
-        return {
-            "startup": startup,
-            "namespace": namespace,
-            "probe": probe,
-            "fetched": sorted(responses),
-            "fileSystemNetworkOrder": file_system_requests,
-        }
+        return {"startup": startup, "namespace": namespace, "probe": probe, "fetched": sorted(responses)}
 
 
 async def test_original_editor_replacement_routes(tmp_path: Path) -> None:
@@ -566,13 +617,53 @@ async def test_original_editor(
         await smoke(playwright_driver, origin, editor_source, editor_providers)
 
 
-def operations_overlay(editor_source: Path, runfiles: Runfiles) -> dict[str, Path]:
-    """Check the built Operations verdict and collect changed JavaScript routes."""
+def build_operations_split(
+    editor_source: Path, runfiles: Runfiles, tmp_path: Path, runner: Path, origin: str, deployment: Path
+) -> tuple[dict[str, Path], Placement, object]:
+    """Compare the stock CLI's published files with the graph checked for this deployment."""
     bundle = editor_source.parent
-    output = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_TREE"])
+    output = tmp_path / "full"
+    config = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "config.yaml")
+    spec = bundled_file(runfiles, "EXCALIDRAW_SPEC_FILES", "spec/config_template.yaml").parent
+    result = subprocess.run(
+        [
+            runner,
+            "--check-authored",
+            origin,
+            deployment,
+            "--keep-going",
+            "--lower-all",
+            "--host-promise",
+            "standard-globals",
+            "--host-promise",
+            "import-meta-absent-env",
+            "--spec-config",
+            config,
+            "--modules-root",
+            spec / "modules",
+            "--chunk",
+            "main=main.js",
+            "--chunk",
+            f"editor={editor_source.name}",
+            bundle / "main.js",
+            output,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=180,
+        check=False,
+    )
+    (undeclared_outputs_dir() / "full-placement-verdict.json").write_text(result.stdout)
+    assert result.returncode in (0, 2), result.stderr + result.stdout[-4000:]
+    verdict = json.loads(result.stdout)
+    assert (result.returncode, verdict["status"]) in {(0, "accepted"), (2, "partial")}
+
     report = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_REPORT"])
-    verdict = json.loads(report.read_text())
-    moves = verdict["moves"]
+    stock = json.loads(report.read_text())
+    moves: list[ResolvedMove] = stock["moves"]
+    assert moves == verdict["moves"], "runtime deployment changed the materialized placement"
+    renames = {(row["module"], row["binding"]): row["to"] for row in stock["renames"]}
+    assert renames == {(row["module"], row["binding"]): row["to"] for row in verdict["renames"]}
     actual = {(move["chunk"], move["owner"]): set(move["units"]) for move in moves}
     assert len(actual) == len(moves), "duplicate accepted owner"
     fixture = resolve(runfiles, os.environ["EXCALIDRAW_ACCEPTED_PLACEMENTS"])
@@ -581,14 +672,21 @@ def operations_overlay(editor_source: Path, runfiles: Runfiles) -> dict[str, Pat
         missing = set(row["units"]) - actual.get(owner, set())
         assert not missing, f"CLI skipped previously accepted {owner}: {sorted(missing)}"
 
-    emitted = {file.relative_to(output).as_posix(): file for file in output.rglob("*") if file.is_file()}
-    assert {"main.js", editor_source.name} <= emitted.keys()
-    assert emitted[editor_source.name].read_bytes() != editor_source.read_bytes()
+    def output_files(tree: Path) -> dict[str, Path]:
+        return {file.relative_to(tree).as_posix(): file for file in tree.rglob("*") if file.is_file()}
+
+    materialized = output_files(resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_TREE"]))
+    full = output_files(output)
+    assert materialized.keys() == full.keys()
+    for name, published in materialized.items():
+        assert published.read_bytes() == full[name].read_bytes(), f"runtime deployment changed emitted {name}"
+    assert {"main.js", editor_source.name} <= full.keys()
+    assert full[editor_source.name].read_bytes() != editor_source.read_bytes()
     # The CLI publishes a complete graph; unchanged original providers can stay
     # on the original static routes. Every changed route is served from its output.
     overlay = {
         name: file
-        for name, file in emitted.items()
+        for name, file in full.items()
         if file.suffix in {".js", ".mjs"}
         and (not (bundle / name).exists() or file.read_bytes() != (bundle / name).read_bytes())
     }
@@ -596,12 +694,66 @@ def operations_overlay(editor_source: Path, runfiles: Runfiles) -> dict[str, Pat
     for name in overlay:
         if name not in {"main.js", editor_source.name}:
             assert not (bundle / name).exists(), name
-    return overlay
+    return overlay, Placement(moves=moves, renames=renames), verdict["certificateStartup"]
 
 
 def save_startup_observations(original: object, split: object) -> None:
     output = undeclared_outputs_dir() / "startup-observations.json"
     output.write_text(json.dumps({"original": original, "split": split}, indent=2) + "\n")
+
+
+def run_corejs_startup(
+    runner: Path, entry: Path, origin: str, deployment: Path, label: str
+) -> subprocess.CompletedProcess[str]:
+    result = subprocess.run(
+        [runner, entry, origin, deployment], capture_output=True, text=True, timeout=90, check=False
+    )
+    outputs = undeclared_outputs_dir()
+    (outputs / f"corejs-{label}.json").write_text(result.stdout)
+    if result.stderr:
+        (outputs / f"corejs-{label}.stderr").write_text(result.stderr)
+    return result
+
+
+def check_corejs_startup(
+    result: subprocess.CompletedProcess[str],
+    startup: object,
+    label: str,
+    *,
+    certificate: dict[str, object] | None = None,
+) -> CoreJSRun:
+    assert result.returncode == 0, f"{label} CoreJS runner failed. See corejs-{label}.stderr."
+    model: CoreJSRun = json.loads(result.stdout)
+    assert model["end"] == "normal", (
+        f"{label} CoreJS ended with {model['end']} at {model.get('module')}#{model.get('ordinal')}. "
+        f"{model.get('reason', '')} See corejs-{label}.json."
+    )
+    if certificate is not None:
+        trace = certificate.copy()
+        assert trace.pop("candidateCertifiedNormal", None) is True, "missing certified candidate completion"
+        assert trace == model, "the fully lowered CLI traced a different baseline"
+    assert isinstance(startup, dict)
+    registrations = startup["registrations"]
+    assert isinstance(registrations, list)
+    assert registrations
+    assert model["calls"] == startup["calls"]
+    assert model["registrations"] == [{"target": row["target"], "type": row["type"]} for row in registrations]
+    assert model["removals"] == [{"target": row["target"], "type": row["type"]} for row in startup["removals"]]
+    assert model["listenerArguments"] == [
+        {"listenerKind": row["listenerKind"], "option": row["option"]} for row in registrations
+    ]
+    assert startup["contexts"] == [{"canvas": index, "kind": "2d", "filter": True} for index in model["canvas2d"]]
+    assert model["reactRoot"] == dict.fromkeys(("containerObject", "rootListening", "documentListening"), True)
+    assert startup["reactRootAtReturn"] == {"childElements": 0, **model["reactRoot"]}
+    assert startup["scheduler"].count("queueMicrotask") == model["queuedMicrotasks"]
+    assert model["imageSources"] == startup["imageSources"]
+    assert model["nowConsumed"] == len(startup["inputs"]["now"])
+    assert model["randomConsumed"] == len(startup["inputs"]["random"])
+    assert model["messageChannels"] == {
+        "created": startup["scheduler"].count("MessageChannel"),
+        "startedPorts": startup["startedPorts"],
+    }
+    return model
 
 
 def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) -> None:
@@ -750,8 +902,8 @@ async def test_operations_split_editor(
     runfiles: Runfiles,
     tmp_path: Path,
 ) -> None:
-    """Compare the actual 25-owner CLI output with the original on one origin."""
-    overlay = operations_overlay(editor_source, runfiles)
+    """Compare the certified CLI output with the original on one origin."""
+    runner = resolve(runfiles, os.environ["EDITOR_INIT_RUNNER"])
     install_startup_wrapper(editor_app, runfiles, tmp_path)
 
     async with serve_app_in_loop(editor_app) as origin:
@@ -769,8 +921,24 @@ async def test_operations_split_editor(
         assert isinstance(startup_inputs.get("now"), list)
         assert all(isinstance(value, int) for value in startup_inputs["now"])
         startup_inputs = cast(StartupInputs, startup_inputs)
-        assert startup_inputs["random"], "the pinned input did not call Math.random during startup"
+        assert len(startup_inputs["random"]) == 2
         assert startup_inputs["now"], "the pinned input did not call Date.now during startup"
+        features = original_startup["features"]
+        assert isinstance(features, dict)
+        deployment: BrowserDeployment = {
+            "random": startup_inputs["random"],
+            "now": startup_inputs["now"],
+            "platform": features["platform"],
+            "userAgent": features["userAgent"],
+            "workerType": features["workerType"],
+            "clipboard": features["clipboard"],
+            "arraySorts": original_startup["arraySorts"],
+        }
+        inputs = undeclared_outputs_dir() / "deployment.json"
+        inputs.write_text(json.dumps(deployment, indent=2) + "\n")
+        overlay, placement, certificate = await asyncio.to_thread(
+            build_operations_split, editor_source, runfiles, tmp_path, runner, origin, inputs
+        )
         install_editor_overlay(editor_app, editor_source, overlay, replacements={"main.js", editor_source.name})
         split = await smoke(
             playwright_driver,
@@ -784,9 +952,6 @@ async def test_operations_split_editor(
     assert split["namespace"] == original["namespace"]
     assert split["probe"] == original["probe"]
     save_startup_observations(original["startup"], split["startup"])
-    # Network dispatch can occur after the import calls that selected these routes.
-    order = {"original": original["fileSystemNetworkOrder"], "split": split["fileSystemNetworkOrder"]}
-    (undeclared_outputs_dir() / "file-system-network-order.json").write_text(json.dumps(order, indent=2) + "\n")
     startup = original_startup
     array_sorts = startup["arraySorts"]
     assert isinstance(array_sorts, list)
@@ -803,21 +968,11 @@ async def test_operations_split_editor(
     split_startup = split["startup"]
     assert isinstance(split_startup, dict)
     assert split_startup["inputs"] == startup_inputs
-    features = startup["features"]
-    assert isinstance(features, dict)
     assert features["userAgent"]
     assert features["workerType"] == "function"
     assert features["clipboard"]["available"]
-    deployment = {
-        "random": startup_inputs["random"],
-        "now": startup_inputs["now"],
-        "platform": features["platform"],
-        "userAgent": features["userAgent"],
-        "workerType": features["workerType"],
-        "clipboard": features["clipboard"],
-        "arraySorts": array_sorts,
-    }
-    (undeclared_outputs_dir() / "deployment.json").write_text(json.dumps(deployment, indent=2) + "\n")
+    assert startup["startedPorts"] == 1
+    assert startup["rootChildren"] > 0
     assert startup["contexts"] == [{"canvas": 0, "kind": "2d", "filter": True}]
     sources = startup["imageSources"]
     assert len(sources) == 4
@@ -868,6 +1023,32 @@ async def test_operations_split_editor(
     fetched = split["fetched"]
     assert isinstance(fetched, list)
     assert any(f"{origin}/{name}" in fetched for name in overlay if name.endswith(".mjs"))
+
+    original_run = run_corejs_startup(runner, editor_source.parent / "main.js", origin, inputs, "original")
+    emitted_run = run_corejs_startup(runner, overlay["main.js"], origin, inputs, "emitted")
+    assert isinstance(certificate, dict), "missing the fully lowered CLI's certificate startup"
+    source_model = check_corejs_startup(original_run, original_startup, "original", certificate=certificate)
+    emitted_model = check_corejs_startup(emitted_run, split["startup"], "emitted")
+    assert source_model["units"] == 3531
+    assert emitted_model["units"] == source_model["units"]
+    assert source_model["output"] == emitted_model["output"]
+    assert source_model["imports"] == emitted_model["imports"]
+    selected = [name for name in source_model["imports"] if name.startswith(FILE_SYSTEM_FAMILIES)]
+    # The model observes import() calls; Playwright observes later network dispatch.
+    # Each pinned file-system route is imported once, so route multiplicity is comparable.
+    assert sorted(selected) == sorted(original_startup["fileSystemFetches"])
+    for move in placement["moves"]:
+        source, target = move["source"], move["target"]
+        missing = set(move["units"]) - set(source_model["evaluated"].get(source, []))
+        assert not missing, f"{move['owner']} did not execute {source} ordinals {sorted(missing)}"
+        # Publication keeps the moved units in source order. Imports can shift their target ordinals.
+        target_units = emitted_model["evaluated"][target]
+        for source_unit, target_unit in zip(sorted(move["units"]), sorted(target_units), strict=True):
+            names = source_model["declarations"][source][str(source_unit)]
+            assert move["members"].get(str(source_unit), {}).keys() <= set(names)
+            # A refused readable rename (e.g. Zustand's duplicate createStore) keeps its source spelling.
+            expected_names = [placement["renames"].get((target, name), name) for name in names]
+            assert emitted_model["declarations"][target][str(target_unit)] == expected_names, (target, source_unit)
 
 
 async def test_bare_import(playwright_driver: Playwright, editor_app: Starlette, tmp_path: Path) -> None:

@@ -6,7 +6,7 @@ The goal is a runnable, Lean-certified split of the pinned bundle that recovers 
 
 | Placement                                                                             | What the evidence establishes                                                                                                                                                                                                        |
 | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [Former browser deployment replay](#browser-deployment-replay)                        | Historical structural certification and Chromium evidence for the checked-in subset. There is no active certified-browser gate until a real placement meets the criterion below.                                                     |
+| [Pinned Chromium replay](#browser-deployment-replay)                                  | The mandatory smoke checks certified normal initialization of the authored placement against the pinned browser.                                                                                                                     |
 | [236-unit scroll proposal](proposals/scroll/README.md)                                | Additional upstream groups passed emit, disk and Chromium checks with the recorded Lean order. The same owners were refused with the authored priority. The proposal and its order are separate from the checked-in smoke selection. |
 | [Full authored editor and main replay](#replaying-the-authored-excalidraw-placements) | Compares placement and execution order with the Rust reports and records refusals. It does not establish a certificate for the full split.                                                                                           |
 
@@ -294,22 +294,14 @@ supports one declaration source chunk.
 
 ### Browser deployment replay
 
-The stock `//devinfra/js/debundle/lean:operations` binary takes the pinned JS, authored YAML and deployment promises. It emits ordinary JavaScript. The integration package supplies fixtures and checks the result. The [older deployment replay](joint.md) used a [selected ownership subset](../../../excalidraw/deployment_smoke_subset.json).
+The mandatory smoke runs the authored Operations split against the pinned Excalidraw bundle. It records the original Chromium startup inputs, reruns Operations with full lowering, and checks that the accepted moves, renames, and emitted bytes match the stock CLI's materialized split. Chromium loads the certified output at the original routes. The test checks fetched bytes, editor startup, drawing, namespace, and geometry. [Pinned placements](operations_accepted_placements.json)
 
-`excalidraw_operations_split_browser_smoke` runs the full-spec Operations CLI
-on this pinned bundle, overlays the CLI's changed `main.js`, editor chunk and
-new owner files at their original routes, and compares fresh Chromium contexts
-on one origin. It checks the actual fetched bytes, the editor's initial UI,
-drawing, namespace and geometry behavior. An entry wrapper stops an
-`addEventListener` recorder immediately after the `main.js` static import
-graph evaluates; the ordered original and split registration records are saved
-as `startup-observations.json` in the test outputs. On devel `898cfb7081`,
-the CLI accepted 25 owners / 238 units and both graphs made the same 145
-registrations. The CLI's guarantee remains `up-to-stop`, so this browser test
-is native evidence for those observations, not a full initialization proof.
+The pinned original must complete 3,531 CoreJS initialization units, and the emitted trace must match that count. The checked-in placements set a minimum, and the test checks each emitted move at its original source ordinal and in its published owner. The current split moves 238 declarations into 25 owners. The fully lowered verdict must record `certificateStartup.candidateCertifiedNormal = true` for the reconstructed candidate. The theorem applies in the modeled page world under the `standard-globals` and `import-meta-absent-env` promises. [Runner](EditorInit/Runner.lean) · [Page world](EditorInit/Page.lean)
+
+The browser comparison covers the recorded effects through synchronous module return, including listener registration and removal, clock and random inputs, scheduler calls, DOM markers, and detached image sources. Separate browser checks exercise the rendered editor after that return. Test outputs retain the deployment inputs, paired startup observations and CoreJS traces, and the fully lowered certificate verdict.
 
 ```sh
-bbr test //devinfra/js/debundle/lean/integration/excalidraw:{excalidraw_original_editor_browser_smoke,bare_import_browser_test,native_metadata_browser_test}
+bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_operations_split_browser_smoke
 ```
 
 ### Synchronous editor page
