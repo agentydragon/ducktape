@@ -106,3 +106,10 @@ source_matches:
   - match: |
       var getElementLineSegments = (element, elementsMap) => { let[x1,y1,x2,y2,cx,cy]=getElementAbsoluteCoords(element,elementsMap),center=pointFrom(cx,cy); STMT_LIST; };
     bindings: [getElementLineSegments]
+
+  - match: |
+      var getCenterForBounds = bounds => pointFrom(
+        bounds[0] + (bounds[2] - bounds[0]) / 2,
+        bounds[1] + (bounds[3] - bounds[1]) / 2
+      );
+    bindings: [getCenterForBounds]

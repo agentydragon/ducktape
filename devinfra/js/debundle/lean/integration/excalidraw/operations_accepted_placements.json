@@ -278,7 +278,7 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/data/restore",
-    "units": [1584, 1585, 1587, 1589, 1590, 1591, 1593, 1594, 1595, 1596, 1597, 1598, 1746]
+    "units": [1584, 1585, 1587, 1589, 1590, 1591, 1593, 1594, 1595, 1596, 1597, 1598]
   },
   {
     "chunk": "editor",
@@ -332,7 +332,7 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/element/bounds",
-    "units": [1251, 1253, 1254, 1255, 1256, 1259, 1260, 1262, 1266, 1268, 1270, 1271, 1273]
+    "units": [1251, 1253, 1254, 1255, 1256, 1259, 1260, 1262, 1266, 1268, 1270, 1271, 1272, 1273]
   },
   {
     "chunk": "editor",
@@ -439,7 +439,7 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/element/heading",
-    "units": [1225, 1226, 1227, 1228, 1229, 1230, 1231, 1232, 1233, 1234, 1235, 1236, 1272]
+    "units": [1225, 1226, 1227, 1228, 1229, 1230, 1231, 1232, 1233, 1234, 1235, 1236]
   },
   {
     "chunk": "main",
@@ -1410,7 +1410,7 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/element/index",
-    "units": [1745, 1748]
+    "units": [1745, 1746, 1748]
   },
   {
     "chunk": "editor",

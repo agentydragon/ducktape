@@ -13,3 +13,7 @@ source_matches:
         getVisibleElements = (arg0) => EXPR.filter(ARGS),
         DECLARATORS_AFTER;
     bindings: [getVisibleElements]
+
+  - match: |
+      var getNonDeletedElements = (elements) => elements.filter((element) => !element.isDeleted);
+    bindings: [getNonDeletedElements]
