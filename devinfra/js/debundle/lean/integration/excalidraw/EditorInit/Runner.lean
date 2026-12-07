@@ -1,4 +1,5 @@
 import EditorInit.Certificate
+import EditorInit.RegistrationProbe
 import EditorInit.Page
 import EsmSplit.CoreJS.MessageChannels
 import EsmSplit.CoreJS.Run
@@ -89,13 +90,15 @@ private def traceGraph (origin : String) (deployment : Deployment) (state : Grap
       ("startedPorts", Lean.toJson (MessageChannels.started s.world.state.channels))]),
     ("evaluated", Json.mkObj (evaluated.toList.map fun (m, ords) => (m, Lean.toJson ords)))])
 
-def run (origin : String) (deployment : Deployment) (path : System.FilePath) : IO Json := IO.FS.withTempDir fun work => do
+def run (origin : String) (deployment : Deployment) (path : System.FilePath)
+    (registrationSlot : Option String := none) : IO Json := IO.FS.withTempDir fun work => do
   let some name := path.fileName | throw (IO.userError "expected an entry module path")
   let parsed ← loadModule path work true
   let entry ← IO.ofExcept (GraphModule.fromAST name parsed.program parsed.writtenImports)
   let files ← discover entry (← IO.ofExcept entry.dependencies) (path.parent.getD ".") work false [] []
     (HostPromise.importMetaAbsentKeys promises)
   let state ← IO.ofExcept (GraphState.init promises name files)
+  if let some slot := registrationSlot then return ← Registration.probe origin slot state
   traceGraph origin deployment state
 
 /-- Observe the baseline of the actual authored CLI invocation. The observation
@@ -107,6 +110,9 @@ def withOperations (origin : String) (deployment : Deployment) (args : List Stri
 end EditorInit
 
 def main (args : List String) : IO UInt32 := do
+  if let ["--probe-registration", base, slot, entry] := args then
+    IO.println (← EditorInit.run base {} entry (some slot)).compress
+    return 0
   if let "--check-authored" :: origin :: inputs :: operations := args then
     let deployment ← IO.ofExcept (EditorInit.Deployment.parse (← IO.FS.readFile inputs))
     let code ← EditorInit.withOperations origin deployment operations

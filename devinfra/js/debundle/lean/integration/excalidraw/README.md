@@ -558,3 +558,20 @@ establish the receiver and its descriptors in the state at the proposed swap.
 The editor still has 70,439 inverted pairs without move proofs and fails
 `OrderOk`.
 [Authored replay and move report](https://app.buildbuddy.io/invocation/6d74c931-dd6b-4b00-b02f-39a97300c68d)
+
+### Replay an initial debug-ID registration
+
+`editor_init_runner --probe-registration BASE_URL WINDOW_PROPERTY ENTRY.js`
+checks the first executed source unit under a one-frame Chromium stack policy.
+The deployment base ends in `/`; the named window property starts absent.
+The supported initializer is an anonymous module IIFE with one constructor
+site and no nested callable or other explicit call. The probe parses the
+physical module for the frame's one-based UTF-16 column. It checks the actual
+intrinsic receiver and the single own registry entry before continuing the
+same state to the next stop. The result includes the stack key, string ID,
+number of completed source units and the next stopping unit, if any.
+
+For example, a caught exception that skips registration, a second constructor
+site, or a replaced stack key fails this checkpoint. The probe is diagnostic:
+its stack policy and host slot are explicit inputs. Neither its prefix nor
+its registry check certifies completion of an authored split.
