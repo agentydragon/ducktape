@@ -183,18 +183,20 @@ Renames change only the display table of the input's bindings, which is kept
 beside the proven program. A batch takes the graph route (`standalone?`). -/
 private def checkedStep (uses : LocationUses) (facts : RenameFacts) (existing : List String)
     (state : ProvenCoreJS × Renames) (operation : Operation) : Except Refusal (ProvenCoreJS × Renames) :=
-  (match operation with
-    | .move request => do
-      uses.checkTarget existing request.target
-      return (← applyChecked state.1 request, state.2)
-    | .rename op => do
-      let some current := state.1.program.find op.module |
-        throw s!"the rename module `{op.module}` does not name a current module"
-      let identity ←
-        (op.check facts state.2 (fun unit => current.body.any (·.1 == unit))
-          (opaqueMeans state.1.program.modules)).mapError RenameRefusal.reason
-      return (state.1, state.2.set identity op.to)
-    | .batch .. => throw "a batch takes the graph route").mapError Refusal.ofReason
+  match operation with
+  | .move request => do
+    (uses.checkTarget existing request.target).mapError Refusal.ofReason
+    let next ← (applyCheckedNaming state.1 request).mapError fun why =>
+      { reason := why.reason, scheduleFailure := why.scheduleFailure }
+    return (next, state.2)
+  | .rename op => do
+    let some current := state.1.program.find op.module |
+      throw (Refusal.ofReason s!"the rename module `{op.module}` does not name a current module")
+    let identity ←
+      (op.check facts state.2 (fun unit => current.body.any (·.1 == unit))
+        (opaqueMeans state.1.program.modules)).mapError (Refusal.ofReason ∘ RenameRefusal.reason)
+    return (state.1, state.2.set identity op.to)
+  | .batch .. => throw (Refusal.ofReason "a batch takes the graph route")
 
 private def checked (promises : List CoreJS.HostPromise)
     (source : CoreJS.LinkedInput.DecodedSource × LocationUses)

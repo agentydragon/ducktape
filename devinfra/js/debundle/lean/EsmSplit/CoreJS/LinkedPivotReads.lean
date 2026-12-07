@@ -56,11 +56,25 @@ theorem isolated_access {w : World} {q n : Nat} (hq : q ≠ 0) {u : LinkedUnit}
   obtain ⟨_, frame⟩ := isolatedFrame (w := w) hq n safe
   exact frame.runUnit_access ⟨safe.1, trivial⟩ access run
 
-/-- Bindings the initializer reads outside its own region. -/
-def foreignReads : LinkedUnit → List Addr
+/-- Bindings the initializer reads outside its own region, with the names
+as resolved in the pivot's scope. -/
+def foreignReadBindings : LinkedUnit → List RegionBinding
   | (id, .decl _ _ e, env) =>
-    (e.readsNow.filterMap fun z => env.vars.lookup z).filter (·.region != id + 1)
+    e.readsNow.filterMap fun name => do
+      let addr ← env.vars.lookup name
+      if addr.region = id + 1 then none else some ⟨name, addr⟩
   | _ => []
+
+def foreignReads (pivot : LinkedUnit) : List Addr :=
+  (foreignReadBindings pivot).map (·.addr)
+
+theorem mem_foreignReads {id kind name e env z addr}
+    (reads : z ∈ e.readsNow) (found : env.vars.lookup z = some addr)
+    (foreignRegion : addr.region ≠ id + 1) :
+    addr ∈ foreignReads (id, .decl kind name e, env) := by
+  apply List.mem_map.mpr
+  exact ⟨⟨z, addr⟩, List.mem_filterMap.mpr ⟨z, reads, by
+    simp [found, foreignRegion]⟩, rfl⟩
 
 abbrev ReadsLocal (u : LinkedUnit) : Prop :=
   ∀ (w : World) n,
@@ -77,9 +91,7 @@ def readingLocal? : (u : LinkedUnit) → Option (PLift (ReadsLocal u))
         intro z hz c found
         by_cases own : c.region = id + 1
         · exact Or.inr own
-        · refine Or.inl ?_
-          simp only [foreignReads, List.mem_filter, List.mem_filterMap, bne_iff_ne, ne_eq]
-          exact ⟨⟨z, hz, found⟩, own⟩⟩
+        · exact Or.inl (mem_foreignReads hz found own)⟩
     else none
   | _ => none
 
@@ -210,24 +222,33 @@ theorem checkedReads_move {W : World} {ready : State W} {pre crossed suffix : Li
 /-- Check one region holding a read binding, naming the obligation that fails. -/
 private def checkRegion {w : World} (ready : State w)
     (incoming : Thunk (Option (IncomingRegions ready))) (pre crossed : List PreparedUnit)
-    (pivot q : Nat) :
+    (pivot : Nat) (read : RegionBinding) :
     Except StructuralRefusal
-      (PLift (CheckedRegion ready (pre.map (·.unit)) (crossed.map (·.unit)) q)) :=
+      (PLift (CheckedRegion ready (pre.map (·.unit)) (crossed.map (·.unit)) read.addr.region)) :=
   do
+  let q := read.addr.region
   let owner := q - 1
   let binding := s!"the binding of unit {owner} that unit {pivot} reads"
+  let subject := ProtectedRegion.readBinding pivot read
+  let refuse (position : MovedRegionAccessPosition) (found : Option PreparedUnit)
+      (message : Nat → String) :=
+    let reason := message ((found.map (·.unit.id)).getD owner)
+    match found with
+    | some u =>
+      match unitRegionAccess? q u with
+      | some access => StructuralRefusal.region ⟨subject, .windowScope ⟨u.unit.id, position⟩ access⟩ reason
+      | none => StructuralRefusal.coded .movedRegionAccess reason
+    | none => StructuralRefusal.coded .movedRegionAccess reason
   unless (crossed.all (unitEnvOk q)) do
-    let offender := (crossed.find? (fun u => !(unitEnvOk q u))).map (·.unit.id)
-    throw (.coded .movedRegionAccess
-      s!"crossed unit {offender.getD owner} may write {binding}")
+    throw (refuse .wouldBeCrossed (crossed.find? (fun u => !(unitEnvOk q u)))
+      (fun id => s!"crossed unit {id} may write {binding}"))
   let preOk (u : PreparedUnit) :=
     unitEnvOk q u || (u.unit.id + 1 == q && (ownsRegion? u.unit).isSome)
   unless pre.all preOk do
-    let offender := (pre.find? (fun u => !(preOk u))).map (·.unit.id)
-    throw (.coded .movedRegionAccess
-      s!"unit {offender.getD owner} may let crossed code write {binding}")
+    throw (refuse .alreadyEvaluated (pre.find? (fun u => !(preOk u)))
+      (fun id => s!"unit {id} may let crossed code write {binding}"))
   let some ⟨hq⟩ := (if h : q ≠ 0 then some (PLift.up h) else none) |
-    throw (.unclassified s!"unit {pivot} reads a binding outside every unit")
+    throw (.region ⟨subject, .readOutsideUnits⟩ s!"unit {pivot} reads a binding outside every unit")
   if let some ⟨access⟩ := outsideAccess? ready incoming q then
     if crossedOk : crossed.all (unitEnvOk q) = true then
       if prefixOk : pre.all preOk = true then
@@ -238,20 +259,21 @@ private def checkRegion {w : World} (ready : State w)
           simp only [preOk, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at ok
           rcases ok with isolated | ⟨owner, owns⟩
           · exact Or.inl
-              (isolatedUnits_of_check (units := [v]) (by simp [isolated]) v.unit (by simp))
+              (isolatedUnits_of_check (r := q) (units := [v]) (by simp [isolated]) v.unit (by simp))
           · exact Or.inr ⟨owner, ((ownsRegion? v.unit).get owns).down⟩,
           isolatedUnits_of_check crossedOk⟩
-  throw (.unclassified
+  throw (.region ⟨subject, .linkedState (linkedRegionExposure? ready q)⟩
     s!"the linked state may let crossed code write {binding}")
 
 def checkRegions {w : World} (ready : State w) (incoming : Thunk (Option (IncomingRegions ready)))
     (pre crossed : List PreparedUnit) (pivot : Nat) :
-    (reads : List Addr) →
+    (reads : List RegionBinding) →
       Except StructuralRefusal
-        (PLift (∀ a ∈ reads, CheckedRegion ready (pre.map (·.unit)) (crossed.map (·.unit)) a.region))
+        (PLift (∀ a ∈ reads.map RegionBinding.addr,
+          CheckedRegion ready (pre.map (·.unit)) (crossed.map (·.unit)) a.region))
   | [] => return ⟨by simp⟩
   | a :: rest => do
-    let ⟨head⟩ ← checkRegion ready incoming pre crossed pivot a.region
+    let ⟨head⟩ ← checkRegion ready incoming pre crossed pivot a
     let ⟨tail⟩ ← checkRegions ready incoming pre crossed pivot rest
     return ⟨by
       intro b hb
@@ -262,12 +284,13 @@ def checkRegions {w : World} (ready : State w) (incoming : Thunk (Option (Incomi
 /-- The frame checks for a pivot that reads bindings in other regions. -/
 def checkReads {w : World} (ready : State w) (incoming : Thunk (Option (IncomingRegions ready)))
     (pre crossed : List PreparedUnit)
-    (pivot : LinkedUnit) (reads : List Addr) :
+    (pivot : LinkedUnit) :
     Except StructuralRefusal
-      (PLift (∃ A, CheckedReads ready (pre.map (·.unit)) (crossed.map (·.unit)) pivot reads A)) :=
+      (PLift (∃ A, CheckedReads ready (pre.map (·.unit)) (crossed.map (·.unit))
+        pivot (foreignReads pivot) A)) :=
   do
   let ⟨own⟩ ← checkWindow ready incoming pre crossed pivot
-  let ⟨regions⟩ ← checkRegions ready incoming pre crossed pivot.id reads
+  let ⟨regions⟩ ← checkRegions ready incoming pre crossed pivot.id (foreignReadBindings pivot)
   return ⟨by obtain ⟨A, own⟩ := own; exact ⟨A, own, regions⟩⟩
 
 end CoreJS.LinkedBehavior

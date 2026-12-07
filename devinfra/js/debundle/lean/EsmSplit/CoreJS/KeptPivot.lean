@@ -245,36 +245,61 @@ private def rowNodes {w} (ready : State w) (q : Nat) : Array HeapNode :=
   ((ready.heap[q]?).getD #[]).mapIdx (fun i _ => HeapNode.obj ⟨q, i⟩) ++
     ((ready.cells[q]?).getD #[]).mapIdx (fun i _ => HeapNode.cell ⟨q, i⟩)
 
-/-- Depth-first closure. An edge into region `r` stops it and names its source. -/
-private partial def closeFrom {w} (ready : State w) (r : Nat) (stack : Array HeapNode)
-    (seen : Std.HashSet HeapNode) : Except HeapNode (Std.HashSet HeapNode) :=
+private structure EnvelopeVisit where
+  root : RegionPathRoot
+  node : HeapNode
+  stepsRev : List HeapNode := []
+
+private def EnvelopeVisit.atRoot (root : RegionPathRoot) : EnvelopeVisit :=
+  { root, node := root.node }
+
+private def EnvelopeVisit.follow (visit : EnvelopeVisit) (node : HeapNode) : EnvelopeVisit :=
+  { visit with node, stepsRev := node :: visit.stepsRev }
+
+/-- Depth-first closure. An edge into region `r` stops it with the path from
+the window's root. The pending visits share previously traversed path tails. -/
+private partial def closeFrom {w} (ready : State w) (r : Nat) (stack : Array EnvelopeVisit)
+    (seen : Std.HashSet HeapNode) : Except EnvelopeVisit (Std.HashSet HeapNode) :=
   match stack.back? with
   | none => .ok seen
-  | some node =>
+  | some visit =>
     let stack := stack.pop
-    if seen.contains node then closeFrom ready r stack seen
+    if seen.contains visit.node then closeFrom ready r stack seen
     else
-      let targets := edgesOf ready node
+      let targets := edgesOf ready visit.node
       match targets.find? (·.addr.region == r) with
-      | some _ => .error node
-      | none => closeFrom ready r (stack ++ targets.toArray) (seen.insert node)
+      | some target => .error (visit.follow target)
+      | none => closeFrom ready r (stack ++ targets.toArray.map visit.follow) (seen.insert visit.node)
 
 /-- Propose the envelope for a window: its units' regions whole, plus every
 record reachable from them, their captures, the handed objects and the
-promises. Fails with a reachable record that points into region `r`. -/
-def keptEnvelope {w} (ready : State w) (window : List PreparedUnit) (r : Nat) :
-    Except HeapNode (Std.HashSet Nat × Std.HashSet HeapNode) := do
-  let K : Std.HashSet Nat := window.foldl (fun k u => k.insert (u.unit.id + 1)) {}
-  let mut stack : Array HeapNode := rowNodes ready 0
+promises. Fails with a concrete path into region `r`. -/
+def keptEnvelope {w} (ready : State w) (pre crossed : List PreparedUnit) (r : Nat) :
+    Except RegionAccessPath (Std.HashSet Nat × Std.HashSet HeapNode) := do
+  let window := pre.map (fun u => (u, RegionWindowUnit.mk u.unit.id .alreadyEvaluated)) ++
+    crossed.map (fun u => (u, RegionWindowUnit.mk u.unit.id .wouldBeCrossed))
+  let K : Std.HashSet Nat := window.foldl (fun k (u, _) => k.insert (u.unit.id + 1)) {}
+  let owners : Std.HashMap Nat (PreparedUnit × RegionWindowUnit) :=
+    window.foldl (fun owners entry => owners.insert (entry.1.unit.id + 1) entry) {}
+  let mut stack := (rowNodes ready 0).map (EnvelopeVisit.atRoot ∘ .linkedRecord)
   for q in K.toList do
-    stack := stack ++ rowNodes ready q
+    if let some (_, owner) := owners[q]? then
+      stack := stack ++ (rowNodes ready q).map (EnvelopeVisit.atRoot ∘ .unitRegion owner)
   for a in ready.world.handed do
-    stack := stack.push (.obj a)
-  for u in window do
-    stack := stack ++ u.nodes.get.toArray
-  if let some node := stack.find? (·.addr.region == r) then
-    throw node
-  let N ← closeFrom ready r stack {}
+    stack := stack.push (EnvelopeVisit.atRoot (.handedObject a))
+  for (u, accessor) in window do
+    stack := stack ++ u.nodes.get.toArray.map
+      (fun node => EnvelopeVisit.atRoot (.unitCapture accessor node none))
+  let path (visit : EnvelopeVisit) : RegionAccessPath :=
+    let root := match visit.root with
+      | .unitCapture accessor node _ =>
+        let capture := owners[accessor.id + 1]?.bind (fun (u, _) => u.unit.captureOf? node)
+        .unitCapture accessor node capture
+      | root => root
+    regionAccessPath ready root visit.stepsRev.reverse
+  if let some visit := stack.find? (·.node.addr.region == r) then
+    throw (path visit)
+  let N ← (closeFrom ready r stack {}).mapError path
   return (K, N)
 
 private partial def closeIncoming (incoming : Std.HashMap Nat (Std.HashSet Nat))
@@ -340,12 +365,17 @@ def checkWindow {w} (ready : State w) (incoming : Thunk (Option (IncomingRegions
   | .ok ⟨checks⟩ => return ⟨⟨_, checks.kept⟩⟩
   | .error why =>
     if why.reasonCode.isSome then throw why
-    let (K, N) ← (keptEnvelope ready (pre ++ crossed) (pivot.id + 1)).mapError fun node =>
-      .withRegionWitness
-        none
-        s!"the linked state already exposes the region of unit {pivot.id}: the moved window reaches {node.describe}, which points into it"
-        { unit := pivot.id }
-    let some ⟨checks⟩ := checkKept? ready pre crossed pivot K N | throw why
+    let (K, N) ← (keptEnvelope ready pre crossed (pivot.id + 1)).mapError fun path =>
+      let exposure := if path.steps.isEmpty then
+          s!"{path.root.node.describe} inside it"
+        else
+          let node := (path.steps.dropLast.getLast?.map RegionPathStep.node).getD path.root.node
+          s!"{node.describe}, which points into it"
+      .region ⟨movedRegionSubject pivot, .linkedState (some path)⟩
+        s!"the linked state already exposes the region of unit {pivot.id}: the moved window reaches {exposure}"
+    let some ⟨checks⟩ := checkKept? ready pre crossed pivot K N |
+      throw (.region ⟨movedRegionSubject pivot, .linkedState (linkedRegionExposure? ready (pivot.id + 1))⟩
+        why.reason)
     return ⟨⟨_, checks⟩⟩
 
 end CoreJS.LinkedBehavior

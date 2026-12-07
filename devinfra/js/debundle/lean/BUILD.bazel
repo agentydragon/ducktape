@@ -525,6 +525,7 @@ lean_library(
 lean_library(
     name = "corejs_structural_refusal",
     srcs = ["EsmSplit/CoreJS/StructuralRefusal.lean"],
+    deps = [":corejs_reachability"],
 )
 
 lean_library(

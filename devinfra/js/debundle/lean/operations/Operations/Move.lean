@@ -198,7 +198,7 @@ private def cycleEdge? (plan : EsmSplit.Plan) : Option (String × String) :=
 
 private def checkPlanSchedule (promises : List HostPromise) {baseline : Program}
     (indexed : IndexedBaseline baseline) (spec : EsmSplit.Spec) (plan : EsmSplit.Plan) :
-    Except String (Transition promises baseline) := do
+    Except MoveRefusal (Transition promises baseline) := do
   let hasHoists := indexed.source.source.body.any fun (_, stmt) => !stmt.unhoisted
   let significant : Nat × CoreJS.Stmt → Option Nat := fun (id, stmt) =>
     if hasHoists && stmt.inert then none else some id
@@ -212,17 +212,18 @@ private def checkPlanSchedule (promises : List HostPromise) {baseline : Program}
   let movedStatement := plan.mods.any fun m =>
     m.name != plan.entry && m.stmts.any (plainStatement indexed.source.nodes)
   if orderChanged || hasHoists || movedStatement || !indexed.source.localExports.isEmpty then
-    EsmSplit.validateModulePaths (plan.mods.map (·.name))
+    (EsmSplit.validateModulePaths (plan.mods.map (·.name))).mapError MoveRefusal.ofReason
     -- The actual linked schedule below discharges ordering, including effects
     -- and eager reads. The planner still checks placement, scope and coverage.
     unless EsmSplit.ValidWithOrder indexed.bundle spec plan True do
-      throw "plan failed the placement, linkage or scope checks"
+      throw (MoveRefusal.ofReason "plan failed the placement, linkage or scope checks")
     let output := splitProgramIndexed indexed.source.source.body indexed.bundle plan
     let ⟨strength, ⟨_, holds⟩⟩ ←
       checkHoistedMove promises indexed.source.program output (allowInitializerSwap := orderChanged)
     return { output, strength, holds := indexed.sourceEq ▸ holds }
   else
-    let built ← PlacementConstructor.constructWithPlan indexed.source indexed.bundle spec plan
+    let built ← (PlacementConstructor.constructWithPlan indexed.source indexed.bundle spec plan).mapError
+      MoveRefusal.ofReason
     return {
       output := built.program
       strength := .runs
@@ -232,24 +233,25 @@ private def checkPlanSchedule (promises : List HostPromise) {baseline : Program}
 
 private def checkIndexedPlan (promises : List HostPromise) {baseline : Program}
     (indexed : IndexedBaseline baseline) (spec : EsmSplit.Spec) (plan : EsmSplit.Plan) :
-    Except String (Transition promises baseline) := do
+    Except MoveRefusal (Transition promises baseline) := do
   for module in plan.mods do
     for id in module.stmts do
       for name in (indexed.bundle.stmt id).assigns do
         unless module.declares indexed.bundle name do
-          throw s!"unit {id} would introduce an assignment to imported binding {name}"
+          throw (MoveRefusal.ofReason s!"unit {id} would introduce an assignment to imported binding {name}")
   -- Some cyclic plans pass (a hoisted function reading an already exported
   -- binding), so a cycle alone is not refused. A refused cyclic plan names the
   -- cycle first: it makes the entry export a moved unit's capture or runs a
   -- module before a dependency, which the checks below report only as effects.
   (checkPlanSchedule promises indexed spec plan).mapError fun why =>
     match cycleEdge? plan with
-    | some (importer, dep) => s!"move would create an import cycle between {importer} and {dep}; {why}"
+    | some (importer, dep) =>
+      { why with reason := s!"move would create an import cycle between {importer} and {dep}; {why.reason}" }
     | none => why
 
 private def checkIndexedMove (promises : List HostPromise) {baseline : Program}
     (indexed : IndexedBaseline baseline) (program : Program) (operation : MoveOperation) (spec : EsmSplit.Spec) :
-    Except String (Transition promises baseline) := do
+    Except MoveRefusal (Transition promises baseline) := do
   -- A list stays in the public entry even if all of its declarations move.
   let spec := { spec with modules := spec.modules.map fun (owner, selectors) =>
     (owner, if owner == spec.entry then selectors ++ indexed.source.localExports.map (fun row => .stmt row.ordinal)
@@ -301,14 +303,14 @@ def MoveOperation.checkImportOrder (operation : MoveOperation) (target : CoreJS.
 
 /-- Check `operation` on the current program against the baseline. -/
 private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
-    Except String (Transition state.promises state.baseline) := do
+    Except MoveRefusal (Transition state.promises state.baseline) := do
   let nodes := state.indexed.map (·.source.nodes)
   let absent := (nodes.map (ModuleLocation.absentImportMetaKeys (HostPromise.importMetaAbsentKeys state.promises))).getD []
-  operation.checkSelection state.program state.program.entry nodes absent
+  (operation.checkSelection state.program state.program.entry nodes absent).mapError MoveRefusal.ofReason
   let spec := placement state.program operation
-  let denseMove (_ : Unit) : Except String (Transition state.promises state.baseline) := do
-    let built ← CommutingMoveSplit.checkPlannedMoveSplit state.baseline spec .normalCompletion
-      (planMove state.program operation spec)
+  let denseMove (_ : Unit) : Except MoveRefusal (Transition state.promises state.baseline) := do
+    let built ← (CommutingMoveSplit.checkPlannedMoveSplit state.baseline spec .normalCompletion
+      (planMove state.program operation spec)).mapError MoveRefusal.ofReason
     -- The simple-constant proof relates normal completions only; the linked
     -- schedule check adds uncaught exceptions.
     let ⟨strength, ⟨_, holds⟩⟩ ←
@@ -326,18 +328,18 @@ private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
       else
         checkIndexedMove state.promises indexed state.program operation spec
   let some target := result.output.find operation.target
-    | throw "the checked placement is missing the target module"
-  operation.checkImportOrder target
+    | throw (MoveRefusal.ofReason "the checked placement is missing the target module")
+  (operation.checkImportOrder target).mapError MoveRefusal.ofReason
   return result
 
 def apply (promises : List HostPromise) (source : Program) (operation : MoveOperation) :
     Except String (Transition promises source) :=
-  checkedMove (initial promises source) operation
+  (checkedMove (initial promises source) operation).mapError (·.reason)
 
 /-- Each check relates the next program to the baseline directly, so the new
 state carries that check's strength. -/
-def applyChecked (state : ProvenCoreJS) (operation : MoveOperation) :
-    Except String ProvenCoreJS := do
+def applyCheckedNaming (state : ProvenCoreJS) (operation : MoveOperation) :
+    Except MoveRefusal ProvenCoreJS := do
   let result ← checkedMove state operation
   return {
     promises := state.promises
@@ -346,6 +348,10 @@ def applyChecked (state : ProvenCoreJS) (operation : MoveOperation) :
     program := result.output
     strength := result.strength
     holds := result.holds }
+
+def applyChecked (state : ProvenCoreJS) (operation : MoveOperation) :
+    Except String ProvenCoreJS :=
+  (applyCheckedNaming state operation).mapError (·.reason)
 
 theorem acceptedTransitionPreserves (state : ProvenCoreJS)
     (transition : Transition state.promises state.program) :

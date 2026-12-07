@@ -70,8 +70,7 @@ theorem readyPivot_spec {u : LinkedUnit} (h : readyPivot u = true) :
       obtain ⟨id, stmt, env⟩ := u
       simp only [LinkedUnit.stmt] at hs
       subst hs
-      simp only [foreignReads, List.mem_filter, List.mem_filterMap, bne_iff_ne, ne_eq]
-      exact ⟨⟨z, hz, hl⟩, found⟩
+      exact mem_foreignReads hz hl found
   · contradiction
 
 /-- The binding at `c` exists in the linked state, and is initialized there

@@ -331,32 +331,92 @@ def outsideAccess? {w : World} (ready : State w) (incoming : Thunk (Option (Inco
     else
       none
 
-inductive MovedRegionAccessPosition where
-  | alreadyEvaluated
-  | wouldBeCrossed
-  deriving DecidableEq, Repr
+/-- Match the actual captured node to a binding, receiver, or home object. -/
+private def envCaptureOf? (env : Env) (node : HeapNode) : Option RegionCapture :=
+  match node with
+  | .cell addr =>
+    (env.vars.find? (·.2 == addr)).map fun (name, _) => .binding ⟨name, addr⟩
+  | .obj addr =>
+    if env.home == some addr then some (.homeObject addr)
+    else if env.this.nodes.contains node then some (.receiver addr)
+    else none
 
-/-- Locate the first unit that can reach a moved region. `pre` has already run
-in the candidate schedule; `crossed` is the source-order window this pivot
-would move ahead of. -/
+def _root_.CoreJS.LinkedUnit.captureOf? (u : LinkedUnit) (node : HeapNode) : Option RegionCapture :=
+  envCaptureOf? (u.env.capture u.stmt.free) node
+
+/-- The root-to-region path keeps the exact nodes traversed by the checker.
+When an object edge comes from its closure, also identify the capture. -/
+def regionAccessPath {w : World} (ready : State w) (root : RegionPathRoot)
+    (nodes : List HeapNode) : RegionAccessPath :=
+  let rec steps (src : HeapNode) : List HeapNode → List RegionPathStep
+    | [] => []
+    | node :: rest =>
+      let capture : Option RegionPathStep := do
+        let .obj addr := src | none
+        let code ← (ready.objAt addr).bind (·.code)
+        match code with
+        | .closure _ env _ | .derivedFields env _ | .derivedBody _ _ _ env _ =>
+          (envCaptureOf? env node).map .closureCapture
+        | .opaque _ _ cells _ => do
+          let .cell addr := node | none
+          let slot ← cells.findIdx? (· == some addr)
+          return .opaqueCapture slot addr
+        | .derived | .host _ => none
+      capture.getD (.record node) :: steps node rest
+  { root, steps := steps root.node nodes }
+
+/-- Produce an exact witness for the whole-region frame failure. The source
+record may be outside the current window, which has its own reachability check. -/
+def linkedRegionExposure? {w : World} (ready : State w) (r : Nat) :
+    Option RegionAccessPath := do
+  let enters (node : HeapNode) := node.addr.region == r
+  if let some addr := ready.world.handed.find? (fun addr => enters (.obj addr)) then
+    return regionAccessPath ready (.handedObject addr) []
+  for (row, q) in ready.heap.zipIdx do
+    if q != r then
+      for (obj, i) in row.zipIdx do
+        if let some dst := obj.nodes.find? enters then
+          return regionAccessPath ready (.linkedRecord (.obj ⟨q, i⟩)) [dst]
+  for (row, q) in ready.cells.zipIdx do
+    if q != r then
+      for (cell, i) in row.zipIdx do
+        if let some dst := cell.nodes.find? enters then
+          return regionAccessPath ready (.linkedRecord (.cell ⟨q, i⟩)) [dst]
+  none
+
+def movedRegionSubject (pivot : LinkedUnit) : ProtectedRegion :=
+  let names : List Name := match pivot.stmt with
+    | .decl _ name _ => [name]
+    | .opaque _ decls _ _ (.closures _) => decls.map (fun (name, _) => name)
+    | _ => []
+  .movedAllocation pivot.id (names.filterMap fun name => do
+    let addr ← pivot.env.vars.lookup name
+    guard (addr.region == pivot.id + 1)
+    return ⟨name, addr⟩)
+
+def unitRegionAccess? (r : Nat) (u : PreparedUnit) : Option UnitRegionAccess :=
+  if u.unit.id + 1 == r then some .runsInRegion
+  else (u.nodes.get.find? (fun node => !(outsideRegion r node))).map fun node =>
+    .captures node (u.unit.captureOf? node)
+
+/-- Locate the first way a unit enters the protected region. The prefix
+remains ahead of this pivot in both schedules for the current check. -/
 def firstMovedRegionAccess? (r : Nat) (pre crossed : List PreparedUnit) :
-    Option (MovedRegionAccessPosition × Nat) :=
-  match pre.find? (fun u => !(unitEnvOk r u)) with
-  | some u => some (.alreadyEvaluated, u.unit.id)
-  | none => (crossed.find? (fun u => !(unitEnvOk r u))).map fun u =>
-      (.wouldBeCrossed, u.unit.id)
+    Option (RegionWindowUnit × UnitRegionAccess) :=
+  let find (position : MovedRegionAccessPosition) (units : List PreparedUnit) :=
+    units.findSome? fun u =>
+      (unitRegionAccess? r u).map fun access => (⟨u.unit.id, position⟩, access)
+  (find .alreadyEvaluated pre).orElse fun _ => find .wouldBeCrossed crossed
 
 /-- Preserve the existing refusal prefix while stating where the implicated
-unit sits relative to the current pivot. The pivot is known to move ahead only
-when the implicated unit is in `crossed`. -/
-def movedRegionAccessReason (ordinal : Nat)
-    (offender : Option (MovedRegionAccessPosition × Nat)) : String :=
-  let offenderId := (offender.map Prod.snd).getD ordinal
+unit sits relative to the current pivot. -/
+def movedRegionAccessReason (ordinal : Nat) (offender : Option RegionWindowUnit) : String :=
+  let offenderId := (offender.map (·.id)).getD ordinal
   let existing := s!"unit {offenderId} has access to the moved region of unit {ordinal}"
   match offender with
-  | some (.alreadyEvaluated, _) =>
+  | some ⟨_, .alreadyEvaluated⟩ =>
     s!"{existing}; unit {offenderId} is already evaluated in the candidate prefix before unit {ordinal}"
-  | some (.wouldBeCrossed, id) =>
+  | some ⟨id, .wouldBeCrossed⟩ =>
     s!"{existing}; unit {ordinal} would move ahead of unit {id}"
   | none => existing
 
@@ -368,23 +428,23 @@ def checkPivot {w : World} (ready : State w) (incoming : Thunk (Option (Incoming
   do
   let ordinal := pivot.id
   let r := ordinal + 1
-  let witness (accessingUnit := none) : RegionWitness :=
-    { unit := ordinal, accessingUnit }
-  let exposed := StructuralRefusal.withRegionWitness
-    none s!"the linked state already exposes the region of unit {ordinal}" witness
+  let exposed (_ : Unit) := StructuralRefusal.region
+    ⟨movedRegionSubject pivot, .linkedState none⟩
+    s!"the linked state already exposes the region of unit {ordinal}"
   let offender (_ : Unit) :=
-    let offender := firstMovedRegionAccess? r pre crossed
-    StructuralRefusal.withRegionWitness
-      (some .movedRegionAccess) (movedRegionAccessReason ordinal offender)
-      (witness (some ((offender.map Prod.snd).getD ordinal)))
+    match firstMovedRegionAccess? r pre crossed with
+    | some (unit, access) => StructuralRefusal.region
+        ⟨movedRegionSubject pivot, .windowScope unit access⟩
+        (movedRegionAccessReason ordinal (some unit))
+    | none => StructuralRefusal.coded .movedRegionAccess (movedRegionAccessReason ordinal none)
   if (incoming.get).isNone then
     if ok : pivotFrameOk ready pre crossed pivot = true then
       return ⟨pivotFrameOk_sound ok⟩
     else if accessOk ready [] (outsideRegion r) then
       throw (offender ())
     else
-      throw exposed
-  let some ⟨access⟩ := outsideAccess? ready incoming r | throw exposed
+      throw (exposed ())
+  let some ⟨access⟩ := outsideAccess? ready incoming r | throw (exposed ())
   if scopes : (pre ++ crossed).all (unitEnvOk r) = true then
     return ⟨access, by simpa only [List.map_append] using isolatedUnits_of_check scopes⟩
   else

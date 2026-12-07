@@ -859,10 +859,17 @@ separately when a linked-schedule check also refused.
 When the linked schedule checker refuses, `scheduleFailure` retains its
 `obligation`, any named `movedUnits` and `crossedUnits` with source and
 candidate module positions (zero based), and the exact exchange refusal. A
-`regionWitness`, when the checker already identifies one, records the declaring
-unit and its region (`unit + 1`); moved-region-access refusals also include the
-accessing unit. These fields preserve the proof check's evidence and never
-change which operations are accepted.
+`regionWitness` records the protected region, its declaring `unit` when the
+region belongs to one, and the `pivotUnit` that would move. Its `subject`
+identifies the pivot's allocation and known bindings, or the specific binding
+the pivot reads. Binding addresses carry their region and index. A
+`window-scope` cause gives the accessing unit's position in that check
+(`already-evaluated` or `would-be-crossed`) and whether it captures a node or
+runs in the protected region. A `linked-state` cause can follow an actual path
+from a window capture, a record, or a host-held object into the protected
+region. Closure steps identify the capture by name or opaque capture slot
+when available. The frame check treats a captured binding as available to
+the unit, including when the capture is only used inside a deferred body.
 
 ### Static spec-gap report
 
