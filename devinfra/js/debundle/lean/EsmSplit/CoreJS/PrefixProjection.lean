@@ -901,15 +901,20 @@ private def step (limit : Nat) (p : Facts) (recordPivots : Std.HashSet Nat) : (u
     | none => forgetEntries p _
   | u => forgetEntries p u
 
-private def normalize (limit : Nat) (recordPivots : Std.HashSet Nat) (p : Facts) (units : List LinkedUnit) :
+private def normalize (limit : Nat) (recordPivots keepOriginal : Std.HashSet Nat) (p : Facts)
+    (units : List LinkedUnit) :
     (result : List LinkedUnit) ×
       PLift
         (∀ {w} n (s : State w), Holds p s → runUnits n units s = runUnits n result s) :=
   match units with
   | [] => ⟨[], ⟨fun _ _ _ => rfl⟩⟩
   | u :: rest =>
-    let a := step limit p recordPivots u
-    let ⟨tail, ⟨ih⟩⟩ := normalize limit recordPivots a.after rest
+    let inferred := step limit p recordPivots u
+    -- Facts describe the original step, even when its replacement is disabled.
+    let a := if keepOriginal.contains u.id then
+      { inferred with stmt := u.stmt, same := fun _ _ _ => rfl }
+      else inferred
+    let ⟨tail, ⟨ih⟩⟩ := normalize limit recordPivots keepOriginal a.after rest
     ⟨(u.id, a.stmt, u.env) :: tail,
       ⟨by
         intro w n s hs
@@ -930,13 +935,14 @@ def defaultFactLimit : Nat := 32
 facts. The probe only supplies domains of cells allocated by linking.
 Projection preserves every bounded result, including abrupt completion. -/
 def prepareExact (recordPivots : Std.HashSet Nat) (ready : State World.probe)
-    (units : List LinkedUnit) (limit := defaultFactLimit) (arraySpread := false) :
+    (units : List LinkedUnit) (limit := defaultFactLimit) (arraySpread := false)
+    (keepOriginal : Std.HashSet Nat := {}) :
     (result : List LinkedUnit) × PLift (∀ w display n,
       runUnits n units (LinkedBehavior.linkState w display ready) =
         runUnits n result (LinkedBehavior.linkState w display ready)) :=
   let native := if arraySpread then nativeArrayIteration? ready else none
   let p : Facts := ⟨fun c => (ready.cellAt c).isSome, fun c => (ready.cellAt c).any (!·.mutable), [], native.isSome⟩
-  let ⟨result, ⟨proof⟩⟩ := normalize limit recordPivots p units
+  let ⟨result, ⟨proof⟩⟩ := normalize limit recordPivots keepOriginal p units
   ⟨result, ⟨fun w display n => proof n _ ⟨fun _ h => h, by simp [p], fun enabled => by
     obtain ⟨⟨known⟩, _⟩ := Option.isSome_iff_exists.mp enabled
     obtain ⟨⟨obj, source, method⟩, ⟨iterator, prototype, next⟩⟩ := known

@@ -1083,11 +1083,23 @@ def checkLinkedSchedules (promises : List HostPromise) {source candidate : Progr
               | .decl _ _ (.unary .toString _) => true
               | _ => false) do
           throw why
+        let project (units : List LinkedUnit) (keepOriginal : Std.HashSet Nat) :=
+          PrefixProjection.prepareExact recordPivots before.ready units (arraySpread := arraySpread)
+            (keepOriginal := keepOriginal)
+        let sourceProjection := project sourceUnits {}
+        let candidateProjection := project candidateUnits {}
+        let unmatched := unmatchedUnitIds sourceProjection.1 candidateProjection.1
+        let keepOriginal := Std.HashSet.ofList unmatched
         let ⟨beforeUnits, ⟨left⟩⟩ :=
-          PrefixProjection.prepareExact recordPivots before.ready sourceUnits (arraySpread := arraySpread)
+          if unmatched.isEmpty then sourceProjection else project sourceUnits keepOriginal
         let ⟨afterUnits, ⟨right⟩⟩ :=
-          PrefixProjection.prepareExact recordPivots before.ready candidateUnits (arraySpread := arraySpread)
-        let ⟨count, stops, ⟨middle⟩⟩ ← checkRuns promises before.ready incoming beforeUnits afterUnits
+          if unmatched.isEmpty then candidateProjection else project candidateUnits keepOriginal
+        let ⟨count, stops, ⟨middle⟩⟩ ←
+          (checkRuns promises before.ready incoming beforeUnits afterUnits).mapError fun refusal =>
+            match unmatched.head? with
+            | none => refusal
+            | some id => refusal.mapReason fun reason =>
+              s!"{reason} (first unmatched prefix projection at unit {id})"
         pure
             ⟨count, stops,
               PLift.up (by

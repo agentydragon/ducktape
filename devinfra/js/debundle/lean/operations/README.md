@@ -284,6 +284,10 @@ depth in both schedules. A write or call between the record and the read
 invalidates the recorded facts. A getter or a prototype lookup supplies no
 own data descriptor. A lexical declaration also needs an allocated binding cell. Every statement
 preserves the presence of cells allocated by linking, including across opaque calls.
+The proof uses replacements that match by unit identity, syntax and linked
+captures. When one schedule cannot establish the same replacement, the
+checker uses the original statement in both schedules and checks the move
+with the common replacements.
 The
 [stable member read fixture](fixtures/stable_member_read/) moves
 `chosen = sizes.large` past a host call.
