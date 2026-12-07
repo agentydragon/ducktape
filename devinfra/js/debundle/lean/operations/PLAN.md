@@ -4,7 +4,7 @@
 
 **Where we are.**
 
-- [Startup phases](README.md#startup-phases) place original initializer statements into ordered ESM modules. The acceptance check compares the linked unit sequence with the preceding layout and checks every original module's public cells.
+- [Startup phases](README.md#startup-phases) place original initializer statements into ordered ESM modules. The acceptance check compares the linked unit sequence with the preceding layout and checks every original module's public cells. An explicit [operation log batch](README.md#batches) can also require this sequence equality for its authored import order.
 - The [active Excalidraw spec](../../excalidraw/spec) records accepted owners and their source units in the [strict placement pin](../integration/excalidraw/operations_accepted_placements.json). The [Chromium regression](../integration/excalidraw/README.md#browser-deployment-replay) requires every requested placement and rename to pass and checks the emitted files. The [deferred placements](../../excalidraw/deferred_placements.md) track the remaining source recovery.
 - Excalidraw and Tana both use the [Lean materialization rule](materialize.bzl). It declares the Operations CLI, source graph, spec and host promises and publishes the checked module tree and JSON verdict.
 - **Tana web:** the Lean Operations spec in gaffer `tana/re/web/78d928dca7/operations/` runs in ~15–26 s (151 owners / 497 units: 15 s, [scaling plan](plans/schedule_check_scaling.md)).

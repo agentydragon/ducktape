@@ -128,3 +128,39 @@ test("a phase preserves the current order even for otherwise exchangeable litera
   assert.equal(next.status, 0, JSON.stringify(next.verdict));
   assert.equal(observe(path.join(next.out, "literals.mjs")), observe(input));
 });
+
+test("a batch can require the startup order of the preceding layout", () => {
+  const input = path.join(tmp, "batch-literals.mjs");
+  writeFileSync(input, "const a = 1; const b = 2; export const sum = a + b;");
+  const move = { source: "batch-literals.mjs", target: "second.mjs", units: [1] };
+  const batch = { op: "batch", moves: [move] };
+
+  const ordinary = split("batch-reorders-literals", [batch], input);
+  assert.equal(ordinary.status, 0, JSON.stringify(ordinary.verdict));
+  assert.equal(observe(path.join(ordinary.out, "batch-literals.mjs")), observe(input));
+
+  const fixed = split("batch-requires-original-order", [{ ...batch, preserveStartupOrder: true }], input);
+  assert.equal(fixed.status, 1);
+  assert.equal(fixed.verdict.refusal.operation, 1);
+  assert.match(
+    fixed.verdict.reason,
+    /position 0: expected batch-literals\.mjs unit 0, found batch-literals\.mjs unit 1/
+  );
+  assert.equal(existsSync(fixed.out), false);
+
+  const next = split(
+    "batch-keeps-previous-order",
+    [
+      batch,
+      {
+        op: "batch",
+        moves: [{ source: move.source, target: "first.mjs", units: [0] }],
+        imports: { [move.source]: ["second.mjs", "first.mjs"] },
+        preserveStartupOrder: true,
+      },
+    ],
+    input
+  );
+  assert.equal(next.status, 0, JSON.stringify(next.verdict));
+  assert.equal(observe(path.join(next.out, "batch-literals.mjs")), observe(input));
+});

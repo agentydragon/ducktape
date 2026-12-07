@@ -47,7 +47,7 @@ structure Step where
   imports : List (String × List String)
 
 def Step.operation (step : Step) : Operation :=
-  .batch (step.moves.map (·.operation)) step.imports
+  .batch (step.moves.map (·.operation)) step.imports false
 
 def Step.toJson (step : Step) : Json :=
   match step.moves with
@@ -371,6 +371,6 @@ def Step.batch (steps : List Step) : Operation :=
     | some order => { move.operation with importOrder := .declared order }
     | none => move.operation
   let targets := moves.map (·.target)
-  .batch moves (imports.filter fun (m, _) => !targets.contains m)
+  .batch moves (imports.filter fun (m, _) => !targets.contains m) false
 
 end EsmSplit.Approaches.Operations.Resolved

@@ -45,6 +45,8 @@ private def operation (json : Json) : Except String Operation := do
     | .ok (.str value) => pure (some value)
     | .ok _ => throw "operation `op` must be a string when present"
     | .error _ => pure none
+  if op != some "batch" && (json.getObjVal? "preserveStartupOrder").isOk then
+    throw "`preserveStartupOrder` applies only to a batch"
   match op with
   | some "rename" =>
     return .rename {
@@ -66,12 +68,16 @@ private def operation (json : Json) : Except String Operation := do
       if let .ok op := move.getObjVal? "op" then
         unless op == .str "move" do throw s!"move {k + 1}: a batch holds only moves"
       (moveOperation move).mapError fun why => s!"move {k + 1}: {why}"
-    return .batch moves imports
+    let preserveStartupOrder ← match json.getObjVal? "preserveStartupOrder" with
+      | .ok (.bool preserve) => pure preserve
+      | .ok _ => throw "batch `preserveStartupOrder` must be a boolean"
+      | .error _ => pure false
+    return .batch moves imports preserveStartupOrder
   | some "move" | none =>
     -- A move that redeclares existing modules' imports is a batch of one, on the graph route.
     match ← declaredImports json with
     | [] => return .move (← moveOperation json)
-    | imports => return .batch [← moveOperation json] imports
+    | imports => return .batch [← moveOperation json] imports false
   | some other => throw s!"unknown operation `{other}`"
 
 private def verdict (status : String) (fields : List (String × Json)) : Json :=
@@ -116,7 +122,7 @@ private def applyOperations {σ α : Type} (keepGoing : Bool) (refusal : IO.Ref 
 private def Operation.moveOps : Operation → List MoveOperation
   | .phases source stages => stages.map (StartupPhase.move source)
   | .move m => [m]
-  | .batch moves _ => moves
+  | .batch moves .. => moves
   | .rename _ => []
 
 /-- What the check of an accepted move or batch established against the
