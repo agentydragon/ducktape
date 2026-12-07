@@ -87,6 +87,7 @@ import_order:
     - packages/excalidraw/snapping
     - packages/excalidraw/change
     - packages/excalidraw/components/hyperlink/helpers
+    - vendor/pako/dist/pako.esm
   main:
     - packages/excalidraw/renderer/rendersnaps
     - vendor/jotai/esm/vanilla
