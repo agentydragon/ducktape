@@ -1,0 +1,12 @@
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        withBatchedUpdates = (context) => (appState) => {
+          (0, unstable_batchedUpdates.unstable_batchedUpdates)(context, appState);
+        },
+        withBatchedUpdatesThrottled = (context) =>
+          throttleRAF((appState) => {
+            (0, unstable_batchedUpdates.unstable_batchedUpdates)(context, appState);
+          }),
+        DECLARATORS_AFTER = null;
+    bindings: [withBatchedUpdates, withBatchedUpdatesThrottled]

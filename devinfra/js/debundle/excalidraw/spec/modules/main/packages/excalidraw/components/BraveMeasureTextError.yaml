@@ -1,0 +1,7 @@
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        BraveMeasureTextError = AST_CONTAINS_STRING("errors.brave_measure_text_error.line1"),
+        BraveMeasureTextError_default = BraveMeasureTextError,
+        DECLARATORS_AFTER = null;
+    bindings: [BraveMeasureTextError, BraveMeasureTextError_default]

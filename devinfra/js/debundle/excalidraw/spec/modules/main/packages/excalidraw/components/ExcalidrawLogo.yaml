@@ -1,0 +1,7 @@
+source_matches:
+  - match: |
+      var LogoIcon = AST_CONTAINS_STRING("ExcalidrawLogo-icon"),
+        LogoText = AST_CONTAINS_STRING("translate(-144.023 -51.76)"),
+        ExcalidrawLogo = AST_CONTAINS_STRING("small"),
+        DECLARATORS_AFTER = null;
+    bindings: [LogoIcon, LogoText, ExcalidrawLogo]
