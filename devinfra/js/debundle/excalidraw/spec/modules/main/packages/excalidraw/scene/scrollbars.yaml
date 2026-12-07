@@ -1,0 +1,17 @@
+# Upstream owner: packages/excalidraw/scene/scrollbars.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS, SCROLLBAR_MARGIN = 4, SCROLLBAR_WIDTH = 6,
+          SCROLLBAR_COLOR = "rgba(0,0,0,0.3)", DECLARATORS_AFTER;
+    bindings:
+      - SCROLLBAR_MARGIN
+      - SCROLLBAR_WIDTH
+      - SCROLLBAR_COLOR
+
+  - match: |
+      var isOverScrollBars = (scrollBars, x, y) => {
+        let [horizontal, vertical] = [scrollBars.horizontal, scrollBars.vertical].map(EXPR);
+        return { isOverEither: horizontal || vertical, isOverHorizontal: horizontal, isOverVertical: vertical };
+      };
+    bindings:
+      - isOverScrollBars

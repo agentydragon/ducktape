@@ -1,0 +1,27 @@
+# Upstream owner: packages/excalidraw/element/sortElements.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var normalizeGroupElementOrder = (elements) => {
+        STMT_LIST;
+        return (SEQ_EXPRS, EXPR ?
+          (console.error("normalizeGroupElementOrder: lost some elements... bailing!"), elements) :
+          [...EXPR]);
+      };
+    bindings:
+      - normalizeGroupElementOrder
+
+  - match: |
+      var normalizeBoundElementsOrder = (elements) => {
+        STMT_LIST;
+        return (SEQ_EXPRS, EXPR ?
+          (console.error("normalizeBoundElementsOrder: lost some elements... bailing!"), elements) :
+          [...EXPR]);
+      };
+    bindings:
+      - normalizeBoundElementsOrder
+
+  - match: |
+      var normalizeElementOrder = (elements) =>
+        normalizeBoundElementsOrder(normalizeGroupElementOrder(elements));
+    bindings:
+      - normalizeElementOrder

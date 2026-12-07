@@ -1,0 +1,17 @@
+# Upstream owner: packages/excalidraw/animation-frame-handler.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var AnimationFrameHandler = class {
+        constructor() {
+          EXPR(this, "targets", new WeakMap()), EXPR(this, "rafIds", new WeakMap());
+        }
+        register(ANYTHING, ANYTHING) { STMT_LIST; }
+        start(ANYTHING) { STMT_LIST; }
+        stop(ANYTHING) { STMT_LIST; }
+        constructFrame(ANYTHING) { STMT_LIST; }
+        scheduleFrame(ANYTHING) { STMT_LIST; }
+        cancelFrame(ANYTHING) { STMT_LIST; }
+        onFrame(ANYTHING, ANYTHING) { STMT_LIST; }
+      };
+    bindings:
+      - AnimationFrameHandler

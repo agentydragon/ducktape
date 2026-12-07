@@ -1,0 +1,14 @@
+# Upstream owner: packages/excalidraw/components/Dialog.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      function getDialogSize(size) {
+        if (size && typeof size == "number") return size;
+        switch (size) {
+          case "small": return 550;
+          case "wide": return 1024;
+          case "regular":
+          default: return 800;
+        }
+      }
+    bindings:
+      - getDialogSize

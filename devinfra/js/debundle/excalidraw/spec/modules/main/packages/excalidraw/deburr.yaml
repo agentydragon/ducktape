@@ -1,0 +1,26 @@
+# Upstream owner: packages/excalidraw/deburr.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var rsComboMarksRange = "\\u0300-\\u036f";
+    bindings:
+      - rsComboMarksRange
+
+  - match: |
+      var reComboHalfMarksRange = "\\ufe20-\\ufe2f";
+    bindings:
+      - reComboHalfMarksRange
+
+  - match: |
+      var rsComboSymbolsRange = "\\u20d0-\\u20ff";
+    bindings:
+      - rsComboSymbolsRange
+
+  - match: |
+      var reLatin = /[\xc0-\xd6\xd8-\xf6\xf8-\xff\u0100-\u017f]/g;
+    bindings:
+      - reLatin
+
+  - match: |
+      var deburredLetters = { \u00C0: "A", \u00C1: "A", ANYTHING };
+    bindings:
+      - deburredLetters

@@ -1,0 +1,24 @@
+# Upstream owner: packages/excalidraw/components/Stats/utils.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var isPropertyEditable = (element, property) =>
+        !(property === "height" && EXPR || property === "width" && EXPR || property === "angle" && EXPR);
+    bindings:
+      - isPropertyEditable
+
+  - match: |
+      var getStepSizedValue = (value, stepSize) => {
+        let adjusted = value + stepSize / 2;
+        return adjusted - adjusted % stepSize;
+      };
+    bindings:
+      - getStepSizedValue
+
+  - match: |
+      var getElementsInAtomicUnit = (atomicUnit, elementsMap, originalElementsMap) =>
+        Object.keys(atomicUnit).map(id => ({
+          original: (originalElementsMap ?? elementsMap).get(id),
+          latest: elementsMap.get(id)
+        })).filter(EXPR);
+    bindings:
+      - getElementsInAtomicUnit
