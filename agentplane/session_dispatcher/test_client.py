@@ -10,6 +10,8 @@ from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 
 # gazelle:include_dep @pypi//protobuf
+# gazelle:include_dep //agentplane/session_dispatcher/testing:runner_client_fixtures
+pytest_plugins = ("agentplane.session_dispatcher.testing.runner_client_fixtures",)
 
 
 async def test_runner_client_routes_with_complete_sandbox_identity(
