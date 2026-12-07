@@ -35,3 +35,41 @@ source_matches:
         return value !== void 0 ? value : defaults[key];
       };
     bindings: [coalesceAppStateValue]
+
+  - match: |
+      var getFontFamilyByName = fontFamilyName=>Object.keys(FONT_FAMILY).includes(fontFamilyName)?FONT_FAMILY[fontFamilyName]:DEFAULT_FONT_FAMILY;
+    bindings: [getFontFamilyByName]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        restoreElement = AST_CONTAINS_STRING("pending"),
+        repairContainerElement = (container, elementsMap) => { STMT_LIST; },
+        DECLARATORS_AFTER = null;
+    bindings: [repairContainerElement]
+
+  - match: |
+      var repairBoundElement = (boundElement, elementsMap) => { let container=boundElement.containerId?elementsMap.get(boundElement.containerId):null; STMT_LIST; };
+    bindings: [repairBoundElement]
+
+  - match: |
+      var repairFrameMembership = (element,elementsMap)=>{element.frameId&&(elementsMap.get(element.frameId)||(element.frameId=null))};
+    bindings: [repairFrameMembership]
+
+  - match: |
+      var restoreAppState = (appState, localAppState) => { appState=appState||{}; STMT_LIST; };
+    bindings: [restoreAppState]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        restoreAppState = (appState, localAppState) => { appState=appState||{}; STMT_LIST; },
+        restore = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [restore]
+
+  - match: |
+      var restoreLibraryItem = (libraryItem) => { STMT_LIST; return elements.length?{...libraryItem,elements:elements}:null; };
+    bindings: [restoreLibraryItem]
+
+  - match: |
+      var restoreLibraryItems = (libraryItems=[], defaultStatus) => { STMT_LIST; };
+    bindings: [restoreLibraryItems]

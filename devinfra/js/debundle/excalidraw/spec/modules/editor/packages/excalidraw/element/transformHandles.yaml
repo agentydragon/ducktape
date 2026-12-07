@@ -1,0 +1,46 @@
+# Original home: packages/excalidraw/element/transformHandles.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var transformHandleSizes = {mouse:8,pen:16,touch:28};
+    bindings: [transformHandleSizes]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        ROTATION_RESIZE_HANDLE_GAP = 16,
+        DEFAULT_OMIT_SIDES = {e:!0,s:!0,n:!0,w:!0},
+        DECLARATORS_AFTER = null;
+    bindings: [ROTATION_RESIZE_HANDLE_GAP]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        ROTATION_RESIZE_HANDLE_GAP = 16,
+        DEFAULT_OMIT_SIDES = {e:!0,s:!0,n:!0,w:!0},
+        DECLARATORS_AFTER = null;
+    bindings: [DEFAULT_OMIT_SIDES]
+
+  - match: |
+      var OMIT_SIDES_FOR_LINE_SLASH = {e:!0,s:!0,n:!0,w:!0,nw:!0,se:!0};
+    bindings: [OMIT_SIDES_FOR_LINE_SLASH]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        OMIT_SIDES_FOR_LINE_SLASH = {e:!0,s:!0,n:!0,w:!0,nw:!0,se:!0},
+        OMIT_SIDES_FOR_LINE_BACKSLASH = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [OMIT_SIDES_FOR_LINE_BACKSLASH]
+
+  - match: |
+      var generateTransformHandle = (x, y, width, height, cx, cy, angle) => { STMT_LIST; return[xx-width/2,yy-height/2,width,height]; };
+    bindings: [generateTransformHandle]
+
+  - match: |
+      var getTransformHandlesFromCoords = ([x1,y1,x2,y2,cx,cy], angle, zoom, pointerType, omitSides={}, margin=4, spacing=DEFAULT_TRANSFORM_HANDLE_SPACING) => { STMT_LIST; };
+    bindings: [getTransformHandlesFromCoords]
+
+  - match: |
+      var getTransformHandles = (element, zoom, elementsMap, pointerType="mouse", omitSides=DEFAULT_OMIT_SIDES) => { STMT_LIST; };
+    bindings: [getTransformHandles]
+
+  - match: |
+      var shouldShowBoundingBox = (elements, appState) => { if(appState.editingLinearElement)return!1; STMT_LIST; };
+    bindings: [shouldShowBoundingBox]

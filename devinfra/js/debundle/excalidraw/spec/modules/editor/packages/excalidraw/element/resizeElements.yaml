@@ -1,0 +1,34 @@
+# Original home: packages/excalidraw/element/resizeElements.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        rescalePointsInElement = EXPR,
+        measureFontSizeFromWidth = (element, elementsMap, nextWidth) => { let width=element.width; STMT_LIST; },
+        DECLARATORS_AFTER = null;
+    bindings: [rescalePointsInElement]
+
+  - match: |
+      var measureFontSizeFromWidth = (element, elementsMap, nextWidth) => { let width=element.width; STMT_LIST; };
+    bindings: [measureFontSizeFromWidth]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getResizeOffsetXY = EXPR,
+        getResizeArrowDirection = (transformHandleType, element) => { let[,[px,py]]=element.points; STMT_LIST; },
+        DECLARATORS_AFTER = null;
+    bindings: [getResizeOffsetXY]
+
+  - match: |
+      var getResizeArrowDirection = (transformHandleType, element) => { let[,[px,py]]=element.points; STMT_LIST; };
+    bindings: [getResizeArrowDirection]
+
+  - match: |
+      var getResizeAnchor = (handleDirection, shouldMaintainAspectRatio, shouldResizeFromCenter) => { if(shouldResizeFromCenter)return"center"; STMT_LIST; };
+    bindings: [getResizeAnchor]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getResizedOrigin = AST_CONTAINS_STRING("center"),
+        resizeSingleElement = AST_CONTAINS_STRING("scale"),
+        DECLARATORS_AFTER = null;
+    bindings: [getResizedOrigin]

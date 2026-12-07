@@ -1,0 +1,17 @@
+# Original home: packages/excalidraw/store.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var hiddenObservedAppStateProp = "__observedAppState";
+    bindings: [hiddenObservedAppStateProp]
+
+  - match: |
+      var isObservedAppState = appState=>!!Reflect.get(appState,hiddenObservedAppStateProp);
+    bindings: [isObservedAppState]
+
+  - match: |
+      var CaptureUpdateAction = AST_CONTAINS_STRING("NEVER");
+    bindings: [CaptureUpdateAction]
+
+  - match: |
+      var StoreIncrementEvent = class{constructor(elementsChange,appStateChange){this.elementsChange=elementsChange,this.appStateChange=appStateChange}};
+    bindings: [StoreIncrementEvent]

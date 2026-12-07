@@ -6,3 +6,52 @@ source_matches:
   - match: |
       var VALID_SPREADSHEET = "VALID_SPREADSHEET";
     bindings: [VALID_SPREADSHEET]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        BAR_WIDTH = 32,
+        BAR_GAP = 12,
+        DECLARATORS_AFTER = null;
+    bindings: [BAR_WIDTH]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        BAR_WIDTH = 32,
+        BAR_GAP = 12,
+        DECLARATORS_AFTER = null;
+    bindings: [BAR_GAP]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        BAR_HEIGHT = EXPR,
+        GRID_OPACITY = 50,
+        DECLARATORS_AFTER = null;
+    bindings: [BAR_HEIGHT]
+
+  - match: |
+      var GRID_OPACITY = 50;
+    bindings: [GRID_OPACITY]
+
+  - match: |
+      var tryParseNumber = (s) => { let match=/^([-+]?)[$€£¥₩]?([-+]?)([\d.,]+)[%]?$/.exec(s); STMT_LIST; };
+    bindings: [tryParseNumber]
+
+  - match: |
+      var isNumericColumn = (lines,columnIndex)=>lines.slice(1).every(line=>tryParseNumber(line[columnIndex])!==null);
+    bindings: [isNumericColumn]
+
+  - match: |
+      var tryParseCells = AST_CONTAINS_STRING("Less than 2 rows");
+    bindings: [tryParseCells]
+
+  - match: |
+      var transposeCells = (cells) => { let nextCells=[]; STMT_LIST; };
+    bindings: [transposeCells]
+
+  - match: |
+      var tryParseSpreadsheet = AST_CONTAINS_STRING("No values");
+    bindings: [tryParseSpreadsheet]
+
+  - match: |
+      var getChartDimensions = (spreadsheet) => { STMT_LIST; return{chartWidth:chartWidth,chartHeight:chartHeight}; };
+    bindings: [getChartDimensions]

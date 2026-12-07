@@ -39,3 +39,20 @@ source_matches:
   - match: |
       var createSrcDoc = (body) => `<html><body>${body}</body></html>`;
     bindings: [createSrcDoc]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        embeddedLinkCache = EXPR,
+        RE_YOUTUBE = EXPR,
+        RE_VIMEO = EXPR,
+        RE_FIGMA = /^https:\/\/(?:www\.)?figma\.com/,
+        DECLARATORS_AFTER = null;
+    bindings: [embeddedLinkCache]
+
+  - match: |
+      var createPlaceholderEmbeddableLabel = AST_CONTAINS_STRING("black");
+    bindings: [createPlaceholderEmbeddableLabel]
+
+  - match: |
+      var maybeParseEmbedSrc = AST_CONTAINS_STRING("https://giphy.com/embed/");
+    bindings: [maybeParseEmbedSrc]

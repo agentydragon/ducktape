@@ -37,3 +37,14 @@ source_matches:
       - headingForPoint
       - compareHeading
       - flipHeading
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        headingForPointIsHorizontal = (p, o) => EXPR,
+        compareHeading = (a,b)=>a[0]===b[0]&&a[1]===b[1],
+        DECLARATORS_AFTER = null;
+    bindings: [headingForPointIsHorizontal]
+
+  - match: |
+      var headingIsHorizontal = a=>compareHeading(a,HEADING_RIGHT)||compareHeading(a,HEADING_LEFT);
+    bindings: [headingIsHorizontal]

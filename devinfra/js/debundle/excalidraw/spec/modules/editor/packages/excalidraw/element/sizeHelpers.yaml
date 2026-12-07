@@ -1,0 +1,12 @@
+# Original home: packages/excalidraw/element/sizeHelpers.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        isElementCompletelyInViewport = EXPR,
+        getPerfectElementSize = (elementType, width, height) => { STMT_LIST; return{width:width,height:height}; },
+        DECLARATORS_AFTER = null;
+    bindings: [isElementCompletelyInViewport]
+
+  - match: |
+      var getPerfectElementSize = (elementType, width, height) => { STMT_LIST; return{width:width,height:height}; };
+    bindings: [getPerfectElementSize]

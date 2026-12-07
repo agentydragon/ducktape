@@ -13,3 +13,35 @@ source_matches:
       var getTextElementAngle = (text, container) => !container || isArrowElement(container) ? text.angle : container.angle;
     bindings:
       - getTextElementAngle
+
+  - match: |
+      var redrawTextBoundingBox = (textElement, container, elementsMap, informMutation=!0) => { STMT_LIST; mutateElement(textElement,boundTextUpdates,informMutation); };
+    bindings: [redrawTextBoundingBox]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        redrawTextBoundingBox = (textElement, container, elementsMap, informMutation=!0) => { STMT_LIST; },
+        bindTextToShapeAfterDuplication = AST_CONTAINS_STRING("text"),
+        DECLARATORS_AFTER = null;
+    bindings: [bindTextToShapeAfterDuplication]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        shouldAllowVerticalAlign = EXPR,
+        suppportsHorizontalAlign = EXPR,
+        VALID_CONTAINER_TYPES = new Set(["rectangle","ellipse","diamond","arrow"]),
+        DECLARATORS_AFTER = null;
+    bindings: [shouldAllowVerticalAlign]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        suppportsHorizontalAlign = EXPR,
+        VALID_CONTAINER_TYPES = new Set(["rectangle","ellipse","diamond","arrow"]),
+        DECLARATORS_AFTER = null;
+    bindings: [suppportsHorizontalAlign]
+
+  - match: |
+      var getTextFromElements = (elements, separator=`
+
+      `) => EXPR;
+    bindings: [getTextFromElements]

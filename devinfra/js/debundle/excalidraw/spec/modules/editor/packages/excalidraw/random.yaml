@@ -1,0 +1,12 @@
+# Original home: packages/excalidraw/random.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        testIdBase = 0,
+        randomInteger = () => EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [testIdBase]
+
+  - match: |
+      var randomId = ()=>isTestEnv()?`id${testIdBase++}`:nanoid();
+    bindings: [randomId]

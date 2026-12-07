@@ -18,3 +18,23 @@ source_matches:
         ANYTHING = ANYTHING;
     bindings:
       - isValidLibrary
+
+  - match: |
+      var filterOutDeletedFiles = AST_CONTAINS_STRING("fileId");
+    bindings: [filterOutDeletedFiles]
+
+  - match: |
+      var saveAsJSON = async (elements, appState, files, name=appState.name||DEFAULT_FILENAME) => { STMT_LIST; };
+    bindings: [saveAsJSON]
+
+  - match: |
+      var loadFromJSON = AST_CONTAINS_STRING("Excalidraw files");
+    bindings: [loadFromJSON]
+
+  - match: |
+      var serializeLibraryAsJSON = (libraryItems) => { STMT_LIST; return JSON.stringify(data,null,2); };
+    bindings: [serializeLibraryAsJSON]
+
+  - match: |
+      var saveLibraryAsJSON = AST_CONTAINS_STRING("Excalidraw library file");
+    bindings: [saveLibraryAsJSON]

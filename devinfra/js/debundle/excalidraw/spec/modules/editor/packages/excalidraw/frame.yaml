@@ -36,3 +36,35 @@ source_matches:
       };
     bindings:
       - frameAndChildrenSelectedTogether
+
+  - match: |
+      var bindElementsToFramesAfterDuplication = (nextElements,oldElements,oldIdToDuplicatedId)=>{let nextElementMap=arrayToMap(nextElements);for(let element of oldElements)if(element.frameId){let nextElementId=oldIdToDuplicatedId.get(element.id),nextFrameId=oldIdToDuplicatedId.get(element.frameId);if(nextElementId){let nextElement=nextElementMap.get(nextElementId);nextElement&&mutateElement(nextElement,{frameId:nextFrameId??element.frameId},!1)}}};
+    bindings: [bindElementsToFramesAfterDuplication]
+
+  - match: |
+      function isElementIntersectingFrame(e, t, a) { let i = G1(t, a), n = G1(e, a); return i.some(r => n.some(U => lm(r, U))); }
+    bindings: [isElementIntersectingFrame]
+
+  - match: |
+      var isElementContainingFrame = (element,frame,elementsMap)=>getElementsWithinSelection([frame],element,elementsMap).some(e=>e.id===frame.id);
+    bindings: [isElementContainingFrame]
+
+  - match: |
+      var elementsAreInFrameBounds = (elements, frame, elementsMap) => { STMT_LIST; return frameX1<=elementX1&&frameY1<=elementY1&&frameX2>=elementX2&&frameY2>=elementY2; };
+    bindings: [elementsAreInFrameBounds]
+
+  - match: |
+      var removeElementsFromFrame = (elementsToRemove, elementsMap) => { let _elementsToRemove=new Map,toRemoveElementsByFrame=new Map; STMT_LIST; };
+    bindings: [removeElementsFromFrame]
+
+  - match: |
+      var removeAllElementsFromFrame = (allElements, frame) => { let elementsInFrame=getFrameChildren(allElements,frame.id); STMT_LIST; };
+    bindings: [removeAllElementsFromFrame]
+
+  - match: |
+      var replaceAllElementsInFrame = (allElements,nextElementsInFrame,frame,app)=>addElementsToFrame(removeAllElementsFromFrame(allElements,frame),nextElementsInFrame,frame,app.state).slice();
+    bindings: [replaceAllElementsInFrame]
+
+  - match: |
+      var updateFrameMembershipOfSelectedElements = (allElements, appState, app) => { let selectedElements=app.scene.getSelectedElements({selectedElementIds:appState.selectedElementIds,elements:allElements}),elementsToFilter=new Set(selectedElements); STMT_LIST; };
+    bindings: [updateFrameMembershipOfSelectedElements]

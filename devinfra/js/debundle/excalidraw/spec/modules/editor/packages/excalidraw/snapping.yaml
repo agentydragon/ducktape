@@ -17,3 +17,37 @@ source_matches:
       var getGridPoint = (x, y, size) =>
         size ? [Math.round(x / size) * size, Math.round(y / size) * size] : [x, y];
     bindings: [getGridPoint]
+  # Original home selectors for the remaining late editor bindings.
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        SNAP_DISTANCE = 8,
+        VISIBLE_GAPS_LIMIT_PER_AXIS = 99999,
+        getSnapDistance = zoomValue => SNAP_DISTANCE / zoomValue,
+        _SnapCache = class {},
+        DECLARATORS_AFTER = null;
+    bindings: [_SnapCache]
+
+  - match: |
+      var isSnappingEnabled = ({event:event,app:app,selectedElements:selectedElements}) => EXPR;
+    bindings: [isSnappingEnabled]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getPointSnaps = AST_CONTAINS_STRING("point"),
+        snapDraggedElements = AST_CONTAINS_STRING("gap"),
+        DECLARATORS_AFTER = null;
+    bindings: [getPointSnaps]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        round = x=>Math.round(x*10**6)/10**6,
+        dedupePoints = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [dedupePoints]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getSnapLinesAtPointer = AST_CONTAINS_STRING("pointer"),
+        isActiveToolNonLinearSnappable = (activeToolType) => EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [isActiveToolNonLinearSnappable]

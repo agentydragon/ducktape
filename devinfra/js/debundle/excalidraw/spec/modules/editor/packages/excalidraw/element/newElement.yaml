@@ -33,3 +33,10 @@ source_matches:
         duplicateElements = EXPR,
         DECLARATORS_AFTER = null;
     bindings: [duplicateElements]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        _deepCopyElement = AST_CONTAINS_STRING("[object "),
+        deepCopyElement = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [deepCopyElement]

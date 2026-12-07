@@ -9,3 +9,37 @@ source_matches:
       var setCursor = (canvas, cursor) => { canvas && (canvas.style.cursor = cursor); };
     bindings:
       - setCursor
+
+  - match: |
+      var laserPointerCursorSVG_tag = '<svg viewBox="0 0 24 24" stroke-width="1" width="28" height="28" xmlns="http://www.w3.org/2000/svg">';
+    bindings: [laserPointerCursorSVG_tag]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        laserPointerCursorSVG_tag = '<svg viewBox="0 0 24 24" stroke-width="1" width="28" height="28" xmlns="http://www.w3.org/2000/svg">',
+        laserPointerCursorBackgroundSVG = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [laserPointerCursorBackgroundSVG]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        laserPointerCursorIconSVG = EXPR,
+        laserPointerCursorDataURL_lightMode = `data:${MIME_TYPES.svg},${encodeURIComponent(`${laserPointerCursorSVG_tag}${laserPointerCursorIconSVG}</svg>`)}`,
+        DECLARATORS_AFTER = null;
+    bindings: [laserPointerCursorIconSVG]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        setEraserCursor = EXPR,
+        setCursorForShape = AST_CONTAINS_STRING("), auto"),
+        DECLARATORS_AFTER = null;
+    bindings: [setEraserCursor]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        eraserCanvasCache,
+        previewDataURL,
+        setEraserCursor = EXPR,
+        setCursorForShape = AST_CONTAINS_STRING("), auto"),
+        DECLARATORS_AFTER = null;
+    bindings: [eraserCanvasCache, previewDataURL]

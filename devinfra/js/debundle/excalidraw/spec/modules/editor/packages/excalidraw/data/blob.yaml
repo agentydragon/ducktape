@@ -6,3 +6,55 @@ source_matches:
   - match: |
       var SVGStringToFile = (svg, filename = "") => new File([new TextEncoder().encode(svg)], filename, { type: MIME_TYPES.svg });
     bindings: [SVGStringToFile]
+  - match: |
+      var isImageFileHandle = (e) => {
+        let t = Bm(e);
+        return t === "png" || t === "svg";
+      };
+    bindings: [isImageFileHandle]
+  - match: |
+      var loadFromBlob = async (e, t, a, i) => {
+        let n = await $m(e, t, a, i);
+        if (n.type !== G.excalidraw) throw new Error("Error: invalid file");
+        return n.data;
+      };
+    bindings: [loadFromBlob]
+
+  - match: |
+      var getFileHandleType = handle=>handle&&handle.name.match(/\.(json|excalidraw|png|svg)$/)?.[1]||null;
+    bindings: [getFileHandleType]
+
+  - match: |
+      var parseLibraryJSON = AST_CONTAINS_STRING("Invalid library");
+    bindings: [parseLibraryJSON]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        generateIdFromFile = AST_CONTAINS_STRING("SHA-1"),
+        getDataURL = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [getDataURL]
+
+  - match: |
+      var dataURLToFile = (dataURL, filename="") => { STMT_LIST; };
+    bindings: [dataURLToFile]
+
+  - match: |
+      var resizeImageFile = AST_CONTAINS_STRING("wasm");
+    bindings: [resizeImageFile]
+
+  - match: |
+      var ImageURLToFile = AST_CONTAINS_STRING("FETCH_ERROR");
+    bindings: [ImageURLToFile]
+
+  - match: |
+      var getFileFromEvent = async (event) => { STMT_LIST; return{file:file?await normalizeFile(file):null,fileHandle:fileHandle}; };
+    bindings: [getFileFromEvent]
+
+  - match: |
+      var getFileHandle = async (event) => { STMT_LIST; return null; };
+    bindings: [getFileHandle]
+
+  - match: |
+      var getActualMimeTypeFromImage = AST_CONTAINS_STRING("255 216 255 ");
+    bindings: [getActualMimeTypeFromImage]

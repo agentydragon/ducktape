@@ -49,3 +49,15 @@ source_matches:
         DECLARATORS_AFTER = null;
     bindings:
       - isInsideTransformHandle
+
+  - match: |
+      var RESIZE_CURSORS = ["ns","nesw","ew","nwse"];
+    bindings: [RESIZE_CURSORS]
+
+  - match: |
+      var rotateResizeCursor = (cursor, angle) => { let index=RESIZE_CURSORS.indexOf(cursor); STMT_LIST; };
+    bindings: [rotateResizeCursor]
+
+  - match: |
+      var getCursorForResizingElement = AST_CONTAINS_STRING("-resize");
+    bindings: [getCursorForResizingElement]

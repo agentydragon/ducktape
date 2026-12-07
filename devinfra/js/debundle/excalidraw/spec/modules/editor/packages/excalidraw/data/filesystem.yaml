@@ -1,0 +1,8 @@
+# Original home: packages/excalidraw/data/filesystem.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        INPUT_CHANGE_INTERVAL_MS = EXPR,
+        fileOpen = AST_CONTAINS_STRING("jpg"),
+        DECLARATORS_AFTER = null;
+    bindings: [INPUT_CHANGE_INTERVAL_MS]
