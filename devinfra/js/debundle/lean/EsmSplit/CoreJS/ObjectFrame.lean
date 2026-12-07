@@ -299,25 +299,20 @@ private theorem reachFrame_staticInitializers {r R cells A} (away : Away r R A)
     | some key => exact (reachFrame_createData away hc key value hv).bind fun _ _ => ih
     | none => exact ih
 
-theorem evalClass_reachFrame_step {r R cells A n} (away : Away r R A)
+theorem classAfterScope_frame {r R cells A n} (away : Away r R A)
     (objects : ∀ a : Addr, Runs G r a.region → A (.obj a))
-    (bindings : ∀ a : Addr, Runs G r a.region → A (.cell a)) (objectRoot : A (.obj objectProto))
-    (functionRoot : A (.obj functionProto)) (env : Env) (safe : ∀ node ∈ env.nodes, A node)
+    (objectRoot : A (.obj objectProto))
+    (functionRoot : A (.obj functionProto)) (localEnv : Env) (hlocal : ∀ node ∈ localEnv.nodes, A node)
+    (name : DisplayName) (self : Bool) (ctor : Func) (members : List ClassMember)
     (evalMemberList :
-      ∀ e proto c ms,
-        (∀ node ∈ Env.nodes e, A node) →
-          A (.obj proto) →
-          A (.obj c) → ReachFrame G r R cells A (fun _ => True) (evalMembers n e proto c ms : M W _))
-    (eval :
-      ∀ e exp,
-        (∀ node ∈ Env.nodes e, A node) →
-          ReachFrame G r R cells A (SafeVal A) (evalExpr n e exp : M W Val))
-    (name : DisplayName) (self : Bool) (ctor : Func) (members : List ClassMember) :
+      ∀ proto c, A (.obj proto) → A (.obj c) →
+        ReachFrame G r R cells A (fun _ => True) (evalMembers n localEnv proto c members : M W _))
+    (static : ∀ c keys (ctorEnv : Env), (∀ node ∈ ctorEnv.nodes, A node) → A (.obj c) →
+      ReachFrame G r R cells A (fun _ => True)
+        (evalStaticInitializers (evalExpr n ctorEnv) c (staticInitializers members keys) : M W Unit)) :
     ReachFrame G r R cells A (SafeVal A)
-      (evalExpr (n + 1) env (.cls name self ctor members) : M W Val) := by
-  simp only [evalExpr]
-  apply (reachFrame_selfScope away bindings env self name.spelling safe).bind
-  intro localEnv hlocal
+      (buildBaseClass (evalExpr n) (evalMembers n) localEnv name self ctor members : M W Val) := by
+  unfold buildBaseClass
   apply (reachFrame_alloc { proto := some objectProto, props := [] } ?_ objects).bind
   · intro proto hp
     let closed := { localEnv with home := some proto }.capture (ctor.free ++ freeMembers members)
@@ -343,7 +338,7 @@ theorem evalClass_reachFrame_step {r R cells A n} (away : Away r R A)
     intro c hc
     apply (reachFrame_constructorLink away proto c hp hc).bind
     intro _ _
-    apply (evalMemberList localEnv proto c members hlocal hp hc).bind
+    apply (evalMemberList proto c hp hc).bind
     intro keys _
     let fields := keys.zip (fieldInits members)
     let perInstance :=
@@ -354,10 +349,33 @@ theorem evalClass_reachFrame_step {r R cells A n} (away : Away r R A)
     intro _ _
     have staticEnv :=
       Env.nodes_setHome (Env.nodes_setThis hlocal (safeVal_obj.2 hc)) (some c) (by simpa)
-    apply (reachFrame_staticInitializers away _ (fun e => eval _ e staticEnv) c hc _).bind
+    apply (static c keys _ staticEnv hc).bind
     intro _ _
     exact reachFrame_pure r R cells A (Val.obj c) (safeVal_obj.2 hc)
   · simpa [Obj.nodes] using objectRoot
+
+theorem evalClass_reachFrame_step {r R cells A n} (away : Away r R A)
+    (objects : ∀ a : Addr, Runs G r a.region → A (.obj a))
+    (bindings : ∀ a : Addr, Runs G r a.region → A (.cell a)) (objectRoot : A (.obj objectProto))
+    (functionRoot : A (.obj functionProto)) (env : Env) (safe : ∀ node ∈ env.nodes, A node)
+    (evalMemberList :
+      ∀ e proto c ms,
+        (∀ node ∈ Env.nodes e, A node) →
+          A (.obj proto) →
+          A (.obj c) → ReachFrame G r R cells A (fun _ => True) (evalMembers n e proto c ms : M W _))
+    (eval :
+      ∀ e exp,
+        (∀ node ∈ Env.nodes e, A node) →
+          ReachFrame G r R cells A (SafeVal A) (evalExpr n e exp : M W Val))
+    (name : DisplayName) (self : Bool) (ctor : Func) (members : List ClassMember) :
+    ReachFrame G r R cells A (SafeVal A)
+      (evalExpr (n + 1) env (.cls name self ctor members) : M W Val) := by
+  simp only [evalExpr]
+  apply (reachFrame_selfScope away bindings env self name.spelling safe).bind
+  intro localEnv hlocal
+  exact classAfterScope_frame away objects objectRoot functionRoot localEnv hlocal name self ctor members
+    (fun proto c => evalMemberList localEnv proto c members hlocal)
+    (fun c _ e safe hc => reachFrame_staticInitializers away _ (fun exp => eval e exp safe) c hc _)
 
 private theorem reachFrame_classParentsNonNull {r R cells A} (away : Away r R A) (call : Call W)
     (framed : CallFramed G r R cells A call) (root : A (.obj objectProto))

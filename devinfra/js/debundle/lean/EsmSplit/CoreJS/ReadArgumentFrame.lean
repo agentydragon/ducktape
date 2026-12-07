@@ -36,6 +36,15 @@ structure ArgumentRead (r : Nat) (s : State W) (env : Env) (x : Name) (v : Val) 
   live : readVar env x s = .ok v s
   put : ∀ H C, readVar env x (s.put r H C) = .ok v (s.put r H C)
 
+theorem ArgumentRead.of_cell {env : Env} {x : Name} {a : Addr} {s : State W} {r : Nat} {b : Binding} {v : Val}
+    (addr : env.vars.lookup x = some a) (outside : a.region ≠ r)
+    (cell : s.cellAt a = some b) (value : b.value = some v) : ArgumentRead r s env x v := by
+  obtain ⟨val, writable⟩ := b
+  cases value
+  refine ⟨by simp only [readVar, addr, M.bind_apply, getState, cell]; rfl, fun H C => ?_⟩
+  simp only [readVar, addr, M.bind_apply, getState, State.cellAt_put, ite_eq_right outside, cell]
+  rfl
+
 /-- The real expression statement's reached-state frame. Both live values and
 the captures of the *remaining* arguments must be safe. In particular, a class
 method that closes over the protected receiver binding invalidates the envelope.
@@ -78,6 +87,29 @@ binding. Objects allocated alongside that binding may be passed to a call. -/
 def readArgumentAllowed (r : Nat) (source : Addr) (node : HeapNode) : Bool :=
   node.addr.region != r && node != .cell source
 
+abbrev ArgumentEnvelope (r : Nat) (source : Addr) (node : HeapNode) : Prop :=
+  readArgumentAllowed r source node = true
+
+theorem ArgumentEnvelope.obj {r source} (a : Addr) (hr : a.region ≠ r) : ArgumentEnvelope r source (.obj a) := by
+  simp [ArgumentEnvelope, readArgumentAllowed, HeapNode.addr, hr]
+
+theorem ArgumentEnvelope.cell {r source} (a : Addr) (hr : a.region ≠ r) (ne : a ≠ source) :
+    ArgumentEnvelope r source (.cell a) := by simp [ArgumentEnvelope, readArgumentAllowed, HeapNode.addr, hr, ne]
+
+theorem ArgumentEnvelope.away {r source} : Away r (· = source) (ArgumentEnvelope r source) := by
+  refine ⟨fun node hn => ?_, fun a ha eq => ?_⟩
+  · exact (Bool.and_eq_true_iff.mp hn).1 |> bne_iff_ne.mp
+  · subst a
+    simp [ArgumentEnvelope, readArgumentAllowed] at ha
+
+theorem ArgumentEnvelope.fresh (r : Nat) (src : Addr) (a : Addr) (runs : Runs (· ≠ src.region) r a.region) :
+    ArgumentEnvelope r src (.obj a) ∧ ArgumentEnvelope r src (.cell a) := by
+  have ne : a ≠ src := fun eq => runs.2 (congrArg Addr.region eq)
+  simp [ArgumentEnvelope, readArgumentAllowed, HeapNode.addr, runs.1, ne]
+
+theorem ArgumentEnvelope.intrinsic {r : Nat} (src : Addr) (nz : r ≠ 0) (i : Nat) : ArgumentEnvelope r src (.obj ⟨0, i⟩) := by
+  simp [ArgumentEnvelope, readArgumentAllowed, HeapNode.addr, Ne.symm nz]
+
 private def liveRead? (r : Nat) (env : Env) (s : State W) (x : Name) :
     Option ((v : Val) ×' PLift (ArgumentRead r s env x v)) := do
   match found : env.vars.lookup x with
@@ -85,12 +117,7 @@ private def liveRead? (r : Nat) (env : Env) (s : State W) (x : Name) :
     if outside : a.region ≠ r then
       match cell : s.cellAt a with
       | some ⟨some v, _⟩ =>
-        return ⟨v, ⟨{
-          live := by simp only [readVar, found, M.bind_apply, getState, cell]; rfl
-          put := by
-            intro H C
-            simp only [readVar, found, M.bind_apply, getState, State.cellAt_put, ite_eq_right outside, cell]
-            rfl }⟩⟩
+        return ⟨v, ⟨ArgumentRead.of_cell found outside cell rfl⟩⟩
       | _ => none
     else none
   | none => none
@@ -112,22 +139,10 @@ def checkReadArgumentAt? (s : State W) (r : Nat) (source : Addr) (env : Env) :
       if checked : accessOk s [] allowed = true ∧ f.nodes.all allowed = true ∧
           v.nodes.all allowed = true ∧ (env.capture (freeExprs tail)).nodes.all allowed = true then
         have ⟨access, fsafe, vsafe, scope⟩ := checked
-        let A := fun node => allowed node = true
-        have away : Away r (· = source) A := by
-          refine ⟨fun node hn => ?_, fun a ha eq => ?_⟩
-          · simp only [A, allowed, readArgumentAllowed, Bool.and_eq_true, bne_iff_ne] at hn
-            exact hn.1
-          · subst a
-            simp [A, allowed, readArgumentAllowed] at ha
-        have fresh (a : Addr) (runs : Runs (· ≠ source.region) r a.region) :
-            A (.obj a) ∧ A (.cell a) := by
-          have ne : a ≠ source := fun eq => runs.2 (congrArg Addr.region eq)
-          simp [A, allowed, readArgumentAllowed, HeapNode.addr, runs.1, ne]
-        have intrinsic (i : Nat) : A (.obj ⟨0, i⟩) := by
-          simp [A, allowed, readArgumentAllowed, HeapNode.addr, Ne.symm region.1]
         return ⟨fun n => readArgumentCall_frame env fn x tail callee receiver
           (List.all_eq_true.mp fsafe) (List.all_eq_true.mp vsafe) (List.all_eq_true.mp scope)
-          away fresh intrinsic (accessOk_sound access) region.2 n⟩
+          ArgumentEnvelope.away (ArgumentEnvelope.fresh r source) (ArgumentEnvelope.intrinsic source region.1)
+          (accessOk_sound access) region.2 n⟩
       else none
     else none
   | _ => none

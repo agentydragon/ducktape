@@ -251,6 +251,9 @@ import_order:
     - packages/excalidraw/actions/actionframe
     - packages/excalidraw/element/elementcanvasbuttons
     - packages/excalidraw/components/magicbutton
+    - vendor/_excalidraw/laser_pointer/dist/src/index
+    - vendor/_excalidraw/laser_pointer/dist/src/math
+    - vendor/_excalidraw/laser_pointer/dist/src/simplify
     - packages/excalidraw/element/textwysiwyg
     - packages/excalidraw/polyfill
     - vendor/radix_ui/react_focus_guards/v1_1_1/src/focusguards

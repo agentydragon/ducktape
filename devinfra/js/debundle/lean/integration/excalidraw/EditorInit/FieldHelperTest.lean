@@ -1,4 +1,5 @@
 import Operations.Discover
+import EsmSplit.CoreJS.ClassAliasWindow
 import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.ReadArgumentFrame
 
@@ -25,15 +26,20 @@ private def world (stop : Option Nat) : World where
 /-- Check the frame where the real runtime and the receiver class have already
 initialized. Both examples enter the field call with the same syntactic read. -/
 private def checkAliasFrame (program : Program) (expected : Bool) : IO Unit := do
-  let w := world none
-  let .ok modules ready := (link program) (initialState w program.regions []) |
+  let .ok modules ready := (link program) (initialState World.probe program.regions []) |
     throw (IO.userError "failed to link alias fixture")
   let units := unitsOf modules
   let some pos := units.findIdx? (fun u => u.stmt matches .expr (.call (.var _) (.var _ :: _))) |
     throw (IO.userError "missing field position")
   let some field := units[pos]? | throw (IO.userError "missing field environment")
   let some alias := units[pos + 1]? | throw (IO.userError "missing alias")
-  let .ok () s := runUnits 256 (units.take pos) ready | throw (IO.userError "receiver did not initialize")
+  let pre := LinkedBehavior.PreparedUnit.ofUnits (units.take pos)
+  let crossed := LinkedBehavior.PreparedUnit.ofUnits [field]
+  let certified := (LinkedBehavior.classAliasWindow? ready (Thunk.mk fun _ => none) pre crossed alias).isSome
+  unless certified == expected do
+    throw (IO.userError s!"expected the all-world alias window to be {expected}, got {certified}")
+  let .ok () s := runUnits 256 (units.take pos) (LinkedBehavior.linkState (world none) [] ready) |
+    throw (IO.userError "receiver did not initialize")
   let accepted := (checkCallAliasAt? s field alias).isSome
   unless accepted == expected do
     throw (IO.userError s!"expected the reached call's outer-cell frame to be {expected}, got {accepted}")
@@ -45,8 +51,8 @@ def main (args : List String) : IO Unit := do
   let entry ← IO.ofExcept (GraphModule.fromAST "field.mjs" parsed.program parsed.writtenImports)
   let input ← discover entry (← IO.ofExcept entry.dependencies) root root true [] [] []
   let graph ← IO.ofExcept (GraphState.init [] entry.name input)
-  if mode == "pinned-alias" || mode == "alias" || mode == "alias-callback" then
-    checkAliasFrame graph.before (mode != "alias-callback")
+  if ["pinned-alias", "alias", "alias-callback", "alias-tail"].contains mode then
+    checkAliasFrame graph.before (mode == "pinned-alias" || mode == "alias")
     return
   let some provider := graph.before.find runtime | throw (IO.userError "missing runtime module")
   if mode == "near-miss" then

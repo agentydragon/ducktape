@@ -36,6 +36,7 @@ source_matches:
       - vectorToHeading
       - headingForPoint
       - compareHeading
+      - headingForPointFromElement
       - flipHeading
 
   - match: |
@@ -48,3 +49,12 @@ source_matches:
   - match: |
       var headingIsHorizontal = a=>compareHeading(a,HEADING_RIGHT)||compareHeading(a,HEADING_LEFT);
     bindings: [headingIsHorizontal]
+
+  # bounds.ts defines this helper. Place it beside its heading consumer to
+  # preserve when the two functions become available during initialization.
+  - match: |
+      var getCenterForBounds = bounds => pointFrom(
+        bounds[0] + (bounds[2] - bounds[0]) / 2,
+        bounds[1] + (bounds[3] - bounds[1]) / 2
+      );
+    bindings: [getCenterForBounds]

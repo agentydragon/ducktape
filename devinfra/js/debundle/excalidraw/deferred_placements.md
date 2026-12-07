@@ -118,6 +118,8 @@ The operations graph now lowers the imported wrapper, its private writer, and th
 
 Two other bounds helpers hit earlier readers. Moving `getCenterForBounds` (1272) with `headingForPointFromElement` (1235) still brought the producer ahead of that reader in the candidate. Moving `getArrowheadPoints` (1261) with `getArrowheadShapes` (1242) created imports in both directions: the shapes module needs the points helper, and the bounds module already needs `generateRoughOptions` from shapes. Reversing the two modules in each trial's import order still failed the exchange check. The arrowhead size and angle lookups, dragged-element bounds, element point bounds, and common bounding-box projection passed independently. [Accepted bounds helpers](https://github.com/agentydragon/ducktape/pull/22665)
 
+The linked checker accepts the class and alias crossing with the field retained in the pinned slice. A callback that reassigns the outer class still prevents the move. In the full four-owner trial the first refusal moves to `getElementAbsoluteCoords` (1250). The earlier geometry helper `getSelectionBoxShape` (1130) already captures its binding. Dropping the coordinate helpers and the three readers leaves a second capture: the class (1247) captures `getBoundsFromPoints` (1257). [Pinned positive and negative controls](../lean/integration/excalidraw/bounds_cache_write_test.mjs) · [Full owner trial](https://app.buildbuddy.io/invocation/63877e5b-ff85-4d5f-91e0-af5662208359) · [Smaller owner trial](https://app.buildbuddy.io/invocation/b1aa63d5-8c88-4a1b-b2f4-04c60c24c31e)
+
 ### Module locations
 
 The whole-owner retrial still pins `App` at main unit 1566. Upstream's

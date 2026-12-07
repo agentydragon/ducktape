@@ -105,7 +105,7 @@ func TestCompactJournalRepacksCurrentBlocksAndRows(t *testing.T) {
 	replaceRowsWithBlock(t, store, session.ID, 1, 1)
 	replaceRowsWithBlock(t, store, session.ID, 2, 32)
 	replaceRowsWithBlock(t, store, session.ID, 33, 64)
-	migrationExec(t, store.DB(), `DELETE FROM sampler_event WHERE session_id=$1 AND sequence=150`, session.ID)
+	postgres.Exec(t, store.DB(), `DELETE FROM sampler_event WHERE session_id=$1 AND sequence=150`, session.ID)
 	want := eventFrames(t, store, session.ID, 1, 300)
 
 	before, err := store.VerifyJournalInventory(t.Context())
@@ -147,11 +147,11 @@ func TestCompactJournalRepacksCurrentBlocksAndRows(t *testing.T) {
 	}
 	assertFramesEqual(t, eventFrames(t, store, session.ID, 1, 300), want)
 	// A second pass scans every frame but must leave matching rows and blocks in place.
-	migrationExec(t, store.DB(), `CREATE FUNCTION reject_journal_rewrite() RETURNS trigger LANGUAGE plpgsql AS $$
+	postgres.Exec(t, store.DB(), `CREATE FUNCTION reject_journal_rewrite() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN RAISE EXCEPTION 'second repack changed a row in %', TG_TABLE_NAME; END; $$`)
-	migrationExec(t, store.DB(), `CREATE TRIGGER reject_event_rewrite BEFORE INSERT OR UPDATE OR DELETE ON sampler_event
+	postgres.Exec(t, store.DB(), `CREATE TRIGGER reject_event_rewrite BEFORE INSERT OR UPDATE OR DELETE ON sampler_event
 		FOR EACH ROW EXECUTE FUNCTION reject_journal_rewrite()`)
-	migrationExec(t, store.DB(), `CREATE TRIGGER reject_block_rewrite BEFORE INSERT OR UPDATE OR DELETE ON sampler_event_block
+	postgres.Exec(t, store.DB(), `CREATE TRIGGER reject_block_rewrite BEFORE INSERT OR UPDATE OR DELETE ON sampler_event_block
 		FOR EACH ROW EXECUTE FUNCTION reject_journal_rewrite()`)
 	if repeated, err := store.CompactJournal(t.Context(), session.ID, true); err != nil || !repeated.Completed || repeated.Events != int64(len(want)) {
 		t.Fatalf("idempotent apply result=%+v err=%v", repeated, err)
@@ -178,12 +178,12 @@ func TestCompactJournalRestartRescansCommittedBatchesFromBeginning(t *testing.T)
 	want := eventFrames(t, store, session.ID, 1, opening)
 	firstFrames := eventFrames(t, store, session.ID, 1, 256)
 
-	migrationExec(t, store.DB(), `CREATE FUNCTION reject_later_event_blocks() RETURNS trigger LANGUAGE plpgsql AS $$
+	postgres.Exec(t, store.DB(), `CREATE FUNCTION reject_later_event_blocks() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN
 			IF NEW.first_sequence >= 257 THEN RAISE EXCEPTION 'fixture rejects later block'; END IF;
 			RETURN NEW;
 		END; $$`)
-	migrationExec(t, store.DB(), `CREATE TRIGGER reject_later_event_blocks BEFORE INSERT ON sampler_event_block
+	postgres.Exec(t, store.DB(), `CREATE TRIGGER reject_later_event_blocks BEFORE INSERT ON sampler_event_block
 		FOR EACH ROW EXECUTE FUNCTION reject_later_event_blocks()`)
 	if result, err := store.CompactJournal(t.Context(), session.ID, true); err == nil || result.Events != 256 || result.Blocks == 0 {
 		t.Fatalf("first partial apply result=%+v err=%v", result, err)
@@ -193,8 +193,8 @@ func TestCompactJournalRestartRescansCommittedBatchesFromBeginning(t *testing.T)
 		t.Fatal("first batch did not commit before the later range was rejected")
 	}
 
-	migrationExec(t, store.DB(), `DROP TRIGGER reject_later_event_blocks ON sampler_event_block`)
-	migrationExec(t, store.DB(), `DROP FUNCTION reject_later_event_blocks()`)
+	postgres.Exec(t, store.DB(), `DROP TRIGGER reject_later_event_blocks ON sampler_event_block`)
+	postgres.Exec(t, store.DB(), `DROP FUNCTION reject_later_event_blocks()`)
 	appendAPBTestJournalThrough(t, store, session.ID, opening+1)
 	appended := eventFrames(t, store, session.ID, opening+1, opening+1)
 	result, err := store.CompactJournal(t.Context(), session.ID, true)
@@ -280,12 +280,12 @@ func TestRepackKeepsLiveReadsAndAppendsAvailableDuringBoundedLock(t *testing.T) 
 
 	readerDB := postgres.Open(t, dsn)
 	reader := New(readerDB, 30*time.Second, nil)
-	migrationExec(t, store.DB(), `CREATE FUNCTION delay_repack_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+	postgres.Exec(t, store.DB(), `CREATE FUNCTION delay_repack_delete() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN
 			IF OLD.sequence=1 THEN PERFORM pg_sleep(0.10); END IF;
 			RETURN OLD;
 		END; $$`)
-	migrationExec(t, store.DB(), `CREATE TRIGGER delay_repack_delete BEFORE DELETE ON sampler_event
+	postgres.Exec(t, store.DB(), `CREATE TRIGGER delay_repack_delete BEFORE DELETE ON sampler_event
 		FOR EACH ROW EXECUTE FUNCTION delay_repack_delete()`)
 
 	type repackOutcome struct {
@@ -447,7 +447,7 @@ func TestInventoryValidatesOwnerCoverageAndEncodingClasses(t *testing.T) {
 		t.Fatal(err)
 	}
 	appendAPBTestJournalThrough(t, store, unsupported.ID, 2)
-	migrationExec(t, store.DB(), `DELETE FROM sampler_event WHERE session_id=$1`, unsupported.ID)
+	postgres.Exec(t, store.DB(), `DELETE FROM sampler_event WHERE session_id=$1`, unsupported.ID)
 	if _, err := store.DB().ExecContext(t.Context(), insertJournalBlock, unsupported.ID, 1, 2, []byte("future-block")); err != nil {
 		t.Fatal(err)
 	}
@@ -481,11 +481,11 @@ func TestRepackPreservesMisplacedSingletonForRecovery(t *testing.T) {
 			want := eventFrames(t, store, session.ID, 1, 3)
 			if misplaced == "APB in event row" {
 				replaceRowsWithBlock(t, store, session.ID, 2, 2)
-				migrationExec(t, store.DB(), `WITH moved AS (
+				postgres.Exec(t, store.DB(), `WITH moved AS (
 					DELETE FROM sampler_event_block WHERE session_id=$1 AND first_sequence=2 RETURNING payload)
 					INSERT INTO sampler_event(session_id,sequence,entry) SELECT $1,2,payload FROM moved`, session.ID)
 			} else {
-				migrationExec(t, store.DB(), `WITH moved AS (
+				postgres.Exec(t, store.DB(), `WITH moved AS (
 					DELETE FROM sampler_event WHERE session_id=$1 AND sequence=2 RETURNING entry)
 					INSERT INTO sampler_event_block(session_id,first_sequence,last_sequence,payload) SELECT $1,2,2,entry FROM moved`, session.ID)
 			}
@@ -516,7 +516,7 @@ func TestLiveSealUnwrapsCompressedRows(t *testing.T) {
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
-	migrationExec(t, store.DB(), `UPDATE sampler_event SET entry=$3 WHERE session_id=$1 AND sequence=$2`, session.ID, 3, compressed.Bytes())
+	postgres.Exec(t, store.DB(), `UPDATE sampler_event SET entry=$3 WHERE session_id=$1 AND sequence=$2`, session.ID, 3, compressed.Bytes())
 	store.eventBlockV2Writes = true
 	store.eventBlockProfile = eventblock.DefaultProfile(4)
 	if err := appendOneJournalEvent(t.Context(), store, session.ID); err != nil {
@@ -586,9 +586,9 @@ func TestRepackBlockLimitPreservesCrossingSourceBetweenCommits(t *testing.T) {
 	if err != nil || preview.Blocks < 2 || preview.Batches != preview.Blocks {
 		t.Fatalf("preview: %+v, %v", preview, err)
 	}
-	migrationExec(t, store.DB(), `CREATE FUNCTION reject_next_block() RETURNS trigger LANGUAGE plpgsql AS $$
+	postgres.Exec(t, store.DB(), `CREATE FUNCTION reject_next_block() RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN IF NEW.first_sequence > 16 THEN RAISE EXCEPTION 'second transaction'; END IF; RETURN NEW; END; $$`)
-	migrationExec(t, store.DB(), `CREATE TRIGGER reject_next_block BEFORE INSERT ON sampler_event_block FOR EACH ROW EXECUTE FUNCTION reject_next_block()`)
+	postgres.Exec(t, store.DB(), `CREATE TRIGGER reject_next_block BEFORE INSERT ON sampler_event_block FOR EACH ROW EXECUTE FUNCTION reject_next_block()`)
 	partial, err := store.CompactJournalWithOptions(t.Context(), session.ID, true, options)
 	if err == nil || partial.Batches != 1 || partial.Blocks != 1 {
 		t.Fatalf("first transaction: %+v, %v", partial, err)
@@ -603,7 +603,7 @@ func TestRepackBlockLimitPreservesCrossingSourceBetweenCommits(t *testing.T) {
 		return version
 	}
 	beforeRestart := firstVersion()
-	migrationExec(t, store.DB(), `DROP TRIGGER reject_next_block ON sampler_event_block`)
+	postgres.Exec(t, store.DB(), `DROP TRIGGER reject_next_block ON sampler_event_block`)
 	result, err := store.CompactJournalWithOptions(t.Context(), session.ID, true, JournalCompactionOptions{})
 	if err != nil || !result.Completed || result.Batches >= preview.Batches {
 		t.Fatalf("multi-block restart: %+v, %v", result, err)
@@ -732,7 +732,7 @@ func TestRepackedBlockInventoryColumns(t *testing.T) {
 		t.Fatal("APB block missing from format and size inventory")
 	}
 	// The old classifier inferred a size from the last four bytes of a gzip member.
-	migrationExec(t, store.DB(), `UPDATE sampler_event_block SET payload=decode('1f8b080000000000000303000000000000000000','hex')
+	postgres.Exec(t, store.DB(), `UPDATE sampler_event_block SET payload=decode('1f8b080000000000000303000000000000000000','hex')
 		WHERE session_id=$1 AND first_sequence=1`, session.ID)
 	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_event_block WHERE session_id=$1
 		AND block_format='unknown' AND uncompressed_bytes IS NULL`, session.ID); got != 1 {
@@ -747,10 +747,10 @@ func TestSingleSessionRepackBacksOffAndResumes(t *testing.T) {
 	appendAPBTestJournalThrough(t, store, session.ID, 32)
 	want := eventFrames(t, store, session.ID, 1, 32)
 	// Sequence increments survive rollback. Force exactly one busy transaction.
-	migrationExec(t, store.DB(), `CREATE SEQUENCE busy_attempt`)
-	migrationExec(t, store.DB(), `CREATE FUNCTION busy_once() RETURNS trigger LANGUAGE plpgsql AS $$
+	postgres.Exec(t, store.DB(), `CREATE SEQUENCE busy_attempt`)
+	postgres.Exec(t, store.DB(), `CREATE FUNCTION busy_once() RETURNS trigger LANGUAGE plpgsql AS $$
  BEGIN IF nextval('busy_attempt')=1 THEN RAISE EXCEPTION USING ERRCODE='55P03', MESSAGE='fixture lock timeout'; END IF; RETURN OLD; END $$`)
-	migrationExec(t, store.DB(), `CREATE TRIGGER busy_once BEFORE DELETE ON sampler_event FOR EACH ROW EXECUTE FUNCTION busy_once()`)
+	postgres.Exec(t, store.DB(), `CREATE TRIGGER busy_once BEFORE DELETE ON sampler_event FOR EACH ROW EXECUTE FUNCTION busy_once()`)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	result, err := store.CompactJournalWithOptions(ctx, session.ID, true, JournalCompactionOptions{WaitForIdle: true})
