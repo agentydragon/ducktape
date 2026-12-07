@@ -3,6 +3,7 @@ import { create } from "@bufbuild/protobuf";
 import { MantineProvider } from "@mantine/core";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { MemoryRouter } from "react-router";
 import { expect, it, vi } from "vitest";
 
 import {
@@ -42,35 +43,36 @@ it("opens configured rules and withholds aggregate egress claims when active bin
   async function render(first: EgressBindingDiagnostics, second: EgressBindingDiagnostics): Promise<void> {
     await act(async () => {
       root.render(
-        <MantineProvider>
-          <EffectivePolicySets
-            bindings={[binding("grant-one", first), binding("grant-two", second)]}
-            sets={[policySet]}
-          />
+        <MantineProvider env="test">
+          <MemoryRouter>
+            <EffectivePolicySets
+              identityName="tester"
+              bindings={[binding("grant-one", first), binding("grant-two", second)]}
+              sets={[policySet]}
+            />
+          </MemoryRouter>
         </MantineProvider>
       );
     });
   }
   try {
     await render(resolved, refused);
-    const policySetButton = container.querySelector("tbody button");
+    const policySetButton = container.querySelector("li button");
     if (!(policySetButton instanceof HTMLButtonElement)) throw new Error("Missing PolicySet details button");
     await act(async () => policySetButton.click());
-    const details = container.querySelector('[role="region"][aria-label="Rules for shared-policy"]');
+    const details = document.body.querySelector('[role="dialog"]');
     expect(details?.textContent).toContain("shared.example.org");
     expect(details?.textContent).toContain("resolution unavailable for this PolicySet version or binding");
     expect(details?.textContent).not.toContain("resolves for egress");
 
-    const outside = document.createElement("button");
-    container.append(outside);
-    const outsideEscape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
-    await act(async () => outside.dispatchEvent(outsideEscape));
-    expect(outsideEscape.defaultPrevented).toBe(false);
-    expect(container.querySelector('[aria-label="Rules for shared-policy"]')).not.toBeNull();
-    outside.remove();
+    const links = details?.querySelectorAll("a");
+    expect([...(links ?? [])].map((link) => link.getAttribute("href"))).toEqual([
+      "/identities/tester?tab=bindings&binding=grant-one",
+      "/identities/tester?tab=bindings&binding=grant-two",
+    ]);
 
     await render(resolved, resolved);
-    expect(container.querySelector('[role="region"]')?.textContent).toContain("resolves for egress");
+    expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain("resolves for egress");
   } finally {
     await act(async () => root.unmount());
     container.remove();

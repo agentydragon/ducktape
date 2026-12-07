@@ -143,7 +143,7 @@ export function IdentityPage({
                 <Text size="sm" c="dimmed">
                   Policy sets named by current bindings. Each service decides which rules apply to a request.
                 </Text>
-                <EffectivePolicySets bindings={resources.bindings} sets={resources.sets} />
+                <EffectivePolicySets identityName={name} bindings={resources.bindings} sets={resources.sets} />
               </Stack>
             </Tabs.Panel>
             <Tabs.Panel value="bindings" pt="sm">

@@ -29,9 +29,11 @@ async function render(onModalClose?: () => void): Promise<void> {
       <MantineProvider env="test" defaultColorScheme="auto">
         <MemoryRouter>
           {onModalClose ? (
-            <Modal opened onClose={onModalClose} title="Settings">
-              <CallerGrants identity={identity} />
-            </Modal>
+            <Modal.Stack>
+              <Modal stackId="settings" opened onClose={onModalClose} title="Settings">
+                <CallerGrants identity={identity} />
+              </Modal>
+            </Modal.Stack>
           ) : (
             <CallerGrants identity={identity} />
           )}
@@ -65,7 +67,7 @@ it("does not show stale empty grants after the watch fails", async () => {
   expect(container.textContent).not.toContain("No binding names");
 });
 
-it("lets Escape close the Settings modal when a grant disclosure is open", async () => {
+it("closes policy set details before Settings when Escape is pressed", async () => {
   const policySet = create(PolicySetSchema, {
     identity: { name: "shared", uid: "set-1" },
     generation: 1n,
@@ -84,12 +86,13 @@ it("lets Escape close the Settings modal when a grant disclosure is open", async
   const button = [...document.body.querySelectorAll("button")].find((candidate) => candidate.textContent === "shared");
   if (!button) throw new Error("Missing PolicySet button");
   await act(async () => button.click());
-  expect(document.body.querySelector('[aria-label="Rules for shared"]')?.textContent).toContain("shared.example.org");
+  expect(document.body.textContent).toContain("shared.example.org");
   await act(async () => {
-    button.focus();
-    button.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    document
+      .querySelector('[aria-label="Close policy set details"]')
+      ?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   });
-  expect(document.body.querySelector('[aria-label="Rules for shared"]')).toBeNull();
-  expect(onModalClose).toHaveBeenCalledOnce();
+  expect(document.body.querySelector('[aria-label="Close policy set details"]')).toBeNull();
+  expect(onModalClose).not.toHaveBeenCalled();
   expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
 });

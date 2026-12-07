@@ -99,9 +99,9 @@ it("shows the identity's watched policy sets and links to full bindings", async 
   await render("fake-agent");
   expect(mocks.resources).toHaveBeenCalledWith({ case: "identity", value: "fake-agent" }, "uid-fake-agent");
   expect(container.textContent).toContain("Fake fake-agent");
-  const summary = container.querySelector('table[aria-label="Effective policy sets"]');
+  const summary = container.querySelector('ul[aria-label="Effective policy sets"]');
   expect(summary?.textContent).toContain("fake-base");
-  expect(summary?.textContent).toContain("No expiry");
+  expect(summary?.querySelector("time")).toBeNull();
   expect(container.textContent).not.toContain("fake-agent-base");
   expect(container.querySelector("a")?.getAttribute("href")).toBe("/identities/fake-agent?tab=bindings");
 });

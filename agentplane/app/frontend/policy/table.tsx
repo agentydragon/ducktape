@@ -1,24 +1,18 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { Box, Button, Group, Stack, Table, Text, Tooltip } from "@mantine/core";
-import { type JSX, useEffect, useId, useRef, useState } from "react";
+import { type JSX, useEffect, useRef } from "react";
+import { useSearchParams } from "react-router";
 
-import type { Credential } from "../../../egress/api/rules/egress_rules_pb";
 import type { PolicyBinding, PolicySet } from "../../../policy/v1/policy_service_pb";
 import { MarkGlyph } from "../ui/mark_glyph";
 import { BINDING_STATE_MARKS } from "../ui/status_mark";
 import { TimeAgo } from "../ui/time_ago";
-import { useCredentialMetadata } from "../egress/credential_watch";
 import { IDENTITY_UID_LABEL } from "./metadata";
-import { policyRuleTitle, PolicyRulePreview, PolicyRuleRenderer } from "./rule_renderer";
+import { PolicySetBadge } from "./set_badge";
 import { bindingState, matchesPolicySetVersion } from "./state";
 
 export const BINDING_GRANT_HELP =
   "Valid sets can still grant access when another set is missing or invalid. Egress diagnostics describe catalog rules; check your proxy for actual access.";
-
-export const POLICY_SET_BUTTON_STYLES = {
-  root: { maxWidth: "100%", height: "auto", minHeight: "1.5rem" },
-  label: { whiteSpace: "normal", overflowWrap: "anywhere", textAlign: "left" },
-} as const;
 
 function provenance(binding: PolicyBinding): "git" | "sandbox" | "sandboxGrant" | "identity" | "operator" {
   if ("kustomize.toolkit.fluxcd.io/name" in binding.labels) return "git";
@@ -42,69 +36,6 @@ const NOT_REVOCABLE = {
   identity: "Owned by its identity, and deleted with it.",
 } as const;
 
-export function PolicySetRules({
-  policySet,
-  credentials,
-  egressLabel,
-}: {
-  policySet: PolicySet;
-  credentials: ReadonlyMap<string, Credential> | null;
-  egressLabel: (index: number) => string;
-}): JSX.Element {
-  return (
-    <Stack gap={4}>
-      <Text size="sm" fw={600}>
-        {policySet.identity?.name}{" "}
-        <Text span size="xs" c="dimmed">
-          generation {String(policySet.generation)}
-        </Text>
-      </Text>
-      <Text size="xs" c="dimmed">
-        Configured rules only; binding references and runtime policy determine which rules apply.
-      </Text>
-      {(policySet.spec?.rules ?? []).map((rule, index) => (
-        <Stack key={index} gap={2} pl="sm">
-          <Text size="xs" c="dimmed">
-            rules[{index}] · {policyRuleTitle(rule)}
-            {rule.type === "egress" && ` · ${egressLabel(index)}`}
-          </Text>
-          <PolicyRuleRenderer rule={rule} credentials={credentials} />
-        </Stack>
-      ))}
-    </Stack>
-  );
-}
-
-export function PolicySetPreview({
-  policySet,
-  egressLabel,
-}: {
-  policySet: PolicySet;
-  egressLabel: (index: number) => string;
-}): JSX.Element {
-  const rules = policySet.spec?.rules ?? [];
-  return (
-    <Stack gap={2}>
-      <Text size="sm" fw={600}>
-        {policySet.identity?.name} · {rules.length} {rules.length === 1 ? "rule" : "rules"}
-      </Text>
-      {rules.slice(0, 2).map((rule, index) => (
-        <PolicyRulePreview key={index} rule={rule} egressResolution={egressLabel(index)} />
-      ))}
-      {rules.length > 2 && (
-        <Text size="xs" c="dimmed">
-          and {rules.length - 2} more rules
-        </Text>
-      )}
-      {rules.length === 0 && (
-        <Text size="xs" c="dimmed">
-          No rules are available in this PolicySet.
-        </Text>
-      )}
-    </Stack>
-  );
-}
-
 export function BindingsTable({
   bindings,
   policySets,
@@ -117,31 +48,17 @@ export function BindingsTable({
   /** What the table's bindings name, for its empty state. */
   subjectKind: "ServiceAccount" | "identity";
 }): JSX.Element {
-  const tableId = useId();
-  const tableRef = useRef<HTMLTableElement>(null);
-  const [openSet, setOpenSet] = useState<{ bindingUid: string; policySetName: string } | null>(null);
-  const credentials = useCredentialMetadata();
+  const [params] = useSearchParams();
+  const selected = params.get("binding");
+  const selectedRow = useRef<HTMLTableRowElement>(null);
+  const hasSelection = selected !== null && bindings.some((binding) => binding.identity?.name === selected);
   useEffect(() => {
-    if (!openSet) return;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && event.target instanceof Node && tableRef.current?.contains(event.target)) {
-        setOpenSet(null);
-      }
-    };
-    document.addEventListener("keydown", closeOnEscape, true);
-    return () => document.removeEventListener("keydown", closeOnEscape, true);
-  }, [openSet]);
+    if (selected && hasSelection) selectedRow.current?.focus();
+  }, [selected, hasSelection]);
   const sets = new Map(policySets.map((set) => [set.identity?.name ?? "", set]));
-  function toggle(bindingUid: string, policySetName: string): void {
-    setOpenSet((current) =>
-      current?.bindingUid === bindingUid && current.policySetName === policySetName
-        ? null
-        : { bindingUid, policySetName }
-    );
-  }
   const columns = onRevoke === null ? 5 : 6;
   return (
-    <Table ref={tableRef}>
+    <Table>
       <Table.Thead>
         <Table.Tr>
           <Table.Th />
@@ -162,9 +79,8 @@ export function BindingsTable({
             </Table.Td>
           </Table.Tr>
         )}
-        {bindings.flatMap((binding) => {
+        {bindings.map((binding) => {
           const name = binding.identity?.name ?? "";
-          const bindingUid = binding.identity?.uid ?? name;
           const source = provenance(binding);
           const state = bindingState(binding, sets);
           const diagnostics = binding.egressDiagnostics;
@@ -190,59 +106,40 @@ export function BindingsTable({
                         ? "resolves for egress"
                         : "does not grant egress"
                       : "resolution unavailable for this version";
-                const selected = openSet?.bindingUid === bindingUid && openSet.policySetName === reference;
-                const detailsId = `${tableId}-${encodeURIComponent(name)}-${encodeURIComponent(reference)}`;
-                const unavailable = !missingSet && !invalidSet && !resolvedSet;
-                const label = (
-                  <>
-                    {reference}
-                    {missingSet
-                      ? " · missing"
-                      : invalidSet
-                        ? " · invalid for egress"
-                        : unavailable
-                          ? " · resolution unavailable"
-                          : ""}
-                  </>
-                );
+                const status = missingSet
+                  ? "missing"
+                  : invalidSet
+                    ? "invalid for egress"
+                    : !resolvedSet
+                      ? "resolution unavailable"
+                      : undefined;
                 return (
-                  <Tooltip
+                  <PolicySetBadge
                     key={reference}
-                    label={
-                      set ? (
-                        <PolicySetPreview policySet={set} egressLabel={egressLabel} />
-                      ) : missingSet ? (
-                        `${reference}: missing PolicySet`
-                      ) : (
-                        `${reference}: rule details unavailable in the current PolicySet view.`
-                      )
+                    name={reference}
+                    policySet={set}
+                    status={status}
+                    egressLabel={egressLabel}
+                    diagnostic={
+                      invalidSet
+                        ? `No egress rules resolve. ${invalidSet.reason}`
+                        : set && !resolvedSet
+                          ? "Egress resolution unavailable for this version."
+                          : undefined
                     }
-                    withArrow
-                    multiline
-                    w={340}
-                    disabled={selected}
-                    events={{ hover: true, focus: true, touch: false }}
-                  >
-                    <Button
-                      size="compact-xs"
-                      px={6}
-                      variant="light"
-                      color={missingSet || invalidSet ? "red" : undefined}
-                      styles={POLICY_SET_BUTTON_STYLES}
-                      aria-expanded={selected}
-                      aria-controls={selected ? detailsId : undefined}
-                      onClick={() => toggle(bindingUid, reference)}
-                    >
-                      {label}
-                    </Button>
-                  </Tooltip>
+                  />
                 );
               })}
             </Group>
           );
           const subject = binding.spec?.subject;
-          const rows = [
-            <Table.Tr key={name}>
+          return (
+            <Table.Tr
+              key={name}
+              ref={name === selected ? selectedRow : undefined}
+              tabIndex={name === selected ? -1 : undefined}
+              bg={name === selected ? "var(--mantine-color-blue-light)" : undefined}
+            >
               <Table.Td>
                 <Tooltip
                   label={
@@ -314,73 +211,8 @@ export function BindingsTable({
                   )}
                 </Table.Td>
               )}
-            </Table.Tr>,
-          ];
-          if (openSet?.bindingUid === bindingUid && references.includes(openSet.policySetName))
-            rows.push(
-              <Table.Tr key={`${name}-rules`}>
-                <Table.Td colSpan={columns}>
-                  {(() => {
-                    const reference = openSet.policySetName;
-                    const set = sets.get(reference);
-                    const missingSet = !set && (diagnostics ? diagnostics.missingSets.includes(reference) : true);
-                    const refusal = diagnostics?.invalidSets.find(
-                      (entry) => entry.identity?.name === reference && matchesPolicySetVersion(entry, set)
-                    );
-                    const resolved = diagnostics?.resolvedSets.find(
-                      (entry) => entry.identity?.name === reference && matchesPolicySetVersion(entry, set)
-                    );
-                    let egressLabel: (index: number) => string;
-                    if (refusal) {
-                      egressLabel = () => "does not grant egress";
-                    } else if (resolved) {
-                      egressLabel = (index) =>
-                        resolved.ruleIndices.includes(index) ? "resolves for egress" : "does not grant egress";
-                    } else {
-                      egressLabel = () => "resolution unavailable for this version";
-                    }
-                    return (
-                      <Stack
-                        id={`${tableId}-${encodeURIComponent(name)}-${encodeURIComponent(reference)}`}
-                        role="region"
-                        aria-label={`Rules for ${reference}`}
-                        gap="sm"
-                        style={{ userSelect: "text" }}
-                      >
-                        {set?.spec?.rules.some((rule) => rule.type === "egress") && (
-                          <Text size="xs" c="dimmed">
-                            Egress catalog resolution does not verify credentials, proxy propagation, or access for a
-                            particular request.
-                          </Text>
-                        )}
-                        {missingSet && (
-                          <Text size="sm" c="red">
-                            {reference}: missing PolicySet
-                          </Text>
-                        )}
-                        {refusal && (
-                          <Text size="sm" c="red">
-                            {reference}: no egress rules resolve. {refusal.reason}
-                          </Text>
-                        )}
-                        {set && <PolicySetRules policySet={set} credentials={credentials} egressLabel={egressLabel} />}
-                        {!set && !missingSet && (
-                          <Text size="sm" c="dimmed">
-                            {reference}: rule details unavailable in the current PolicySet view.
-                          </Text>
-                        )}
-                        {set && !refusal && !resolved && (
-                          <Text size="sm" c="dimmed">
-                            {reference}: resolution unavailable for this PolicySet version.
-                          </Text>
-                        )}
-                      </Stack>
-                    );
-                  })()}
-                </Table.Td>
-              </Table.Tr>
-            );
-          return rows;
+            </Table.Tr>
+          );
         })}
       </Table.Tbody>
     </Table>
