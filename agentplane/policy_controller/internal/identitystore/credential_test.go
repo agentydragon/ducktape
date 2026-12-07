@@ -29,3 +29,30 @@ func TestCredentialStoredJSONRoundTrip(t *testing.T) {
 		t.Fatalf("round trip = %+v", roundTrip)
 	}
 }
+
+func TestAccountCredentialStoredJSON(t *testing.T) {
+	// Managed accounts wrote this shape before the protobuf-backed envelope.
+	data := []byte(`{"metadata":{"name":"k8s-account-reader"},"spec":{"description":"account","source":{"kubernetesServiceAccount":{"namespace":"accounts","name":"reader"}},"targets":[{"method":"schemeToken","header":"Authorization","scheme":"Bearer"}]}}`)
+	var stored CredentialObject
+	if err := json.Unmarshal(data, &stored); err != nil {
+		t.Fatal(err)
+	}
+	account := stored.Spec.GetSource().GetKubernetesServiceAccount()
+	if account.GetNamespace() != "accounts" || account.GetName() != "reader" {
+		t.Fatalf("account = %v", account)
+	}
+	encoded, err := json.Marshal(&stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	spec := decoded["spec"].(map[string]any)
+	source := spec["source"].(map[string]any)
+	accountJSON := source["kubernetesServiceAccount"].(map[string]any)
+	if accountJSON["namespace"] != "accounts" || accountJSON["name"] != "reader" {
+		t.Fatalf("stored account = %v", accountJSON)
+	}
+}
