@@ -246,7 +246,7 @@ func truncate(s string, limit int) string {
 // deny refuses with the reason in a header. A request that could not be decided, or whose host did
 // not resolve, is the proxy's failure to reach a verdict rather than the client's to be refused.
 func deny(w http.ResponseWriter, reason decision.Reason) {
-	w.Header().Set(deniedHeader, "denied; reason="+string(reason))
+	w.Header().Set(deniedHeader, diagnostics.DeniedMarker+string(reason))
 	status := http.StatusForbidden
 	if reason == decision.Unavailable || reason == decision.HostUnresolved {
 		status = http.StatusBadGateway

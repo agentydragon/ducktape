@@ -360,7 +360,7 @@ func rewriteRequest(request *http.Request) {
 }
 
 func refuse(writer http.ResponseWriter, status int, reason string) {
-	writer.Header().Set(refusedHeader, "reason="+reason)
+	writer.Header().Set(refusedHeader, diagnostics.ReasonMarker+reason)
 	writer.WriteHeader(status)
 }
 

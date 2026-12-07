@@ -68,9 +68,9 @@ func centralConnectFailure(err error) error {
 			}
 		}
 		switch refusal.Response.Header.Get(diagnostics.DecisionHeader) {
-		case "denied; reason=unavailable":
+		case diagnostics.DeniedMarker + diagnostics.Unavailable:
 			reason = "workload-central-proxy-unavailable"
-		case "denied; reason=host-unresolved":
+		case diagnostics.DeniedMarker + diagnostics.HostUnresolved:
 			reason = "workload-central-proxy-host-unresolved"
 		}
 	}

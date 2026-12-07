@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/httpconnect"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -383,7 +384,7 @@ func TestWorkloadGRPCConnectRoutePresentsRunnerSVIDAndCarriesNativeMetadata(t *t
 
 func TestWorkloadRouteReasonKeepsCentralProxyFailureStage(t *testing.T) {
 	refused := func(header string) error {
-		return &httpconnect.RefusedError{Response: &http.Response{Status: "502 Bad Gateway", Header: http.Header{"X-Agentplane-Egress": []string{header}}}}
+		return &httpconnect.RefusedError{Response: &http.Response{Status: "502 Bad Gateway", Header: http.Header{diagnostics.DecisionHeader: []string{header}}}}
 	}
 	for _, tc := range []struct{ header, want string }{
 		{"denied; reason=unavailable", "workload-central-proxy-unavailable"},
@@ -405,15 +406,15 @@ func TestWorkloadConnectRefusalForwardsCentralDiagnostics(t *testing.T) {
 		{"stage=future-stage; cause=future-cause", "stage=future-stage; cause=future-cause"},
 	} {
 		headers := http.Header{}
-		headers.Set("X-Agentplane-Egress", "denied; reason=unavailable")
-		headers.Set("X-Agentplane-Egress-Detail", tc.detail)
+		headers.Set(diagnostics.DecisionHeader, "denied; reason=unavailable")
+		headers.Set(diagnostics.DetailHeader, tc.detail)
 		err := centralConnectFailure(&httpconnect.RefusedError{Response: &http.Response{Status: "502 Bad Gateway", Header: headers}})
 		response := httptest.NewRecorder()
 		refuseWorkloadRoute(response, err)
-		if got := response.Header().Get("X-Agentplane-Egress-Detail"); got != tc.want {
+		if got := response.Header().Get(diagnostics.DetailHeader); got != tc.want {
 			t.Errorf("detail %q forwarded as %q, want %q", tc.detail, got, tc.want)
 		}
-		if got := response.Header().Get("X-Agentplane-Egress"); got != "denied; reason=unavailable" {
+		if got := response.Header().Get(diagnostics.DecisionHeader); got != "denied; reason=unavailable" {
 			t.Errorf("central reason = %q", got)
 		}
 		if got := response.Header().Get(refusedHeader); got != "reason=workload-central-proxy-unavailable" {

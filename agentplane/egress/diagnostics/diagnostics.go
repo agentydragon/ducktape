@@ -2,9 +2,14 @@
 package diagnostics
 
 const (
-	DecisionHeader = "X-Agentplane-Egress"
-	DetailHeader   = "X-Agentplane-Egress-Detail"
-	SidecarHeader  = "X-Agentplane-Egress-Sidecar"
+	DecisionHeader  = "X-Agentplane-Egress"
+	DetailHeader    = "X-Agentplane-Egress-Detail"
+	SidecarHeader   = "X-Agentplane-Egress-Sidecar"
+	ReasonMarker    = "reason="
+	DeniedMarker    = "denied; " + ReasonMarker
+	StageMarker     = "stage="
+	CauseMarker     = "cause="
+	DetailSeparator = "; "
 
 	PolicyCheck              = "policy-check"
 	DestinationResolution    = "destination-resolution"
@@ -19,7 +24,10 @@ const (
 	TimedOut           = "timed-out"
 	Canceled           = "canceled"
 	NetworkUnreachable = "network-unreachable"
+	HostUnresolved     = "host-unresolved"
 )
 
 // Detail formats the central proxy's bounded, non-sensitive failure categories.
-func Detail(stage, cause string) string { return "stage=" + stage + "; cause=" + cause }
+func Detail(stage, cause string) string {
+	return StageMarker + stage + DetailSeparator + CauseMarker + cause
+}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
+	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
 	rpcCode "google.golang.org/genproto/googleapis/rpc/code"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
@@ -249,9 +250,9 @@ func TestGRPCConnectRefusalShowsEgressDetailInTransportMessage(t *testing.T) {
 		return
 	}
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("x-agentplane-egress-sidecar", "reason=workload-central-proxy-unavailable")
-		w.Header().Set("x-agentplane-egress", "denied; reason=unavailable")
-		w.Header().Set("x-agentplane-egress-detail", "stage=destination-connect; cause=connection-refused")
+		w.Header().Set(diagnostics.SidecarHeader, diagnostics.ReasonMarker+"workload-central-proxy-unavailable")
+		w.Header().Set(diagnostics.DecisionHeader, diagnostics.DeniedMarker+diagnostics.Unavailable)
+		w.Header().Set(diagnostics.DetailHeader, diagnostics.Detail(diagnostics.DestinationConnect, diagnostics.ConnectionRefused))
 		w.WriteHeader(http.StatusBadGateway)
 	}))
 	defer proxy.Close()
