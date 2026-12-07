@@ -255,6 +255,8 @@ structure MoveRefusal where
   units : List Nat := []
   scheduleFailure : Option ScheduleFailure := none
 
+def MoveRefusal.ofReason (reason : String) : MoveRefusal := { reason }
+
 /-- The first executable unit that runs ahead of a unit it followed in the
 source and that the linked pivot check has no arm for (`runsAhead`). The pivot
 proof also admits an adjacent exchange if the earlier unit can be the pivot
@@ -349,7 +351,8 @@ def checkLinkedMove (promises : List HostPromise) {source candidate : Program}
 
 def checkHoistedMove (promises : List HostPromise) (source candidate : Program)
     (allowInitializerSwap := false) :
-    Except String (Checked promises source candidate) := do
-  checkLinkedMove promises (← checkProbePair source candidate) allowInitializerSwap
+    Except MoveRefusal (Checked promises source candidate) := do
+  let pair ← (checkProbePair source candidate).mapError MoveRefusal.ofReason
+  checkLinkedMoveNaming promises pair allowInitializerSwap
 
 end EsmSplit.Approaches.Operations

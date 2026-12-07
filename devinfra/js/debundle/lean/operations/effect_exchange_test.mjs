@@ -191,11 +191,33 @@ test("refuse to initialize a binding a hoisted function reads before it runs", (
 
 test("refuse to initialize a binding whose hoisted observers a crossed unit hands to the host", () => {
   // The host may call `peek` before `table` exists; `peek` and `echo` capture each other.
-  rejectMove(
-    "globalThis.hook = peek; const table = [1, 2]; function peek() { return table.length + echo(); } function echo() { return peek.length; } export { table };",
-    [1],
-    /the linked state already exposes the region of unit 1: the moved window reaches/
+  const verdict = rejectMove(
+    'import "./empty.mjs"; globalThis.hook = peek; const table = [1, 2]; function peek() { return table.length + echo(); } function echo() { return peek.length; } export { table };',
+    [2],
+    /the linked state already exposes the region of unit 2: the moved window reaches/,
+    { "empty.mjs": "" }
   );
+  const { cause } = verdict.refusal.scheduleFailure.regionWitness;
+  assert.equal(cause.kind, "linked-state");
+  const peek = { name: "peek", address: { unit: 3, region: 4, index: 0 } };
+  const table = { name: "table", address: { unit: 2, region: 3, index: 0 } };
+  assert.deepEqual(cause.path, {
+    root: {
+      kind: "unit-capture",
+      unit: 1,
+      position: "would-be-crossed",
+      node: { kind: "binding", address: peek.address },
+      capture: { kind: "binding", binding: peek },
+    },
+    steps: [
+      { kind: "record", node: { kind: "object", address: peek.address } },
+      {
+        kind: "closure-capture",
+        node: { kind: "binding", address: table.address },
+        capture: { kind: "binding", binding: table },
+      },
+    ],
+  });
 });
 
 test("report the direct schedule obligation and the units it would move across", () => {
@@ -217,10 +239,18 @@ test("report the direct schedule obligation and the units it would move across",
   assert.equal(regionWitness.pivotUnit, 3);
   assert.equal(regionWitness.cause.kind, "linked-state");
   const { path } = regionWitness.cause;
-  assert.equal(path.root.unit, 2);
-  assert.equal(path.root.position, "would-be-crossed");
-  assert.deepEqual(path.steps.at(-1).node, { kind: "binding", address: { unit: 3, region: 4, index: 0 } });
-  assert.equal(regionWitness.subject.bindings[0].name, "table");
+  const table = { name: "table", address: { unit: 3, region: 4, index: 0 } };
+  assert.deepEqual(path, {
+    root: {
+      kind: "unit-capture",
+      unit: 1,
+      position: "would-be-crossed",
+      node: { kind: "binding", address: table.address },
+      capture: { kind: "binding", binding: table },
+    },
+    steps: [],
+  });
+  assert.deepEqual(regionWitness.subject.bindings, [table]);
   assert.ok(movedUnits.every(({ source, candidate }) => source.position > candidate.position));
   assert.ok(crossedUnits.every(({ source, candidate }) => source.position < candidate.position));
   for (const { source, candidate } of namedUnits) {
