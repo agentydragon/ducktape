@@ -28,6 +28,7 @@ import_order:
     - packages/math/range
     - packages/excalidraw/emitter
     - packages/excalidraw/element/typechecks
+    - packages/excalidraw/element/collision
     - packages/excalidraw/clipboard
     - packages/excalidraw/scene/shape
     - packages/utils/geometry/shape

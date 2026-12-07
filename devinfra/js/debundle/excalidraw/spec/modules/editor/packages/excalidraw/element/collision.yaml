@@ -1,0 +1,31 @@
+# Original home: packages/excalidraw/element/collision.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var selected = (element) => {
+        if (element.type === "arrow") return !1;
+        let isDraggableFromInside = EXPR;
+        return element.type === "line" || element.type === "freedraw"
+          ? isDraggableFromInside && EXPR(element.points)
+          : isDraggableFromInside || EXPR(element);
+      };
+    bindings:
+      - local: selected
+        name: shouldTestInside
+
+  - match: |
+      var selected = (hitArgs, elementsMap) =>
+        !hitElementItself(hitArgs) &&
+        !hitElementBoundText(
+          hitArgs.x,
+          hitArgs.y,
+          EXPR(hitArgs.element, elementsMap),
+        ) &&
+        hitElementBoundingBox(
+          hitArgs.x,
+          hitArgs.y,
+          hitArgs.element,
+          elementsMap,
+        );
+    bindings:
+      - local: selected
+        name: hitElementBoundingBoxOnly

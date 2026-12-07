@@ -196,6 +196,11 @@
   },
   {
     "chunk": "editor",
+    "owner": "packages/excalidraw/element/collision",
+    "units": [1152, 1155]
+  },
+  {
+    "chunk": "editor",
     "owner": "packages/excalidraw/scene/normalize",
     "units": [1339, 1340, 1341]
   },
