@@ -1,0 +1,292 @@
+# Esbuild namespace initializers, in the order used by the bundled editor controls.
+source_matches:
+  - match: |
+      var colorPickerReact = toESM(requireReact()),
+        colorInputReact = toESM(requireReact()),
+        eyeDropperReact = toESM(requireReact()),
+        eyeDropperReactDom = toESM(requireReactDom()),
+        uiAppstateReact = toESM(requireReact()),
+        useCreatePortalContainerReact = toESM(requireReact()),
+        useOutsideClickReact = toESM(requireReact()),
+        useStableReact = toESM(requireReact()),
+        eyeDropperJsx = toESM(requireJsxRuntime());
+      var colorInputJsx = toESM(requireJsxRuntime()),
+        propertiesPopoverReact = toESM(requireReact());
+      var islandReact = toESM(requireReact());
+      var islandJsx = toESM(requireJsxRuntime()),
+        propertiesPopoverJsx = toESM(requireJsxRuntime()),
+        colorPickerJsx = toESM(requireJsxRuntime()),
+        iconPickerReact = toESM(requireReact());
+    bindings:
+      - colorPickerReact
+      - colorInputReact
+      - eyeDropperReact
+      - eyeDropperReactDom
+      - uiAppstateReact
+      - useCreatePortalContainerReact
+      - useOutsideClickReact
+      - useStableReact
+      - eyeDropperJsx
+      - colorInputJsx
+      - propertiesPopoverReact
+      - islandReact
+
+  - match: |
+      var islandReact = toESM(requireReact());
+      var islandJsx = toESM(requireJsxRuntime()),
+        propertiesPopoverJsx = toESM(requireJsxRuntime()),
+        colorPickerJsx = toESM(requireJsxRuntime()),
+        iconPickerReact = toESM(requireReact());
+      var inlineIconJsx = toESM(requireJsxRuntime()),
+        collapsibleJsx = toESM(requireJsxRuntime()),
+        iconPickerJsx = toESM(requireJsxRuntime()),
+        fontPickerReact = toESM(requireReact());
+      var fontPickerListReact = toESM(requireReact());
+      var quickSearchReact = toESM(requireReact()),
+        quickSearchJsx = toESM(requireJsxRuntime());
+    bindings:
+      - islandJsx
+      - propertiesPopoverJsx
+      - colorPickerJsx
+      - iconPickerReact
+      - inlineIconJsx
+      - collapsibleJsx
+      - iconPickerJsx
+      - fontPickerReact
+      - fontPickerListReact
+
+  - match: |
+      var fontPickerListReact = toESM(requireReact());
+      var quickSearchReact = toESM(requireReact()),
+        quickSearchJsx = toESM(requireJsxRuntime());
+      var scrollableListReact = toESM(requireReact()),
+        scrollableListJsx = toESM(requireJsxRuntime()),
+        dropdownMenuGroupJsx = toESM(requireJsxRuntime()),
+        dropdownMenuItemReact = toESM(requireReact()),
+        dropdownMenuCommonReact = toESM(requireReact()),
+        dropdownMenuItemContentJsx = toESM(requireJsxRuntime()),
+        dropdownMenuItemJsx = toESM(requireJsxRuntime()),
+        fontPickerListJsx = toESM(requireJsxRuntime());
+      var fontPickerTriggerReact = toESM(requireReact()),
+        fontPickerTriggerJsx = toESM(requireJsxRuntime()),
+        fontPickerJsx = toESM(requireJsxRuntime()),
+        rangeReact = toESM(requireReact()),
+        rangeJsx = toESM(requireJsxRuntime()),
+        actionPropertiesJsx = toESM(requireJsxRuntime()),
+        tooltipReact = toESM(requireReact()),
+        tooltipJsx = toESM(requireJsxRuntime()),
+        actionCanvasJsx = toESM(requireJsxRuntime()),
+        actionFinalizeJsx = toESM(requireJsxRuntime()),
+        projectNameReact = toESM(requireReact()),
+        projectNameJsx = toESM(requireJsxRuntime()),
+        darkModeToggleJsx = toESM(requireJsxRuntime());
+      var checkboxItemJsx = toESM(requireJsxRuntime()),
+        actionExportJsx = toESM(requireJsxRuntime()),
+        actionMenuJsx = toESM(requireJsxRuntime()),
+        actionGroupJsx = toESM(requireJsxRuntime()),
+        avatarReact = toESM(requireReact());
+    bindings:
+      - quickSearchReact
+      - quickSearchJsx
+      - scrollableListReact
+      - scrollableListJsx
+      - dropdownMenuGroupJsx
+      - dropdownMenuItemReact
+      - dropdownMenuCommonReact
+      - dropdownMenuItemContentJsx
+      - dropdownMenuItemJsx
+      - fontPickerListJsx
+      - fontPickerTriggerReact
+      - fontPickerTriggerJsx
+      - fontPickerJsx
+      - rangeReact
+      - rangeJsx
+      - actionPropertiesJsx
+      - tooltipReact
+      - tooltipJsx
+      - actionCanvasJsx
+      - actionFinalizeJsx
+      - projectNameReact
+      - projectNameJsx
+      - darkModeToggleJsx
+
+  - match: |
+      var fontPickerTriggerReact = toESM(requireReact()),
+        fontPickerTriggerJsx = toESM(requireJsxRuntime()),
+        fontPickerJsx = toESM(requireJsxRuntime()),
+        rangeReact = toESM(requireReact()),
+        rangeJsx = toESM(requireJsxRuntime()),
+        actionPropertiesJsx = toESM(requireJsxRuntime()),
+        tooltipReact = toESM(requireReact()),
+        tooltipJsx = toESM(requireJsxRuntime()),
+        actionCanvasJsx = toESM(requireJsxRuntime()),
+        actionFinalizeJsx = toESM(requireJsxRuntime()),
+        projectNameReact = toESM(requireReact()),
+        projectNameJsx = toESM(requireJsxRuntime()),
+        darkModeToggleJsx = toESM(requireJsxRuntime());
+      var checkboxItemJsx = toESM(requireJsxRuntime()),
+        actionExportJsx = toESM(requireJsxRuntime()),
+        actionMenuJsx = toESM(requireJsxRuntime()),
+        actionGroupJsx = toESM(requireJsxRuntime()),
+        avatarReact = toESM(requireReact());
+      var avatarJsx = toESM(requireJsxRuntime());
+      var actionNavigateJsx = toESM(requireJsxRuntime()),
+        actionAlignJsx = toESM(requireJsxRuntime()),
+        actionDistributeJsx = toESM(requireJsxRuntime()),
+        hyperlinkReact = toESM(requireReact());
+      var hyperlinkJsx = toESM(requireJsxRuntime()),
+        actionLinkJsx = toESM(requireJsxRuntime()),
+        commandPaletteReact = toESM(requireReact());
+    bindings:
+      - checkboxItemJsx
+      - actionExportJsx
+      - actionMenuJsx
+      - actionGroupJsx
+      - avatarReact
+      - avatarJsx
+      - actionNavigateJsx
+      - actionAlignJsx
+      - actionDistributeJsx
+      - hyperlinkReact
+
+  - match: |
+      var actionNavigateJsx = toESM(requireJsxRuntime()),
+        actionAlignJsx = toESM(requireJsxRuntime()),
+        actionDistributeJsx = toESM(requireJsxRuntime()),
+        hyperlinkReact = toESM(requireReact());
+      var hyperlinkJsx = toESM(requireJsxRuntime()),
+        actionLinkJsx = toESM(requireJsxRuntime()),
+        commandPaletteReact = toESM(requireReact());
+      var dialogReact = toESM(requireReact()),
+        useCallbackRefStateReact = toESM(requireReact()),
+        modalReactDom = toESM(requireReactDom());
+      var modalReact = toESM(requireReact()),
+        modalJsx = toESM(requireJsxRuntime()),
+        libraryMenuReact = toESM(requireReact()),
+        libraryReact = toESM(requireReact()),
+        useLibraryItemSvgReact = toESM(requireReact()),
+        libraryMenuItemsReact = toESM(requireReact()),
+        stackReact = toESM(requireReact());
+      var stackJsx = toESM(requireJsxRuntime()),
+        libraryMenuBrowseButtonJsx = toESM(requireJsxRuntime());
+    bindings:
+      - hyperlinkJsx
+      - actionLinkJsx
+      - commandPaletteReact
+      - dialogReact
+      - useCallbackRefStateReact
+      - modalReactDom
+      - modalReact
+      - modalJsx
+      - libraryMenuReact
+      - libraryReact
+      - useLibraryItemSvgReact
+      - libraryMenuItemsReact
+      - stackReact
+
+  - match: |
+      var modalReact = toESM(requireReact()),
+        modalJsx = toESM(requireJsxRuntime()),
+        libraryMenuReact = toESM(requireReact()),
+        libraryReact = toESM(requireReact()),
+        useLibraryItemSvgReact = toESM(requireReact()),
+        libraryMenuItemsReact = toESM(requireReact()),
+        stackReact = toESM(requireReact());
+      var stackJsx = toESM(requireJsxRuntime()),
+        libraryMenuBrowseButtonJsx = toESM(requireJsxRuntime());
+      var libraryMenuControlButtonsJsx = toESM(requireJsxRuntime()),
+        libraryMenuHeaderContentReact = toESM(requireReact()),
+        transReact = toESM(requireReact()),
+        confirmDialogReactDom = toESM(requireReactDom());
+      var dialogActionButtonJsx = toESM(requireJsxRuntime()),
+        confirmDialogJsx = toESM(requireJsxRuntime()),
+        publishLibraryReact = toESM(requireReact());
+      var publishLibraryJsx = toESM(requireJsxRuntime());
+    bindings:
+      - stackJsx
+      - libraryMenuBrowseButtonJsx
+      - libraryMenuControlButtonsJsx
+      - libraryMenuHeaderContentReact
+      - transReact
+      - confirmDialogReactDom
+      - dialogActionButtonJsx
+      - confirmDialogJsx
+      - publishLibraryReact
+
+  - match: |
+      var dialogActionButtonJsx = toESM(requireJsxRuntime()),
+        confirmDialogJsx = toESM(requireJsxRuntime()),
+        publishLibraryReact = toESM(requireReact());
+      var publishLibraryJsx = toESM(requireJsxRuntime());
+      var dropdownMenuTriggerJsx = toESM(requireJsxRuntime()),
+        dropdownMenuSeparatorJsx = toESM(requireJsxRuntime());
+      var dropdownMenuContentReact = toESM(requireReact()),
+        dropdownMenuContentJsx = toESM(requireJsxRuntime()),
+        dropdownMenuItemLinkJsx = toESM(requireJsxRuntime()),
+        dropdownMenuItemCustomJsx = toESM(requireJsxRuntime()),
+        dropdownMenuUtilsReact = toESM(requireReact()),
+        dropdownMenuJsx = toESM(requireJsxRuntime());
+      var libraryMenuHeaderContentJsx = toESM(requireJsxRuntime()),
+        libraryMenuSectionReact = toESM(requireReact());
+    bindings:
+      - publishLibraryJsx
+      - dropdownMenuTriggerJsx
+      - dropdownMenuSeparatorJsx
+      - dropdownMenuContentReact
+      - dropdownMenuContentJsx
+      - dropdownMenuItemLinkJsx
+      - dropdownMenuItemCustomJsx
+      - dropdownMenuUtilsReact
+      - dropdownMenuJsx
+
+  - match: |
+      var dropdownMenuContentReact = toESM(requireReact()),
+        dropdownMenuContentJsx = toESM(requireJsxRuntime()),
+        dropdownMenuItemLinkJsx = toESM(requireJsxRuntime()),
+        dropdownMenuItemCustomJsx = toESM(requireJsxRuntime()),
+        dropdownMenuUtilsReact = toESM(requireReact()),
+        dropdownMenuJsx = toESM(requireJsxRuntime());
+      var libraryMenuHeaderContentJsx = toESM(requireJsxRuntime()),
+        libraryMenuSectionReact = toESM(requireReact());
+      var libraryUnitReact = toESM(requireReact()),
+        libraryUnitJsx = toESM(requireJsxRuntime()),
+        useTransitionReact = toESM(requireReact()),
+        libraryMenuSectionJsx = toESM(requireJsxRuntime()),
+        useScrollPositionReact = toESM(requireReact()),
+        useScrollPositionDebounce = toESM(requireDebounce()),
+        libraryMenuItemsJsx = toESM(requireJsxRuntime()),
+        libraryMenuJsx = toESM(requireJsxRuntime()),
+        dialogJsx = toESM(requireJsxRuntime()),
+        textFieldReact = toESM(requireReact());
+      var buttonJsx = toESM(requireJsxRuntime()),
+        textFieldJsx = toESM(requireJsxRuntime());
+      var commandPaletteFuzzy = toESM(requireFuzzy()),
+        actionsReact = toESM(requireReact());
+    bindings:
+      - libraryMenuHeaderContentJsx
+      - libraryMenuSectionReact
+      - libraryUnitReact
+      - libraryUnitJsx
+      - useTransitionReact
+      - libraryMenuSectionJsx
+      - useScrollPositionReact
+      - useScrollPositionDebounce
+      - libraryMenuItemsJsx
+      - libraryMenuJsx
+      - dialogJsx
+      - textFieldReact
+      - buttonJsx
+      - textFieldJsx
+
+  - match: |
+      var buttonJsx = toESM(requireJsxRuntime()),
+        textFieldJsx = toESM(requireJsxRuntime());
+      var commandPaletteFuzzy = toESM(requireFuzzy()),
+        actionsReact = toESM(requireReact());
+      var tunnelsReact = toESM(requireReact());
+      var tunnelRatReact = toESM(requireReact());
+    bindings:
+      - commandPaletteFuzzy
+      - actionsReact
+      - tunnelsReact
+      - tunnelRatReact

@@ -9,3 +9,26 @@ source_matches:
       }
     bindings:
       - identity
+
+  - match: |
+      var zustandReact = toESM(requireReact(), 1),
+        zustandSelector = toESM(requireSelector(), 1),
+        {useDebugValue: zustandUseDebugValue} = zustandReact.default,
+        {useSyncExternalStoreWithSelector: zustandUseSyncExternalStoreWithSelector} = zustandSelector.default,
+        didWarnAboutEqualityFn = !1, identity = arg => arg;
+      function useStore(api, selector = identity, equalityFn) {
+        STMT_LIST;
+      }
+    bindings:
+      - zustandReact
+      - zustandSelector
+      - zustandUseDebugValue
+      - zustandUseSyncExternalStoreWithSelector
+      - didWarnAboutEqualityFn
+      - local: useStore
+        name: useZustandStore
+
+  - match: |
+      var createImpl = AST_CONTAINS_STRING("[DEPRECATED] Passing a vanilla store will be unsupported in a future version. Instead use `import { useStore } from 'zustand'`."),
+        create = state => state ? createImpl(state) : createImpl;
+    bindings: [{ local: createImpl, name: createZustandImpl }, { local: create, name: createZustand }]

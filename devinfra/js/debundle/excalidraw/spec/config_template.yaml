@@ -220,8 +220,11 @@ import_order:
     - vendor/react_remove_scroll/dist/es2015/sidecar
     - vendor/react_remove_scroll/dist/es2015/combination
     - vendor/radix_ui/react_popover/v1_1_6/src/popover/runtime
+    - generated/interop/editor_controls
     - vendor/zustand/esm/vanilla
     - vendor/zustand/esm/index
+    - vendor/tunnel_rat/dist/index
+    - generated/interop/editor_panels
     - vendor/babel/runtime/helpers/esm/extends
     - vendor/radix_ui/primitive/v1_0_0/src/primitive
     - vendor/radix_ui/react_compose_refs/v1_0_0/src/composerefs
