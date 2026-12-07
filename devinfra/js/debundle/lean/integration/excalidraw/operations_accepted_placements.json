@@ -273,7 +273,9 @@
   {
     "chunk": "editor",
     "owner": "vendor/perfect-freehand/dist/esm/index",
-    "units": [308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 326, 329]
+    "units": [
+      308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330
+    ]
   },
   {
     "chunk": "editor",
@@ -1314,28 +1316,6 @@
     "chunk": "editor",
     "owner": "packages/excalidraw/data/image",
     "units": [19, 20, 21]
-  },
-  {
-    "chunk": "editor",
-    "owner": "vendor/open-color/open-color",
-    "units": [304]
-  },
-  {
-    "chunk": "editor",
-    "owner": "vendor/nanoid/index.browser",
-    "units": [305]
-  },
-  {
-    "chunk": "editor",
-    "owner": "vendor/perfect-freehand/dist/esm/index",
-    "units": [
-      308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330
-    ]
-  },
-  {
-    "chunk": "editor",
-    "owner": "vendor/fractional-indexing/src/index",
-    "units": [343, 344, 345, 346, 347, 348, 349, 350, 351, 352]
   },
   {
     "chunk": "editor",
