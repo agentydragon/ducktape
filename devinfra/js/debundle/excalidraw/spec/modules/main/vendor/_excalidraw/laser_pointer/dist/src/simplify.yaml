@@ -7,7 +7,7 @@ source_matches:
           last = points[points.length - 1],
           [maxDistance, maxIndex] = points.reduce(
             ([maxDistance, maxIndex], point, index) => {
-              let distance = distancePointToSegment(point, first, last);
+              let distance = laserPointerDistancePointToSegment(point, first, last);
               return distance > maxDistance ? [distance, index] : [maxDistance, maxIndex];
             },
             [0, -1],
@@ -15,10 +15,12 @@ source_matches:
         if (maxDistance >= epsilon) {
           let maxIndexPoint = points[maxIndex];
           return [
-            ...douglasPeucker([ARRAY_ELEMENTS], epsilon).slice(0, -1),
+            ...laserPointerDouglasPeucker([ARRAY_ELEMENTS], epsilon).slice(0, -1),
             maxIndexPoint,
-            ...douglasPeucker([ARRAY_ELEMENTS], epsilon).slice(1),
+            ...laserPointerDouglasPeucker([ARRAY_ELEMENTS], epsilon).slice(1),
           ];
         } else return [first, last];
       }
-    bindings: [douglasPeucker]
+    bindings:
+      - local: douglasPeucker
+        name: laserPointerDouglasPeucker

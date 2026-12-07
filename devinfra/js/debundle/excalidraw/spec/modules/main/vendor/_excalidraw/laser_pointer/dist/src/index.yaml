@@ -12,5 +12,7 @@ source_matches:
       var laserPointerExports = {};
       defineExport(laserPointerExports, "LaserPointer", EXPR);
     bindings:
-      - defineExport
-      - laserPointerExports
+      - local: defineExport
+        name: laserPointerDefineExport
+      - local: laserPointerExports
+        name: laserPointerExports

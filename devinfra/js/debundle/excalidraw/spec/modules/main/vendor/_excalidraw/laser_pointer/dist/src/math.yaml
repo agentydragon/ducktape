@@ -4,25 +4,33 @@ source_matches:
       function add([ax, ay, ar], [bx, by, br]) {
         return [ax + bx, ay + by, ar + br];
       }
-    bindings: [add]
+    bindings:
+      - local: add
+        name: laserPointerAdd
 
   - match: |
       function sub([ax, ay, ar], [bx, by, br]) {
         return [ax - bx, ay - by, ar - br];
       }
-    bindings: [sub]
+    bindings:
+      - local: sub
+        name: laserPointerSub
 
   - match: |
       function smul([x, y, r], scalar) {
         return [x * scalar, y * scalar, r * scalar];
       }
-    bindings: [smul]
+    bindings:
+      - local: smul
+        name: laserPointerSmul
 
   - match: |
       function norm([x, y, r]) {
         return [x / Math.sqrt(x ** 2 + y ** 2), y / Math.sqrt(x ** 2 + y ** 2), r];
       }
-    bindings: [norm]
+    bindings:
+      - local: norm
+        name: laserPointerNorm
 
   - match: |
       function rot([x, y, r], radians) {
@@ -32,13 +40,17 @@ source_matches:
           r,
         ];
       }
-    bindings: [rot]
+    bindings:
+      - local: rot
+        name: laserPointerRot
 
   - match: |
       function plerp(a, b, t) {
-        return add(a, smul(sub(b, a), t));
+        return laserPointerAdd(a, laserPointerSmul(laserPointerSub(b, a), t));
       }
-    bindings: [plerp]
+    bindings:
+      - local: plerp
+        name: laserPointerPlerp
 
   - match: |
       function angle(point, point1, point2) {
@@ -47,45 +59,60 @@ source_matches:
           Math.atan2(point1[1] - point[1], point1[0] - point[0])
         );
       }
-    bindings: [angle]
+    bindings:
+      - local: angle
+        name: laserPointerAngle
 
   - match: |
       function normAngle(radians) {
         return Math.atan2(Math.sin(radians), Math.cos(radians));
       }
-    bindings: [normAngle]
+    bindings:
+      - local: normAngle
+        name: laserPointerNormAngle
 
   - match: |
       function mag([x, y]) {
         return Math.sqrt(x ** 2 + y ** 2);
       }
-    bindings: [mag]
+    bindings:
+      - local: mag
+        name: laserPointerMag
 
   - match: |
       function dist([ax, ay], [bx, by]) {
         return Math.sqrt((bx - ax) ** 2 + (by - ay) ** 2);
       }
-    bindings: [dist]
+    bindings:
+      - local: dist
+        name: laserPointerDist
 
   - match: |
       function runLength(points) {
         if (points.length < 2) return 0;
         let length = 0;
-        for (let i = 1; i <= points.length - 1; i++) length += dist(points[i - 1], points[i]);
+        for (let i = 1; i <= points.length - 1; i++)
+          length += laserPointerDist(points[i - 1], points[i]);
         return EXPR;
       }
-    bindings: [runLength]
+    bindings:
+      - local: runLength
+        name: laserPointerRunLength
 
   - match: |
       var clamp = (value, minimum, maximum) => Math.max(minimum, Math.min(maximum, value));
-    bindings: [clamp]
+    bindings:
+      - local: clamp
+        name: laserPointerClamp
 
   - match: |
       function distancePointToSegment(point, start, end) {
-        let segmentLength = dist(start, end);
-        if (segmentLength === 0) return dist(point, start);
-        let fraction = clamp(EXPR, 0, 1),
+        let segmentLength = laserPointerDist(start, end);
+        if (segmentLength === 0) return laserPointerDist(point, start);
+        let fraction = laserPointerClamp(EXPR, 0, 1),
           closestPoint = [EXPR, EXPR, point[2]];
-        return dist(closestPoint, point);
+        return laserPointerDist(closestPoint, point);
       }
-    bindings: [distancePointToSegment]
+    bindings:
+      - local: distancePointToSegment
+        name: laserPointerDistancePointToSegment
