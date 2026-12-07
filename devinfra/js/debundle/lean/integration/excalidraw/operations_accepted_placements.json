@@ -201,6 +201,21 @@
   },
   {
     "chunk": "editor",
+    "owner": "packages/excalidraw/data/restore",
+    "units": [1584, 1593, 1594]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/data/blob",
+    "units": [1753, 1768]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/data/transform",
+    "units": [1461]
+  },
+  {
+    "chunk": "editor",
     "owner": "packages/excalidraw/scene/shape",
     "units": [1237, 1238, 1239, 1240]
   },

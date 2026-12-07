@@ -34,6 +34,8 @@ import_order:
     - packages/excalidraw/element/bounds
     - packages/excalidraw/scene/scroll
     - packages/excalidraw/scene/normalize
+    - packages/excalidraw/data/restore
+    - packages/excalidraw/data/blob
     - packages/excalidraw/data/encode
     - packages/excalidraw/renderer/renderelement
     - packages/math/angle
@@ -80,6 +82,7 @@ import_order:
     - packages/excalidraw/components/dialog
     - packages/excalidraw/deburr
     - packages/excalidraw/history
+    - packages/excalidraw/data/transform
     - packages/excalidraw/i18n
     - packages/excalidraw/gesture
     - packages/excalidraw/scene/scrollbars
