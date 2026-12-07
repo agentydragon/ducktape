@@ -113,6 +113,7 @@ class CentralSampler(Construct):
             executor_cleanup_timeout_seconds=props.executor_cleanup_timeout_seconds,
             interrupt_cleanup_timeout_seconds=props.interrupt_cleanup_timeout_seconds,
             history_export_timeout_seconds=props.history_export_timeout_seconds,
+            effect_journal_timeout_seconds=props.effect_journal_timeout_seconds,
             executor_initialize_timeout_seconds=props.executor_initialize_timeout_seconds,
             executor_reconnect_timeout_seconds=props.executor_reconnect_timeout_seconds,
             provider_response_header_timeout_seconds=props.provider_response_header_timeout_seconds,
