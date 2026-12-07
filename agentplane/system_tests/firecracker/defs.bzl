@@ -1,6 +1,6 @@
 """Firecracker acceptance with retained K3s or an explicitly discarded cold baseline."""
 
-load("//agentplane/system_tests/k3s:defs.bzl", "GENERIC_DEVICE_PLUGIN_IMAGE", "K3S_BINARY", "K3S_BINARY_RLOCATION", "K3S_TAGS", "KVM_EXEC_PROPERTIES", "k3s_recycling_key")
+load("//agentplane/system_tests/k3s:defs.bzl", "GENERIC_DEVICE_PLUGIN_IMAGE", "K3S_BINARY", "K3S_BINARY_RLOCATION", "K3S_TAGS", "KVM_EXEC_PROPERTIES", "PKI_INSTALL_DATA", "PKI_INSTALL_ENV", "k3s_recycling_key")
 load("//devinfra/python:defs.bzl", "py_test")
 
 def firecracker_test(name, recycle, pool = "kvm-vm", tags = []):
@@ -11,18 +11,14 @@ def firecracker_test(name, recycle, pool = "kvm-vm", tags = []):
         srcs = ["//agentplane/system_tests/suites:test_firecracker.py"],
         main = "//agentplane/system_tests/suites:test_firecracker.py",
         args = ["-o", "junit_duration_report=call", "--durations=0"] + ([] if recycle else ["--discard-recycled-runner"]),
-        data = [
+        data = PKI_INSTALL_DATA + [
             "//agentplane/system_tests/k3s:recycling_data_disk",
             K3S_BINARY,
             "//agentplane/system_tests/suites:firecracker_image_manifest",
-            "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
             "//agentplane/system_tests/suites:firecracker_manifests.json",
-            "@cert_manager_v1_21_3_release//file",
         ],
-        env = {
+        env = PKI_INSTALL_ENV | {
             "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
-            "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
-            "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
             "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:firecracker_manifests.json)",
             "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:firecracker_image_manifest)",
             "KVM_DEVICE_PLUGIN_IMAGE": GENERIC_DEVICE_PLUGIN_IMAGE["@generic_device_plugin_linux_amd64"],

@@ -1,6 +1,6 @@
 """VM Sandbox scenarios on hosted KVM or managed QEMU emulation."""
 
-load("//agentplane/system_tests/k3s:defs.bzl", "K3S_BINARY", "K3S_BINARY_RLOCATION", "K3S_PERSISTENCE_PROPERTIES", "K3S_TAGS", "KVM_EXEC_PROPERTIES", "k3s_recycling_key")
+load("//agentplane/system_tests/k3s:defs.bzl", "K3S_BINARY", "K3S_BINARY_RLOCATION", "K3S_PERSISTENCE_PROPERTIES", "K3S_TAGS", "KVM_EXEC_PROPERTIES", "PKI_INSTALL_DATA", "PKI_INSTALL_ENV", "k3s_recycling_key")
 load("//devinfra/python:defs.bzl", "py_test")
 
 def vm_test(
@@ -71,19 +71,15 @@ def vm_test(
             "junit_duration_report=call",
             "--durations=0",
         ],
-        data = [
+        data = PKI_INSTALL_DATA + [
             K3S_BINARY,
-            "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
             image_manifest,
             manifests,
-            "@cert_manager_v1_21_3_release//file",
             "@kubevirt_operator_bundle//file",
             "@kyverno_install//file",
         ] + (["//agentplane/system_tests/k3s:recycling_data_disk"] if recycle else []) + guest_root_data,
-        env = {
+        env = PKI_INSTALL_ENV | {
             "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
-            "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
-            "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
             "K3S_FIXTURE_RLOCATION": "$(rlocationpath %s)" % manifests,
             "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath %s)" % image_manifest,
             "KUBEVIRT_OPERATOR_RLOCATION": "$(rlocationpath @kubevirt_operator_bundle//file)",
