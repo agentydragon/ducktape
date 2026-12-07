@@ -112,9 +112,7 @@ func (f fixture) get(t *testing.T, id uuid.UUID) Subscription {
 
 func (f fixture) exec(t *testing.T, query string, args ...any) {
 	t.Helper()
-	if _, err := f.db.ExecContext(t.Context(), query, args...); err != nil {
-		t.Fatal(err)
-	}
+	postgres.Exec(t, f.db, query, args...)
 }
 
 func (f fixture) count(t *testing.T, query string, args ...any) int {

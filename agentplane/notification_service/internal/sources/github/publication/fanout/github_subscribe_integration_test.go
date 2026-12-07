@@ -10,18 +10,8 @@ import (
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
-	"github.com/lib/pq"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
-
-// requireConstraint requires err to be the database refusing a row for the named constraint, or for any constraint
-// of the code.
-func requireConstraint(t *testing.T, err error, code pq.ErrorCode, constraint string) {
-	t.Helper()
-	var refused *pq.Error
-	if !errors.As(err, &refused) || refused.Code != code || (constraint != "" && refused.Constraint != constraint) {
-		t.Fatalf("error = %v, want %s %q", err, code.Name(), constraint)
-	}
-}
 
 func (g githubFixture) creation(source githubmodel.Source, key string) sourceadapter.Subscribe {
 	return sourceadapter.Subscribe{SessionID: g.sessionID, IdempotencyKey: key, Source: sourceadapter.WrapGitHubSource(source), LifetimeDays: 7}
@@ -91,9 +81,9 @@ func TestSubscriptionsShareTheRowsOfTheirGrantAndSubject(t *testing.T) {
 
 	// A subscription cannot claim a subject or a grant that does not exist.
 	_, err := g.db.ExecContext(t.Context(), `UPDATE subscription SET github_subject_key = '999' WHERE id = $1`, first.ID)
-	requireConstraint(t, err, "23503", "subscription_github_subject")
+	postgres.RequireConstraint(t, err, "23503", "subscription_github_subject")
 	_, err = g.db.ExecContext(t.Context(), `UPDATE subscription SET github_installation_id = 999 WHERE id = $1`, first.ID)
-	requireConstraint(t, err, "23503", "subscription_github_access")
+	postgres.RequireConstraint(t, err, "23503", "subscription_github_access")
 }
 
 func TestAGitHubSubscriptionStartsAtTheNewestDelivery(t *testing.T) {
@@ -117,7 +107,7 @@ func TestGitHubSubscriptionStateIsSourceSpecific(t *testing.T) {
 	subscription := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
 	for _, column := range []string{"actions_after_sequence = 0", "github_start_position = NULL", "github_app_id = NULL"} {
 		_, err := g.db.ExecContext(t.Context(), `UPDATE subscription SET `+column+` WHERE id = $1`, subscription.ID)
-		requireConstraint(t, err, "23514", "subscription_typed_source_state")
+		postgres.RequireConstraint(t, err, "23514", "subscription_typed_source_state")
 	}
 }
 

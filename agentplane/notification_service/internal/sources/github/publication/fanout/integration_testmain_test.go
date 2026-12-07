@@ -62,9 +62,7 @@ func fixtureForDatabase(t *testing.T, db *sql.DB, databaseURL string, quotas sub
 
 func (f fixture) exec(t *testing.T, query string, args ...any) {
 	t.Helper()
-	if _, err := f.db.ExecContext(t.Context(), query, args...); err != nil {
-		t.Fatal(err)
-	}
+	postgres.Exec(t, f.db, query, args...)
 }
 
 func (f fixture) count(t *testing.T, query string, args ...any) int {

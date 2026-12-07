@@ -318,6 +318,15 @@ func Exec(t testing.TB, db *sql.DB, query string, args ...any) {
 	}
 }
 
+// RequireConstraint checks that PostgreSQL refused a write for the expected constraint.
+func RequireConstraint(t testing.TB, err error, code pq.ErrorCode, constraint string) {
+	t.Helper()
+	var refused *pq.Error
+	if !errors.As(err, &refused) || refused.Code != code || refused.Constraint != constraint {
+		t.Fatalf("error = %v, want %s %q", err, code.Name(), constraint)
+	}
+}
+
 // Count runs a query that selects one integer, and returns it.
 func Count(t testing.TB, db *sql.DB, query string, args ...any) int {
 	t.Helper()

@@ -56,9 +56,7 @@ func (g fixture) subject(t *testing.T, number int64) SubjectKey {
 
 func (g fixture) exec(t *testing.T, query string, args ...any) {
 	t.Helper()
-	if _, err := g.db.ExecContext(t.Context(), query, args...); err != nil {
-		t.Fatal(err)
-	}
+	postgres.Exec(t, g.db, query, args...)
 }
 
 func (g fixture) count(t *testing.T, query string, args ...any) int64 {

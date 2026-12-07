@@ -181,9 +181,7 @@ func (h *harness) restart() {
 
 func (h *harness) exec(query string, args ...any) {
 	h.t.Helper()
-	if _, err := h.db.ExecContext(h.t.Context(), query, args...); err != nil {
-		h.t.Fatal(err)
-	}
+	postgres.Exec(h.t, h.db, query, args...)
 }
 
 func (h *harness) count(query string, args ...any) int {

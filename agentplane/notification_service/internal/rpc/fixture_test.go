@@ -424,9 +424,7 @@ func (s testServer) recreateSandbox(t *testing.T) {
 
 func (s testServer) exec(t *testing.T, query string, args ...any) {
 	t.Helper()
-	if _, err := s.db.ExecContext(t.Context(), query, args...); err != nil {
-		t.Fatal(err)
-	}
+	postgres.Exec(t, s.db, query, args...)
 }
 
 // record sets the subscription's Action source as read through the given sequence.

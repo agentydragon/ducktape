@@ -30,7 +30,6 @@ go_test(
     srcs = [
         "actions_integration_test.go",
         "claims_integration_test.go",
-        "constraints_integration_test.go",
         "creation_contract_integration_test.go",
         "integration_testmain_test.go",
         "status_integration_test.go",

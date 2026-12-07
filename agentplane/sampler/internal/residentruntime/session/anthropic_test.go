@@ -27,8 +27,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
-	"github.com/lib/pq"
 )
 
 func TestAnthropicStreamPersistsNativeHistoryObservationsWithSourceLinks(t *testing.T) {
@@ -149,10 +149,7 @@ func TestAnthropicRequestLoggingFailurePreventsDispatch(t *testing.T) {
 	codeHost, _ := newFakeCodeModeManager(t)
 	runtime := &Driver{store: store, settings: settings, providerClients: samplersettings.NewProviderClients(settings.Connections), codeHost: codeHost, slot: testSlot{}}
 	_, dispatchErr := runtime.advance(t.Context(), owner, nil, session)
-	var constraint *pq.Error
-	if !errors.As(dispatchErr, &constraint) || constraint.Code != "23514" || constraint.Constraint != "reject_test_intent" {
-		t.Fatalf("expected the injected intent-journal constraint failure, got %v", dispatchErr)
-	}
+	postgres.RequireConstraint(t, dispatchErr, "23514", "reject_test_intent")
 	if requests.Load() != 0 {
 		t.Fatal("provider was called before request evidence committed")
 	}

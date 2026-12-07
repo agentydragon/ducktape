@@ -43,9 +43,9 @@ func TestSubscriptionCreationUsesTypedStorageAndEnforcesConstraints(t *testing.T
 		t.Fatalf("rows after replay = %d, want one", got)
 	}
 	_, err = g.db.ExecContext(t.Context(), `UPDATE subscription SET source_provider = 'unknown' WHERE id = $1`, subscription.ID)
-	requireConstraint(t, err, "23514", "subscription_source_provider")
+	postgres.RequireConstraint(t, err, "23514", "subscription_source_provider")
 	_, err = g.db.ExecContext(t.Context(), `UPDATE subscription SET actions_after_sequence = NULL WHERE id = $1`, subscription.ID)
-	requireConstraint(t, err, "23514", "subscription_typed_source_state")
+	postgres.RequireConstraint(t, err, "23514", "subscription_typed_source_state")
 }
 
 func assertColumnExists(t *testing.T, db *sql.DB, table, column string, want bool) {

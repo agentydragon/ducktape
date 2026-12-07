@@ -144,9 +144,7 @@ func TestDispatcherNumericRetirementPreservesEvidenceAndVersions(t *testing.T) {
 		t.Fatalf("legacy write after cleanup returned %v, want undefined_column", err)
 	}
 	_, err = db.ExecContext(t.Context(), `UPDATE session SET state_value=0 WHERE session_id='retained-session'`)
-	if !errors.As(err, &pgErr) || pgErr.Code != "23514" || pgErr.Constraint != "session_materialization_state" {
-		t.Fatalf("invalid materialization after cleanup returned %v", err)
-	}
+	postgres.RequireConstraint(t, err, "23514", "session_materialization_state")
 	if err := Up(t.Context(), db); err != nil {
 		t.Fatal("repeat cleanup:", err)
 	}
