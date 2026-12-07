@@ -16,3 +16,22 @@
       against keeping the field on `GetRules`: a separate RPC gives the CLI a stable,
       discoverable surface and lets the rules API stay about rules; the cost is a new method and
       authorization entry for data the rules call already returns.
+
+## Improve GitHub stack test coverage and reuse
+
+- [ ] Extend the [proxy test harness](internal/proxy/protocol_rules_test.go) with a fake HTTPS
+      GitHub server for stack operations. Drive list, get, create, and append through the proxy
+      with [go-github v93](https://github.com/google/go-github/blob/v93.0.0/github/pulls_stacks.go),
+      which Notifications already uses. Check credential substitution on lookups and allowed
+      writes, and verify that a denied append to a stack with an ineligible existing member sends
+      no write upstream. Use the same SDK for a live smoke test when a suitable grant is available.
+- [ ] Evaluate reusing go-github response types for stack and PR lookups if they simplify decoding
+      without weakening fail-closed checks. Keep the proxy's route allowlist, strict write-body
+      validation, and bounded lookup transport that does not follow redirects. Share response
+      fixtures or schema helpers with [Notifications](../notification_service/docs/architecture.md)
+      where the tests overlap; keep GitHub App authentication and egress credential substitution
+      separate.
+- [ ] Consider a shared read-side GitHub mirror if consumers duplicate polling or encounter rate
+      limits. Start by evaluating Notifications' existing observations, including their access
+      scope and freshness. Keep live GitHub lookups for stack-write authorization so stale
+      membership, PR state, or auto-merge settings cannot authorize a write.
