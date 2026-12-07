@@ -90,7 +90,9 @@ private theorem parentDecl_local (n : Nat) (hm : plainClassMembers ms = true)
       | succ k =>
         cases k with
         | zero => exact local_outOfFuel
-        | succ k => exact local_finishDerived_plain _ _ _ _ _ hm
+        | succ k =>
+          exact local_finishDerived_plain (k + 1) env name false ms (ctor, some proto) none hm
+            (fun _ => local_pure ())
     · intro v
       exact (local_writeVar hx v).bind' fun _ => local_pure _
 

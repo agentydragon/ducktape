@@ -286,6 +286,26 @@ theorem ClassBinding.transfer {cell : Addr} {s t : State W} (h : ClassBinding ce
   exact ⟨a, p, f, env, fields, m, by simpa only [State.cellAt, cells] using b, region, kind,
     o, by simpa only [State.objAt, region, heap] using obj, code, prototype⟩
 
+/-- A successful `var` declaration writes the constructor to an existing mutable binding. -/
+theorem classVar_origin {n id : Nat} {env : Env} {x : Name} {name : DisplayName}
+    {self : Bool} {ctor : Func} {ms : List ClassMember} (hm : heritageMembers ms = true)
+    (kind : ctor.kind = .classCtor) (home : ∀ c, env.vars.lookup x = some c → c.region = id + 1)
+    {s t : State W} {flow : Flow}
+    (h : runUnit n env id (.decl .var x (.cls name self ctor ms)) s = .ok flow t) :
+    ∃ cell, env.vars.lookup x = some cell ∧ cell.region = id + 1 ∧ ClassBinding cell t := by
+  obtain ⟨u, hexec, rfl⟩ := runUnit_ok h
+  cases n with
+  | zero => cases hexec
+  | succ n =>
+    unfold execStmt at hexec
+    obtain ⟨v, mid, hc, hwrite⟩ := bind_ok hexec
+    obtain ⟨_, _, hw, hresult⟩ := bind_ok hwrite
+    cases hresult
+    obtain ⟨a, p, closed, rfl, region, o, atObj, code, descriptor⟩ := evalExpr_class_origin hm hc
+    obtain ⟨cell, hl, binding, heap⟩ := writeVar_origin hw
+    exact ⟨cell, hl, home _ hl, a, p, ctor, closed, [], true, binding, region.trans (home _ hl).symm,
+      kind, o, by simpa only [State.objAt, heap] using atObj, code, descriptor⟩
+
 /-- A successful class initializer certifies the descriptor in the reached heap. -/
 theorem classBinding_origin {n id : Nat} {env : Env} {x : Name} {name : DisplayName}
     {self : Bool} {ctor : Func} {ms : List ClassMember} {cell : Addr}
