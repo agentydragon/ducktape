@@ -1,0 +1,52 @@
+# Upstream owner: packages/excalidraw/components/hyperlink/Hyperlink.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var POPUP_WIDTH = 380;
+    bindings:
+      - local: POPUP_WIDTH
+        name: POPUP_WIDTH
+
+  - match: |
+      var POPUP_HEIGHT = 42;
+    bindings:
+      - local: POPUP_HEIGHT
+        name: POPUP_HEIGHT
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        POPUP_HEIGHT = 42,
+        POPUP_PADDING = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: POPUP_PADDING
+        name: POPUP_PADDING
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        POPUP_PADDING = 5,
+        SPACE_BOTTOM = 85,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: SPACE_BOTTOM
+        name: SPACE_BOTTOM
+
+  - match: |
+      var AUTO_HIDE_TIMEOUT = 500;
+    bindings:
+      - local: AUTO_HIDE_TIMEOUT
+        name: AUTO_HIDE_TIMEOUT
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        embeddableLinkCache = EXPR,
+        Hyperlink = AST_CONTAINS_STRING("popup-ui"),
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: embeddableLinkCache
+        name: embeddableLinkCache
+
+  - match: |
+      var getContextMenuLabel = AST_CONTAINS_STRING("labels.link.edit");
+    bindings:
+      - local: getContextMenuLabel
+        name: getContextMenuLabel

@@ -1,0 +1,22 @@
+# Upstream owner: packages/excalidraw/components/UserList.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        DEFAULT_MAX_AVATARS = EXPR,
+        SHOW_COLLABORATORS_FILTER_AT = 8,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: DEFAULT_MAX_AVATARS
+        name: DEFAULT_MAX_AVATARS
+
+  - match: |
+      var SHOW_COLLABORATORS_FILTER_AT = 8;
+    bindings:
+      - local: SHOW_COLLABORATORS_FILTER_AT
+        name: SHOW_COLLABORATORS_FILTER_AT
+
+  - match: |
+      var collaboratorComparatorKeys = AST_CONTAINS_STRING("isMuted");
+    bindings:
+      - local: collaboratorComparatorKeys
+        name: collaboratorComparatorKeys

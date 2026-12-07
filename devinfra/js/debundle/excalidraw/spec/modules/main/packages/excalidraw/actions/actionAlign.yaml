@@ -1,0 +1,20 @@
+# Upstream owner: packages/excalidraw/actions/actionAlign.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        alignActionsPredicate = (appState, app) => { STMT_LIST; },
+        alignSelectedElements = EXPR,
+        actionAlignTop = AST_CONTAINS_STRING("start"),
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: alignActionsPredicate
+        name: alignActionsPredicate
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        alignSelectedElements = (elements, appState, app, alignment) => { STMT_LIST; },
+        actionAlignTop = AST_CONTAINS_STRING("alignTop"),
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: alignSelectedElements
+        name: alignSelectedElements

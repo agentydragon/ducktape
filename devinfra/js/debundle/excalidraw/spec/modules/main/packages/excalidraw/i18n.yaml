@@ -6,3 +6,17 @@ source_matches:
   - match: |
       var TEST_LANG_CODE = "__test__";
     bindings: [TEST_LANG_CODE]
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        COMPLETION_THRESHOLD = EXPR,
+        defaultLang = {code:"en",label:"English"},
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: COMPLETION_THRESHOLD
+        name: COMPLETION_THRESHOLD
+
+  - match: |
+      var findPartsForData = (data, parts) => { STMT_LIST; if(typeof data=="string")return data; };
+    bindings:
+      - local: findPartsForData
+        name: findPartsForData

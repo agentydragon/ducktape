@@ -1,0 +1,22 @@
+# Upstream owner: packages/excalidraw/components/CommandPalette/CommandPalette.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DEFAULT_CATEGORIES = AST_CONTAINS_STRING("Links");
+    bindings:
+      - local: DEFAULT_CATEGORIES
+        name: DEFAULT_CATEGORIES
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        DEFAULT_CATEGORIES = AST_CONTAINS_STRING("Links"),
+        getCategoryOrder = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: getCategoryOrder
+        name: getCategoryOrder
+
+  - match: |
+      var isCommandPaletteToggleShortcut = event=>!event.altKey&&event[KEYS.CTRL_OR_CMD]&&(event.shiftKey&&event.key.toLowerCase()===KEYS.P||event.key===KEYS.SLASH);
+    bindings:
+      - local: isCommandPaletteToggleShortcut
+        name: isCommandPaletteToggleShortcut

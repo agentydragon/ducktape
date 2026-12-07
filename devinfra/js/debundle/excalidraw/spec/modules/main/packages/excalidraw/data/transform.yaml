@@ -6,3 +6,32 @@ source_matches:
         height: 0
       };
     bindings: [DEFAULT_LINEAR_ELEMENT_PROPS]
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        DEFAULT_LINEAR_ELEMENT_PROPS = {width:100,height:0},
+        DEFAULT_DIMENSION = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: DEFAULT_DIMENSION
+        name: DEFAULT_DIMENSION
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        bindTextToContainer = EXPR,
+        bindLinearElementToElement = AST_CONTAINS_STRING("Unhandled element end type \""),
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: bindTextToContainer
+        name: bindTextToContainer
+
+  - match: |
+      var bindLinearElementToElement = AST_CONTAINS_STRING("Unhandled element end type \"");
+    bindings:
+      - local: bindLinearElementToElement
+        name: bindLinearElementToElement
+
+  - match: |
+      var ElementStore = AST_CONTAINS_STRING("getElementsMap");
+    bindings:
+      - local: ElementStore
+        name: ElementStore

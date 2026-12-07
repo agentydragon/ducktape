@@ -1,0 +1,25 @@
+# Upstream owner: packages/excalidraw/components/Trans.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var SPLIT_REGEX = /({{[\w-]+}})|(<[\w-]+>)|(<\/[\w-]+>)/g;
+    bindings:
+      - local: SPLIT_REGEX
+        name: SPLIT_REGEX
+
+  - match: |
+      var KEY_REGEXP = /{{([\w-]+)}}/;
+    bindings:
+      - local: KEY_REGEXP
+        name: KEY_REGEXP
+
+  - match: |
+      var TAG_START_REGEXP = /<([\w-]+)>/;
+    bindings:
+      - local: TAG_START_REGEXP
+        name: TAG_START_REGEXP
+
+  - match: |
+      var TAG_END_REGEXP = /<\/([\w-]+)>/;
+    bindings:
+      - local: TAG_END_REGEXP
+        name: TAG_END_REGEXP

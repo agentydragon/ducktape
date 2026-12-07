@@ -1,0 +1,22 @@
+# Upstream owner: packages/excalidraw/actions/actionCanvas.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var zoomValueToFitBoundsOnViewport = (bounds, viewportDimensions, viewportZoomFactor=1) => { STMT_LIST; };
+    bindings:
+      - local: zoomValueToFitBoundsOnViewport
+        name: zoomValueToFitBoundsOnViewport
+
+  - match: |
+      var zoomToFitBounds = AST_CONTAINS_STRING("floor");
+    bindings:
+      - local: zoomToFitBounds
+        name: zoomToFitBounds
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        zoomToFitBounds = AST_CONTAINS_STRING("floor"),
+        zoomToFit = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: zoomToFit
+        name: zoomToFit

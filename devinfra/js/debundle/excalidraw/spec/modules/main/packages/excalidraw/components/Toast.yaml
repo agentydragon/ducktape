@@ -1,0 +1,7 @@
+# Upstream owner: packages/excalidraw/components/Toast.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DEFAULT_TOAST_TIMEOUT = 5e3;
+    bindings:
+      - local: DEFAULT_TOAST_TIMEOUT
+        name: DEFAULT_TOAST_TIMEOUT

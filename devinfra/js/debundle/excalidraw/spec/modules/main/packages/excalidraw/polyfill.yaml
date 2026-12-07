@@ -1,0 +1,19 @@
+# Upstream owner: packages/excalidraw/polyfill.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        polyfill = () => { STMT_LIST; },
+        polyfill_default = polyfill,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: polyfill
+        name: polyfill
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        polyfill = () => { STMT_LIST; },
+        polyfill_default = polyfill,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: polyfill_default
+        name: polyfill_default

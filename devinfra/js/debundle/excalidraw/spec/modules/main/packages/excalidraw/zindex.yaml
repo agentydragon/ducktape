@@ -6,3 +6,89 @@ source_matches:
     bindings:
       - local: selected
         name: isOfTargetFrame
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getIndicesToMove = EXPR,
+        toContiguousGroups = (array) => { let cursor=0; STMT_LIST; },
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: getIndicesToMove
+        name: getIndicesToMove
+
+  - match: |
+      var toContiguousGroups = (array) => { let cursor=0; STMT_LIST; };
+    bindings:
+      - local: toContiguousGroups
+        name: toContiguousGroups
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        toContiguousGroups = (array) => { let cursor=0; STMT_LIST; },
+        getTargetIndexAccountingForBinding = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: getTargetIndexAccountingForBinding
+        name: getTargetIndexAccountingForBinding
+
+  - match: |
+      var getContiguousFrameRangeElements = (allElements, frameId) => { let rangeStart=-1,rangeEnd=-1; STMT_LIST; };
+    bindings:
+      - local: getContiguousFrameRangeElements
+        name: getContiguousFrameRangeElements
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getContiguousFrameRangeElements = (allElements, frameId) => { let rangeStart=-1,rangeEnd=-1; STMT_LIST; },
+        getTargetIndex = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: getTargetIndex
+        name: getTargetIndex
+
+  - match: |
+      var getTargetElementsMap = (elements,indices)=>indices.reduce((acc,index)=>{let element=elements[index];return acc.set(element.id,element),acc},new Map);
+    bindings:
+      - local: getTargetElementsMap
+        name: getTargetElementsMap
+
+  - match: |
+      var shiftElementsByOne = (elements, appState, direction) => { let indicesToMove=getIndicesToMove(elements,appState),targetElementsMap=getTargetElementsMap(elements,indicesToMove),groupedIndices=toContiguousGroups(indicesToMove); STMT_LIST; };
+    bindings:
+      - local: shiftElementsByOne
+        name: shiftElementsByOne
+
+  - match: |
+      var shiftElementsToEnd = (elements, appState, direction, containingFrame, elementsToBeMoved) => { STMT_LIST; return syncMovedIndices(nextElements,targetElementsMap),nextElements; };
+    bindings:
+      - local: shiftElementsToEnd
+        name: shiftElementsToEnd
+
+  - match: |
+      function shiftElementsAccountingForFrames(allElements,appState,direction,shiftFunction){let elementsToMove=arrayToMap(getSelectedElements(allElements,appState,{includeBoundTextElement:!0,includeElementsInFrames:!0})),frameAwareContiguousElementsToMove={regularElements:[],frameChildren:new Map},fullySelectedFrames=new Set;for(let element of allElements)elementsToMove.has(element.id)&&isFrameLikeElement(element)&&fullySelectedFrames.add(element.id);for(let element of allElements)if(elementsToMove.has(element.id))if(isFrameLikeElement(element)||element.frameId&&fullySelectedFrames.has(element.frameId))frameAwareContiguousElementsToMove.regularElements.push(element);else if(!element.frameId)frameAwareContiguousElementsToMove.regularElements.push(element);else{let frameChildren=frameAwareContiguousElementsToMove.frameChildren.get(element.frameId)||[];frameChildren.push(element),frameAwareContiguousElementsToMove.frameChildren.set(element.frameId,frameChildren)}let nextElements=allElements,frameChildrenSets=Array.from(frameAwareContiguousElementsToMove.frameChildren.entries());for(let[element,frameChildren]of frameChildrenSets)nextElements=shiftFunction(allElements,appState,direction,element,frameChildren);return shiftFunction(nextElements,appState,direction,null,frameAwareContiguousElementsToMove.regularElements)}
+    bindings:
+      - local: shiftElementsAccountingForFrames
+        name: shiftElementsAccountingForFrames
+
+  - match: |
+      var moveOneLeft = (allElements,appState)=>shiftElementsByOne(allElements,appState,"left");
+    bindings:
+      - local: moveOneLeft
+        name: moveOneLeft
+
+  - match: |
+      var moveOneRight = (allElements,appState)=>shiftElementsByOne(allElements,appState,"right");
+    bindings:
+      - local: moveOneRight
+        name: moveOneRight
+
+  - match: |
+      var moveAllLeft = (allElements,appState)=>shiftElementsAccountingForFrames(allElements,appState,"left",shiftElementsToEnd);
+    bindings:
+      - local: moveAllLeft
+        name: moveAllLeft
+
+  - match: |
+      var moveAllRight = (allElements,appState)=>shiftElementsAccountingForFrames(allElements,appState,"right",shiftElementsToEnd);
+    bindings:
+      - local: moveAllRight
+        name: moveAllRight

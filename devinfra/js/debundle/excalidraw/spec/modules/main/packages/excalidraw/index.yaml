@@ -1,0 +1,10 @@
+# Upstream owner: packages/excalidraw/index.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        ExcalidrawBase = AST_CONTAINS_STRING("touchmove"),
+        areEqual = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: areEqual
+        name: indexAreEqual

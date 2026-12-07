@@ -1,0 +1,19 @@
+# Upstream owner: packages/excalidraw/actions/actionDeleteSelected.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        deleteSelectedElements = (elements, appState, app) => { STMT_LIST; },
+        handleGroupEditingState = (appState, elements) => { STMT_LIST; return appState; },
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: deleteSelectedElements
+        name: deleteSelectedElements
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        handleGroupEditingState = (appState, elements) => { STMT_LIST; },
+        actionDeleteSelected = AST_CONTAINS_STRING("delete"),
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: handleGroupEditingState
+        name: handleGroupEditingState

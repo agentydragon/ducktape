@@ -1,0 +1,10 @@
+# Upstream owner: packages/excalidraw/components/PenModeButton.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        DEFAULT_SIZE = "medium",
+        PenModeButton = (props) => EXPR,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: DEFAULT_SIZE
+        name: penModeButtonDEFAULT_SIZE

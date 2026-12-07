@@ -1,0 +1,25 @@
+# Upstream owner: packages/excalidraw/clients.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      function hashToInteger(id){let hash=0;if(id.length===0)return hash;for(let i=0;i<id.length;i++){let char=id.charCodeAt(i);hash=(hash<<5)-hash+char}return hash}
+    bindings:
+      - local: hashToInteger
+        name: hashToInteger
+
+  - match: |
+      var getClientColor = AST_CONTAINS_STRING("hsl(");
+    bindings:
+      - local: getClientColor
+        name: getClientColor
+
+  - match: |
+      var getNameInitial = (name) => { let firstCodePoint=name?.trim()?.codePointAt(0); STMT_LIST; };
+    bindings:
+      - local: getNameInitial
+        name: getNameInitial
+
+  - match: |
+      var renderRemoteCursors = AST_CONTAINS_STRING("idle");
+    bindings:
+      - local: renderRemoteCursors
+        name: renderRemoteCursors
