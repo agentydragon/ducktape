@@ -5,3 +5,19 @@ source_matches:
         RemoveScroll = EXPR;
     bindings:
       - nothing
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        RemoveScroll = AST_CONTAINS_STRING("removeScrollBar");
+    bindings: [RemoveScroll]
+
+  - match: |
+      var nothing = function () {},
+        RemoveScroll = AST_CONTAINS_STRING("removeScrollBar");
+      RemoveScroll.defaultProps = { enabled: !0, removeScrollBar: !0, inert: !1 };
+    claim_statement: true
+
+  - match: |
+      RemoveScroll.defaultProps = { enabled: !0, removeScrollBar: !0, inert: !1 };
+      RemoveScroll.classNames = { fullWidth: fullWidthClassName, zeroRight: zeroRightClassName };
+    claim_statement: true

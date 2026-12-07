@@ -195,17 +195,30 @@ import_order:
     - vendor/_radix_ui/react_use_controllable_state/src/usecontrollablestate
     - vendor/aria_hidden/dist/es2015/index
     - vendor/tslib/tslib.es6
+    - vendor/react_remove_scroll/dist/es2015/combination/imports
+    - vendor/react_remove_scroll/dist/es2015/ui/imports
     - vendor/react_remove_scroll_bar/dist/es2015/constants
     - vendor/use_callback_ref/dist/es2015/assignref
+    - vendor/use_callback_ref/dist/es2015/useref
     - vendor/use_callback_ref/dist/es2015/usemergeref
     - vendor/use_sidecar/dist/es2015/medium
+    - vendor/use_sidecar/dist/es2015/exports
+    - vendor/react_remove_scroll/dist/es2015/medium
     - vendor/react_remove_scroll/dist/es2015/ui
+    - vendor/react_remove_scroll/dist/es2015/sideeffect/imports
+    - vendor/react_remove_scroll_bar/dist/es2015/component/imports
+    - vendor/react_style_singleton/dist/es2015/hook/imports
+    - vendor/react_style_singleton/dist/es2015/hook
+    - vendor/react_style_singleton/dist/es2015/component
     - vendor/react_remove_scroll_bar/dist/es2015/component
     - vendor/get_nonce/dist/es2015/index
     - vendor/react_style_singleton/dist/es2015/singleton
     - vendor/react_remove_scroll_bar/dist/es2015/utils
+    - vendor/react_remove_scroll/dist/es2015/aggresivecapture
     - vendor/react_remove_scroll/dist/es2015/handlescroll
     - vendor/react_remove_scroll/dist/es2015/sideeffect
+    - vendor/react_remove_scroll/dist/es2015/sidecar
+    - vendor/react_remove_scroll/dist/es2015/combination
     - vendor/zustand/esm/vanilla
     - vendor/zustand/esm/index
     - vendor/babel/runtime/helpers/esm/extends

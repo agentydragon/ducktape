@@ -1,0 +1,8 @@
+# Published module: react-remove-scroll/dist/es2015/UI.js.
+source_matches:
+  - match: |
+      var scrollLockCombinationReact = toESM(requireReact());
+      var scrollLockUIReact = toESM(requireReact());
+      var zeroRightClassName = "right-scroll-bar-position",
+        DECLARATORS_AFTER = null;
+    bindings: [scrollLockUIReact]
