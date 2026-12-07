@@ -1,0 +1,196 @@
+# Esbuild namespace initializers, for the sidebar, search, and text-to-diagram components.
+source_matches:
+  - match: |
+      var sidebarTabTriggersJsx = toESM(requireJsxRuntime());
+      var sidebarTabTriggerJsx = toESM(requireJsxRuntime());
+      var sidebarTabsJsx = toESM(requireJsxRuntime());
+      var sidebarTabJsx = toESM(requireJsxRuntime()),
+        sidebarJsx = toESM(requireJsxRuntime()),
+        canvasSidebarReact = toESM(requireReact());
+    bindings:
+      - sidebarTabTriggersJsx
+      - sidebarTabTriggerJsx
+      - sidebarTabsJsx
+
+  - match: |
+      var sidebarTabsJsx = toESM(requireJsxRuntime());
+      var sidebarTabJsx = toESM(requireJsxRuntime()),
+        sidebarJsx = toESM(requireJsxRuntime()),
+        canvasSidebarReact = toESM(requireReact());
+      var dropdownMenuItemContentRadioJsx = toESM(requireJsxRuntime()),
+        defaultItemsJsx = toESM(requireJsxRuntime()),
+        withInternalFallbackReact = toESM(requireReact()),
+        withInternalFallbackJsx = toESM(requireJsxRuntime()),
+        mainMenuJsx = toESM(requireJsxRuntime()),
+        overwriteConfirmActionsJsx = toESM(requireJsxRuntime()),
+        overwriteConfirmJsx = toESM(requireJsxRuntime());
+      var searchMenuReact = toESM(requireReact()),
+        searchMenuDebounce = toESM(requireLodashDebounce());
+      var searchMenuJsx = toESM(requireJsxRuntime()),
+        defaultSidebarJsx = toESM(requireJsxRuntime()),
+        defaultSidebarReact = toESM(requireReact());
+    bindings:
+      - sidebarTabJsx
+      - sidebarJsx
+      - canvasSidebarReact
+      - dropdownMenuItemContentRadioJsx
+      - defaultItemsJsx
+      - withInternalFallbackReact
+      - withInternalFallbackJsx
+      - mainMenuJsx
+      - overwriteConfirmActionsJsx
+      - overwriteConfirmJsx
+      - searchMenuReact
+      - searchMenuDebounce
+
+  - match: |
+      var searchMenuReact = toESM(requireReact()),
+        searchMenuDebounce = toESM(requireLodashDebounce());
+      var searchMenuJsx = toESM(requireJsxRuntime()),
+        defaultSidebarJsx = toESM(requireJsxRuntime()),
+        defaultSidebarReact = toESM(requireReact());
+      var laserPointerButtonJsx = toESM(requireJsxRuntime()),
+        mermaidToExcalidrawReact = toESM(requireReact()),
+        ttdDialogPanelsJsx = toESM(requireJsxRuntime());
+      var ttdDialogPanelJsx = toESM(requireJsxRuntime()),
+        ttdDialogInputReact = toESM(requireReact()),
+        ttdDialogInputJsx = toESM(requireJsxRuntime()),
+        ttdDialogOutputJsx = toESM(requireJsxRuntime()),
+        ttdDialogSubmitShortcutJsx = toESM(requireJsxRuntime()),
+        mermaidToExcalidrawJsx = toESM(requireJsxRuntime());
+      var ttdDialogTabsReact = toESM(requireReact()),
+        ttdDialogTabsJsx = toESM(requireJsxRuntime()),
+        ttdDialogReact = toESM(requireReact());
+    bindings:
+      - searchMenuJsx
+      - defaultSidebarJsx
+      - defaultSidebarReact
+      - laserPointerButtonJsx
+      - mermaidToExcalidrawReact
+      - ttdDialogPanelsJsx
+      - ttdDialogPanelJsx
+      - ttdDialogInputReact
+      - ttdDialogInputJsx
+      - ttdDialogOutputJsx
+      - ttdDialogSubmitShortcutJsx
+      - mermaidToExcalidrawJsx
+
+  - match: |
+      var ttdDialogPanelJsx = toESM(requireJsxRuntime()),
+        ttdDialogInputReact = toESM(requireReact()),
+        ttdDialogInputJsx = toESM(requireJsxRuntime()),
+        ttdDialogOutputJsx = toESM(requireJsxRuntime()),
+        ttdDialogSubmitShortcutJsx = toESM(requireJsxRuntime()),
+        mermaidToExcalidrawJsx = toESM(requireJsxRuntime());
+      var ttdDialogTabsReact = toESM(requireReact()),
+        ttdDialogTabsJsx = toESM(requireJsxRuntime()),
+        ttdDialogReact = toESM(requireReact());
+      var ttdDialogTabTriggersJsx = toESM(requireJsxRuntime());
+      var ttdDialogTabTriggerJsx = toESM(requireJsxRuntime());
+      var ttdDialogTabJsx = toESM(requireJsxRuntime()),
+        ttdDialogJsx = toESM(requireJsxRuntime()),
+        statsReact = toESM(requireReact()),
+        statsDebounce = toESM(requireDebounce()),
+        dragInputReact = toESM(requireReact());
+    bindings:
+      - ttdDialogTabsReact
+      - ttdDialogTabsJsx
+      - ttdDialogReact
+      - ttdDialogTabTriggersJsx
+      - ttdDialogTabTriggerJsx
+
+  - match: |
+      var ttdDialogTabTriggerJsx = toESM(requireJsxRuntime());
+      var ttdDialogTabJsx = toESM(requireJsxRuntime()),
+        ttdDialogJsx = toESM(requireJsxRuntime()),
+        statsReact = toESM(requireReact()),
+        statsDebounce = toESM(requireDebounce()),
+        dragInputReact = toESM(requireReact());
+      var dragInputJsx = toESM(requireJsxRuntime()),
+        dimensionJsx = toESM(requireJsxRuntime()),
+        angleJsx = toESM(requireJsxRuntime()),
+        fontSizeJsx = toESM(requireJsxRuntime()),
+        multiDimensionReact = toESM(requireReact()),
+        multiDimensionJsx = toESM(requireJsxRuntime()),
+        multiAngleJsx = toESM(requireJsxRuntime()),
+        multiFontSizeJsx = toESM(requireJsxRuntime()),
+        positionJsx = toESM(requireJsxRuntime()),
+        multiPositionReact = toESM(requireReact()),
+        multiPositionJsx = toESM(requireJsxRuntime()),
+        canvasGridJsx = toESM(requireJsxRuntime());
+      var statsJsx = toESM(requireJsxRuntime()),
+        elementLinkDialogReact = toESM(requireReact()),
+        elementLinkDialogJsx = toESM(requireJsxRuntime()),
+        layerUIJsx = toESM(requireJsxRuntime()),
+        toastReact = toESM(requireReact()),
+        toastJsx = toESM(requireJsxRuntime()),
+        appDebounce = toESM(requireDebounce()),
+        braveMeasureTextErrorJsx = toESM(requireJsxRuntime()),
+        interactiveCanvasReact = toESM(requireReact()),
+        reactUtilsReactDom = toESM(requireReactDom()),
+        reactUtilsReact = toESM(requireReact());
+      var interactiveCanvasJsx = toESM(requireJsxRuntime()),
+        staticCanvasReact = toESM(requireReact()),
+        staticCanvasJsx = toESM(requireJsxRuntime()),
+        sVGLayerReact = toESM(requireReact()),
+        sVGLayerJsx = toESM(requireJsxRuntime()),
+        elementCanvasButtonsJsx = toESM(requireJsxRuntime());
+    bindings:
+      - ttdDialogTabJsx
+      - ttdDialogJsx
+      - statsReact
+      - statsDebounce
+      - dragInputReact
+      - dragInputJsx
+      - dimensionJsx
+      - angleJsx
+      - fontSizeJsx
+      - multiDimensionReact
+      - multiDimensionJsx
+      - multiAngleJsx
+      - multiFontSizeJsx
+      - positionJsx
+      - multiPositionReact
+      - multiPositionJsx
+      - canvasGridJsx
+      - statsJsx
+      - elementLinkDialogReact
+      - elementLinkDialogJsx
+      - layerUIJsx
+      - toastReact
+      - toastJsx
+      - appDebounce
+      - braveMeasureTextErrorJsx
+      - interactiveCanvasReact
+      - reactUtilsReactDom
+      - reactUtilsReact
+
+  - match: |
+      var statsJsx = toESM(requireJsxRuntime()),
+        elementLinkDialogReact = toESM(requireReact()),
+        elementLinkDialogJsx = toESM(requireJsxRuntime()),
+        layerUIJsx = toESM(requireJsxRuntime()),
+        toastReact = toESM(requireReact()),
+        toastJsx = toESM(requireJsxRuntime()),
+        appDebounce = toESM(requireDebounce()),
+        braveMeasureTextErrorJsx = toESM(requireJsxRuntime()),
+        interactiveCanvasReact = toESM(requireReact()),
+        reactUtilsReactDom = toESM(requireReactDom()),
+        reactUtilsReact = toESM(requireReact());
+      var interactiveCanvasJsx = toESM(requireJsxRuntime()),
+        staticCanvasReact = toESM(requireReact()),
+        staticCanvasJsx = toESM(requireJsxRuntime()),
+        sVGLayerReact = toESM(requireReact()),
+        sVGLayerJsx = toESM(requireJsxRuntime()),
+        elementCanvasButtonsJsx = toESM(requireJsxRuntime());
+      var magicButtonJsx = toESM(requireJsxRuntime()),
+        followModeJsx = toESM(requireJsxRuntime());
+    bindings:
+      - interactiveCanvasJsx
+      - staticCanvasReact
+      - staticCanvasJsx
+      - sVGLayerReact
+      - sVGLayerJsx
+      - elementCanvasButtonsJsx
+      - magicButtonJsx
+      - followModeJsx

@@ -1,0 +1,4 @@
+source_matches:
+  - match: |
+      var LoadingMessage = AST_CONTAINS_STRING("labels.loadingScene");
+    bindings: [LoadingMessage]

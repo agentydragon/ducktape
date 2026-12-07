@@ -1,0 +1,23 @@
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        editorJotai = createIsolation(),
+        {
+          useAtom: editorJotaiUseAtom,
+          useSetAtom: editorJotaiUseSetAtom,
+          useAtomValue: editorJotaiUseAtomValue,
+          useStore: editorJotaiUseStore,
+        } = editorJotai,
+        EditorJotaiProvider = editorJotai.Provider,
+        editorJotaiStore = createStore(),
+        DECLARATORS_AFTER = null;
+    bindings:
+      [
+        editorJotai,
+        editorJotaiUseAtom,
+        editorJotaiUseSetAtom,
+        editorJotaiUseAtomValue,
+        editorJotaiUseStore,
+        EditorJotaiProvider,
+        editorJotaiStore,
+      ]
