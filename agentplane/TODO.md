@@ -1,5 +1,16 @@
 # Agentplane TODOs
 
+- [ ] Recheck the staging PostgreSQL query plans after applying the candidate indexes. A
+      representative GitHub delivery `EXPLAIN ANALYZE` used `github_delivery_position_repository`,
+      filtered 271,937 rows, read 44,975 shared blocks, and took 2.26s; confirm the composite
+      `(app_id, repository_id, installation_id, position)` index removes the broad scan and review
+      other query shapes. The global `githubIngressLock` also has significant advisory-lock waits.
+      Decide whether commit-ordered `position` and global serialization are required to preserve the
+      subscription start boundary and fanout behavior; accepting weaker or unordered delivery
+      ordering remains open. Sampler `findBlockingCause` sequentially scanned 54,778 process rows
+      and 36,444 cell rows; confirm the active-process and live-cell indexes remove those scans,
+      including the stale-work generation check.
+
 - [ ] Add Session model and reasoning-effort changes to the CLI and MCP using the existing
       caller-authorized Dispatcher RPCs. Decide how callers observe applied, no-op, and failed
       changes in History; preserve the existing orchestration operations until they are replaced
