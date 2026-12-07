@@ -1,0 +1,12 @@
+# Upstream owner: packages/excalidraw/hooks/useLibraryItemSvg.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var exportLibraryItemToSvg = async (elements) => await EXPR({
+        elements: elements,
+        appState: { exportBackground: !1, viewBackgroundColor: EXPR.white },
+        files: null,
+        renderEmbeddables: !1,
+        skipInliningFonts: !0
+      });
+    bindings:
+      - exportLibraryItemToSvg

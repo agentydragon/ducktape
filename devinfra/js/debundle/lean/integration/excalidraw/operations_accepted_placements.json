@@ -13,6 +13,36 @@
   },
   {
     "chunk": "main",
+    "owner": "packages/excalidraw/hooks/uselibraryitemsvg",
+    "units": [1066]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/librarymenuheadercontent",
+    "units": [1130]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/librarymenu",
+    "units": [1147]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/canvases/interactivecanvas",
+    "units": [1501, 1502]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/canvases/staticcanvas",
+    "units": [1505, 1506]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/renderer/rendernewelementscene",
+    "units": [1524]
+  },
+  {
+    "chunk": "main",
     "owner": "packages/excalidraw/history",
     "units": [1196, 1197, 1198]
   },

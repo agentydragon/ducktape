@@ -1,0 +1,13 @@
+# Upstream owner: packages/excalidraw/components/LibraryMenu.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var getPendingElements = (elements, selectedElementIds) => ({
+        elements: elements,
+        pending: EXPR(elements, { selectedElementIds: selectedElementIds }, {
+          includeBoundTextElement: !0,
+          includeElementsInFrames: !0
+        }),
+        selectedElementIds: selectedElementIds
+      });
+    bindings:
+      - getPendingElements
