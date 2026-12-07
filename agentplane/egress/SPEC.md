@@ -168,7 +168,9 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   `x-agentplane-egress: denied; reason=<reason>`, where reason is one of `token-missing`,
   `token-rejected`, `pod-mismatch`, `no-binding`, `no-rule`,
   `placeholder-unresolved`, `credential-unavailable`, `impersonation-forbidden`, `invalid-body`,
-  `address-forbidden`, `host-unresolved`, `unavailable`.
+  `protocol-rule-forbidden`, `protocol-content-encoding-unsupported`,
+  `address-forbidden`, `host-unresolved`, `unavailable`. The HTTP relay removes any upstream
+  `x-agentplane-egress` response header: an upstream 403 is not a proxy refusal.
 
 ## Upstream address
 

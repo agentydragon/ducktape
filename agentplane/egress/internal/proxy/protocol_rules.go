@@ -11,9 +11,18 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/git_smart_http"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 )
+
+func protocolRefusal(err error) decision.Reason {
+	if errors.Is(err, gitsmarthttp.ErrContentEncoding) {
+		return decision.ProtocolContentEncodingUnsupported
+	}
+	return decision.ProtocolRuleForbidden
+}
 
 // GitHub requires a User-Agent on the proxy's own author lookup.
 const protocolUserAgent = "Agentplane-Egress"
@@ -68,6 +77,10 @@ func prepareProtocolRequest(req *http.Request, admitted policy.Allowed, transpor
 		if body != nil {
 			req.Body = &replayedBody{Reader: body, Closer: req.Body}
 			headers.Set("Content-Type", req.Header.Get("Content-Type"))
+			// Authorize allows an encoding only for a gzip upload-pack body.
+			if req.Header.Get("Content-Encoding") != "" {
+				headers.Set("Content-Encoding", "gzip")
+			}
 		}
 		if v := req.Header.Get("Git-Protocol"); v == "version=2" {
 			headers.Set("Git-Protocol", v)

@@ -38,6 +38,8 @@ Inspect the response status and `x-agentplane-egress` header. An egress denial i
 such as `no-rule`, `placeholder-unresolved`, `credential-unavailable`, or `unavailable`.
 Re-read your effective rules and compare the actual destination, method, path, and presentation.
 A downstream service can separately reject authentication or authorization after egress succeeds.
+For a Git smart HTTP request, `protocol-content-encoding-unsupported` means the proxy rejected
+the request encoding. Fetch requests may use gzip; push requests must be uncompressed.
 
 Report a missing route, credential, or unavailable proxy with the intended operation and scope.
 Use an independently authorized alternative, or request a narrow temporary PolicySet through the

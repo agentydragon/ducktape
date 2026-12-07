@@ -33,7 +33,11 @@ the typed rule's ref or PR restrictions; don't grant such an overlapping route t
 should be restricted.
 
 Git smart HTTP can target any configured HTTPS Git server with an Authorization Basic password
-target. GitHub uses an Authorization Bearer target and defaults to `https://api.github.com`.
+target. It forwards uncompressed and gzip upload-pack requests for clone and fetch; partial
+clones also need filter support on the Git server. Receive-pack requests must be uncompressed so
+the proxy can check each requested ref update.
+
+GitHub uses an Authorization Bearer target and defaults to `https://api.github.com`.
 For PR edits and closures, set the rule's `credentialPrincipalId` to the credential's GitHub
 account ID and configure a lookup timeout. See the [policy examples](../plans/gaffer_private_push.md#proposed-configuration).
 

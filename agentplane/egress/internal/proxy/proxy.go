@@ -301,7 +301,9 @@ func (p *Proxy) forward(w http.ResponseWriter, req *http.Request, client *connec
 			return
 		}
 		defer stop()
-		p.relay(w, req.WithContext(ctx), v, result.pin, net.JoinHostPort(host, port), result.authorized)
+		p.relay(w, req.WithContext(ctx), v, result.pin, net.JoinHostPort(host, port), result.authorized, func(reason decision.Reason) {
+			p.recordDenial(req, client, host, int(portNumber), reason, result.caller)
+		})
 	}
 }
 
@@ -330,7 +332,7 @@ type replayedBody struct {
 
 // relay forwards an admitted request to the address the gate pinned for target, with the
 // credentials the decision substituted.
-func (p *Proxy) relay(w http.ResponseWriter, req *http.Request, admitted policy.Allowed, pin upstream.Pin, target string, authorized func(known bool) bool) {
+func (p *Proxy) relay(w http.ResponseWriter, req *http.Request, admitted policy.Allowed, pin upstream.Pin, target string, authorized func(known bool) bool, recordDenial func(decision.Reason)) {
 	transport := p.upstreams.transport(upstreamKey{
 		target: strings.ToLower(target),
 		dialed: net.JoinHostPort(pin.Address.Unmap().String(), strconv.Itoa(pin.Port)),
@@ -342,7 +344,9 @@ func (p *Proxy) relay(w http.ResponseWriter, req *http.Request, admitted policy.
 	scoped := admitted.ProtocolRule != nil
 	if scoped {
 		if err := prepareProtocolRequest(req, admitted, transport, p.options.GitHubAuthorTimeout); err != nil {
-			deny(w, decision.ProtocolRuleForbidden)
+			reason := protocolRefusal(err)
+			recordDenial(reason)
+			deny(w, reason)
 			return
 		}
 		if req.Context().Err() != nil || !authorized(false) {
@@ -363,6 +367,8 @@ func (p *Proxy) relay(w http.ResponseWriter, req *http.Request, admitted policy.
 	(&httputil.ReverseProxy{
 		Rewrite: func(out *httputil.ProxyRequest) { out.Out.Host = "" },
 		ModifyResponse: func(resp *http.Response) error {
+			// This header identifies a decision made by the proxy, never the upstream.
+			resp.Header.Del(deniedHeader)
 			if scoped && resp.StatusCode >= 300 && resp.StatusCode < 400 && resp.Header.Get("Location") != "" {
 				return errors.New("protocol upstream redirects are not supported")
 			}

@@ -89,3 +89,39 @@ func TestSmartHTTPDiscoveryIsServiceSpecific(t *testing.T) {
 		}
 	}
 }
+
+func TestSmartHTTPRequestEncoding(t *testing.T) {
+	p := SmartHTTPPolicy{
+		RepositoryURL: "https://forge.example/team/repo.git", Fetch: true,
+		Push: []PushPermission{{Refs: "refs/heads/agent/*", Create: true}},
+	}
+	for _, tc := range []struct {
+		name, service string
+		encodings     []string
+		allowed       bool
+	}{
+		{"unencoded fetch", "git-upload-pack", nil, true},
+		{"gzip fetch", "git-upload-pack", []string{"gzip"}, true},
+		{"gzip is case insensitive", "git-upload-pack", []string{"GZip"}, true},
+		{"multiple encodings", "git-upload-pack", []string{"gzip, br"}, false},
+		{"repeated headers", "git-upload-pack", []string{"gzip", "gzip"}, false},
+		{"empty encoding", "git-upload-pack", []string{""}, false},
+		{"gzip push", "git-receive-pack", []string{"gzip"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, p.RepositoryURL+"/"+tc.service, strings.NewReader("body"))
+			req.Header.Set("Content-Type", "application/x-"+tc.service+"-request")
+			for _, encoding := range tc.encodings {
+				req.Header.Add("Content-Encoding", encoding)
+			}
+			body, err := p.Authorize(req, nil)
+			if tc.allowed {
+				if err != nil || body != req.Body {
+					t.Fatalf("fetch should relay the original body: err=%v", err)
+				}
+			} else if !errors.Is(err, ErrContentEncoding) || body != nil {
+				t.Fatalf("expected encoding refusal without a body, got err=%v", err)
+			}
+		})
+	}
+}
