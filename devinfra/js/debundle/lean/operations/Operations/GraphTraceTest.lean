@@ -1,10 +1,9 @@
 import Operations.Graph
 import Operations.GraphTrace
 import EsmSplit.CoreJS.LinkedBehavior
-import EsmSplit.CoreJS.Run
 import EsmSplit.ESTree.Node
 
-open CoreJS CoreJS.LinkedBehavior EsmSplit.ESTree
+open CoreJS CoreJS.LinkedBehavior ESTree
 
 namespace EsmSplit.Approaches.Operations
 
@@ -46,7 +45,7 @@ private def testStoppedPrefix : IO Unit := do
   let graph ← IO.ofExcept (GraphState.init [] "trace.mjs" graphInput)
   let .ok original := graph.originalLink | throw (IO.userError "failed to link trace fixture")
   let link := original.link
-  let units := unitsOf link.linked
+  let units := linkedUnitsOf link
   let traced := traceUnits 1000 0 units link.ready
   let report ← IO.ofExcept (graph.reportTrace units traced)
   match traced with

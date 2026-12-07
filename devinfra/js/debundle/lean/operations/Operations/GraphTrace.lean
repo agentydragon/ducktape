@@ -11,6 +11,10 @@ namespace EsmSplit.Approaches.Operations
 
 open CoreJS CoreJS.LinkedBehavior
 
+/-- The evaluator schedule of a checked graph link, with its source identities. -/
+def linkedUnitsOf {p w display} (link : CheckedLink p w display) : List LinkedUnit :=
+  unitsOf link.linked
+
 inductive GraphTraceStop where
   | unknown (reason : String)
   | threw (value : Val)
