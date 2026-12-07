@@ -33,7 +33,6 @@ func (r *Reconciler) rowChanges() source.Source {
 		go func() {
 			defer stop()
 			for {
-				generation := r.Rows.Generation()
 				if err := retry.Do(ctx, sourceListRetry(), func(ctx context.Context) error {
 					recorded, _, err := r.Rows.List(ctx, r.Namespace, "", 0)
 					if err != nil {
@@ -47,12 +46,10 @@ func (r *Reconciler) rowChanges() source.Source {
 				}); err != nil {
 					return // Every failure is retried, so only ctx ending stops it: the manager is stopping.
 				}
-				for r.Rows.Generation() == generation {
-					select {
-					case <-ctx.Done():
-						return
-					case <-reconnected:
-					}
+				select {
+				case <-ctx.Done():
+					return
+				case <-reconnected:
 				}
 			}
 		}()

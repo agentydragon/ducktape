@@ -110,13 +110,7 @@ func (w *DeliveryWorker) Run(ctx context.Context) error {
 	reconciles := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[SandboxKey]())
 	var workers sync.WaitGroup
 	defer func() { cancel(); w.queue.ShutDown(); reconciles.ShutDown(); workers.Wait() }()
-	generation := w.Hub.Generation()
-	changed, unsubscribe, err := w.Hub.Subscribe(store.NotifyChannel)
-	if err != nil {
-		return err
-	}
-	defer unsubscribe()
-	stopPayloads, err := w.Hub.SubscribePayload(store.NotifyChannel, func(id string) {
+	changed, stopPayloads, err := w.Hub.SubscribePayload(store.NotifyChannel, func(id string) {
 		if id == "" {
 			// Pre-keyed replicas still send empty invalidations during a rolling deploy.
 			reconciles.Add(SandboxKey{})
@@ -179,13 +173,9 @@ func (w *DeliveryWorker) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-changed:
-			if current := w.Hub.Generation(); current != generation {
-				// Loss invalidates the generation; reconnect establishes LISTEN
-				// before its nil wakeup requests the recovery snapshot.
-				if w.Hub.Connected() {
-					generation = current
-					reconciles.Add(SandboxKey{})
-				}
+			// LISTEN is re-established before lib/pq signals the recovery snapshot.
+			if w.Hub.Connected() {
+				reconciles.Add(SandboxKey{})
 			}
 		}
 	}

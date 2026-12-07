@@ -81,21 +81,12 @@ func (s *Store) TemplateNames(ctx context.Context) ([]string, error) {
 
 // SubscribeTemplateNames calls changed, synchronously and without dropping any, with the name of every template
 // created, updated or deleted; changed must return promptly. A connection gap loses names: reconnected is signalled
-// after each notice and each change of the LISTEN connection, and Generation tells a connection change apart.
+// after a change of the LISTEN connection.
 func (s *Store) SubscribeTemplateNames(changed func(name string)) (reconnected <-chan struct{}, stop func(), err error) {
 	if s.changes == nil {
 		return nil, nil, errors.New("Sandbox record store is not listening")
 	}
-	stopNames, err := s.changes.SubscribePayload(TemplateChannel, changed)
-	if err != nil {
-		return nil, nil, err
-	}
-	signal, stopSignal, err := s.changes.Subscribe(TemplateChannel)
-	if err != nil {
-		stopNames()
-		return nil, nil, err
-	}
-	return signal, func() { stopNames(); stopSignal() }, nil
+	return s.changes.SubscribePayload(TemplateChannel, changed)
 }
 
 // TemplateCreatedBy returns the template of this name that the keyed create made, while it still exists.

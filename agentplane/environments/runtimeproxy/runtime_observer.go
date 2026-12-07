@@ -201,7 +201,6 @@ func (g *Server) FollowSandboxRows(ctx context.Context, rows *recordstore.Store)
 	}
 	defer stop()
 	for {
-		generation := rows.Generation()
 		backoff := retry.WithFullJitter(retry.WithCappedDuration(5*time.Second, retry.NewExponential(100*time.Millisecond)))
 		if err := retry.Do(ctx, backoff, func(ctx context.Context) error {
 			recorded, _, err := rows.List(ctx, g.config.Namespace, "", 0)
@@ -216,12 +215,10 @@ func (g *Server) FollowSandboxRows(ctx context.Context, rows *recordstore.Store)
 		}); err != nil {
 			return err
 		}
-		for rows.Generation() == generation {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-reconnected:
-			}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-reconnected:
 		}
 	}
 }

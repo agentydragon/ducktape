@@ -132,7 +132,7 @@ func TestDisconnectWakesSubscribersWithTheDisconnectedState(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer stopKey()
-	stopPayloads, err := hub.SubscribePayload("updates", func(key string) {
+	gap, stopPayloads, err := hub.SubscribePayload("updates", func(key string) {
 		t.Errorf("disconnect delivered payload %q", key)
 	})
 	if err != nil {
@@ -143,6 +143,7 @@ func TestDisconnectWakesSubscribersWithTheDisconnectedState(t *testing.T) {
 	hub.observeConnectionEvent(pq.ListenerEventDisconnected)
 	awaitWakeup(t, onUpdates)
 	awaitWakeup(t, onKey)
+	awaitWakeup(t, gap)
 	if hub.Connected() {
 		t.Fatal("disconnect wakeup must expose the disconnected state")
 	}
@@ -152,16 +153,23 @@ func TestEverySubscriberWakesAfterTheConnectionIsLostAndListeningContinues(t *te
 	db, hub := openDB(t), listen(t, "test-wakeups-reconnect", "test_wakeups_a", "test_wakeups_b")
 	onA, _ := subscribe(t, hub, "test_wakeups_a")
 	onB, _ := subscribe(t, hub, "test_wakeups_b")
+	gap, stop, err := hub.SubscribePayload("test_wakeups_a", func(string) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
 	if _, err := db.ExecContext(t.Context(),
 		"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'test-wakeups-reconnect'"); err != nil {
 		t.Fatal(err)
 	}
 	awaitWakeup(t, onA)
 	awaitWakeup(t, onB)
+	awaitWakeup(t, gap)
 	// Signals coalesce: the subscriber can resume after reconnection has already completed.
 	for !hub.Connected() {
 		awaitWakeup(t, onA)
 		awaitWakeup(t, onB)
+		awaitWakeup(t, gap)
 	}
 	// The listener registered its channels again on the new connection.
 	notify(t, db, "test_wakeups_a")
@@ -235,7 +243,7 @@ func TestPayloadSubscriptionHandsOffEveryDistinctCommittedKey(t *testing.T) {
 	var mu sync.Mutex
 	seen := map[string]bool{}
 	done := make(chan struct{})
-	stop, err := hub.SubscribePayload("test_payloads", func(key string) {
+	gap, stop, err := hub.SubscribePayload("test_payloads", func(key string) {
 		mu.Lock()
 		defer mu.Unlock()
 		seen[key] = true
@@ -264,6 +272,7 @@ func TestPayloadSubscriptionHandsOffEveryDistinctCommittedKey(t *testing.T) {
 	}
 	select {
 	case <-done:
+		assertQuiet(t, gap)
 	case <-time.After(awaitBound):
 		t.Fatal("payloads did not arrive")
 	}
