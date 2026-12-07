@@ -20,6 +20,7 @@ proto_library(
 
 py_proto_library_with_mypy_stubs(
     name = "egress_admin_pb2",
+    mypy_protobuf = True,
     deps = [
         ":egress_admin_proto",
         "@googleapis//google/api:annotations_proto",
