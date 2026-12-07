@@ -113,6 +113,7 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 		Scope: scope, Lifetime: ctx, InitialSessionID: initialSessionID,
 		RPCTimeout:           time.Duration(settings.RPCTimeoutSeconds) * time.Second,
 		EffectJournalTimeout: settings.EffectJournalTimeout(),
+		CleanupTimeout:       settings.ExecutorCleanupTimeout(),
 		InitializeTimeout:    settings.ExecutorInitializeTimeout(), ReconnectTimeout: settings.ExecutorReconnectTimeout(),
 	})
 	return executor, executor.close, nil

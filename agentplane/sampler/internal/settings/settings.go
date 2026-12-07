@@ -55,6 +55,10 @@ type Settings struct {
 	TurnTimeoutSeconds                     *int                        `json:"turn_timeout_seconds,omitempty"`
 	RPCTimeoutSeconds                      int                         `json:"rpc_timeout_seconds"`
 	EffectJournalTimeoutSeconds            *int                        `json:"effect_journal_timeout_seconds,omitempty"`
+	DatabaseOperationTimeoutSeconds        *int                        `json:"database_operation_timeout_seconds,omitempty"`
+	ExecutorCleanupTimeoutSeconds          *int                        `json:"executor_cleanup_timeout_seconds,omitempty"`
+	InterruptCleanupTimeoutSeconds         *int                        `json:"interrupt_cleanup_timeout_seconds,omitempty"`
+	HistoryExportTimeoutSeconds            *int                        `json:"history_export_timeout_seconds,omitempty"`
 	CodeModeObservationTimeoutSeconds      *int                        `json:"code_mode_observation_timeout_seconds,omitempty"`
 	ExecutorInitializeTimeoutSeconds       *int                        `json:"executor_initialize_timeout_seconds,omitempty"`
 	ExecutorReconnectTimeoutSeconds        *int                        `json:"executor_reconnect_timeout_seconds,omitempty"`

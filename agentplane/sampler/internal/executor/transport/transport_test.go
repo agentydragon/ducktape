@@ -78,6 +78,16 @@ func TestEffectJournalUsesConfiguredDeadlineAfterCallerCancellation(t *testing.T
 	}
 }
 
+func TestCloseUsesConfiguredCleanupTimeout(t *testing.T) {
+	transport, _ := newTestTransport(&executorfake.Client{}, nil, "", transportOptions{})
+	transport.cleanupTimeout = 20 * time.Millisecond
+	transport.sessionCancel = func() {}
+	transport.sessionDone = make(chan struct{})
+	if err := transport.Close(); err == nil || err.Error() != "timed out waiting for execution session stream to close" {
+		t.Fatalf("Close error = %v, want stream close timeout", err)
+	}
+}
+
 func TestInitializationTimeoutKeepsUnknownReceiveOutcome(t *testing.T) {
 	client := &executorfake.Client{}
 	stream := &executorfake.GatedStream{Started: make(chan struct{}), Release: make(chan struct{}), Finished: make(chan struct{})}

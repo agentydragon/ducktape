@@ -276,6 +276,34 @@ func TestEffectJournalTimeoutDefaultAndValidation(t *testing.T) {
 	}
 }
 
+func TestOperationTimeoutsDefaultAndValidation(t *testing.T) {
+	s := fixtureSettings()
+	if got := []time.Duration{s.DatabaseOperationTimeout(), s.ExecutorCleanupTimeout(), s.InterruptCleanupTimeout(), s.HistoryExportTimeout()}; !slices.Equal(got, []time.Duration{10 * time.Second, 5 * time.Second, 15 * time.Second, 30 * time.Second}) {
+		t.Fatalf("default timeouts = %v", got)
+	}
+	if err := json.Unmarshal([]byte(`{"database_operation_timeout_seconds":40,"executor_cleanup_timeout_seconds":6,"interrupt_cleanup_timeout_seconds":20,"history_export_timeout_seconds":25}`), &s); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if got := []time.Duration{s.DatabaseOperationTimeout(), s.ExecutorCleanupTimeout(), s.InterruptCleanupTimeout(), s.HistoryExportTimeout()}; !slices.Equal(got, []time.Duration{40 * time.Second, 6 * time.Second, 20 * time.Second, 25 * time.Second}) {
+		t.Fatalf("configured timeouts = %v", got)
+	}
+	if got, want := s.ProviderAttemptLease(ModelConfig{}), 840*time.Second; got != want {
+		t.Fatalf("provider attempt lease = %s, want database headroom %s", got, want)
+	}
+	for _, field := range []string{"database_operation_timeout_seconds", "executor_cleanup_timeout_seconds", "interrupt_cleanup_timeout_seconds", "history_export_timeout_seconds"} {
+		invalid := fixtureSettings()
+		if err := json.Unmarshal([]byte(`{"`+field+`":0}`), &invalid); err != nil {
+			t.Fatal(err)
+		}
+		if err := invalid.Validate(); err == nil {
+			t.Errorf("accepted zero %s", field)
+		}
+	}
+}
+
 func TestProviderLeasesCoverConfiguredPhasesAndDatabaseSlack(t *testing.T) {
 	settings := fixtureSettings()
 	if got, want := settings.ProviderAttemptLease(ModelConfig{}), 750*time.Second; got != want {
@@ -291,7 +319,7 @@ func TestSettingsRejectProviderPhaseLeaseOverflow(t *testing.T) {
 	halfMax := int(maxExecutorInitializeTimeoutSeconds / 2)
 	settings.ProviderResponseHeaderTimeoutSeconds = &halfMax
 	settings.ProviderIdleTimeoutSeconds = &halfMax
-	if err := settings.Validate(); err == nil || !strings.Contains(err.Error(), "three RPC journal slack intervals") {
+	if err := settings.Validate(); err == nil || !strings.Contains(err.Error(), "three RPC or database slack intervals") {
 		t.Fatalf("provider lease overflow validation error=%v", err)
 	}
 }

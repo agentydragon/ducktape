@@ -545,7 +545,7 @@ func (e *Transport) Close() error {
 		if e.sessionDone != nil {
 			select {
 			case <-e.sessionDone:
-			case <-time.After(5 * time.Second):
+			case <-time.After(e.cleanupTimeout):
 				streamErr = errors.New("timed out waiting for execution session stream to close")
 			}
 			e.sessionDone = nil
