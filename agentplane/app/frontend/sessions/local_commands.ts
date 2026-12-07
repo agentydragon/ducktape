@@ -368,7 +368,6 @@ export class LocalCommands {
         commands: this.snapshot.commands.map((value) =>
           value.command.commandId === command.commandId ? { ...value, admission, dispatch: normalizedDispatch } : value
         ),
-        inputEchoes: this.snapshot.inputEchoes,
         error: String(error),
       };
       for (const listener of this.listeners) listener();
@@ -451,8 +450,7 @@ export class LocalCommands {
       try {
         value = decode(parseRecord(stored));
       } catch (error) {
-        this.snapshot = { ...this.snapshot, error: String(error) };
-        for (const listener of this.listeners) listener();
+        this.reportStorageFailure(error);
         continue;
       }
       if (persisted === null) {
@@ -549,8 +547,7 @@ export class LocalCommands {
       }
       return true;
     } catch (error) {
-      this.snapshot = { ...this.snapshot, error: String(error) };
-      for (const listener of this.listeners) listener();
+      this.reportStorageFailure(error);
       return false;
     }
   }

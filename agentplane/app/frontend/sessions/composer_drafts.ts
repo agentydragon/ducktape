@@ -4,6 +4,7 @@ import { ThreadDraftsSchema, WriteThreadDraftResponseSchema } from "../../app_se
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
 import { fetchJson } from "../transport/client";
+import { Listeners } from "../transport/listeners";
 
 interface Draft {
   revisionId: string;
@@ -30,19 +31,20 @@ const ACCOUNT_HINT = "agentplane:drafts:last-verified-account";
 const OFFLINE_SELECTION = "agentplane:drafts:unverified:";
 const OFFLINE_EDITS = "agentplane:drafts:unverified-edits:";
 
-class ComposerDrafts {
+class ComposerDrafts extends Listeners {
   private account = "";
   private shared: Draft[] = [];
   private pending = new Map<string, Edit>();
   private snapshot = EMPTY;
-  private listeners = new Set<() => void>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private syncing = false;
   private again = false;
   private selectionChanged = false;
   private storageFailed = false;
 
-  constructor(private readonly threadId: string) {}
+  constructor(private readonly threadId: string) {
+    super();
+  }
 
   restoreOffline = (): void => {
     if (this.account || this.selectionChanged) return;
@@ -106,11 +108,6 @@ class ComposerDrafts {
     return `agentplane:drafts:${this.account}:${this.threadId}:`;
   }
 
-  subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
-
   getSnapshot = (): Snapshot => this.snapshot;
 
   private publish(patch: Partial<Snapshot> = {}): void {
@@ -125,7 +122,7 @@ class ComposerDrafts {
       drafts: [...drafts.values()].sort((a, b) => b.updatedAt - a.updatedAt),
       pendingSync: this.pending.size === 0 ? null : this.storageFailed ? "unconfirmed-local" : "local",
     };
-    for (const listener of this.listeners) listener();
+    this.notify();
   }
 
   private setEditor(editor: Draft | null, patch: Partial<Snapshot> = {}): void {
