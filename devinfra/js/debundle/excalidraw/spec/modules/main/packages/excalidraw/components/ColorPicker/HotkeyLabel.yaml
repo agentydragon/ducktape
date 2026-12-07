@@ -11,7 +11,7 @@ source_matches:
         name: HotkeyLabel
 
   - match: |
-      var Gx = JU;
+      var Gx = AST_CONTAINS_BINDING(HotkeyLabel);
     bindings:
       - local: Gx
         name: HotkeyLabel_default

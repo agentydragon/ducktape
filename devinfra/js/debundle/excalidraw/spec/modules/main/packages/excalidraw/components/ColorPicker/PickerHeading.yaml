@@ -4,13 +4,13 @@ source_matches:
     bindings: [pickerHeadingJsx]
 
   - match: |
-      var lP = ({children:e}) => EXPR;
+      var lP = ({children:e}) => AST_CONTAINS_STRING("color-picker__heading");
     bindings:
       - local: lP
         name: PickerHeading
 
   - match: |
-      var Gf = lP;
+      var Gf = AST_CONTAINS_BINDING(PickerHeading);
     bindings:
       - local: Gf
         name: PickerHeading_default

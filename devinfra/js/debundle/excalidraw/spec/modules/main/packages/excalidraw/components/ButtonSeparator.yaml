@@ -8,7 +8,7 @@ source_matches:
     bindings: [buttonSeparatorJsx]
 
   - match: |
-      var NA = () => EXPR;
+      var NA = () => AST_CONTAINS_STRING("0 auto");
     bindings:
       - local: NA
         name: ButtonSeparator
