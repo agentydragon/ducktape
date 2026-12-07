@@ -25,6 +25,7 @@ proto_library(
 
 py_proto_library_with_mypy_stubs(
     name = "policy_service_pb2",
+    mypy_protobuf = True,
     deps = [
         ":policy_service_proto",
         "//buf/validate:validate_proto",
