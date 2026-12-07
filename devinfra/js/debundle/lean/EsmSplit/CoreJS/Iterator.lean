@@ -21,26 +21,9 @@ def requireIteratorObject (message : String) : Val → M W Addr
   | .host _ | .error .. => unknown "iterator protocol needs a modeled object"
   | _ => throwErr .type message
 
-/-- The fast path for the ordinary-array iterator. Every value is an own numeric data
-property. This excludes holes, inherited values, accessors and objects needing coercion. -/
-def numericArrayElements (o : Obj) : Except Abort (List Float) := do
-  let reason := Abort.unknown "expected a dense array of own numeric data properties"
-  unless o.array do throw reason
-  let some (.data (.num size) ..) := o.props.lookup (.str "length") | throw reason
-  let length := size.toUInt64.toNat
-  unless size == Float.ofNat length && length ≤ 1048576 do throw reason
-  (List.range length).mapM fun i =>
-    match o.props.lookup (.str (toString i)) with
-    | some (.data (.num n) ..) => pure n
-    | _ => throw reason
-
-def readNumericArray (v : Val) : M W (List Float) := do
-  let .obj address := v | unknown "expected a modeled Array"
-  let iterator ← lookupProp address (.wellKnownSymbol .iterator)
-  unless iterator matches some (.data (.host "Array.prototype.values") ..) do
-    unknown "expected the intrinsic Array iterator"
-  checkArrayIteratorNext
-  lift (numericArrayElements (← getObj address))
+def readNumericArray (v : Val) : M W (List Float) :=
+  readDenseArray (fun | .num n => some n | _ => none) 1048576
+    "expected a dense array of own numeric data properties" v
 
 def getIterator (call : Call W) (value : Val) : M W IteratorCursor := do
   let method ← getProp call value (.wellKnownSymbol .iterator)
