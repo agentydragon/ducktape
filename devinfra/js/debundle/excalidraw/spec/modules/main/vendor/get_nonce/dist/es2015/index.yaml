@@ -1,0 +1,11 @@
+# Published module: get-nonce/dist/es2015/index.js.
+source_matches:
+  - match: |
+      var currentNonce;
+      var getNonce = function () {
+        if (currentNonce) return currentNonce;
+        if (typeof __webpack_nonce__ < "u") return __webpack_nonce__;
+      };
+    bindings:
+      - currentNonce
+      - getNonce

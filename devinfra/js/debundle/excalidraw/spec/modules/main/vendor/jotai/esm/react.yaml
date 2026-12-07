@@ -1,0 +1,14 @@
+# Published module: jotai/esm/react.mjs.
+source_matches:
+  - match: |
+      var isPromiseLike = (x) => typeof x?.then == "function",
+        attachPromiseMeta = AST_CONTAINS_STRING("pending"),
+        use = EXPR,
+        continuablePromiseMap = new WeakMap(),
+        createContinuablePromise = AST_CONTAINS_STRING("onCancel");
+    bindings:
+      - local: isPromiseLike
+        name: jotaiIsPromiseLike
+      - attachPromiseMeta
+      - continuablePromiseMap
+      - createContinuablePromise

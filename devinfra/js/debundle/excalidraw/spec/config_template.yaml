@@ -180,3 +180,20 @@ import_order:
     - vendor/floating_ui/utils/dist/floating_ui.utils.dom
     - vendor/floating_ui/dom/dist/floating_ui.dom
     - vendor/floating_ui/react_dom/dist/floating_ui.react_dom
+    - vendor/jotai/esm/react
+    - vendor/jotai/esm/react/utils
+    - vendor/aria_hidden/dist/es2015/index
+    - vendor/tslib/tslib.es6
+    - vendor/react_remove_scroll_bar/dist/es2015/constants
+    - vendor/use_callback_ref/dist/es2015/assignref
+    - vendor/use_callback_ref/dist/es2015/usemergeref
+    - vendor/use_sidecar/dist/es2015/medium
+    - vendor/react_remove_scroll/dist/es2015/ui
+    - vendor/get_nonce/dist/es2015/index
+    - vendor/react_style_singleton/dist/es2015/singleton
+    - vendor/react_remove_scroll_bar/dist/es2015/utils
+    - vendor/react_remove_scroll_bar/dist/es2015/component
+    - vendor/react_remove_scroll/dist/es2015/handlescroll
+    - vendor/react_remove_scroll/dist/es2015/sideeffect
+    - vendor/zustand/esm/index
+    - vendor/babel/runtime/helpers/esm/extends

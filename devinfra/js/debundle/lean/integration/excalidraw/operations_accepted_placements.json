@@ -897,5 +897,90 @@
     "chunk": "main",
     "owner": "vendor/floating_ui/react_dom/dist/floating_ui.react_dom",
     "units": [284, 286, 287, 288, 291, 293, 295, 296, 297, 298]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/jotai/esm/react",
+    "units": [52, 53, 55, 56]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/jotai/esm/react/utils",
+    "units": [63, 65]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/aria_hidden/dist/es2015/index",
+    "units": [348, 349, 350, 351, 352, 353, 354, 355, 356]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/tslib/tslib.es6",
+    "units": [357, 358, 359]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/react_remove_scroll_bar/dist/es2015/constants",
+    "units": [362, 363, 364, 365]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/use_callback_ref/dist/es2015/assignref",
+    "units": [366]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/use_callback_ref/dist/es2015/usemergeref",
+    "units": [371]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/use_sidecar/dist/es2015/medium",
+    "units": [373, 374, 375]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/react_remove_scroll/dist/es2015/ui",
+    "units": [381]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/get_nonce/dist/es2015/index",
+    "units": [388, 389]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/react_style_singleton/dist/es2015/singleton",
+    "units": [390, 391, 392, 393]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/react_remove_scroll_bar/dist/es2015/utils",
+    "units": [396, 397, 398, 399]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/react_remove_scroll_bar/dist/es2015/component",
+    "units": [401, 402, 403]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/react_remove_scroll/dist/es2015/handlescroll",
+    "units": [410, 411, 412, 413, 414, 415, 416, 417, 418, 419, 420]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/react_remove_scroll/dist/es2015/sideeffect",
+    "units": [421, 422, 423, 424, 425]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/zustand/esm/index",
+    "units": [579]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/babel/runtime/helpers/esm/extends",
+    "units": [634]
   }
 ]

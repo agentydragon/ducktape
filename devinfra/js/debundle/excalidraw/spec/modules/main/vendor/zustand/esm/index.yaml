@@ -1,0 +1,11 @@
+# Published module: zustand/esm/index.mjs.
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        didWarnAboutEqualityFn = !1,
+        identity = (arg) => arg;
+      function useStore(api, selector = identity, equalityFn) {
+        STMT_LIST;
+      }
+    bindings:
+      - identity

@@ -1,0 +1,7 @@
+# Published module: react-remove-scroll/dist/es2015/UI.js.
+source_matches:
+  - match: |
+      var nothing = function () {},
+        RemoveScroll = EXPR;
+    bindings:
+      - nothing
