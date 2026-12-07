@@ -31,7 +31,7 @@ func TestNotificationsGuideIsAvailableWithoutServiceConfiguration(t *testing.T) 
 }
 
 func TestSubscribeCreateAcceptsActionSourceAsProtoJSON(t *testing.T) {
-	server := answering(pullRequestSubscription(1, false))
+	server := &notificationsServer{subscription: pullRequestSubscription(1, false)}
 	cli := newCLI(notificationsEnv(serveNotifications(t, server)), `{"sessionId":"session-1","idempotencyKey":"follow-1","source":{"actions":{"requestId":"action-1","afterSequence":7}}}`)
 	if code := cli.run("notifications", "subscribe", "create", "--request-file", "-"); code != 0 {
 		t.Fatalf("create: exit %d: %s", code, cli.stderr.String())
@@ -47,11 +47,11 @@ func TestSubscribeCreateAcceptsActionSourceAsProtoJSON(t *testing.T) {
 type notificationsServer struct {
 	notificationspb.UnimplementedNotificationsServer
 
-	create func(*notificationspb.CreateSubscriptionRequest) (*notificationspb.Subscription, error)
-	list   func(*notificationspb.ListSubscriptionsRequest) ([]*notificationspb.Subscription, error)
-	get    func(*notificationspb.GetSubscriptionRequest) (*notificationspb.Subscription, error)
-	renew  func(*notificationspb.RenewSubscriptionRequest) (*notificationspb.Subscription, error)
-	cancel func(*notificationspb.CancelSubscriptionRequest) (*notificationspb.Subscription, error)
+	subscription *notificationspb.Subscription
+	err          error
+	renewed      *notificationspb.Subscription
+	renewErr     error
+	list         func(*notificationspb.ListSubscriptionsRequest) []*notificationspb.Subscription
 
 	mu            sync.Mutex
 	calls         []proto.Message
@@ -80,32 +80,30 @@ func received[T proto.Message](s *notificationsServer) []T {
 
 func (s *notificationsServer) CreateSubscription(ctx context.Context, request *notificationspb.CreateSubscriptionRequest) (*notificationspb.CreateSubscriptionResponse, error) {
 	s.record(ctx, request)
-	subscription, err := s.create(request)
-	return &notificationspb.CreateSubscriptionResponse{Subscription: subscription}, err
+	return &notificationspb.CreateSubscriptionResponse{Subscription: s.subscription}, s.err
 }
 
 func (s *notificationsServer) ListSubscriptions(ctx context.Context, request *notificationspb.ListSubscriptionsRequest) (*notificationspb.ListSubscriptionsResponse, error) {
 	s.record(ctx, request)
-	subscriptions, err := s.list(request)
-	return &notificationspb.ListSubscriptionsResponse{Subscriptions: subscriptions}, err
+	if s.list != nil {
+		return &notificationspb.ListSubscriptionsResponse{Subscriptions: s.list(request)}, nil
+	}
+	return &notificationspb.ListSubscriptionsResponse{Subscriptions: []*notificationspb.Subscription{s.subscription}}, s.err
 }
 
 func (s *notificationsServer) GetSubscription(ctx context.Context, request *notificationspb.GetSubscriptionRequest) (*notificationspb.GetSubscriptionResponse, error) {
 	s.record(ctx, request)
-	subscription, err := s.get(request)
-	return &notificationspb.GetSubscriptionResponse{Subscription: subscription}, err
+	return &notificationspb.GetSubscriptionResponse{Subscription: s.subscription}, s.err
 }
 
 func (s *notificationsServer) RenewSubscription(ctx context.Context, request *notificationspb.RenewSubscriptionRequest) (*notificationspb.RenewSubscriptionResponse, error) {
 	s.record(ctx, request)
-	subscription, err := s.renew(request)
-	return &notificationspb.RenewSubscriptionResponse{Subscription: subscription}, err
+	return &notificationspb.RenewSubscriptionResponse{Subscription: s.renewed}, s.renewErr
 }
 
 func (s *notificationsServer) CancelSubscription(ctx context.Context, request *notificationspb.CancelSubscriptionRequest) (*notificationspb.CancelSubscriptionResponse, error) {
 	s.record(ctx, request)
-	subscription, err := s.cancel(request)
-	return &notificationspb.CancelSubscriptionResponse{Subscription: subscription}, err
+	return &notificationspb.CancelSubscriptionResponse{Subscription: s.subscription}, s.err
 }
 
 // serveNotifications runs the Notification gRPC servicer.
@@ -130,52 +128,12 @@ func pullRequestSubscription(version int64, cancelled bool) *notificationspb.Sub
 	}
 }
 
-// answering is a servicer whose every subscription RPC answers with subscription.
-func answering(subscription *notificationspb.Subscription) *notificationsServer {
-	return &notificationsServer{
-		create: func(*notificationspb.CreateSubscriptionRequest) (*notificationspb.Subscription, error) {
-			return subscription, nil
-		},
-		get: func(*notificationspb.GetSubscriptionRequest) (*notificationspb.Subscription, error) {
-			return subscription, nil
-		},
-		renew: func(*notificationspb.RenewSubscriptionRequest) (*notificationspb.Subscription, error) {
-			return subscription, nil
-		},
-		cancel: func(*notificationspb.CancelSubscriptionRequest) (*notificationspb.Subscription, error) {
-			return subscription, nil
-		},
-		list: func(*notificationspb.ListSubscriptionsRequest) ([]*notificationspb.Subscription, error) {
-			return []*notificationspb.Subscription{subscription}, nil
-		},
-	}
-}
-
-// failing is a servicer whose every subscription RPC fails with err.
-func failing(err error) *notificationsServer {
-	return &notificationsServer{
-		create: func(*notificationspb.CreateSubscriptionRequest) (*notificationspb.Subscription, error) {
-			return nil, err
-		},
-		get: func(*notificationspb.GetSubscriptionRequest) (*notificationspb.Subscription, error) { return nil, err },
-		renew: func(*notificationspb.RenewSubscriptionRequest) (*notificationspb.Subscription, error) {
-			return nil, err
-		},
-		cancel: func(*notificationspb.CancelSubscriptionRequest) (*notificationspb.Subscription, error) {
-			return nil, err
-		},
-		list: func(*notificationspb.ListSubscriptionsRequest) ([]*notificationspb.Subscription, error) {
-			return nil, err
-		},
-	}
-}
-
 func subscribeArgs(extra ...string) []string {
 	return append([]string{"notifications", "subscribe", "github", "pr", "owner/repo#7"}, extra...)
 }
 
 func TestSubscribeToAPullRequest(t *testing.T) {
-	servicer := answering(pullRequestSubscription(1, false))
+	servicer := &notificationsServer{subscription: pullRequestSubscription(1, false)}
 	code, stdout, stderr := invoke(notificationsEnv(serveNotifications(t, servicer)), append(subscribeArgs(), "--json")...)
 	sent := received[*notificationspb.CreateSubscriptionRequest](servicer)
 	if code != 0 || len(sent) != 1 || decodeObject(t, stdout)["id"] != subscriptionID {
@@ -198,7 +156,7 @@ func TestSubscribeToAPullRequest(t *testing.T) {
 }
 
 func TestSubscribeDerivesItsKeyFromTheSource(t *testing.T) {
-	servicer := answering(pullRequestSubscription(1, false))
+	servicer := &notificationsServer{subscription: pullRequestSubscription(1, false)}
 	env := notificationsEnv(serveNotifications(t, servicer))
 	for _, args := range [][]string{
 		subscribeArgs(),
@@ -224,7 +182,7 @@ func TestSubscribeDerivesItsKeyFromTheSource(t *testing.T) {
 }
 
 func TestSubscribeEventsReplaceTheDefaults(t *testing.T) {
-	servicer := answering(pullRequestSubscription(1, false))
+	servicer := &notificationsServer{subscription: pullRequestSubscription(1, false)}
 	invoke(notificationsEnv(serveNotifications(t, servicer)), subscribeArgs(
 		"--event", "pull_request_review", "--event", "check_run:completed,requested", "--event", "pull_request_review", "--lifetime-days", "14",
 	)...)
@@ -243,7 +201,7 @@ func TestSubscribeEventsReplaceTheDefaults(t *testing.T) {
 }
 
 func TestSubscribeOnlyToMergeabilityReplacesTheDefaultEvents(t *testing.T) {
-	servicer := answering(pullRequestSubscription(1, false))
+	servicer := &notificationsServer{subscription: pullRequestSubscription(1, false)}
 	invoke(notificationsEnv(serveNotifications(t, servicer)), subscribeArgs("--event", "mergeability_changed")...)
 	sent := received[*notificationspb.CreateSubscriptionRequest](servicer)
 	if len(sent) != 1 {
@@ -256,7 +214,7 @@ func TestSubscribeOnlyToMergeabilityReplacesTheDefaultEvents(t *testing.T) {
 }
 
 func TestSubscribeSessionFlagWinsOverTheEnvironment(t *testing.T) {
-	servicer := answering(pullRequestSubscription(1, false))
+	servicer := &notificationsServer{subscription: pullRequestSubscription(1, false)}
 	env := notificationsEnv(serveNotifications(t, servicer))
 	flag := "from-flag"
 	invoke(env, subscribeArgs("--session", flag)...)
@@ -270,14 +228,14 @@ func TestSubscribeSessionFlagWinsOverTheEnvironment(t *testing.T) {
 }
 
 func TestSubscribeToACancelledKeyExitsConflict(t *testing.T) {
-	code, stdout, stderr := invoke(notificationsEnv(serveNotifications(t, answering(pullRequestSubscription(3, true)))), append(subscribeArgs(), "--json")...)
+	code, stdout, stderr := invoke(notificationsEnv(serveNotifications(t, &notificationsServer{subscription: pullRequestSubscription(3, true)})), append(subscribeArgs(), "--json")...)
 	if got := errorOf(t, stderr); code != 4 || stdout != "" || got.Code != "ALREADY_EXISTS" || got.Source != "client" {
 		t.Errorf("exit %d, stdout %q, envelope %+v; want exit 4 and empty stdout", code, stdout, got)
 	}
 }
 
 func TestSubscribeWithAChangedLifetimeExitsConflict(t *testing.T) {
-	servicer := failing(status.Error(codes.AlreadyExists, "idempotency key reused with different arguments"))
+	servicer := &notificationsServer{err: status.Error(codes.AlreadyExists, "idempotency key reused with different arguments")}
 	code, stdout, stderr := invoke(notificationsEnv(serveNotifications(t, servicer)), append(subscribeArgs(), "--json")...)
 	if got := errorOf(t, stderr); code != 4 || stdout != "" || got.Code != "ALREADY_EXISTS" || got.Source != "service" {
 		t.Errorf("exit %d, stdout %q, envelope %+v; want exit 4 ALREADY_EXISTS from the service", code, stdout, got)
@@ -285,7 +243,7 @@ func TestSubscribeWithAChangedLifetimeExitsConflict(t *testing.T) {
 }
 
 func TestSubscribeToARetiredInboxExitsRefusedNamingTheCode(t *testing.T) {
-	servicer := failing(status.Error(codes.FailedPrecondition, "inbox is retired"))
+	servicer := &notificationsServer{err: status.Error(codes.FailedPrecondition, "inbox is retired")}
 	code, stdout, stderr := invoke(notificationsEnv(serveNotifications(t, servicer)), append(subscribeArgs(), "--json")...)
 	got := errorOf(t, stderr)
 	if code != 1 || stdout != "" || got.Code != "FAILED_PRECONDITION" || got.HTTPStatus != nil || got.Message != "inbox is retired" {
@@ -298,7 +256,7 @@ func TestAGitHubRateLimitCarriesItsRetryDelay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := notificationsEnv(serveNotifications(t, failing(limited.Err())))
+	env := notificationsEnv(serveNotifications(t, &notificationsServer{err: limited.Err()}))
 	code, stdout, stderr := invoke(env, append(subscribeArgs(), "--json")...)
 	got := errorOf(t, stderr)
 	if code != 3 || stdout != "" || got.Code != "UNAVAILABLE" || got.RetryAfterSeconds == nil || *got.RetryAfterSeconds != 30 {
@@ -310,10 +268,8 @@ func TestAGitHubRateLimitCarriesItsRetryDelay(t *testing.T) {
 }
 
 func TestRenewPatchesWithTheVersionJustRead(t *testing.T) {
-	servicer := answering(pullRequestSubscription(4, false))
-	servicer.renew = func(*notificationspb.RenewSubscriptionRequest) (*notificationspb.Subscription, error) {
-		return pullRequestSubscription(5, false), nil
-	}
+	servicer := &notificationsServer{subscription: pullRequestSubscription(4, false)}
+	servicer.renewed = pullRequestSubscription(5, false)
 	code, stdout, _ := invoke(notificationsEnv(serveNotifications(t, servicer)), "notifications", "renew", subscriptionID, "--lifetime-days", "30", "--json")
 	renewals := received[*notificationspb.RenewSubscriptionRequest](servicer)
 	if code != 0 || len(renewals) != 1 || len(received[*notificationspb.GetSubscriptionRequest](servicer)) != 1 {
@@ -328,10 +284,8 @@ func TestRenewPatchesWithTheVersionJustRead(t *testing.T) {
 }
 
 func TestRenewOfAStaleVersionExitsConflict(t *testing.T) {
-	servicer := answering(pullRequestSubscription(4, false))
-	servicer.renew = func(*notificationspb.RenewSubscriptionRequest) (*notificationspb.Subscription, error) {
-		return nil, status.Error(codes.Aborted, "version changed")
-	}
+	servicer := &notificationsServer{subscription: pullRequestSubscription(4, false)}
+	servicer.renewErr = status.Error(codes.Aborted, "version changed")
 	code, stdout, stderr := invoke(notificationsEnv(serveNotifications(t, servicer)), "notifications", "renew", subscriptionID, "--json")
 	if got := errorOf(t, stderr); code != 4 || stdout != "" || got.Code != "ABORTED" {
 		t.Errorf("exit %d, stdout %q, envelope %+v; want exit 4 ABORTED", code, stdout, got)
@@ -339,7 +293,7 @@ func TestRenewOfAStaleVersionExitsConflict(t *testing.T) {
 }
 
 func TestCancelSubscriptionDeletesIt(t *testing.T) {
-	servicer := answering(pullRequestSubscription(2, true))
+	servicer := &notificationsServer{subscription: pullRequestSubscription(2, true)}
 	code, stdout, _ := invoke(notificationsEnv(serveNotifications(t, servicer)), "notifications", "cancel", subscriptionID, "--json")
 	cancelled := received[*notificationspb.CancelSubscriptionRequest](servicer)
 	if code != 0 || len(cancelled) != 1 || cancelled[0].GetSubscriptionId() != subscriptionID || decodeObject(t, stdout)["cancelled"] != true {
@@ -348,7 +302,7 @@ func TestCancelSubscriptionDeletesIt(t *testing.T) {
 }
 
 func TestSubscriptionOfAnotherAccountExitsNotFound(t *testing.T) {
-	servicer := failing(status.Error(codes.NotFound, "subscription not found"))
+	servicer := &notificationsServer{err: status.Error(codes.NotFound, "subscription not found")}
 	if code, stdout, _ := invoke(notificationsEnv(serveNotifications(t, servicer)), "notifications", "subscription", subscriptionID); code != 5 || stdout != "" {
 		t.Errorf("exit %d, stdout %q; want exit 5", code, stdout)
 	}
@@ -377,7 +331,7 @@ func TestSubscriptionTextNamesItsSource(t *testing.T) {
 		{"action request", subscription(&notificationspb.Source{Provider: &notificationspb.Source_Actions{Actions: &notificationspb.ActionsSource{RequestId: "request-a"}}}), []string{"actions request-a"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			code, stdout, stderr := invoke(notificationsEnv(serveNotifications(t, answering(tc.subscription))), "notifications", "subscription", subscriptionID)
+			code, stdout, stderr := invoke(notificationsEnv(serveNotifications(t, &notificationsServer{subscription: tc.subscription})), "notifications", "subscription", subscriptionID)
 			if code != 0 {
 				t.Fatalf("exit %d, stderr %q", code, stderr)
 			}
@@ -396,7 +350,7 @@ func TestSubscriptionsFollowPagesOf128(t *testing.T) {
 	for i := range ids {
 		ids[i] = fmt.Sprintf("00000000-0000-0000-0000-%012d", i+1)
 	}
-	servicer := &notificationsServer{list: func(request *notificationspb.ListSubscriptionsRequest) ([]*notificationspb.Subscription, error) {
+	servicer := &notificationsServer{list: func(request *notificationspb.ListSubscriptionsRequest) []*notificationspb.Subscription {
 		start := 0
 		for i, id := range ids {
 			if id == request.GetAfterId() {
@@ -409,7 +363,7 @@ func TestSubscriptionsFollowPagesOf128(t *testing.T) {
 			subscription.Id = id
 			page = append(page, subscription)
 		}
-		return page, nil
+		return page
 	}}
 	env := notificationsEnv(serveNotifications(t, servicer))
 	for _, tc := range []struct {
@@ -424,7 +378,7 @@ func TestSubscriptionsFollowPagesOf128(t *testing.T) {
 }
 
 func TestSubscribeRequiresSessionID(t *testing.T) {
-	servicer := answering(pullRequestSubscription(1, false))
+	servicer := &notificationsServer{subscription: pullRequestSubscription(1, false)}
 	env := notificationsEnv(serveNotifications(t, servicer))
 	delete(env, "AGENTPLANE_SESSION_ID")
 	if code, stdout, _ := invoke(env, subscribeArgs()...); code != 2 || stdout != "" {
@@ -441,8 +395,8 @@ func TestSubscriptionsRejectInvalidRenderedTimestampWithoutPartialText(t *testin
 	second := pullRequestSubscription(1, false)
 	second.Id = "subscription-2"
 	second.ExpiresAt = &timestamppb.Timestamp{Seconds: 253402300800}
-	servicer := &notificationsServer{list: func(*notificationspb.ListSubscriptionsRequest) ([]*notificationspb.Subscription, error) {
-		return []*notificationspb.Subscription{first, second}, nil
+	servicer := &notificationsServer{list: func(*notificationspb.ListSubscriptionsRequest) []*notificationspb.Subscription {
+		return []*notificationspb.Subscription{first, second}
 	}}
 
 	code, stdout, stderr := invoke(notificationsEnv(serveNotifications(t, servicer)), "notifications", "subscriptions", "--limit", "0")
@@ -452,9 +406,7 @@ func TestSubscriptionsRejectInvalidRenderedTimestampWithoutPartialText(t *testin
 }
 
 func TestMissingNestedObjectsKeepJSONNullAndRejectText(t *testing.T) {
-	servicer := &notificationsServer{
-		get: func(*notificationspb.GetSubscriptionRequest) (*notificationspb.Subscription, error) { return nil, nil },
-	}
+	servicer := &notificationsServer{}
 	env := notificationsEnv(serveNotifications(t, servicer))
 	args := []string{"notifications", "subscription", subscriptionID}
 	if code, stdout, stderr := invoke(env, append(append([]string{}, args...), "--json")...); code != 0 || stdout != "null\n" {
@@ -466,7 +418,7 @@ func TestMissingNestedObjectsKeepJSONNullAndRejectText(t *testing.T) {
 }
 
 func TestNotificationClientOmitsBearerWhenCredentialIsUnset(t *testing.T) {
-	servicer := answering(pullRequestSubscription(1, false))
+	servicer := &notificationsServer{subscription: pullRequestSubscription(1, false)}
 	env := notificationsEnv(serveNotifications(t, servicer))
 	delete(env, "AGENTPLANE_NOTIFICATIONS_GRPC_CREDENTIAL")
 	code, _, stderr := invoke(env, "notifications", "subscriptions", "--limit", "1", "--json")

@@ -147,7 +147,7 @@ private theorem classInitializer_local (stable : StableSymbol W) {name self ctor
     unfold evalExpr
     have noFields := (validMembers_noFields hm).1
     have noStatic := (validMembers_noFields hm).2
-    simp only [noFields, List.zip_nil_right, List.filterMap_nil, noStatic, evalStaticInitializers]
+    simp only [buildBaseClass, noFields, List.zip_nil_right, List.filterMap_nil, noStatic, evalStaticInitializers]
     refine (local_selfScope env self name.spelling).bind fun env1 ⟨s1, s1', hr1, h1⟩ => ?_
     refine (local_alloc _).bind fun proto ⟨s2, s2', hr2, h2⟩ => ?_
     have hp : proto.region = r := (alloc_region h2).trans hr2
@@ -226,7 +226,7 @@ private theorem classInitializer_completes (stable : StableSymbol W) {name self 
   unfold evalExpr
   have noFields := (validMembers_noFields hm).1
   have noStatic := (validMembers_noFields hm).2
-  simp only [noFields, List.zip_nil_right, List.filterMap_nil, noStatic, evalStaticInitializers]
+  simp only [buildBaseClass, noFields, List.zip_nil_right, List.filterMap_nil, noStatic, evalStaticInitializers]
   refine ok_bind ((total_selfScope env self name.spelling).run hs) fun env1 s1 run1 hs1 => ?_
   have keep1 := selfScope_keeps env self name.spelling (Extends.refl s)
   rw [run1] at keep1

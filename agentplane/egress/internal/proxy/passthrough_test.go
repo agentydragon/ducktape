@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	transport "github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -229,5 +231,26 @@ func TestPassthroughLogsDestinationDialFailure(t *testing.T) {
 	}
 	if strings.Contains(logs.String(), "must-not-be-logged") {
 		t.Error("logged request header")
+	}
+}
+
+func TestPassthroughRefusedDialReturnsSafeDetails(t *testing.T) {
+	lab := newLab(t)
+	server, _ := lab.upstream(t, fixtureHost, false, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	port := portOf(server)
+	server.Close()
+	authority := fixtureHost + ":" + port
+	lab.proxy.options.TLSPassthroughTargets = []string{authority}
+	_, response := lab.connect(t, authority, "")
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusBadGateway || response.Header.Get(deniedHeader) != "denied; reason=unavailable" {
+		t.Fatalf("CONNECT = %s, %s", response.Status, response.Header.Get(deniedHeader))
+	}
+	var detail diagnostics.ConnectDetail
+	if err := json.Unmarshal([]byte(response.Header.Get(diagnostics.DetailHeader)), &detail); err != nil {
+		t.Fatalf("invalid JSON detail: %v", err)
+	}
+	if detail.Stage != diagnostics.DestinationConnect || detail.Cause != diagnostics.ConnectionRefused {
+		t.Fatalf("detail = %+v", detail)
 	}
 }

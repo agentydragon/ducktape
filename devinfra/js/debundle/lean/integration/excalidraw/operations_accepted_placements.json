@@ -430,7 +430,7 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/element/heading",
-    "units": [1225, 1226, 1227, 1228, 1229, 1230, 1231, 1233, 1236]
+    "units": [1225, 1226, 1227, 1228, 1229, 1230, 1231, 1233, 1235, 1236, 1272]
   },
   {
     "chunk": "main",
@@ -1386,6 +1386,21 @@
     "chunk": "vendor/clsx_lib",
     "owner": "clsx",
     "units": [0, 1]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/_excalidraw/laser_pointer/dist/src/index",
+    "units": [782, 783]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/_excalidraw/laser_pointer/dist/src/math",
+    "units": [785, 786, 787, 788, 789, 790, 791, 792, 793, 794, 795, 796, 797]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/_excalidraw/laser_pointer/dist/src/simplify",
+    "units": [798]
   },
   {
     "chunk": "locale_percentages",

@@ -673,6 +673,36 @@ def runLocalCall (body : Env → List Stmt → M W Flow) (f : Func) (closed : En
   let run := ordinaryCallBody (m := M W) (fun run => run) body f closed this args
   if f.kind.isAsync then AsyncPrefix.invokeBody promiseProto run else run
 
+/-- Class construction after the inner lexical name has been allocated. -/
+@[inline] abbrev buildBaseClass (eval : Env → Expr → M W Val)
+    (install : Env → Addr → Addr → List ClassMember → M W (List (Bool × PropertyKey)))
+    (env : Env) (name : DisplayName) (self : Bool) (ctor : Func)
+    (members : List ClassMember) : M W Val := do
+  let proto ← alloc { proto := some objectProto, props := [] }
+  let closed := { env with home := some proto }.capture (ctor.free ++ freeMembers members)
+  let c ←
+    alloc
+        { proto := some functionProto, code := some (.closure ctor closed []),
+          props :=
+            [("length", .data (.num (Float.ofNat ctor.length)) false false true),
+              ("name", name.property),
+              ("prototype", .data (.obj proto) false false false)] }
+  initializeObj proto fun o => { o with props := [("constructor", .data (.obj c) true false true)] }
+  -- methods and accessors in order; then the class has its name; then the static fields in order
+  let keys ← install env proto c members
+  let fields := keys.zip (fieldInits members)
+  let perInstance :=
+    fields.filterMap fun ((static, k), init) => if static then none else some (k, init)
+  modifyObj c fun o => { o with code := some (.closure ctor closed perInstance) }
+  initSelf env self name.spelling (.obj c)
+  evalStaticInitializers
+      (eval
+        { env with
+          this := .obj c, home := some c })
+      c (staticInitializers members keys)
+  pure (.obj c)
+
+
 mutual
 def evalExpr : Nat → Env → Expr → M W Val
   | 0, _, _ => outOfFuel
@@ -699,29 +729,7 @@ def evalExpr : Nat → Env → Expr → M W Val
     | .spreadArg _ => unknown "spread outside an element or argument list"
     | .cls name self ctor members => do
       let env ← selfScope env self name.spelling
-      let proto ← alloc { proto := some objectProto, props := [] }
-      let closed := { env with home := some proto }.capture (ctor.free ++ freeMembers members)
-      let c ←
-        alloc
-            { proto := some functionProto, code := some (.closure ctor closed []),
-              props :=
-                [("length", .data (.num (Float.ofNat ctor.length)) false false true),
-                  ("name", name.property),
-                  ("prototype", .data (.obj proto) false false false)] }
-      initializeObj proto fun o => { o with props := [("constructor", .data (.obj c) true false true)] }
-      -- methods and accessors in order; then the class has its name; then the static fields in order
-      let keys ← evalMembers n env proto c members
-      let fields := keys.zip (fieldInits members)
-      let perInstance :=
-        fields.filterMap fun ((static, k), init) => if static then none else some (k, init)
-      modifyObj c fun o => { o with code := some (.closure ctor closed perInstance) }
-      initSelf env self name.spelling (.obj c)
-      evalStaticInitializers
-          (evalExpr n
-            { env with
-              this := .obj c, home := some c })
-          c (staticInitializers members keys)
-      pure (.obj c)
+      buildBaseClass (evalExpr n) (evalMembers n) env name self ctor members
     | .derived name self parent members ctor => do
       let env ← selfScope env self name.spelling
       let base ← evalExpr n env parent

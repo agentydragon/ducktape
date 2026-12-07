@@ -45,6 +45,7 @@ go_test(
         "//agentplane/action_service/api/contracts:action_service_go_proto",
         "//agentplane/cli/internal/invocation",
         "//agentplane/egress/api/rules:egress_rules_go_proto",
+        "//agentplane/egress/diagnostics",
         "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/history_service/api/history:history_service_go_proto",
         "//agentplane/notification_service/api/notifications:notifications_go_proto",

@@ -3,6 +3,8 @@ package migrations
 import (
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/google/uuid"
@@ -14,14 +16,14 @@ func TestRemovedRangePositionsKeepRemovalsRecordedBeforeTheUpgrade(t *testing.T)
 	upTo(t, db, 19)
 	followed, other := uuid.New(), uuid.New()
 	for _, id := range []uuid.UUID{followed, other} {
-		execute(t, db, `INSERT INTO session_history(id,last_cursor,source_id) VALUES($1,10,'fixture-source')`, id)
+		postgres.Exec(t, db, `INSERT INTO session_history(id,last_cursor,source_id) VALUES($1,10,'fixture-source')`, id)
 	}
 	// Inserted out of cursor order, interleaved with another Session's removal.
 	for _, removed := range []struct {
 		session     uuid.UUID
 		first, last uint64
 	}{{followed, 7, 8}, {other, 4, 4}, {followed, 2, 3}} {
-		execute(t, db, `INSERT INTO session_event_removed_range(session_id,first_cursor,last_cursor) VALUES($1,$2,$3)`,
+		postgres.Exec(t, db, `INSERT INTO session_event_removed_range(session_id,first_cursor,last_cursor) VALUES($1,$2,$3)`,
 			removed.session, removed.first, removed.last)
 	}
 	if err := Up(t.Context(), db); err != nil {
@@ -49,7 +51,7 @@ func TestRemovedRangePositionsKeepRemovalsRecordedBeforeTheUpgrade(t *testing.T)
 		t.Fatalf("catch-up repeated retained removals: %+v", again)
 	}
 	// A cleanup after the upgrade continues the Session's positions and is reported once.
-	execute(t, db, `INSERT INTO session_event_removed_range(session_id,first_cursor,last_cursor) VALUES($1,1,1)`, followed)
+	postgres.Exec(t, db, `INSERT INTO session_event_removed_range(session_id,first_cursor,last_cursor) VALUES($1,1,1)`, followed)
 	later := read(opening.Position)
 	if !equal(later.Ranges, []*historypb.CursorRange{{First: 1, Last: 1}}) || later.Position != 3 {
 		t.Fatalf("removal after the upgrade %+v", later)

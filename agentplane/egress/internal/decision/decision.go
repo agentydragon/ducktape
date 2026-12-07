@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
 	"github.com/google/uuid"
 )
 
@@ -33,8 +34,8 @@ const (
 	// carried impersonation headers of its own.
 	ImpersonationForbidden Reason = "impersonation-forbidden"
 	AddressForbidden       Reason = "address-forbidden"
-	HostUnresolved         Reason = "host-unresolved"
-	Unavailable            Reason = "unavailable"
+	HostUnresolved         Reason = diagnostics.HostUnresolved
+	Unavailable            Reason = diagnostics.Unavailable
 )
 
 type Outcome string
