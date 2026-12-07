@@ -7,6 +7,21 @@ module_roots:
 write_js_tree: true
 import_order:
   editor:
+    - vendor/react/cjs/react.production
+    - vendor/react/index
+    - vendor/crc_32/crc32
+    - vendor/png_chunks_extract/index
+    - vendor/png_chunk_text/encode
+    - vendor/png_chunk_text/decode
+    - vendor/png_chunk_text/index
+    - vendor/sliced/index
+    - vendor/png_chunks_encode/index
+    - vendor/lodash.throttle/index
+    - vendor/es6_promise_pool/es6_promise_pool
+    - vendor/react/cjs/react_jsx_runtime.production
+    - vendor/react/jsx_runtime
+    - vendor/braintree/sanitize_url/dist/index
+    - packages/excalidraw/data/image
     - packages/excalidraw/scene/export
     - packages/excalidraw/renderer/helpers
     - packages/excalidraw/element/embeddable

@@ -1,0 +1,5 @@
+# Source: lodash.throttle@4.1.1 / lodash.throttle/index.js.
+source_matches:
+  - match: |
+      var requireLodashThrottle = AST_CONTAINS_STRING("Expected a function");
+    bindings: [requireLodashThrottle]

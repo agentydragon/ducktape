@@ -1,0 +1,9 @@
+# Upstream: png-chunk-text@1.0.0 encode.js.
+source_matches:
+  - match: |
+      var require_encode = AST_CONTAINS_STRING(
+        "Only Latin-1 characters are permitted in PNG tEXt chunks. You might want to consider base64 encoding and/or zEXt compression",
+      );
+    bindings:
+      - local: require_encode
+        name: requirePngTextEncode
