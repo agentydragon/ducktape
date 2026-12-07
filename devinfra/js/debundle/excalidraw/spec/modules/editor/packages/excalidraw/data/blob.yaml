@@ -1,0 +1,8 @@
+# Upstream: packages/excalidraw/data/blob.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var isImageFileHandleType = (type) => type === "png" || type === "svg";
+    bindings: [isImageFileHandleType]
+  - match: |
+      var SVGStringToFile = (svg, filename = "") => new File([new TextEncoder().encode(svg)], filename, { type: MIME_TYPES.svg });
+    bindings: [SVGStringToFile]

@@ -25,6 +25,8 @@ import_order:
     - packages/utils/geometry/shape
     - packages/excalidraw/element/bounds
     - packages/excalidraw/scene/normalize
+    - packages/excalidraw/data/restore
+    - packages/excalidraw/data/blob
     - packages/math/angle
     - packages/excalidraw/groups
     - packages/excalidraw/scene/comparisons
@@ -33,3 +35,4 @@ import_order:
     - vendor/zustand/esm/vanilla
     - packages/excalidraw/components/colorpicker/colorpickerutils
     - packages/excalidraw/history
+    - packages/excalidraw/data/transform

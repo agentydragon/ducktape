@@ -1,0 +1,37 @@
+# Upstream: packages/excalidraw/data/restore.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var AllowedExcalidrawActiveTools = {
+        selection: !0,
+        text: !0,
+        rectangle: !0,
+        diamond: !0,
+        ellipse: !0,
+        line: !0,
+        image: !0,
+        arrow: !0,
+        freedraw: !0,
+        eraser: !1,
+        custom: !0,
+        frame: !0,
+        embeddable: !0,
+        hand: !0,
+        laser: !1,
+        magicframe: !1
+      };
+    bindings: [AllowedExcalidrawActiveTools]
+  - match: |
+      var LegacyAppStateMigrations = {
+        isSidebarDocked: (appState, defaults) => [
+          "defaultSidebarDockedPreference",
+          appState.isSidebarDocked ??
+            coalesceAppStateValue("defaultSidebarDockedPreference", appState, defaults),
+        ],
+      };
+    bindings: [LegacyAppStateMigrations]
+  - match: |
+      var coalesceAppStateValue = (key, appState, defaults) => {
+        let value = appState[key];
+        return value !== void 0 ? value : defaults[key];
+      };
+    bindings: [coalesceAppStateValue]

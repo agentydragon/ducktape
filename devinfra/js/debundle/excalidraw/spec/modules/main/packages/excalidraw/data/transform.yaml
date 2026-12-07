@@ -1,0 +1,8 @@
+# Upstream: packages/excalidraw/data/transform.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var DEFAULT_LINEAR_ELEMENT_PROPS = {
+        width: 100,
+        height: 0
+      };
+    bindings: [DEFAULT_LINEAR_ELEMENT_PROPS]
