@@ -61,6 +61,10 @@ structure EntityInfo where
   /-- Canonical path used for ownership and placement identity. -/
   placementModule : String
   selectorKind : SelectorKind
+  /-- Zero-based index in the authored selector list named by `selectorKind`.
+  For `source_matches[]`, this is the original index before candidates are
+  filtered or settled. -/
+  selectorIndex : Nat
   targets : Array Target
   selectorPreview : Option String
   references : Array ReferenceInfo := #[]
@@ -122,6 +126,7 @@ structure OutcomeRow where
   logicalModule : String
   entity : EntityName
   selectorKind : SelectorKind
+  selectorIndex : Nat
   targetBinding : Option String
   selectorPreview : Option String
   outcome : OutcomeValue
@@ -131,6 +136,7 @@ private structure OutcomeIdentity where
   chunk : String
   placement : EntityReference
   selectorKind : SelectorKind
+  selectorIndex : Nat
   targetBinding : Option String
   selectorPreview : Option String
   deriving Repr, Ord
@@ -233,10 +239,11 @@ private def outcomeSeverity : OutcomeValue → String
   | .noMatch .. | .unsatisfiable .. | .ambiguous .. | .conflict .. |
     .tooBroad .. | .duplicateClaim .. | .invalid .. => "error"
 
-private def outcomeRowJson (row : OutcomeRow) : Json := Json.mkObj <|
+private def outcomeRowJson (row : OutcomeRow) (includeSelectorIndex := false) : Json := Json.mkObj <|
   [
     ("chunk", .str row.chunk),
     ("placement", placementIdentityJson row)] ++
+  (if includeSelectorIndex then [("selector_index", Lean.toJson row.selectorIndex)] else []) ++
   row.targetBinding.toList.map (fun value => ("target_binding", .str value)) ++
   row.selectorPreview.toList.map (fun value => ("selector_preview", .str value)) ++
   [("outcome", outcomeJson row.outcome), ("severity", .str (outcomeSeverity row.outcome))]
@@ -256,6 +263,7 @@ private def outcomeIdentity (row : OutcomeRow) :
   { chunk := row.chunk
     placement := { logicalModule := row.logicalModule, entity := some row.entity }
     selectorKind := row.selectorKind
+    selectorIndex := row.selectorIndex
     targetBinding := row.targetBinding
     selectorPreview := row.selectorPreview }
 
@@ -266,7 +274,7 @@ private def orderedOutcomes (report : OutcomeReport) : Array OutcomeRow :=
 /-- The sorted JSON array written by Rust `resolve-placement --outcomes-out`.
 Optional selector identity fields are omitted, and each row includes severity. -/
 def OutcomeReport.toRowsJson (report : OutcomeReport) : Json :=
-  .arr ((orderedOutcomes report).map outcomeRowJson)
+  .arr ((orderedOutcomes report).map fun row => outcomeRowJson row)
 
 def OutcomeReport.toJson (report : OutcomeReport) : Json := Id.run do
   let ordered := orderedOutcomes report
@@ -276,6 +284,21 @@ def OutcomeReport.toJson (report : OutcomeReport) : Json := Id.run do
   return Json.mkObj [
     ("counts", Json.mkObj <| countRows.map fun (kind, count) => (kind, Lean.toJson count)),
     ("outcomes", .arr <| ordered.map outcomeRowJson)]
+
+/-- Error outcomes with their original authored selector indices. This is the
+diagnostic payload attached to a rejected `--spec-config` operation run; the
+Rust-compatible outcome export remains unchanged. -/
+def OutcomeReport.failureDiagnosticsJson? (report : OutcomeReport) : Option Json := Id.run do
+  let failures := (orderedOutcomes report).filter fun row => outcomeSeverity row.outcome == "error"
+  if failures.isEmpty then return none
+  let mut counts : Std.HashMap String Nat := {}
+  for row in failures do
+    let kind := outcomeKind row.outcome
+    counts := counts.insert kind (counts.getD kind 0 + 1)
+  let countRows := counts.toList.mergeSort (fun left right => left.1 < right.1)
+  return some <| Json.mkObj [
+    ("counts", Json.mkObj <| countRows.map fun (kind, count) => (kind, Lean.toJson count)),
+    ("outcomes", .arr <| failures.map fun row => outcomeRowJson row true)]
 
 private def importEntryJson : ImportEntry → Json
   | .module path => Json.mkObj [("module", .str path)]
@@ -421,6 +444,7 @@ private def buildOutcomeRows (program : ESTree.Program) (source : Source.Index)
         logicalModule := info.logicalModule
         entity := target.entity
         selectorKind := info.selectorKind
+        selectorIndex := info.selectorIndex
         targetBinding := target.targetBinding
         selectorPreview := info.selectorPreview
         outcome

@@ -878,6 +878,27 @@ js_test(
     },
 )
 
+js_test(
+    name = "selector_refusal_test",
+    data = [
+        "fixtures/selector_refusal/ambiguous/config.yaml",
+        "fixtures/selector_refusal/ambiguous/main.js",
+        "fixtures/selector_refusal/ambiguous/modules/logic/logic.yaml",
+        "fixtures/selector_refusal/no_match/config.yaml",
+        "fixtures/selector_refusal/no_match/main.js",
+        "fixtures/selector_refusal/no_match/modules/logic/logic.yaml",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "selector_refusal_test.mjs",
+    env = {
+        "AMBIGUOUS_CONFIG": "$(rootpath fixtures/selector_refusal/ambiguous/config.yaml)",
+        "AMBIGUOUS_SOURCE": "$(rootpath fixtures/selector_refusal/ambiguous/main.js)",
+        "NO_MATCH_CONFIG": "$(rootpath fixtures/selector_refusal/no_match/config.yaml)",
+        "NO_MATCH_SOURCE": "$(rootpath fixtures/selector_refusal/no_match/main.js)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
+)
+
 js_library(
     name = "lint_sources",
     srcs = glob([

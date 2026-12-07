@@ -1,0 +1,1 @@
+const stable = 0;

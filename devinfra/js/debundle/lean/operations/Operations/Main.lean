@@ -551,7 +551,7 @@ private def runAuthored (promises : List CoreJS.HostPromise) (path out work : Sy
     (standIns keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (moves : IO.Ref (List Resolved.Move)) (renamed : IO.Ref (List Resolved.Rename))
     (report : IO.Ref KeepGoingReport) (refusal batchRefusal : IO.Ref (Option LogRefusal))
-    (guarantees : ReportSink) : IO CoreJS.Program := do
+    (selectorFailure : IO.Ref (Option Json)) (guarantees : ReportSink) : IO CoreJS.Program := do
   let some name := path.fileName | throw (IO.userError "expected an input filename")
   let input := work / "input.mjs"
   let text ← IO.FS.readFile path
@@ -587,9 +587,11 @@ private def runAuthored (promises : List CoreJS.HostPromise) (path out work : Sy
     let digest := Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 source.source.toUTF8)
     let priority := (tree.config.importOrder.find? fun (id, _) => id == chunk).map (·.2) |>.getD #[]
     let input := { chunk, program := source.ast, modules, sourceSha256 := some digest, importOrder := priority }
-    let resolved ← IO.ofExcept (match ownershipSubset with
-      | some subset => SelectorOutput.resolveChunkSubset input subset
-      | none => SelectorOutput.resolveChunk input)
+    let resolved ← match SelectorOutput.resolveChunkWithDiagnostics input ownershipSubset with
+      | .ok resolved => pure resolved
+      | .error failure => do
+        selectorFailure.set failure.selectorFailure
+        throw (IO.userError failure.reason)
     chunks := chunks ++ [{ chunk, file, placement := resolved }]
   applyResolved promises name root out work files chunks chunkModules options.excluded.toList options.sequential keepGoing
     maxImportDepth renameMembers originalParse moves renamed report refusal batchRefusal guarantees
@@ -670,6 +672,7 @@ def main (args : List String)
   let kept ← IO.mkRef ({} : KeepGoingReport)
   let refusal ← IO.mkRef (none : Option LogRefusal)
   let batchRefusal ← IO.mkRef (none : Option LogRefusal)
+  let selectorFailure ← IO.mkRef (none : Option Json)
   let reported ← IO.mkRef (none : Option Report)
   -- Graph dependencies that no operation names as a source are read as
   -- opaque stand-ins (`CoreJS.StandIn`); `--lower-all` lowers them instead.
@@ -690,6 +693,10 @@ def main (args : List String)
     let refusalField (name : String) (refused : Option LogRefusal) : List (String × Json) :=
       (refused.map fun r => [(name, Json.mkObj (("operation", Lean.toJson r.operation) :: r.refusal.fields))]).getD []
     let fields := fields ++ refusalField "refusal" (← refusal.get) ++ refusalField "batchRefusal" (← batchRefusal.get)
+    let selectorFailureFields := match ← selectorFailure.get with
+      | none => []
+      | some diagnostics => [("selectorFailure", diagnostics)]
+    let fields := fields ++ selectorFailureFields
     let fields := if converted.isEmpty then fields else fields ++ [("moves", .arr (converted.map (·.toJson)).toArray)]
     let renames ← renamed.get
     let fields := if renames.isEmpty then fields else fields ++ [("renames", .arr (renames.map (·.toJson)).toArray)]
@@ -745,7 +752,7 @@ def main (args : List String)
                   throw (IO.userError s!"ownership subset names unknown module {selection.chunk}::{selection.module}")
               pure (some subset)
           runAuthored promises entry outDir work tree chunkModules options ownershipSubset standIns keepGoing
-            flagged.maxImportDepth renameMembers moves renamed kept refusal batchRefusal guarantees
+            flagged.maxImportDepth renameMembers moves renamed kept refusal batchRefusal selectorFailure guarantees
         | .placements files => do
           let mut chunks : Array Resolved.ChunkPlacement := #[]
           for file in files do
