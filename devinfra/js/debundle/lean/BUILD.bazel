@@ -1176,6 +1176,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/LinkedPivotCertificate.lean"],
     deps = [
         ":corejs_exact_projected_swap",
+        ":corejs_fresh_enum",
         ":corejs_hidden_region",
         ":corejs_kept_pivot",
         ":corejs_link_world",

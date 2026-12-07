@@ -57,11 +57,15 @@ private theorem body_runs {s : State w} {o : Obj} {a c : Addr} (n : Nat)
     rw [cell]
   | _ => rfl
 
-private theorem args (n : Nat) (env : Env) :
-    evalArgs (W := w) (n + 4) env [literal] = (allocate >>= fun a => pure [Val.obj a]) := by
-  simp only [evalArgs, literal, Expr.argument, evalExpr, evalProps, M.bind_assoc, M.pure_bind,
-    allocate, Bool.false_eq_true, ↓reduceIte]
-  rfl
+/-- A proof-only sequence consumes the same depth as a short-circuiting
+self-read. Its first operand has no effects. -/
+private def argument (padded : Bool) : Expr :=
+  if padded then .seq .undef literal else literal
+
+private theorem args (padded : Bool) (n : Nat) (env : Env) :
+    evalArgs (W := w) (n + 5) env [argument padded] = (allocate >>= fun a => pure [Val.obj a]) := by
+  cases padded <;> simp only [argument, evalArgs, literal, Expr.argument, evalExpr, evalProps,
+    M.bind_assoc, M.pure_bind, allocate, Bool.false_eq_true, ↓reduceIte] <;> rfl
 
 /-- Calling the allocated arrow binds its argument in a new cell, executes
 the strict assignment and returns the object read from that cell. -/
@@ -99,8 +103,8 @@ private theorem call (n : Nat) (fname : DisplayName) (param : Name)
     cases writeObj a (FreshPropertyWrite.insertField (.str name) (.str value)) t <;> rfl
   | _ => rfl
 
-private def expression (fname : DisplayName) (param : Name) (key value : JSString) : Expr :=
-  .call (.func (arrow fname param key value)) [literal]
+private def expression (padded : Bool) (fname : DisplayName) (param : Name) (key value : JSString) : Expr :=
+  .call (.func (arrow fname param key value)) [argument padded]
 
 private def run (f : Func) (env : Env) (key : String) (value : JSString) : M w Val := do
   let _ ← alloc (funcObject env f)
@@ -109,12 +113,12 @@ private def run (f : Func) (env : Env) (key : String) (value : JSString) : M w V
   writeObj a (FreshPropertyWrite.insertField (.str key) (.str value))
   pure (.obj a)
 
-private theorem eval (n : Nat) (env : Env) (fname : DisplayName) (param : Name)
+private theorem eval (padded : Bool) (n : Nat) (env : Env) (fname : DisplayName) (param : Name)
     {key value : JSString} {name : String} (decodes : key.toString? = some name) :
-    evalExpr (W := w) (n + 8) env (expression fname param key value) =
+    evalExpr (W := w) (n + 8) env (expression padded fname param key value) =
       run (arrow fname param key value) env name value := by
   simp only [expression, evalExpr, directExprCall, arrow_makes,
-    args (n + 3) env, M.bind_assoc, M.pure_bind, run]
+    args padded (n + 2) env, M.bind_assoc, M.pure_bind, run]
   apply M.bind_congr_ok
   intro s fn t allocates
   simp only [M.bind_apply]
@@ -125,11 +129,11 @@ private theorem eval (n : Nat) (env : Env) (fname : DisplayName) (param : Name)
   | _ => rfl
 
 /-- Seven levels reach the body but cannot evaluate the assignment reference. -/
-private theorem short (env : Env) (fname : DisplayName) (param : Name) (k v : JSString)
+private theorem short (padded : Bool) (env : Env) (fname : DisplayName) (param : Name) (k v : JSString)
     {s t : State w} {result : Val} :
-    evalExpr 7 env (expression fname param k v) s ≠ .ok result t := by
+    evalExpr 7 env (expression padded fname param k v) s ≠ .ok result t := by
   intro finishes
-  simp only [expression, evalExpr, directExprCall, arrow_makes, args 2 env, M.bind_assoc, M.pure_bind] at finishes
+  simp only [expression, evalExpr, directExprCall, arrow_makes, args padded 1 env, M.bind_assoc, M.pure_bind] at finishes
   obtain ⟨fn, s1, allocated, rest⟩ := bind_ok finishes
   obtain ⟨a, s2, allocatesReceiver, called⟩ := bind_ok rest
   have func := (created allocatesReceiver).extendsState.objs _ _ (alloc_objAt allocated)
@@ -146,12 +150,12 @@ private theorem short (env : Env) (fname : DisplayName) (param : Name) (k v : JS
   change Res.fuel = .ok result t at done_
   contradiction
 
-private theorem frames (env : Env) (fname : DisplayName) (param : Name) {k value : JSString}
+private theorem frames (padded : Bool) (env : Env) (fname : DisplayName) (param : Name) {k value : JSString}
     {name : String} (decodes : k.toString? = some name) (fuel r : Nat) :
-    Local r (fun _ => False) (evalExpr (W := w) fuel env (expression fname param k value)) := by
+    Local r (fun _ => False) (evalExpr (W := w) fuel env (expression padded fname param k value)) := by
   if enough : 8 ≤ fuel then
     obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 8 := ⟨fuel - 8, by omega⟩
-    rw [eval n env fname param decodes]
+    rw [eval padded n env fname param decodes]
     refine (local_alloc _).bind' fun _ => ?_
     apply FreshPropertyWrite.local_allocate.bind
     rintro a ⟨s, t, hr, creates⟩
@@ -161,13 +165,13 @@ private theorem frames (env : Env) (fname : DisplayName) (param : Name) {k value
     intro s _ result t _ h
     rcases (mono (W := w) fuel 7 (by omega)).expr env _ s with exhausted | same
     · rw [h] at exhausted; contradiction
-    · exact (short env fname param k value (same ▸ h)).elim
+    · exact (short padded env fname param k value (same ▸ h)).elim
 
-private theorem completes (env : Env) (fname : DisplayName) (param : Name) {k value : JSString}
+private theorem completes (padded : Bool) (env : Env) (fname : DisplayName) (param : Name) {k value : JSString}
     {name : String} (decodes : k.toString? = some name) (n : Nat) (s : State w) (hs : Sized s) :
-    ∃ v final, evalExpr (n + 8) env (expression fname param k value) s = .ok v final ∧
+    ∃ v final, evalExpr (n + 8) env (expression padded fname param k value) s = .ok v final ∧
       Sized final ∧ Extends s final := by
-  rw [eval n env fname param decodes]
+  rw [eval padded n env fname param decodes]
   obtain ⟨fn, s1, allocates, hs1, _⟩ := total_alloc (funcObject env (arrow fname param k value)) s hs
   obtain ⟨a, s2, allocatesReceiver, hs2, _⟩ := FreshPropertyWrite.total_allocate s1 hs1
   have receiver := created allocatesReceiver
@@ -186,22 +190,60 @@ private theorem completes (env : Env) (fname : DisplayName) (param : Name) {k va
     show FreshPropertyWrite.insertField (.str name) (.str value) = update from rfl, hw]
   rfl
 
+private def paddedArgument? : (e : Expr) → Option ((padded : Bool) ×' e = argument padded)
+  | .obj [.proto .null] => some ⟨false, rfl⟩
+  | .seq .undef (.obj [.proto .null]) => some ⟨true, rfl⟩
+  | _ => none
+
 /-- An inline arrow writes one string-valued member of a fresh null-prototype
-argument, then returns the same parameter. Check both identifier occurrences. -/
-def check {promises : List HostPromise} (e : Expr) : Option (PLift (AllocatingInitializer promises e)) :=
+argument, then returns the same parameter. The padded argument arises when
+a linked-prefix certificate removes a read of the still-undefined self cell. -/
+def check {promises : List HostPromise} (e : Expr) :
+    Option (PLift (AllocatingInitializer promises e)) :=
   match e with
   | .call (.func (.mk fname .arrow false [p]
-      [.ret (.seq (.assign (.member (.var target) (.str key)) (.str value)) (.var result))]))
-      [.obj [.proto .null]] =>
+      [.ret (.seq (.assign (.member (.var target) (.str key)) (.str value)) (.var result))])) [arg] => do
+    let ⟨padded, argEq⟩ ← paddedArgument? arg
     if same : target = p ∧ result = p then
       match h : key.toString? with
       | none => none
       | some name => some ⟨by
         obtain ⟨rfl, rfl⟩ := same
-        exact ⟨fun _ _ r fuel env => frames env fname _ h fuel r, 8, fun _ _ fuel env s enough hs => by
+        subst arg
+        exact ⟨fun _ _ r fuel env => frames padded env fname _ h fuel r, 8, fun _ _ fuel env s enough hs => by
           obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 8 := ⟨fuel - 8, by omega⟩
-          exact completes env fname _ h n s hs⟩⟩
+          exact completes padded env fname _ h n s hs⟩⟩
     else none
   | _ => none
+
+/-- Preserve the callee, its captured environment, its argument and all body
+effects. A checked undefined self cell selects the fallback at the same fuel
+as the padded argument, including when the fallback itself exhausts or throws. -/
+theorem eval_selfFallback (f : Func) (fallback : Expr) (env : Env) (name : Name)
+    {c : Addr} (lk : env.vars.lookup name = some c) {s : State w}
+    (selfCell : s.cellAt c = some ⟨some .undef, true⟩) (fuel : Nat) :
+    evalExpr fuel env (.call (.func f) [.logical .or (.var name) fallback]) s =
+      evalExpr fuel env (.call (.func f) [.seq .undef fallback]) s := by
+  match fuel with
+  | 0 | 1 | 2 => rfl
+  | n + 3 =>
+    simp only [evalExpr, directExprCall, M.bind_apply]
+    cases made : makeFunc (W := w) env f f.display s with
+    | ok fn t =>
+      have keeps := makeFunc_keeps (W := w) env f (Extends.refl s)
+      rw [made] at keeps
+      have atCell := keeps.cells _ _ selfCell
+      have read : readVar env name t = .ok .undef t := by
+        simp [readVar, lk, M.bind_apply, getState, atCell]; rfl
+      have arg : evalExpr (n + 1) env (.logical .or (.var name) fallback) t =
+          evalExpr (n + 1) env (.seq .undef fallback) t := by
+        cases n with
+        | zero => rfl
+        | succ n =>
+          rw [evalExpr, evalExpr]
+          change ((readVar env name >>= _) t) = _
+          simp only [M.bind_apply, read]; rfl
+      simp only [evalArgs, Expr.argument, M.bind_apply, arg, Bool.false_eq_true, ↓reduceIte, M.pure_bind]
+    | _ => rfl
 
 end CoreJS.FreshEnum

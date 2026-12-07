@@ -97,6 +97,18 @@ for (const [name, setup, init] of cases) {
   });
 }
 
+test("each fresh enum key can encounter its own inherited descriptor", () => {
+  const init = 'var Kind = (e => (e.first = "own", e.second = "hook", e))(Kind || {});';
+  const result = checkReordering({
+    source: [logBefore, init].join("\n"),
+    candidate: [init, logBefore].join("\n"),
+    setup: 'Object.defineProperty(Object.prototype, "second", { set(v) { console.log(v); } });',
+    units: [1],
+  });
+  assert.deepEqual(result.before, { output: "before\nhook\n", exports: {} });
+  assert.deepEqual(result.after, { output: "hook\nbefore\n", exports: {} });
+});
+
 test("refuse advancing an enum IIFE that writes an inherited read-only property", () => {
   const result = checkReordering({
     source: [logBefore, enumInitializer].join("\n"),
