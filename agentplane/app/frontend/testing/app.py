@@ -118,6 +118,9 @@ class AgentplaneFixture:
     async def set_running_sandbox_conditions(self, name: str) -> None:
         await self.page.evaluate("name => window.agentplaneVisual.setRunningSandboxConditions(name)", name)
 
+    async def add_realistic_policy_grants(self) -> None:
+        await self.page.evaluate("() => window.agentplaneVisual.addRealisticPolicyGrants()")
+
     async def set_sandbox_preset(self, sandbox: str, preset: str) -> None:
         await self.page.evaluate(
             "([sandbox, preset]) => window.agentplaneVisual.setSandboxPreset(sandbox, preset)", [sandbox, preset]
