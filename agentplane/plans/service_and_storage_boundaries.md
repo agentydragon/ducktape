@@ -372,6 +372,30 @@ Either live-use rule fits. Under refuse, the Identity is deactivated once its us
 revoke, at once. Attribution links then resolve to the deactivated record instead of to nothing.
 Environments could keep deactivated records the same way once theirs move to the database.
 
+### What has to survive a mailbox append retry?
+
+The Dispatcher can commit a mailbox entry and lose the reply before Notifications records its
+progress. Both the [Action source](../notification_service/internal/sources/actions/source.go)
+and [GitHub fanout](../notification_service/internal/sources/github/publication/fanout/deliveries.go)
+append before advancing their source checkpoints. Replaying that work is safe because
+[`AppendMailboxEvent`](../session_dispatcher/internal/store/mailbox.go) looks up the Session,
+provider and source event key in the same transaction that assigns the mailbox cursor. Equal
+payload bytes reuse the entry and add any newly matching subscription; different bytes under
+that key are a conflict. Acknowledging a cursor does not delete the entry.
+
+**Decision:** Notifications keeps track of how far each subscription has read. The Dispatcher
+stores the provider and its source event ID on the mailbox entry. On retry, it uses
+`(session_id, provider, source_event_key)` to find the original entry and return its cursor.
+Expiring a GitHub webhook body also need not expire a mailbox copy that the
+Session can still read.
+
+This matters if we add mailbox retention. Deleting an acknowledged entry while the mailbox
+still accepts appends would also forget its key: a late replay could acquire a new cursor and
+wake the Session again. Before reclaiming entries, decide whether to stop appends permanently
+for that Session, bound the source replay window, or retain enough information to recognize
+a replay and reject a conflicting payload. History projection retention does not settle this
+choice: the Dispatcher answers the append from the mailbox.
+
 ### Which records can stay as stubs, and which data needs a real delete?
 
 The operator, December 5: "well, for identities, deactivation is fine, they are small. but for
