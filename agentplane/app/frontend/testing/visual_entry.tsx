@@ -3,6 +3,7 @@ import { HOUR, NOW, ago } from "./clock";
 import { SANDBOXES, addProvisioningSandbox, addSuspendedSandboxes, visualNativeSpec } from "./sandbox_inventory";
 import { BINDINGS, POLICY_SETS, TEST_CODER_POLICY_SETS } from "./policies";
 import { deleteIdentity, identities, identityBindings } from "./identities";
+import { realisticPolicyGrants } from "./realistic_policy_grants";
 import { DECISIONS, actionPolicy } from "./egress";
 import {
   ACTION_REQUEST_ID,
@@ -2829,6 +2830,13 @@ const visualHarness = {
       status: "True",
       lastTransitionTime: ago([245, 245, 46, 46, 255][index]! * 1000),
     }));
+  },
+  addRealisticPolicyGrants(): void {
+    const fixture = realisticPolicyGrants();
+    POLICY_SETS.push(...fixture.sets);
+    identities.push(fixture.identity);
+    identityBindings.push(fixture.identityBinding, fixture.operatorBinding, fixture.callerBinding);
+    BINDINGS.push(fixture.sandboxBinding);
   },
   setSandboxPreset(sandboxName: string, preset: string): void {
     const sandbox = SANDBOXES.find((candidate) => candidate.target?.name === sandboxName);
