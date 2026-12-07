@@ -2,6 +2,7 @@ import Operations.Discover
 import EsmSplit.CoreJS.ClassAliasWindow
 import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.ReadArgumentFrame
+import CoreJSResearch.UndefinedCall
 
 open CoreJS EsmSplit.Approaches.Operations EsmSplit.ModuleFiles
 
@@ -23,23 +24,46 @@ private def world (stop : Option Nat) : World where
       else (.unknown "wrong descriptor key", s)
     | _, s => (.unknown "unexpected conversation", s)
 
-/-- Check the frame where the real runtime and the receiver class have already
-initialized. Both examples enter the field call with the same syntactic read. -/
-private def checkAliasFrame (program : Program) (expected : Bool) : IO Unit := do
+/-- Use the method actually installed on the receiver when the field writer
+can first call it, including its captured environment. -/
+private def checkBoundsGuard (field : LinkedUnit) (s : State w) (expected : Bool) : IO Unit := do
+  let .expr (.call _ (.var receiver :: _)) := field.stmt | throw (IO.userError "missing field receiver")
+  let .ok (.obj c) _ := readVar field.env receiver s | throw (IO.userError "missing initialized bounds class")
+  let some cls := s.objAt c | throw (IO.userError "missing class object")
+  let some (.data (.obj m) ..) := cls.props.lookup (.str "calculateBounds") |
+    throw (IO.userError "missing static bounds method")
+  let some (.closure f closed _) := (s.objAt m).bind (·.code) | throw (IO.userError "missing method closure")
+  unless f.free.contains "Ll" do throw (IO.userError "missing point-helper capture")
+  match UndefinedCall.methodGuard? f.body with
+  | none => if expected then throw (IO.userError "coordinate call lost its guard")
+  | some g =>
+    unless expected && g.callee == "Q" && g.arguments == f.params do
+      throw (IO.userError "unexpected coordinate guard or arguments")
+    let .ok .undef _ := readVar closed g.callee s | throw (IO.userError "coordinate helper already initialized")
+    let .throw (.error .type "not a function") _ := callFn 64 (.obj m) (.obj c) [.obj c, .null] s |
+      throw (IO.userError "callback did not throw at the coordinate call")
+
+/-- Link the field fixture and evaluate its prefix before inspecting the field
+callback or the alias copied across it. -/
+private def checkField (program : Program) (mode : String) : IO Unit := do
   let .ok modules ready := (link program) (initialState World.probe program.regions []) |
-    throw (IO.userError "failed to link alias fixture")
+    throw (IO.userError "failed to link field fixture")
   let units := unitsOf modules
   let some pos := units.findIdx? (fun u => u.stmt matches .expr (.call (.var _) (.var _ :: _))) |
     throw (IO.userError "missing field position")
   let some field := units[pos]? | throw (IO.userError "missing field environment")
+  let .ok () s := runUnits 256 (units.take pos) (LinkedBehavior.linkState (world none) [] ready) |
+    throw (IO.userError "receiver did not initialize")
+  if mode == "bounds-guard" || mode == "bounds-getter" then
+    checkBoundsGuard field s (mode == "bounds-guard")
+    return
+  let expected := mode == "pinned-alias" || mode == "alias"
   let some alias := units[pos + 1]? | throw (IO.userError "missing alias")
   let pre := LinkedBehavior.PreparedUnit.ofUnits (units.take pos)
   let crossed := LinkedBehavior.PreparedUnit.ofUnits [field]
   let certified := (LinkedBehavior.classAliasWindow? ready (Thunk.mk fun _ => none) pre crossed alias).isSome
   unless certified == expected do
     throw (IO.userError s!"expected the all-world alias window to be {expected}, got {certified}")
-  let .ok () s := runUnits 256 (units.take pos) (LinkedBehavior.linkState (world none) [] ready) |
-    throw (IO.userError "receiver did not initialize")
   let accepted := (checkCallAliasAt? s field alias).isSome
   unless accepted == expected do
     throw (IO.userError s!"expected the reached call's outer-cell frame to be {expected}, got {accepted}")
@@ -51,8 +75,8 @@ def main (args : List String) : IO Unit := do
   let entry ← IO.ofExcept (GraphModule.fromAST "field.mjs" parsed.program parsed.writtenImports)
   let input ← discover entry (← IO.ofExcept entry.dependencies) root root true [] [] []
   let graph ← IO.ofExcept (GraphState.init [] entry.name input)
-  if ["pinned-alias", "alias", "alias-callback", "alias-tail"].contains mode then
-    checkAliasFrame graph.before (mode == "pinned-alias" || mode == "alias")
+  if ["bounds-guard", "bounds-getter", "pinned-alias", "alias", "alias-callback", "alias-tail"].contains mode then
+    checkField graph.before mode
     return
   let some provider := graph.before.find runtime | throw (IO.userError "missing runtime module")
   if mode == "near-miss" then
