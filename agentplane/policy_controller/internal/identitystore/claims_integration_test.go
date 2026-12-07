@@ -3,6 +3,7 @@ package identitystore
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 
@@ -92,7 +93,7 @@ func TestDeleteAndWithdrawRefuseWhileClaimedAndValidateOnlyAgrees(t *testing.T) 
 	before := revisionOf(t, store)
 	for _, validateOnly := range []bool{true, false} {
 		_, err := store.Delete(t.Context(), plain.Name, plain.UID, validateOnly)
-		if got := claimed(t, err); fmt.Sprint(got) != fmt.Sprint(want) {
+		if got := claimed(t, err); !slices.Equal(got, want) {
 			t.Fatalf("validateOnly=%t refusal names %v, want %v", validateOnly, got, want)
 		}
 	}
@@ -140,7 +141,7 @@ func TestSyncReplacesOlderClaimsOfOneKindAndReportsDeadIncarnations(t *testing.T
 	}
 
 	_, err = store.Delete(t.Context(), "live", live.UID, true)
-	if got := fmt.Sprint(claimed(t, err)); got != fmt.Sprint([]Claim{{"sandbox", "kept"}, {"sandbox", "new"}, {"sandbox", "registered-after-fence"}, {"session", "other-kind"}}) {
+	if got := claimed(t, err); !slices.Equal(got, []Claim{{"sandbox", "kept"}, {"sandbox", "new"}, {"sandbox", "registered-after-fence"}, {"session", "other-kind"}}) {
 		t.Fatalf("claims after sync = %v", got)
 	}
 	if _, err := store.Delete(t.Context(), "other", other.UID, false); err != nil {
