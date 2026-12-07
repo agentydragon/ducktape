@@ -261,9 +261,9 @@ def _present(
 def _gaffer_contributor(scope: Construct, *, namespace: str) -> None:
     # Keep the current PolicySet name so existing bindings select the two repositories.
     rules = []
-    for name, repo, stacks in (
-        (gaffer_archive.CONTRIBUTOR_TOKEN, "gaffer-private", False),
-        (gaffer_archive.DUCKTAPE_CONTRIBUTOR_TOKEN, "ducktape", True),
+    for name, repo in (
+        (gaffer_archive.CONTRIBUTOR_TOKEN, "gaffer-private"),
+        (gaffer_archive.DUCKTAPE_CONTRIBUTOR_TOKEN, "ducktape"),
     ):
         EgressCredential(
             scope,
@@ -275,7 +275,7 @@ def _gaffer_contributor(scope: Construct, *, namespace: str) -> None:
                 targets=[_BASIC_PASSWORD, _BEARER],
             ),
         )
-        rules.extend(_github_contributor_rules(name, f"agentydragon/{repo}", stacks=stacks))
+        rules.extend(_github_contributor_rules(name, f"agentydragon/{repo}"))
     PolicySet(
         scope,
         f"egresspolicy-{GAFFER_CONTRIBUTE_POLICY}",
@@ -284,9 +284,7 @@ def _gaffer_contributor(scope: Construct, *, namespace: str) -> None:
     )
 
 
-def _github_contributor_rules(
-    credential_name: str, repository: str, *, stacks: bool
-) -> list[PolicySetSpecForProviderRules]:
+def _github_contributor_rules(credential_name: str, repository: str) -> list[PolicySetSpecForProviderRules]:
     credential = PolicySetSpecForProviderRulesCredentialRef(name=credential_name)
     agent_refs = "refs/heads/agent/*"
     return [
@@ -324,18 +322,15 @@ def _github_contributor_rules(
                         author=PolicySetSpecForProviderRulesGithubApiPullRequestsCloseAuthor.CREDENTIAL_PRINCIPAL
                     ),
                 ),
-                stacks=(
-                    PolicySetSpecForProviderRulesGithubApiStacks(
-                        read=True,
-                        create=True,
-                        append=True,
-                        member_pull_requests=PolicySetSpecForProviderRulesGithubApiStacksMemberPullRequests(
-                            author=PolicySetSpecForProviderRulesGithubApiStacksMemberPullRequestsAuthor.CREDENTIAL_PRINCIPAL,
-                            head_refs=[agent_refs],
-                        ),
-                    )
-                    if stacks
-                    else None
+                stacks=PolicySetSpecForProviderRulesGithubApiStacks(
+                    read=True,
+                    create=True,
+                    append=True,
+                    unstack=True,
+                    member_pull_requests=PolicySetSpecForProviderRulesGithubApiStacksMemberPullRequests(
+                        author=PolicySetSpecForProviderRulesGithubApiStacksMemberPullRequestsAuthor.CREDENTIAL_PRINCIPAL,
+                        head_refs=[agent_refs],
+                    ),
                 ),
             ),
         ),

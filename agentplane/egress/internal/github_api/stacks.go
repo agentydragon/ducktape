@@ -16,8 +16,8 @@ import (
 const maxStackMembers = 100
 
 type StackPolicy struct {
-	Read, Create, Append bool
-	MemberPullRequests   *StackMemberSelector
+	Read, Create, Append, Unstack bool
+	MemberPullRequests            *StackMemberSelector
 }
 
 type StackMemberSelector struct {
@@ -26,10 +26,10 @@ type StackMemberSelector struct {
 }
 
 func (s StackPolicy) validate(principal int64) error {
-	if !s.Read && !s.Create && !s.Append {
+	if !s.Read && !s.Create && !s.Append && !s.Unstack {
 		return errors.New("stack policy needs at least one permission")
 	}
-	if s.Create || s.Append {
+	if s.Create || s.Append || s.Unstack {
 		if s.MemberPullRequests == nil || principal <= 0 {
 			return errors.New("stack writes require memberPullRequests and a credential principal ID")
 		}
@@ -116,17 +116,28 @@ func (p PullRequestPolicy) authorizeStack(req *http.Request, root url.URL, repoP
 	path := req.URL.EscapedPath()
 	list := path == prefix
 	var stackNumber int64
-	var detail, appendRoute bool
+	var detail, appendRoute, unstack bool
 	if suffix, ok := strings.CutPrefix(path, prefix+"/"); ok {
 		number, operation, hasOperation := strings.Cut(suffix, "/")
 		var valid bool
 		stackNumber, valid = positiveNumber(number)
 		detail = valid && !hasOperation
 		appendRoute = valid && hasOperation && operation == "add"
+		unstack = valid && hasOperation && operation == "unstack"
 	}
 	switch {
 	case req.Method == http.MethodGet && (list || detail) && p.Stacks.Read:
 		return nil, checkStackRead(req, list)
+	case req.Method == http.MethodPost && unstack && p.Stacks.Unstack:
+		if req.ContentLength != 0 || len(req.TransferEncoding) != 0 || req.URL.RawQuery != "" ||
+			req.URL.ForceQuery || req.Header.Get("Content-Encoding") != "" {
+			return nil, errors.New("unexpected body, query or encoding on unstack")
+		}
+		members, err := loadStackMembers(req.Context(), root, prefix, stackNumber, lookup)
+		if err != nil {
+			return nil, err
+		}
+		return nil, p.checkStackPRs(req.Context(), root, repoPath, members, lookup, false)
 	case req.Method == http.MethodPost && (list && p.Stacks.Create || appendRoute && p.Stacks.Append):
 		if lookup == nil {
 			return nil, errors.New("stack ownership lookup unavailable")
@@ -141,26 +152,36 @@ func (p PullRequestPolicy) authorizeStack(req *http.Request, root url.URL, repoP
 		}
 		toCheck := members
 		if appendRoute {
-			target := root
-			target.Path = prefix + "/" + strconv.FormatInt(stackNumber, 10)
-			var current stackDetails
-			if err := lookup(req.Context(), target, &current); err != nil ||
-				current.Number != stackNumber || len(current.PullRequests) == 0 ||
-				len(current.PullRequests)+len(members) > maxStackMembers {
+			current, err := loadStackMembers(req.Context(), root, prefix, stackNumber, lookup)
+			if err != nil || len(current)+len(members) > maxStackMembers {
 				return nil, errors.New("could not verify complete stack membership")
 			}
-			toCheck = append([]int64(nil), members...)
-			for _, pr := range current.PullRequests {
-				toCheck = append(toCheck, pr.Number)
-			}
+			toCheck = append(current, members...)
 		}
-		if err := p.checkStackPRs(req.Context(), root, repoPath, toCheck, lookup); err != nil {
+		if err := p.checkStackPRs(req.Context(), root, repoPath, toCheck, lookup, true); err != nil {
 			return nil, err
 		}
 		return json.Marshal(stackMembers{PullRequests: members})
 	default:
 		return nil, errors.New("stack operation not allowed")
 	}
+}
+
+func loadStackMembers(ctx context.Context, target url.URL, prefix string, stackNumber int64, lookup LookupJSON) ([]int64, error) {
+	if lookup == nil {
+		return nil, errors.New("stack ownership lookup unavailable")
+	}
+	target.Path = prefix + "/" + strconv.FormatInt(stackNumber, 10)
+	var current stackDetails
+	if err := lookup(ctx, target, &current); err != nil || current.Number != stackNumber ||
+		len(current.PullRequests) == 0 || len(current.PullRequests) > maxStackMembers {
+		return nil, errors.New("could not verify complete stack membership")
+	}
+	members := make([]int64, 0, len(current.PullRequests))
+	for _, pr := range current.PullRequests {
+		members = append(members, pr.Number)
+	}
+	return members, nil
 }
 
 func checkStackRead(req *http.Request, list bool) error {
@@ -202,7 +223,7 @@ func parseStackMembers(fields map[string]any) ([]int64, error) {
 	return numbers, nil
 }
 
-func (p PullRequestPolicy) checkStackPRs(ctx context.Context, root url.URL, repoPath string, members []int64, lookup LookupJSON) error {
+func (p PullRequestPolicy) checkStackPRs(ctx context.Context, root url.URL, repoPath string, members []int64, lookup LookupJSON, attaching bool) error {
 	seen := make(map[int64]struct{}, len(members))
 	for _, id := range members {
 		if _, exists := seen[id]; exists || id <= 0 {
@@ -212,9 +233,11 @@ func (p PullRequestPolicy) checkStackPRs(ctx context.Context, root url.URL, repo
 		root.Path = repoPath + "/pulls/" + strconv.FormatInt(id, 10)
 		var pr stackPR
 		if err := lookup(ctx, root, &pr); err != nil || pr.Number != id ||
-			pr.User.ID != p.CredentialPrincipalID || !strings.EqualFold(pr.Head.Repo.FullName, p.Repository) ||
-			pr.State != "open" {
-			return errors.New("stack member is not an open PR owned by the credential in this repository")
+			pr.User.ID != p.CredentialPrincipalID || !strings.EqualFold(pr.Head.Repo.FullName, p.Repository) {
+			return errors.New("stack member is not a PR owned by the credential in this repository")
+		}
+		if attaching && pr.State != "open" {
+			return errors.New("stack member is not open")
 		}
 		if len(pr.AutoMerge) > 0 && string(pr.AutoMerge) != "null" {
 			return errors.New("stack member has auto-merge enabled")

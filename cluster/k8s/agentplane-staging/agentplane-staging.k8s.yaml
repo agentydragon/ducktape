@@ -14976,6 +14976,15 @@ spec:
               author: credentialPrincipal
             read: true
           repository: agentydragon/gaffer-private
+          stacks:
+            append: true
+            create: true
+            memberPullRequests:
+              author: credentialPrincipal
+              headRefs:
+                - refs/heads/agent/*
+            read: true
+            unstack: true
         type: githubApi
       - credentialRef:
           name: ducktape-scoped-contribute
@@ -15011,6 +15020,7 @@ spec:
               headRefs:
                 - refs/heads/agent/*
             read: true
+            unstack: true
         type: githubApi
 ---
 apiVersion: rbac.authorization.k8s.io/v1

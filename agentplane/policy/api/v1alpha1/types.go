@@ -108,8 +108,9 @@ type GitHubAPIRule struct {
 
 // GitHubStackRule grants native stack operations. Writes require the credential principal
 // to have authored every member PR and each head to be a matching branch in the repository.
-// +kubebuilder:validation:XValidation:rule="!(has(self.create) && self.create || has(self.append) && self.append) || has(self.memberPullRequests)",message="Stack writes require memberPullRequests."
+// +kubebuilder:validation:XValidation:rule="!(has(self.create) && self.create || has(self.append) && self.append || has(self.unstack) && self.unstack) || has(self.memberPullRequests)",message="Stack writes require memberPullRequests."
 type GitHubStackRule struct {
+	Unstack            bool                       `json:"unstack,omitempty" proto:"6"`
 	Read               bool                       `json:"read,omitempty" proto:"1"`
 	Create             bool                       `json:"create,omitempty" proto:"2"`
 	Append             bool                       `json:"append,omitempty" proto:"3"`

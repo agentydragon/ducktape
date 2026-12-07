@@ -135,9 +135,17 @@ def test_ducktape_contributor_is_fenced_to_the_repository_and_agent_branches(
             "read": True,
             "create": True,
             "append": True,
+            "unstack": True,
             "memberPullRequests": {"author": "credentialPrincipal", "headRefs": [agent_refs]},
         },
     }
+
+    [gaffer_api] = [
+        rule["githubApi"]
+        for rule in policy["spec"]["forProvider"]["rules"]
+        if rule["type"] == "githubApi" and rule["credentialRef"] == {"name": gaffer_archive.CONTRIBUTOR_TOKEN}
+    ]
+    assert gaffer_api["stacks"] == api["githubApi"]["stacks"]
 
 
 def test_aiquota_read_limits_egress_and_the_history_credential(credentials: list[dict[str, Any]]) -> None:

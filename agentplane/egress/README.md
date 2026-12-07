@@ -44,8 +44,8 @@ GitHub uses an Authorization Bearer target and defaults to `https://api.github.c
 For PR edits and closures, set the rule's `credentialPrincipalId` to the credential's GitHub
 account ID and configure a lookup timeout. See the [policy examples](../plans/gaffer_private_push.md#proposed-configuration).
 
-GitHub native stack access is opt-in under `githubApi.stacks`. Grant `read`, `create`, and
-`append` separately. Stack writes require an explicit member selector and the rule's
+GitHub native stack access is opt-in under `githubApi.stacks`. Grant `read`, `create`, `append`, and
+`unstack` separately. Stack writes require an explicit member selector and the rule's
 `credentialPrincipalId`:
 
 ```yaml
@@ -53,19 +53,22 @@ stacks:
   read: true
   create: true
   append: true
+  unstack: true
   memberPullRequests:
     author: credentialPrincipal
     headRefs: ["refs/heads/agent/*"]
 ```
 
-The selector applies to every affected PR, including existing stack members for an append. Each
-must be open, have the configured author and a matching head branch in the same repository, and
-have auto-merge disabled. Read-only policies do not need a selector. GitHub's append API has no
-expected-membership precondition; avoid editing the same stack concurrently across identities.
+The selector applies to every affected PR, including existing stack members for append and
+unstack. Each must have the configured author and a matching head branch in the same repository,
+and have auto-merge disabled. Create and append also require all PRs to be open. Unstack removes
+PRs from the stack without deleting the PRs or branches. Read access does not use the selector.
+GitHub's append and unstack APIs have no expected-membership precondition; avoid editing the
+same stack concurrently across identities.
 
 The [published stack REST API](https://docs.github.com/en/rest/pulls/stacks) does not expose stack
-reorder or rebase operations. The proxy does not forward undocumented endpoints, stack removal,
-or any merge operation.
+reorder or rebase operations. The proxy does not forward undocumented endpoints or any merge
+operation.
 
 TODO: Give agents a read-only way to discover which feature gates affect their available routes,
 for example in `agentplane egress rules`. A gate is not a grant.
