@@ -130,7 +130,7 @@ evaluateHelper("absent", "{}", "acorn");
 evaluateHelper("present", "{__proto__: {boundsCache: 0}}");
 evaluateHelper("shim", "{}");
 const fieldFile = path.join(tmp, "field.mjs");
-function checkAliasFrame(mode) {
+function checkField(mode) {
   const frame = spawnSync(process.env.FIELD_HELPER_TEST, [tmp, path.basename(runtime), mode], { encoding: "utf8" });
   assert.ifError(frame.error);
   assert.equal(frame.status, 0, frame.stdout + frame.stderr);
@@ -140,7 +140,7 @@ writeFileSync(
   fieldFile,
   [editor.slice(helper.start, helper.end), declarator(ctor), write, declarator(alias)].join("\n")
 );
-checkAliasFrame("pinned-alias");
+checkField("pinned-alias");
 
 // Move only the class and its alias into the owner. The field call stays in
 // the entry module and must preserve the same descriptor and thrown effects.
@@ -175,7 +175,7 @@ var C = class Local { static update() { ${update} } };`;
   const alias = "var Alias = C;";
   const inspect = 'console.log("same", Alias === C);';
   writeFileSync(fieldFile, [header, set, alias, inspect].join("\n"));
-  checkAliasFrame(mode);
+  checkField(mode);
   writeFileSync(entry, [header, set, alias, inspect].join("\n"));
   const candidate = split(mode, [1, 3]);
   assert.equal(candidate.run.status, mode === "alias" ? 0 : 1, candidate.run.stdout + candidate.run.stderr);
@@ -196,6 +196,62 @@ var C = class Local { static update() { ${update} } };`;
     exports: {},
   });
 }
+// The captured writer receives the class when the key is inherited. An early
+// call to its actual calculateBounds method first calls the coordinate helper.
+// Initializing that helper early lets the freedraw predicate read element.type.
+function boundsCallbackHost(name, element) {
+  const preload = path.join(tmp, name + ".mjs");
+  writeFileSync(
+    preload,
+    `const define = Object.defineProperty;
+define(Function.prototype, "boundsCache", { value: 0, configurable: true });
+Object.defineProperty = function (target, key, descriptor) {
+  if (key === "boundsCache" && descriptor.value instanceof WeakMap) {
+    target.calculateBounds(${element}, null);
+  }
+  return define(target, key, descriptor);
+};`
+  );
+  return preload;
+}
+const boundsHost = boundsCallbackHost("early-type", '{ get type() { throw new RangeError("early type read"); } }');
+const coords = declarator(units[1250].node);
+const fromPoints = declarator(units[1257].node);
+const prefix = [editor.slice(helper.start, helper.end), ...[616, 617, 1247].map((i) => declarator(units[i].node))];
+function observeBoundsWindow(middle, preload = boundsHost) {
+  writeFileSync(entry, [...prefix, ...middle].join("\n"));
+  return observeModule(entry, preload);
+}
+const beforeCoordinates = { output: "", error: "TypeError" };
+assert.deepEqual(observeBoundsWindow([write, coords, fromPoints]), beforeCoordinates);
+writeFileSync(fieldFile, readFileSync(entry));
+checkField("bounds-guard");
+// Arguments are evaluated even when the callee is undefined.
+const changedArgument = readFileSync(fieldFile, "utf8").replace("=Q(t,a)", "=Q(t.type,a)");
+assert.notEqual(changedArgument, readFileSync(fieldFile, "utf8"));
+writeFileSync(fieldFile, changedArgument);
+assert.deepEqual(observeModule(fieldFile, boundsHost), { output: "", error: "RangeError" });
+checkField("bounds-getter");
+const earlyCoords = split("early-coordinates", [1, 2, 3, 5, 6]);
+assert.equal(earlyCoords.run.status, 1, earlyCoords.run.stdout + earlyCoords.run.stderr);
+assert.ok(earlyCoords.verdict.refusal.scheduleFailure, earlyCoords.run.stdout);
+assert.equal(existsSync(earlyCoords.out), false);
+assert.deepEqual(observeBoundsWindow([fromPoints, write, coords]), beforeCoordinates);
+assert.deepEqual(observeBoundsWindow([coords, fromPoints, write]), { output: "", error: "RangeError" });
+
+// With both coordinate helpers already live, calculateBounds reaches the
+// point helper on a freedraw element. Its for-of can read the iterator.
+const freedrawHost = boundsCallbackHost(
+  "early-iteration",
+  '{ type: "freedraw", points: { get [Symbol.iterator]() { throw new RangeError("early iteration"); } } }'
+);
+const freedrawCoords = declarator(units[1258].node);
+assert.deepEqual(observeBoundsWindow([coords, freedrawCoords, write, fromPoints], freedrawHost), beforeCoordinates);
+assert.deepEqual(observeBoundsWindow([coords, freedrawCoords, fromPoints, write], freedrawHost), {
+  output: "",
+  error: "RangeError",
+});
+
 const runtimePath = path.join(tmp, runtime);
 const runtimeText = readFileSync(runtimePath, "utf8");
 // A matching writer with a different assigned value must run its own body.

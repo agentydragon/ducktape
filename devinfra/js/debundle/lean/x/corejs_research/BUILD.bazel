@@ -1439,3 +1439,21 @@ lean_proof_test(
     required_theorems = ["CoreJS.DeferredClassCreation.check"],
     deps = [":corejs_deferred_class_creation"],
 )
+
+lean_library(
+    name = "undefined_call",
+    srcs = ["CoreJSResearch/UndefinedCall.lean"],
+    deps = ["//devinfra/js/debundle/lean:corejs_scope"],
+)
+
+lean_proof_test(
+    name = "undefined_call_axioms_test",
+    modules = ["CoreJSResearch.UndefinedCall"],
+    required_theorems = [
+        "CoreJS.UndefinedCall.bind_throws",
+        "CoreJS.UndefinedCall.bind_fuel",
+        "CoreJS.UndefinedCall.check?",
+        "CoreJS.UndefinedCall.methodGuard?",
+    ],
+    deps = [":undefined_call"],
+)

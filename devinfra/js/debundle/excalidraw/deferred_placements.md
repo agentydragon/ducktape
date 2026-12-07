@@ -120,6 +120,10 @@ Two other bounds helpers hit earlier readers. Moving `getCenterForBounds` (1272)
 
 The linked checker accepts the class and alias crossing with the field retained in the pinned slice. A callback that reassigns the outer class still prevents the move. In the full four-owner trial the first refusal moves to `getElementAbsoluteCoords` (1250). The earlier geometry helper `getSelectionBoxShape` (1130) already captures its binding. Dropping the coordinate helpers and the three readers leaves a second capture: the class (1247) captures `getBoundsFromPoints` (1257). [Pinned positive and negative controls](../lean/integration/excalidraw/bounds_cache_write_test.mjs) · [Full owner trial](https://app.buildbuddy.io/invocation/63877e5b-ff85-4d5f-91e0-af5662208359) · [Smaller owner trial](https://app.buildbuddy.io/invocation/b1aa63d5-8c88-4a1b-b2f4-04c60c24c31e)
 
+The captured field writer can call `calculateBounds` on the class it receives. In the pinned slice, a throwing `element.type` getter distinguishes the two orders. With the field at its source position, calling the still-undefined `getElementAbsoluteCoords` (1250) throws `TypeError`. Initializing 1250 before the field lets its freedraw check reach the getter, which throws `RangeError`. Keep 1250 after the field. [Pinned callback control](../lean/integration/excalidraw/bounds_cache_write_test.mjs)
+
+Moving only `getBoundsFromPoints` (1257) preserves the first throw in this callback. Lean checks the whole lowered `calculateBounds` body under the condition that its coordinate callee is undefined and its argument bindings are initialized. A field callback can retain the class and reenter through another method. A placement still needs a linked-schedule proof covering every path that could observe 1257 before its original initialization, including later calls after the coordinate callee becomes available. [Method proof](../lean/x/corejs_research/CoreJSResearch/UndefinedCall.lean) · [Smaller owner trial](https://app.buildbuddy.io/invocation/d2fb6075-bd27-4b20-b68f-c39919c55bdf)
+
 ### Module locations
 
 The whole-owner retrial still pins `App` at main unit 1566. Upstream's
