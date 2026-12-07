@@ -1,0 +1,24 @@
+# Upstream owner: @excalidraw/laser-pointer@1.3.1 src/simplify.ts.
+source_matches:
+  - match: |
+      function douglasPeucker(points, epsilon) {
+        if (epsilon === 0 || points.length <= 2) return points;
+        let first = points[0],
+          last = points[points.length - 1],
+          [maxDistance, maxIndex] = points.reduce(
+            ([maxDistance, maxIndex], point, index) => {
+              let distance = distancePointToSegment(point, first, last);
+              return distance > maxDistance ? [distance, index] : [maxDistance, maxIndex];
+            },
+            [0, -1],
+          );
+        if (maxDistance >= epsilon) {
+          let maxIndexPoint = points[maxIndex];
+          return [
+            ...douglasPeucker([ARRAY_ELEMENTS], epsilon).slice(0, -1),
+            maxIndexPoint,
+            ...douglasPeucker([ARRAY_ELEMENTS], epsilon).slice(1),
+          ];
+        } else return [first, last];
+      }
+    bindings: [douglasPeucker]

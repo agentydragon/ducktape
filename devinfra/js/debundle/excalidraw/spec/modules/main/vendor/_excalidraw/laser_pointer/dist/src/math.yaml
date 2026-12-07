@@ -1,0 +1,93 @@
+# Upstream owner: @excalidraw/laser-pointer@1.3.1 src/math.ts.
+source_matches:
+  - match: |
+      function add([ax, ay, ar], [bx, by, br]) {
+        return [ax + bx, ay + by, ar + br];
+      }
+    bindings: [add]
+
+  - match: |
+      function sub([ax, ay, ar], [bx, by, br]) {
+        return [ax - bx, ay - by, ar - br];
+      }
+    bindings: [sub]
+
+  - match: |
+      function smul([x, y, r], scalar) {
+        return [x * scalar, y * scalar, r * scalar];
+      }
+    bindings: [smul]
+
+  - match: |
+      function norm([x, y, r]) {
+        return [x / Math.sqrt(x ** 2 + y ** 2), y / Math.sqrt(x ** 2 + y ** 2), r];
+      }
+    bindings: [norm]
+
+  - match: |
+      function rot([x, y, r], radians) {
+        return [
+          Math.cos(radians) * x - Math.sin(radians) * y,
+          Math.sin(radians) * x + Math.cos(radians) * y,
+          r,
+        ];
+      }
+    bindings: [rot]
+
+  - match: |
+      function plerp(a, b, t) {
+        return add(a, smul(sub(b, a), t));
+      }
+    bindings: [plerp]
+
+  - match: |
+      function angle(point, point1, point2) {
+        return (
+          Math.atan2(point2[1] - point[1], point2[0] - point[0]) -
+          Math.atan2(point1[1] - point[1], point1[0] - point[0])
+        );
+      }
+    bindings: [angle]
+
+  - match: |
+      function normAngle(radians) {
+        return Math.atan2(Math.sin(radians), Math.cos(radians));
+      }
+    bindings: [normAngle]
+
+  - match: |
+      function mag([x, y]) {
+        return Math.sqrt(x ** 2 + y ** 2);
+      }
+    bindings: [mag]
+
+  - match: |
+      function dist([ax, ay], [bx, by]) {
+        return Math.sqrt((bx - ax) ** 2 + (by - ay) ** 2);
+      }
+    bindings: [dist]
+
+  - match: |
+      function runLength(points) {
+        if (points.length < 2) return 0;
+        let length = 0;
+        for (let i = 1; i <= points.length - 1; i++) {
+          length += dist(points[i - 1], points[i]);
+        }
+        return (length += dist(points[points.length - 2], points[points.length - 1]), length);
+      }
+    bindings: [runLength]
+
+  - match: |
+      var clamp = (value, minimum, maximum) => Math.max(minimum, Math.min(maximum, value));
+    bindings: [clamp]
+
+  - match: |
+      function distancePointToSegment(point, start, end) {
+        let segmentLength = dist(start, end);
+        if (segmentLength === 0) return dist(point, start);
+        let fraction = clamp(EXPR, 0, 1),
+          closestPoint = [EXPR, EXPR, point[2]];
+        return dist(closestPoint, point);
+      }
+    bindings: [distancePointToSegment]
