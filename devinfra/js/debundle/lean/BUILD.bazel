@@ -527,7 +527,10 @@ lean_library(
 lean_library(
     name = "corejs_structural_refusal",
     srcs = ["EsmSplit/CoreJS/StructuralRefusal.lean"],
-    deps = [":corejs_reachability"],
+    deps = [
+        ":corejs_host_promise",
+        ":corejs_reachability",
+    ],
 )
 
 lean_library(
@@ -936,6 +939,7 @@ lean_library(
     name = "corejs_ordinary_enum_move",
     srcs = ["EsmSplit/CoreJS/OrdinaryEnumMove.lean"],
     deps = [
+        ":corejs_evaluator_frame",
         ":corejs_ordinary_enum",
         ":corejs_throw_pivot",
     ],
@@ -1216,6 +1220,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/RunAhead.lean"],
     deps = [
         ":corejs_linked_pivot_reads",
+        ":corejs_ordinary_enum_move",
         ":corejs_prefix_projection",
     ],
 )
@@ -1242,6 +1247,7 @@ lean_library(
         ":corejs_link_world",
         ":corejs_linked_pivot_check",
         ":corejs_linked_pivot_init",
+        ":corejs_ordinary_enum_move",
         ":corejs_prefix_projection",
         ":corejs_state_match",
         ":corejs_structural_refusal",

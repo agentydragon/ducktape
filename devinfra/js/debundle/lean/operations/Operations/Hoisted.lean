@@ -4,6 +4,7 @@ import EsmSplit.CoreJS.HoistedFunctionLink
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.LinkedPivotCertificate
 import EsmSplit.CoreJS.LinkedPivotCheck
+import EsmSplit.CoreJS.OrdinaryEnumMove
 import EsmSplit.CoreJS.RunAhead
 import EsmSplit.CoreJS.StateMatch
 
@@ -201,7 +202,9 @@ def ScheduleFailure.toJson (failure : ScheduleFailure) : Lean.Json :=
     (failure.regionWitness.map fun witness => [("regionWitness", regionWitnessToJson witness)]).getD [] ++
     (failure.obligationCode.toList.flatMap fun code =>
       [("obligationCode", .str code.label)] ++ match code with
-      | .initializerMayThrowAhead pivot => [("pivotUnit", Lean.toJson pivot)]
+      | .initializerMayThrowAhead pivot missing =>
+        [("pivotUnit", Lean.toJson pivot)] ++
+          (if missing.isEmpty then [] else [("missingHostPromises", Lean.toJson (missing.map HostPromise.id))])
       | _ => [])
 
 /-- Build refusal diagnostics from one pass over each linked program and schedule. -/
@@ -331,9 +334,11 @@ def checkLinkedMoveNaming (promises : List HostPromise) {source candidate : Prog
         scheduleFailure := some (scheduleFailure source candidate before after ids obligation exactExchange obligationCode regionWitness) }
     unless allowInitializerSwap do throw (located refusal.units exact exact exact)
     if let some id := throwingAdvance? promises before after then
+      let missing := ((before.find? (·.id == id)).bind fun u =>
+        (OrdinaryEnum.site? u).map fun ⟨site, _⟩ => site.missingPromises promises).getD []
       let obligation := s!"unit {id} may throw ahead of units it follows in the source"
       throw (located (refusal.units ++ [id]) s!"{exact}; {obligation}" obligation exact
-        (some (.initializerMayThrowAhead id)))
+        (some (.initializerMayThrowAhead id missing)))
     match checkLinkedSchedules promises pair.before pair.after {} (incoming := incoming)
         (initial := initial) with
     | .ok ⟨level, stops, _, ⟨equivalent, exports, throws, stopped⟩⟩ =>

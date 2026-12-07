@@ -58,7 +58,8 @@ private theorem write {s : State w} {a c : Addr} {key : String} {rest : List Str
     | 0 => rfl
     | 1 => simp [findProp, obj, own _ List.mem_cons_self, parent]
     | n + 2 => simp [findProp, obj, own _ List.mem_cons_self, parent, proto, inherited _ List.mem_cons_self, root]
-  refine ⟨setProp_after_absent obj array frozen (World.sealedBy_of_region region) absent call (.str v), ?_⟩
+  refine ⟨setProp_after_absent obj array frozen (World.sealedBy_of_region region) absent call (.str v)
+    (State.rootWriteViolation_of_region region _), ?_⟩
   let insert := fun o : Obj => { o with props := setOwn o.props (.str key) (.data (.str v) true true true) }
   have modified : modifyObj a (Obj.withWrite insert) s = .ok () (s.withOwnData a key (.str v)) := rfl
   have self := modifyObj_self obj modified

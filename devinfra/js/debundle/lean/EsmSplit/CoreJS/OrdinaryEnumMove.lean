@@ -1,3 +1,4 @@
+import EsmSplit.CoreJS.EvaluatorFrame
 import EsmSplit.CoreJS.OrdinaryEnum
 import EsmSplit.CoreJS.ThrowPivot
 
@@ -24,6 +25,10 @@ structure Site where
 def Site.unit (p : Site) : LinkedUnit :=
   (p.id, .decl .var p.self (.call (.func (factory p.display p.param p.body))
     [.logical .or (.var p.self) (.obj [])]), p.env)
+
+/-- The host-profile premises still missing for the fresh-allocation path of this enum. -/
+def Site.missingPromises (p : Site) (promises : List HostPromise) : List HostPromise :=
+  (p.body.keys.map HostPromise.objectPrototypeOwnAbsent).filter (!promises.contains ·)
 
 /-- Recognize the original arrow, its sole argument, the assignment tree,
 the returned receiver and the linked address of this declaration. -/
@@ -76,9 +81,7 @@ def Site.roots? (p : Site) (s : State w) : Option (PLift (p.roots s)) := do
   | none => none
 
 theorem Site.preserveKeys (p : Site) {s t : State w} (before : p.roots s)
-    (transport : ∀ k ∈ p.body.keys, (∃ root, s.objAt objectProto = some root ∧ root.proto = none ∧
-      root.props.lookup (.str k) = none) → ∃ root, t.objAt objectProto = some root ∧ root.proto = none ∧
-      root.props.lookup (.str k) = none) : p.roots t := by
+    (transport : ∀ k ∈ p.body.keys, s.RootOwnAbsent (.str k) → t.RootOwnAbsent (.str k)) : p.roots t := by
   obtain ⟨root, atRoot, terminal, facts⟩ := before
   have preserved (k : String) (hk : k ∈ p.body.keys) := transport k hk ⟨root, atRoot, terminal, facts k hk⟩
   obtain ⟨key, mem⟩ := List.exists_mem_of_ne_nil _ p.nonempty
@@ -167,7 +170,7 @@ private structure Window (p : Site) (A : HeapNode → Prop) (ready : State w)
   replace : ∀ u ∈ crossed, ∀ t, p.domain A ready t → ∀ H C,
     unitStep n u (t.put (p.id + 1) H C) = (unitStep n u t).put (p.id + 1) H C
 
-private def window (p : Site) {A : HeapNode → Prop} {ready : State w} {pre crossed : List LinkedUnit}
+private theorem window (p : Site) {A : HeapNode → Prop} {ready : State w} {pre crossed : List LinkedUnit}
     (checks : KeptPivot ready pre crossed p.unit A) (region : ready.region = 0) (initial : p.roots ready)
     (n : Nat) (preserve : ∀ u ∈ pre ++ crossed, ∀ (s t : State w) f,
       p.roots s → unitStep n u s = .ok f t → p.roots t) : Window p A ready pre crossed n where
@@ -259,5 +262,35 @@ theorem Site.agrees (p : Site) {promises : List HostPromise} {ready : State Worl
     intro t ht why t' ran H C
     have access := (checks.forWorld w display).stop crossed (fun _ h => List.mem_append_right _ h) t t' why ht.1 ran
     exact view_put access (fun _ h => by simp [Val.nodes] at h) checks.away H C
+
+/-- Check the literal's keys and actual linked rows. The host-profile rule
+only supplies transport of the individual root-key observations. -/
+def checkMove? (promises : List HostPromise) (ready : State World.probe)
+    (incoming : Thunk (Option (IncomingRegions ready))) (pre crossed suffix : List PreparedUnit)
+    (pivot : PreparedUnit) :
+    Option (Except StructuralRefusal (PLift (Agrees true promises ready
+      ((pre ++ crossed ++ [pivot] ++ suffix).map PreparedUnit.unit)
+      ((pre ++ [pivot] ++ crossed ++ suffix).map PreparedUnit.unit)))) := do
+  let ⟨site, matched⟩ ← site? pivot.unit
+  if offered : site.body.keys.all (fun k => promises.contains (.objectPrototypeOwnAbsent k)) then
+    let ⟨rows⟩ ← site.rows? ready
+    let ⟨roots⟩ ← site.roots? ready
+    if region : ready.region = 0 then
+      return do
+        let ⟨kept⟩ ← checkWindow ready incoming pre crossed pivot.unit
+        return ⟨by
+          obtain ⟨A, checks⟩ := kept
+          have checkSite := matched.symm ▸ checks
+          have same := site.agrees (suffix := suffix.map PreparedUnit.unit) checkSite rows region roots
+            (fun w hw n u _ s t f initial ran => site.preserveKeys initial (fun k member absent => by
+              obtain ⟨mid, exec, rfl⟩ := runUnit_ok ran
+              have supplied := List.contains_iff_mem.mp (List.all_eq_true.mp offered k member)
+              have post := execStmt_preservesRootOwnAbsent n u.env u.stmt { s with region := u.id + 1 }
+                (Nat.succ_ne_zero _) (hw (.objectPrototypeOwnAbsent k) supplied) absent
+              rw [exec] at post
+              exact post))
+          simpa only [List.map_append, List.map_cons, List.map_nil, matched] using same⟩
+    else none
+  else none
 
 end CoreJS.OrdinaryEnum

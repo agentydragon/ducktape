@@ -896,7 +896,7 @@ When the linked schedule checker refuses, `scheduleFailure` retains its
 `obligation`, any named `movedUnits` and `crossedUnits` with source and
 candidate module positions (zero based), and the exact exchange refusal. An advancing initializer refused by the schedule
 prefilter carries `obligationCode: structural_initializer_may_throw_ahead` and
-the initializer's linked unit ID in `pivotUnit`. A `regionWitness` records the protected region, its declaring `unit` when the
+the initializer's linked unit ID in `pivotUnit`. For a recognized ordinary string enum, `missingHostPromises` lists the missing prototype-key premises for its fresh-allocation rule. The linked cell and crossed-window checks still apply. A `regionWitness` records the protected region, its declaring `unit` when the
 region belongs to one, and the `pivotUnit` that would move. Its `subject`
 identifies the pivot's allocation and known bindings, or the specific binding
 the pivot reads. Binding addresses carry their region and index. A
@@ -1124,6 +1124,16 @@ uses the prefix left by the preceding exchange. Enum assignments can still
 invoke inherited setters or throw. An initializer that reads one of the
 crossed declarations can observe its TDZ and fails the reverse check. [Completion proof](../EsmSplit/CoreJS/ReadyCompletion.lean)
 and [adjacent exchange tests](adjacent_exchange_test.mjs).
+
+An ordinary string enum such as `var Kind = (r => (r.first = "one", r.second = "two", r))(Kind || {})`
+can also cross an observable call. Supply `--host-promise object-prototype-own-absent:first`
+and `--host-promise object-prototype-own-absent:second` when the deployment meets both
+conditions. The checker resolves `Kind` to its linked mutable cell, verifies that it
+starts undefined, and proves neither prefix can reach its region. It checks the
+null-terminated intrinsic prototype and every distinct first-written key at link
+time and carries just those observations through the crossed units. The original
+arrow, argument, parameter cell, data properties and returned identity are preserved.
+[Enum proof](../EsmSplit/CoreJS/OrdinaryEnum.lean)
 
 If each unit can throw, reordering them can change which exception escapes.
 The checker refuses this move of unit 1 (`second`) into `worker.mjs`:

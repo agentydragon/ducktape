@@ -1,4 +1,5 @@
 import EsmSplit.CoreJS.LinkedPivotReads
+import EsmSplit.CoreJS.OrdinaryEnumMove
 import EsmSplit.CoreJS.PrefixProjection
 
 /-! Which units the linked move check can use as a pivot. A window can also be
@@ -36,7 +37,8 @@ def runsAhead (promises : List HostPromise) (u : LinkedUnit) : Bool :=
     match u.stmt with
     | .decl .var self (.call (.func f) [.logical .or (.var name) fallback]) =>
       let projected : LinkedUnit := (u.id, .decl .var self (.call (.func f) [.seq .undef fallback]), u.env)
-      self == name && (checkedLocal? promises projected).isSome
+      self == name && ((checkedLocal? promises projected).isSome ||
+        (OrdinaryEnum.site? u).any fun ⟨site, _⟩ => (site.missingPromises promises).isEmpty)
     | .decl _ _ e => PrefixProjection.rewritable e ||
       (promises.contains .nativeArrayIteration && PrefixProjection.variableSpread e)
     | _ => false
