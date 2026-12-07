@@ -435,7 +435,10 @@ py_test(
     name = "test_tcg_vmi_shutdown_unit",
     size = "small",
     srcs = ["test_tcg_vmi_shutdown.py"],
-    args = ["-k=not test_ci_guest_shutdown_via_standalone_kubevirt_vmi"],
+    args = [
+        "-k",
+        "'not test_ci_guest_shutdown_via_standalone_kubevirt_vmi'",
+    ],
     data = [
         ":tcg_vmi_shutdown_policy_manifest",
         "//agentplane/system_tests/vm/guest:agentplane-cgroup-pilot-resident.service",
