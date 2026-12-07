@@ -13,6 +13,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionstate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerrors"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -71,7 +72,7 @@ func Dial(ctx context.Context, target string, tls peertls.Config, rpcTimeout tim
 		grpc.WithTransportCredentials(credentials),
 		grpc.WithChainUnaryInterceptor(withTimeout(rpcTimeout)),
 		grpc.WithDisableRetry(),
-		observability.GRPCClientOption(),
+		observability.GRPCClientOption(), rpcerrors.UnaryOption(), rpcerrors.StreamOption(),
 	)
 	if err != nil {
 		_ = opened.Close()
@@ -243,7 +244,7 @@ func (s *Session) Await(ctx context.Context, requestID string) (*action_servicep
 			}
 		}
 	})
-	return last, err
+	return last, rpcerrors.Deadline(action_servicepb.ActionService_WatchActionRequest_FullMethodName, err)
 }
 
 func (s *Session) delegatedContext(ctx context.Context) (context.Context, error) {

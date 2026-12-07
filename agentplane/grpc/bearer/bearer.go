@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerrors"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"google.golang.org/grpc"
@@ -38,7 +39,7 @@ func Dial(target, tokenPath string, timeout time.Duration, transport *peertls.Cl
 	}
 	return grpc.NewClient(target, append([]grpc.DialOption{
 		grpc.WithTransportCredentials(credentials),
-		observability.GRPCClientOption(),
+		observability.GRPCClientOption(), rpcerrors.UnaryOption(), rpcerrors.StreamOption(),
 		grpc.WithUnaryInterceptor(withBearerTokenAndTimeout(tokenPath, timeout)),
 		grpc.WithStreamInterceptor(withBearerToken(tokenPath)),
 		grpc.WithDisableRetry(),

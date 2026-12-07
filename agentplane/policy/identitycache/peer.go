@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerrors"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
@@ -44,7 +45,7 @@ func (p Peer) Dial() (*grpc.ClientConn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return grpc.NewClient(p.Target, observability.GRPCClientOption(), grpc.WithTransportCredentials(credentials))
+	return grpc.NewClient(p.Target, observability.GRPCClientOption(), rpcerrors.UnaryOption(), rpcerrors.StreamOption(), grpc.WithTransportCredentials(credentials))
 }
 
 // Start dials PolicyService and runs a Cache until ctx ends. stop ends it, waits for it and closes the connection.
