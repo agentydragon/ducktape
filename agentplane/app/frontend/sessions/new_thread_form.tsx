@@ -1,4 +1,4 @@
-import { Button, Group, Paper, Select, Stack, Text, Textarea, TextInput, Tooltip } from "@mantine/core";
+import { Button, Divider, Group, Paper, Select, Stack, Text, Textarea, TextInput, Title, Tooltip } from "@mantine/core";
 import { type JSX, type ReactNode, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 import { create } from "@bufbuild/protobuf";
@@ -135,56 +135,64 @@ export function NewThreadForm({
   return (
     <Paper withBorder p="md" radius="md" role="group" aria-label="New thread">
       <Stack>
-        {showIdentity && <EnvironmentIdentity identityName={identityName} />}
-        <Group align="flex-end">
-          <Select
-            label="Harness"
-            data={harnessOptions(modelCatalog)}
-            value={String(harness)}
-            onChange={(value) => value && setHarness(Number(value) as Harness)}
-          />
-          <Select
-            label="Model"
-            data={models.map((option) => ({ value: option.model, label: option.displayName }))}
-            value={model}
-            onChange={setModel}
-          />
-          {efforts.length > 0 && (
-            <Select label="Reasoning effort" data={efforts} value={effort} onChange={(v) => v && setEffort(v)} />
-          )}
-        </Group>
-        <Disclosure summary="Standing instructions" keepMounted>
-          <DisclosureBody>
-            <Textarea
-              aria-label="Standing instructions"
-              description={
-                inheritsDefaults ? "From this Sandbox's configured preset; editable for this thread" : undefined
-              }
-              autosize
-              minRows={2}
-              value={instructions}
-              onChange={(event) => setInstructions(event.currentTarget.value)}
+        <Stack component="section" aria-label="Thread settings">
+          <Title order={5}>Thread settings</Title>
+          <Group align="flex-end">
+            <Select
+              label="Harness"
+              data={harnessOptions(modelCatalog)}
+              value={String(harness)}
+              onChange={(value) => value && setHarness(Number(value) as Harness)}
             />
-          </DisclosureBody>
-        </Disclosure>
-        <TextInput
-          label="Working directory"
-          description="{session_id} is replaced with this Thread's ID"
-          value={cwdTemplate}
-          onChange={(event) => setCwdTemplate(event.currentTarget.value)}
-        />
-        <Disclosure summary="Thread setup script" keepMounted>
-          <DisclosureBody>
-            <Textarea
-              aria-label="Thread setup script"
-              description="Runs once in the resolved working directory before the harness starts"
-              autosize
-              minRows={2}
-              value={setupScript}
-              onChange={(event) => setSetupScript(event.currentTarget.value)}
+            <Select
+              label="Model"
+              data={models.map((option) => ({ value: option.model, label: option.displayName }))}
+              value={model}
+              onChange={setModel}
             />
-          </DisclosureBody>
-        </Disclosure>
+            {efforts.length > 0 && (
+              <Select label="Reasoning effort" data={efforts} value={effort} onChange={(v) => v && setEffort(v)} />
+            )}
+          </Group>
+          <Disclosure summary="Standing instructions" keepMounted>
+            <DisclosureBody>
+              <Textarea
+                aria-label="Standing instructions"
+                description={
+                  inheritsDefaults ? "From this Sandbox's configured preset; editable for this thread" : undefined
+                }
+                autosize
+                minRows={2}
+                value={instructions}
+                onChange={(event) => setInstructions(event.currentTarget.value)}
+              />
+            </DisclosureBody>
+          </Disclosure>
+          <TextInput
+            label="Working directory"
+            description="{session_id} is replaced with this Thread's ID"
+            value={cwdTemplate}
+            onChange={(event) => setCwdTemplate(event.currentTarget.value)}
+          />
+          <Disclosure summary="Thread setup script" keepMounted>
+            <DisclosureBody>
+              <Textarea
+                aria-label="Thread setup script"
+                description="Runs once in the resolved working directory before the harness starts"
+                autosize
+                minRows={2}
+                value={setupScript}
+                onChange={(event) => setSetupScript(event.currentTarget.value)}
+              />
+            </DisclosureBody>
+          </Disclosure>
+        </Stack>
+        {showIdentity && (
+          <>
+            <Divider />
+            <EnvironmentIdentity identityName={identityName} />
+          </>
+        )}
         {disabledReason && (
           <Text component="div" role="status" hiddenFrom="sm" size="sm">
             {disabledReason}

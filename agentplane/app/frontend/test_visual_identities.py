@@ -86,6 +86,9 @@ async def test_session_form_shows_the_selected_environment_identity(view: Visual
     await app.mount_app("/sandboxes/ready-sandbox")
     await view.page.get_by_role("button", name="New thread", exact=True).click()
     form = view.page.get_by_role("group", name="New thread")
+    settings = form.get_by_role("region", name="Thread settings")
+    for field in ("Harness", "Model", "Reasoning effort"):
+        await expect(settings.get_by_role("combobox", name=field, exact=True)).to_be_visible()
     identity = form.get_by_role("region", name="Environment identity")
     await expect(identity).to_be_visible()
     await expect(identity.get_by_text("sandbox-policy-identity ·")).to_be_visible()

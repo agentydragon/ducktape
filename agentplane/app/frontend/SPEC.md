@@ -121,8 +121,8 @@ shows the full list with provenance and rule diagnostics, including expired or m
 still present in the watch. The Sandbox Policies tab links to that view and keeps the controls for
 grants tied to that Sandbox's lifecycle.
 
-The New thread form shows the same policy set summary and links to the Identity's **Bindings**
-tab. It distinguishes an unassigned Identity from a missing Identity resource and keeps
+The New thread form places editable **Thread settings** first. Its separate **Sandbox identity**
+section shows the same policy set summary and links to the Identity's **Bindings** tab. It distinguishes an unassigned Identity from a missing Identity resource and keeps
 policy-watch loading and failures visible. A draft survives switching tabs on the same Sandbox page.
 
 A Sandbox launch suggests the first preset-derived name available for both a Sandbox and an Identity.

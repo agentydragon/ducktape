@@ -16,7 +16,7 @@ export function EnvironmentIdentity({
   if (identityName === null) {
     return (
       <Stack component="section" aria-label="Environment identity" gap="xs">
-        <Title order={5}>Identity</Title>
+        <Title order={5}>Sandbox identity</Title>
         <Text size="sm" c="dimmed">
           No identity is assigned to this environment.
         </Text>
@@ -36,7 +36,7 @@ function NamedEnvironmentIdentity({ identityName }: { identityName: string }): J
 
   return (
     <Stack component="section" aria-label="Environment identity" gap="xs">
-      <Title order={5}>Identity</Title>
+      <Title order={5}>Sandbox identity</Title>
       {identityState.error ? (
         <Alert color="red" role="alert" title="Could not load the environment identity">
           {identityState.error}
