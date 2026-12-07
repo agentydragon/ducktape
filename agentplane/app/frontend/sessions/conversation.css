@@ -9,8 +9,7 @@
   cursor: pointer;
 }
 
-/* On narrow viewports, shrink the Model selector instead of pushing Send out of
-   view. Reasoning effort and the two action buttons retain usable widths. */
+/* Desktop keeps both settings in the toolbar. Phones open the same controls in a dialog. */
 .agentplane-composer-settings {
   min-width: 0;
 }
@@ -68,20 +67,36 @@
   }
 }
 
+.agentplane-composer-settings-mobile {
+  display: none;
+}
+
 @media (max-width: 760px) {
   .agentplane-composer-settings {
-    flex: 1 1 0;
+    display: none;
   }
 
-  .agentplane-composer-model {
+  .agentplane-composer-settings-mobile {
+    display: inline-flex;
     flex: 1 1 0;
     min-width: 0;
-    width: auto;
+    max-width: max-content;
   }
 
-  .agentplane-composer-effort {
-    flex: 0 0 96px;
+  .agentplane-composer-model-label {
     min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .agentplane-composer-settings-mobile .mantine-Button-label {
+    min-width: 0;
+  }
+
+  .agentplane-composer-effort-label {
+    flex: none;
+    margin-inline-start: 0.25em;
   }
 }
 
@@ -330,11 +345,7 @@
   padding-right: 2.25rem;
 }
 
-.agentplane-drafts-mobile {
-  display: none;
-}
-
-.agentplane-drafts-desktop {
+.agentplane-composer-drafts {
   flex-shrink: 0;
   margin-right: auto;
 }
@@ -345,17 +356,6 @@
   margin-inline-start: 6px;
   border-radius: 50%;
   background: var(--mantine-color-orange-light-color);
-}
-
-@media (max-width: 760px) {
-  .agentplane-drafts-mobile {
-    display: inline-flex;
-    align-self: flex-start;
-  }
-
-  .agentplane-drafts-desktop {
-    display: none;
-  }
 }
 
 .agentplane-drafts-dropdown {

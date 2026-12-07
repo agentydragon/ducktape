@@ -72,11 +72,11 @@ export function ThreadComposer({
       : drafts.pendingSync === "unconfirmed-local"
         ? "Waiting to sync · local save may be incomplete"
         : undefined;
-  const draftPicker = (className: string): JSX.Element => (
+  const draftPicker = (
     <Menu position="top-start" shadow="md" width={320} middlewares={{ flip: true, shift: true }}>
       <Menu.Target>
         <Button
-          className={className}
+          className="agentplane-composer-drafts"
           size="sm"
           fw={400}
           px="sm"
@@ -91,6 +91,7 @@ export function ThreadComposer({
       </Menu.Target>
       <Menu.Dropdown className="agentplane-drafts-dropdown">
         <Menu.Label>Drafts in this conversation</Menu.Label>
+        {syncHint && <Menu.Label>{syncHint}</Menu.Label>}
         {drafts.drafts.map((item) => {
           const current = item.revisionId === drafts.editor?.revisionId;
           return (
@@ -119,7 +120,6 @@ export function ThreadComposer({
 
   return (
     <>
-      {draftPicker("agentplane-drafts-mobile")}
       <Textarea
         value={draft}
         onChange={(event) => setDraft(event.currentTarget.value)}
@@ -164,7 +164,7 @@ export function ThreadComposer({
       )}
       <Group className="agentplane-composer-controls" justify="space-between" gap="xs" wrap="nowrap" pb="xs">
         {children}
-        {draftPicker("agentplane-drafts-desktop")}
+        {draftPicker}
         {activity}
         <Group className="agentplane-composer-send" gap="xs" wrap="nowrap">
           {canResumeSandbox ? (
