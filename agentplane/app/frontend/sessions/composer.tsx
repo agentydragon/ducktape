@@ -1,7 +1,7 @@
 import { ActionIcon, Button, Group, Menu, Text, Textarea } from "@mantine/core";
 import { type JSX, type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
 
-import { IconChevronDown, IconFileText, IconPlayerStop, IconSend } from "../ui/icons";
+import { IconFiles, IconPlayerStop, IconSend } from "../ui/icons";
 
 import type { useComposerDrafts } from "./composer_drafts";
 
@@ -77,56 +77,79 @@ export function ThreadComposer({
     .filter(Boolean)
     .join(" · ");
   const draftPicker = (
-    <Menu position="top-start" shadow="md" width={320} middlewares={{ flip: true, shift: true }}>
-      <Menu.Target>
-        <Button
-          className="agentplane-composer-drafts"
-          classNames={{ section: "agentplane-drafts-chevron" }}
-          size="sm"
-          fw={400}
-          variant="default"
-          aria-label={syncStatus ? `${draftLabel}: ${syncStatus}` : draftLabel}
-          title={syncStatus || draftLabel}
-          rightSection={<IconChevronDown size={14} aria-hidden="true" color="var(--mantine-color-dimmed)" />}
-        >
-          <span className="agentplane-drafts-label">{draftLabel}</span>
-          <IconFileText className="agentplane-drafts-icon" size={18} aria-hidden="true" />
-          {syncStatus && (
-            <span
-              className="agentplane-drafts-sync-dot"
-              data-problem={drafts.problem ? "true" : undefined}
-              aria-hidden="true"
-            />
-          )}
-        </Button>
-      </Menu.Target>
-      <Menu.Dropdown className="agentplane-drafts-dropdown">
-        <Menu.Label>Drafts in this conversation</Menu.Label>
-        {syncStatus && <Menu.Label>{syncStatus}</Menu.Label>}
-        {drafts.drafts.map((item) => {
-          const current = item.revisionId === drafts.editor?.revisionId;
-          return (
-            <Menu.Item
-              key={item.revisionId}
-              onClick={() => drafts.open(item)}
-              rightSection={
-                <Text size="xs" c="dimmed" className="agentplane-draft-item-state">
-                  {current
-                    ? "Open here"
-                    : new Date(item.updatedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+    <div className="agentplane-drafts-control">
+      <Menu position="top-start" shadow="md" width={320} middlewares={{ flip: true, shift: true }}>
+        <Menu.Target>
+          <Button
+            className="agentplane-composer-drafts"
+            size="sm"
+            fw={400}
+            variant="default"
+            aria-label={syncStatus ? `${draftLabel}: ${syncStatus}` : draftLabel}
+            title={syncStatus || draftLabel}
+          >
+            <IconFiles className="agentplane-drafts-icon" size={18} aria-hidden="true" />
+            {otherDraftCount > 0 && (
+              <span className="agentplane-drafts-count" aria-hidden="true">
+                {otherDraftCount}
+              </span>
+            )}
+            {syncStatus && (
+              <span
+                className="agentplane-drafts-sync-dot"
+                data-problem={drafts.problem ? "true" : undefined}
+                aria-hidden="true"
+              />
+            )}
+          </Button>
+        </Menu.Target>
+        <Menu.Dropdown className="agentplane-drafts-dropdown">
+          <Menu.Label>Drafts in this conversation</Menu.Label>
+          {syncStatus && <Menu.Label>{syncStatus}</Menu.Label>}
+          {drafts.drafts.map((item) => {
+            const current = item.revisionId === drafts.editor?.revisionId;
+            return (
+              <Menu.Item
+                key={item.revisionId}
+                onClick={() => drafts.open(item)}
+                rightSection={
+                  <Text size="xs" c="dimmed" className="agentplane-draft-item-state">
+                    {current
+                      ? "Open here"
+                      : new Date(item.updatedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                  </Text>
+                }
+              >
+                <Text size="sm" truncate>
+                  {item.text.trim().replace(/\s+/g, " ") || "Whitespace"}
                 </Text>
-              }
-            >
-              <Text size="sm" truncate>
-                {item.text.trim().replace(/\s+/g, " ") || "Whitespace"}
+              </Menu.Item>
+            );
+          })}
+          <Menu.Divider />
+          <Menu.Item onClick={() => drafts.open(null)}>+ New draft</Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
+      {(drafts.undo || drafts.notice) && (
+        <Group className="agentplane-composer-draft-feedback" gap="xs" role="status" wrap="nowrap">
+          {drafts.undo && (
+            <>
+              <Text size="xs" c="dimmed">
+                Draft discarded
               </Text>
-            </Menu.Item>
-          );
-        })}
-        <Menu.Divider />
-        <Menu.Item onClick={() => drafts.open(null)}>+ New draft</Menu.Item>
-      </Menu.Dropdown>
-    </Menu>
+              <Button size="compact-xs" variant="subtle" onClick={drafts.undoDiscard}>
+                Undo
+              </Button>
+            </>
+          )}
+          {drafts.notice && (
+            <Text size="xs" c="dimmed">
+              {drafts.notice}
+            </Text>
+          )}
+        </Group>
+      )}
+    </div>
   );
 
   return (
@@ -149,25 +172,6 @@ export function ThreadComposer({
         maxRows={12}
         onKeyDown={composerKey}
       />
-      {(drafts.undo || drafts.notice) && (
-        <Group gap="xs" role="status">
-          {drafts.undo && (
-            <>
-              <Text size="xs" c="dimmed">
-                Draft discarded
-              </Text>
-              <Button size="compact-xs" variant="subtle" onClick={drafts.undoDiscard}>
-                Undo
-              </Button>
-            </>
-          )}
-          {drafts.notice && (
-            <Text size="xs" c="dimmed">
-              {drafts.notice}
-            </Text>
-          )}
-        </Group>
-      )}
       <Group className="agentplane-composer-controls" justify="space-between" gap="xs" wrap="nowrap" pb="xs">
         {children}
         {draftPicker}
@@ -179,6 +183,7 @@ export function ThreadComposer({
             </Button>
           ) : (
             <>
+              {/* TODO: Add explanatory hover titles to the icon-only Drafts, Interrupt, and Send controls. */}
               <ActionIcon
                 size="lg"
                 variant="light"
