@@ -6,3 +6,27 @@ source_matches:
         Arrow = EXPR;
     bindings:
       - NAME
+
+  - match: |
+      var React = toESM(requireReact(),1);
+      var import_jsx_runtime = toESM(requireJsxRuntime(),1),
+        NAME = "Arrow",
+        Arrow = EXPR;
+    bindings: [React]
+
+  - match: |
+      var import_jsx_runtime = toESM(requireJsxRuntime(),1),
+        NAME = "Arrow",
+        Arrow = AST_CONTAINS_STRING("0,0 30,0 15,10");
+    bindings: [import_jsx_runtime, Arrow]
+
+  - match: |
+      var import_jsx_runtime = toESM(requireJsxRuntime(),1),
+        NAME = "Arrow",
+        Arrow = AST_CONTAINS_STRING("0,0 30,0 15,10");
+      Arrow.displayName=NAME;
+    claim_statement: true
+
+  - match: |
+      var Root = Arrow;
+    bindings: [Root]

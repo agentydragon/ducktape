@@ -7,3 +7,24 @@ source_matches:
     bindings:
       - local: PORTAL_NAME
         name: radixReactPortalV1_1_4PORTAL_NAME
+
+  - match: |
+      var reactPortalReact = toESM(requireReact(),1),
+        import_react_dom = toESM(requireReactDom(),1);
+      var reactPortalImport_jsx_runtime = toESM(requireJsxRuntime(),1),
+        PORTAL_NAME = "Portal",
+        Portal = EXPR;
+    bindings: [reactPortalReact, import_react_dom]
+
+  - match: |
+      var reactPortalImport_jsx_runtime = toESM(requireJsxRuntime(),1),
+        PORTAL_NAME = "Portal",
+        Portal = EXPR;
+    bindings: [reactPortalImport_jsx_runtime, Portal]
+
+  - match: |
+      var reactPortalImport_jsx_runtime = toESM(requireJsxRuntime(),1),
+        PORTAL_NAME = "Portal",
+        Portal = EXPR;
+      Portal.displayName=PORTAL_NAME;
+    claim_statement: true
