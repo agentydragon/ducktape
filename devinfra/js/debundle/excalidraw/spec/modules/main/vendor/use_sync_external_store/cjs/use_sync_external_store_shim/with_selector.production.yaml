@@ -1,0 +1,23 @@
+# npm package use-sync-external-store 1.7.0, file cjs/use-sync-external-store-shim/with-selector.production.js.
+source_matches:
+  - match: |
+      var require_with_selector_production = __commonJSMin((exports) => {
+        "use strict";
+        var React = R(),
+          shim = AST_CONTAINS_BINDING(useSyncExternalStoreShim);
+        function is(x, y) {
+          return (x === y && (x !== 0 || 1 / x === 1 / y)) || (x !== x && y !== y);
+        }
+        var objectIs = typeof Object.is == "function" ? Object.is : is,
+          useSyncExternalStore = shim.useSyncExternalStore,
+          useRef = React.useRef,
+          useEffect = React.useEffect,
+          useMemo = React.useMemo,
+          useDebugValue = React.useDebugValue;
+        exports.useSyncExternalStoreWithSelector = function (x, y, getServerSnapshot, selector, isEqual) {
+          STMT_LIST;
+        };
+      });
+    bindings:
+      - local: require_with_selector_production
+        name: useSyncExternalStoreWithSelectorProduction

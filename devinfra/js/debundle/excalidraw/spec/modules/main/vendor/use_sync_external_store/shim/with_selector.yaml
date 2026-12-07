@@ -1,0 +1,10 @@
+# npm package use-sync-external-store 1.7.0, file shim/with-selector.js.
+source_matches:
+  - match: |
+      var require_with_selector = __commonJSMin((exports, module) => {
+        "use strict";
+        module.exports = AST_CONTAINS_BINDING(useSyncExternalStoreWithSelectorProduction);
+      });
+    bindings:
+      - local: require_with_selector
+        name: useSyncExternalStoreWithSelector

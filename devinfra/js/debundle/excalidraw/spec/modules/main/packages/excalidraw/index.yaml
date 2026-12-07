@@ -8,3 +8,22 @@ source_matches:
     bindings:
       - local: areEqual
         name: indexAreEqual
+
+  - match: |
+      var requireReactDomClientProduction = __commonJSMin((exports) => {
+        "use strict";
+        var Scheduler = requireScheduler(),
+          React = requireReact(),
+          ReactDOM = requireReactDom();
+        STMT_LIST;
+      });
+      var requireReactDomClient = __commonJSMin((exports, module) => {
+        "use strict";
+        function checkDCE() {
+          STMT_LIST;
+        }
+        (checkDCE(), (module.exports = requireReactDomClientProduction()));
+      });
+      var excalidrawReact = toESM(requireReact()),
+        initializeAppReact = toESM(requireReact());
+    bindings: [excalidrawReact]

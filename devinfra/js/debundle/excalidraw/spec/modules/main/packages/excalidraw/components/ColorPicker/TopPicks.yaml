@@ -1,0 +1,8 @@
+source_matches:
+  - match: |
+      var buttonIconJsx = toESM(requireJsx()),
+        buttonIconSelectJsx = toESM(requireJsx());
+      var topPicksJsx = toESM(requireJsx()),
+        buttonSeparatorJsx = toESM(requireJsx()),
+        pickerReact = toESM(requireReact());
+    bindings: [topPicksJsx]
