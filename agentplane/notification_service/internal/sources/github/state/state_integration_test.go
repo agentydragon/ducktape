@@ -1,7 +1,6 @@
 package state
 
 import (
-	"errors"
 	"slices"
 	"strings"
 	"sync"
@@ -13,7 +12,6 @@ import (
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
-	"github.com/lib/pq"
 )
 
 func TestRefreshOfASharedRowIsSingleFlight(t *testing.T) {
@@ -232,11 +230,9 @@ func TestSharedFailureFieldsAreConstrained(t *testing.T) {
 				"a failure without its kind and times": "error = 'partial observation'",
 				"a kind that is not one":               `error = 'bad kind', error_kind = 'healthy', error_since = now(), error_observed_at = now()`,
 			} {
-				_, err := g.db.ExecContext(t.Context(), "UPDATE "+row.table+" SET "+set+" WHERE "+row.where, row.arg)
-				var violation *pq.Error
-				if !errors.As(err, &violation) || violation.Code != "23514" {
-					t.Errorf("%s: error = %v, want a check violation", name, err)
-				}
+				t.Run(name, func(t *testing.T) {
+					postgres.RejectWrite(t, g.db, "UPDATE "+row.table+" SET "+set+" WHERE "+row.where, row.arg)
+				})
 			}
 		})
 	}

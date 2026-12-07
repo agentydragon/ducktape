@@ -80,10 +80,8 @@ func TestSubscriptionsShareTheRowsOfTheirGrantAndSubject(t *testing.T) {
 	requireEqual(t, []any{installation, repository, kind, key}, []any{g.installation, g.repository, "pull_request", "8"})
 
 	// A subscription cannot claim a subject or a grant that does not exist.
-	_, err := g.db.ExecContext(t.Context(), `UPDATE subscription SET github_subject_key = '999' WHERE id = $1`, first.ID)
-	postgres.RequireIntegrityViolation(t, err)
-	_, err = g.db.ExecContext(t.Context(), `UPDATE subscription SET github_installation_id = 999 WHERE id = $1`, first.ID)
-	postgres.RequireIntegrityViolation(t, err)
+	postgres.RejectWrite(t, g.db, `UPDATE subscription SET github_subject_key = '999' WHERE id = $1`, first.ID)
+	postgres.RejectWrite(t, g.db, `UPDATE subscription SET github_installation_id = 999 WHERE id = $1`, first.ID)
 }
 
 func TestAGitHubSubscriptionStartsAtTheNewestDelivery(t *testing.T) {
@@ -106,8 +104,7 @@ func TestGitHubSubscriptionStateIsSourceSpecific(t *testing.T) {
 	g := newGitHubFixture(t)
 	subscription := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
 	for _, column := range []string{"actions_after_sequence = 0", "github_start_position = NULL", "github_app_id = NULL"} {
-		_, err := g.db.ExecContext(t.Context(), `UPDATE subscription SET `+column+` WHERE id = $1`, subscription.ID)
-		postgres.RequireIntegrityViolation(t, err)
+		postgres.RejectWrite(t, g.db, `UPDATE subscription SET `+column+` WHERE id = $1`, subscription.ID)
 	}
 }
 
