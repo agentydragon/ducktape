@@ -23,7 +23,7 @@ const artifact = (dir, name) => ({
 async function observe(dir, adapt) {
   const { registration, requireElement } = await import(pathToFileURL(path.join(dir, entry)).href);
   const parse = adapt((stack) => {
-    const [, fn, filename, line, col] = /\n    at ([^ ]+) \((file:.*):(\d+):(\d+)\)$/.exec(stack);
+    const [, fn, filename, line, col] = /\n {4}at ([^ ]+) \((file:.*):(\d+):(\d+)\)$/.exec(stack);
     return [{ function: fn, filename, lineno: Number(line), colno: Number(col) }];
   });
   const registry = { [registration()]: "fixture-id" };
