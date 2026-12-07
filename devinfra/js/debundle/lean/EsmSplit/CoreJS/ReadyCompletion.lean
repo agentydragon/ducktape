@@ -516,18 +516,19 @@ theorem ClassInv.of_objs {proto c : Addr} {F : List String} {s t : State W}
   exact ⟨ht, distinct, ⟨op, objs _ _ hp, rp⟩, ⟨oc, objs _ _ hc, rc⟩, ⟨oc', objs _ _ hc', rc'⟩⟩
 
 /-- A plain configurable definition on the prototype, or a static one on the
-constructor whose name is neither `prototype` nor a pending static field. -/
-theorem total_classDefine {proto c : Addr} {F : List String} (static : Bool) (name : String)
-    (hk : static = true → name ≠ "prototype") (hF : static = true → name ∉ F) (d : Desc)
+constructor whose key is neither `prototype` nor a pending static field. -/
+theorem total_classDefine {proto c : Addr} {F : List String} (static : Bool) (k : PropertyKey)
+    (hk : static = true → k ≠ .str "prototype")
+    (hF : static = true → ∀ x ∈ F, k ≠ .str x) (d : Desc)
     (hd : d.configurable = some true) (hplain : d.plain = true) :
-    Total (ClassInv proto c F) (defineOwn (if static then c else proto) (.str name) d : M W Unit) := by
+    Total (ClassInv proto c F) (defineOwn (if static then c else proto) k d : M W Unit) := by
   intro s ⟨hs, distinct, openP, openC, freshC⟩
-  have define : ∀ {a K}, PlainOpen s a K → (∀ k' ∈ K, PropertyKey.str name ≠ .str k') →
-      ∃ t, defineOwn a (.str name) d s = .ok () t ∧ Sized t ∧ t.cells = s.cells ∧
+  have define : ∀ {a K}, PlainOpen s a K → (∀ k' ∈ K, k ≠ .str k') →
+      ∃ t, defineOwn a k d s = .ok () t ∧ Sized t ∧ t.cells = s.cells ∧
         (∀ b, b ≠ a → t.objAt b = s.objAt b) ∧ PlainOpen t a K ∧
-        ∃ o, s.objAt a = some o ∧ ∃ p, t.objAt a = some (o.withWrite fun o => { o with props := setOwn o.props (.str name) p }) := by
+        ∃ o, s.objAt a = some o ∧ ∃ p, t.objAt a = some (o.withWrite fun o => { o with props := setOwn o.props k p }) := by
     intro a K ⟨o, ho, frozen, array, region, props⟩ away
-    have cur : ∀ p, o.props.lookup (.str name) = some p → p.configurable = true ∧ p.plain = true := by
+    have cur : ∀ p, o.props.lookup k = some p → p.configurable = true ∧ p.plain = true := by
       intro p hp
       obtain ⟨conf, pl⟩ := props _ (props_lookup_mem hp)
       rcases conf with conf | ⟨k', hk', eq⟩
@@ -549,29 +550,35 @@ theorem total_classDefine {proto c : Addr} {F : List String} (static : Bool) (na
       define openC fun k' hk' heq => by
         simp only [List.mem_singleton] at hk'
         subst hk'
-        injection heq with h
-        exact hk rfl h
+        exact hk rfl heq
     refine ⟨(), t, run, ⟨ht, distinct, openP.of_eq (others proto distinct), openC', ?_⟩, trivial⟩
     obtain ⟨o', ho', frozen, array, region, fresh⟩ := freshC
     rw [ho] at ho'
     cases ho'
     refine ⟨_, hobj, by simpa using frozen, by simpa using array, region, fun x hx => ?_⟩
-    have ne : PropertyKey.str x ≠ .str name := by
-      intro eq; cases eq; exact hF rfl hx
+    have ne : PropertyKey.str x ≠ k := Ne.symm (hF rfl x hx)
     simp only [Obj.withWrite_props, lookup_setOwn_ne ne]
     exact fresh x hx
 
-theorem total_makeClassMethod {proto c : Addr} {F : List String} (env : Env) (home : Addr)
-    (name : String) (affix : String) (f : Func) :
+private theorem total_classFunction {proto c : Addr} {F : List String} (env : Env)
+    (f : Func) (display : DisplayName) :
     TotalR (ClassInv proto c F) (fun v => ∃ a, v = .obj a)
-      (makeClassMethod env home (.str name) affix f : M W Val) := by
+      (makeFunc env f display : M W Val) := by
   intro s hs
-  obtain ⟨v, t, run, ht, hv⟩ := total_makeFunc (W := W) { env with home := some home } f
-    (.fixed (affix ++ name)) s hs.1
-  have keep := makeFunc_keeps (W := W) { env with home := some home } f (Extends.refl s)
-    (.fixed (affix ++ name))
+  obtain ⟨v, t, run, ht, hv⟩ := total_makeFunc (W := W) env f
+    display s hs.1
+  have keep := makeFunc_keeps (W := W) env f (Extends.refl s)
+    display
   rw [run] at keep
-  exact ⟨v, t, by simp only [makeClassMethod]; exact run, hs.of_objs ht keep.objs, hv⟩
+  exact ⟨v, t, run, hs.of_objs ht keep.objs, hv⟩
+
+theorem total_makeClassMethod {proto c : Addr} {F : List String} (env : Env) (home : Addr)
+    (k : PropertyKey) (affix : String) (f : Func)
+    (h : (∃ name, k = .str name) ∨ ∃ sym, k = .wellKnownSymbol sym) :
+    TotalR (ClassInv proto c F) (fun v => ∃ a, v = .obj a)
+      (makeClassMethod env home k affix f : M W Val) := by
+  rcases h with ⟨name, rfl⟩ | ⟨sym, rfl⟩
+  all_goals exact total_classFunction _ _ _
 
 /-- The field keys member definition produces, in order. -/
 def fieldKeys : List ClassMember → List (Bool × PropertyKey)
@@ -643,9 +650,12 @@ theorem evalMembers_total (env : Env) (proto c : Addr) (F : List String) :
         subst hs
         simp [staticMemberNames, Expr.keyName?, hname]
       refine totalR_literalKey (by omega) env hname ?_
-      refine (total_makeClassMethod _ _ _ _ _).bind fun v ⟨a, hv⟩ => ?_
+      refine (total_makeClassMethod _ _ (.str name) _ _ (Or.inl ⟨name, rfl⟩)).bind fun v ⟨a, hv⟩ => ?_
       subst hv
-      refine (total_classDefine static name hk hFx _ rfl (by simp [Desc.plain, Val.plain])).bind
+      refine (total_classDefine static (.str name)
+        (fun hs eq => hk hs (PropertyKey.str.inj eq))
+        (fun hs x hx eq => hFx hs (PropertyKey.str.inj eq ▸ hx)) _
+        rfl (by simp [Desc.plain, Val.plain])).bind
         fun _ _ => ?_
       exact (totalR_pure _ (Q := fun x => x = (none : Option (Bool × PropertyKey))) none rfl).bind
         fun field hfield => (rest field).weaken fun keys hkeys => by
