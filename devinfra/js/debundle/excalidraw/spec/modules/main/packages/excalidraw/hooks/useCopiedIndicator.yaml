@@ -1,0 +1,7 @@
+# Upstream owner: packages/excalidraw/hooks/useCopiedIndicator.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var TIMEOUT = 2e3;
+    bindings:
+      - local: TIMEOUT
+        name: TIMEOUT

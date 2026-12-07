@@ -1,0 +1,19 @@
+# Upstream owner: packages/excalidraw/element/ElementCanvasButtons.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        CONTAINER_PADDING = 5,
+        getContainerCoords = (element, appState, elementsMap) => { STMT_LIST; },
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: CONTAINER_PADDING
+        name: CONTAINER_PADDING
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getContainerCoords = EXPR,
+        ElementCanvasButtons = AST_CONTAINS_STRING("excalidraw-canvas-buttons"),
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: getContainerCoords
+        name: getContainerCoords

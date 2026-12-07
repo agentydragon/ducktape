@@ -1,0 +1,32 @@
+# Upstream owner: packages/excalidraw/actions/actionProperties.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var FONT_SIZE_RELATIVE_INCREASE_STEP = .1;
+    bindings:
+      - local: FONT_SIZE_RELATIVE_INCREASE_STEP
+        name: FONT_SIZE_RELATIVE_INCREASE_STEP
+
+  - match: |
+      var changeProperty = (elements, appState, callback, includeBoundText=!1) => { STMT_LIST; };
+    bindings:
+      - local: changeProperty
+        name: changeProperty
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getFormValue = AST_CONTAINS_STRING("function"),
+        offsetElementAfterFontResize = AST_CONTAINS_STRING("center"),
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: offsetElementAfterFontResize
+        name: offsetElementAfterFontResize
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        changeFontSize = EXPR,
+        actionChangeStrokeColor = EXPR,
+        actionChangeBackgroundColor = AST_CONTAINS_STRING("labels.background"),
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: changeFontSize
+        name: changeFontSize

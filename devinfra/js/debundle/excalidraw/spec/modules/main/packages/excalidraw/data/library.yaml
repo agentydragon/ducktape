@@ -60,3 +60,14 @@ source_matches:
     bindings:
       - local: selected
         name: distributeLibraryItemsOnSquareGrid
+  - match: |
+      var cloneLibraryItems = libraryItems=>cloneJSON(libraryItems);
+    bindings:
+      - local: cloneLibraryItems
+        name: cloneLibraryItems
+
+  - match: |
+      var _AdapterTransaction = AST_CONTAINS_STRING("adapter");
+    bindings:
+      - local: _AdapterTransaction
+        name: _AdapterTransaction

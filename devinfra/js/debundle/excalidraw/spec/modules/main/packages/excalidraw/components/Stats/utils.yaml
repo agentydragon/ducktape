@@ -22,3 +22,26 @@ source_matches:
         })).filter(EXPR);
     bindings:
       - getElementsInAtomicUnit
+  - match: |
+      var SMALLEST_DELTA = .01;
+    bindings:
+      - local: SMALLEST_DELTA
+        name: SMALLEST_DELTA
+
+  - match: |
+      var moveElement = (newTopLeftX, newTopLeftY, originalElement, elementsMap, elements, scene, originalElementsMap, shouldInformMutation=!0) => { STMT_LIST; };
+    bindings:
+      - local: moveElement
+        name: moveElement
+
+  - match: |
+      var getAtomicUnits = (targetElements, appState) => { STMT_LIST; return targetElements.filter(el=>!isInGroup(el)).forEach(el=>{_atomicUnits.push({[el.id]:!0})}),_atomicUnits; };
+    bindings:
+      - local: getAtomicUnits
+        name: getAtomicUnits
+
+  - match: |
+      var updateBindings = (latestElement,elementsMap,elements,scene,options)=>{isLinearElement(latestElement)?bindOrUnbindLinearElements([latestElement],elementsMap,elements,scene,!0,[],options?.zoom):updateBoundElements(latestElement,elementsMap,options)};
+    bindings:
+      - local: updateBindings
+        name: updateBindings

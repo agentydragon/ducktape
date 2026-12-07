@@ -1,0 +1,7 @@
+# Upstream owner: packages/excalidraw/data/index.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var prepareElementsForExport = (elements, {selectedElementIds:selectedElementIds}, exportSelectionOnly) => { STMT_LIST; };
+    bindings:
+      - local: prepareElementsForExport
+        name: prepareElementsForExport

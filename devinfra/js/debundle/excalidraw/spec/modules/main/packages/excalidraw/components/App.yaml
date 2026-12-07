@@ -1,0 +1,25 @@
+# Upstream owner: packages/excalidraw/components/App.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var deviceContextInitialValue = {viewport:{isMobile:!1,isLandscape:!1},editor:{isMobile:!1,canFitSidebar:!1},isTouchScreen:!1};
+    bindings:
+      - local: deviceContextInitialValue
+        name: deviceContextInitialValue
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        YOUTUBE_VIDEO_STATES = new Map,
+        IS_PLAIN_PASTE = !1,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: YOUTUBE_VIDEO_STATES
+        name: YOUTUBE_VIDEO_STATES
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        App = AST_CONTAINS_STRING("d2c"),
+        createTestHook = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: createTestHook
+        name: createTestHook

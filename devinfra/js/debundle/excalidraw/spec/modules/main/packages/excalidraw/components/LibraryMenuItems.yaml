@@ -1,0 +1,13 @@
+# Upstream owner: packages/excalidraw/components/LibraryMenuItems.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var ITEMS_RENDERED_PER_BATCH = 17;
+    bindings:
+      - local: ITEMS_RENDERED_PER_BATCH
+        name: ITEMS_RENDERED_PER_BATCH
+
+  - match: |
+      var CACHED_ITEMS_RENDERED_PER_BATCH = 64;
+    bindings:
+      - local: CACHED_ITEMS_RENDERED_PER_BATCH
+        name: CACHED_ITEMS_RENDERED_PER_BATCH

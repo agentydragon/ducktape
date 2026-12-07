@@ -6,3 +6,14 @@ source_matches:
   - match: |
       var SNAP_COLOR_DARK = "#ff0000";
     bindings: [SNAP_COLOR_DARK]
+  - match: |
+      var SNAP_WIDTH = 1;
+    bindings:
+      - local: SNAP_WIDTH
+        name: SNAP_WIDTH
+
+  - match: |
+      var SNAP_CROSS_SIZE = 2;
+    bindings:
+      - local: SNAP_CROSS_SIZE
+        name: SNAP_CROSS_SIZE

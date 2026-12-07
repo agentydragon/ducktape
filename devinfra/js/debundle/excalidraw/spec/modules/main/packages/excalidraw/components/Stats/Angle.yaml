@@ -1,0 +1,20 @@
+# Upstream owner: packages/excalidraw/components/Stats/Angle.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        STEP_SIZE = EXPR,
+        handleDegreeChange = EXPR,
+        Angle = ({element:element,scene:scene,appState:appState,property:property}) => EXPR,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: STEP_SIZE
+        name: angleSTEP_SIZE
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        handleDegreeChange = EXPR,
+        Angle = ({element:element,scene:scene,appState:appState,property:property}) => EXPR,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: handleDegreeChange
+        name: handleDegreeChange

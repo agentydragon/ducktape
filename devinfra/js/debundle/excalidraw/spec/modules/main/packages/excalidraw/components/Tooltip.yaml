@@ -1,0 +1,19 @@
+# Upstream owner: packages/excalidraw/components/Tooltip.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var getTooltipDiv = AST_CONTAINS_STRING(".excalidraw-tooltip");
+    bindings:
+      - local: getTooltipDiv
+        name: getTooltipDiv
+
+  - match: |
+      var updateTooltipPosition = (tooltip, item, position="bottom") => { STMT_LIST; };
+    bindings:
+      - local: updateTooltipPosition
+        name: updateTooltipPosition
+
+  - match: |
+      var updateTooltip = AST_CONTAINS_STRING("50ch");
+    bindings:
+      - local: updateTooltip
+        name: updateTooltip

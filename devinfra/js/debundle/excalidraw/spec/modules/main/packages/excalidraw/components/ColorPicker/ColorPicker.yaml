@@ -1,0 +1,7 @@
+# Upstream owner: packages/excalidraw/components/ColorPicker/ColorPicker.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var isValidColor = (color) => { let style=new Option().style; STMT_LIST; };
+    bindings:
+      - local: isValidColor
+        name: isValidColor

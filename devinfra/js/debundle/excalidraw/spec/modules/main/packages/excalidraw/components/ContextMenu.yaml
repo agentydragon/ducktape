@@ -1,0 +1,7 @@
+# Upstream owner: packages/excalidraw/components/ContextMenu.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var CONTEXT_MENU_SEPARATOR = "separator";
+    bindings:
+      - local: CONTEXT_MENU_SEPARATOR
+        name: CONTEXT_MENU_SEPARATOR

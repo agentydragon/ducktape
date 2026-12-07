@@ -35,3 +35,20 @@ source_matches:
     bindings:
       - local: selected
         name: getMatchedLines
+  - match: |
+      var SEARCH_DEBOUNCE = 350;
+    bindings:
+      - local: SEARCH_DEBOUNCE
+        name: SEARCH_DEBOUNCE
+
+  - match: |
+      var areEqual = (prevProps,nextProps)=>prevProps.matches.nonce===nextProps.matches.nonce&&prevProps.focusIndex===nextProps.focusIndex;
+    bindings:
+      - local: areEqual
+        name: searchMenuAreEqual
+
+  - match: |
+      var escapeSpecialCharacters = AST_CONTAINS_STRING("\\$&");
+    bindings:
+      - local: escapeSpecialCharacters
+        name: escapeSpecialCharacters
