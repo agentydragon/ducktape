@@ -874,6 +874,7 @@ lean_library(
         ":corejs_evaluator_frame",
         ":corejs_link_world",
         ":corejs_linked_cells",
+        ":corejs_move",
         ":corejs_record_origin",
         ":corejs_string_initializer",
     ],

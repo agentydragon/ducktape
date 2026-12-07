@@ -176,6 +176,28 @@ test("extract a dense extension table spread with the iterator patch still ahead
   assert.equal(existsSync(refused.out), false);
 });
 
+test("an inert function declaration preserves facts for a later own member read", () => {
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "inert-prefix-own-member-"));
+  const entry = path.join(dir, "entry.mjs");
+  const operations = path.join(dir, "operations.json");
+  const out = path.join(dir, "split");
+  writeFileSync(
+    entry,
+    [
+      'const settings = { audio: { extension: "audio.webm" } };',
+      "function identity(value) { return value; }",
+      '["retained"];',
+      'const formats = ["mp3", settings.audio.extension];',
+      "export { formats, identity };",
+    ].join("\n")
+  );
+  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "formats.mjs", units: [0, 3] }]));
+  const accepted = spawnSync(process.env.OPERATIONS, [entry, operations, out], { encoding: "utf8" });
+  assert.ifError(accepted.error);
+  assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
+});
+
 test("advance two dense string-array spread initializers under native array iteration", () => {
   const fixture = path.join(import.meta.dirname, "fixtures", "array_spread");
   const entry = path.join(fixture, "advance.mjs");
