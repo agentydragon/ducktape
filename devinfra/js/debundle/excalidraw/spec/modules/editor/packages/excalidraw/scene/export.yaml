@@ -1,0 +1,5 @@
+# Upstream: packages/excalidraw/scene/export.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var createHTMLComment = (text) => document.createComment(` ${text} `);
+    bindings: [createHTMLComment]

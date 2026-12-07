@@ -7,6 +7,10 @@ module_roots:
 write_js_tree: true
 import_order:
   editor:
+    - packages/excalidraw/scene/export
+    - packages/excalidraw/renderer/helpers
+    - packages/excalidraw/element/embeddable
+    - packages/excalidraw/data/url
     - packages/excalidraw/constants
     - packages/math/vector
     - packages/math/utils
@@ -29,6 +33,7 @@ import_order:
     - packages/excalidraw/groups
     - packages/excalidraw/scene/comparisons
   main:
+    - packages/excalidraw/renderer/rendersnaps
     - vendor/jotai/esm/vanilla
     - vendor/zustand/esm/vanilla
     - packages/excalidraw/components/colorpicker/colorpickerutils
