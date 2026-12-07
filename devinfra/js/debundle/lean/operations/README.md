@@ -896,7 +896,7 @@ When the linked schedule checker refuses, `scheduleFailure` retains its
 `obligation`, any named `movedUnits` and `crossedUnits` with source and
 candidate module positions (zero based), and the exact exchange refusal. An advancing initializer refused by the schedule
 prefilter carries `obligationCode: structural_initializer_may_throw_ahead` and
-the initializer's linked unit ID in `pivotUnit`. For a recognized ordinary string enum, `missingHostPromises` lists the missing prototype-key premises for its fresh-allocation rule. The linked cell and crossed-window checks still apply. A `regionWitness` records the protected region, its declaring `unit` when the
+the initializer's linked unit ID in `pivotUnit`. For a recognized ordinary enum, `missingHostPromises` lists the missing prototype-key premises for its fresh-allocation rule. The linked cell and crossed-window checks still apply. A `regionWitness` records the protected region, its declaring `unit` when the
 region belongs to one, and the `pivotUnit` that would move. Its `subject`
 identifies the pivot's allocation and known bindings, or the specific binding
 the pivot reads. Binding addresses carry their region and index. A
@@ -1133,6 +1133,13 @@ starts undefined, and proves neither prefix can reach its region. It checks the
 null-terminated intrinsic prototype and every distinct first-written key at link
 time and carries just those observations through the crossed units. The original
 arrow, argument, parameter cell, data properties and returned identity are preserved.
+
+The same rule accepts numeric pairs such as `r[(r.high = 4)] = "high"`.
+The inner assignment writes the number to `high`. The outer assignment uses
+that number as the property key and writes the string `"high"` to `"4"`.
+Supply the prototype-absence promise for each of those keys. One initializer
+can mix numeric pairs and string fields. All keys must be distinct after
+number-to-string conversion, including across both kinds of assignment.
 [Enum proof](../EsmSplit/CoreJS/OrdinaryEnum.lean)
 
 If each unit can throw, reordering them can change which exception escapes.

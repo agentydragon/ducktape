@@ -156,8 +156,8 @@ test("refuse advancing an enum IIFE ahead of a bundle write to Object.prototype"
 
 const ordinaryEnumPromises = ["first", "second", "third"].map((key) => `object-prototype-own-absent:${key}`);
 
-test("advance a fresh ordinary string enum under the promises for its own first writes", () => {
-  const fixture = path.join(import.meta.dirname, "fixtures", "ordinary_enum");
+function checkAcceptedEnum(name, promises, expected) {
+  const fixture = path.join(import.meta.dirname, "fixtures", name);
   const entry = path.join(fixture, "entry.mjs");
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "ordinary-enum-"));
   function split(name, promises) {
@@ -170,29 +170,101 @@ test("advance a fresh ordinary string enum under the promises for its own first 
     assert.ifError(run.error);
     return { run, out, verdict: JSON.parse(run.stdout) };
   }
-  const accepted = split("accepted", ordinaryEnumPromises);
+  const accepted = split("accepted", promises);
   assert.equal(accepted.run.status, 0, accepted.run.stdout + accepted.run.stderr);
   assert.deepEqual(
     accepted.verdict.hostPromises.map((p) => p.id),
-    ordinaryEnumPromises
+    promises
   );
-  const before = observeModule(entry);
-  assert.deepEqual(before, {
-    output: "before\nfirst,second,third true allowed\n",
-    exports: { Kind: { first: "one", second: "two", third: "three" } },
-  });
-  assert.deepEqual(observeModule(path.join(accepted.out, "entry.mjs")), before);
-  for (const key of ordinaryEnumPromises) {
+  assert.deepEqual(observeModule(entry), expected);
+  assert.deepEqual(observeModule(path.join(accepted.out, "entry.mjs")), expected);
+  for (const key of promises) {
     const refused = split(
       key.slice(key.indexOf(":") + 1),
-      ordinaryEnumPromises.filter((p) => p !== key)
+      promises.filter((p) => p !== key)
     );
     assert.equal(refused.run.status, 1, refused.run.stdout + refused.run.stderr);
     assert.equal(refused.verdict.status, "rejected");
     assert.deepEqual(refused.verdict.refusal.scheduleFailure.missingHostPromises, [key]);
     assert.equal(existsSync(refused.out), false);
   }
+}
+
+test("advance a fresh ordinary string enum under the promises for its own first writes", () => {
+  checkAcceptedEnum("ordinary_enum", ordinaryEnumPromises, {
+    output: "before\nfirst,second,third true allowed\n",
+    exports: { Kind: { first: "one", second: "two", third: "three" } },
+  });
 });
+
+test("advance numeric forward and reverse assignments with a promise per converted key", () => {
+  checkAcceptedEnum(
+    "numeric_enum",
+    ["low", "0", "description", "high", "4.5"].map((k) => `object-prototype-own-absent:${k}`),
+    {
+      output: "before\n0,low,description,high,4.5 true\n",
+      exports: { Kind: { 0: "low", low: 0, description: "example", high: 4.5, 4.5: "high" } },
+    }
+  );
+});
+
+const numericInit = 'var Kind = (r => (r[(r.high = 4.5)] = "high", r))(Kind || {});';
+const forwardPromise = "object-prototype-own-absent:high";
+const reversePromise = "object-prototype-own-absent:4.5";
+
+test("a reverse setter observes the completed forward write", () => {
+  const result = checkReordering({
+    source: [logBefore, numericInit].join("\n"),
+    candidate: [numericInit, logBefore].join("\n"),
+    setup: 'Object.defineProperty(Object.prototype, "4.5", { set(name) { console.log(name, this[name]); } });',
+    units: [1],
+    promises: [forwardPromise],
+  });
+  assert.deepEqual(result.before, { output: "before\nhigh 4.5\n", exports: {} });
+  assert.deepEqual(result.after, { output: "high 4.5\nbefore\n", exports: {} });
+  assert.deepEqual(result.verdict.refusal.scheduleFailure.missingHostPromises, [reversePromise]);
+});
+
+test("a read-only forward key throws before the reverse write", () => {
+  const result = checkReordering({
+    source: [logBefore, numericInit].join("\n"),
+    candidate: [numericInit, logBefore].join("\n"),
+    setup: 'Object.defineProperty(Object.prototype, "high", { value: 1 });',
+    units: [1],
+    promises: [reversePromise],
+  });
+  assert.deepEqual(result.before, { output: "before\n", error: "TypeError" });
+  assert.deepEqual(result.after, { output: "", error: "TypeError" });
+  assert.deepEqual(result.verdict.refusal.scheduleFailure.missingHostPromises, [forwardPromise]);
+});
+
+test("a numeric enum requires a fresh receiver even with both prototype promises", () => {
+  const existing = 'Kind = { set "4.5"(name) { console.log(name, this[name]); } };';
+  const result = checkReordering({
+    source: [existing, logBefore, numericInit].join("\n"),
+    candidate: [existing, numericInit, logBefore].join("\n"),
+    units: [0, 2],
+    promises: [forwardPromise, reversePromise],
+  });
+  assert.deepEqual(result.before, { output: "before\nhigh 4.5\n", exports: {} });
+  assert.deepEqual(result.after, { output: "high 4.5\nbefore\n", exports: {} });
+});
+
+for (const [name, assignments, keys] of [
+  ["repeated numeric value", 'r[(r.low = 4)] = "low", r[(r.high = 4.0)] = "high"', ["low", "high", "4"]],
+  ["static key colliding with a reverse key", 'r["4"] = "old", r[(r.high = 4)] = "high"', ["4", "high"]],
+  ["different reverse label", 'r[(r.high = 4)] = "other"', ["high", "4"]],
+]) {
+  test(`refuse an ordinary enum with ${name}`, () => {
+    const init = `var Kind = (r => (${assignments}, r))(Kind || {});`;
+    checkReordering({
+      source: [logBefore, init].join("\n"),
+      candidate: [init, logBefore].join("\n"),
+      units: [1],
+      promises: keys.map((k) => `object-prototype-own-absent:${k}`),
+    });
+  });
+}
 
 test("promises on the prototype do not protect the enum cell from an earlier write", () => {
   const existing = "Kind = { set first(value) { console.log(value); } };";
