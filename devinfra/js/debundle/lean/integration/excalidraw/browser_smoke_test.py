@@ -390,6 +390,7 @@ async def smoke(
             )
         errors: list[str] = []
         responses: dict[str, Response] = {}
+        requested_files: list[str] = []
 
         def on_console(message: ConsoleMessage) -> None:
             if message.type == "error":
@@ -401,12 +402,18 @@ async def smoke(
         def on_response(response: Response) -> None:
             responses[response.url] = response
 
+        def on_request(request: BrowserRequest) -> None:
+            if request.url.startswith(f"{origin}/"):
+                requested_files.append(request.url.removeprefix(f"{origin}/"))
+
         def on_request_failed(request: BrowserRequest) -> None:
             errors.append(f"{request.url}: {request.failure}")
 
         page.on("console", on_console)
         page.on("pageerror", on_page_error)
         page.on("response", on_response)
+        if trace_startup:
+            page.on("request", on_request)
         page.on("requestfailed", on_request_failed)
         await page.goto(origin)
         assert await page.evaluate("location.origin") == origin
@@ -432,6 +439,7 @@ async def smoke(
         )
 
         imported_files: dict[str, Path] = {}
+        file_system_requests: list[str] = []
         if trace_startup:
             await page.wait_for_load_state("networkidle")
             # The pinned bundle ships two implementations per operation. Capture the
@@ -444,6 +452,8 @@ async def smoke(
                 (selected,) = fetched
                 imported_files[selected.name] = selected
             startup["fileSystemFetches"] = list(imported_files)
+            file_system_requests = [name for name in requested_files if name in imported_files]
+            assert sorted(file_system_requests) == sorted(imported_files), file_system_requests
 
         # Exercise the editor through its normal entry, then call its scroll export.
         rectangle = page.get_by_test_id("toolbar-rectangle")
@@ -499,7 +509,13 @@ async def smoke(
             f"/{editor}",
         )
         assert probe == [True, True, True, 8, 8, "nw", True, True, "nw", False, "e", "e", True]
-        return {"startup": startup, "namespace": namespace, "probe": probe, "fetched": sorted(responses)}
+        return {
+            "startup": startup,
+            "namespace": namespace,
+            "probe": probe,
+            "fetched": sorted(responses),
+            "fileSystemNetworkOrder": file_system_requests,
+        }
 
 
 async def test_original_editor_replacement_routes(tmp_path: Path) -> None:
@@ -714,6 +730,11 @@ async def test_operations_split_editor(
     assert split["namespace"] == original["namespace"]
     assert split["probe"] == original["probe"]
     save_startup_observations(original["startup"], split["startup"])
+    # Network dispatch can occur after the import calls that selected these routes.
+    order = {"original": original["fileSystemNetworkOrder"], "split": split["fileSystemNetworkOrder"]}
+    (Path(os.environ["TEST_UNDECLARED_OUTPUTS_DIR"]) / "file-system-network-order.json").write_text(
+        json.dumps(order, indent=2) + "\n"
+    )
     startup = original_startup
     array_sorts = startup["arraySorts"]
     assert isinstance(array_sorts, list)
