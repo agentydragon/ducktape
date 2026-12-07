@@ -26,6 +26,21 @@ _SOURCE_AST_DATA = [
 _LOWERSPLIT_ENV = {"LOWERSPLIT": "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:lowersplit)"}
 
 lean_library(
+    name = "editor_init_certificate",
+    srcs = ["EditorInit/Certificate.lean"],
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_syntax_match",
+        "//devinfra/js/debundle/lean/operations:operations_graph",
+    ],
+)
+
+executable_test(
+    name = "editor_init_certificate_test",
+    src = "EditorInit/CertificateTest.lean",
+    deps = [":editor_init_certificate"],
+)
+
+lean_library(
     name = "editor_init_canvas_image",
     srcs = ["EditorInit/CanvasImage.lean"],
     visibility = ["//devinfra/js/debundle/lean/model:__pkg__"],
