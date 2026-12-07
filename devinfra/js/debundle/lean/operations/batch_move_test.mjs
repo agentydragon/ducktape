@@ -10,11 +10,11 @@ const entry = path.join(fixture, "entry.mjs");
 const moves = JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8"));
 const tmp = process.env.TEST_TMPDIR;
 
-function split(name, operations) {
+function split(name, operations, input = entry) {
   const file = path.join(tmp, `${name}.json`);
   writeFileSync(file, JSON.stringify(operations));
   const out = path.join(tmp, name);
-  const result = spawnSync(process.env.OPERATIONS, [entry, file, out], { encoding: "utf8" });
+  const result = spawnSync(process.env.OPERATIONS, [input, file, out], { encoding: "utf8" });
   assert.ifError(result.error);
   assert.equal(result.signal, null, result.stderr);
   return { out, status: result.status, verdict: JSON.parse(result.stdout) };
@@ -92,4 +92,37 @@ test("startup phases infer both binding imports and effect-only predecessors", (
   assert.equal(reversed.status, 1);
   assert.match(reversed.verdict.reason, /startup order.*entry\.mjs unit 2.*entry\.mjs unit 3/);
   assert.equal(existsSync(reversed.out), false);
+});
+
+test("a phase preserves the current order even for otherwise exchangeable literals", () => {
+  const input = path.join(tmp, "literals.mjs");
+  writeFileSync(input, "const a = 1; const b = 2; export const sum = a + b;");
+  const move = { source: "literals.mjs", target: "second.mjs", units: [1] };
+  const ordinary = split("ordinary-literals", [move], input);
+  assert.equal(ordinary.status, 0, JSON.stringify(ordinary.verdict));
+  const fixed = split(
+    "phase-literals",
+    [{ op: "phases", source: move.source, phases: [{ target: move.target, units: move.units }] }],
+    input
+  );
+  assert.equal(fixed.status, 1);
+  assert.match(fixed.verdict.reason, /expected literals\.mjs unit 0, found literals\.mjs unit 1/);
+  assert.equal(existsSync(fixed.out), false);
+
+  // A preceding operation already moved b. The phase keeps that accepted
+  // order while extracting a and leaving the public sum in the entry.
+  const next = split(
+    "phase-after-move",
+    [
+      move,
+      {
+        op: "phases",
+        source: move.source,
+        phases: [{ target: "first.mjs", units: [0] }],
+      },
+    ],
+    input
+  );
+  assert.equal(next.status, 0, JSON.stringify(next.verdict));
+  assert.equal(observe(path.join(next.out, "literals.mjs")), observe(input));
 });
