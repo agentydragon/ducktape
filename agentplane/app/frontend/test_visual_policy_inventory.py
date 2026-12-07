@@ -28,8 +28,9 @@ async def test_identity_dense_grants(view: VisualPage, app: AgentplaneFixture) -
 @DESKTOP_AND_MOBILE
 async def test_sandbox_dense_grants(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.add_realistic_policy_grants()
+    await app.bind_sandbox_identity("ready-sandbox", "coder-identity")
     await app.mount_app("/sandboxes/ready-sandbox?tab=policy")
-    binding = view.page.get_by_role("row").filter(has_text="ready-sandbox-coder-grants")
+    binding = view.page.get_by_role("row").filter(has_text="coder-identity-owned")
     await expect(binding.get_by_text("send-to-coders").filter(visible=True)).to_be_visible()
     await binding.scroll_into_view_if_needed()
     await view.check(context="dense sandbox binding loaded")

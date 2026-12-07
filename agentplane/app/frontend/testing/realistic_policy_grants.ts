@@ -264,7 +264,6 @@ export function realisticPolicyGrants(): {
   identityBinding: PolicyBinding;
   operatorBinding: PolicyBinding;
   callerBinding: PolicyBinding;
-  sandboxBinding: PolicyBinding;
 } {
   const namespace = "agentplane-visual";
   const sets = definitions.map(([name, rules]) =>
@@ -316,6 +315,5 @@ export function realisticPolicyGrants(): {
       status: { conditions: [{ type: "KubernetesReady", status: "True", reason: "Valid", observedGeneration: "1" }] },
     }),
     callerBinding: binding("personal-coder-grants", "personal"),
-    sandboxBinding: binding("ready-sandbox-coder-grants", "coder-identity"),
   };
 }
