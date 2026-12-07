@@ -75,6 +75,29 @@ js_test(
 )
 
 test_runner(
+    name = "apply_array_like_test_runner",
+    src = "ApplyArrayLikeTest.lean",
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_apply_array_like",
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_object_assign",
+        "//devinfra/js/debundle/lean:estree_decode",
+        "//devinfra/js/debundle/lean:estree_units",
+    ],
+)
+
+js_test(
+    name = "apply_array_like_differential_test",
+    data = [
+        ":apply_array_like_test_runner",
+        "//devinfra/js/debundle/lean/translation:parser",
+    ],
+    entry_point = "apply_array_like_differential_test.mjs",
+    env = {"APPLY_ARRAY_LIKE_TEST": "$(rootpath :apply_array_like_test_runner)"},
+)
+
+test_runner(
     name = "array_sort_test_runner",
     src = "ArraySortTest.lean",
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],

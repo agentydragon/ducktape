@@ -1667,6 +1667,12 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_apply_array_like",
+    srcs = ["EsmSplit/CoreJS/ApplyArrayLike.lean"],
+    deps = [":corejs_value"],
+)
+
+lean_library(
     name = "corejs_host_profile",
     srcs = ["EsmSplit/CoreJS/HostProfile.lean"],
     deps = [
