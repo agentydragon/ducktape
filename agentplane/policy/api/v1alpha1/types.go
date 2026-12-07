@@ -99,10 +99,20 @@ type GitHubAPIRule struct {
 	APIBaseURL string `json:"apiBaseUrl,omitempty" proto:"1"`
 	// +kubebuilder:validation:MinLength=1
 	Repository   string                 `json:"repository" proto:"2"`
-	PullRequests *GitHubPullRequestRule `json:"pullRequests" proto:"3"`
+	PullRequests *GitHubPullRequestRule `json:"pullRequests,omitempty" proto:"3"`
 	// CredentialPrincipalID is the GitHub account ID of the credential named by this rule.
 	// +kubebuilder:validation:Pattern=`^[1-9][0-9]*$`
-	CredentialPrincipalID string `json:"credentialPrincipalId,omitempty" proto:"4"`
+	CredentialPrincipalID string           `json:"credentialPrincipalId,omitempty" proto:"4"`
+	Stacks                *GitHubStackRule `json:"stacks,omitempty" proto:"5"`
+}
+
+// GitHubStackRule grants native stack operations. Writes require the credential principal
+// to have authored every member PR and each head to be a matching branch in the repository.
+type GitHubStackRule struct {
+	Read     bool     `json:"read,omitempty" proto:"1"`
+	Create   bool     `json:"create,omitempty" proto:"2"`
+	Append   bool     `json:"append,omitempty" proto:"3"`
+	HeadRefs []string `json:"headRefs,omitempty" proto:"4"`
 }
 
 type GitHubPullRequestRule struct {

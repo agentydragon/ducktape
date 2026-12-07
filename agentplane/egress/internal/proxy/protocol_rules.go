@@ -13,7 +13,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
-	"github.com/google/go-github/v93/github"
 )
 
 // GitHub requires a User-Agent on the proxy's own author lookup.
@@ -30,7 +29,9 @@ func (g FeatureGates) admits(rule *resources.Rule, authorTimeout time.Duration) 
 		return g.GitSmartHTTP
 	}
 	return g.GitHubAPI && rule.GitHubAPI != nil &&
-		(!rule.GitHubAPI.EditOwn && !rule.GitHubAPI.CloseOwn || authorTimeout > 0)
+		(authorTimeout > 0 ||
+			!rule.GitHubAPI.EditOwn && !rule.GitHubAPI.CloseOwn &&
+				(rule.GitHubAPI.Stacks == nil || !rule.GitHubAPI.Stacks.Create && !rule.GitHubAPI.Stacks.Append))
 }
 
 // prepareProtocolRequest installs the only headers and body the protocol rule may forward. In particular
@@ -72,8 +73,10 @@ func prepareProtocolRequest(req *http.Request, admitted policy.Allowed, transpor
 			headers.Set("Git-Protocol", v)
 		}
 	} else {
-		body, err := admitted.ProtocolRule.GitHubAPI.AuthorizePullRequest(req, func(ctx context.Context, target url.URL) (int64, error) {
-			return lookupPRAuthor(ctx, target, transport, auth, lookupTimeout)
+		lookupContext, cancel := context.WithTimeout(req.Context(), lookupTimeout)
+		defer cancel()
+		body, err := admitted.ProtocolRule.GitHubAPI.Authorize(req, func(_ context.Context, target url.URL, result any) error {
+			return lookupGitHubJSON(lookupContext, target, transport, auth, result)
 		})
 		if err != nil {
 			return err
@@ -90,12 +93,10 @@ func prepareProtocolRequest(req *http.Request, admitted policy.Allowed, transpor
 	return nil
 }
 
-func lookupPRAuthor(ctx context.Context, target url.URL, transport http.RoundTripper, auth string, timeout time.Duration) (int64, error) {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
+func lookupGitHubJSON(ctx context.Context, target url.URL, transport http.RoundTripper, auth string, result any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	req.Header.Set("Authorization", auth)
 	req.Header.Set("User-Agent", protocolUserAgent)
@@ -103,20 +104,16 @@ func lookupPRAuthor(ctx context.Context, target url.URL, transport http.RoundTri
 	// RoundTrip uses the admission's TLS roots and pinned address and never follows redirects.
 	resp, err := transport.RoundTrip(req)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return 0, errors.New("upstream PR lookup did not succeed")
+		return errors.New("upstream GitHub lookup did not succeed")
 	}
 	const maxLookupBody = 1 << 20
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxLookupBody+1))
 	if err != nil || len(body) > maxLookupBody {
-		return 0, errors.New("upstream PR lookup response unavailable")
+		return errors.New("upstream GitHub lookup response unavailable")
 	}
-	var pr github.PullRequest
-	if err := json.Unmarshal(body, &pr); err != nil {
-		return 0, err
-	}
-	return pr.GetUser().GetID(), nil
+	return json.Unmarshal(body, result)
 }

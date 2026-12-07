@@ -382,8 +382,8 @@ func parseProtocolRule(raw policyapi.Rule) (Rule, error) {
 		rule.Paths = []PathGlob{NewPathGlob(path + "/info/refs"), NewPathGlob(path + "/git-upload-pack"), NewPathGlob(path + "/git-receive-pack")}
 	case GitHubAPIRuleType:
 		cfg := raw.GitHubAPI
-		if cfg == nil || cfg.PullRequests == nil || raw.GitSmartHTTP != nil {
-			return Rule{}, errors.New("expected githubApi pull request settings")
+		if cfg == nil || raw.GitSmartHTTP != nil {
+			return Rule{}, errors.New("expected githubApi settings")
 		}
 		pr := cfg.PullRequests
 		var principalID int64
@@ -395,28 +395,39 @@ func parseProtocolRule(raw policyapi.Rule) (Rule, error) {
 		}
 		p := githubapi.PullRequestPolicy{
 			APIBaseURL: cfg.APIBaseURL, Repository: cfg.Repository,
-			Read: pr.Read, CredentialPrincipalID: principalID,
+			CredentialPrincipalID: principalID,
 		}
-		if pr.Create != nil {
-			if len(pr.Create.HeadRefs) == 0 {
-				return Rule{}, errors.New("creating PRs requires headRefs")
+		if pr != nil {
+			p.Read = pr.Read
+			if pr.Create != nil {
+				if len(pr.Create.HeadRefs) == 0 {
+					return Rule{}, errors.New("creating PRs requires headRefs")
+				}
+				p.CreateHeadRefs = pr.Create.HeadRefs
 			}
-			p.CreateHeadRefs = pr.Create.HeadRefs
-		}
-		for _, auth := range []*policyapi.GitHubPRAuthor{pr.Edit, pr.Close} {
-			if auth != nil && auth.Author != "credentialPrincipal" {
-				return Rule{}, errors.New("unsupported PR author selector")
+			for _, auth := range []*policyapi.GitHubPRAuthor{pr.Edit, pr.Close} {
+				if auth != nil && auth.Author != "credentialPrincipal" {
+					return Rule{}, errors.New("unsupported PR author selector")
+				}
 			}
+			p.EditOwn, p.CloseOwn = pr.Edit != nil, pr.Close != nil
 		}
-		p.EditOwn, p.CloseOwn = pr.Edit != nil, pr.Close != nil
+		if stacks := cfg.Stacks; stacks != nil {
+			p.Stacks = &githubapi.StackPolicy{Read: stacks.Read, Create: stacks.Create, Append: stacks.Append, HeadRefs: stacks.HeadRefs}
+		}
 		rule.Endpoint, err = p.Endpoint()
 		if err != nil {
 			return Rule{}, err
 		}
 		rule.GitHubAPI = &p
-		path := strings.TrimRight(rule.Endpoint.Path, "/") + "/repos/" + p.Repository + "/pulls"
+		path := strings.TrimRight(rule.Endpoint.Path, "/") + "/repos/" + p.Repository
 		rule.Methods = []string{"GET", "POST", "PATCH"}
-		rule.Paths = []PathGlob{NewPathGlob(path), NewPathGlob(path + "/*")}
+		if pr != nil {
+			rule.Paths = []PathGlob{NewPathGlob(path + "/pulls"), NewPathGlob(path + "/pulls/*")}
+		}
+		if p.Stacks != nil {
+			rule.Paths = append(rule.Paths, NewPathGlob(path+"/stacks"), NewPathGlob(path+"/stacks/*"), NewPathGlob(path+"/stacks/*/add"))
+		}
 	}
 	rule.Hosts = []string{rule.Endpoint.Hostname()}
 	return rule, nil
