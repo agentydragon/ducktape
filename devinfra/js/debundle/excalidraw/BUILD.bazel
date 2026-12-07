@@ -130,13 +130,20 @@ run_binary(
     ],
 )
 
+_ACTIVE_CHUNKS = [
+    "main",
+    "editor",
+    "vendor/clsx_lib",
+    "build_environment",
+    "locale_en",
+    "locale_percentages",
+    "package_runtime",
+    "chunk-BLPUKQJE",
+]
+
 lean_debundle(
     name = "operations_split",
-    chunk_modules = {
-        "editor": "editor.js",
-        "main": "main.js",
-        "vendor/clsx_lib": "vendor/clsx_lib.js",
-    },
+    chunk_modules = {chunk: chunk + ".js" for chunk in _ACTIVE_CHUNKS},
     entry_path = "main.js",
     host_promises = [
         "standard-globals",
@@ -171,11 +178,7 @@ filegroup(
 # The authored spec's ownership alone, for the operations CLI pilot.
 debundle_resolve_placements(
     name = "spec_placements",
-    chunks = [
-        "main",
-        "editor",
-        "vendor/clsx_lib",
-    ],
+    chunks = _ACTIVE_CHUNKS,
     outcomes_out = "spec_placements.outcomes.json",
     spec_gaps_out = "spec_placements.spec_gaps.json",
     spec_tree_inputs = [":spec"],
@@ -213,11 +216,7 @@ debundle_resolve_placement(
 debundle_resolve_placements(
     name = "selected_deployment_placements",
     canonical_out = "canonical_deployment_placements.json",
-    chunks = [
-        "main",
-        "editor",
-        "vendor/clsx_lib",
-    ],
+    chunks = _ACTIVE_CHUNKS,
     ownership_subset = "deployment_smoke_subset.json",
     spec_gaps_out = "selected_deployment_placements.spec_gaps.json",
     spec_tree_inputs = [":spec"],

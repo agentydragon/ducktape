@@ -7,3 +7,7 @@ editor: fractional-indexing/src/index.js
 # Shared chunks split out by the `app/vendor/` entry points.
 vendor/clsx_lib: clsx/dist/clsx.m.js
 vendor/roughjs_lib: roughjs/bin/rough.js
+build_environment: "@excalidraw/excalidraw/dist/prod/chunk-ZUYEQ4TG.js"
+locale_en: "@excalidraw/excalidraw/dist/prod/chunk-6U3AYISY.js"
+locale_percentages: "@excalidraw/excalidraw/dist/prod/chunk-Z3N5DIM6.js"
+package_runtime: "@excalidraw/excalidraw/dist/prod/chunk-SRAX5OIU.js"

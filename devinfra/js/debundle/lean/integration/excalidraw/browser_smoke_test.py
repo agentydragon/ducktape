@@ -627,12 +627,13 @@ def build_operations_split(
     config = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "config.yaml")
     spec = bundled_file(runfiles, "EXCALIDRAW_SPEC_FILES", "spec/config_template.yaml").parent
     module_roots = yaml.safe_load((spec / "config_template.yaml").read_text())["module_roots"]
+    chunks = list(dict.fromkeys(module_roots.values()))
     js_list = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "js-files.txt")
     source_paths = {}
     for line in js_list.read_text().splitlines():
         staged, _, original = line.partition("\t")
         source_paths[staged.removesuffix(".js")] = original or staged
-    replacement_inputs = {source_paths[chunk] for chunk in module_roots}
+    replacement_inputs = {source_paths[chunk] for chunk in chunks}
     result = subprocess.run(
         [
             runner,
@@ -649,7 +650,7 @@ def build_operations_split(
             config,
             "--modules-root",
             spec / "modules",
-            *(arg for chunk in module_roots for arg in ("--chunk", f"{chunk}={source_paths[chunk]}")),
+            *(arg for chunk in chunks for arg in ("--chunk", f"{chunk}={source_paths[chunk]}")),
             bundle / "main.js",
             output,
         ],
@@ -683,7 +684,7 @@ def build_operations_split(
     modules = spec / "modules"
     authored = {
         (chunk, module.relative_to(modules / root).with_suffix("").as_posix().lower())
-        for chunk, root in module_roots.items()
+        for root, chunk in module_roots.items()
         for module in (modules / root).rglob("*.yaml")
     }
     assert set(actual) == authored
