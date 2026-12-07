@@ -1,5 +1,16 @@
 # Agentplane TODOs
 
+- [ ] Investigate the staging PostgreSQL hot paths observed 2026-12-07. A representative GitHub
+      delivery `EXPLAIN ANALYZE` used `github_delivery_position_repository`, filtered 271,937 rows,
+      read 44,975 shared blocks, and took 2.26s; evaluate a composite
+      `(app_id, repository_id, installation_id, position)` index against the other query shapes.
+      The global `githubIngressLock` also has significant advisory-lock waits. Decide whether
+      commit-ordered `position` and global serialization are required to preserve the subscription
+      start boundary and fanout behavior; accepting weaker or unordered delivery ordering remains
+      open. Sampler `findBlockingCause` sequentially scanned 54,778 process rows and 36,444 cell
+      rows; evaluate partial indexes for active processes and live cells, plus a generation index
+      for the stale-work check if its plan requires one.
+
 - [ ] Add Session model and reasoning-effort changes to the CLI and MCP using the existing
       caller-authorized Dispatcher RPCs. Decide how callers observe applied, no-op, and failed
       changes in History; preserve the existing orchestration operations until they are replaced

@@ -515,6 +515,7 @@ spec:
     parameters:
       deadlock_timeout: 1s
       log_lock_waits: "on"
+      log_min_duration_statement: 1s
       log_parameter_max_length: "0"
       log_parameter_max_length_on_error: "0"
       max_connections: "300"
