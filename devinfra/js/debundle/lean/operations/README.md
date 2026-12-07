@@ -476,8 +476,7 @@ while the entry keeps the `Object.setPrototypeOf` call. Its consumer borrows a
 method onto another receiver, patches the prototype object and replaces the
 literal's prototype, and checks that lookups follow the home object.
 
-A class whose definition evaluates computed keys stays in its module, while
-the units around it move. Each key is evaluated once, in source order, with
+Each computed class key is evaluated once, in source order, with
 ToPropertyKey, while the class is defined; static field initializers run
 afterwards, in order. `[Symbol.iterator]` reads the ambient `Symbol` binding
 from the world like any other global. When that read returns the intrinsic,
@@ -487,7 +486,13 @@ its well-known members follow from ECMA-262 without a further premise
 object around a class with a generator `[Symbol.iterator]`, a
 `[Symbol.toStringTag]` getter and a static computed field. Its consumer
 iterates the class. The class itself moves with the constants its keys read,
-never ahead of them.
+never ahead of them. Under `standard-globals`, a base class with methods and
+accessors keyed by string literals or the ambient `Symbol.iterator` can also
+run ahead when the linked schedule check succeeds. The
+[iterator class fixture](fixtures/symbol_keys/advance.mjs) moves the class
+ahead of a logging prologue and checks iteration and the method's name.
+The [symbol keys test](symbol_keys_test.mjs) checks refusals when the host
+promise is absent and when a local `Symbol` getter supplies the key.
 
 Select a top-level expression statement by its original ordinal in `units`.
 The worker evaluates the whole expression, including its receiver, property

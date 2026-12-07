@@ -487,6 +487,7 @@ js_test(
 js_test(
     name = "symbol_keys_test",
     data = [
+        "fixtures/symbol_keys/advance.mjs",
         "fixtures/symbol_keys/consumer.mjs",
         "fixtures/symbol_keys/entry.mjs",
         "fixtures/symbol_keys/operations.json",

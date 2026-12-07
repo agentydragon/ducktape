@@ -313,20 +313,21 @@ theorem completionChecked_sound {promises : List HostPromise} {ready : State Wor
             { t with region := pivot.id + 1 } from rfl, hv, M.pure_bind, M.bind_apply, hu]
         rfl
     · obtain ⟨⟨evaluate⟩, _⟩ := Option.isSome_iff_exists.mp allocates
-      refine ⟨4, fun w hw display n hn t ht => ?_⟩
-      obtain ⟨n, rfl⟩ : ∃ m, n = m + 3 + 1 := ⟨n - 4, by omega⟩
+      obtain ⟨bound, eventually⟩ := evaluate.completes
+      refine ⟨bound + 1, fun w hw display n hn t ht => ?_⟩
+      obtain ⟨n, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
       obtain ⟨a, hl, writable⟩ :=
         declChecked_ready decl (t := { t with region := pivot.id + 1 }) ht.2.2.1
-      obtain ⟨v, u, hv, hu, cells⟩ := evaluate.completes w hw n pivot.env _ (sized t ht)
+      obtain ⟨v, u, hv, hu, keep⟩ := eventually w hw n pivot.env _ (by omega) (sized t ht)
       rw [hs]
       cases kind
       case var =>
         obtain ⟨old, hc⟩ := writable rfl
-        obtain ⟨u', run, _⟩ := writeVar_ok v hl ⟨old, by rw [State.cellAt, cells]; exact hc⟩ hu
+        obtain ⟨u', run, _⟩ := writeVar_ok v hl ⟨old, keep.cells _ _ hc⟩ hu
         refine ⟨.normal, u', ?_⟩
-        rw [show execStmt (n + 3 + 1) pivot.env (.decl .var x e)
+        rw [show execStmt (n + 1) pivot.env (.decl .var x e)
             { t with region := pivot.id + 1 } =
-          (evalExpr (n + 3) pivot.env e >>= fun v =>
+          (evalExpr n pivot.env e >>= fun v =>
               writeVar pivot.env x v >>= fun _ => pure Flow.normal)
             { t with region := pivot.id + 1 } from rfl, M.bind_apply, hv]
         simp only []
@@ -336,9 +337,9 @@ theorem completionChecked_sound {promises : List HostPromise} {ready : State Wor
         obtain ⟨_, u', run, _, _⟩ := total_initVar (W := w) (env := pivot.env) (x := x)
           (by simp [hl]) v u hu
         refine ⟨.normal, u', ?_⟩
-        rw [show execStmt (n + 3 + 1) pivot.env (.decl _ x e)
+        rw [show execStmt (n + 1) pivot.env (.decl _ x e)
             { t with region := pivot.id + 1 } =
-          (evalExpr (n + 3) pivot.env e >>= fun v =>
+          (evalExpr n pivot.env e >>= fun v =>
               initVar pivot.env x v >>= fun _ => pure Flow.normal)
             { t with region := pivot.id + 1 } from rfl, M.bind_apply, hv]
         simp only []
