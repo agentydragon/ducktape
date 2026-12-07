@@ -1,5 +1,6 @@
 import EsmSplit.CoreJS.ExactProjectedSwap
 import EsmSplit.CoreJS.HiddenRegion
+import EsmSplit.CoreJS.HoistedFunctionLink
 import EsmSplit.CoreJS.KeptPivot
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.LinkedPivotCheck
@@ -460,6 +461,70 @@ private def deferredClosureMove? (promises : List HostPromise) (ready : State Wo
         List.append_assoc] using rotatedStops.symm
     exact ⟨runs, fun _ => stops⟩⟩
 
+/-- At zero fuel both nonempty schedules exhaust immediately. At positive
+fuel, linking has already installed the hoists and their body steps are idle. -/
+private theorem agrees_of_same_active {ready : State World.probe} {a b : List LinkedUnit}
+    (root : ready.region = 0) (ha : a ≠ []) (hb : b ≠ [])
+    (same : a.filter (fun u => !u.stmt.inert) = b.filter (fun u => !u.stmt.inert)) :
+    Agrees true promises ready a b := by
+  apply Agrees.of_runs
+  intro w _ display n
+  cases n with
+  | zero =>
+    cases a with
+    | nil => contradiction
+    | cons u us =>
+      cases b with
+      | nil => contradiction
+      | cons v vs => rfl
+  | succ n =>
+    rw [HoistedFunctionLink.runUnits_filter_inert n a (linkState w display ready) root,
+      HoistedFunctionLink.runUnits_filter_inert n b (linkState w display ready) root, same]
+
+private def executing (us : List PreparedUnit) := us.filter fun u => !u.unit.stmt.inert
+
+private theorem original_executing (us : List PreparedUnit) :
+    original (executing us) = (original us).filter fun u => !u.stmt.inert := by
+  induction us with
+  | nil => rfl
+  | cons u us ih =>
+    cases h : u.unit.stmt.inert <;> simpa [original, executing, h] using ih
+
+/-- A linked closure may point into the pivot region even when every path to
+it starts in an inert declaration. Keep the original linked heap, and check the
+whole envelope for every prefix or crossed unit that actually executes. -/
+private def checkExecutingWindow? (promises : List HostPromise) (ready : State World.probe)
+    (incoming : Thunk (Option (IncomingRegions ready))) (pre crossed suffix : List PreparedUnit)
+    (pivot : PreparedUnit) (localStep : PivotLocalFor promises pivot.unit) (root : ready.region = 0)
+    (done : completionChecked promises ready [] pivot.unit = true) (cause : RegionAccessPath) :
+    Option (PLift (Agrees true promises ready (original (pre ++ crossed ++ [pivot] ++ suffix))
+      (original (pre ++ [pivot] ++ crossed ++ suffix)))) := do
+  let owner ← cause.root.windowUnit?
+  let units := match owner.position with
+    | .alreadyEvaluated => pre
+    | .wouldBeCrossed => crossed
+  guard (units.any fun u => u.unit.id == owner.id && u.unit.stmt.inert)
+  let ⟨kept⟩ ← (checkWindow ready incoming (executing pre) (executing crossed) pivot.unit).toOption
+  return ⟨by
+    obtain ⟨A, checks⟩ := kept
+    have moved := pivotAgree (suffix := original suffix) localStep checks root done
+    have active (us : List PreparedUnit) :
+        ((executing us).map PreparedUnit.unit).filter (fun u => !u.stmt.inert) =
+        (us.map PreparedUnit.unit).filter (fun u => !u.stmt.inert) := by
+      change (original (executing us)).filter _ = _
+      rw [original_executing]
+      simp [List.filter_filter, original]
+    have left : Agrees true promises ready (original (pre ++ crossed ++ [pivot] ++ suffix))
+        (original (executing pre) ++ original (executing crossed) ++ [pivot.unit] ++ original suffix) := by
+      apply agrees_of_same_active root (by simp [original]) (by simp)
+      simp only [original, List.map_append, List.map_cons, List.map_nil, List.filter_append, active]
+    have right : Agrees true promises ready
+        (original (executing pre) ++ [pivot.unit] ++ original (executing crossed) ++ original suffix)
+        (original (pre ++ [pivot] ++ crossed ++ suffix)) := by
+      apply agrees_of_same_active root (by simp) (by simp [original])
+      simp only [original, List.map_append, List.map_cons, List.map_nil, List.filter_append, active]
+    exact left.trans (moved.trans right)⟩
+
 /-- Instantiation has already initialized hoisted functions in both links. For an
 inert body step, even a crossed unit that calls the function commutes with it.
 An allocating initializer uses the region and capture checks, with one narrow
@@ -506,18 +571,20 @@ private def checkDirectMove (promises : List HostPromise) (ready : State World.p
     | none =>
       throw
         (.coded .nonLocalAllocation s!"unit {pivot.unit.id} is not a local allocating declaration")
-  unless completionChecked promises ready [] pivot.unit do
-    throw notCompleted
-  match checkWindow ready incoming pre crossed pivot.unit with
-  | .ok ⟨checks⟩ =>
-    let some ⟨done⟩ :=
+  let some ⟨done⟩ :=
       (if h : completionChecked promises ready [] pivot.unit = true then some (PLift.up h)
         else none) | throw notCompleted
+  match checkWindow ready incoming pre crossed pivot.unit with
+  | .ok ⟨checks⟩ =>
     return ⟨by
         obtain ⟨A, checks⟩ := checks
         simpa only [List.map_append, List.map_cons, List.map_nil] using
           pivotAgree (suffix := original suffix) localStep checks region0 done⟩
   | .error refusal =>
+    if let some ⟨_, .linkedState (some path)⟩ := refusal.regionWitness? then
+      if let some proof := checkExecutingWindow? promises ready incoming pre crossed suffix pivot
+          localStep region0 done path then
+        return proof
     match deferredClosureMove? promises ready incoming pre crossed suffix pivot localStep region0 with
     | some ⟨agreed⟩ => return ⟨agreed⟩
     | none => throw refusal

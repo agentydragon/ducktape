@@ -311,12 +311,6 @@ editor=chunk-PN7KOLDJ.js bundle/main.js OUT`, which is the pilot's single
       reports a generic placement failure for a move that creates an import
       cycle (`export const a = 1; export const b = a;`, moving `b`).
 
-- [ ] **Inert window units in the pivot envelope.** From the landed
-      unreachable-observer check ([`KeptPivot.lean`](../EsmSplit/CoreJS/KeptPivot.lean)) (#22148):
-      inert window units (function declarations) still put their region in the
-      envelope's `K`, so their hoisted functions must not reach the pivot's
-      region even if no window unit calls them. Frame inert units with their own
-      `G` if Excalidraw needs it.
 - [ ] **Import cycles: open questions** ([import cycles](../docs/import_cycles.md)).
   - Derived import lists show only in the verdict (each move's `importOrder`, the batch `imports`). If review needs them: a verdict field `derivedImports`, or a tool writing them into YAML (deferred by the owner).
   - An authored override for the chunk residual's list (tree-config `chunk_imports`): not planned; revisit if a derived chunk list must be hand-fixed.

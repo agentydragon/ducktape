@@ -305,3 +305,38 @@ test("refuse a move that would change which uncaught exception escapes", () => {
     /may not complete ahead of crossed units/
   );
 });
+
+function hoistedReaders(effect) {
+  return [
+    "function read() { return dispatch(); }",
+    effect,
+    "const table = { value: 12 };",
+    "function dispatch() { return lookup(); }",
+    'function lookup() { return table["value"]; }',
+    "console.log(read());",
+  ].join("\n");
+}
+
+test("move a table across the inert steps of hoists that capture it transitively", () => {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "hoisted-table-"));
+  const source = path.join(root, "entry.mjs");
+  const log = path.join(root, "operations.json");
+  const out = path.join(root, "out");
+  writeFileSync(source, hoistedReaders('console.log("begin");'));
+  writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "table.mjs", units: [0, 2, 3, 4] }]));
+  const verdict = move(source, log, out, 0);
+  assert.equal(verdict.guarantee, "up-to-stop");
+  const observed = observeModule(source);
+  assert.deepEqual(observed, { output: "begin\n12\n", exports: {} });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observed);
+});
+
+for (const [label, effect] of [
+  ["called", "read();"],
+  ["handed to the host", "register(read);"],
+  ["stored on a host object", "globalThis.exposed = read;"],
+]) {
+  test(`refuse the table move when its transitive reader is ${label}`, () => {
+    rejectMove(hoistedReaders(effect), [0, 2, 3, 4], /region/);
+  });
+}
