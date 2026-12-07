@@ -14,15 +14,16 @@ import (
 type Reason string
 
 const (
-	TokenMissing          Reason = "token-missing"
-	TokenRejected         Reason = "token-rejected"
-	PodMismatch           Reason = "pod-mismatch"
-	NoBinding             Reason = "no-binding"
-	NoRule                Reason = "no-rule"
-	InvalidBody           Reason = "invalid-body"
-	ProtocolRuleForbidden Reason = "protocol-rule-forbidden"
-	PlaceholderUnresolved Reason = "placeholder-unresolved"
-	CredentialUnavailable Reason = "credential-unavailable"
+	TokenMissing                       Reason = "token-missing"
+	TokenRejected                      Reason = "token-rejected"
+	PodMismatch                        Reason = "pod-mismatch"
+	NoBinding                          Reason = "no-binding"
+	NoRule                             Reason = "no-rule"
+	InvalidBody                        Reason = "invalid-body"
+	ProtocolRuleForbidden              Reason = "protocol-rule-forbidden"
+	ProtocolContentEncodingUnsupported Reason = "protocol-content-encoding-unsupported"
+	PlaceholderUnresolved              Reason = "placeholder-unresolved"
+	CredentialUnavailable              Reason = "credential-unavailable"
 	// ImpersonationForbidden is a request decided by a kubernetesServiceAccount credential that
 	// carried impersonation headers of its own.
 	ImpersonationForbidden Reason = "impersonation-forbidden"

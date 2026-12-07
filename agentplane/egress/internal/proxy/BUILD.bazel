@@ -16,6 +16,7 @@ go_library(
     visibility = ["//agentplane/egress:__subpackages__"],
     deps = [
         "//agentplane/egress/internal/decision",
+        "//agentplane/egress/internal/git_smart_http",
         "//agentplane/egress/internal/identity",
         "//agentplane/egress/internal/policy",
         "//agentplane/egress/internal/presentation",
@@ -35,6 +36,7 @@ go_test(
     size = "medium",
     srcs = [
         "gate_test.go",
+        "git_workflows_test.go",
         "passthrough_test.go",
         "protocol_rules_test.go",
         "proxy_test.go",

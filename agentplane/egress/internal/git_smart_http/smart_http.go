@@ -11,6 +11,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/httpsendpoint"
 )
 
+// ErrContentEncoding means the operation matched but its request encoding was not admitted.
+var ErrContentEncoding = errors.New("unsupported Git smart HTTP request content encoding")
+
 // SmartHTTPPolicy authorizes Git smart HTTP on one HTTPS clone URL.
 type SmartHTTPPolicy struct {
 	RepositoryURL string
@@ -58,14 +61,22 @@ func (p SmartHTTPPolicy) Authorize(req *http.Request, confirm ConfirmFastForward
 				return nil, nil
 			}
 		}
-	case req.Method == http.MethodPost && req.URL.RawQuery == "" && !req.URL.ForceQuery &&
-		req.Body != nil && req.Header.Get("Content-Encoding") == "":
+	case req.Method == http.MethodPost && req.URL.RawQuery == "" && !req.URL.ForceQuery && req.Body != nil:
+		encodings := req.Header.Values("Content-Encoding")
 		switch {
 		case route == "/git-upload-pack" && p.Fetch &&
 			req.Header.Get("Content-Type") == "application/x-git-upload-pack-request":
+			// Git can gzip fetch negotiation. The authorized upstream parses the body;
+			// the proxy relays it unchanged and does not decompress it.
+			if len(encodings) != 0 && (len(encodings) != 1 || !strings.EqualFold(encodings[0], "gzip")) {
+				return nil, ErrContentEncoding
+			}
 			return req.Body, nil
 		case route == "/git-receive-pack" && len(p.Push) > 0 &&
 			req.Header.Get("Content-Type") == "application/x-git-receive-pack-request":
+			if len(encodings) != 0 {
+				return nil, ErrContentEncoding
+			}
 			return AuthorizeReceivePack(req.Context(), req.Body, p.Push, confirm)
 		}
 	}
