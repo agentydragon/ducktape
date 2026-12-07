@@ -66,11 +66,19 @@ source_matches:
         name: RATE_OF_PRESSURE_CHANGE
 
   - match: |
-      function getStrokeOutlinePoints(points, options = {}) { STMT_LIST; }
-      function getStrokePoints(rawPoints, options = {}) { STMT_LIST; }
-      function getStroke(points, options={}) {
-        return getStrokeOutlinePoints(getStrokePoints(points,options),options);
+      var { min: strokeMin, PI: strokePi } = Math,
+        pressureRate = .275,
+        fixedPi = strokePi + 1e-4;
+    bindings: [strokeMin, fixedPi]
+
+  - match: |
+      function getStrokeOutlinePoints(points, options = {}) {
+        STMT_LIST;
       }
-    bindings:
-      - local: getStrokePoints
-        name: getStrokePoints
+      function getStrokePoints(rawPoints, options = {}) {
+        STMT_LIST;
+      }
+      function getStroke(points, options = {}) {
+        return getStrokeOutlinePoints(getStrokePoints(points, options), options);
+      }
+    bindings: [getStrokeOutlinePoints, getStrokePoints, getStroke]

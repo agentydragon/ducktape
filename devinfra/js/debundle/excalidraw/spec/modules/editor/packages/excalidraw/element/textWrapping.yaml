@@ -10,3 +10,68 @@ source_matches:
         getLineBreakRegexSimple = ()=>Regex.or(getEmojiRegex(),Break.On(COMMON.HYPHEN,COMMON.WHITESPACE,CJK.CHAR)),
         DECLARATORS_AFTER = null;
     bindings: [EMOJI]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        charWidth = EXPR,
+        getMaxCharWidth = (font) => {
+          STMT_LIST;
+        },
+        cachedCjkRegex,
+        cachedLineBreakRegex,
+        cachedEmojiRegex,
+        containsCJK = (text) => EXPR,
+        getLineBreakRegex = () => {
+          STMT_LIST;
+        },
+        getEmojiRegex = () => EXPR,
+        COMMON = EXPR,
+        CJK = EXPR,
+        EMOJI = EXPR,
+        getLineBreakRegexSimple = () =>
+          Regex.or(getEmojiRegex(), Break.On(COMMON.HYPHEN, COMMON.WHITESPACE, CJK.CHAR)),
+        getLineBreakRegexAdvanced = () => EXPR,
+        getEmojiRegexUnicode = () => EXPR,
+        Regex = EXPR,
+        Break = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings:
+      [
+        cachedCjkRegex,
+        cachedLineBreakRegex,
+        cachedEmojiRegex,
+        containsCJK,
+        getLineBreakRegex,
+        getEmojiRegex,
+        CJK,
+        getLineBreakRegexSimple,
+        getLineBreakRegexAdvanced,
+        getEmojiRegexUnicode,
+        Regex,
+        Break,
+      ]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        parseTokens = (line) => {
+          STMT_LIST;
+        },
+        wrapText = (text, font, maxWidth) => {
+          STMT_LIST;
+        },
+        wrapLine = (line, font, maxWidth) => {
+          STMT_LIST;
+        },
+        wrapWord = (word, font, maxWidth) => {
+          STMT_LIST;
+        },
+        trimLine = (line, font, maxWidth) => {
+          STMT_LIST;
+        },
+        isSingleCharacter = (maybeSingleCharacter) =>
+          maybeSingleCharacter.codePointAt(0) !== void 0 && maybeSingleCharacter.codePointAt(1) === void 0,
+        satisfiesWordInvariant = (word) => {
+          STMT_LIST;
+        },
+        DECLARATORS_AFTER = null;
+    bindings: [parseTokens, wrapText, wrapLine, wrapWord, trimLine, isSingleCharacter, satisfiesWordInvariant]

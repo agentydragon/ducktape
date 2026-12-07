@@ -261,3 +261,72 @@ source_matches:
   - match: |
       var ORIG_ID = Symbol.for("__test__originalId__");
     bindings: [ORIG_ID]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        isDarwin = /Mac|iPod|iPhone|iPad/.test(navigator.platform),
+        isWindows = /^Win/.test(navigator.platform),
+        isAndroid = /\b(android)\b/i.test(navigator.userAgent),
+        isFirefox =
+          "netscape" in window &&
+          navigator.userAgent.indexOf("rv:") > 1 &&
+          navigator.userAgent.indexOf("Gecko") > 1,
+        isChrome = navigator.userAgent.indexOf("Chrome") !== -1,
+        isSafari = !isChrome && navigator.userAgent.indexOf("Safari") !== -1,
+        isIOS =
+          /iPad|iPhone/.test(navigator.platform) ||
+          (navigator.userAgent.includes("Mac") && "ontouchend" in document),
+        isBrave = () => navigator.brave?.isBrave?.name === "isBrave",
+        supportsResizeObserver = typeof window < "u" && "ResizeObserver" in window,
+        DECLARATORS_AFTER = null;
+    bindings: [isDarwin, isWindows, isAndroid, isFirefox, isChrome, isSafari, isIOS, supportsResizeObserver]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        MIME_TYPES = {
+          text: "text/plain",
+          html: "text/html",
+          json: "application/json",
+          excalidraw: "application/vnd.excalidraw+json",
+          excalidrawlib: "application/vnd.excalidrawlib+json",
+          "excalidraw.svg": "image/svg+xml",
+          "excalidraw.png": "image/png",
+          binary: "application/octet-stream",
+          ...IMAGE_MIME_TYPES,
+        },
+        ALLOWED_PASTE_MIME_TYPES = [MIME_TYPES.text, MIME_TYPES.html, ...Object.values(IMAGE_MIME_TYPES)],
+        DECLARATORS_AFTER = null;
+    bindings: [MIME_TYPES, ALLOWED_PASTE_MIME_TYPES]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        EXPORT_SOURCE = window.EXCALIDRAW_EXPORT_SOURCE || window.location.origin,
+        DECLARATORS_AFTER = null;
+    bindings: [EXPORT_SOURCE]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        DEFAULT_ELEMENT_PROPS = {
+          strokeColor: COLOR_PALETTE.black,
+          backgroundColor: COLOR_PALETTE.transparent,
+          fillStyle: "solid",
+          strokeWidth: 2,
+          strokeStyle: "solid",
+          roughness: ROUGHNESS.artist,
+          opacity: 100,
+          locked: !1,
+        },
+        DECLARATORS_AFTER = null;
+    bindings: [DEFAULT_ELEMENT_PROPS]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        LIBRARY_DISABLED_TYPES = new Set(["iframe", "embeddable", "image"]),
+        DECLARATORS_AFTER = null;
+    bindings: [LIBRARY_DISABLED_TYPES]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        UserIdleState = AST_CONTAINS_STRING("active"),
+        DECLARATORS_AFTER = null;
+    bindings: [UserIdleState]

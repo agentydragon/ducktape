@@ -59,3 +59,61 @@ source_matches:
         rgbToHex = (r,g,b)=>`#${((1<<24)+(r<<16)+(g<<8)+b).toString(16).slice(1)}`,
         DECLARATORS_AFTER = null;
     bindings: [getAllColorsSpecificShade]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        COLOR_PALETTE = AST_CONTAINS_STRING("transparent"),
+        COMMON_ELEMENT_SHADES = pick(COLOR_PALETTE, [
+          "cyan",
+          "blue",
+          "violet",
+          "grape",
+          "pink",
+          "green",
+          "teal",
+          "yellow",
+          "orange",
+          "red",
+        ]),
+        DEFAULT_ELEMENT_STROKE_PICKS = [
+          COLOR_PALETTE.black,
+          COLOR_PALETTE.red[DEFAULT_ELEMENT_STROKE_COLOR_INDEX],
+          COLOR_PALETTE.green[DEFAULT_ELEMENT_STROKE_COLOR_INDEX],
+          COLOR_PALETTE.blue[DEFAULT_ELEMENT_STROKE_COLOR_INDEX],
+          COLOR_PALETTE.yellow[DEFAULT_ELEMENT_STROKE_COLOR_INDEX],
+        ],
+        DEFAULT_ELEMENT_BACKGROUND_PICKS = [
+          COLOR_PALETTE.transparent,
+          COLOR_PALETTE.red[DEFAULT_ELEMENT_BACKGROUND_COLOR_INDEX],
+          COLOR_PALETTE.green[DEFAULT_ELEMENT_BACKGROUND_COLOR_INDEX],
+          COLOR_PALETTE.blue[DEFAULT_ELEMENT_BACKGROUND_COLOR_INDEX],
+          COLOR_PALETTE.yellow[DEFAULT_ELEMENT_BACKGROUND_COLOR_INDEX],
+        ],
+        DEFAULT_CANVAS_BACKGROUND_PICKS = [COLOR_PALETTE.white, "#f8f9fa", "#f5faff", "#fffce8", "#fdf8f6"],
+        DEFAULT_ELEMENT_STROKE_COLOR_PALETTE = {
+          transparent: COLOR_PALETTE.transparent,
+          white: COLOR_PALETTE.white,
+          gray: COLOR_PALETTE.gray,
+          black: COLOR_PALETTE.black,
+          bronze: COLOR_PALETTE.bronze,
+          ...COMMON_ELEMENT_SHADES,
+        },
+        DEFAULT_ELEMENT_BACKGROUND_COLOR_PALETTE = {
+          transparent: COLOR_PALETTE.transparent,
+          white: COLOR_PALETTE.white,
+          gray: COLOR_PALETTE.gray,
+          black: COLOR_PALETTE.black,
+          bronze: COLOR_PALETTE.bronze,
+          ...COMMON_ELEMENT_SHADES,
+        },
+        DECLARATORS_AFTER = null;
+    bindings:
+      [
+        COLOR_PALETTE,
+        COMMON_ELEMENT_SHADES,
+        DEFAULT_ELEMENT_STROKE_PICKS,
+        DEFAULT_ELEMENT_BACKGROUND_PICKS,
+        DEFAULT_CANVAS_BACKGROUND_PICKS,
+        DEFAULT_ELEMENT_STROKE_COLOR_PALETTE,
+        DEFAULT_ELEMENT_BACKGROUND_COLOR_PALETTE,
+      ]

@@ -22,27 +22,43 @@ import_order:
     - vendor/react/jsx_runtime
     - vendor/braintree/sanitize_url/dist/index
     - packages/excalidraw/data/image
-    - packages/excalidraw/scene/export
-    - packages/excalidraw/renderer/helpers
-    - packages/excalidraw/element/embeddable
+    - vendor/pako/dist/pako.esm
+    - vendor/open-color/open-color
+    - vendor/nanoid/index.browser
+    - generated/interop/editor_utilities
+    - vendor/perfect-freehand/dist/esm/index
+    - generated/interop/editor_react
+    - vendor/points_on_curve/lib/index
     - packages/excalidraw/data/url
-    - packages/excalidraw/constants
+    - vendor/fractional-indexing/src/index
+    - vendor/browser_fs_access/dist/index
     - packages/excalidraw/colors
-    - packages/excalidraw/keys
-    - packages/excalidraw/charts
-    - packages/math/vector
+    - packages/excalidraw/constants
+    - packages/excalidraw/appstate
     - packages/math/utils
+    - packages/math/angle
+    - packages/math/vector
     - packages/math/point
     - packages/math/line
     - packages/math/segment
     - packages/math/rectangle
     - packages/math/curve
     - packages/math/polygon
-    - packages/math/ellipse
-    - packages/math/triangle
     - packages/math/range
-    - packages/excalidraw/emitter
+    - packages/math/triangle
+    - packages/excalidraw/utils
     - packages/excalidraw/element/typechecks
+    - packages/excalidraw/element/textmeasurements
+    - packages/excalidraw/element/textwrapping
+    - packages/excalidraw/scene/shapecache
+    - packages/excalidraw/components/icons
+    - packages/excalidraw/scene/export
+    - packages/excalidraw/renderer/helpers
+    - packages/excalidraw/element/embeddable
+    - packages/excalidraw/keys
+    - packages/excalidraw/charts
+    - packages/math/ellipse
+    - packages/excalidraw/emitter
     - packages/excalidraw/clipboard
     - packages/excalidraw/scene/shape
     - packages/utils/geometry/shape
@@ -54,12 +70,10 @@ import_order:
     - packages/excalidraw/data/blob
     - packages/excalidraw/data/encode
     - packages/excalidraw/renderer/renderelement
-    - packages/math/angle
     - packages/excalidraw/renderer/staticscene
     - packages/excalidraw/renderer/staticsvgscene
     - packages/excalidraw/groups
     - packages/excalidraw/scene/comparisons
-    - packages/excalidraw/element/textmeasurements
     - packages/excalidraw/element/newelement
     - packages/excalidraw/element/resizetest
     - packages/excalidraw/element/cropelement
@@ -81,16 +95,6 @@ import_order:
     - packages/excalidraw/frame
     - packages/excalidraw/element/showselectedshapeactions
     - packages/excalidraw/element/elementlink
-    - vendor/open-color/open-color
-    - vendor/nanoid/index.browser
-    - vendor/perfect-freehand/dist/esm/index
-    - vendor/points_on_curve/lib/index
-    - vendor/fractional-indexing/src/index
-    - packages/excalidraw/appstate
-    - packages/excalidraw/utils
-    - packages/excalidraw/element/textwrapping
-    - packages/excalidraw/scene/shapecache
-    - packages/excalidraw/components/icons
     - packages/excalidraw/workers
     - packages/excalidraw/subset/subset-main
     - packages/excalidraw/fonts/cascadia/index
@@ -106,7 +110,6 @@ import_order:
     - packages/excalidraw/snapping
     - packages/excalidraw/change
     - packages/excalidraw/components/hyperlink/helpers
-    - vendor/pako/dist/pako.esm
   main:
     - vendor/react-dom/cjs/react-dom.production
     - vendor/react-dom/index
