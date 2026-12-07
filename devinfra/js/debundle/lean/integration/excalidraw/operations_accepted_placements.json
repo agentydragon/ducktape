@@ -160,7 +160,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/colorpicker/hotkeylabel",
-    "units": [90]
+    "units": [90, 877, 878]
   },
   {
     "chunk": "main",
@@ -175,7 +175,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/colorpicker/pickerheading",
-    "units": [96]
+    "units": [96, 886, 887]
   },
   {
     "chunk": "main",
@@ -1257,12 +1257,12 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/colorpicker/toppicks",
-    "units": [86]
+    "units": [86, 868]
   },
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/buttonseparator",
-    "units": [87]
+    "units": [87, 869]
   },
   {
     "chunk": "main",

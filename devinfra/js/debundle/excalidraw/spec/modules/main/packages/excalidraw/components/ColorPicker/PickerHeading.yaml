@@ -2,3 +2,15 @@ source_matches:
   - match: |
       var customColorListReact = toESM(requireReact()), customColorListJsx = toESM(requireJsx()), pickerHeadingJsx = toESM(requireJsx()), pickerJsx = toESM(requireJsx());
     bindings: [pickerHeadingJsx]
+
+  - match: |
+      var lP = ({children:e}) => EXPR;
+    bindings:
+      - local: lP
+        name: PickerHeading
+
+  - match: |
+      var Gf = lP;
+    bindings:
+      - local: Gf
+        name: PickerHeading_default
