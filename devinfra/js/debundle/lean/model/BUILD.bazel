@@ -123,6 +123,28 @@ executable_test(
 )
 
 test_runner(
+    name = "editor_bound_functions_test_runner",
+    src = "EditorBoundFunctionsTest.lean",
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:estree_decode",
+        "//devinfra/js/debundle/lean:estree_units",
+        "//devinfra/js/debundle/lean/integration/excalidraw:editor_init_bound_functions",
+    ],
+)
+
+js_test(
+    name = "editor_bound_functions_differential_test",
+    data = [
+        ":editor_bound_functions_test_runner",
+        "//devinfra/js/debundle/lean/translation:parser",
+    ],
+    entry_point = "editor_bound_functions_differential_test.mjs",
+    env = {"EDITOR_BOUND_FUNCTIONS_TEST": "$(rootpath :editor_bound_functions_test_runner)"},
+)
+
+test_runner(
     name = "host_in_test_runner",
     src = "HostInTest.lean",
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],

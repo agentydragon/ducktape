@@ -49,6 +49,13 @@ lean_library(
     deps = ["//devinfra/js/debundle/lean:corejs_value"],
 )
 
+lean_library(
+    name = "editor_init_bound_functions",
+    srcs = ["EditorInit/BoundFunctions.lean"],
+    visibility = ["//devinfra/js/debundle/lean/model:__pkg__"],
+    deps = ["//devinfra/js/debundle/lean:corejs_value"],
+)
+
 executable_test(
     name = "editor_init_listeners_test",
     src = "EditorInit/ListenersTest.lean",
