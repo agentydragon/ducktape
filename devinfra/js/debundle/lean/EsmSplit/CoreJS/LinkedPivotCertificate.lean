@@ -670,6 +670,34 @@ private def postponePrefixCapture? (promises : List HostPromise) (ready : State 
       let ⟨proof⟩ ← postponeObservers? checkOne left [observer, dependent] after_ crossed suffix pivot
       return ⟨by simpa only [split, r, List.append_assoc, List.cons_append, List.nil_append] using proof⟩
 
+/-- Postpone a crossed closure to just after the exchanged window in both
+orders. The ordinary checks must prove that each intervening unit can run
+without the closure's initialization, including calls and host hand-offs. -/
+private def postponeCrossedCapture? (checkOne : CheckOne promises ready)
+    (pre crossed suffix : List PreparedUnit) (pivot : PreparedUnit) (id : Nat) :
+    Option (PLift (Agrees true promises ready (original (pre ++ crossed ++ [pivot] ++ suffix))
+      (original (pre ++ [pivot] ++ crossed ++ suffix)))) := do
+  let other := fun u : PreparedUnit => u.unit.id != id
+  let left := crossed.takeWhile other
+  match tail : crossed.dropWhile other with
+  | [] => none
+  | observer :: right => do
+    guard (observer.unit.stmt matches .decl _ _ (.func _) | .opaque _ _ _ _ (.closures _))
+    let ⟨source⟩ ← (checkOne (pre ++ left) (right ++ [pivot]) suffix observer).toOption
+    let ⟨exchange⟩ ← (checkOne pre (left ++ right) (observer :: suffix) pivot).toOption
+    let ⟨candidate⟩ ← match hr : right with
+      | [] => some ⟨by
+          simpa only [hr, List.append_nil] using
+            Agrees.refl true promises ready (original (pre ++ [pivot] ++ left ++ [observer] ++ suffix))⟩
+      | _ => (checkOne (pre ++ [pivot] ++ left) right suffix observer).toOption
+    have split : crossed = left ++ observer :: right := by
+      rw [← tail]
+      exact (List.takeWhile_append_dropWhile (p := other) (l := crossed)).symm
+    return ⟨by
+      simp only [split, original, List.map_append, List.map_cons, List.append_assoc,
+        List.cons_append, List.nil_append] at source exchange candidate ⊢
+      exact source.symm.trans (exchange.trans candidate)⟩
+
 /-- Applying the same unit after a checked prefix, with its still-undefined
 self read replaced by a padded fallback, preserves every bounded outcome. -/
 private theorem selfFallbackAgree {promises : List HostPromise} {ready : State World.probe}
@@ -737,9 +765,13 @@ private def checkMove (promises : List HostPromise) (ready : State World.probe)
   | .error why =>
     if let some proof := selfFallbackMove? promises ready incoming pre crossed suffix pivot then
       return proof
-    if let some ⟨.movedAllocation .., .windowScope ⟨id, .alreadyEvaluated⟩ (.captures ..)⟩ :=
+    if let some ⟨.movedAllocation .., .windowScope ⟨id, position⟩ (.captures ..)⟩ :=
         why.regionWitness? then
-      if let some proof := postponePrefixCapture? promises ready incoming pre crossed suffix pivot id then
+      let postponed := match position with
+        | .alreadyEvaluated => postponePrefixCapture? promises ready incoming pre crossed suffix pivot id
+        | .wouldBeCrossed =>
+          postponeCrossedCapture? (checkDirectMove promises ready incoming) pre crossed suffix pivot id
+      if let some proof := postponed then
         return proof
     if let some result := OrdinaryEnum.checkMove? promises ready incoming pre crossed suffix pivot then
       return ← result

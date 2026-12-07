@@ -60,6 +60,9 @@ js_test(
     data = [
         "fixtures/arrow_closure/entry.mjs",
         "fixtures/arrow_closure/operations.json",
+        "fixtures/crossed_capture/consumer.mjs",
+        "fixtures/crossed_capture/entry.mjs",
+        "fixtures/crossed_capture/operations.json",
         "fixtures/deferred_capture/consumer.mjs",
         "fixtures/deferred_capture/entry.mjs",
         "fixtures/deferred_capture/operations.json",
