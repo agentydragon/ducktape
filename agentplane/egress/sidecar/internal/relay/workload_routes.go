@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
+	"github.com/agentydragon/ducktape/agentplane/net/httpconnect"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 )
 
@@ -145,7 +146,13 @@ func refuseWorkloadRoute(w http.ResponseWriter, err error) {
 	if errors.As(err, &failure) {
 		if values := failure.headers.Values(diagnostics.Header); len(values) > 0 {
 			w.Header()[diagnostics.Header] = append([]string(nil), values...)
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.Header().Set("X-Content-Type-Options", "nosniff")
 			w.WriteHeader(http.StatusBadGateway)
+			var refusal *httpconnect.RefusedError
+			if errors.As(err, &refusal) && refusal.Response.Body != nil {
+				_, _ = io.Copy(w, refusal.Response.Body)
+			}
 			return
 		}
 	}

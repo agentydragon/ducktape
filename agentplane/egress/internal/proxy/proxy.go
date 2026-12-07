@@ -387,9 +387,9 @@ func (p *Proxy) relay(w http.ResponseWriter, req *http.Request, admitted policy.
 			}
 			return transport.RoundTrip(out)
 		}),
-		// Upstream errors can contain private URLs: report only the status.
+		// Upstream errors can contain private URLs: return only a bounded diagnostic.
 		ErrorLog:     log.New(io.Discard, "", 0),
-		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) { w.WriteHeader(http.StatusBadGateway) },
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) { deny(w, decision.Unavailable) },
 	}).ServeHTTP(w, req)
 }
 

@@ -360,8 +360,7 @@ func rewriteRequest(request *http.Request) {
 }
 
 func refuse(writer http.ResponseWriter, status int, reason string) {
-	writer.Header().Set(refusedHeader, diagnostics.Encode(diagnostics.Refusal{Source: diagnostics.Sidecar, Reason: reason}))
-	writer.WriteHeader(status)
+	diagnostics.WriteRefusal(writer, status, diagnostics.Refusal{Source: diagnostics.Sidecar, Reason: reason})
 }
 
 func (s *sidecar) track(conn net.Conn, add bool) {

@@ -389,11 +389,15 @@ func TestWorkloadConnectRefusalForwardsCentralDiagnostics(t *testing.T) {
 	} {
 		headers := http.Header{}
 		headers.Set(diagnostics.Header, header)
-		err := centralConnectFailure(&httpconnect.RefusedError{Response: &http.Response{Status: "502 Bad Gateway", Header: headers}})
+		err := centralConnectFailure(&httpconnect.RefusedError{Response: &http.Response{Status: "502 Bad Gateway", Header: headers, Body: io.NopCloser(strings.NewReader("central proxy explanation\n"))}})
 		response := httptest.NewRecorder()
 		refuseWorkloadRoute(response, err)
 		if got := response.Header().Values(diagnostics.Header); len(got) != 1 || got[0] != header {
 			t.Errorf("diagnostic forwarded as %q, want %q", got, header)
 		}
+		if got := response.Body.String(); got != "central proxy explanation\n" {
+			t.Errorf("body = %q", got)
+		}
+
 	}
 }

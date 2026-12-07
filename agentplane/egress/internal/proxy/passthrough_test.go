@@ -261,4 +261,8 @@ func TestPassthroughRefusedDialReturnsSafeDetails(t *testing.T) {
 	if detail.Source != diagnostics.Egress || detail.Reason != diagnostics.Unavailable || detail.Stage != diagnostics.DestinationConnect || detail.Cause != diagnostics.ConnectionRefused {
 		t.Fatalf("detail = %+v", detail)
 	}
+	body, err := io.ReadAll(response.Body)
+	if err != nil || !strings.Contains(string(body), "stage: destination-connect; cause: connection-refused") {
+		t.Fatalf("body = %q, err = %v", body, err)
+	}
 }

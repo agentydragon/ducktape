@@ -177,7 +177,9 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
 - The single diagnostic header matches the [refusal schema](diagnostics/refusal.schema.json).
   A workload CONNECT failure can include additional fields, for example
   `{"source":"egress","reason":"unavailable","stage":"destination-connect","cause":"connection-refused"}`.
-  Locally generated sidecar refusals use `"source":"sidecar"` in the same header. Stages are `policy-check`, `destination-resolution`,
+  Locally generated sidecar refusals use `"source":"sidecar"` in the same header.
+  Proxy-generated refusals also carry a human-readable text body based on the diagnostic; HTTP
+  HEAD responses have no body. CONNECT clients may discard it. Stages are `policy-check`, `destination-resolution`,
   `admission-or-identity-check`, `identity-check`, `destination-connect`, and `client-handoff`.
   Causes are `unavailable`, `failed`, `connection-refused`, `timed-out`, `canceled`, or
   `network-unreachable`. These describe only the attempted tunnel setup, before the proxy returns

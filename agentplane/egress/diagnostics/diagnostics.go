@@ -1,7 +1,12 @@
 // Package diagnostics defines the egress proxy's refusal header.
 package diagnostics
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+)
 
 const (
 	Header  = "X-Agentplane-Egress"
@@ -40,4 +45,21 @@ func Encode(value Refusal) string {
 		panic(err)
 	}
 	return string(encoded)
+}
+
+// WriteRefusal writes a diagnostic header and a readable body from the same data.
+func WriteRefusal(w http.ResponseWriter, status int, refusal Refusal) {
+	w.Header().Set(Header, Encode(refusal))
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(status)
+	var body strings.Builder
+	fmt.Fprintf(&body, "Agentplane %s refusal: %s", refusal.Source, refusal.Reason)
+	if refusal.Stage != "" {
+		fmt.Fprintf(&body, "; stage: %s", refusal.Stage)
+	}
+	if refusal.Cause != "" {
+		fmt.Fprintf(&body, "; cause: %s", refusal.Cause)
+	}
+	fmt.Fprintln(w, body.String())
 }

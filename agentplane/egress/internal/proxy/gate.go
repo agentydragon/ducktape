@@ -252,10 +252,9 @@ func deny(w http.ResponseWriter, reason decision.Reason) {
 func denyWithDetail(w http.ResponseWriter, reason decision.Reason, detail diagnostics.Refusal) {
 	detail.Source = diagnostics.Egress
 	detail.Reason = string(reason)
-	w.Header().Set(deniedHeader, diagnostics.Encode(detail))
 	status := http.StatusForbidden
 	if reason == decision.Unavailable || reason == decision.HostUnresolved {
 		status = http.StatusBadGateway
 	}
-	w.WriteHeader(status)
+	diagnostics.WriteRefusal(w, status, detail)
 }
