@@ -73,8 +73,8 @@ theorem reachFrame_copySpread {r R cells A} (away : Away r R A) (call : Call W)
 private theorem reachFrame_directProto {r R cells A} (away : Away r R A) {a : Addr}
     (ha : A (.obj a)) (p : Option Addr) (hp : ∀ b ∈ p, A (.obj b)) :
     ReachFrame G r R cells A (fun _ => True)
-      (modifyObj a fun o => { o with proto := p } : M W Unit) := by
-  refine reachFrame_modifyObj away a ha (fun o => { o with proto := p }) ?_ (fun _ _ => rfl)
+      (initializeObj a fun o => { o with proto := p } : M W Unit) := by
+  refine reachFrame_initializeObj away a ha (fun o => { o with proto := p }) ?_
   intro o node h
   simp only [Obj.nodes, List.mem_append] at h
   rcases h with ((proto | props) | code) | promise
@@ -276,7 +276,7 @@ private theorem reachFrame_constructorCode {r R cells A} (away : Away r R A) (c 
     (hc : A (.obj c)) (code : Code) (safe : ∀ node ∈ code.nodes, A node) :
     ReachFrame G r R cells A (fun _ => True)
       (modifyObj c fun o => { o with code := some code } : M W Unit) := by
-  refine reachFrame_modifyObj away c hc (fun o => { o with code := some code }) ?_ (fun _ _ => rfl)
+  refine reachFrame_modifyObj away c hc (fun o => { o with code := some code }) ?_ (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩)
   intro o node hn
   simp [Obj.nodes] at hn ⊢
   rcases hn with h | h | h | h

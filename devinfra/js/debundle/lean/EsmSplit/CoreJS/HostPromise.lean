@@ -30,6 +30,9 @@ inductive HostPromise where
   /-- The host starts with the native Array iterator and next descriptors.
   These two intrinsic prototype records stay unchanged during initialization. -/
   | nativeArrayIteration
+  /-- The ordinary-object root has a null prototype and lacks the given own
+  string key throughout initialization. The promise leaves other keys unrestricted. -/
+  | objectPrototypeOwnAbsent (key : String)
   deriving DecidableEq
 
 namespace HostPromise
@@ -40,6 +43,7 @@ def id : HostPromise → String
   | .unreplacedBinding name _ => s!"unreplaced-{name}"
   | .standardGlobals => "standard-globals"
   | .nativeArrayIteration => "native-array-iteration"
+  | .objectPrototypeOwnAbsent key => s!"object-prototype-own-absent:{key}"
 
 /-- The global binding of the intrinsic collection constructor `k` is unreplaced. -/
 def unreplacedCollection (k : CollectionKind) : HostPromise :=
@@ -58,6 +62,8 @@ def Satisfied : HostPromise → World → Prop
   | .nativeArrayIteration, w =>
     w.sealedBy arrayProto = some "native-array-iteration" ∧
       w.sealedBy arrayIteratorProto = some "native-array-iteration"
+  | .objectPrototypeOwnAbsent key, w =>
+    (.str key, (.objectPrototypeOwnAbsent key : HostPromise).id) ∈ w.absentRootKeys
   | .standardGlobals, w =>
     StableIntrinsic.standardMathPI.Satisfied w ∧ StableIntrinsic.unreplacedSymbol.Satisfied w ∧
       ∀ k ∈ CollectionKind.all, w.StableRead (.binding k.global) (.identity k.identity)
@@ -71,7 +77,8 @@ theorem implied_satisfied {p q : HostPromise} {w : World} (hp : p.Satisfied w) (
     · exact hp.1
     · exact hp.2.1
     · exact hp.2.2 k hk
-  | intrinsic _ | importMetaAbsent _ | unreplacedBinding _ _ | nativeArrayIteration => simp [implies] at hq
+  | intrinsic _ | importMetaAbsent _ | unreplacedBinding _ _ | nativeArrayIteration
+  | objectPrototypeOwnAbsent _ => simp [implies] at hq
 
 abbrev Worlds (ps : List HostPromise) (w : World) : Prop :=
   ∀ p ∈ ps, p.Satisfied w
@@ -84,6 +91,8 @@ def text : HostPromise → String
     s!"unreplaced-{name}: Throughout initialization, reading the global binding {name} returns the unreplaced intrinsic {identity} and has no observable effects."
   | .nativeArrayIteration =>
     "native-array-iteration: Initialization starts with the native %Array.prototype%[Symbol.iterator] and %ArrayIteratorPrototype%.next own data properties. Neither prototype object changes during initialization."
+  | .objectPrototypeOwnAbsent key =>
+    s!"Throughout initialization, %Object.prototype% has a null prototype and has no own property named {repr key}."
   | .standardGlobals =>
     "standard-globals: In any ECMAScript host, the standard global bindings that the promises it implies name still hold their intrinsics when the bundle initializes."
 
@@ -113,7 +122,8 @@ theorem intrinsics_worlds {ps : List HostPromise} {w : World} (h : Worlds ps w) 
   | intrinsic d' =>
     cases found
     exact closure_worlds h _ hp
-  | importMetaAbsent _ | unreplacedBinding _ _ | standardGlobals | nativeArrayIteration => cases found
+  | importMetaAbsent _ | unreplacedBinding _ _ | standardGlobals | nativeArrayIteration
+  | objectPrototypeOwnAbsent _ => cases found
 
 /-- Stable intrinsics given as promises hold where the intrinsics do. -/
 theorem ofIntrinsics_worlds {ds : List StableIntrinsic} {w : World} (h : StableIntrinsic.Worlds ds w) :
@@ -137,17 +147,20 @@ def reads : HostPromise → List (HostRef × HostValue)
       (if d.constant then [] else [(.property d.owner d.key, d.value)])
   | .importMetaAbsent key => [(.importMeta key, .undef)]
   | .unreplacedBinding name identity => [(.binding name, .identity identity)]
-  | .standardGlobals | .nativeArrayIteration => []
+  | .standardGlobals | .nativeArrayIteration | .objectPrototypeOwnAbsent _ => []
 
-/-- Every promise the CLI accepts by name. The facts a bundle implies are listed
-in the verdict but are not promises of their own. -/
+/-- The CLI's fixed promise names. Key-specific promises are parsed by `ofId`. -/
 def catalog : List HostPromise :=
   [.standardGlobals, .importMetaAbsent "env", .nativeArrayIteration, .intrinsic .objectFreeze]
 
 def ofId (name : String) : Except String HostPromise :=
-  match catalog.find? (·.id == name) with
-  | some p => pure p
-  | none => throw s!"unknown host promise `{name}` (known: {", ".intercalate (catalog.map (·.id))})"
+  let keyPrefix := "object-prototype-own-absent:"
+  if name.startsWith keyPrefix then
+    pure (.objectPrototypeOwnAbsent (name.drop keyPrefix.length).toString)
+  else
+    match catalog.find? (·.id == name) with
+    | some p => pure p
+    | none => throw s!"unknown host promise `{name}` (known: {", ".intercalate (catalog.map (·.id))}, {keyPrefix}<key>)"
 
 end HostPromise
 

@@ -26,7 +26,7 @@ theorem reachFrame_newCell {r R cells A} (away : Away r R A)
     unfold newCell
     split
     · rename_i bs hb
-      refine ⟨rfl, by simp [hr.1], ?_, rfl, ?_, fun _ _ _ => rfl⟩
+      refine ⟨rfl, by simp [hr.1], ?_, rfl, ?_, fun _ _ _ => rfl, fun _ _ _ _ h => h⟩
       · intro a ha
         rw [cellAt_push hb]
         split

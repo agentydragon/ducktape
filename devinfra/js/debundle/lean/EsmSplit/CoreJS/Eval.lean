@@ -904,9 +904,9 @@ def evalProps : Nat → Env → Addr → List PropDef → M W Unit
     | .proto v =>
       match ← evalExpr n env v with
       | .obj parent =>
-        modifyObj a fun o => { o with proto := some parent }
+        initializeObj a fun o => { o with proto := some parent }
       | .null =>
-        modifyObj a fun o => { o with proto := none }
+        initializeObj a fun o => { o with proto := none }
       | .host name =>
         unknown s!"host value {name} is inspected"
       | _ =>

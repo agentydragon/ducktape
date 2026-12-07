@@ -185,6 +185,8 @@ def main : IO Unit := do
   require ((HostPromise.ofId StableIntrinsic.standardMathPI.id).toOption.isNone) "an implied fact is not a promise"
   require ((HostPromise.ofId StableIntrinsic.unreplacedSymbol.id).toOption.isNone) "unreplaced-Symbol is not a promise"
   require ((HostPromise.ofId "unreplaced-WeakMap").toOption.isNone) "an implied binding fact is not a promise"
+  let rootKey : HostPromise := .objectPrototypeOwnAbsent "key:with:colons"
+  require ((HostPromise.ofId rootKey.id).toOption == some rootKey) "an absence promise preserves its exact key"
   -- A test-only descriptor reading the binding `WeakMap` as another host value.
   let otherWeakMap : StableIntrinsic := ⟨"test-other-WeakMap", "WeakMap", "test.otherWeakMap", "size", .undef⟩
   refuses (base.add (.intrinsic otherWeakMap)) "contradicts `unreplaced-WeakMap`" "a binding fact contradiction"

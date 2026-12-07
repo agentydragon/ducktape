@@ -30,6 +30,8 @@ structure Preserves (r : Nat) (R : Addr → Prop) (s t : State W) : Prop where
   live : ∀ a, (s.cellAt a).isSome → (t.cellAt a).isSome
   sealedProps : ∀ a, a.region ≠ s.region → W.sealedBy a ≠ none →
     (t.objAt a).map Obj.props = (s.objAt a).map Obj.props
+  rootOwnAbsent : s.region ≠ 0 → ∀ key promise, (key, promise) ∈ W.absentRootKeys →
+    s.RootOwnAbsent key → t.RootOwnAbsent key
 
 /-- Preservation includes exceptions: a conversation can catch them and continue. -/
 def Res.Preserves (result : Res W α) (r : Nat) (R : Addr → Prop) (s : State W) : Prop :=
@@ -45,13 +47,15 @@ structure Frames (r : Nat) (R : Addr → Prop) (m : M W α) : Prop where
   preserves : ∀ s, s.region ≠ r → (m s).Preserves r R s
 
 theorem Preserves.refl (r : Nat) (R : Addr → Prop) (s : State W) : Preserves r R s s :=
-  ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl⟩
+  ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl, fun _ _ _ _ h => h⟩
 
 theorem Preserves.trans {r : Nat} {R : Addr → Prop} {s t u : State W} (h : Preserves r R s t)
     (h' : Preserves r R t u) : Preserves r R s u :=
   ⟨h'.heap.trans h.heap, h'.cells.trans h.cells, fun c hc => (h'.reads c hc).trans (h.reads c hc),
     h'.region.trans h.region, (fun a ha => h'.live a (h.live a ha)),
-    fun a outside isSealed => (h'.sealedProps a (h.region.symm ▸ outside) isSealed).trans (h.sealedProps a outside isSealed)⟩
+    (fun a outside isSealed => (h'.sealedProps a (h.region.symm ▸ outside) isSealed).trans (h.sealedProps a outside isSealed)),
+    fun active key promise offered absent => h'.rootOwnAbsent (h.region.symm ▸ active) key promise offered
+      (h.rootOwnAbsent active key promise offered absent)⟩
 
 theorem Res.Preserves.trans {r : Nat} {R : Addr → Prop} {s t : State W} {result : Res W α}
     (h : CoreJS.Preserves r R s t) (h' : result.Preserves r R t) : result.Preserves r R s := by
@@ -128,7 +132,7 @@ theorem Frames.attempt {r : Nat} {R : Addr → Prop} {m : M W α} (hm : Frames r
 
 theorem frames_talk (r : Nat) (R : Addr → Prop) (told : Told) :
     Frames r R (talk told : M W Request) :=
-  ⟨fun _ _ _ _ => rfl, fun _ _ => ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl⟩⟩
+  ⟨fun _ _ _ _ => rfl, fun _ _ => ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl, fun _ _ _ _ h => h⟩⟩
 
 theorem frames_toW (r : Nat) (R : Addr → Prop) (v : Val) : Frames r R (toW v : M W WVal) := by
   cases v <;>
@@ -143,7 +147,7 @@ theorem frames_toW (r : Nat) (R : Addr → Prop) (v : Val) : Frames r R (toW v :
       split <;> rfl
     · intro s hr
       simp only [toW]
-      split <;> exact ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl⟩
+      split <;> exact ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl, fun _ _ _ _ h => h⟩
 
 theorem frames_fromW (r : Nat) (R : Addr → Prop) (v : WVal) : Frames r R (fromW v : M W Val) := by
   cases v with

@@ -86,13 +86,13 @@ private theorem settle_reachFrame {r R cells A} (away : Away r R A) {promise : A
       · apply
           (reachFrame_modifyObj away promise hp
               (fun o => { o with promise := some (.fulfilled value) })
-              (fun o => settlement_edges (obj := o) safe false) (fun _ _ => rfl)).bind
+              (fun o => settlement_edges (obj := o) safe false) (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩)).bind
         intro _ _
         exact reachFrame_pure r R cells A (P := SafeVal A) (Val.obj promise) (safeVal_obj.2 hp)
       · apply
           (reachFrame_modifyObj away promise hp
               (fun o => { o with promise := some (.rejected value) })
-              (fun o => settlement_edges (obj := o) safe true) (fun _ _ => rfl)).bind
+              (fun o => settlement_edges (obj := o) safe true) (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩)).bind
         intro _ _
         exact reachFrame_pure r R cells A (P := SafeVal A) (Val.obj promise) (safeVal_obj.2 hp)
     | fulfilled

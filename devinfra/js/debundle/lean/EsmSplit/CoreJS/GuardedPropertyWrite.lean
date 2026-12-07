@@ -7,6 +7,10 @@ def State.withOwnData (s : State W) (receiver : Addr) (key : String) (v : Val) :
   { s with heap := s.heap.modify receiver.region (·.modify receiver.index
     (Obj.withWrite fun obj => { obj with props := setOwn obj.props (.str key) (.data v true true true) })) }
 
+def State.rootAllowsOwnData (s : State W) (receiver : Addr) (key : String) (v : Val) : Prop :=
+  s.rootWriteViolation receiver
+    (fun obj => { obj with props := setOwn obj.props (.str key) (.data v true true true) }) = none
+
 /-- The assignment branch of a public-field helper, once the actual `in` test
 has returned false. The receiver can belong to an earlier unit. The result
 names its exact heap update, including the enumeration revision, and preserves
@@ -15,7 +19,7 @@ theorem setProp_after_absent {s : State W} {receiver : Addr} {o : Obj} {key : St
     (present : s.objAt receiver = some o) (ordinary : o.array = false) (extensible : o.frozen = false)
     (unsealed : W.sealedBy receiver = none)
     (absent : hasProp (.str key) (.obj receiver) s = .ok (.bool false) s)
-    (call : Call W) (v : Val) :
+    (call : Call W) (v : Val) (allows : s.rootAllowsOwnData receiver key v) :
     setProp call (.obj receiver) (.str key) v s =
       .ok () (s.withOwnData receiver key v) := by
   change Res.ok (Val.bool (findProp s s.objectCount receiver (.str key)).isSome) s =
@@ -42,8 +46,8 @@ theorem setProp_after_absent {s : State W} {receiver : Addr} {o : Obj} {key : St
     ordinary, Bool.false_and, Bool.false_eq_true, ↓reduceIte, ownIndexWrite, Option.isNone_some,
     Option.getD_some]
   change writeObj receiver (fun obj => { obj with props := setOwn obj.props (.str key) (.data v true true true) }) s = _
-  simp only [writeObj, unsealed]
-  rfl
+  simp only [State.rootAllowsOwnData] at allows
+  simp [writeObj, unsealed, allows, State.withOwnData, modifyObj]
 
 /-- The conditional body of esbuild's normal-property helper. Re-reading the
 three parameters is effect-free in this frame. A live negative lookup selects
@@ -55,6 +59,7 @@ theorem eval_guardedPropertyWrite {s : State W} {env : Env} {receiver : Addr} {o
     (value : readVar env valueName s = .ok v s)
     (present : s.objAt receiver = some o) (ordinary : o.array = false) (extensible : o.frozen = false)
     (unsealed : W.sealedBy receiver = none)
+    (allows : s.rootAllowsOwnData receiver key v)
     (absent : hasProp (.str key) (.obj receiver) s = .ok (.bool false) s)
     (otherBranch : Expr) (n : Nat) :
     evalExpr (n + 4) env (.cond (.hasProp (.var keyName) (.var baseName)) otherBranch
@@ -72,7 +77,8 @@ theorem eval_guardedPropertyWrite {s : State W} {env : Env} {receiver : Addr} {o
     rfl
   have rhs : evalExpr (n + 2) env (.var valueName) s = .ok v s := value
   rw [evalExpr]
-  simp only [M.bind_apply, target, rhs, putRef, setProp_after_absent present ordinary extensible unsealed absent]
+  simp only [M.bind_apply, target, rhs, putRef,
+    setProp_after_absent present ordinary extensible unsealed absent _ _ allows]
   rfl
 
 end CoreJS
