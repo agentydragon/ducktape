@@ -32,7 +32,6 @@ py_library(
         "//agentplane/policy_controller:settings",
         "//agentplane/testing:certificate_crd",
         "//agentplane/testing:go_process",
-        "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:tls",
         "//devinfra/testing:undeclared_outputs",
         "//util:net",
