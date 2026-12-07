@@ -25,6 +25,12 @@ def variableSpread : Expr → Bool
   | .arr es => es.any fun | .spreadArg (.var _) => true | _ => false
   | _ => false
 
+private def arrayReadShape : List Expr → Bool
+  | [] => true
+  | .arr inner :: rest => arrayReadShape inner && arrayReadShape rest
+  | e :: rest => (e.allocOnly || memberRead e) && arrayReadShape rest
+termination_by es => sizeOf es
+
 /-- An object or array literal with member reads among values that otherwise
 only allocate: the projection may replace each read. -/
 def nestedReads : Expr → Bool
@@ -33,7 +39,7 @@ def nestedReads : Expr → Bool
       ps.all fun
         | .init k v => k.propertyKey && (v.allocOnly || memberRead v)
         | p => allocOnlyProps [p]
-  | .arr es => es.any memberRead && es.all fun e => e.allocOnly || memberRead e
+  | .arr es => !(Expr.arr es).allocOnly && arrayReadShape es
   | _ => false
 
 private inductive Shape where
@@ -351,29 +357,57 @@ private theorem cookedObject {s : State w} (c : Cooked p env ps) (hs : Holds p s
       simp only [c.same n a s mid hs ext fresh]
     | _ => rfl
 
-/-- Array elements are leaves, so evaluating them leaves the state unchanged. -/
+/-- Replacing reads in array arguments preserves the same allocation and fuel
+order. A nested array extends the heap before the next element is checked. -/
 private structure CookedArgs (p : Facts) (env : Env) (raw : List Expr) where
   elems : List Expr
   allocs : allocOnlyAll elems = true
   same : ∀ {w} n (s : State w), Holds p s → evalArgs n env raw s = evalArgs n env elems s
 
+private def CookedArgs.cons {e replacement : Expr} (tail : CookedArgs p env raw)
+    (plain : e.argument = (false, e)) (allocs : replacement.allocOnly = true)
+    (same : ∀ {w} n (s : State w), Holds p s → evalExpr n env e s = evalExpr n env replacement s) :
+    CookedArgs p env (e :: raw) :=
+  ⟨replacement :: tail.elems, by
+      simp only [allocOnlyAll, allocs, tail.allocs, Bool.true_and], by
+      intro w fuel s hs
+      cases fuel with
+      | zero => rfl
+      | succ n =>
+        simp only [evalArgs, plain, Expr.argument_of_allocOnly allocs,
+          Bool.false_eq_true, ↓reduceIte, M.bind_apply, same n s hs]
+        cases done : evalExpr n env replacement s with
+        | ok v next =>
+          have keeps := allocOnly_extends allocs n env s
+          rw [done] at keeps
+          have nextHolds := hs.extend keeps
+          have singleton : (pure [v] : M w (List Val)) next = .ok [v] next := rfl
+          simp only [singleton, tail.same n next nextHolds]
+        | _ => rfl⟩
+
+private theorem CookedArgs.array {s : State w} (c : CookedArgs p env es)
+    (hs : Holds p s) (n : Nat) :
+    evalExpr n env (.arr es) s = evalExpr n env (.arr c.elems) s := by
+  cases n with
+  | zero => rfl
+  | succ n =>
+    rw [evalExpr, evalExpr]
+    simp only [M.bind_apply, c.same n s hs]
+
 private def cookedArgs? (p : Facts) (env : Env) : (raw : List Expr) → Option (CookedArgs p env raw)
   | [] => some ⟨[], rfl, fun _ _ _ => rfl⟩
-  | e :: raw => do
-    let value ← leaf? p env e
+  | .arr inner :: raw => do
     let tail ← cookedArgs? p env raw
-    return ⟨value.literal :: tail.elems, by
-        simp only [allocOnlyAll, value.allocs, tail.allocs, Bool.true_and], by
-        intro w fuel s hs
-        cases fuel with
-        | zero => rfl
-        | succ n =>
-          simp only [evalArgs, value.plain, Expr.argument_of_allocOnly value.allocs,
-            Bool.false_eq_true, ↓reduceIte, M.bind_apply, value.same n s hs]
-          rcases value.fixed n s with hf | hv
-          · simp only [hf]
-          · have done : (pure [value.value] : M w (List Val)) s = .ok [value.value] s := rfl
-            simp only [hv, done, tail.same n s hs]⟩
+    let nested ← cookedArgs? p env inner
+    return tail.cons (e := .arr inner) (replacement := .arr nested.elems)
+      rfl nested.allocs (fun n _ hs => nested.array hs n)
+  | e :: raw => do
+    let tail ← cookedArgs? p env raw
+    if allocs : e.allocOnly = true then
+      return tail.cons (Expr.argument_of_allocOnly allocs) allocs (fun _ _ _ => rfl)
+    let value ← leaf? p env e
+    return tail.cons value.plain value.allocs (fun n s hs => value.same n s hs)
+termination_by raw => sizeOf raw
 
 private theorem property_allocs {fs : List (String × Expr)}
     (h : allocOnlyProps (fs.map RecordOrigin.property) = true) : ∀ f ∈ fs, f.2.allocOnly = true := by
@@ -723,13 +757,8 @@ private def infer? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p env e
     guard !(Expr.arr es).allocOnly
     let c ← cookedArgs? p env es
     have same {w} n (s : State w) (hs : Holds p s) :
-        evalExpr n env e s = evalExpr n env (.arr c.elems) s := by
-      rw [he]
-      cases n with
-      | zero => rfl
-      | succ n =>
-        rw [evalExpr, evalExpr]
-        simp only [M.bind_apply, c.same n s hs]
+        evalExpr n env e s = evalExpr n env (.arr c.elems) s :=
+      he ▸ c.array hs n
     let basic := keep p env (.arr c.elems) c.allocs
     return ⟨.arr c.elems, none, @same, by
         intro w n s t v hs run

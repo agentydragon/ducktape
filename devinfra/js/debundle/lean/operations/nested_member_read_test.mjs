@@ -86,6 +86,7 @@ const record = "var sizes = { small: 1, large: 2 };";
 for (const [name, [declaration, literal]] of Object.entries({
   "an object": [record, "{ pick: sizes.large, label: 'large' }"],
   "an array": [record, "[sizes.small, sizes.large]"],
+  "a nested array": [record, "[[sizes.small, [], [sizes.large]], [sizes.small]]"],
   // String, boolean and null facts read beside boolean, null and undefined leaves.
   "a primitive-field": [
     "var sizes = { name: 'dark', strict: true, parent: null };",
@@ -102,6 +103,11 @@ for (const [name, [declaration, literal]] of Object.entries({
 test("refuse a nested read after a write to the record", () => {
   const source = `report(0); ${record} sizes.large = 3; var chosen = { pick: sizes.large }; export { chosen };`;
   assert.match(checkMove(source, [1, 3], 1).reason, /unit 3 is not a local allocating declaration/);
+});
+
+test("refuse a nested array read ahead of a write to the record", () => {
+  const source = `report(0); ${record} sizes.large = 3; const chosen = [[sizes.small, [sizes.large]]]; export { chosen };`;
+  assert.equal(checkMove(source, [1, 3], 1).status, "rejected");
 });
 
 test("refuse a second hop on a Number, whose prototype the host may change", () => {
