@@ -1,0 +1,14 @@
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        Range = AST_CONTAINS_STRING("control-label"),
+        DECLARATORS_AFTER = null;
+    bindings: [Range]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getFormValue = function(elements, appState, getAttribute, filter, fallback) {
+          let editingTextElement = appState.editingTextElement, nonDeletedElements = getNonDeletedElements(elements), value = null;
+          STMT_LIST;
+        }, DECLARATORS_AFTER = null;
+    bindings: [getFormValue]

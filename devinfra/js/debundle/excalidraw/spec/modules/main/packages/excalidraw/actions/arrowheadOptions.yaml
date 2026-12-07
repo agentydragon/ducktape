@@ -1,0 +1,6 @@
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getArrowheadOptions = AST_CONTAINS_STRING("labels.arrowhead_crowfoot_one_or_many"),
+        DECLARATORS_AFTER = null;
+    bindings: [getArrowheadOptions]

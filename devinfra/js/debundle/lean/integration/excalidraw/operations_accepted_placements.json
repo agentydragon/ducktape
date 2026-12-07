@@ -452,7 +452,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/actions",
-    "units": [1169, 1170, 1174]
+    "units": [1169, 1170, 1174, 1176]
   },
   {
     "chunk": "main",
@@ -1961,5 +1961,115 @@
     "chunk": "main",
     "owner": "packages/excalidraw/laser-trails",
     "units": [1519]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/hooks/useoutsideclick",
+    "units": [892]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/hooks/usestable",
+    "units": [893]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/inlineicon",
+    "units": [904]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/stats/collapsible",
+    "units": [905, 906]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/scrollablelist",
+    "units": [911]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/checkboxitem",
+    "units": [983]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/avatar",
+    "units": [1007]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/dropdownmenu/dropdownmenuseparator",
+    "units": [1107, 1108]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/dropdownmenu/dropdownmenuitemcustom",
+    "units": [1116, 1117]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/dropdownmenu/dropdownmenuutils",
+    "units": [1118, 1119]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/dropdownmenu/dropdownmenu",
+    "units": [1120]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/hooks/usetransition",
+    "units": [1135]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/hooks/usestablecallback",
+    "units": [1177]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/hooks/useemitter",
+    "units": [1199]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/imageexportdialog",
+    "units": [1218]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/fixedsidecontainer",
+    "units": [1222]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/bravemeasuretexterror",
+    "units": [1459, 1460]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/reactutils",
+    "units": [1467, 1468]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/followmode/followmode",
+    "units": [1515, 1516]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/excalidrawlogo",
+    "units": [1574, 1575, 1576]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/propertycontrols",
+    "units": [934, 937]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/actions/arrowheadoptions",
+    "units": [954]
   }
 ]

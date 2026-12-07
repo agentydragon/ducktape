@@ -1,0 +1,9 @@
+source_matches:
+
+  - match: |
+      function useOutsideClick(ref, callback, isInside) { STMT_LIST; }
+      var useStable = state => {
+        let ref = (0, react.useRef)(state);
+        return Object.assign(ref.current, state), ref.current;
+      }, DECLARATORS_AFTER = null;
+    bindings: [useOutsideClick]

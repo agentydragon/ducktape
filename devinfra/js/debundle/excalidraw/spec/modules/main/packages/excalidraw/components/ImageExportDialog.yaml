@@ -1,0 +1,6 @@
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        ErrorCanvasPreview = AST_CONTAINS_STRING("canvasError.cannotShowPreview"),
+        DECLARATORS_AFTER = null;
+    bindings: [ErrorCanvasPreview]

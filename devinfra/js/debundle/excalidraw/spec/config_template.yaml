@@ -363,6 +363,28 @@ import_order:
     - packages/excalidraw/mermaid
     - packages/excalidraw/renderer/rendernewelementscene
     - packages/excalidraw/polyfill
+    - packages/excalidraw/hooks/useoutsideclick
+    - packages/excalidraw/hooks/usestable
+    - packages/excalidraw/components/inlineicon
+    - packages/excalidraw/components/stats/collapsible
+    - packages/excalidraw/components/scrollablelist
+    - packages/excalidraw/components/checkboxitem
+    - packages/excalidraw/components/avatar
+    - packages/excalidraw/components/dropdownmenu/dropdownmenuseparator
+    - packages/excalidraw/components/dropdownmenu/dropdownmenuitemcustom
+    - packages/excalidraw/components/dropdownmenu/dropdownmenuutils
+    - packages/excalidraw/components/dropdownmenu/dropdownmenu
+    - packages/excalidraw/hooks/usetransition
+    - packages/excalidraw/hooks/usestablecallback
+    - packages/excalidraw/hooks/useemitter
+    - packages/excalidraw/components/imageexportdialog
+    - packages/excalidraw/components/fixedsidecontainer
+    - packages/excalidraw/components/bravemeasuretexterror
+    - packages/excalidraw/reactutils
+    - packages/excalidraw/components/followmode/followmode
+    - packages/excalidraw/components/excalidrawlogo
+    - packages/excalidraw/components/propertycontrols
+    - packages/excalidraw/actions/arrowheadoptions
   vendor/clsx_lib:
     - clsx
   vendor/roughjs_lib:
