@@ -45,7 +45,7 @@ The initial collision trial placed `shouldTestInside` (1152) and `hitElementBoun
 
 ### Selection helper capture
 
-Adding editor unit 1685 (`getSelectedElements`) to the existing selection owner resolves its dependencies. In the linked schedule, already evaluated graph unit 3319 (`getTargetElements`) captures the moved binding at graph unit 3320. Trying the existing deferred-observer exchange on that direct linked-state capture still refused the full placement. A proof needs to preserve the capture and show that no earlier call or escape lets the window observe the new function.
+Adding editor unit 1685 (`getSelectedElements`) to the existing selection owner resolves its dependencies. In the linked schedule, already evaluated graph unit 3319 (`getCommonAttributeOfSelectedElements`) captures the moved binding at graph unit 3320. Trying the existing deferred-observer exchange on that direct linked-state capture still refused the full placement. A proof needs to preserve the capture and show that no earlier call or escape lets the window observe the new function.
 [Selection trial](https://app.buildbuddy.io/invocation/e056b50c-37b7-4d30-81ba-437811152981)
 
 ### The cache behind `getElementBounds`
