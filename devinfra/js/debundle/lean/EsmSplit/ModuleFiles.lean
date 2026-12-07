@@ -261,6 +261,7 @@ the reread file: the frontend parses equal bytes to equal trees. -/
 
 /-- The reread output modules, by path, with their declaration units as the body. -/
 structure Readback where
+  directory : System.FilePath
   files : ESTree.Files
   /-- Imported bindings each module assigns, which `module_io.mjs` records apart from the ESTree. -/
   writtenImports : Std.TreeMap String (List String)
@@ -293,7 +294,7 @@ private def compareDirectory (parts : List (OutputPart × Option System.FilePath
     parts.foldl (init := {}) fun acc (part, _) =>
       part.programs.foldl (init := acc) fun acc name program =>
         acc.insert name ({ program, writtenImports := part.writtenImports }, part.verbatim)
-  IO.ofExcept <| files.foldlM (init := { files := {}, writtenImports := {} }) fun acc name ast => do
+  IO.ofExcept <| files.foldlM (init := { directory := dir, files := {}, writtenImports := {} }) fun acc name ast => do
     let some (expected, verbatim) := planned.get? name | throw s!"unexpected output module {name}"
     let read : Except String (ESTree.Program × List String) := do
       if verbatim then
@@ -305,7 +306,7 @@ private def compareDirectory (parts : List (OutputPart × Option System.FilePath
       return (program, ← ast.getObjValAs? (List String) "writtenImports")
     let (program, written) ← read.mapError fun why => s!"{name}: {why}"
     let program ← (unitProgram program).mapError fun why => s!"{name}: {why}"
-    return { files := acc.files.insert name program, writtenImports := acc.writtenImports.insert name written }
+    return { acc with files := acc.files.insert name program, writtenImports := acc.writtenImports.insert name written }
 
 private partial def modulePaths (dir : System.FilePath) (parentPath : String) : IO (List String) := do
   let mut names := []
@@ -330,7 +331,7 @@ private def compareNativeDirectory
     let details := (if missing.isEmpty then [] else ["missing: " ++ ", ".intercalate missing]) ++
       (if unexpected.isEmpty then [] else ["unexpected: " ++ ", ".intercalate unexpected])
     throw (IO.userError ("output module set differs; " ++ "; ".intercalate details))
-  let mut readback : Readback := { files := {}, writtenImports := {} }
+  let mut readback : Readback := { directory := dir, files := {}, writtenImports := {} }
   for (part, original) in parts do
     let original ← if part.verbatim then pure none else some <$> IO.ofExcept original.get
     for (name, planned) in part.programs.toList do
@@ -348,7 +349,8 @@ private def compareNativeDirectory
         IO.ofExcept <| (ESTree.OutputCheck.compare original planned parsed.program).mapError fun why =>
           s!"output module {name} differs from its generated ESTree: {why}"
       let program ← IO.ofExcept (unitProgram parsed.program)
-      readback := { files := readback.files.insert name program
+      readback := { readback with
+                    files := readback.files.insert name program
                     writtenImports := readback.writtenImports.insert name parsed.writtenImports.toList }
   return readback
 

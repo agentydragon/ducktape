@@ -1,5 +1,6 @@
 import Operations.Discover
 import Operations.Graph
+import Operations.FrameMap
 import Operations.Move
 import Operations.Reference
 import Operations.Resolved
@@ -175,6 +176,7 @@ private def GraphState.locate (state : GraphState) (id : Nat) : Option (String �
 private structure ReportSink where
   budgetMs : Nat
   report : IO.Ref (Option Report)
+  frameMap : Option (IO.Ref (Option Json)) := none
   inspectResolved : GraphState → IO Unit := fun _ => pure ()
 
 /-- Record the guarantee report for `levels` checked against `state`'s original graph. -/
@@ -250,7 +252,8 @@ units that use `import()` or `import.meta`. `restore` maps the spellings of a re
 (`restoreProgram`) before its CoreJS is compared with `program`. -/
 private def publish (parts : List OutputPart) (nodes : CoreJS.LinkedInput.OriginalUnits) (out work : System.FilePath)
     (program : CoreJS.Program) (restore : String → ESTree.Program → ESTree.Program)
-    (maxImportDepth : Option Nat) (pinned : List String) (standIns : List CoreJS.Module) (absentKeys : List String) (emptyMap : Bool) :
+    (maxImportDepth : Option Nat) (pinned : List String) (standIns : List CoreJS.Module) (absentKeys : List String)
+    (emptyMap : Bool) (frameMap : Option (IO.Ref (Option Json))) :
     IO Unit := do
   IO.ofExcept (checkImportDepth program maxImportDepth)
   let nativePrinter ← match ← IO.getEnv "DEBUNDLE_LEAN_OUTPUT_PRINTER" with
@@ -267,12 +270,14 @@ private def publish (parts : List OutputPart) (nodes : CoreJS.LinkedInput.Origin
         let _ ← CoreJS.ConstructedOutput.checkConstructedOutput files program .openWorldReferences
           (sourceNodes := some nodes) (pinned := pinned) (standIns := standIns) (absentKeys := absentKeys) (emptyMap := emptyMap)
         return ()
+      if verified.isOk then
+        if let some sink := frameMap then sink.set (some (← FrameMap.build parts nodes pinned program readback files))
       pure (verified.mapError fun reason => { reason })
   if let .error refusal := result then throw (IO.userError refusal.reason)
 
 /-- Publish a checked graph to `out`. -/
 private def publishGraph (graph : CheckedGraph) (out work : System.FilePath) (maxImportDepth : Option Nat)
-    (absentKeys : List String) (emptyMap : Bool)
+    (absentKeys : List String) (emptyMap : Bool) (frameMap : Option (IO.Ref (Option Json)))
     (parsed : Option (String × Task (Except String NativeJs.ResolvedProgram)) := none) :
     IO CoreJS.Program := do
   let mut parts := #[]
@@ -301,7 +306,7 @@ private def publishGraph (graph : CheckedGraph) (out work : System.FilePath) (ma
     | none => p
   publish parts.toList { nodes := graph.nodes, paths } out work graph.program restore maxImportDepth
     (graph.parts.map (·.file.name))
-    (graph.parts.filterMap fun part => if part.standIn then some part.original else none) absentKeys emptyMap
+    (graph.parts.filterMap fun part => if part.standIn then some part.original else none) absentKeys emptyMap frameMap
   return graph.program
 
 /-- `record` receives the refused operations once all are checked, before
@@ -326,7 +331,7 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
       let programs ← IO.ofExcept (ESTreeEmit.corePrograms program entry.nodes source (some name) renames.display)
       let worker (module : String) := module != name && (program.find module).isSome
       publish [{ programs, source, input, work, renames }] (.single name entry.nodes) out work program
-        (restoreProgram renames.restore worker) maxImportDepth [name] [] (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap
+        (restoreProgram renames.restore worker) maxImportDepth [name] [] (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap
       return program
   IO.ofExcept (validateModulePaths [name])
   let files ← discover entry deps root work standIns (requests.flatMap (·.modules)) []
@@ -337,7 +342,7 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
   state.report guarantees (numberLevels (acceptedNumbers requests.length refused) found)
   record refused
   publishGraph state.checked out work maxImportDepth
-    (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap
+    (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap
 
 /-- A refusal: the operation's number (from 1), its request, why it was
 refused and, for a batch, the implicated moves. -/
@@ -424,7 +429,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   let publish (state : GraphState) := do
     guarantees.inspectResolved state
     publishGraph state.checked out work maxImportDepth
-      (CoreJS.HostPromise.importMetaAbsentKeys promises) files.emptyMap originalParse
+      (CoreJS.HostPromise.importMetaAbsentKeys promises) files.emptyMap guarantees.frameMap originalParse
   -- Every rename names a chunk's binding, so scan each chunk once.
   let chunkFacts : Std.HashMap String RenameFacts := Std.HashMap.ofList <| files.files.toList.filterMap
     fun (file, _, _) => if chunks.any (·.file == file.name) then some (file.name, RenameFacts.ofNodes file.nodes)
@@ -626,7 +631,7 @@ private def usage : String :=
     "operations [FLAGS] AST.json OPERATION.json, or operations [FLAGS] [--renames=on|off] " ++
     "((--placements RESOLVED.json)+ | --spec-config CONFIG.yaml --modules-root DIR) " ++
     "(--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--ownership-subset JSON] [--sequential] ENTRY.js OUT; " ++
-    "FLAGS are --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
+    "FLAGS are --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
       "--max-import-depth N and --reference-budget-ms N"
 
 /-- The verdict field listing every host promise in force: the given ones and what they imply. -/
@@ -637,6 +642,7 @@ private def hostPromisesJson (a : CoreJS.HostPromises) : Json :=
 
 /-- Leading flags. -/
 private structure Flags where
+  frameMap : Bool := false
   standIns : Bool := true
   keepGoing : Bool := false
   /-- `--renames=on|off`, for `--placements` only. -/
@@ -652,6 +658,7 @@ private structure Flags where
 /-- Leading `--lower-all`, `--keep-going`, `--renames=on|off`, `--host-promise ID` (repeatable),
 `--browser-empty-import-map`, `--max-import-depth N` and `--reference-budget-ms N`, in any order. -/
 private partial def flags (acc : Flags) : List String → Except String (Flags × List String)
+  | "--frame-map" :: rest => flags { acc with frameMap := true } rest
   | "--lower-all" :: rest => flags { acc with standIns := false } rest
   | "--keep-going" :: rest => flags { acc with keepGoing := true } rest
   | "--browser-empty-import-map" :: rest => flags { acc with emptyMap := true } rest
@@ -695,8 +702,10 @@ def main (args : List String)
       IO.println (verdict "rejected" [("reason", .str why)]).compress
       return 1
   let { standIns, keepGoing, host, emptyMap, .. } := flagged
+  let frameMap ← IO.mkRef (none : Option Json)
   let guarantees : ReportSink :=
     { budgetMs := flagged.referenceBudgetMs, report := reported
+      frameMap := if flagged.frameMap then some frameMap else none
       inspectResolved := fun state => do
         if let some inspect := inspectStartup then startup.set (some (← inspect state)) }
   let promises := host.given
@@ -733,6 +742,7 @@ def main (args : List String)
   let finish (fields : List (String × Json)) : IO UInt32 := do
     let refusedAny := !(← kept.get).refused.isEmpty
     let evidence := (← startup.get).toList.map fun result => ("certificateStartup", result)
+    let evidence := evidence ++ (← frameMap.get).toList.map fun result => ("frameMap", result)
     IO.println (verdict (if refusedAny then "partial" else "accepted") (← report (fields ++ evidence))).compress
     return if refusedAny then 2 else 0
   try
@@ -800,6 +810,7 @@ def main (args : List String)
     let program ← IO.FS.withTempDir fun work => do
       match output with
       | none =>
+        if flagged.frameMap then throw (IO.userError "--frame-map needs an output directory")
         if keepGoing then throw (IO.userError "--keep-going needs an output directory")
         let ast ← readProgram sourcePath
         let nodes ← IO.ofExcept (ESTreeUnits.nodes ast)

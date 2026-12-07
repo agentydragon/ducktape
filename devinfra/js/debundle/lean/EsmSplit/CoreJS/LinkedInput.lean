@@ -656,6 +656,21 @@ structure OriginalUnits where
 def OriginalUnits.single (path : String) (nodes : Array ESTree.TopLevel) : OriginalUnits :=
   { nodes, paths := nodes.map fun _ => path }
 
+/-- Ordered executable slots used by the Operations readback. Import and export
+metadata do not consume a position in the constructed module's body. -/
+def executableSlots (nodes : Array ESTree.TopLevel) : Array Nat := Id.run do
+  let mut slots := #[]
+  for (node, i) in nodes.zipIdx do
+    match node.item with
+    | .import_ _ | .exportNamed { declaration := none, .. } => continue
+    | _ => slots := slots.push i
+  return slots
+
+/-- Equal ordered expression trees (including nested constructors) after spelling
+restoration. Use this before pairing lexical constructor occurrences. -/
+def sameSiteSyntax (source emitted : ESTree.ModuleItem) : Bool :=
+  unitSyntax (unwrapExportedDeclaration source) true == unitSyntax (unwrapExportedDeclaration emitted) true
+
 /-- Lower linked output syntax using its original executable ordinals. Imports
 and exports come from the syntax, and the body must account for every ordinal.
 When the operation checker supplies its original nodes, independently check the
