@@ -5,6 +5,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
+
 type StandingWorkloadRegistrationParameters struct {
 	// IdentityName follows the live Identity of this name. Replacing the declared subject requires
 	// deleting this declaration, which revokes the old registration.

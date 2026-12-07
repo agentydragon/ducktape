@@ -8,6 +8,8 @@ import (
 	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
 )
 
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
+
 // IdentityParameters describe the Agentplane Identity record to create. The record's name is the
 // object's external name, which defaults to metadata.name and cannot change after creation.
 type IdentityParameters struct {

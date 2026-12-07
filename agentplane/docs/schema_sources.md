@@ -25,6 +25,10 @@ Examples on `devel`:
   while the [Sandbox template Go types](../sandboxes/api/types.go) and their validators describe its contents. The
   Crossplane provider submits templates to EnvironmentService, whose record store holds the templates.
 
+- Crossplane [Identity parameters](../../cluster/providers/agentplane/apis/v1alpha1/identity_types.go) and
+  [standing workload registration parameters](../../cluster/providers/agentplane/apis/v1alpha1/workload_registration_types.go)
+  map selected fields into PolicyService requests. Review their field ownership and validations too, while preserving
+  any intended differences between declarations and RPC operations.
 - Environment creation requests and configuration views also overlap with [SandboxSpec](../sandboxes/api/types.go). They
   have different purposes and are not necessarily the same contract, but shared fields and their validation need an
   explicit ownership and mapping decision.

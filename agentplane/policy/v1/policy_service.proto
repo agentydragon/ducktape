@@ -195,6 +195,8 @@ message SyncIdentityClaimsResponse {
   repeated IdentityClaim gone = 1;
 }
 
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
+
 message CreateIdentityRequest {
   string name = 1;
   // Who this agent is, for the operator. Required.
@@ -403,6 +405,8 @@ message PolicySet {
   string resource_version = 4;
 }
 // An Identity's labels carry its provenance, such as Flux's.
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
+
 message Identity {
   PolicyResourceIdentity identity = 1;
   int64 generation = 2;
@@ -696,6 +700,8 @@ message StandingWorkloadRegistration {
   // UID of the desired resource that owns the registration, not the Identity it names.
   string declaration_uid = 3;
 }
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
+
 message EnsureStandingWorkloadRegistrationRequest {
   StandingWorkloadRegistration owner = 1;
   string identity_name = 2;
@@ -708,6 +714,8 @@ message RevokeStandingWorkloadRegistrationRequest {
   string record_uid = 2;
 }
 message RevokeStandingWorkloadRegistrationResponse {}
+
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
 
 message StandingWorkloadRegistrationView {
   PolicyResourceIdentity registration = 1;
