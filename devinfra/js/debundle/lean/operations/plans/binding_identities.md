@@ -59,7 +59,9 @@ Before adding a local rename operation, land these proof and emitter contracts:
    destructuring, block and catch bindings, and class self-bindings. Reparse
    the output and verify every reference resolves to its original binding
    identity. Reject a requested name if it captures another binding or a
-   global at any edited reference site.
+   global at any edited reference site. Staged readback already compares the
+   partition of nested identifier sites into bindings, allowing binder ID
+   renumbering after a split.
 3. Preserve exposed observations explicitly. In particular, track
    the inferred `.name` of anonymous definitions named by the binding,
    and render caught TDZ diagnostics from binding identity. Preserve callable

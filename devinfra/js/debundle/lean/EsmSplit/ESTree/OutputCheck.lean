@@ -5,7 +5,7 @@ import EsmSplit.ESTreeUnits
 import NativeJs.Input
 
 /-! Compare the planned and reread JavaScript without encoding either tree as JSON.
-Binding resolution is checked separately when the reread tree is lowered. -/
+Check nested binding identities here and resolve module bindings when the reread tree is lowered. -/
 
 namespace ESTree.OutputCheck
 
@@ -26,6 +26,46 @@ private def comparableItem (item : ModuleItem) : ModuleItem :=
     function := fun f => pure { f with opaqueCaptures := none, site := none }
     taggedQuasi := fun t => pure { t with templateBinding := none }
   } item
+
+private structure CanonicalBinderIndex where
+  index : Nat
+  deriving BEq
+
+private structure NestedBindingSite where
+  identifierPosition : Nat
+  binder : CanonicalBinderIndex
+  deriving BEq
+
+private structure BinderSites where
+  nextSite : Nat := 0
+  numbers : Std.HashMap Nat CanonicalBinderIndex := {}
+  sites : Array NestedBindingSite := #[]
+
+private partial def binderSites (found : BinderSites) (node : Node) : Except String BinderSites := do
+  match node with
+  | .identifier id =>
+    let next := { found with nextSite := found.nextSite + 1 }
+    if id.binding != some .nested then return next
+    let some binder := id.binder | throw s!"nested identifier `{id.name}` has no binder"
+    let (index, numbers) := match found.numbers[binder]? with
+      | some index => (index, found.numbers)
+      | none =>
+        let index : CanonicalBinderIndex := ⟨found.numbers.size⟩
+        (index, found.numbers.insert binder index)
+    return { next with numbers := numbers, sites := found.sites.push ⟨found.nextSite, index⟩ }
+  | _ => node.children.foldlM binderSites found
+
+/-- With matching syntax, nested identifiers must occur at the same sites and
+induce the same partition into bindings. Number by first occurrence across
+the whole output module because a split can change the parser's binder IDs.
+Module bindings can become imports during a move and are checked separately. -/
+def compareNestedBindings (planned observed : Program) : Except String Unit := do
+  let sites (program : Program) := do
+    let nodes ← ESTreeUnits.nodes program
+    let found ← nodes.foldlM (init := {}) fun found unit => binderSites found (Node.ofModuleItem unit.item)
+    pure found.sites
+  unless (← sites planned) == (← sites observed) do
+    throw "nested binding resolution differs"
 
 private structure Source where
   text : String
@@ -148,5 +188,6 @@ def compare (source : Original) (planned observed : Program) : Except String Uni
       callableTexts source planned (Node.ofModuleItem unit.item) texts
   unless (← texts source true planned) == (← texts observedSource false observed) do
     throw "callable source text differs"
+  compareNestedBindings planned observed
 
 end ESTree.OutputCheck
