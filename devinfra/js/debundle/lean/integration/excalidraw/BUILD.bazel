@@ -647,6 +647,48 @@ js_test(
 )
 
 lean_library(
+    name = "editor_init_host_errors",
+    srcs = ["EditorInit/HostErrors.lean"],
+    deps = ["//devinfra/js/debundle/lean:corejs_value"],
+)
+
+lean_library(
+    name = "editor_init_page",
+    srcs = ["EditorInit/Page.lean"],
+    deps = [
+        ":editor_init_bound_functions",
+        ":editor_init_deployment",
+        ":editor_init_dom",
+        ":editor_init_host_errors",
+        ":editor_init_listeners",
+        ":editor_init_numbers",
+        ":editor_init_page_reads",
+        ":editor_init_react_root",
+        ":editor_init_text",
+        "//devinfra/js/debundle/lean:corejs_apply_array_like",
+        "//devinfra/js/debundle/lean:corejs_array_callbacks",
+        "//devinfra/js/debundle/lean:corejs_array_flat",
+        "//devinfra/js/debundle/lean:corejs_array_includes",
+        "//devinfra/js/debundle/lean:corejs_host_promise",
+        "//devinfra/js/debundle/lean:corejs_message_channels",
+        "//devinfra/js/debundle/lean:corejs_object_assign",
+        "//devinfra/js/debundle/lean:corejs_own_enumeration",
+        "//devinfra/js/debundle/lean:corejs_set_methods",
+        "//devinfra/js/debundle/lean:corejs_string_code_units",
+        "//devinfra/js/debundle/lean:corejs_typed_arrays",
+    ],
+)
+
+executable_test(
+    name = "editor_init_function_bind_test",
+    src = "FunctionBindTest.lean",
+    deps = [
+        ":editor_init_page",
+        "//devinfra/js/debundle/lean:corejs_run",
+    ],
+)
+
+lean_library(
     name = "editor_init_page_reads",
     srcs = ["EditorInit/PageReads.lean"],
     deps = [
