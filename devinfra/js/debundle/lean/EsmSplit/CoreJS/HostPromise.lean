@@ -197,6 +197,9 @@ def add (a : HostPromises) (p : HostPromise) : Except String HostPromises := do
 
 end HostPromises
 
+instance : Repr HostPromise where
+  reprPrec p prec := reprPrec p.id prec
+
 namespace LinkedBehavior
 
 theorem ScheduleEquivalent.mono {level : Guarantee} {worlds worlds' : World → Prop} {a b : Program}
