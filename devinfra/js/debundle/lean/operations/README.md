@@ -625,6 +625,15 @@ functions read later or private bindings, first move the whole movable body of t
 the original module gains no export ([fixture](fixtures/import_cycles/facade/)).
 Units pinned for `import()` or `import.meta` stay in the original module.
 
+A batch can make a private startup phase while leaving later effects in the
+original entry. A private reader imports the live cell from that phase, and
+the entry retains its public aliases. The linked schedule still checks early
+calls. For example, moving a call that catches a temporal dead zone error
+with its initializer preserves their order, while advancing the initializer
+alone can suppress the catch. The checked layout keeps a proof of the public
+name and cell comparison for every original module.
+[Partial facade fixture](fixtures/import_cycles/partial_facade/)
+
 ### Untouched modules as opaque stand-ins
 
 For a dependency that no operation names as its source, the frontend reports its imports, export
