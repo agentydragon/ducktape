@@ -2,14 +2,18 @@ package proxy
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -181,5 +185,49 @@ func TestPassthroughIdentityRefusal(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+type lockedLogBuffer struct {
+	mu     sync.Mutex
+	buffer bytes.Buffer
+}
+
+func (b *lockedLogBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buffer.Write(p)
+}
+
+func (b *lockedLogBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buffer.String()
+}
+
+func TestPassthroughLogsDestinationDialFailure(t *testing.T) {
+	var logs lockedLogBuffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	lab := newLab(t)
+	server, _ := lab.upstream(t, fixtureHost, false, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	port := portOf(server)
+	server.Close()
+	authority := fixtureHost + ":" + port
+	lab.proxy.options.TLSPassthroughTargets = []string{authority}
+	_, response := lab.connect(t, authority, "X-Private-Test: must-not-be-logged\r\n")
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusBadGateway || response.Header.Get(deniedHeader) != "denied; reason=unavailable" {
+		t.Fatalf("CONNECT = %s, %s", response.Status, response.Header.Get(deniedHeader))
+	}
+	for _, want := range []string{"egress passthrough CONNECT failed", `"stage":"dial_destination"`, fixtureHost, `"connection_id":`, "connection refused"} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("logs lack %q: %s", want, logs.String())
+		}
+	}
+	if strings.Contains(logs.String(), "must-not-be-logged") {
+		t.Error("logged request header")
 	}
 }
