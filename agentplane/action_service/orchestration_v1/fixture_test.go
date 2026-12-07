@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract"
+	"github.com/agentydragon/ducktape/agentplane/action_service/testing/executortest"
 	"github.com/agentydragon/ducktape/agentplane/environments/testing/servicetest"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -138,22 +138,15 @@ func serve(t *testing.T, register func(*grpc.Server), serverOptions ...grpc.Serv
 	return connection
 }
 
-// attempted is how one attempt ended.
-type attempted struct {
-	t       *testing.T
-	outcome store.ExecutionOutcome
-	err     error
-}
-
 // attempt runs one attempt at action as caller. Execute is attempt under worker.Hold, whose lease only the worker
 // makes.
-func (f fixture) attempt(t *testing.T, caller store.ServiceAccount, action, arguments string) attempted {
+func (f fixture) attempt(t *testing.T, caller store.ServiceAccount, action, arguments string) executortest.Attempt {
 	t.Helper()
 	outcome, err := f.executor.attempt(t.Context(), store.ExecutionRequest{
 		RequestID: uuid.New(), Action: store.ActionIdentity{Group: f.executor.group, Name: action},
 		Arguments: json.RawMessage(arguments), Caller: store.ServiceAccountCaller{Account: caller},
 	})
-	return attempted{t, outcome, err}
+	return executortest.Attempt{T: t, Outcome: outcome, Err: err}
 }
 
 // launch launches a Sandbox of name as the fixture's caller, granting it grants.
@@ -163,7 +156,7 @@ func (f fixture) launch(t *testing.T, name string, grants ...string) contract.Sa
 	if err != nil {
 		t.Fatal(err)
 	}
-	return resultOf[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, string(arguments))).Sandbox
+	return executortest.Result[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, string(arguments))).Sandbox
 }
 
 // sandboxIdentity is the exact Identity incarnation a launched Sandbox acts as: the Identity named after it.
@@ -236,28 +229,6 @@ func (f fixture) identityGrant(t *testing.T, identity auth.Identity) policyapi.P
 		t.Fatalf("Identity %s owns %d PolicyBindings, want one", identity.Name, len(owned))
 	}
 	return owned[0]
-}
-
-// resultOf is the result of an attempt that succeeded.
-func resultOf[T any](a attempted) T {
-	a.t.Helper()
-	if a.err != nil || a.outcome.State != store.ExecutionSucceeded {
-		a.t.Fatalf("attempt = %s %s, %v; want it to succeed", a.outcome.State, a.outcome.Error, a.err)
-	}
-	var result T
-	if err := json.Unmarshal(a.outcome.Result, &result); err != nil {
-		a.t.Fatal(err)
-	}
-	return result
-}
-
-// failure is the kind of an attempt that failed with a reason the caller can act on.
-func (a attempted) failure() action_servicepb.ExecutionErrorKind {
-	a.t.Helper()
-	if a.err != nil || a.outcome.State != store.ExecutionFailed {
-		a.t.Fatalf("attempt = %s %s, %v; want it to fail", a.outcome.State, a.outcome.Result, a.err)
-	}
-	return a.outcome.Error.GetKind()
 }
 
 // recordingDispatcher is a Session Dispatcher that records each command and answers with a Dispatch of it, or with

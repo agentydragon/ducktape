@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/testing/executortest"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
@@ -39,7 +40,7 @@ import (
 
 func TestALaunchCreatesItsSandboxAndGrantsTheCallerWhatItNames(t *testing.T) {
 	f := newFixture(t)
-	launched := resultOf[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, `{
+	launched := executortest.Result[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, `{
 		"name": "test-worker", "template": "test-template", "policy_sets": ["test-extra-policy"],
 		"inbox_tags": ["test-tag"], "bootstrap": "true", "wake_on_send": true, "idle_suspend_after_seconds": 600,
 		"launcher_grants": ["submit_input", "send_message", "create_session", "read_turns", "wait_for_turn"]
@@ -210,15 +211,15 @@ func TestIdentityLauncherRetriesAndGrantsRemainBoundToItsIncarnation(t *testing.
 	f := newFixture(t)
 	launcher := f.createIdentity(t, "test-launcher")
 	caller := store.IdentityCaller{Identity: store.Identity{Name: launcher.Name, UID: string(launcher.UID)}}
-	launch := func(caller store.Caller) attempted {
+	launch := func(caller store.Caller) executortest.Attempt {
 		outcome, err := f.executor.attempt(t.Context(), store.ExecutionRequest{
 			RequestID: uuid.New(), Action: store.ActionIdentity{Group: testGroup, Name: contract.ActionLaunchSandbox},
 			Arguments: json.RawMessage(`{"name":"test-worker","template":"test-template","launcher_grants":["submit_input"]}`), Caller: caller,
 		})
-		return attempted{t, outcome, err}
+		return executortest.Attempt{T: t, Outcome: outcome, Err: err}
 	}
-	first := resultOf[Launched](launch(caller))
-	if again := resultOf[Launched](launch(caller)); again.Sandbox != first.Sandbox {
+	first := executortest.Result[Launched](launch(caller))
+	if again := executortest.Result[Launched](launch(caller)); again.Sandbox != first.Sandbox {
 		t.Fatalf("retry launched %+v, want %+v", again.Sandbox, first.Sandbox)
 	}
 	binding := f.policyBinding(t, "test-worker.launcher")
@@ -249,11 +250,11 @@ func TestIdentityLauncherRetriesAndGrantsRemainBoundToItsIncarnation(t *testing.
 	}
 	f.identities.DeleteIdentityAndWait(t, auth.Identity{Name: launcher.Name, UID: string(launcher.UID)})
 	replacement := f.createIdentity(t, launcher.Name)
-	if kind := launch(caller).failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ENVIRONMENT_REFUSED {
+	if kind := launch(caller).Failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ENVIRONMENT_REFUSED {
 		t.Fatalf("stale Identity caller failure = %v", kind)
 	}
 	successor := store.IdentityCaller{Identity: store.Identity{Name: replacement.Name, UID: string(replacement.UID)}}
-	if kind := launch(successor).failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_EXISTS {
+	if kind := launch(successor).Failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_EXISTS {
 		t.Fatalf("replacement Identity adopted old launch: %v", kind)
 	}
 	// Deleting the original Identity also removes its owned binding before the replacement exists.
@@ -280,11 +281,11 @@ func TestALaunchWithoutGrantsWritesNone(t *testing.T) {
 func TestRefusedChangedLaunchPreservesItsAdoptedIdentity(t *testing.T) {
 	f := newFixture(t)
 	launch := `{"name":"test-worker","template":"test-template","policy_sets":["test-extra-policy"]%s}`
-	first := resultOf[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, fmt.Sprintf(launch, "")))
+	first := executortest.Result[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, fmt.Sprintf(launch, "")))
 	identity := f.getIdentity(t, first.Sandbox.Name)
 	uid := identity.UID
 	changed := fmt.Sprintf(launch, `,"bootstrap":"different launch"`)
-	if kind := f.attempt(t, f.caller, contract.ActionLaunchSandbox, changed).failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_EXISTS {
+	if kind := f.attempt(t, f.caller, contract.ActionLaunchSandbox, changed).Failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_EXISTS {
 		t.Fatalf("changed launch failed %v, want sandbox_exists", kind)
 	}
 	if current, found := f.lookupIdentity(t, first.Sandbox.Name); !found || current.UID != uid {
@@ -305,7 +306,7 @@ func TestRefusedNewLaunchRollsBackItsNewIdentity(t *testing.T) {
 		Spec:       sandboxapi.SandboxSpec{Template: "test-template", Identity: &sandboxapi.IdentityRef{Name: "another-identity"}},
 	}
 	f.records.Record(t, sandbox)
-	if kind := f.attempt(t, f.caller, contract.ActionLaunchSandbox, `{"name":"test-worker","template":"test-template"}`).failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_EXISTS {
+	if kind := f.attempt(t, f.caller, contract.ActionLaunchSandbox, `{"name":"test-worker","template":"test-template"}`).Failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_EXISTS {
 		t.Fatalf("new launch failed %v, want sandbox_exists", kind)
 	}
 	if identity, found := f.lookupIdentity(t, sandbox.Name); found {
@@ -332,7 +333,7 @@ func (e competingLaunchEnvironment) CreateEnvironment(ctx context.Context, reque
 func TestRefusedLaunchPreservesItsIdentityAdoptedByACompetingLaunch(t *testing.T) {
 	f := newFixture(t)
 	f.executor.environment = competingLaunchEnvironment{f.executor.environment}
-	if kind := f.attempt(t, f.caller, contract.ActionLaunchSandbox, `{"name":"test-worker","template":"test-template"}`).failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_EXISTS {
+	if kind := f.attempt(t, f.caller, contract.ActionLaunchSandbox, `{"name":"test-worker","template":"test-template"}`).Failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_EXISTS {
 		t.Fatalf("losing launch failed %v, want sandbox_exists", kind)
 	}
 	identity, found := f.lookupIdentity(t, "test-worker")
@@ -349,18 +350,18 @@ func TestRefusedLaunchPreservesItsIdentityAdoptedByACompetingLaunch(t *testing.T
 func TestTheSameLaunchAdoptsItsSandboxAndAnotherIsRefused(t *testing.T) {
 	f := newFixture(t)
 	launch := `{"name": "test-worker", "template": "test-template", "policy_sets": [%s], "launcher_grants": ["send_message"]}`
-	first := resultOf[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, fmt.Sprintf(launch, `"test-extra-policy", "test-default-policy"`)))
+	first := executortest.Result[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, fmt.Sprintf(launch, `"test-extra-policy", "test-default-policy"`)))
 	f.identities.DeleteDatabasePolicyBinding(t, "test-worker.launcher")
-	again := resultOf[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, fmt.Sprintf(launch, `"test-default-policy", "test-extra-policy"`)))
+	again := executortest.Result[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, fmt.Sprintf(launch, `"test-default-policy", "test-extra-policy"`)))
 	if again.Sandbox != first.Sandbox {
 		t.Errorf("the same launch answered %v, then %v", first.Sandbox, again.Sandbox)
 	}
 	f.policyBinding(t, "test-worker.launcher")
 	other := store.ServiceAccount{Namespace: f.namespace, Name: "test-other-caller"}
-	if kind := f.attempt(t, other, contract.ActionLaunchSandbox, fmt.Sprintf(launch, `"test-extra-policy"`)).failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_EXISTS {
+	if kind := f.attempt(t, other, contract.ActionLaunchSandbox, fmt.Sprintf(launch, `"test-extra-policy"`)).Failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_EXISTS {
 		t.Errorf("another caller's launch of the name failed %v, want sandbox_exists", kind)
 	}
-	if kind := f.attempt(t, f.caller, contract.ActionLaunchSandbox, fmt.Sprintf(launch, `"test-default-policy"`)).failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_EXISTS {
+	if kind := f.attempt(t, f.caller, contract.ActionLaunchSandbox, fmt.Sprintf(launch, `"test-default-policy"`)).Failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_EXISTS {
 		t.Errorf("another launch of the name failed %v, want sandbox_exists", kind)
 	}
 }
@@ -377,7 +378,7 @@ func TestALaunchNamingAPolicySetItCannotBindIsRefused(t *testing.T) {
 		{"test-worker.launcher", action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_LAUNCHER_POLICY_SET},
 	} {
 		arguments := fmt.Sprintf(`{"name": "test-second", "template": "test-template", "policy_sets": [%q]}`, test.policySet)
-		if kind := f.attempt(t, f.caller, contract.ActionLaunchSandbox, arguments).failure(); kind != test.kind {
+		if kind := f.attempt(t, f.caller, contract.ActionLaunchSandbox, arguments).Failure(); kind != test.kind {
 			t.Errorf("a launch naming %s failed %v, want %v", test.policySet, kind, test.kind)
 		}
 	}
@@ -391,7 +392,7 @@ func TestSessionCommandsReachTheDispatcherForTheLaunchedIncarnationOnly(t *testi
 	launched := f.launch(t, "test-worker")
 	session, command := uuid.NewString(), uuid.NewString()
 	sandbox := fmt.Sprintf(`{"name": %q, "uid": %q}`, launched.Name, launched.UID)
-	opening := resultOf[map[string]any](f.attempt(t, f.caller, contract.ActionCreateSession, fmt.Sprintf(`{
+	opening := executortest.Result[map[string]any](f.attempt(t, f.caller, contract.ActionCreateSession, fmt.Sprintf(`{
 		"sandbox": %s, "session_id": %q, "setup_script": "true",
 		"spec": {"harness": "HARNESS_CODEX", "model": "test-model", "cwd": "/test/{session_id}", "instructions": "test"}
 	}`, sandbox, session)))
@@ -399,7 +400,7 @@ func TestSessionCommandsReachTheDispatcherForTheLaunchedIncarnationOnly(t *testi
 	if opening["session_id"] != session || status["materialization"] != "SESSION_MATERIALIZATION_WAITING" {
 		t.Errorf("create_session answered %v", opening)
 	}
-	dispatch := resultOf[map[string]any](f.attempt(t, f.caller, contract.ActionSubmitInput,
+	dispatch := executortest.Result[map[string]any](f.attempt(t, f.caller, contract.ActionSubmitInput,
 		fmt.Sprintf(`{"sandbox": %s, "session_id": %q, "command_id": %q, "text": "hello"}`, sandbox, session, command)))
 	if dispatch["command_id"] != command {
 		t.Errorf("submit_input answered %v", dispatch)
@@ -423,7 +424,7 @@ func TestSessionCommandsReachTheDispatcherForTheLaunchedIncarnationOnly(t *testi
 	absent := fmt.Sprintf(`{"name": "test-absent", "uid": %q}`, launched.UID)
 	for target, kind := range map[string]action_servicepb.ExecutionErrorKind{replaced: action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_REPLACED, absent: action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_NOT_FOUND} {
 		arguments := fmt.Sprintf(`{"sandbox": %s, "session_id": %q, "command_id": %q, "turn_id": "test-turn"}`, target, session, command)
-		if failed := f.attempt(t, f.caller, contract.ActionInterruptTurn, arguments).failure(); failed != kind {
+		if failed := f.attempt(t, f.caller, contract.ActionInterruptTurn, arguments).Failure(); failed != kind {
 			t.Errorf("interrupt_turn of %s failed %v, want %v", target, failed, kind)
 		}
 	}
@@ -436,7 +437,7 @@ func TestCentralSamplerHarnessReachesDispatcher(t *testing.T) {
 	f := newFixture(t)
 	launched := f.launch(t, "test-worker")
 	session := uuid.NewString()
-	resultOf[map[string]any](f.attempt(t, f.caller, contract.ActionCreateSession, fmt.Sprintf(`{
+	executortest.Result[map[string]any](f.attempt(t, f.caller, contract.ActionCreateSession, fmt.Sprintf(`{
 		"sandbox": {"name": %q, "uid": %q}, "session_id": %q,
 		"spec": {"harness": "HARNESS_CENTRAL_SAMPLER", "model": "test-model", "cwd": "/test/{session_id}"}
 	}`, launched.Name, launched.UID, session)))
@@ -457,12 +458,12 @@ func TestADispatcherRefusalFailsAndAnyOtherErrorLeavesTheOutcomeUnknown(t *testi
 	arguments := fmt.Sprintf(`{"sandbox": {"name": %q, "uid": %q}, "session_id": %q, "command_id": %q, "text": "hello"}`,
 		launched.Name, launched.UID, uuid.NewString(), uuid.NewString())
 	f.dispatcher.refuse(status.Error(codes.AlreadyExists, "command_id was used for other work"))
-	if kind := f.attempt(t, f.caller, contract.ActionSubmitInput, arguments).failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ID_REUSED {
+	if kind := f.attempt(t, f.caller, contract.ActionSubmitInput, arguments).Failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ID_REUSED {
 		t.Errorf("a refused submit_input failed %q, want id_reused", kind)
 	}
 	f.dispatcher.refuse(status.Error(codes.Unavailable, "dispatcher storage unavailable"))
-	if attempt := f.attempt(t, f.caller, contract.ActionSubmitInput, arguments); !errors.Is(attempt.err, worker.ErrOutcomeUnknown) {
-		t.Errorf("an unavailable Dispatcher ended the attempt %s, %v; want its outcome unknown", attempt.outcome.State, attempt.err)
+	if attempt := f.attempt(t, f.caller, contract.ActionSubmitInput, arguments); !errors.Is(attempt.Err, worker.ErrOutcomeUnknown) {
+		t.Errorf("an unavailable Dispatcher ended the attempt %s, %v; want its outcome unknown", attempt.Outcome.State, attempt.Err)
 	}
 }
 
@@ -475,7 +476,7 @@ func TestEnvironmentCreateUnavailableLeavesLaunchOutcomeUnknown(t *testing.T) {
 // What list_launch_presets answers copies into launch_sandbox's and create_session's arguments as it is.
 func TestThePresetsFillTheirActionsArguments(t *testing.T) {
 	f := newFixture(t)
-	listed := resultOf[PresetList](f.attempt(t, f.caller, contract.ActionListLaunchPresets, `{}`))
+	listed := executortest.Result[PresetList](f.attempt(t, f.caller, contract.ActionListLaunchPresets, `{}`))
 	preset, listedPreset := listed.Presets["test-preset"]
 	if !listedPreset || len(listed.Presets) != 1 {
 		t.Fatalf("list_launch_presets answered %v, want the test preset", listed)
@@ -493,12 +494,12 @@ func TestThePresetsFillTheirActionsArguments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	launched := resultOf[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, string(launchArguments))).Sandbox
+	launched := executortest.Result[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, string(launchArguments))).Sandbox
 	session, err := json.Marshal(map[string]any{"sandbox": launched, "session_id": uuid.NewString(), "spec": preset.CreateSession.Spec})
 	if err != nil {
 		t.Fatal(err)
 	}
-	resultOf[map[string]any](f.attempt(t, f.caller, contract.ActionCreateSession, string(session)))
+	executortest.Result[map[string]any](f.attempt(t, f.caller, contract.ActionCreateSession, string(session)))
 }
 
 func TestAnExecutorRefusesAPresetThatCannotFillItsActions(t *testing.T) {
