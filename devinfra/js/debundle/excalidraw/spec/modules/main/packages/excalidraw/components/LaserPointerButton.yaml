@@ -8,3 +8,9 @@ source_matches:
     bindings:
       - local: DEFAULT_SIZE
         name: laserPointerButtonDEFAULT_SIZE
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        LaserPointerButton = AST_CONTAINS_STRING("ToolIcon ToolIcon__LaserPointer"),
+        DECLARATORS_AFTER = null;
+    bindings: [LaserPointerButton]

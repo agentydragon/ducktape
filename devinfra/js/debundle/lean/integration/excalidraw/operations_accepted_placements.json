@@ -14,7 +14,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/hooks/uselibraryitemsvg",
-    "units": [1066]
+    "units": [1066, 1067]
   },
   {
     "chunk": "main",
@@ -24,7 +24,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/librarymenu",
-    "units": [1147]
+    "units": [1145, 1147]
   },
   {
     "chunk": "main",
@@ -104,7 +104,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/scene/scrollbars",
-    "units": [1242, 1243, 1244, 1246]
+    "units": [1242, 1243, 1244, 1245, 1246]
   },
   {
     "chunk": "main",
@@ -447,12 +447,12 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/searchmenu",
-    "units": [1333, 1337, 1339, 1340, 1341, 1342]
+    "units": [1333, 1335, 1336, 1337, 1339, 1340, 1341, 1342]
   },
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/actions",
-    "units": [1169, 1170]
+    "units": [1169, 1170, 1174]
   },
   {
     "chunk": "main",
@@ -462,7 +462,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/helpdialog",
-    "units": [1256, 1257]
+    "units": [1253, 1254, 1255, 1256, 1257, 1258, 1259]
   },
   {
     "chunk": "editor",
@@ -654,7 +654,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/colorpicker/colorpicker",
-    "units": [899]
+    "units": [899, 902]
   },
   {
     "chunk": "main",
@@ -664,7 +664,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/commandpalette/commandpalette",
-    "units": [1186, 1187, 1189]
+    "units": [1186, 1187, 1188, 1189]
   },
   {
     "chunk": "main",
@@ -684,7 +684,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/laserpointerbutton",
-    "units": [1349]
+    "units": [1349, 1350]
   },
   {
     "chunk": "main",
@@ -699,12 +699,12 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/magicbutton",
-    "units": [1513]
+    "units": [1513, 1514]
   },
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/penmodebutton",
-    "units": [1247]
+    "units": [1247, 1248]
   },
   {
     "chunk": "main",
@@ -759,7 +759,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/stats/index",
-    "units": [1433]
+    "units": [1433, 1435, 1437]
   },
   {
     "chunk": "main",
@@ -779,17 +779,17 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/tooltip",
-    "units": [958, 959, 960]
+    "units": [958, 959, 960, 961]
   },
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/trans",
-    "units": [1087, 1088, 1089, 1090]
+    "units": [1087, 1088, 1089, 1090, 1091, 1092, 1093]
   },
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/userlist",
-    "units": [1261, 1262, 1265]
+    "units": [1261, 1262, 1263, 1264, 1265]
   },
   {
     "chunk": "main",
@@ -819,7 +819,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/data/index",
-    "units": [980]
+    "units": [980, 981]
   },
   {
     "chunk": "main",
@@ -839,7 +839,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/hooks/usecopiedindicator",
-    "units": [1215]
+    "units": [1215, 1216]
   },
   {
     "chunk": "main",
@@ -1811,5 +1811,155 @@
     "chunk": "main",
     "owner": "packages/excalidraw/components/initializeapp/bootstrap",
     "units": [834]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/dropdownmenu/dropdownmenugroup",
+    "units": [912, 913]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/data/resave",
+    "units": [982]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/hooks/usecallbackrefstate",
+    "units": [1063]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/librarymenubrowsebutton",
+    "units": [1084, 1085]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/librarymenucontrolbuttons",
+    "units": [1086]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/dialogactionbutton",
+    "units": [1094, 1095]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/libraryunit",
+    "units": [1134]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/librarymenusection",
+    "units": [1137]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/button",
+    "units": [1152]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/popover",
+    "units": [1208]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/radiogroup",
+    "units": [1212]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/switch",
+    "units": [1213]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/hintviewer",
+    "units": [1236, 1237]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/pastechartdialog",
+    "units": [1251]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/card",
+    "units": [1267]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/helpbutton",
+    "units": [1270]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/sidebar/sidebartabtriggers",
+    "units": [1279]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/sidebar/sidebartabtrigger",
+    "units": [1281]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/sidebar/sidebartab",
+    "units": [1285]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/ttddialog/ttddialogpanels",
+    "units": [1355]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/ttddialog/ttddialogpanel",
+    "units": [1356]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/ttddialog/ttddialoginput",
+    "units": [1357]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/ttddialog/ttddialogoutput",
+    "units": [1358, 1359]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/ttddialog/ttddialogsubmitshortcut",
+    "units": [1360]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/ttddialog/ttddialogtabtriggers",
+    "units": [1368]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/ttddialog/ttddialogtabtrigger",
+    "units": [1370]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/ttddialog/ttddialogtab",
+    "units": [1372]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/svglayer",
+    "units": [1509]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/animated-trail",
+    "units": [1518]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/laser-trails",
+    "units": [1519]
   }
 ]

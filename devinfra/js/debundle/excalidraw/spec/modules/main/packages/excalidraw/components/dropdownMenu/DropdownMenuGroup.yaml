@@ -1,0 +1,6 @@
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        MenuGroup = AST_CONTAINS_STRING("dropdown-menu-group-title"),
+        DropdownMenuGroup_default = MenuGroup;
+    bindings: [MenuGroup, DropdownMenuGroup_default]

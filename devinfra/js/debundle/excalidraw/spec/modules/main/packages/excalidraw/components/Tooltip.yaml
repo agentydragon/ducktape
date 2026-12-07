@@ -17,3 +17,9 @@ source_matches:
     bindings:
       - local: updateTooltip
         name: updateTooltip
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        Tooltip = AST_CONTAINS_STRING("excalidraw-tooltip-wrapper"),
+        DECLARATORS_AFTER = null;
+    bindings: [Tooltip]

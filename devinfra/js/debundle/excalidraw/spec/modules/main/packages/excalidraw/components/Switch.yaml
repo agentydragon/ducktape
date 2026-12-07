@@ -1,0 +1,6 @@
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        Switch = AST_CONTAINS_STRING("Switch"),
+        DECLARATORS_AFTER = null;
+    bindings: [Switch]

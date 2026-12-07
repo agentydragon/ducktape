@@ -15,3 +15,9 @@ source_matches:
       };
     bindings:
       - isOverScrollBars
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getScrollBars = AST_CONTAINS_STRING("sat"),
+        DECLARATORS_AFTER = null;
+    bindings: [getScrollBars]

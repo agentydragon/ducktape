@@ -52,3 +52,10 @@ source_matches:
     bindings:
       - local: escapeSpecialCharacters
         name: escapeSpecialCharacters
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        ListItem = AST_CONTAINS_STRING("layer-ui__result-item"),
+        MatchListBase = AST_CONTAINS_STRING("layer-ui__search-result-container"),
+        DECLARATORS_AFTER = null;
+    bindings: [ListItem, MatchListBase]

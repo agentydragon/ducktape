@@ -5,3 +5,9 @@ source_matches:
     bindings:
       - local: prepareElementsForExport
         name: prepareElementsForExport
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        exportCanvas = AST_CONTAINS_STRING("alerts.cannotExportEmptyCanvas"),
+        DECLARATORS_AFTER = null;
+    bindings: [exportCanvas]

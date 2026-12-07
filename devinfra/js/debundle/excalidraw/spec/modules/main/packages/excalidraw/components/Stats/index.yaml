@@ -8,3 +8,12 @@ source_matches:
     bindings:
       - local: STATS_TIMEOUT
         name: STATS_TIMEOUT
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        StatsRow = AST_CONTAINS_STRING("exc-stats__row");
+    bindings: [StatsRow]
+
+  - match: |
+      var StatsRows = AST_CONTAINS_STRING("exc-stats__rows");
+    bindings: [StatsRows]

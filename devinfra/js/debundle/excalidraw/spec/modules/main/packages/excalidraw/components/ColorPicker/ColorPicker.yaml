@@ -5,3 +5,9 @@ source_matches:
     bindings:
       - local: isValidColor
         name: isValidColor
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        ColorPickerTrigger = AST_CONTAINS_STRING("color-picker__button active-color properties-trigger"),
+        DECLARATORS_AFTER = null;
+    bindings: [ColorPickerTrigger]

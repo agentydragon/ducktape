@@ -8,3 +8,9 @@ source_matches:
     bindings:
       - local: DEFAULT_SIZE
         name: penModeButtonDEFAULT_SIZE
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        PenModeButton = AST_CONTAINS_STRING("ToolIcon ToolIcon__penMode"),
+        DECLARATORS_AFTER = null;
+    bindings: [PenModeButton]
