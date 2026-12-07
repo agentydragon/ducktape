@@ -923,6 +923,39 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_ordinary_enum",
+    srcs = ["EsmSplit/CoreJS/OrdinaryEnum.lean"],
+    deps = [
+        ":corejs_fresh_enum",
+        ":corejs_guarded_property_write",
+        ":corejs_ready_completion",
+    ],
+)
+
+lean_library(
+    name = "corejs_ordinary_enum_move",
+    srcs = ["EsmSplit/CoreJS/OrdinaryEnumMove.lean"],
+    deps = [
+        ":corejs_ordinary_enum",
+        ":corejs_throw_pivot",
+    ],
+)
+
+lean_proof_test(
+    name = "ordinary_enum_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.OrdinaryEnum",
+        "EsmSplit.CoreJS.OrdinaryEnumMove",
+    ],
+    required_theorems = [
+        "CoreJS.OrdinaryEnum.evalBody",
+        "CoreJS.OrdinaryEnum.evalFactory",
+        "CoreJS.OrdinaryEnum.Site.agrees",
+    ],
+    deps = [":corejs_ordinary_enum_move"],
+)
+
+lean_library(
     name = "corejs_fresh_property_write",
     srcs = ["EsmSplit/CoreJS/FreshPropertyWrite.lean"],
     deps = [
