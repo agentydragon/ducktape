@@ -1,6 +1,10 @@
 # Source: @radix-ui/react-popover/src/popover.tsx (1.1.6).
 source_matches:
   - match: |
+      var popoverReact = toESM(requireReact(),1);
+      function composeEventHandlers(originalEventHandler,ourEventHandler,{checkForDefaultPrevented:checkForDefaultPrevented=!0}={}){ return function(event){if(originalEventHandler?.(event),checkForDefaultPrevented===!1||!event.defaultPrevented)return ourEventHandler?.(event)} }
+    bindings: [popoverReact]
+  - match: |
       var import_jsx_runtime = toESM(N(), 1),
         POPOVER_NAME = "Popover",
         [createPopoverContext, createPopoverScope] = externalCreateContextScope(POPOVER_NAME, [

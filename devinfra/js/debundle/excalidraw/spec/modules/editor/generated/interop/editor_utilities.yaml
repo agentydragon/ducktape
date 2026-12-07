@@ -1,0 +1,9 @@
+# Esbuild namespace wrappers for the imports at scene/Scene.ts and utils.ts.
+source_matches:
+  - match: |
+      var sceneThrottleNamespace = toESM(requireThrottle()),
+        promisePoolNamespace = toESM(requirePromisePool());
+      function getStrokeRadius(e, t, u, x = (h) => h) {
+        STMT_LIST;
+      }
+    bindings: [sceneThrottleNamespace, promisePoolNamespace]

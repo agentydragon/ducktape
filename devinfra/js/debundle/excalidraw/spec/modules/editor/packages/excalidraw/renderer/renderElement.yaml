@@ -80,3 +80,11 @@ source_matches:
     bindings:
       - local: getSvgPathFromStroke
         name: rendererGetSvgPathFromStroke
+
+  - match: |
+      function getFreeDrawSvgPath(element) {
+        let inputPoints = element.simulatePressure ? element.points : EXPR,
+          options = EXPR;
+        return rendererGetSvgPathFromStroke(getStroke(inputPoints, options));
+      }
+    bindings: [getFreeDrawSvgPath]

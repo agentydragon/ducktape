@@ -30,3 +30,37 @@ source_matches:
   - match: |
       var getLineWidth = (text,font)=>(textMetricsProvider||(textMetricsProvider=new CanvasTextMetricsProvider),textMetricsProvider.getLineWidth(text,font));
     bindings: [getLineWidth, textMetricsProvider, CanvasTextMetricsProvider]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        measureText = (text, font, lineHeight) => {
+          STMT_LIST;
+        },
+        DUMMY_TEXT = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".toLocaleUpperCase(),
+        getApproxMinLineWidth = (font, lineHeight) => {
+          STMT_LIST;
+        },
+        getMinTextElementWidth = (font, lineHeight) => EXPR,
+        isMeasureTextSupported = () => EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [measureText, DUMMY_TEXT, getApproxMinLineWidth, isMeasureTextSupported]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        CanvasTextMetricsProvider = AST_CONTAINS_STRING("canvas"),
+        getLineWidth = (text, font) => (
+          textMetricsProvider || (textMetricsProvider = new CanvasTextMetricsProvider()),
+          textMetricsProvider.getLineWidth(text, font)
+        ),
+        getTextWidth = (text, font) => {
+          STMT_LIST;
+        },
+        getTextHeight = (text, fontSize, lineHeight) => {
+          STMT_LIST;
+        },
+        charWidth = EXPR,
+        getMaxCharWidth = (font) => {
+          STMT_LIST;
+        },
+        DECLARATORS_AFTER = null;
+    bindings: [getTextWidth, getTextHeight, charWidth, getMaxCharWidth]

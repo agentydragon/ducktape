@@ -6,3 +6,20 @@ source_matches:
         fileOpen = AST_CONTAINS_STRING("jpg"),
         DECLARATORS_AFTER = null;
     bindings: [INPUT_CHANGE_INTERVAL_MS]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        fileOpen = AST_CONTAINS_STRING(".jpeg"),
+        fileSave = (blob, opts) =>
+          save(
+            blob,
+            {
+              fileName: `${opts.name}.${opts.extension}`,
+              description: opts.description,
+              extensions: [`.${opts.extension}`],
+              mimeTypes: opts.mimeTypes,
+            },
+            opts.fileHandle,
+          ),
+        DECLARATORS_AFTER = null;
+    bindings: [{ local: fileOpen, name: openExcalidrawFile }, { local: fileSave, name: saveExcalidrawFile }]

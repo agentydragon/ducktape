@@ -22,27 +22,43 @@ import_order:
     - vendor/react/jsx_runtime
     - vendor/braintree/sanitize_url/dist/index
     - packages/excalidraw/data/image
-    - packages/excalidraw/scene/export
-    - packages/excalidraw/renderer/helpers
-    - packages/excalidraw/element/embeddable
-    - packages/excalidraw/data/url
-    - packages/excalidraw/constants
+    - vendor/pako/dist/pako.esm
+    - vendor/open-color/open-color
+    - vendor/nanoid/index.browser
+    - generated/interop/editor_utilities
+    - vendor/perfect-freehand/dist/esm/index
+    - generated/interop/editor_react
+    - vendor/points_on_curve/lib/index
+    - generated/interop/editor_url
+    - vendor/fractional-indexing/src/index
+    - vendor/browser_fs_access/dist/index
     - packages/excalidraw/colors
-    - packages/excalidraw/keys
-    - packages/excalidraw/charts
-    - packages/math/vector
+    - packages/excalidraw/constants
+    - packages/excalidraw/appstate
     - packages/math/utils
+    - packages/math/angle
+    - packages/math/vector
     - packages/math/point
     - packages/math/line
     - packages/math/segment
     - packages/math/rectangle
     - packages/math/curve
     - packages/math/polygon
-    - packages/math/ellipse
-    - packages/math/triangle
     - packages/math/range
-    - packages/excalidraw/emitter
+    - packages/math/triangle
+    - packages/excalidraw/utils
     - packages/excalidraw/element/typechecks
+    - packages/excalidraw/element/textmeasurements
+    - packages/excalidraw/element/textwrapping
+    - packages/excalidraw/scene/shapecache
+    - packages/excalidraw/components/icons
+    - packages/excalidraw/scene/export
+    - packages/excalidraw/renderer/helpers
+    - packages/excalidraw/element/embeddable
+    - packages/excalidraw/keys
+    - packages/excalidraw/charts
+    - packages/math/ellipse
+    - packages/excalidraw/emitter
     - packages/excalidraw/clipboard
     - packages/excalidraw/scene/shape
     - packages/utils/geometry/shape
@@ -54,12 +70,10 @@ import_order:
     - packages/excalidraw/data/blob
     - packages/excalidraw/data/encode
     - packages/excalidraw/renderer/renderelement
-    - packages/math/angle
     - packages/excalidraw/renderer/staticscene
     - packages/excalidraw/renderer/staticsvgscene
     - packages/excalidraw/groups
     - packages/excalidraw/scene/comparisons
-    - packages/excalidraw/element/textmeasurements
     - packages/excalidraw/element/newelement
     - packages/excalidraw/element/resizetest
     - packages/excalidraw/element/cropelement
@@ -81,16 +95,6 @@ import_order:
     - packages/excalidraw/frame
     - packages/excalidraw/element/showselectedshapeactions
     - packages/excalidraw/element/elementlink
-    - vendor/open-color/open-color
-    - vendor/nanoid/index.browser
-    - vendor/perfect-freehand/dist/esm/index
-    - vendor/points_on_curve/lib/index
-    - vendor/fractional-indexing/src/index
-    - packages/excalidraw/appstate
-    - packages/excalidraw/utils
-    - packages/excalidraw/element/textwrapping
-    - packages/excalidraw/scene/shapecache
-    - packages/excalidraw/components/icons
     - packages/excalidraw/workers
     - packages/excalidraw/subset/subset-main
     - packages/excalidraw/fonts/cascadia/index
@@ -119,7 +123,7 @@ import_order:
     - packages/excalidraw/element/resizeelements
     - packages/excalidraw/element/dragelements
     - packages/excalidraw/element/index
-    - vendor/pako/dist/pako.esm
+    - packages/excalidraw/data/url
   main:
     - vendor/react-dom/cjs/react-dom.production
     - vendor/react-dom/index
@@ -153,8 +157,20 @@ import_order:
     - packages/excalidraw/components/buttoniconselect
     - packages/excalidraw/components/colorpicker/toppicks
     - packages/excalidraw/components/buttonseparator
-    - packages/excalidraw/components/colorpicker/picker
+    - generated/interop/color_picker
+    - packages/excalidraw/components/colorpicker/hotkeylabel
     - packages/excalidraw/components/colorpicker/shadelist
+    - packages/excalidraw/components/colorpicker/pickercolorlist
+    - packages/excalidraw/components/colorpicker/customcolorlist
+    - packages/excalidraw/components/colorpicker/pickerheading
+    - packages/excalidraw/components/colorpicker/picker
+    - vendor/radix_ui/react_popover/v1_1_6/src/popover
+    - vendor/radix_ui/primitive/v1_1_1/src/primitive
+    - vendor/radix_ui/react_compose_refs/v1_1_1/src/composerefs
+    - vendor/radix_ui/react_context/v1_1_1/src/createcontext
+    - vendor/radix_ui/react_dismissable_layer/v1_1_5/src/dismissable_layer
+    - vendor/radix_ui/react_primitive/v2_0_2/src/primitive
+    - vendor/radix_ui/react_slot/v1_1_2/src/slot
     - packages/excalidraw/renderer/rendersnaps
     - vendor/zustand/esm/vanilla
     - packages/excalidraw/zindex
@@ -236,11 +252,6 @@ import_order:
     - packages/excalidraw/components/magicbutton
     - packages/excalidraw/element/textwysiwyg
     - packages/excalidraw/polyfill
-    - vendor/radix_ui/primitive/v1_1_1/src/primitive
-    - vendor/radix_ui/react_compose_refs/v1_1_1/src/composerefs
-    - vendor/radix_ui/react_slot/v1_1_2/src/slot
-    - vendor/radix_ui/react_primitive/v2_0_2/src/primitive
-    - vendor/radix_ui/react_dismissable_layer/v1_1_5/src/dismissable_layer
     - vendor/radix_ui/react_focus_guards/v1_1_1/src/focusguards
     - vendor/radix_ui/react_focus_scope/v1_1_2/src/focus_scope
     - vendor/floating_ui/utils/dist/floating_ui.utils
@@ -265,7 +276,6 @@ import_order:
     - vendor/react_remove_scroll_bar/dist/es2015/component
     - vendor/react_remove_scroll/dist/es2015/handlescroll
     - vendor/react_remove_scroll/dist/es2015/sideeffect
-    - vendor/radix_ui/react_popover/v1_1_6/src/popover
     - vendor/zustand/esm/index
     - vendor/babel/runtime/helpers/esm/extends
     - vendor/radix_ui/primitive/v1_0_0/src/primitive
