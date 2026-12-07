@@ -238,6 +238,28 @@ js_test(
 )
 
 test_runner(
+    name = "object_assign_test_runner",
+    src = "ObjectAssignTest.lean",
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_object_assign",
+        "//devinfra/js/debundle/lean:estree_decode",
+        "//devinfra/js/debundle/lean:estree_units",
+    ],
+)
+
+js_test(
+    name = "object_assign_differential_test",
+    data = [
+        ":object_assign_test_runner",
+        "//devinfra/js/debundle/lean/translation:parser",
+    ],
+    entry_point = "object_assign_differential_test.mjs",
+    env = {"OBJECT_ASSIGN_TEST": "$(rootpath :object_assign_test_runner)"},
+)
+
+test_runner(
     name = "global_env_test_runner",
     src = "GlobalEnvTest.lean",
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],
