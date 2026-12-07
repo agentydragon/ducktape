@@ -1,5 +1,9 @@
 # Agentplane frontend
 
+## Agent messages
+
+Links in agent-written Markdown open in a new tab or window, leaving the thread open.
+
 ## Service responses
 
 Action, MCP linkage, and Connection adapters use the generated protobuf readers. Unknown numeric MCP

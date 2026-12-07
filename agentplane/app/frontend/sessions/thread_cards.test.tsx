@@ -574,10 +574,14 @@ describe("EntityCard", () => {
           textRef: reference("test-reply", ThreadPayloadField.TEXT),
         },
       }),
-      { "test-reply:text": PROSE }
+      { "test-reply:text": `${PROSE}\n\n[Source](https://example.test/source)` }
     );
     expect(container.querySelector(".ui-markdown strong")?.textContent).toBe("every");
     expect(container.querySelector(".ui-markdown li")?.textContent).toBe("first");
+    const link = container.querySelector(".ui-markdown a");
+    expect(link?.getAttribute("href")).toBe("https://example.test/source");
+    expect(link?.getAttribute("target")).toBe("_blank");
+    expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
   });
 
   it("renders the operator's input as typed, not as Markdown", async () => {
