@@ -690,6 +690,16 @@ js_test(
 )
 
 js_test(
+    name = "object_freeze_test",
+    data = [
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "object_freeze_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "fresh_symbol_test",
     data = [
         "fixtures/fresh_symbol/consumer.mjs",

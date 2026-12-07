@@ -1338,6 +1338,39 @@ def arrayIsArray : Val → M W Val
   | .host name => unknown s!"cannot determine the array brand of host value {name}"
   | _ => pure (.bool false)
 
+/-- SetIntegrityLevel(frozen) retains the value or accessor functions and the
+enumerable flag of each own property. -/
+def Property.freeze : Property → Property
+  | .data v _ enumerable _ => .data v false enumerable false
+  | .accessor g s enumerable _ => .accessor g s enumerable false
+  | .named name _ enumerable _ => .named name false enumerable false
+
+def Obj.freeze (o : Obj) : Obj :=
+  {o with frozen := true, props := o.props.map fun (key, p) => (key, p.freeze)}
+
+theorem Obj.withWrite_freeze (o : Obj) : Obj.withWrite Obj.freeze o = o.freeze := by
+  have same (p : Property) : p.freeze.enumerable = p.enumerable := by cases p <;> rfl
+  have shape : o.freeze.forInShape = o.forInShape := by
+    simp [Obj.freeze, Obj.forInShape, List.map_map, Function.comp_def, same]
+  unfold Obj.withWrite
+  cases h : o.forInRevision with
+  | none => rfl
+  | some revision =>
+    have proto : o.freeze.proto = o.proto := rfl
+    simp only [proto, shape, bne_self_eq_false, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
+    cases o
+    simp_all [Obj.freeze]
+
+/-- Ordinary modeled objects keep their address. A primitive is already
+frozen. Opaque objects may be proxies and stay on the host-call route. -/
+def objectFreeze (arg : Val) : M W Val := do
+  match arg with
+  | .obj a =>
+    writeObj a Obj.freeze
+    pure arg
+  | .host _ | .error .. => unknown "Object.freeze requires the opaque object's internal methods"
+  | _ => pure arg
+
 /-- Dispatch collection methods, RegExp replacement, and calls to a primitive world step. -/
 def hostCallRemaining (name : String) (this : Val) (args : List Val) : M W Val :=
   if name == "Set.prototype.add" then setAdd this (args.headD .undef)
@@ -1366,6 +1399,7 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == "intrinsic.Array" then constructArray args
   else if name == "intrinsic.Array.isArray" then arrayIsArray (args.headD .undef)
   else if name == "intrinsic.RegExp" then constructRegExp args
+  else if name == "intrinsic.Object.freeze" then objectFreeze (args.headD .undef)
   else hostCallRemaining name this args
 
 /-- Does `hostCall` answer this call itself? A call of any other host value is a conversation with the world
@@ -1376,6 +1410,7 @@ def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
     name == "intrinsic.Array" ||
     (name == "intrinsic.Array.isArray" && !(args.headD .undef matches .host _)) ||
     name == "intrinsic.RegExp" ||
+    (name == "intrinsic.Object.freeze" && !(args.headD .undef matches .host _ | .error ..)) ||
     (name == "Set.prototype.add" && !(this matches .host _) && (args.headD .undef).primitive?.isSome) ||
     (["Set.prototype.has", "get Set.prototype.size", "Map.prototype.get", "Map.prototype.set"].contains name &&
       !(this matches .host _)) ||
@@ -1974,7 +2009,7 @@ def observeHostIn (name key : String) : M W Val := fun s =>
 modeled intrinsic prototypes validate the handle and return a heap object. -/
 def observedHostProperty (owner key : String) : Bool :=
   owner == "window" || owner.startsWith "window." || (owner == "intrinsic.Array" && key != "prototype") ||
-    (owner == "intrinsic.Object" && key == "defineProperty") ||
+    (owner == "intrinsic.Object" && (key == "defineProperty" || key == "freeze")) ||
     (owner == "intrinsic.Symbol" && (key == "for" || key == "keyFor"))
 
 /-- A well-known symbol read from the intrinsic `Symbol`. One in every realm needs no host

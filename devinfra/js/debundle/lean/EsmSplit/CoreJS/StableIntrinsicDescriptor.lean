@@ -25,6 +25,11 @@ are premised; what a call of the intrinsic returns is ECMAScript semantics (`sym
 def unreplacedSymbol : StableIntrinsic :=
   ⟨"unreplaced-Symbol", "Symbol", "intrinsic.Symbol", "for", .identity "intrinsic.Symbol.for"⟩
 
+/-- The writable Object.freeze method and the ambient Object binding both
+retain their intrinsic identities throughout initialization. -/
+def objectFreeze : StableIntrinsic :=
+  ⟨"native-object-freeze", "Object", "intrinsic.Object", "freeze", .identity "intrinsic.Object.freeze"⟩
+
 def objectDefineProperty : StableIntrinsic :=
   ⟨"Object.defineProperty", "Object", "intrinsic.Object", "defineProperty",
     .identity "intrinsic.Object.defineProperty"⟩
