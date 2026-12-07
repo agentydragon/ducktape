@@ -88,8 +88,8 @@ includes `chunk_imports` in the chunk's placement row only when declared.
 
 The transform pipeline rejects these declarations. Module YAML `imports:`
 requires a nonempty list. Both declaration sites reject repeated entries
-and unknown keys. The [Lean operations checker](lean/operations/README.md#import-order)
-verifies dependency coverage and evaluation order.
+and unknown keys. The Lean operations checker verifies dependency coverage and
+evaluation order. [Operations import order](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/lean/operations/README.md#import-order)
 
 ## Unassigned source
 
