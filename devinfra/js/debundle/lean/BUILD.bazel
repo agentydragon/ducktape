@@ -953,6 +953,7 @@ lean_proof_test(
     ],
     required_theorems = [
         "CoreJS.OrdinaryEnum.evalBody",
+        "CoreJS.OrdinaryEnum.evalBody_short",
         "CoreJS.OrdinaryEnum.evalFactory",
         "CoreJS.OrdinaryEnum.Site.agrees",
     ],

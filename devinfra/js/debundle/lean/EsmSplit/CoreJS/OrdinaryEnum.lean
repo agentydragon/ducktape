@@ -9,32 +9,39 @@ lowering balances long comma sequences, so the proof follows that tree. -/
 inductive Body where
   | receiver
   | field (key : String) (value : JSString)
+  | numeric (key : String) (value : Float)
   | seq (left right : Body)
 
 def Body.expr (param : Name) : Body → Expr
   | .receiver => .var param
   | .field key value => .assign (.member (.var param) (.str (.text key))) (.str value)
+  | .numeric key value => .assign (.member (.var param)
+      (.assign (.member (.var param) (.str (.text key))) (.num value))) (.str (.text key))
   | .seq left right => .seq (left.expr param) (right.expr param)
 
 def Body.keys : Body → List String
   | .receiver => []
   | .field key _ => [key]
+  | .numeric key value => [key, Num.toString value]
   | .seq left right => left.keys ++ right.keys
 
 def Body.depth : Body → Nat
   | .receiver => 1
   | .field .. => 3
+  | .numeric .. => 5
   | .seq left right => max left.depth right.depth + 1
 
 def Body.result (a : Addr) : Body → Val
   | .receiver => .obj a
   | .field _ value => .str value
+  | .numeric key _ => .str (.text key)
   | .seq _ right => right.result a
 
 /-- The exact writes in source order, including CoreJS's enumeration revision. -/
 def Body.update (a : Addr) : Body → State w → State w
   | .receiver, s => s
   | .field key value, s => s.withOwnData a key (.str value)
+  | .numeric key value, s => (s.withOwnData a key (.num value)).withOwnData a (Num.toString value) (.str key)
   | .seq left right, s => right.update a (left.update a s)
 
 /-- Only these first-written keys must be absent, on this receiver and its
@@ -48,9 +55,9 @@ structure OpenKeys (s : State w) (a c : Addr) (keys : List String) : Prop where
     ∀ key ∈ keys, p.props.lookup (.str key) = none
 
 private theorem write {s : State w} {a c : Addr} {key : String} {rest : List String}
-    (h : OpenKeys s a c (key :: rest)) (distinct : key ∉ rest) (v : JSString) (call : Call w) :
-    setProp call (.obj a) (.str (.text key)) (.str v) s = .ok () (s.withOwnData a key (.str v)) ∧
-      OpenKeys (s.withOwnData a key (.str v)) a c rest := by
+    (h : OpenKeys s a c (key :: rest)) (distinct : key ∉ rest) (v : Val) (call : Call w) :
+    setProp call (.obj a) (.str (.text key)) v s = .ok () (s.withOwnData a key v) ∧
+      OpenKeys (s.withOwnData a key v) a c rest := by
   obtain ⟨cell, region, ⟨o, obj, parent, frozen, array, own⟩, ⟨p, proto, root, inherited⟩⟩ := h
   have absent : hasProp (.str key) (.obj a) s = .ok (.bool false) s := by
     change Res.ok (Val.bool (findProp s s.objectCount a (.str key)).isSome) s = _
@@ -58,10 +65,10 @@ private theorem write {s : State w} {a c : Addr} {key : String} {rest : List Str
     | 0 => rfl
     | 1 => simp [findProp, obj, own _ List.mem_cons_self, parent]
     | n + 2 => simp [findProp, obj, own _ List.mem_cons_self, parent, proto, inherited _ List.mem_cons_self, root]
-  refine ⟨setProp_after_absent obj array frozen (World.sealedBy_of_region region) absent call (.str v)
+  refine ⟨setProp_after_absent obj array frozen (World.sealedBy_of_region region) absent call v
     (State.rootWriteViolation_of_region region _), ?_⟩
-  let insert := fun o : Obj => { o with props := setOwn o.props (.str key) (.data (.str v) true true true) }
-  have modified : modifyObj a (Obj.withWrite insert) s = .ok () (s.withOwnData a key (.str v)) := rfl
+  let insert := fun o : Obj => { o with props := setOwn o.props (.str key) (.data v true true true) }
+  have modified : modifyObj a (Obj.withWrite insert) s = .ok () (s.withOwnData a key v) := rfl
   have self := modifyObj_self obj modified
   have other : objectProto ≠ a := fun eq => region (eq ▸ rfl)
   refine ⟨cell, region, ⟨_, self, ?_, by simpa [insert] using frozen, by simpa [insert] using array, ?_⟩,
@@ -73,7 +80,19 @@ private theorem write {s : State w} {a c : Addr} {key : String} {rest : List Str
     simp only [Obj.withWrite_props, insert, lookup_setOwn_ne ne]
     exact own _ (List.mem_cons_of_mem _ mem)
 
-/-- Evaluate a parsed string enum's comma tree on the actual receiver. Each
+private theorem evalField (env : Env) (param key : String) (a : Addr) (s t : State w)
+    (k : Nat) (rhs : Expr) (v : Val) (read : readVar env param s = .ok (.obj a) s)
+    (literal : evalExpr (k + 2) env rhs s = .ok v s)
+    (step : setProp (callFn (k + 2)) (.obj a) (.str key) v s = .ok () t) :
+    evalExpr (k + 3) env (.assign (.member (.var param) (.str (.text key))) rhs) s = .ok v t := by
+  have target : evalTarget (k + 2) env (.member (.var param) (.str (.text key))) s =
+      .ok (.prop (.obj a) (.str (.text key))) s := by
+    rw [evalTarget]; simp only [M.bind_apply, evalExpr, read]; rfl
+  rw [evalExpr]
+  simp only [M.bind_apply, target, literal, putRef, step]
+  rfl
+
+/-- Evaluate a parsed enum's comma tree on the actual receiver. Each
 write installs ordinary data, and the final operand supplies the result.
 Every suffix key remains available for the next subtree. -/
 theorem evalBody (b : Body) (env : Env) (param : Name) {c a : Addr}
@@ -93,19 +112,31 @@ theorem evalBody (b : Body) (env : Env) (param : Name) {c a : Addr}
   | field key value =>
     obtain ⟨k, rfl⟩ : ∃ k, n = k + 3 := ⟨n - 3, by change 3 ≤ n at enough; omega⟩
     have ne := (List.nodup_cons.mp (show (key :: rest).Nodup from distinct)).1
-    obtain ⟨step, post⟩ := write keys ne value (callFn (k + 2))
+    obtain ⟨step, post⟩ := write keys ne (.str value) (callFn (k + 2))
     refine ⟨?_, post⟩
     have read : readVar env param s = .ok (.obj a) s := by
       simp [readVar, lk, M.bind_apply, getState, keys.cell]; rfl
-    have target : evalTarget (k + 2) env (.member (.var param) (.str (.text key))) s =
-        .ok (.prop (.obj a) (.str (.text key))) s := by
-      rw [evalTarget]
-      simp only [M.bind_apply, evalExpr, read]; rfl
+    exact evalField env param key a s _ k _ (.str value) read rfl step
+  | numeric key value =>
+    obtain ⟨k, rfl⟩ : ∃ k, n = k + 5 := ⟨n - 5, by change 5 ≤ n at enough; omega⟩
+    change (key :: Num.toString value :: rest).Nodup at distinct
+    obtain ⟨first, remaining⟩ := List.nodup_cons.mp distinct
+    obtain ⟨forward, kept⟩ := write keys first (.num value) (callFn (k + 2))
+    obtain ⟨reverse, post⟩ := write kept (List.nodup_cons.mp remaining).1 (.str key) (callFn (k + 4))
+    refine ⟨?_, post⟩
+    have read : readVar env param s = .ok (.obj a) s := by
+      simp [readVar, lk, M.bind_apply, getState, keys.cell]; rfl
+    have inner := evalField env param key a s _ k (.num value) (.num value) read rfl forward
+    have base : evalExpr (k + 3) env (.var param) s = .ok (.obj a) s := read
+    have target : evalTarget (k + 4) env (.member (.var param)
+        (.assign (.member (.var param) (.str (.text key))) (.num value))) s =
+        .ok (.prop (.obj a) (.num value)) (s.withOwnData a key (.num value)) := by
+      rw [evalTarget]; simp only [M.bind_apply, base, inner]; rfl
     rw [Body.expr, evalExpr]
     simp only [M.bind_apply, target, evalExpr, M.pure_bind, putRef]
-    change ((setProp (callFn (k + 2)) (.obj a) (.str (.text key)) (.str value) >>= fun _ =>
-      pure (Val.str value)) s) = _
-    simp only [M.bind_apply, step]; rfl
+    change ((setProp (callFn (k + 4)) (.obj a) (.str (Num.toString value)) (.str key) >>= fun _ =>
+      pure (Val.str key)) (s.withOwnData a key (.num value))) = _
+    simp only [M.bind_apply, reverse]; rfl
   | seq left right ihLeft ihRight =>
     cases n with
     | zero => cases enough
@@ -117,7 +148,7 @@ theorem evalBody (b : Body) (env : Env) (param : Name) {c a : Addr}
       obtain ⟨r, final⟩ := ihRight n (by omega) _ rest kept tail
       exact ⟨by simp only [Body.expr, evalExpr, M.bind_apply, l, r, Body.result, Body.update], final⟩
 
-private theorem evalBody_short (b : Body) (env : Env) (param : Name) {c a : Addr}
+theorem evalBody_short (b : Body) (env : Env) (param : Name) {c a : Addr}
     (lk : env.vars.lookup param = some c) (n : Nat) (short : n < b.depth)
     (s : State w) (rest : List String) (keys : OpenKeys s a c (b.keys ++ rest))
     (distinct : (b.keys ++ rest).Nodup) : evalExpr n env (b.expr param) s = .fuel := by
@@ -128,6 +159,14 @@ private theorem evalBody_short (b : Body) (env : Env) (param : Name) {c a : Addr
     match n with
     | 0 | 1 | 2 => rfl
     | _ + 3 => omega
+  | numeric key value =>
+    change n < 5 at short
+    have read : readVar env param s = .ok (.obj a) s := by
+      simp [readVar, lk, M.bind_apply, getState, keys.cell]; rfl
+    match n with
+    | 0 | 1 | 2 => rfl
+    | 3 | 4 => simp only [Body.expr, evalExpr, evalTarget, M.bind_apply, read]; rfl
+    | _ + 5 => omega
   | seq left right ihLeft ihRight =>
     cases n with
     | zero => rfl
@@ -148,6 +187,10 @@ def body? (param : Name) : (e : Expr) → Option ((b : Body) ×' e = b.expr para
   | .var x => if h : x = param then some ⟨.receiver, by cases h; rfl⟩ else none
   | .assign (.member (.var x) (.str (.text key))) (.str value) =>
     if h : x = param then some ⟨.field key value, by cases h; rfl⟩ else none
+  | .assign (.member (.var x) (.assign (.member (.var y) (.str (.text key))) (.num value))) (.str (.text name)) =>
+    if h : x = param ∧ y = param ∧ name = key then
+      some ⟨.numeric key value, by obtain ⟨rfl, rfl, rfl⟩ := h; rfl⟩
+    else none
   | .seq left right => do
     let ⟨l, le⟩ ← body? param left
     let ⟨r, re⟩ ← body? param right
@@ -156,14 +199,14 @@ def body? (param : Name) : (e : Expr) → Option ((b : Body) ×' e = b.expr para
 
 def Body.returnsReceiver : Body → Bool
   | .receiver => true
-  | .field .. => false
+  | .field .. | .numeric .. => false
   | .seq _ right => right.returnsReceiver
 
 theorem Body.result_of_receiver (b : Body) (h : b.returnsReceiver = true) (a : Addr) :
     b.result a = .obj a := by
   induction b with
   | receiver => rfl
-  | field => cases h
+  | field | numeric => cases h
   | seq _ _ _ ih => exact ih h
 
 def factory (display : DisplayName) (param : Name) (b : Body) : Func :=
@@ -285,6 +328,10 @@ private theorem update_local (b : Body) {a : Addr} (own : a.region = r) :
   induction b with
   | receiver => exact local_pure ()
   | field key v => exact local_modifyObj own _
+  | numeric key value =>
+    change Local r R ((modifyState (fun s => s.withOwnData a key (.num value)) : M w Unit) >>= fun _ =>
+      modifyState (fun s => s.withOwnData a (Num.toString value) (.str key)))
+    exact (local_modifyObj own _).bind' fun _ => local_modifyObj own _
   | seq left right hl hr =>
     change Local r R ((modifyState (left.update a) : M w Unit) >>= fun _ => modifyState (right.update a))
     exact hl.bind' fun _ => hr
@@ -300,7 +347,7 @@ theorem replay_local (env : Env) (display : DisplayName) (param : Name) (b : Bod
 private theorem Body.update_cells (b : Body) (a : Addr) (s : State w) :
     (b.update a s).cells = s.cells := by
   induction b generalizing s with
-  | receiver | field => rfl
+  | receiver | field | numeric => rfl
   | seq _ _ hl hr => exact (hr _).trans (hl _)
 
 theorem replay_completes (env : Env) (display : DisplayName) (param : Name) (b : Body)
