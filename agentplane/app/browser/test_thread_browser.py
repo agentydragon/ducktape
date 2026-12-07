@@ -2629,7 +2629,10 @@ async def test_ahead_snapshot_is_not_a_thread_or_effective_model(thread_browser:
     page = thread_browser.page
     await expect(page.get_by_role("status")).to_have_text("Loading thread…")
     await expect(page.locator('[aria-label="Model"]:enabled')).to_have_count(0)
-    await expect(page.locator("textarea:enabled")).to_have_count(0)
+    composer = message_composer(page)
+    await expect(composer).to_be_editable()
+    await composer.fill("Draft while the thread loads")
+    await expect(page.get_by_role("button", name="Send", exact=True)).to_be_disabled()
     await expect(page.locator('[aria-label="Interrupt"]:enabled')).to_have_count(0)
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(0)
     (thread,) = await thread_browser.store.list_threads(sandbox=SANDBOX)
@@ -2640,7 +2643,7 @@ async def test_ahead_snapshot_is_not_a_thread_or_effective_model(thread_browser:
     await expect(page.get_by_role("status")).to_have_count(0)
     await expect(page.get_by_role("combobox", name="Model", exact=True)).to_have_value("Test Model Before")
     await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_enabled()
-    await expect(message_composer(page)).to_be_enabled()
+    await expect(composer).to_have_value("Draft while the thread loads")
     await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_enabled()
     assert await thread_browser.event_logs.events(thread.id, limit=100) == thread_browser.source.entries
 
