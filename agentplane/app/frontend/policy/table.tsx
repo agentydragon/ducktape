@@ -220,6 +220,7 @@ export function BindingsTable({
                     withArrow
                     multiline
                     w={340}
+                    disabled={selected}
                     events={{ hover: true, focus: true, touch: false }}
                   >
                     <Button

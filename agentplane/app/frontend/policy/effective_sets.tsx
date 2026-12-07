@@ -138,6 +138,7 @@ export function EffectivePolicySets({ bindings, sets }: { bindings: PolicyBindin
                     withArrow
                     multiline
                     w={360}
+                    disabled={selected}
                     events={{ hover: true, focus: true, touch: false }}
                   >
                     <Button

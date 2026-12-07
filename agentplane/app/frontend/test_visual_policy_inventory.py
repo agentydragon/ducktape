@@ -16,6 +16,7 @@ async def _open_policy_set(section: Locator, name: str) -> Locator:
     await section.get_by_role("button", name=name, exact=True).first.click()
     details = section.get_by_role("region", name=f"Rules for {name}")
     await expect(details).to_be_visible()
+    await expect(section.page.get_by_role("tooltip")).to_have_count(0)
     await details.scroll_into_view_if_needed()
     return details
 
