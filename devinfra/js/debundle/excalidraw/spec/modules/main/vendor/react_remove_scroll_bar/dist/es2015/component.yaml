@@ -1,0 +1,16 @@
+# Published module: react-remove-scroll-bar/dist/es2015/component.js.
+source_matches:
+  - match: |
+      var Style = styleSingleton(),
+        lockAttribute = "data-scroll-locked",
+        getStyles = AST_CONTAINS_STRING("margin"),
+        getCurrentUseCounter = function () {
+          var counter = parseInt(document.body.getAttribute(lockAttribute) || "0", 10);
+          return isFinite(counter) ? counter : 0;
+        },
+        useLockAttribute = EXPR,
+        RemoveScrollBar = AST_CONTAINS_STRING("margin");
+    bindings:
+      - lockAttribute
+      - getStyles
+      - getCurrentUseCounter

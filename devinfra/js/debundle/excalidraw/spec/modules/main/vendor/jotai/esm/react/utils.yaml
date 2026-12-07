@@ -1,0 +1,25 @@
+# Published module: jotai/esm/react/utils.mjs.
+source_matches:
+  - match: |
+      var hydratedMap = new WeakMap();
+      function useHydrateAtoms(values, options) {
+        let store = useStore(options),
+          hydratedSet = getHydratedSet(store);
+        for (let [atom, value] of values)
+          (!hydratedSet.has(atom) || options?.dangerouslyForceHydrate) &&
+            (hydratedSet.add(atom), store.set(atom, value));
+      }
+    bindings:
+      - hydratedMap
+
+  - match: |
+      function useHydrateAtoms(values, options) {
+        let store = useStore(options),
+          hydratedSet = getHydratedSet(store);
+        for (let [atom, value] of values)
+          (!hydratedSet.has(atom) || options?.dangerouslyForceHydrate) &&
+            (hydratedSet.add(atom), store.set(atom, value));
+      }
+      var getHydratedSet = EXPR;
+    bindings:
+      - getHydratedSet

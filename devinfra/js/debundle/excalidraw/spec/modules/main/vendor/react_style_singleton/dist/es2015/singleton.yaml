@@ -1,0 +1,20 @@
+# Published module: react-style-singleton/dist/es2015/singleton.js.
+source_matches:
+  - match: |
+      function makeStyleTag() {
+        if (!document) return null;
+        STMT_LIST;
+      }
+      function injectStyles(tag, css) {
+        tag.styleSheet ? (tag.styleSheet.cssText = css) : tag.appendChild(document.createTextNode(css));
+      }
+      function insertStyleTag(tag) {
+        var head = document.head || document.getElementsByTagName("head")[0];
+        head.appendChild(tag);
+      }
+      var stylesheetSingleton = EXPR;
+    bindings:
+      - makeStyleTag
+      - injectStyles
+      - insertStyleTag
+      - stylesheetSingleton

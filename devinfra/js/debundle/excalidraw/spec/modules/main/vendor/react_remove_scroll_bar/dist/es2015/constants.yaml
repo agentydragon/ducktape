@@ -1,0 +1,12 @@
+# Published module: react-remove-scroll-bar/dist/es2015/constants.js.
+source_matches:
+  - match: |
+      var zeroRightClassName = "right-scroll-bar-position",
+        fullWidthClassName = "width-before-scroll-bar",
+        noScrollbarsClassName = "with-scroll-bars-hidden",
+        removedBarSizeVariable = "--removed-body-scroll-bar-size";
+    bindings:
+      - zeroRightClassName
+      - fullWidthClassName
+      - noScrollbarsClassName
+      - removedBarSizeVariable
