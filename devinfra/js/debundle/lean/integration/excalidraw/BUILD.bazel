@@ -161,7 +161,7 @@ js_test(
     env = {"EDITOR_NUMBERS": "$(rootpath :editor_init_numbers_test_runner)"},
 )
 
-# Resolve the authored spec in Operations itself; refusals are reported, not failures.
+# Collect every Operations refusal for diagnosis before requiring full acceptance.
 js_test(
     name = "operations_resolved",
     size = "large",

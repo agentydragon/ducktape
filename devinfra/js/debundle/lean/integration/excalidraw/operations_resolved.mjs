@@ -143,7 +143,8 @@ writeFileSync(
   path.join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, "report.json"),
   JSON.stringify(report, null, 2) + "\n"
 );
-assert.notEqual(result.status, 1, verdict.reason);
+assert.equal(result.status, 0, verdict.reason);
+assert.equal(report.status, "accepted");
 if (subset) {
   const selectedBindings = new Set(
     subset.modules.flatMap(({ chunk, module, bindings }) =>
@@ -151,8 +152,6 @@ if (subset) {
     )
   );
   const renamedBindings = new Set(report.renames.map(({ chunk, owner, to }) => `${chunk}::${owner}::${to}`));
-  assert.equal(result.status, 0);
-  assert.equal(report.status, "accepted");
   assert.equal(report.accepted.length, subset.modules.length);
   assert.equal(
     report.accepted.reduce((sum, move) => sum + move.units, 0),
