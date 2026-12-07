@@ -772,6 +772,12 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_array_push",
+    srcs = ["EsmSplit/CoreJS/ArrayPush.lean"],
+    deps = [":corejs_value"],
+)
+
+lean_library(
     name = "corejs_array_flat",
     srcs = ["EsmSplit/CoreJS/ArrayFlat.lean"],
     deps = [":corejs_value"],
