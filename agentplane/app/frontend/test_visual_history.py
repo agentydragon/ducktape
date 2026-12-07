@@ -235,11 +235,12 @@ async def test_composer_drafts(view: VisualPage, app: AgentplaneFixture, viewpor
     else:
         await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_enabled()
     await composer.fill("Compare the rollout plans, including a restart mid-deploy.")
-    await expect(drafts).to_have_accessible_name(re.compile(r"^Drafts \(1\)"))
+    await expect(drafts).to_have_accessible_name(re.compile(r"^Drafts(?::|$)"))
     await drafts.click()
+    await expect(page.get_by_role("menuitem", name=re.compile("Compare the rollout plans.*Open here"))).to_be_visible()
     await page.get_by_role("menuitem", name="+ New draft").click()
     await composer.fill("Check the staging logs before we merge.")
-    await expect(drafts).to_have_accessible_name("Drafts (2)")
+    await expect(drafts).to_have_accessible_name("Drafts (1)")
     synced_box = await drafts.bounding_box()
     assert synced_box
     await view.capture("composer")
@@ -280,7 +281,7 @@ async def test_composer_drafts(view: VisualPage, app: AgentplaneFixture, viewpor
     try:
         await composer.fill("Preserve this offline edit to the rollout draft.")
         await expect(page.get_by_text("Draft sync unavailable", exact=False)).to_be_visible()
-        await expect(drafts).to_have_accessible_name("Drafts (2): Saved on this device · waiting to sync")
+        await expect(drafts).to_have_accessible_name("Drafts (1): Saved on this device · waiting to sync")
         await expect(drafts).to_have_attribute("title", "Saved on this device · waiting to sync")
         pending_box = await drafts.bounding_box()
         assert pending_box
@@ -296,12 +297,12 @@ async def test_composer_drafts(view: VisualPage, app: AgentplaneFixture, viewpor
         await page.context.set_offline(False)
 
     await expect(page.get_by_text("Draft sync unavailable", exact=False)).to_have_count(0)
-    await expect(drafts).to_have_accessible_name("Drafts (2)")
+    await expect(drafts).to_have_accessible_name("Drafts (1)")
     await app.mount_thread(RUNNING_THREAD)
     await expect(composer).to_have_value("")
     await app.mount_thread(IDLE_THREAD)
     await expect(composer).to_have_value("Preserve this offline edit to the rollout draft.")
-    await expect(drafts).to_have_accessible_name("Drafts (2)")
+    await expect(drafts).to_have_accessible_name("Drafts (1)")
 
 
 @pytest.mark.parametrize("viewport", [DESKTOP, MOBILE], ids=["desktop", "mobile"])

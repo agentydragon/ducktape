@@ -1161,10 +1161,11 @@ async def test_composer_drafts_fork_across_tabs_and_restore_offline(thread_brows
         await second.goto(page.url)
         second_composer = message_composer(second)
         second_drafts = second.get_by_role("button", name=re.compile(r"^Drafts"))
-        await expect(second_drafts).to_contain_text("(1)")
+        await expect(second_drafts).to_have_accessible_name("Drafts (1)")
         await second_drafts.click()
         await second.get_by_role("menuitem", name=re.compile("Original draft")).click()
         await expect(second_composer).to_have_value("Original draft from the first tab")
+        await expect(second_drafts).to_have_accessible_name("Drafts")
 
         async with page.expect_response(saved):
             await composer.fill("Online edit in the first tab")
@@ -1177,12 +1178,12 @@ async def test_composer_drafts_fork_across_tabs_and_restore_offline(thread_brows
         async with second.expect_response(saved):
             await second.evaluate("window.dispatchEvent(new Event('online'))")
         await expect(second.get_by_text("Saved as a separate draft", exact=True)).to_be_visible()
-        await expect(second_drafts).to_contain_text("(2)")
+        await expect(second_drafts).to_have_accessible_name("Drafts (1)")
         await expect(composer).to_have_value("Online edit in the first tab")
 
         await second.reload()
         await expect(second_composer).to_have_value("Independent edit in the second tab")
-        await expect(second_drafts).to_contain_text("(2)")
+        await expect(second_drafts).to_have_accessible_name("Drafts (1)")
     finally:
         await second.close()
 
