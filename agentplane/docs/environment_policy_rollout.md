@@ -1,4 +1,10 @@
-# Environment policy rollout
+# Original environment policy rollout
+
+This records the rollout that introduced the `environment` rule when the Runner Gateway still
+served both operations. For current deployments, [Environments](../environments/README.md)
+serves explicit resume, [Dispatcher](../session_dispatcher/README.md) admits native Session
+placement, and their policy readers follow [PolicyService streams](../policy/reader/policy_feed.go).
+The Gateway image and Kubernetes grants below refer to that earlier deployment.
 
 Ship the PolicySet CRD and Runner Gateway implementation before creating an `environment` rule.
 The Gateway must have `get/list/watch` on PolicySets, PolicyBindings and Identities, and `patch` on
