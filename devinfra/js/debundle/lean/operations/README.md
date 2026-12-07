@@ -251,6 +251,12 @@ frame checks at every temporary crossing. An intervening call through the class
 or function, or handing it to an opaque consumer, can expose the captured
 cell and prevent the move. [Prefix capture cases](capture_group_test.mjs)
 
+The checker can apply the same postponement during a temporary exchange
+when its region witness names another observer in the prefix or crossed
+window. It checks up to three successive capture witnesses per proof branch.
+The leaf exchanges still require the ordinary completion and frame proofs.
+[Prefix and crossed capture fixture](fixtures/prefix_and_crossed_capture/)
+
 A hoisted function's declaration step can sit in the crossed window while its
 closure already points into the moved region. The checker can omit inert steps
 from the frame check: linking installed those closures in both programs, and

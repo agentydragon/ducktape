@@ -639,20 +639,21 @@ private def postponeObservers? {promises : List HostPromise} {ready : State Worl
       List.cons_append, List.nil_append] at source exchange candidate ⊢
     exact source.symm.trans (exchange.trans candidate)⟩
 
+private def deferredFunction (u : PreparedUnit) : Bool :=
+  u.unit.stmt matches .decl _ _ (.func _) | .opaque _ _ _ _ (.closures _)
+
 private def deferredDeclaration (u : PreparedUnit) : Bool :=
-  u.unit.stmt matches .decl _ _ (.func _) | .decl _ _ (.cls ..)
+  deferredFunction u || (u.unit.stmt matches .decl _ _ (.cls ..))
 
 /-- If postponing one observer fails, its immediate successor can join it
 when the successor is a deferred declaration capturing that observer. Other
 prefix and crossed units remain subject to both full frame checks. -/
-private def postponePrefixCapture? (promises : List HostPromise) (ready : State World.probe)
-    (incoming : Thunk (Option (IncomingRegions ready))) (pre crossed suffix : List PreparedUnit)
+private def postponePrefixCapture? (checkOne : CheckOne promises ready) (pre crossed suffix : List PreparedUnit)
     (pivot : PreparedUnit) (id : Nat) :
     Option (PLift (Agrees true promises ready (original (pre ++ crossed ++ [pivot] ++ suffix))
       (original (pre ++ [pivot] ++ crossed ++ suffix)))) := do
   let other := fun u : PreparedUnit => u.unit.id != id
   let left := pre.takeWhile other
-  let checkOne := checkDirectMove promises ready incoming
   match tail : pre.dropWhile other with
   | [] => none
   | observer :: rest => do
@@ -682,7 +683,7 @@ private def postponeCrossedCapture? (checkOne : CheckOne promises ready)
   match tail : crossed.dropWhile other with
   | [] => none
   | observer :: right => do
-    guard (observer.unit.stmt matches .decl _ _ (.func _) | .opaque _ _ _ _ (.closures _))
+    guard (deferredFunction observer)
     let ⟨source⟩ ← (checkOne (pre ++ left) (right ++ [pivot]) suffix observer).toOption
     let ⟨exchange⟩ ← (checkOne pre (left ++ right) (observer :: suffix) pivot).toOption
     let ⟨candidate⟩ ← match hr : right with
@@ -697,6 +698,29 @@ private def postponeCrossedCapture? (checkOne : CheckOne promises ready)
       simp only [split, original, List.map_append, List.map_cons, List.append_assoc,
         List.cons_append, List.nil_append] at source exchange candidate ⊢
       exact source.symm.trans (exchange.trans candidate)⟩
+
+private def postponeCapture? (checkOne : CheckOne promises ready)
+    (pre crossed suffix : List PreparedUnit) (pivot : PreparedUnit) (why : StructuralRefusal) :
+    Option (PLift (Agrees true promises ready (original (pre ++ crossed ++ [pivot] ++ suffix))
+      (original (pre ++ [pivot] ++ crossed ++ suffix)))) := do
+  let some ⟨.movedAllocation .., .windowScope ⟨id, position⟩ (.captures ..)⟩ :=
+    why.regionWitness? | none
+  match position with
+  | .alreadyEvaluated => postponePrefixCapture? checkOne pre crossed suffix pivot id
+  | .wouldBeCrossed => postponeCrossedCapture? checkOne pre crossed suffix pivot id
+
+/-- A temporary exchange may encounter another observer of either the pivot
+or the closure being postponed. Follow the capture witness for that exchange.
+The depth bounds proof search. Every leaf still uses the ordinary move checks. -/
+private def checkNestedCaptures (direct : CheckOne promises ready) : Nat → CheckOne promises ready
+  | 0 => direct
+  | depth + 1 => fun pre crossed suffix pivot => do
+    match direct pre crossed suffix pivot with
+    | .ok proof => return proof
+    | .error why =>
+      let some proof := postponeCapture? (checkNestedCaptures direct depth) pre crossed suffix pivot why |
+        throw why
+      return proof
 
 /-- Applying the same unit after a checked prefix, with its still-undefined
 self read replaced by a padded fallback, preserves every bounded outcome. -/
@@ -765,14 +789,9 @@ private def checkMove (promises : List HostPromise) (ready : State World.probe)
   | .error why =>
     if let some proof := selfFallbackMove? promises ready incoming pre crossed suffix pivot then
       return proof
-    if let some ⟨.movedAllocation .., .windowScope ⟨id, position⟩ (.captures ..)⟩ :=
-        why.regionWitness? then
-      let postponed := match position with
-        | .alreadyEvaluated => postponePrefixCapture? promises ready incoming pre crossed suffix pivot id
-        | .wouldBeCrossed =>
-          postponeCrossedCapture? (checkDirectMove promises ready incoming) pre crossed suffix pivot id
-      if let some proof := postponed then
-        return proof
+    if let some proof := postponeCapture? (checkNestedCaptures (checkDirectMove promises ready incoming) 2)
+        pre crossed suffix pivot why then
+      return proof
     if let some result := OrdinaryEnum.checkMove? promises ready incoming pre crossed suffix pivot then
       return ← result
     throw why
