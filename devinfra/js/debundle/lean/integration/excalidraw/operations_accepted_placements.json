@@ -53,6 +53,11 @@
   },
   {
     "chunk": "main",
+    "owner": "packages/excalidraw/zindex",
+    "units": [840]
+  },
+  {
+    "chunk": "main",
     "owner": "packages/excalidraw/element/sortelements",
     "units": [859, 860, 861]
   },

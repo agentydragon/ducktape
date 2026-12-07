@@ -71,6 +71,7 @@ import_order:
     - packages/excalidraw/renderer/rendersnaps
     - vendor/jotai/esm/vanilla
     - vendor/zustand/esm/vanilla
+    - packages/excalidraw/zindex
     - packages/excalidraw/element/sortelements
     - packages/excalidraw/renderer/interactivescene
     - packages/excalidraw/data/library
