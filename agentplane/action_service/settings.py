@@ -141,9 +141,7 @@ class Settings(BaseModel):
         default=None, description="Delegated History endpoint/audience for session_delegation groups."
     )
 
-    @field_serializer("caller_service_account_namespaces")
-    def serialize_namespaces(self, namespaces: Set[str]) -> list[str]:
-        return sorted(namespaces)
+    serialize_namespaces = field_serializer("caller_service_account_namespaces", return_type=list[str])(sorted)
 
     @model_validator(mode="after")
     def validate_service_trust(self) -> Settings:

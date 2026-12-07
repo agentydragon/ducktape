@@ -40,9 +40,7 @@ class WorkloadWriterNamespaces(BaseModel):
         description="Namespaces in which the Crossplane provider may manage standing registrations.",
     )
 
-    @field_serializer("sandbox_controller", "actions", "standing")
-    def sorted_names(self, names: Set[str]) -> list[str]:
-        return sorted(names)
+    sorted_names = field_serializer("sandbox_controller", "actions", "standing", return_type=list[str])(sorted)
 
 
 class EnvironmentServicePeer(BaseModel):
@@ -152,11 +150,14 @@ class Settings(BaseModel):
         ge=1, le=3600, description="How often to sweep policies for expiry and, in Kubernetes mode, check their owners."
     )
 
-    @field_serializer(
-        "subject_namespaces", "reader_services", "writer_services", "policy_manager_services", "workload_namespaces"
-    )
-    def sorted_names(self, names: Set[str]) -> list[str]:
-        return sorted(names)
+    sorted_names = field_serializer(
+        "subject_namespaces",
+        "reader_services",
+        "writer_services",
+        "policy_manager_services",
+        "workload_namespaces",
+        return_type=list[str],
+    )(sorted)
 
     @field_serializer("workload_reader_namespaces")
     def sorted_workload_reader_namespaces(self, scopes: Mapping[str, Set[str]]) -> dict[str, list[str]]:

@@ -11,6 +11,4 @@ class WebPushSettings(BaseModel):
         min_length=1, description="Exact reviewed browser push-service hostnames; no arbitrary callback destinations."
     )
 
-    @field_serializer("allowed_push_hosts")
-    def serialize_hosts(self, hosts: frozenset[str]) -> list[str]:
-        return sorted(hosts)
+    serialize_hosts = field_serializer("allowed_push_hosts", return_type=list[str])(sorted)
