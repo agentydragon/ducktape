@@ -1,5 +1,7 @@
 # npm package react-dom 19.3.0, file cjs/react-dom.production.js.
 source_matches:
   - match: |
-      var require_react_dom_production = EXPR;
-    bindings: [require_react_dom_production]
+      var require_react_dom_production = AST_CONTAINS_STRING("react.optimistic_key");
+    bindings:
+      - local: require_react_dom_production
+        name: reactDomRequireReactDomProduction
