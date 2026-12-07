@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import http.client
+import io
 import json
 import ssl
 from collections.abc import AsyncIterator, Iterator
@@ -831,7 +833,10 @@ async def send_http(
     async with asyncio.timeout(8):
         writer.write(f"{method} {target} HTTP/1.1\r\nHost: {authority}\r\n\r\n".encode())
         await writer.drain()
-        return await reader.readuntil(b"\r\n\r\n")
+        response = await reader.readuntil(b"\r\n\r\n")
+        headers = http.client.parse_headers(io.BytesIO(response.split(b"\r\n", 1)[1]))
+        length = int(headers.get("Content-Length", "0"))
+        return response + await reader.readexactly(length)
 
 
 async def test_admission_waits_for_history_commit_and_recovers_in_place(egress: Egress) -> None:
