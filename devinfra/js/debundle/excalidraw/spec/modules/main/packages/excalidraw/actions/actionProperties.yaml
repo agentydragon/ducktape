@@ -30,3 +30,12 @@ source_matches:
     bindings:
       - local: changeFontSize
         name: changeFontSize
+
+  - match: |
+      var toolButtonReact = toESM(requireReact());
+      var toolButtonJsx = toESM(requireJsx()),
+        actionDeleteSelectedJsx = toESM(requireJsx()),
+        actionZindexJsx = toESM(requireJsx()),
+        actionDuplicateSelectionJsx = toESM(requireJsx()),
+        actionPropertiesReact = toESM(requireReact());
+    bindings: [actionPropertiesReact]

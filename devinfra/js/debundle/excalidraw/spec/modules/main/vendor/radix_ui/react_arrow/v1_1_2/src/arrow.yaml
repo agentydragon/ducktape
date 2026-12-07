@@ -1,0 +1,8 @@
+# Source: @radix-ui/react-arrow/src/arrow.tsx (1.1.2).
+source_matches:
+  - match: |
+      var import_jsx_runtime = toESM(N(), 1),
+        NAME = "Arrow",
+        Arrow = EXPR;
+    bindings:
+      - NAME

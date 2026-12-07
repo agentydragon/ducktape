@@ -945,65 +945,60 @@ theorem throwEquivalent_of_runs {worlds : World → Prop} {source candidate : Pr
     ThrowEquivalent worlds source candidate :=
   (preserves_of_runs runs).2
 
-/-- Linked schedules that agree above a bound end with the same uncaught
-exceptions: raise the bound of a run that throws, which keeps its result. -/
-private theorem throwEquivalent_of_agree {promises : List HostPromise}
-    {source candidate : Program} (before : CheckedLink source World.probe [])
-    (after : CheckedLink candidate World.probe []) (initial : before.ready = after.ready)
-    (agree : RunsAgree promises before.ready (unitsOf before.linked) (unitsOf after.linked)) :
-    ThrowEquivalent (HostPromise.Worlds promises) source candidate := by
-  obtain ⟨_, bound, thrown⟩ := agree
-  have units (P : Program) (link : CheckedLink P World.probe []) (w : World) (display : Display) (m : Nat) :
-      runProgram w display m P = runUnits m (unitsOf link.linked) (linkState w display link.ready) :=
-    run_after_link m (link.forWorld w display)
-  intro w hw display v out world view
+/-- A non-fuel observation at any depth is still present at the larger
+depth needed by the projection and the permutation. -/
+private theorem observesAbove {w : World} {display : Display} {P : Program}
+    (bound : Nat) (Q : Res w Unit → Prop) (noFuel : ¬ Q .fuel) :
+    (∃ n, Q (runProgram w display n P)) ↔ ∃ n, bound ≤ n ∧ Q (runProgram w display n P) := by
   constructor
-  · rintro ⟨n, t, run, hout, hworld, hview⟩
-    have raised := fuel_mono run (by simp) (Nat.le_max_left n bound)
-    rw [units source before] at raised
-    obtain ⟨t', run', hout', hworld', hview'⟩ :=
-      (thrown w hw display (max n bound) (Nat.le_max_right _ _) v out world view).mp
-        ⟨t, raised, hout, hworld, hview⟩
-    refine ⟨max n bound, t', ?_, hout', hworld', hview'⟩
-    rw [units candidate after, ← congrArg (linkState w display) initial]
-    exact run'
-  · rintro ⟨n, t, run, hout, hworld, hview⟩
-    have raised := fuel_mono run (by simp) (Nat.le_max_left n bound)
-    rw [units candidate after, ← congrArg (linkState w display) initial] at raised
-    obtain ⟨t', run', hout', hworld', hview'⟩ :=
-      (thrown w hw display (max n bound) (Nat.le_max_right _ _) v out world view).mpr
-        ⟨t, raised, hout, hworld, hview⟩
-    exact ⟨max n bound, t', by rw [units source before]; exact run', hout', hworld', hview'⟩
+  · rintro ⟨n, seen⟩
+    have done : runProgram w display n P ≠ .fuel := fun hf => noFuel (hf ▸ seen)
+    exact ⟨max n bound, Nat.le_max_right _ _, by rwa [fuel_mono rfl done (Nat.le_max_left n bound)]⟩
+  · rintro ⟨n, _, seen⟩
+    exact ⟨n, seen⟩
 
-/-- Linked schedules that stop alike above a bound stop with the same effects:
-raise the bound of a run that stops, which keeps its result. -/
-private theorem stopEquivalent_of_agree {promises : List HostPromise}
-    {source candidate : Program} (before : CheckedLink source World.probe [])
-    (after : CheckedLink candidate World.probe []) (initial : before.ready = after.ready)
-    (agree : StopsAgree promises before.ready (unitsOf before.linked) (unitsOf after.linked)) :
-    StopEquivalent (HostPromise.Worlds promises) source candidate := by
-  obtain ⟨bound, stopped⟩ := agree
-  have units (P : Program) (link : CheckedLink P World.probe []) (w : World) (display : Display) (m : Nat) :
-      runProgram w display m P = runUnits m (unitsOf link.linked) (linkState w display link.ready) :=
-    run_after_link m (link.forWorld w display)
-  intro w hw display out world view
-  constructor
-  · rintro ⟨n, why, t, run, hout, hworld, hview⟩
-    have raised := fuel_mono run (by simp) (Nat.le_max_left n bound)
-    rw [units source before] at raised
-    obtain ⟨why', t', run', hout', hworld', hview'⟩ :=
-      (stopped w hw display (max n bound) (Nat.le_max_right _ _) out world view).mp
-        ⟨why, t, raised, hout, hworld, hview⟩
-    refine ⟨max n bound, why', t', ?_, hout', hworld', hview'⟩
-    rw [units candidate after, ← congrArg (linkState w display) initial]
-    exact run'
-  · rintro ⟨n, why, t, run, hout, hworld, hview⟩
-    have raised := fuel_mono run (by simp) (Nat.le_max_left n bound)
-    rw [units candidate after, ← congrArg (linkState w display) initial] at raised
-    obtain ⟨why', t', run', hout', hworld', hview'⟩ :=
-      (stopped w hw display (max n bound) (Nat.le_max_right _ _) out world view).mpr
-        ⟨why, t, raised, hout, hworld, hview⟩
-    exact ⟨max n bound, why', t', by rw [units source before]; exact run', hout', hworld', hview'⟩
+private def finishProjected {promises : List HostPromise} {source candidate : Program}
+    (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
+    (initial : before.ready = after.ready) (exports : SameExports source candidate)
+    (a b : List LinkedUnit) (bound : Nat)
+    (left : ∀ w, HostPromise.Worlds promises w → ∀ display n, bound ≤ n →
+      runUnits n (unitsOf before.linked) (linkState w display before.ready) = runUnits n a (linkState w display before.ready))
+    (right : ∀ w, HostPromise.Worlds promises w → ∀ display n, bound ≤ n →
+      runUnits n (unitsOf after.linked) (linkState w display before.ready) = runUnits n b (linkState w display before.ready))
+    (count : Nat) (stops : Bool) (middle : Agrees stops promises before.ready a b) :
+    ScheduleResult promises source candidate := by
+  have bridge {w : World} (hw : HostPromise.Worlds promises w) (display : Display)
+      (Q : Res w Unit → Prop) (noFuel : ¬ Q .fuel) (minimum : Nat)
+      (agree : ∀ n, minimum ≤ n →
+        (Q (runUnits n a (linkState w display before.ready)) ↔ Q (runUnits n b (linkState w display before.ready)))) :
+      (∃ n, Q (runProgram w display n source)) ↔ ∃ n, Q (runProgram w display n candidate) := by
+    rw [observesAbove (P := source) (max bound minimum) Q noFuel, observesAbove (P := candidate) (max bound minimum) Q noFuel]
+    apply exists_congr
+    intro n
+    apply and_congr_right
+    intro enough
+    rw [run_after_link n (before.forWorld w display), run_after_link n (after.forWorld w display)]
+    change Q (runUnits n (unitsOf before.linked) (linkState w display before.ready)) ↔
+      Q (runUnits n (unitsOf after.linked) (linkState w display after.ready))
+    rw [← congrArg (linkState w display) initial, left w hw display n (by omega), right w hw display n (by omega)]
+    exact agree n (by omega)
+  let method := match count with
+    | 0 => StructuralProof.preservedOrder
+    | 1 => .singlePivot
+    | _ => .multiplePivots
+  refine ⟨.normalCompletion, stops, method, ⟨?_, exports, ?_, ?_⟩⟩
+  · intro w hw display final
+    exact bridge hw display (fun r => r = .ok () final ∧ Res.ok () final ≠ .fuel)
+      (by simp) 0 fun n _ => and_congr_left fun _ => middle.1.1 w hw display n final
+  · intro w hw display v out world view
+    obtain ⟨minimum, thrown⟩ := middle.1.2
+    exact bridge hw display (fun r => ∃ t, r = .throw v t ∧ t.out = out ∧ t.world = world ∧ View t v = view)
+      (by simp) minimum fun n enough => thrown w hw display n enough v out world view
+  · intro enabled w hw display out world view
+    obtain ⟨minimum, stopped⟩ := middle.2 enabled
+    exact bridge hw display
+      (fun r => ∃ why t, r = .unknown why t ∧ t.out = out ∧ t.world = world ∧ View t .undef = view)
+      (by simp) minimum fun n enough => stopped w hw display n enough out world view
 
 /-- Check the complete linked schedules. Callers checking additional public
 interfaces can use the same linker witnesses. -/
@@ -1059,57 +1054,44 @@ def checkLinkedSchedules (promises : List HostPromise) {source candidate : Progr
       return ⟨.allOutcomes, true, .singlePivot,
         ⟨equivalent, sameExports, throwEquivalent_of_runs equivalent,
           fun _ => stopEquivalent_of_runs equivalent⟩⟩
-  let runs ←
-    match checkRuns promises before.ready incoming sourceUnits candidateUnits with
-    | .ok ok =>
-      pure ok
-    | .error why =>
-      do
-        let arraySpread := promises.contains .nativeArrayIteration
-        unless
-          sourceUnits.any
-            (fun u =>
-              match u.stmt with
-              | .decl _ _ (.get (.var _) (.str _)) => true
-              | .decl _ _ e@(.get ..) => PrefixProjection.memberRead e
-              | .decl _ _ e@(.obj fields) =>
-                PrefixProjection.nestedReads e ||
-                  fields.any
-                    (fun field =>
-                      (field matches .init (.var _) _) || (field matches .init _ (.var _)))
-              | .decl _ _ e@(.arr _) => PrefixProjection.nestedReads e ||
-                  (arraySpread && PrefixProjection.variableSpread e)
-              | .decl _ _ (.binary op _ _) => op.numberArithmetic
-              | .decl _ _ (.unary .toString _) => true
-              | _ => false) do
-          throw why
-        let ⟨beforeUnits, ⟨left⟩⟩ :=
-          PrefixProjection.prepareExact recordPivots before.ready sourceUnits (arraySpread := arraySpread)
-        let ⟨afterUnits, ⟨right⟩⟩ :=
-          PrefixProjection.prepareExact recordPivots before.ready candidateUnits (arraySpread := arraySpread)
-        let ⟨count, stops, ⟨middle⟩⟩ ← checkRuns promises before.ready incoming beforeUnits afterUnits
-        pure
-            ⟨count, stops,
-              PLift.up (by
-                have joined := (Agrees.of_runs fun w _ display n => left w display n).trans
-                  (middle.trans (Agrees.of_runs fun w _ display n => (right w display n).symm))
-                rwa [Bool.and_true, Bool.true_and] at joined)⟩
-  have equivalent : NormalEquivalent (HostPromise.Worlds promises) source candidate :=
-    normalEquivalent_of_bounded fun w hw display n final => by
-      rw [run_after_link n (before.forWorld w display), run_after_link n (after.forWorld w display)]
-      change
-        runUnits n sourceUnits (linkState w display before.ready) = .ok () final ↔
-          runUnits n candidateUnits (linkState w display after.ready) = .ok () final
-      rw [← congrArg (linkState w display) initial]
-      exact runs.2.2.down.1.1 w hw display n final
-  let method :=
-    match runs.1 with
-    | 0 => .preservedOrder
-    | 1 => .singlePivot
-    | _ => .multiplePivots
-  return ⟨.normalCompletion, runs.2.1, method,
-    ⟨equivalent, sameExports, throwEquivalent_of_agree before after initial runs.2.2.down.1,
-      fun h => stopEquivalent_of_agree before after initial (runs.2.2.down.2 h)⟩⟩
+  match checkRuns promises before.ready incoming sourceUnits candidateUnits with
+  | .ok ⟨count, stops, ⟨middle⟩⟩ =>
+    return finishProjected before after initial sameExports sourceUnits candidateUnits 0
+      (fun _ _ _ _ _ => rfl) (fun _ _ _ _ _ => rfl) count stops middle
+  | .error why =>
+    let arraySpread := promises.contains .nativeArrayIteration
+    unless
+      sourceUnits.any
+        (fun u =>
+          match u.stmt with
+          | .decl _ _ (.get (.var _) (.str _)) => true
+          | .decl _ _ e@(.get ..) => PrefixProjection.memberRead e
+          | .decl _ _ e@(.obj fields) =>
+            PrefixProjection.nestedReads e ||
+              fields.any
+                (fun field =>
+                  (field matches .init (.var _) _) || (field matches .init _ (.var _)))
+          | .decl _ _ e@(.arr _) => PrefixProjection.nestedReads e ||
+              (arraySpread && PrefixProjection.variableSpread e)
+          | .decl _ _ (.binary op _ _) => op.numberArithmetic
+          | .decl _ _ (.unary .toString _) => true
+          | _ => false) do
+      throw why
+    let project (units : List LinkedUnit) (keepOriginal : Std.HashSet Nat) :=
+      PrefixProjection.prepareAtOrAbove true recordPivots before.ready units (arraySpread := arraySpread)
+        (keepOriginal := keepOriginal)
+    let sourceProjection := project sourceUnits {}
+    let candidateProjection := project candidateUnits {}
+    let keepOriginal := unmatchedUnitIds sourceProjection.1 candidateProjection.1
+    let ⟨beforeUnits, beforeBound, ⟨left⟩⟩ :=
+      if keepOriginal.isEmpty then sourceProjection else project sourceUnits keepOriginal
+    let ⟨afterUnits, afterBound, ⟨right⟩⟩ :=
+      if keepOriginal.isEmpty then candidateProjection else project candidateUnits keepOriginal
+    let ⟨count, stops, ⟨middle⟩⟩ ← checkRuns promises before.ready incoming beforeUnits afterUnits
+    return finishProjected before after initial sameExports beforeUnits afterUnits (max beforeBound afterBound)
+      (fun w _ display n hn => left w display n (by simpa using (Nat.le_trans (Nat.le_max_left _ _) hn)))
+      (fun w _ display n hn => right w display n (by simpa using (Nat.le_trans (Nat.le_max_right _ _) hn)))
+      count stops middle
 
 def checkStructuralSchedule (promises : List HostPromise) (source candidate : Program)
     (recordPivots : Std.HashSet Nat) (exactProjectedSwap := false) :

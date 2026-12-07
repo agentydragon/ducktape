@@ -66,7 +66,7 @@ func (s *sidecar) prepareWorkloadRoutes() error {
 			},
 			ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 				slog.Warn("workload TLS route refused", "upstream", config.Upstream, "error", err)
-				refuse(w, http.StatusBadGateway, "workload-tls-unavailable")
+				refuse(w, http.StatusBadGateway, workloadRouteReason(err))
 			},
 		}
 		s.workloadRoutes[authority] = route
@@ -85,7 +85,7 @@ func (s *sidecar) dialTLSRoute(ctx context.Context, target string, security *tls
 	secured, err := peertls.ClientTLSConnection(ctx, connection, security)
 	if err != nil {
 		_ = connection.Close()
-		return nil, fmt.Errorf("destination TLS: %w", err)
+		return nil, &routeFailure{reason: "workload-destination-tls-failed", cause: fmt.Errorf("destination TLS: %w", err)}
 	}
 	return secured, nil
 }
@@ -115,7 +115,7 @@ func (s *sidecar) exchangeWorkloadConnectRoute(w http.ResponseWriter, route *wor
 	upstream, err := s.dialTLSRoute(s.workloadContext, route.config.Upstream, route.security)
 	if err != nil {
 		slog.Warn("workload CONNECT route refused", "upstream", route.config.Upstream, "error", err)
-		refuse(w, http.StatusBadGateway, "workload-tls-unavailable")
+		refuse(w, http.StatusBadGateway, workloadRouteReason(err))
 		return
 	}
 	defer upstream.Close()

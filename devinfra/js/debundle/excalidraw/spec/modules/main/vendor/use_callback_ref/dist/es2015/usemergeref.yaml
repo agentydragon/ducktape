@@ -1,0 +1,7 @@
+# Published module: use-callback-ref/dist/es2015/useMergeRef.js.
+source_matches:
+  - match: |
+      var useIsomorphicLayoutEffect = typeof window < "u" ? xf.useLayoutEffect : xf.useEffect,
+        currentValues = new WeakMap();
+    bindings:
+      - currentValues

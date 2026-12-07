@@ -1,0 +1,11 @@
+# Esbuild namespace wrappers for LoadingMessage, Spinner and InitializeApp.
+source_matches:
+  - match: |
+      var loadingMessageReact = toESM(requireReact()),
+        spinnerReact = toESM(requireReact()),
+        spinnerJsx = toESM(requireJsx());
+      var loadingMessageJsx = toESM(requireJsx()),
+        initializeAppJsx = toESM(requireJsx()),
+        appReact = toESM(requireReact()),
+        appReactDOM = toESM(requireReactDOM());
+    bindings: [loadingMessageReact, spinnerReact, spinnerJsx, loadingMessageJsx, initializeAppJsx]

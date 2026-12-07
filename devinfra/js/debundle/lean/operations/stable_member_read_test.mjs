@@ -93,6 +93,29 @@ test("move Number arithmetic over a known binding past a host call", () => {
   assert.equal(checkMove(`report(0); var spacing = 2; ${scaled}`, [1, 2], 0).status, "accepted");
 });
 
+test("move Number arithmetic when a retained read projects in only one schedule", () => {
+  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "align-prefix-"));
+  const entry = path.join(tmp, "entry.mjs");
+  const operation = path.join(tmp, "move.json");
+  const out = path.join(tmp, "out");
+  writeFileSync(
+    entry,
+    [
+      'const options = { label: "short" };',
+      "const label = options.label;",
+      "const angle = Math.PI;",
+      "const spacing = 3;",
+      "const threshold = 2 * spacing;",
+      "export { angle, label, threshold };",
+    ].join("\n")
+  );
+  writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target: "constants.mjs", units: [0, 2, 3, 4] }]));
+  assert.equal(run(["--host-promise", "standard-globals", entry, operation, out], 0).status, "accepted");
+  const expected = { output: "", exports: { angle: Math.PI, label: "short", threshold: 6 } };
+  assert.deepEqual(observeModule(entry), expected);
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), expected);
+});
+
 // `2 * {}` calls `valueOf`, which the host may change.
 test("refuse arithmetic over an object operand", () => {
   const verdict = checkMove(`report(0); var spacing = {}; ${scaled}`, [1, 2], 1);

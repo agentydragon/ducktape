@@ -1,0 +1,26 @@
+# Source: @radix-ui/react-primitive/src/primitive.tsx (2.0.2).
+source_matches:
+  - match: |
+      var import_jsx_runtime = toESM(N(), 1),
+        NODES = [
+          "a",
+          "button",
+          "div",
+          "form",
+          "h2",
+          "h3",
+          "img",
+          "input",
+          "label",
+          "li",
+          "nav",
+          "ol",
+          "p",
+          "span",
+          "svg",
+          "ul",
+        ],
+        Primitive = EXPR;
+    bindings:
+      - local: NODES
+        name: radixReactPrimitiveV2_0_2NODES

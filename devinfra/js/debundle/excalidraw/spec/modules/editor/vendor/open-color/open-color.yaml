@@ -1,0 +1,10 @@
+# Upstream: open-color@1.9.1 open-color.js (default palette export).
+source_matches:
+  - match: |
+      var open_color_default = {
+        white: "#ffffff",
+        black: "#000000",
+        gray: ["#f8f9fa", ARRAY_ELEMENTS],
+        ANYTHING
+      };
+    bindings: [open_color_default]

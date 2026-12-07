@@ -49,7 +49,7 @@ def dispatched (d : StableIntrinsic) : Bool :=
   !((hostNamespaces.lookup d.owner).getD []).contains d.key &&
     (observedHostProperty d.owner d.key || d.constant)
 
-private theorem member_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
+theorem member_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
     (route : d.dispatched = true) (plain : errorRealmAddr? d.value.val = none) :
     (hostMember d.owner d.key : M w Val) = pure d.value.val := by
   simp only [dispatched, Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_true] at route

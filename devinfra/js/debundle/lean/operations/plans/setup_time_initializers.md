@@ -28,9 +28,9 @@ Pivot checks already take host promises; `standard-globals` already covers `Math
 - Pre-filter `throwingAdvance?` ([`Hoisted.lean`](../Operations/Hoisted.lean)) admits a run-ahead unit only if it is `quietAhead`, `allocs.isSome`, `pureInitializer?`, `o.k`, Number arithmetic or `PrefixProjection.nestedReads`.
 - Proof: `checkLinkedSchedules` → `checkRuns` → `checkMove` ([`LinkedPivotCertificate.lean`](../../EsmSplit/CoreJS/LinkedPivotCertificate.lean)). A pivot needs `PivotLocal` (writes only region `id + 1`: `localPivotOk`, `checkedLocal?`) plus completion (`rowQuiet`, `checkedInit_noThrow`, `pureDecl_noThrow`, `completionChecked_sound`). `Expr.allocOnly` ([`Fragment.lean`](../../EsmSplit/CoreJS/Fragment.lean)) has no `call`, `new` or `get`.
 - `Preserves` = `NormalEquivalent ∧ ThrowEquivalent` ([`ThrowEquivalent.lean`](../../EsmSplit/CoreJS/ThrowEquivalent.lean)); `unknown` is unconstrained. A pivot ending `unknown` ahead of a crossed unit that throws loses that throw, so every pivot must complete normally in every admitted world.
-- Today every class below evaluates to world talk or `unknown`:
+- Setup-time host and runtime calls:
   - `new X()` of other host values under `open-world-references`: world talk (`Told.host` with `construct`).
-  - esbuild runtime chunks (`chunk-BLPUKQJE.js`: `__commonJS`, `__toESM`; `chunk-DIC2VAWC.js`: `__publicField`) are [stand-ins](../README.md#untouched-modules-as-opaque-stand-ins): their exports are opaque functions, every call is world talk.
+  - The `__commonJS` and `__toESM` exports in `chunk-BLPUKQJE.js` still come from an opaque stand-in. The `__publicField` export in `chunk-DIC2VAWC.js` now links to the actual wrapper and writer (E).
   - `Object.*`, `navigator`, `toLocaleUpperCase`: `hostMember` reads the member from the world, and the call is world talk (`Told.host`) or a world step, with no purity premise. `Symbol.for(<string literal>)` is pure under `unreplaced-Symbol`.
 
 ## Measurements
@@ -103,7 +103,7 @@ Not pre-filter lag: for every class the proof refuses identically (above). Each 
 
 Stand-in exports whose source is a byte-identical pinned esbuild helper link to the modeled closure, not an opaque function. The helper text is fixed; `WrapperLoader.factory`/`WrapperMove.wrapperFactory` already model `__commonJS`.
 
-- Front end (`StandIn.lean`, `ESTree/StandInSummary`): summary marks exports `b` (`__commonJS`) of the probed runtime chunk; `d` (`__publicField`) and `c` (`__toESM`) join later. Probe = exact declarator text + no other write of the binding in the module (syntactic).
+- Front end (`StandIn.lean`, `ESTree/StandInSummary`): summary marks exports `b` (`__commonJS`) of the probed runtime chunk. E supplies `d` (`__publicField`) through selective lowering. The `c` export (`__toESM`) remains open. The proposed factory pin requires the exact declarator text and no other write of the binding in the module.
 - Never lower the runtime chunks whole: their init runs `new Proxy(…)` (the `require` shim), which is `unknown`, so every later guarantee would be vacuous.
 - `X=Ve(cb)` then is a call of a modeled arrow returning an arrow: allocation-only in region `id + 1`.
 
@@ -151,11 +151,14 @@ No-argument `new X()` runs ahead under `standard-globals` (`unreplaced-{WeakMap,
 
 Editor unit 1248 calls the pinned esbuild helper with the class from 1247, the string `"boundsCache"` and a new `WeakMap`. The inner helper tests `key in receiver`. When the test returns false in the live state, strict assignment installs a writable, enumerable, configurable own data property on the ordinary extensible receiver. [GuardedPropertyWrite.lean](../../EsmSplit/CoreJS/GuardedPropertyWrite.lean) proves normal completion and the exact heap update for that conditional branch, including a write to a receiver from an earlier unit.
 
+The operations graph links the real export to its wrapper, the wrapper to the conditional writer, and the writer to the live binding holding the observed `Object.defineProperty`. The unrelated require shim remains a separate world action at its original position.
+
 Remaining obligations for the linked move:
 
-- Establish the imported helper and its captured bindings from the runtime source. The runtime currently links as an opaque stand-in.
 - Prove the branch taken in each reachable prefix, or prove both branches for the admitted worlds. An inherited `boundsCache` selects the captured `Object.defineProperty`. Even the native function reads inherited `get` and `set` on the ordinary descriptor object. A getter can throw under `standard-globals`. The [pinned cache test](../../integration/excalidraw/bounds_cache_write_test.mjs) observes this throw and a successful installation of the actual `WeakMap`.
 - Protect the class cell, its reachable receiver and the new value while the class, field write and alias move past the crossed units. A reader of the receiver can observe its own keys before the write. The current `PivotLocal` proof protects a single allocation region. This initialization writes the class owner's region and allocates the value in the field statement's region.
+- Keeping the field call in place avoids advancing its effects. For a reached state, [ReadArgumentFrame.lean](../../EsmSplit/CoreJS/ReadArgumentFrame.lean) checks the live callee, the value read from the first argument, and the bindings captured by the remaining arguments. If their reachable heap excludes the alias region and the outer class cell, the call preserves both and ignores replacements of the alias region, including on a throw. The pinned class, field and alias pass in a linked slice. A method writing a property through the class's inner name also passes. A method reassigning the outer class binding fails, and running that callback in Node changes the advanced alias.
+- The full schedule still requires this condition in every state reaching the field. Unit 1247 allocates the inner class name, methods and constructor in the same region as the outer binding. The existing region check protects the whole region. A prefix invariant must admit the class objects and inner name cell while proving their outgoing references exclude the outer binding and alias region. A successful run of the slice establishes this only for that run's crossing state.
 
 ### F. `__toESM` of a cached thunk (host promises)
 

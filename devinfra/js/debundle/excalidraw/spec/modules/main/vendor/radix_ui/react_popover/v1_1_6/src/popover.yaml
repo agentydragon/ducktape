@@ -1,0 +1,65 @@
+# Source: @radix-ui/react-popover/src/popover.tsx (1.1.6).
+source_matches:
+  - match: |
+      var import_jsx_runtime = toESM(N(), 1),
+        POPOVER_NAME = "Popover",
+        [createPopoverContext, createPopoverScope] = externalCreateContextScope(POPOVER_NAME, [
+          createPopperScope,
+        ]),
+        usePopperScope = createPopperScope(),
+        [PopoverProvider, usePopoverContext] = createPopoverContext(POPOVER_NAME),
+        Popover = EXPR;
+    bindings:
+      - POPOVER_NAME
+
+  - match: |
+      var ANCHOR_NAME = "PopoverAnchor",
+        PopoverAnchor = EXPR;
+    bindings:
+      - local: ANCHOR_NAME
+        name: radixReactPopoverV1_1_6ANCHOR_NAME
+
+  - match: |
+      var TRIGGER_NAME = "PopoverTrigger",
+        PopoverTrigger = EXPR;
+    bindings:
+      - local: TRIGGER_NAME
+        name: radixReactPopoverV1_1_6TRIGGER_NAME
+
+  - match: |
+      var PORTAL_NAME = "PopoverPortal",
+        [PortalProvider, usePortalContext] = createPopoverContext(PORTAL_NAME, { forceMount: void 0 }),
+        PopoverPortal = EXPR;
+    bindings:
+      - local: PORTAL_NAME
+        name: radixReactPopoverV1_1_6PORTAL_NAME
+
+  - match: |
+      var CONTENT_NAME = "PopoverContent",
+        PopoverContent = EXPR;
+    bindings:
+      - local: CONTENT_NAME
+        name: radixReactPopoverV1_1_6CONTENT_NAME
+
+  - match: |
+      var PopoverContentModal = EXPR,
+        PopoverContentNonModal = EXPR,
+        PopoverContentImpl = EXPR,
+        CLOSE_NAME = "PopoverClose",
+        PopoverClose = EXPR;
+    bindings:
+      - CLOSE_NAME
+
+  - match: |
+      var ARROW_NAME = "PopoverArrow",
+        PopoverArrow = EXPR;
+    bindings:
+      - local: ARROW_NAME
+        name: radixReactPopoverV1_1_6ARROW_NAME
+
+  - match: |
+      function getState(open) {
+        return open ? "open" : "closed";
+      }
+    bindings:
+      - getState

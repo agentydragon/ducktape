@@ -28,6 +28,8 @@ structure Summary where
   dependent : Bool
   dynamicImports : List String
   sourceText : String
+  /-- Resolved declaration units for a possible esbuild field-helper provider. -/
+  helperProgram : Option Program := none
 
 private def declKind : String → Except String VariableKind
   | "var" => pure .var
@@ -64,7 +66,8 @@ def Summary.fromAcorn (name : String) (j : Json) : Except String Summary := do
   let writtenImports ← j.getObjValAs? (List String) "writtenImports"
   let dynamicImports ← j.getObjValAs? (List String) "dynamicImports"
   let dependent ← j.getObjValAs? Bool "dependent"
-  return { imports, exports, decls, funs, free, writtenImports, dependent, dynamicImports, sourceText }
+  let helperProgram ← (j.getObjVal? "helperProgram").toOption.mapM Decode.program
+  return { imports, exports, decls, funs, free, writtenImports, dependent, dynamicImports, sourceText, helperProgram }
 
 private partial def bindingNames (p : Pattern) : Array String :=
   match p with
@@ -166,6 +169,16 @@ private def utf16 (name : String) : List Nat :=
     if code < 0x10000 then [code]
     else [0xd800 + (code - 0x10000) / 0x400, 0xdc00 + (code - 0x10000) % 0x400]
 
+/-- Only send declaration-only providers with a possible capture of `Object.defineProperty`
+to the selective decoder. It checks binding resolution and the two actual helper bodies. -/
+private def helperCandidate (program : Program) : Bool :=
+  program.body.all (fun node => node.item matches .import_ _ | .statement (.declaration (.variable _)) |
+    .exportNamed { declaration := none, .. }) && program.body.any fun node =>
+      match node.item with
+      | .statement (.declaration (.variable d)) => d.declarations.any fun v => (v.init matches
+        some (.member ⟨.identifier { name := "Object", .. }, .identifier { name := "defineProperty", .. }, false⟩))
+      | _ => false
+
 /-- Collect the module interface from the resolved JavaScript AST. -/
 def summarize (program : Program) (writtenImports : List String) : Except String Summary := do
   let some sourceText := program.sourceText | throw "missing source text"
@@ -199,6 +212,7 @@ def summarize (program : Program) (writtenImports : List String) : Except String
     dependent := scanned.dependent
     dynamicImports := dynamicImports
     sourceText := sourceText
+    helperProgram := if helperCandidate program then some program else none
   }
 
 end ESTree.StandInSummary

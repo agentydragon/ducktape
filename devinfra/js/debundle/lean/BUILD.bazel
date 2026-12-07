@@ -874,6 +874,7 @@ lean_library(
         ":corejs_evaluator_frame",
         ":corejs_link_world",
         ":corejs_linked_cells",
+        ":corejs_move",
         ":corejs_record_origin",
         ":corejs_string_initializer",
     ],
@@ -904,6 +905,12 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_freeze_initializer",
+    srcs = ["EsmSplit/CoreJS/FreezeInitializer.lean"],
+    deps = [":corejs_allocating_initializer"],
+)
+
+lean_library(
     name = "corejs_fresh_enum",
     srcs = ["EsmSplit/CoreJS/FreshEnum.lean"],
     deps = [
@@ -929,6 +936,7 @@ lean_library(
     deps = [
         ":corejs_allocating_initializer",
         ":corejs_class_initializer",
+        ":corejs_freeze_initializer",
         ":corejs_fresh_enum",
         ":corejs_fresh_property_write",
         ":corejs_host_promise",
@@ -1032,6 +1040,23 @@ lean_library(
         ":corejs_opaque_closure_frame",
         ":corejs_request_dispatch",
     ],
+)
+
+lean_library(
+    name = "corejs_read_argument_frame",
+    srcs = ["EsmSplit/CoreJS/ReadArgumentFrame.lean"],
+    deps = [
+        ":corejs_evaluator_frame",
+        ":corejs_opaque_frame",
+        ":corejs_scope",
+    ],
+)
+
+lean_proof_test(
+    name = "read_argument_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.ReadArgumentFrame"],
+    required_theorems = ["CoreJS.readArgumentCall_frame"],
+    deps = [":corejs_read_argument_frame"],
 )
 
 lean_library(
@@ -1805,6 +1830,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Eval.lean"],
     module_system = True,
     visibility = [
+        "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
         "//devinfra/js/debundle/lean/model:__pkg__",
         "//devinfra/js/debundle/lean/x/corejs_research:__pkg__",
         "//devinfra/js/debundle/lean/x/ordered_plan:__pkg__",
@@ -1977,6 +2003,7 @@ lean_proof_test(
         "CoreJS.StaticProviderBoundary.effectfulOnce",
         "CoreJS.StaticProviderBoundary.wrongAlias_changes_run",
         "CoreJS.AllocatingInitializer.check",
+        "CoreJS.FreezeInitializer.frozen_object",
         "CoreJS.reachFrame_fromWorld",
         "CoreJS.reachFrame_allocSymbol",
         "CoreJS.reachFrame_hostCall",

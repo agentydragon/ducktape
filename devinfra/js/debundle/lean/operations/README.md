@@ -284,6 +284,10 @@ depth in both schedules. A write or call between the record and the read
 invalidates the recorded facts. A getter or a prototype lookup supplies no
 own data descriptor. A lexical declaration also needs an allocated binding cell. Every statement
 preserves the presence of cells allocated by linking, including across opaque calls.
+The proof uses replacements that match by unit identity, syntax and linked
+captures. When one schedule cannot establish the same replacement, the
+checker uses the original statement in both schedules and checks the move
+with the common replacements.
 The
 [stable member read fixture](fixtures/stable_member_read/) moves
 `chosen = sizes.large` past a host call.
@@ -595,11 +599,10 @@ Units pinned for `import()` or `import.meta` stay in the original module.
 
 ### Untouched modules as opaque stand-ins
 
-A dependency that no operation names as its source is not lowered. The
-frontend reports its imports, export
+For a dependency that no operation names as its source, the frontend reports its imports, export
 table, top-level bindings with their `var`/`let`/`const` kinds, hoisted
 function declarations, the imports it reads, and its `import()` and
-`import.meta` uses. Lean builds the module as one opaque unit
+`import.meta` uses. By default Lean builds the module as one opaque unit
 ([`StandIn.lean`](../EsmSplit/CoreJS/StandIn.lean)): linking gives it cells
 for its bindings and opaque function objects for its declarations, and the
 world interprets the whole module body when the unit runs and every call of
@@ -607,6 +610,17 @@ its functions. The move, frame and export checks run unchanged on the program
 that contains it, so the stand-in only needs to stand for the module, not to
 be checked line by line. Publication copies it byte for byte, and the output
 check compares those bytes with the input instead of reparsing it.
+For declaration-only providers of esbuild's public-field helper, the frontend
+supplies the resolved syntax. Lean follows the exported wrapper's call to its
+module-local writer and the writer's call to the binding initialized from
+`Object.defineProperty`. It lowers those three initializers from their source.
+Each other declaration, including initialization of the dynamic require shim,
+runs in source order as a separate opaque unit with its own captured cells.
+The captured member is read from the current world. A present field key can
+therefore call user code or throw. If the bindings or syntax fail the check,
+the whole module uses its ordinary opaque stand-in.
+[Pinned runtime and cache test](../integration/excalidraw/bounds_cache_write_test.mjs)
+
 Operations collects typed stand-in summaries in Lean when the source parser is Lean. The native
 resolver refuses direct `eval` in stand-in modules. With `DEBUNDLE_LEAN_JS_FRONTEND=acorn`, summaries
 default to Acorn through the Node helper. Set `DEBUNDLE_LEAN_STAND_IN_FRONTEND=acorn` or
@@ -1154,16 +1168,16 @@ gives only answers that a browser with unreplaced intrinsics gives too: the
 global bindings `Symbol`, `Array`, `Object`, `Math`, `Number` and `String` as
 CoreJS's identities for those intrinsics, and members of an intrinsic as
 `receiver.key`. It declines every other host binding or property read, host
-function calls, `typeof` of host names and all opaque code. Opaque code includes
-every [stand-in](#untouched-modules-as-opaque-stand-ins), so a graph with
-stand-ins stops at its first stand-in that evaluates. It is the cheapest honest
+function calls, `typeof` of host names and all opaque code, including whole
+[stand-ins](#untouched-modules-as-opaque-stand-ins) and the individual opaque
+initializers in a selectively lowered field-helper provider. It is the cheapest honest
 world: it never invents a result, so its run is a prefix of such a browser's run.
 Running stand-ins as JavaScript would need a world that executes their source.
 
 Coverage follows the stand-in premise's reading (i) ([SPEC § Acceptance](../SPEC.md#acceptance)):
 a faithful world runs a stand-in as its JavaScript and calls back the lowered
 functions it is handed, so it stops no later than the first stop on that path.
-The reference world declines the stand-in itself, so it stops at or before the
+The reference world declines each opaque unit, so it stops at or before the
 faithful world's first stop. The reported prefix is therefore a lower bound on
 the prefix a faithful world covers: `before-stop` is covered in every faithful
 world, while `after-stop` may be covered in one that runs further.
@@ -1223,6 +1237,21 @@ modules that run first; an object key, which ToString converts with user code,
 stays refused. One declaration is a `var`, as in React's bundles, the other a
 `const`.
 
+`--host-promise native-object-freeze` applies when reading the global `Object`
+binding and its `freeze` property has no observable effects and returns the
+native constructor and method in every host state during initialization.
+Before selecting it, check preload scripts, opaque units and imported modules
+for replacements or getters. The promise must be selected separately from
+`standard-globals`.
+
+With this promise the scheduler can advance `const options = Object.freeze({
+enabled: true })` when the fresh object literal completes using only local
+allocation and has no immediate binding or property-key reads. Native freeze
+returns that same object, prevents extensions and makes every own property
+non-configurable and every own data property non-writable. The
+[Object.freeze test](object_freeze_test.mjs) also exercises a locally bound
+`Object` and freezing an existing object that an earlier statement writes.
+
 Each call to `Symbol(<string literal>)` allocates a fresh identity in the running
 unit's region. The schedule check requires every crossed unit to be isolated
 from that region. The [fresh symbol fixture](fixtures/fresh_symbol/) moves
@@ -1258,10 +1287,12 @@ The scheduler can advance an array literal whose elements are strings or
 spreads of bindings holding dense string arrays. It checks the native
 descriptors and the linked source-array records at both positions. An
 unproved prefix step discards these facts, including a call or a write that
-might replace a descriptor or mutate an array. A proof-only flat literal
-needs the same evaluator fuel as the original, so an eligible initializer must produce
-at least one element and the original fuel must accommodate the flattened
-list. Emitted JavaScript retains the spreads.
+might replace a descriptor or mutate an array. For a nonempty result, the
+proof uses a flat literal that allocates the same array. An all-outcomes check requires both expressions to agree at every
+evaluator depth. A normal-completion check can also advance two spreads that
+finish earlier than their flat literal. It compares executions above the depth
+needed by both projections and the schedule exchange. Raising the depth preserves
+a completed, throwing, or stopped execution. Emitted JavaScript retains the spreads.
 [Array spread fixtures](fixtures/array_spread/)
 
 The verdict adds `hostPromises`: every promise in force, each with `id`,

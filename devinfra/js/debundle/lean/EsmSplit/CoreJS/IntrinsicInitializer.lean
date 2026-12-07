@@ -1,5 +1,6 @@
 import EsmSplit.CoreJS.AllocatingInitializer
 import EsmSplit.CoreJS.ClassInitializer
+import EsmSplit.CoreJS.FreezeInitializer
 import EsmSplit.CoreJS.FreshEnum
 import EsmSplit.CoreJS.FreshPropertyWrite
 import EsmSplit.CoreJS.HostPromise
@@ -107,6 +108,7 @@ def check (promises : List HostPromise) (e : Expr) :
           all_goals rfl)
         (fun _ hw n env => evalSymbol ((HostPromise.closure_worlds hw _ h).1) n env)⟩
     else none
+  | .callMethod base key args => FreezeInitializer.check promises (.callMethod base key args)
   | .call (.func f) args => FreshEnum.check (.call (.func f) args)
   | .assign target rhs => FreshPropertyWrite.check (.assign target rhs)
   | .cls name self ctor members =>

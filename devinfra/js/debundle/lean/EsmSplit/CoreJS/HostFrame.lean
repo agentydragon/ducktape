@@ -231,6 +231,19 @@ private theorem reachFrame_setAdd {r R cells A} (away : Away r R A) (receiver va
   case host => exact reachFrame_unknown r R cells A _ _
   all_goals exact reachFrame_typeError _
 
+private theorem freeze_nodes (o : Obj) : o.freeze.nodes = o.nodes := by
+  have same (p : Property) : p.freeze.nodes = p.nodes := by cases p <;> rfl
+  simp [Obj.freeze, Obj.nodes, List.flatMap_map, same]
+
+private theorem reachFrame_objectFreeze {r R cells A} (away : Away r R A)
+    (v : Val) (safe : SafeVal A v) :
+    ReachFrame G r R cells A (SafeVal A) (objectFreeze v : M W Val) := by
+  cases v <;> try exact reachFrame_pure r R cells A _ safe
+  all_goals try exact reachFrame_unknown r R cells A _ _
+  rename_i a
+  exact (reachFrame_writeObj away a (safeVal_obj.1 safe) Obj.freeze
+    (fun o n edge => Or.inl (freeze_nodes o ▸ edge))).bind fun _ _ => reachFrame_pure r R cells A _ safe
+
 theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : List Val)
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (arrayRoot : A (.obj arrayProto)) (regexpRoot : A (.obj regexpProto))
@@ -263,6 +276,11 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
       | cons a rest => exact safe a (by simp)
     split
     · exact reachFrame_constructRegExp regexpRoot (fun o hs => reachFrame_alloc o hs outside) args
+    split
+    · apply reachFrame_objectFreeze away
+      cases args with
+      | nil => simp [SafeVal, Val.nodes]
+      | cons a rest => exact safe a (by simp)
     unfold hostCallRemaining
     split
     · exact reachFrame_setAdd away this _ safeThis

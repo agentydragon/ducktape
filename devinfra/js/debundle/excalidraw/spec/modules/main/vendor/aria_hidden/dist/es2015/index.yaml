@@ -1,0 +1,24 @@
+# Published module: aria-hidden/dist/es2015/index.js.
+source_matches:
+  - match: |
+      var getDefaultParent = EXPR,
+        counterMap = new WeakMap(),
+        uncontrolledNodes = new WeakMap(),
+        markerMap = {},
+        lockCount = 0,
+        unwrapHost = function (node) {
+          return node && (node.host || unwrapHost(node.parentNode));
+        },
+        correctTargets = AST_CONTAINS_STRING("aria-hidden"),
+        applyAttributeToOthers = AST_CONTAINS_STRING("false"),
+        hideOthers = AST_CONTAINS_STRING("data-aria-hidden");
+    bindings:
+      - getDefaultParent
+      - counterMap
+      - uncontrolledNodes
+      - markerMap
+      - lockCount
+      - unwrapHost
+      - correctTargets
+      - applyAttributeToOthers
+      - hideOthers

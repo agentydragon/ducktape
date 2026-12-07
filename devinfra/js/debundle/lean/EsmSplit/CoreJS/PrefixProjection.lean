@@ -3,6 +3,7 @@ import EsmSplit.CoreJS.DenseArraySpread
 import EsmSplit.CoreJS.EvaluatorFrame
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.LinkedCells
+import EsmSplit.CoreJS.Move
 import EsmSplit.CoreJS.RecordOrigin
 import EsmSplit.CoreJS.StringInitializer
 
@@ -787,14 +788,14 @@ private theorem assigned {s t : State w} {env : Env} {x : Name} {value : Val} {c
         | cases run; exact ⟨rfl, by simp⟩
         | contradiction
 
-private structure Step (p : Facts) (u : LinkedUnit) where
+private structure Step (p : Facts) (u : LinkedUnit) (minimum : Nat := 0) where
   stmt : Stmt
   after : Facts
-  same : ∀ {w} n (s : State w), Holds p s → execStmt n u.env u.stmt s = execStmt n u.env stmt s
+  same : ∀ {w} n (s : State w), Holds p s → minimum ≤ n → execStmt n u.env u.stmt s = execStmt n u.env stmt s
   post : ∀ {w} n (s t : State w) f, Holds p s → execStmt n u.env u.stmt s = .ok f t → Holds after t
 
 private def forgetEntries (p : Facts) (u : LinkedUnit) : Step p u :=
-  ⟨u.stmt, { p with entries := [], nativeIteration := false }, fun _ _ _ => rfl, by
+  ⟨u.stmt, { p with entries := [], nativeIteration := false }, fun _ _ _ _ => rfl, by
     intro w n s t f hs run
     have live := execStmt_preservesCellDomain n u.env u.stmt s
     rw [run] at live
@@ -805,7 +806,7 @@ private def declStep (limit : Nat) (p : Facts) (id : Nat) (env : Env) (kind : De
     Step p ⟨id, .decl kind x e, env⟩ :=
   let info := if kind == .var || p.live c then ex.shape else none
   ⟨.decl kind x ex.replacement, updated limit p c info, by
-    intro w n s h
+    intro w n s h _
     cases n with
     | zero => rfl
     | succ
@@ -881,7 +882,7 @@ private def step (limit : Nat) (p : Facts) (recordPivots : Std.HashSet Nat) : (u
   | ⟨_, .expr e, env⟩ =>
     match expr? p env e with
     | some ex =>
-      ⟨.expr e, p, fun _ _ _ => rfl, by
+      ⟨.expr e, p, fun _ _ _ _ => rfl, by
         intro w n s t f hs run
         cases n with
         | zero => cases run
@@ -899,28 +900,76 @@ private def step (limit : Nat) (p : Facts) (recordPivots : Std.HashSet Nat) : (u
           · intro flag
             exact (hs.native flag).extend ext.objs⟩
     | none => forgetEntries p _
-  | u => forgetEntries p u
+  | u =>
+    if idle : u.stmt.inert = true then
+      ⟨u.stmt, p, fun _ _ _ _ => rfl, by
+        intro w n s t f hs run
+        cases n with
+        | zero => cases run
+        | succ n =>
+          rw [execStmt_inert idle n s] at run
+          cases run
+          exact hs⟩
+    else forgetEntries p u
 
-private def normalize (limit : Nat) (recordPivots : Std.HashSet Nat) (p : Facts) (units : List LinkedUnit) :
-    (result : List LinkedUnit) ×
+/-- A spread can finish before the equivalent flat literal. Both allocate
+the identical array once the slower literal has enough fuel. -/
+private def fastSpread? (limit : Nat) (p : Facts) : (u : LinkedUnit) → Option ((n : Nat) ×' Step p u n)
+  | ⟨id, .decl kind x (.arr es), env⟩ => do
+    guard (p.nativeIteration && variableSpread (.arr es))
+    let ⟨c, ⟨lk⟩⟩ ← found? (env.vars.lookup x)
+    let a ← stringArguments? p env es
+    guard (a.depth < a.values.length + 1)
+    let ⟨flat, values, depth⟩ := literalStringArgs p env a.values
+    let source := denseArrayStep p env a (.arr es) fun _ _ _ => rfl
+    let step := declStep limit p id env kind x _ c lk source
+    return ⟨max a.depth flat.depth + 2, .decl kind x (.arr (a.values.map Expr.str)), step.after, by
+      intro w n s hs enough
+      cases n with
+      | zero => omega
+      | succ n =>
+        have left : a.depth + 1 ≤ n := by omega
+        have right : flat.depth + 1 ≤ n := by omega
+        change execStmt _ env (.decl kind x (.arr es)) s = execStmt _ env (.decl kind x (.arr _)) s
+        simp only [execDecl, M.bind_apply, evalStringArray a s hs, evalStringArray flat s hs, left, right,
+          ↓reduceIte, values], step.post⟩
+  | _ => none
+
+private def projectionStep (bounded : Bool) (limit : Nat) (p : Facts) (recordPivots : Std.HashSet Nat)
+    (u : LinkedUnit) : (bound : Nat) ×' Step p u (if bounded then bound else 0) :=
+  if enabled : bounded then
+    match fastSpread? limit p u with
+    | some ⟨bound, checked⟩ => ⟨bound, by simpa [enabled] using checked⟩
+    | none => ⟨0, by simpa using step limit p recordPivots u⟩
+  else ⟨0, by simpa using step limit p recordPivots u⟩
+
+private def normalize (bounded : Bool) (limit : Nat) (recordPivots keepOriginal : Std.HashSet Nat) (p : Facts)
+    (units : List LinkedUnit) :
+    (result : List LinkedUnit) × (bound : Nat) ×
       PLift
-        (∀ {w} n (s : State w), Holds p s → runUnits n units s = runUnits n result s) :=
+        (∀ {w} n (s : State w), Holds p s → (if bounded then bound else 0) ≤ n → runUnits n units s = runUnits n result s) :=
   match units with
-  | [] => ⟨[], ⟨fun _ _ _ => rfl⟩⟩
+  | [] => ⟨[], 0, ⟨fun _ _ _ _ => rfl⟩⟩
   | u :: rest =>
-    let a := step limit p recordPivots u
-    let ⟨tail, ⟨ih⟩⟩ := normalize limit recordPivots a.after rest
-    ⟨(u.id, a.stmt, u.env) :: tail,
+    let ⟨firstBound, inferred⟩ := projectionStep bounded limit p recordPivots u
+    -- Facts describe the original step, even when its replacement is disabled.
+    let a := if keepOriginal.contains u.id then
+      { inferred with stmt := u.stmt, same := fun _ _ _ _ => rfl }
+      else inferred
+    let ⟨tail, tailBound, ⟨ih⟩⟩ := normalize bounded limit recordPivots keepOriginal a.after rest
+    ⟨(u.id, a.stmt, u.env) :: tail, max firstBound tailBound,
       ⟨by
-        intro w n s hs
+        intro w n s hs enough
+        have first : (if bounded then firstBound else 0) ≤ n := by cases bounded <;> simp_all [Nat.max_le]
+        have later : (if bounded then tailBound else 0) ≤ n := by cases bounded <;> simp_all [Nat.max_le]
         obtain ⟨id, st, env⟩ := u
         have eqv : runUnit (W := w) n env id st s = runUnit n env id a.stmt s := by
-          simp only [runUnit, inRegion, M.bind_apply, modifyState, a.same n _ (hs.region _)]
+          simp only [runUnit, inRegion, M.bind_apply, modifyState, a.same n _ (hs.region _) first]
         simp only [LinkedUnit.id, LinkedUnit.env, runUnits, M.bind_apply, ← eqv]
         cases h : runUnit n env id st s with
         | ok f t =>
           obtain ⟨mid, exec, rfl⟩ := runUnit_ok h
-          exact ih n _ ((a.post n _ _ f (hs.region _) exec).region 0)
+          exact ih n _ ((a.post n _ _ f (hs.region _) exec).region 0) later
         | _ => rfl⟩⟩
 
 /-- Default for bounded, opportunistic projection in certificate checking. -/
@@ -928,19 +977,30 @@ def defaultFactLimit : Nat := 32
 
 /-- This proof concerns the actual linked units. It starts with no object
 facts. The probe only supplies domains of cells allocated by linking.
-Projection preserves every bounded result, including abrupt completion. -/
-def prepareExact (recordPivots : Std.HashSet Nat) (ready : State World.probe)
-    (units : List LinkedUnit) (limit := defaultFactLimit) (arraySpread := false) :
-    (result : List LinkedUnit) × PLift (∀ w display n,
+Every result, including abrupt completion, is preserved above the returned
+bound. Exact mode selects replacements that agree at every fuel. -/
+def prepareAtOrAbove (bounded : Bool) (recordPivots : Std.HashSet Nat) (ready : State World.probe)
+    (units : List LinkedUnit) (limit := defaultFactLimit) (arraySpread := false)
+    (keepOriginal : Std.HashSet Nat := {}) :
+    (result : List LinkedUnit) × (bound : Nat) × PLift (∀ w display n, (if bounded then bound else 0) ≤ n →
       runUnits n units (LinkedBehavior.linkState w display ready) =
         runUnits n result (LinkedBehavior.linkState w display ready)) :=
   let native := if arraySpread then nativeArrayIteration? ready else none
   let p : Facts := ⟨fun c => (ready.cellAt c).isSome, fun c => (ready.cellAt c).any (!·.mutable), [], native.isSome⟩
-  let ⟨result, ⟨proof⟩⟩ := normalize limit recordPivots p units
-  ⟨result, ⟨fun w display n => proof n _ ⟨fun _ h => h, by simp [p], fun enabled => by
+  let ⟨result, bound, ⟨proof⟩⟩ := normalize bounded limit recordPivots keepOriginal p units
+  ⟨result, bound, ⟨fun w display n enough => proof n _ ⟨fun _ h => h, by simp [p], fun enabled => by
     obtain ⟨⟨known⟩, _⟩ := Option.isSome_iff_exists.mp enabled
     obtain ⟨⟨obj, source, method⟩, ⟨iterator, prototype, next⟩⟩ := known
-    exact ⟨⟨obj, source, method⟩, ⟨iterator, prototype, next⟩⟩⟩⟩⟩
+    exact ⟨⟨obj, source, method⟩, ⟨iterator, prototype, next⟩⟩⟩ enough⟩⟩
+
+def prepareExact (recordPivots : Std.HashSet Nat) (ready : State World.probe)
+    (units : List LinkedUnit) (limit := defaultFactLimit) (arraySpread := false)
+    (keepOriginal : Std.HashSet Nat := {}) :
+    (result : List LinkedUnit) × PLift (∀ w display n,
+      runUnits n units (LinkedBehavior.linkState w display ready) =
+        runUnits n result (LinkedBehavior.linkState w display ready)) :=
+  let ⟨result, _, ⟨proof⟩⟩ := prepareAtOrAbove false recordPivots ready units limit arraySpread keepOriginal
+  ⟨result, ⟨fun w display n => proof w display n (Nat.zero_le n)⟩⟩
 
 def prepare (recordPivots : Std.HashSet Nat) (ready : State World.probe)
     (units : List LinkedUnit) :

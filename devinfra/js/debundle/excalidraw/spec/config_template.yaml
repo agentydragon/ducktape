@@ -66,7 +66,11 @@ import_order:
     - packages/excalidraw/frame
     - packages/excalidraw/element/showselectedshapeactions
     - packages/excalidraw/element/elementlink
+    - vendor/open-color/open-color
+    - vendor/nanoid/index.browser
+    - vendor/perfect-freehand/dist/esm/index
     - vendor/points_on_curve/lib/index
+    - vendor/fractional-indexing/src/index
     - packages/excalidraw/appstate
     - packages/excalidraw/utils
     - packages/excalidraw/element/textwrapping
@@ -102,8 +106,41 @@ import_order:
     - packages/excalidraw/element/index
     - vendor/pako/dist/pako.esm
   main:
-    - packages/excalidraw/renderer/rendersnaps
+    - vendor/react-dom/cjs/react-dom.production
+    - vendor/react-dom/index
+    - vendor/fuzzy/lib/fuzzy
+    - vendor/use_sync_external_store/cjs/use_sync_external_store_shim.production
+    - vendor/use_sync_external_store/shim/index
+    - vendor/use_sync_external_store/cjs/use_sync_external_store_shim/with_selector.production
+    - vendor/use_sync_external_store/shim/with_selector
+    - vendor/lodash.debounce/index
+    - vendor/scheduler/cjs/scheduler.production
+    - vendor/scheduler/index
+    - vendor/react-dom/cjs/react-dom-client.production
+    - vendor/react-dom/client
+    - packages/excalidraw/index
+    - packages/excalidraw/components/initializeapp
     - vendor/jotai/esm/vanilla
+    - vendor/jotai/esm/react
+    - vendor/jotai_scope/src/reactruntime
+    - vendor/jotai/esm/react/utils
+    - vendor/jotai_scope/src/createisolation
+    - vendor/jotai_scope/src/scopeprovider/scope
+    - vendor/jotai_scope/src/scopeprovider/scopeprovider
+    - generated/interop/loading_components
+    - packages/excalidraw/components/app
+    - packages/excalidraw/components/toolbutton
+    - packages/excalidraw/actions/actiondeleteselected
+    - packages/excalidraw/actions/actionzindex
+    - packages/excalidraw/actions/actionduplicateselection
+    - packages/excalidraw/actions/actionproperties
+    - packages/excalidraw/components/buttonicon
+    - packages/excalidraw/components/buttoniconselect
+    - packages/excalidraw/components/colorpicker/toppicks
+    - packages/excalidraw/components/buttonseparator
+    - packages/excalidraw/components/colorpicker/picker
+    - packages/excalidraw/components/colorpicker/shadelist
+    - packages/excalidraw/renderer/rendersnaps
     - vendor/zustand/esm/vanilla
     - packages/excalidraw/zindex
     - packages/excalidraw/element/sortelements
@@ -136,13 +173,11 @@ import_order:
     - packages/excalidraw/components/actions
     - packages/excalidraw/components/layerui
     - packages/excalidraw/components/helpdialog
-    - packages/excalidraw/actions/actiondeleteselected
     - packages/excalidraw/components/colorpicker/keyboardnavhandlers
     - packages/excalidraw/components/colorpicker/colorpicker
     - packages/excalidraw/components/dropdownmenu/common
     - packages/excalidraw/components/dropdownmenu/dropdownmenuitem
     - packages/excalidraw/components/fontpicker/keyboardnavhandlers
-    - packages/excalidraw/actions/actionproperties
     - packages/excalidraw/components/tooltip
     - packages/excalidraw/actions/actioncanvas
     - packages/excalidraw/data/index
@@ -185,11 +220,43 @@ import_order:
     - packages/excalidraw/element/elementcanvasbuttons
     - packages/excalidraw/components/magicbutton
     - packages/excalidraw/element/textwysiwyg
-    - packages/excalidraw/components/app
     - packages/excalidraw/polyfill
-    - packages/excalidraw/index
+    - vendor/radix_ui/primitive/v1_1_1/src/primitive
+    - vendor/radix_ui/react_compose_refs/v1_1_1/src/composerefs
+    - vendor/radix_ui/react_slot/v1_1_2/src/slot
+    - vendor/radix_ui/react_primitive/v2_0_2/src/primitive
+    - vendor/radix_ui/react_dismissable_layer/v1_1_5/src/dismissable_layer
+    - vendor/radix_ui/react_focus_guards/v1_1_1/src/focusguards
+    - vendor/radix_ui/react_focus_scope/v1_1_2/src/focus_scope
     - vendor/floating_ui/utils/dist/floating_ui.utils
     - vendor/floating_ui/core/dist/floating_ui.core
     - vendor/floating_ui/utils/dist/floating_ui.utils.dom
     - vendor/floating_ui/dom/dist/floating_ui.dom
     - vendor/floating_ui/react_dom/dist/floating_ui.react_dom
+    - vendor/radix_ui/react_arrow/v1_1_2/src/arrow
+    - vendor/radix_ui/react_popper/v1_2_2/src/popper
+    - vendor/radix_ui/react_portal/v1_1_4/src/portal
+    - vendor/radix_ui/react_presence/v1_1_2/src/presence
+    - vendor/aria_hidden/dist/es2015/index
+    - vendor/tslib/tslib.es6
+    - vendor/react_remove_scroll_bar/dist/es2015/constants
+    - vendor/use_callback_ref/dist/es2015/assignref
+    - vendor/use_callback_ref/dist/es2015/usemergeref
+    - vendor/use_sidecar/dist/es2015/medium
+    - vendor/react_remove_scroll/dist/es2015/ui
+    - vendor/get_nonce/dist/es2015/index
+    - vendor/react_style_singleton/dist/es2015/singleton
+    - vendor/react_remove_scroll_bar/dist/es2015/utils
+    - vendor/react_remove_scroll_bar/dist/es2015/component
+    - vendor/react_remove_scroll/dist/es2015/handlescroll
+    - vendor/react_remove_scroll/dist/es2015/sideeffect
+    - vendor/radix_ui/react_popover/v1_1_6/src/popover
+    - vendor/zustand/esm/index
+    - vendor/babel/runtime/helpers/esm/extends
+    - vendor/radix_ui/primitive/v1_0_0/src/primitive
+    - vendor/radix_ui/react_compose_refs/v1_0_0/src/composerefs
+    - vendor/radix_ui/react_slot/v1_0_1/src/slot
+    - vendor/radix_ui/react_primitive/v1_0_1/src/primitive
+    - vendor/radix_ui/react_roving_focus/v1_0_2/src/rovingfocusgroup
+    - vendor/radix_ui/react_presence/v1_0_0/src/presence
+    - vendor/radix_ui/react_tabs/v1_0_2/src/tabs
