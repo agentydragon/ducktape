@@ -5,14 +5,18 @@ source_matches:
     bindings: [isLocalLink]
 
   - match: |
-      var toValidURL = link => {
-        if (link = EXPR(link), link.startsWith("/")) return `${location.origin}${link}`;
+      var toValidURL = (link) => {
+        if (((link = EXPR(link)), link.startsWith("/"))) return `${location.origin}${link}`;
         STMT_LIST;
       };
     bindings:
       - toValidURL
 
   - match: |
-      var sanitizeUrlNamespace = toESM(requireSanitizeUrl());
-      var base62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-    bindings: [sanitizeUrlNamespace]
+      var DECLARATORS_BEFORE = null,
+        normalizeLink = (link) => (
+          (link = link.trim()),
+          link && (0, sanitizeUrlNamespace.sanitizeUrl)(escapeDoubleQuotes(link))
+        ),
+        DECLARATORS_AFTER = null;
+    bindings: [normalizeLink]

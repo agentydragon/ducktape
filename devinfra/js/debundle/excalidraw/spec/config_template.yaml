@@ -29,7 +29,7 @@ import_order:
     - vendor/perfect-freehand/dist/esm/index
     - generated/interop/editor_react
     - vendor/points_on_curve/lib/index
-    - packages/excalidraw/data/url
+    - generated/interop/editor_url
     - vendor/fractional-indexing/src/index
     - vendor/browser_fs_access/dist/index
     - packages/excalidraw/colors
@@ -109,7 +109,9 @@ import_order:
     - packages/excalidraw/shapes
     - packages/excalidraw/snapping
     - packages/excalidraw/change
+    - packages/excalidraw/data/filesystem
     - packages/excalidraw/components/hyperlink/helpers
+    - packages/excalidraw/data/url
   main:
     - vendor/react-dom/cjs/react-dom.production
     - vendor/react-dom/index

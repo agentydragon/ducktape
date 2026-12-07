@@ -355,7 +355,7 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/data/url",
-    "units": [342, 1413, 1414]
+    "units": [1412, 1413, 1414]
   },
   {
     "chunk": "main",
@@ -410,7 +410,7 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/renderer/renderelement",
-    "units": [1191, 1193, 1194, 1195, 1196, 1197, 1199]
+    "units": [1191, 1193, 1194, 1195, 1196, 1197, 1199, 1214, 1215, 1216, 1217]
   },
   {
     "chunk": "editor",
@@ -891,7 +891,7 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/components/icons",
-    "units": [677, 678, 680, 681]
+    "units": [677, 678, 679, 680, 681]
   },
   {
     "chunk": "editor",
@@ -1361,5 +1361,15 @@
     "chunk": "editor",
     "owner": "generated/interop/editor_react",
     "units": [331, 332]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/data/filesystem",
+    "units": [1501, 1502, 1503]
+  },
+  {
+    "chunk": "editor",
+    "owner": "generated/interop/editor_url",
+    "units": [342]
   }
 ]
