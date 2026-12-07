@@ -18,6 +18,7 @@ from starlette.responses import FileResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
+from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.asgi import serve_app_in_loop
 from testing.frontend_visual.context import deterministic_browser_context
 
@@ -597,7 +598,7 @@ def operations_overlay(editor_source: Path, runfiles: Runfiles) -> dict[str, Pat
 
 
 def save_startup_observations(original: object, split: object) -> None:
-    output = Path(os.environ["TEST_UNDECLARED_OUTPUTS_DIR"]) / "startup-observations.json"
+    output = undeclared_outputs_dir() / "startup-observations.json"
     output.write_text(json.dumps({"original": original, "split": split}, indent=2) + "\n")
 
 
@@ -732,9 +733,7 @@ async def test_operations_split_editor(
     save_startup_observations(original["startup"], split["startup"])
     # Network dispatch can occur after the import calls that selected these routes.
     order = {"original": original["fileSystemNetworkOrder"], "split": split["fileSystemNetworkOrder"]}
-    (Path(os.environ["TEST_UNDECLARED_OUTPUTS_DIR"]) / "file-system-network-order.json").write_text(
-        json.dumps(order, indent=2) + "\n"
-    )
+    (undeclared_outputs_dir() / "file-system-network-order.json").write_text(json.dumps(order, indent=2) + "\n")
     startup = original_startup
     array_sorts = startup["arraySorts"]
     assert isinstance(array_sorts, list)
