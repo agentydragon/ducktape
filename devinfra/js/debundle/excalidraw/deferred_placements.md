@@ -43,6 +43,11 @@ After 422 declarations had placements across 92 modules, 39 of the historical pr
 
 The initial collision trial placed `shouldTestInside` (1152) and `hitElementBoundingBoxOnly` (1155). `hitElementBoundText` (1156) subsequently passed with its caller. The nine-declaration trial read four private bindings in the editor chunk (1129, 1140, 1151 and 1264). Unit 1264, `getElementBounds`, also blocks `elementsOverlappingBBox` and `getElementsWithinSelection` in two other modules. A placement for that producer would allow all three groups to be retried. [Bound-text placement](https://github.com/agentydragon/ducktape/pull/22666) [Collision checks](https://app.buildbuddy.io/invocation/8534d0de-5420-42a7-8567-7abd11582c45) · [Bounds and selection placements](https://github.com/agentydragon/ducktape/pull/22657)
 
+### Selection helper capture
+
+Adding editor unit 1685 (`getSelectedElements`) to the existing selection owner resolves its dependencies. In the linked schedule, already evaluated graph unit 3319 (`getTargetElements`) captures the moved binding at graph unit 3320. Trying the existing deferred-observer exchange on that direct linked-state capture still refused the full placement. A proof needs to preserve the capture and show that no earlier call or escape lets the window observe the new function.
+[Selection trial](https://app.buildbuddy.io/invocation/e056b50c-37b7-4d30-81ba-437811152981)
+
 ### The cache behind `getElementBounds`
 
 In the pinned editor, `getElementBounds` (1264) calls the `ElementBounds` alias (1249). The bundle constructs the class (1247), initializes its static `boundsCache` with a `WeakMap` (1248), then assigns the alias. A move of the class and alias crosses the intervening cache write. Claiming the write as well exposes two private class dependencies, `getBoundsFromPoints` (1257) and `getLinearElementRotatedBounds` (1263). [Upstream implementation](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/excalidraw/element/bounds.ts#L72-L111)
