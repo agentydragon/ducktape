@@ -49,7 +49,7 @@ Refusals step 4 keeps: a write (`o.k = v`, `o = …`, `delete o.k`, `Object.defi
 
 ## Risks
 
-- **Fact limit** (`defaultFactLimit = 32`): newer facts evict older ones; a far read refuses. Step 4 may need a larger limit or region-keyed eviction. Measure first.
+- **Fact limit** (`defaultFactLimit = 32`): a failed projection can retry with facts for advancing member reads ranked first. The cap still applies, so many relevant cells or an earlier invalidation can still leave a read unproved.
 - **Closedness is fragile**: any reader closure (`Z0`) ends it. Lifting that needs frames over a region _set_ (`Outside Q`), i.e. `evaluatorFrames` beyond `Unprotected r R`. Large, not planned.
 - **Cost**: a capture check per unit per closed region on both lists, plus an `accessOk` per candidate region. Bound the candidate set; profile against the 30 s budget.
 - **Fuel**: stand-ins must cost exactly what they replace (`padded`), or `RunsAgree.1` (∀ fuel) fails.

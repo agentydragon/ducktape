@@ -46,6 +46,27 @@ def nestedReads : Expr → Bool
   | .arr es => !(Expr.arr es).allocOnly && arrayReadShape es
   | _ => false
 
+/-- Linked cells read by advancing member initializers. This only ranks
+projection facts: keeping a cell here proves nothing about its value. -/
+def advancingMemberCells (source candidate : List LinkedUnit) : Std.HashSet Addr := Id.run do
+  let positions : Std.HashMap Nat Nat :=
+    source.zipIdx.foldl (fun map (unit, index) => map.insert unit.id index) {}
+  let mut seen : Std.HashSet Nat := {}
+  let mut next := 0
+  let mut cells : Std.HashSet Addr := {}
+  for unit in candidate do
+    if let some position := positions[unit.id]? then
+      if next < position then
+        if let .decl _ _ expr := unit.stmt then
+          if memberRead expr || nestedReads expr then
+            for name in expr.free do
+              if let some cell := unit.env.vars.lookup name then
+                cells := cells.insert cell
+      seen := seen.insert position
+      while seen.contains next do
+        next := next + 1
+  return cells
+
 private inductive Shape where
   | number (value : Float)
   | text (value : JSString)
@@ -91,6 +112,7 @@ private structure Facts where
   nativeIteration : Bool := false
   absentKeys : List String := []
   unreplacedSet : Bool := false
+  preferred : Std.HashSet Addr := {}
 
 /-- The linked root has been inspected for these keys. The explicit per-key
 promise lets a successful opaque prefix preserve each observation. -/
@@ -906,10 +928,29 @@ private def infer? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p env e
 private def expr? (p : Facts) (env : Env) (e : Expr) :=
   infer? p env e <|> if h : e.allocOnly = true then some (keep p env e h) else none
 
-/-- Evicting an older fact can only refuse a read. -/
+private def takeFacts (limit : Nat) (preferred : Std.HashSet Addr)
+    (entries : List (Addr × Shape)) : List (Addr × Shape) :=
+  if preferred.isEmpty || decide (entries.length ≤ limit) then
+    entries.take limit
+  else
+    ((entries.filter (fun entry => preferred.contains entry.1)) ++
+      entries.filter (fun entry => !preferred.contains entry.1)).take limit
+
+private theorem mem_takeFacts (member : entry ∈ takeFacts limit preferred entries) :
+    entry ∈ entries := by
+  unfold takeFacts at member
+  split at member
+  · exact List.mem_of_mem_take member
+  · rcases List.mem_append.mp (List.mem_of_mem_take member) with kept | other
+    · exact (List.mem_filter.mp kept).1
+    · exact (List.mem_filter.mp other).1
+
+/-- Eviction under the cap can only refuse a read. Prefer cells used by a
+member initializer that the candidate schedule advances. -/
 private def updated (limit : Nat) (p : Facts) (c : Addr) (info : Option Shape) : Facts :=
   { p with
-    entries := ((info.map (c, ·)).toList ++ p.entries.filter (fun entry => entry.1 != c)).take limit }
+    entries := takeFacts limit p.preferred
+      ((info.map (c, ·)).toList ++ p.entries.filter (fun entry => entry.1 != c)) }
 
 private def assignDecl (env : Env) (kind : DeclKind) (x : Name) (value : Val) : M w Unit :=
   match kind with
@@ -1006,7 +1047,7 @@ private def declStep (limit : Nat) (p : Facts) (id : Nat) (env : Env) (kind : De
         · subst d; simp [State.cellAt_assign_self, ext.cells _ _ hb]
         · simp [State.cellAt_assign_other _ _ _ _ eq, ext.cells _ _ hb]
       · intro d sh mem
-        have hm := List.mem_of_mem_take (show (d, sh) ∈ List.take limit _ from mem)
+        have hm := mem_takeFacts (show (d, sh) ∈ takeFacts limit p.preferred _ from mem)
         rcases List.mem_append.mp hm with newFact | oldFact
         · cases hk : kind == .var || p.live c with
           | false => simp [info, hk] at newFact
@@ -1184,13 +1225,20 @@ cell domains and checks the initial iterator descriptors when the host seals
 them. Every result, including abrupt completion, is preserved above the returned
 bound. Exact mode selects replacements that agree at every fuel. -/
 def prepareAtOrAbove (bounded : Bool) (promises : List HostPromise) (recordPivots : Std.HashSet Nat) (ready : State World.probe)
-    (units : List LinkedUnit) (limit := defaultFactLimit) (keepOriginal : Std.HashSet Nat := {}) :
+    (units : List LinkedUnit) (limit := defaultFactLimit) (keepOriginal : Std.HashSet Nat := {})
+    (preferred : Std.HashSet Addr := {}) :
     (result : List LinkedUnit) × (bound : Nat) × PLift (∀ w, HostPromise.Worlds promises w → ∀ display n, (if bounded then bound else 0) ≤ n →
       runUnits n units (LinkedBehavior.linkState w display ready) =
         runUnits n result (LinkedBehavior.linkState w display ready)) :=
   let native := if HostPromise.nativeArrayIteration ∈ promises then nativeArrayIteration? ready else none
-  let p : Facts := ⟨fun c => (ready.cellAt c).isSome, fun c => (ready.cellAt c).any (!·.mutable), [], native.isSome, absentKeys promises ready,
-    HostPromise.closure promises |>.contains (HostPromise.unreplacedCollection .set)⟩
+  let p : Facts := {
+    live := fun c => (ready.cellAt c).isSome
+    immutable := fun c => (ready.cellAt c).any (!·.mutable)
+    nativeIteration := native.isSome
+    absentKeys := absentKeys promises ready
+    unreplacedSet := HostPromise.closure promises |>.contains (HostPromise.unreplacedCollection .set)
+    preferred
+  }
   let ⟨result, bound, ⟨proof⟩⟩ := normalize bounded limit recordPivots keepOriginal p units
   ⟨result, bound, ⟨fun w hw display n enough => proof n _ ⟨fun _ h => h, by simp [p], linkedRootFacts hw,
     fun enabled => HostPromise.closure_worlds hw _ (List.contains_iff_mem.mp enabled), fun enabled => by

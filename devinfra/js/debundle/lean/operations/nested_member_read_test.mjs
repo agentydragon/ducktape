@@ -192,3 +192,12 @@ test("forget the record after its data descriptor is replaced following a promis
   const source = `${setInput} ${construct} Object.defineProperty(table, 'large', { get() { return 'changed'; } }); ${choose}`;
   assert.equal(checkMove(source, [0, 3], 1, stableSet).status, "rejected");
 });
+
+test("retain a record needed by a moved array past unrelated allocations", () => {
+  const unrelated = Array.from({ length: 40 }, (_, i) => `const unused${i} = ${i};`).join("\n");
+  const source = `report(0);
+    const table = { label: "ready" };
+    ${unrelated}
+    const chosen = [[table.label]]; export { chosen };`;
+  assert.equal(checkMove(source, [1, 42], 0).status, "accepted");
+});
