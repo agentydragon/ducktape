@@ -24,6 +24,7 @@ js_library(
     testonly = True,
     srcs = ["TestSupport/observe_module.mjs"],
     visibility = [
+        "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
         "//devinfra/js/debundle/lean/operations:__pkg__",
         "//devinfra/js/debundle/lean/x/ordered_plan/linked:__pkg__",
     ],
@@ -1036,6 +1037,22 @@ lean_library(
         ":corejs_opaque_frame",
         ":corejs_reachability",
     ],
+)
+
+lean_library(
+    name = "corejs_guarded_property_write",
+    srcs = ["EsmSplit/CoreJS/GuardedPropertyWrite.lean"],
+    deps = [":corejs_class_parents"],
+)
+
+lean_proof_test(
+    name = "guarded_property_write_axioms_test",
+    modules = ["EsmSplit.CoreJS.GuardedPropertyWrite"],
+    required_theorems = [
+        "CoreJS.setProp_after_absent",
+        "CoreJS.eval_guardedPropertyWrite",
+    ],
+    deps = [":corejs_guarded_property_write"],
 )
 
 lean_library(

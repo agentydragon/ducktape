@@ -1,0 +1,78 @@
+import EsmSplit.CoreJS.ClassParents
+
+namespace CoreJS
+
+/-- The whole-state effect of installing an ordinary own data field. -/
+def State.withOwnData (s : State W) (receiver : Addr) (key : String) (v : Val) : State W :=
+  { s with heap := s.heap.modify receiver.region (·.modify receiver.index
+    (Obj.withWrite fun obj => { obj with props := setOwn obj.props (.str key) (.data v true true true) })) }
+
+/-- The assignment branch of a public-field helper, once the actual `in` test
+has returned false. The receiver can belong to an earlier unit. The result
+names its exact heap update, including the enumeration revision, and preserves
+every other component of the state. No setter or host function runs. -/
+theorem setProp_after_absent {s : State W} {receiver : Addr} {o : Obj} {key : String}
+    (present : s.objAt receiver = some o) (ordinary : o.array = false) (extensible : o.frozen = false)
+    (unsealed : W.sealedBy receiver = none)
+    (absent : hasProp (.str key) (.obj receiver) s = .ok (.bool false) s)
+    (call : Call W) (v : Val) :
+    setProp call (.obj receiver) (.str key) v s =
+      .ok () (s.withOwnData receiver key v) := by
+  change Res.ok (Val.bool (findProp s s.objectCount receiver (.str key)).isSome) s =
+    Res.ok (Val.bool false) s at absent
+  have missing : findProp s s.objectCount receiver (.str key) = none := by
+    cases found : findProp s s.objectCount receiver (.str key) with
+    | none => rfl
+    | some p => simp [found] at absent
+  have own : o.props.lookup (.str key) = none := by
+    have enough := State.objectCount_pos_of_objAt present
+    cases count : s.objectCount with
+    | zero => simp [count] at enough
+    | succ n =>
+      rw [count] at missing
+      cases field : o.props.lookup (.str key) with
+      | none => rfl
+      | some p => simp [findProp, present, field] at missing
+  have lookup : lookupProp receiver (.str key) s = .ok none s := by
+    change Res.ok (findProp s s.objectCount receiver (.str key)) s = _
+    rw [missing]
+  have get : getObj receiver s = .ok o s := by simp [getObj, present]
+  change setFrom call receiver (.obj receiver) (.str key) v s = _
+  simp only [setFrom, setOnReceiver, M.bind_apply, lookup, get, own, defineOwn, extensible,
+    ordinary, Bool.false_and, Bool.false_eq_true, ↓reduceIte, ownIndexWrite, Option.isNone_some,
+    Option.getD_some]
+  change writeObj receiver (fun obj => { obj with props := setOwn obj.props (.str key) (.data v true true true) }) s = _
+  simp only [writeObj, unsealed]
+  rfl
+
+/-- The conditional body of esbuild's normal-property helper. Re-reading the
+three parameters is effect-free in this frame. A live negative lookup selects
+the assignment, independent of the code in the other branch. -/
+theorem eval_guardedPropertyWrite {s : State W} {env : Env} {receiver : Addr} {o : Obj}
+    {key : String} {v : Val} {baseName keyName valueName : Name}
+    (base : readVar env baseName s = .ok (.obj receiver) s)
+    (name : readVar env keyName s = .ok (.str key) s)
+    (value : readVar env valueName s = .ok v s)
+    (present : s.objAt receiver = some o) (ordinary : o.array = false) (extensible : o.frozen = false)
+    (unsealed : W.sealedBy receiver = none)
+    (absent : hasProp (.str key) (.obj receiver) s = .ok (.bool false) s)
+    (otherBranch : Expr) (n : Nat) :
+    evalExpr (n + 4) env (.cond (.hasProp (.var keyName) (.var baseName)) otherBranch
+      (.assign (.member (.var baseName) (.var keyName)) (.var valueName))) s =
+      .ok v (s.withOwnData receiver key v) := by
+  have guardResult : evalExpr (n + 3) env (.hasProp (.var keyName) (.var baseName)) s =
+      .ok (.bool false) s := by
+    simp only [evalExpr, M.bind_apply, name, base, absent]
+  rw [evalExpr_cond, guardResult]
+  change evalExpr (n + 3) env (.assign (.member (.var baseName) (.var keyName)) (.var valueName)) s = _
+  have target : evalTarget (n + 2) env (.member (.var baseName) (.var keyName)) s =
+      .ok (.prop (.obj receiver) (.str key)) s := by
+    rw [evalTarget]
+    simp only [M.bind_apply, evalExpr, base, name]
+    rfl
+  have rhs : evalExpr (n + 2) env (.var valueName) s = .ok v s := value
+  rw [evalExpr]
+  simp only [M.bind_apply, target, rhs, putRef, setProp_after_absent present ordinary extensible unsealed absent]
+  rfl
+
+end CoreJS
