@@ -54,7 +54,7 @@ func (g FeatureGates) admits(rule *resources.Rule, authorTimeout time.Duration) 
 	return g.GitHubAPI && rule.GitHubAPI != nil &&
 		(authorTimeout > 0 ||
 			!rule.GitHubAPI.EditOwn && !rule.GitHubAPI.CloseOwn &&
-				(rule.GitHubAPI.Stacks == nil || !rule.GitHubAPI.Stacks.Create && !rule.GitHubAPI.Stacks.Append))
+				(rule.GitHubAPI.Stacks == nil || !rule.GitHubAPI.Stacks.Create && !rule.GitHubAPI.Stacks.Append && !rule.GitHubAPI.Stacks.Unstack))
 }
 
 // prepareProtocolRequest installs the only headers and body the protocol rule may forward. In particular

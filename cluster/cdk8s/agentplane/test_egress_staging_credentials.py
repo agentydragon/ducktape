@@ -10,7 +10,11 @@ from cdk8s import App, Chart
 from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac
 from cluster.cdk8s.agentplane import gaffer_archive
 from cluster.cdk8s.agentplane.egress_credentials import STAGING_CREDENTIALS_NAMESPACE
-from cluster.cdk8s.agentplane.egress_staging_credentials import AIQUOTA_READ_POLICY, add_staging_egress_credentials
+from cluster.cdk8s.agentplane.egress_staging_credentials import (
+    AIQUOTA_READ_POLICY,
+    GAFFER_CONTRIBUTE_POLICY,
+    add_staging_egress_credentials,
+)
 from cluster.cdk8s.clickhouse import client as clickhouse
 from cluster.cdk8s.testing.manifests import find_resource
 
@@ -91,6 +95,57 @@ def test_private_archive_token_scope_and_redirect(credentials: list[dict[str, An
             "paths": ["/agentydragon/gaffer-private/legacy.tar.gz/*"],
         },
     ]
+
+
+def test_ducktape_contributor_is_fenced_to_the_repository_and_agent_branches(
+    credentials: list[dict[str, Any]], scratch_app: App
+) -> None:
+    name = gaffer_archive.DUCKTAPE_CONTRIBUTOR_TOKEN
+    objects = gaffer_archive.chart(scratch_app).to_json()
+    for token_name, repo in ((name, "ducktape"), (gaffer_archive.CONTRIBUTOR_TOKEN, "gaffer-private")):
+        token = find_resource(objects, "GithubAccessToken", token_name)["spec"]
+        assert token["repositories"] == [repo]
+        assert token["permissions"] == {"contents": "write", "pull_requests": "write"}
+    credential = find_resource(credentials, "EgressCredential", name)["spec"]["forProvider"]
+    assert credential["source"]["secretRef"] == {"name": name, "key": "token"}
+    secret = find_resource(objects, "ExternalSecret", name)["spec"]
+    assert secret["dataFrom"][0]["sourceRef"]["generatorRef"]["name"] == name
+    assert secret["target"]["name"] == name
+
+    policy = find_resource(credentials, "PolicySet", GAFFER_CONTRIBUTE_POLICY)
+    git, api = [rule for rule in policy["spec"]["forProvider"]["rules"] if rule.get("credentialRef") == {"name": name}]
+    agent_refs = "refs/heads/agent/*"
+    assert git["type"] == "gitSmartHttp"
+    assert git["gitSmartHttp"] == {
+        "repositoryUrl": "https://github.com/agentydragon/ducktape.git",
+        "fetch": True,
+        "push": [{"refs": agent_refs, "operations": ["create", "forcePush", "delete"]}],
+    }
+    assert api["type"] == "githubApi"
+    assert api["githubApi"] == {
+        "repository": "agentydragon/ducktape",
+        "credentialPrincipalId": "281469510",
+        "pullRequests": {
+            "read": True,
+            "create": {"headRefs": [agent_refs]},
+            "edit": {"author": "credentialPrincipal"},
+            "close": {"author": "credentialPrincipal"},
+        },
+        "stacks": {
+            "read": True,
+            "create": True,
+            "append": True,
+            "unstack": True,
+            "memberPullRequests": {"author": "credentialPrincipal", "headRefs": [agent_refs]},
+        },
+    }
+
+    [gaffer_api] = [
+        rule["githubApi"]
+        for rule in policy["spec"]["forProvider"]["rules"]
+        if rule["type"] == "githubApi" and rule["credentialRef"] == {"name": gaffer_archive.CONTRIBUTOR_TOKEN}
+    ]
+    assert gaffer_api["stacks"] == api["githubApi"]["stacks"]
 
 
 def test_aiquota_read_limits_egress_and_the_history_credential(credentials: list[dict[str, Any]]) -> None:
