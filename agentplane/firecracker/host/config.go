@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -69,13 +68,6 @@ func LoadConfig(path string) (Config, error) {
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&config); err != nil {
 		return Config{}, fmt.Errorf("decode launcher configuration: %w", err)
-	}
-	var trailing any
-	if err := decoder.Decode(&trailing); err != io.EOF {
-		if err == nil {
-			return Config{}, fmt.Errorf("launcher configuration contains trailing JSON")
-		}
-		return Config{}, fmt.Errorf("decode launcher configuration trailer: %w", err)
 	}
 	if err := applyConfigEnvironment(&config); err != nil {
 		return Config{}, err
