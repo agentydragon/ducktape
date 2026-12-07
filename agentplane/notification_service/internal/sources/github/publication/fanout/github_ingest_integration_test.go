@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
+
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/facts"
 	githubfixture "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/testing" // Golden vector loader shared with webhook tests.
 
@@ -141,7 +143,7 @@ func TestLegacyReceiptIsSkippedButRetainedThroughBodyExpiry(t *testing.T) {
 	if got := g.count(t, `SELECT count(*) FROM github_delivery_subject WHERE delivery_position = $1`, position); got != originalSubjects {
 		t.Fatalf("matching changed subject links: got %d, want %d", got, originalSubjects)
 	}
-	sameJSON(t, retainedBody, raw)
+	jsonassert.RequireEqual(t, retainedBody, raw)
 	if !bytes.Equal(fact, []byte("null")) {
 		t.Fatalf("legacy fact marker = %s, want JSON null", fact)
 	}
@@ -166,7 +168,7 @@ func TestLegacyReceiptIsSkippedButRetainedThroughBodyExpiry(t *testing.T) {
 		t.Fatalf("body cleanup changed receipt identity: position=%d (before %d), digest=%x (before %x)",
 			cleanupPosition, originalPosition, cleanupDigest, originalDigest)
 	}
-	sameJSON(t, retainedFact, fact)
+	jsonassert.RequireEqual(t, retainedFact, fact)
 	if got := g.count(t, `SELECT count(*) FROM github_delivery_subject WHERE delivery_position = $1`, position); got != originalSubjects {
 		t.Fatalf("body cleanup changed subject links: got %d, want %d", got, originalSubjects)
 	}
@@ -507,8 +509,8 @@ func TestStoredDeliveriesAreWhatPythonStores(t *testing.T) {
 				t.Errorf("repository_id = %+v, want %v", stored.repository, ingest.Repository)
 			}
 			// The body is kept as JSON, whatever the formatting it arrived in.
-			sameJSON(t, stored.payload, []byte(vector.Raw))
-			sameJSON(t, stored.payload, vector.Ingest.Payload)
+			jsonassert.RequireEqual(t, stored.payload, []byte(vector.Raw))
+			jsonassert.RequireEqual(t, stored.payload, vector.Ingest.Payload)
 
 			var wantLinks []string
 			for _, subject := range ingest.Subjects {
