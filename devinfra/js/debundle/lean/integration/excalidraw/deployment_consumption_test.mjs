@@ -1,0 +1,39 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import path from "node:path";
+
+const entry = path.join(process.env.TEST_TMPDIR, "entry.mjs");
+const inputs = path.join(process.env.TEST_TMPDIR, "inputs.json");
+const draw = { bits: "3fe0000000000000", radix36: "0.i" };
+
+function trace(source, observations) {
+  writeFileSync(entry, source);
+  writeFileSync(inputs, JSON.stringify({ random: [], platform: "Linux", userAgent: "test", ...observations }));
+  return JSON.parse(
+    execFileSync(process.env.EDITOR_INIT_RUNNER, [entry, "https://example.test", inputs], {
+      encoding: "utf8",
+    })
+  );
+}
+
+const source = `
+  if (Date.now() !== 12 || Math.random().toString(36) !== "0.i" || Date.now() !== 34) throw "wrong inputs";
+`;
+const observed = trace(source, { now: [12, 34], random: [draw] });
+assert.equal(observed.end, "normal", JSON.stringify(observed));
+assert.equal(observed.nowConsumed, 2);
+assert.equal(observed.randomConsumed, 1);
+assert.deepEqual(observed.calls, ["Date.now", "Math.random", "Date.now"]);
+
+for (const [program, observations, reason] of [
+  ["Date.now();", {}, /Date.now exhausted/],
+  ["Math.random();", {}, /Math.random exhausted/],
+  ["Date.now();", { now: [12, 34] }, /unused Date.now/],
+  ["Math.random();", { random: [draw, draw] }, /unused Math.random/],
+  ["0;", { arraySorts: [{ property: "rank", keys: [[97]], order: [0] }] }, /unused Array.sort/],
+]) {
+  const refusal = trace(program, observations);
+  assert.equal(refusal.end, "unknown", JSON.stringify(refusal));
+  assert.match(refusal.reason, reason);
+}
