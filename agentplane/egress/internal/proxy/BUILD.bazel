@@ -36,6 +36,7 @@ go_test(
     name = "proxy_test",
     size = "medium",
     srcs = [
+        "diagnostics_test.go",
         "gate_test.go",
         "git_workflows_test.go",
         "passthrough_test.go",

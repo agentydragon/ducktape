@@ -56,8 +56,7 @@ func (s *sidecar) prepareWorkloadRoutes() error {
 		route.handler = &httputil.ReverseProxy{
 			Transport: route.transport,
 			ModifyResponse: func(response *http.Response) error {
-				response.Header.Del(diagnostics.DecisionHeader)
-				response.Header.Del(diagnostics.DetailHeader)
+				response.Header.Del(diagnostics.Header)
 				return nil
 			},
 			Rewrite: func(r *httputil.ProxyRequest) {
@@ -144,8 +143,10 @@ func (s *sidecar) exchangeWorkloadConnectRoute(w http.ResponseWriter, route *wor
 func refuseWorkloadRoute(w http.ResponseWriter, err error) {
 	var failure *routeFailure
 	if errors.As(err, &failure) {
-		for name, values := range failure.headers {
-			w.Header()[name] = append([]string(nil), values...)
+		if values := failure.headers.Values(diagnostics.Header); len(values) > 0 {
+			w.Header()[diagnostics.Header] = append([]string(nil), values...)
+			w.WriteHeader(http.StatusBadGateway)
+			return
 		}
 	}
 	refuse(w, http.StatusBadGateway, workloadRouteReason(err))

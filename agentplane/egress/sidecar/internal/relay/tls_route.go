@@ -60,18 +60,9 @@ func centralConnectFailure(err error) error {
 	var refusal *httpconnect.RefusedError
 	if errors.As(err, &refusal) {
 		reason = "workload-central-proxy-connect-refused"
-		// This authenticated response is from the central proxy, which owns these diagnostics.
-		headers = http.Header{}
-		for _, name := range []string{diagnostics.DecisionHeader, diagnostics.DetailHeader} {
-			if values := refusal.Response.Header.Values(name); len(values) > 0 {
-				headers[name] = append([]string(nil), values...)
-			}
-		}
-		switch refusal.Response.Header.Get(diagnostics.DecisionHeader) {
-		case diagnostics.DeniedMarker + diagnostics.Unavailable:
-			reason = "workload-central-proxy-unavailable"
-		case diagnostics.DeniedMarker + diagnostics.HostUnresolved:
-			reason = "workload-central-proxy-host-unresolved"
+		// The authenticated central proxy owns the refusal; forward its one diagnostic header.
+		if values := refusal.Response.Header.Values(diagnostics.Header); len(values) > 0 {
+			headers = http.Header{diagnostics.Header: append([]string(nil), values...)}
 		}
 	}
 	return &routeFailure{reason: reason, headers: headers, cause: fmt.Errorf("central proxy CONNECT: %w", err)}

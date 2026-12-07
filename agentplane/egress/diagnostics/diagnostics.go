@@ -1,14 +1,12 @@
-// Package diagnostics defines the egress proxy's CONNECT refusal headers.
+// Package diagnostics defines the egress proxy's refusal header.
 package diagnostics
 
 import "encoding/json"
 
 const (
-	DecisionHeader = "X-Agentplane-Egress"
-	DetailHeader   = "X-Agentplane-Egress-Detail"
-	SidecarHeader  = "X-Agentplane-Egress-Sidecar"
-	ReasonMarker   = "reason="
-	DeniedMarker   = "denied; " + ReasonMarker
+	Header  = "X-Agentplane-Egress"
+	Egress  = "egress"
+	Sidecar = "sidecar"
 
 	PolicyCheck              = "policy-check"
 	DestinationResolution    = "destination-resolution"
@@ -26,16 +24,18 @@ const (
 	HostUnresolved     = "host-unresolved"
 )
 
-// ConnectDetail is the JSON schema for the central proxy's CONNECT failure header.
-// Stage and Cause are bounded, non-sensitive categories; unknown values are reserved for future use.
-type ConnectDetail struct {
-	Stage string `json:"stage"`
-	Cause string `json:"cause"`
+// Refusal is the JSON diagnostic sent by an egress proxy or its sidecar.
+// Stage and Cause are optional, bounded categories, and unknown values are reserved for future use.
+type Refusal struct {
+	Source string `json:"source"`
+	Reason string `json:"reason"`
+	Stage  string `json:"stage,omitempty"`
+	Cause  string `json:"cause,omitempty"`
 }
 
-// EncodeDetail serializes the two string fields, which cannot fail JSON marshaling.
-func EncodeDetail(stage, cause string) string {
-	encoded, err := json.Marshal(ConnectDetail{Stage: stage, Cause: cause})
+// Encode serializes the string-only diagnostic, which cannot fail JSON marshaling.
+func Encode(value Refusal) string {
+	encoded, err := json.Marshal(value)
 	if err != nil {
 		panic(err)
 	}

@@ -34,7 +34,7 @@ path or workload identity. Establish a supported authentication path for that ex
 
 ## Diagnose a refusal
 
-Inspect the response status and `x-agentplane-egress` header. An egress denial identifies a reason
+Inspect the response status and `x-agentplane-egress` header. The JSON object identifies its source and a reason
 such as `no-rule`, `placeholder-unresolved`, `credential-unavailable`, or `unavailable`.
 Re-read your effective rules and compare the actual destination, method, path, and presentation.
 A downstream service can separately reject authentication or authorization after egress succeeds.

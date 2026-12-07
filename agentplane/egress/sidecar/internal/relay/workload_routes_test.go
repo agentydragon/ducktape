@@ -136,7 +136,7 @@ func TestWorkloadRouteDoesNotRetryWrongServiceIdentityAsPlaintext(t *testing.T) 
 	if response.StatusCode != http.StatusBadGateway || calls.Load() != 0 {
 		t.Fatalf("wrong service identity reached handler: status=%d calls=%d", response.StatusCode, calls.Load())
 	}
-	if got := response.Header.Get(refusedHeader); got != "reason=workload-destination-tls-failed" {
+	if got := response.Header.Get(refusedHeader); got != diagnostics.Encode(diagnostics.Refusal{Source: diagnostics.Sidecar, Reason: "workload-destination-tls-failed"}) {
 		t.Fatalf("wrong service identity reason = %q", got)
 	}
 	select {
@@ -382,43 +382,18 @@ func TestWorkloadGRPCConnectRoutePresentsRunnerSVIDAndCarriesNativeMetadata(t *t
 	}
 }
 
-func TestWorkloadRouteReasonKeepsCentralProxyFailureStage(t *testing.T) {
-	refused := func(header string) error {
-		return &httpconnect.RefusedError{Response: &http.Response{Status: "502 Bad Gateway", Header: http.Header{diagnostics.DecisionHeader: []string{header}}}}
-	}
-	for _, tc := range []struct{ header, want string }{
-		{"denied; reason=unavailable", "workload-central-proxy-unavailable"},
-		{"denied; reason=host-unresolved", "workload-central-proxy-host-unresolved"},
-		{"private secret", "workload-central-proxy-connect-refused"},
-	} {
-		err := refused(tc.header)
-		// Exercise the same classification as the CONNECT path.
-		got := centralConnectFailure(err)
-		if reason := workloadRouteReason(got); reason != tc.want {
-			t.Errorf("%q: got %q, want %q", tc.header, reason, tc.want)
-		}
-	}
-}
-
 func TestWorkloadConnectRefusalForwardsCentralDiagnostics(t *testing.T) {
-	for _, tc := range []struct{ detail, want string }{
-		{`{"stage":"destination-connect","cause":"connection-refused"}`, `{"stage":"destination-connect","cause":"connection-refused"}`},
-		{`{"stage":"future-stage","cause":"future-cause"}`, `{"stage":"future-stage","cause":"future-cause"}`},
+	for _, header := range []string{
+		`{"source":"egress","reason":"unavailable","stage":"destination-connect","cause":"connection-refused"}`,
+		`{"source":"egress","reason":"future-reason","future_field":"preserved"}`,
 	} {
 		headers := http.Header{}
-		headers.Set(diagnostics.DecisionHeader, "denied; reason=unavailable")
-		headers.Set(diagnostics.DetailHeader, tc.detail)
+		headers.Set(diagnostics.Header, header)
 		err := centralConnectFailure(&httpconnect.RefusedError{Response: &http.Response{Status: "502 Bad Gateway", Header: headers}})
 		response := httptest.NewRecorder()
 		refuseWorkloadRoute(response, err)
-		if got := response.Header().Get(diagnostics.DetailHeader); got != tc.want {
-			t.Errorf("detail %q forwarded as %q, want %q", tc.detail, got, tc.want)
-		}
-		if got := response.Header().Get(diagnostics.DecisionHeader); got != "denied; reason=unavailable" {
-			t.Errorf("central reason = %q", got)
-		}
-		if got := response.Header().Get(refusedHeader); got != "reason=workload-central-proxy-unavailable" {
-			t.Errorf("sidecar reason = %q", got)
+		if got := response.Header().Values(diagnostics.Header); len(got) != 1 || got[0] != header {
+			t.Errorf("diagnostic forwarded as %q, want %q", got, header)
 		}
 	}
 }

@@ -226,9 +226,9 @@ Credential scope:
 
 ## Errors and exit codes
 
-Action, Session, Notification and Egress RPC failures use the returned gRPC status code and message. The central proxy sets
-`x-agentplane-egress` (`denied; reason=...`) and the Pod sidecar sets `x-agentplane-egress-sidecar`
-(`reason=...`) on their HTTP refusals ([egress spec](../egress/SPEC.md)). Error envelopes use the same
+Action, Session, Notification and Egress RPC failures use the returned gRPC status code and message.
+The proxy and sidecar use a single JSON `X-Agentplane-Egress` header on HTTP refusals
+([egress spec](../egress/SPEC.md)). Error envelopes use the same
 gRPC status vocabulary; gRPC calls leave `http_status` null. They appear
 as one line of JSON on stderr under `--json`:
 
@@ -245,11 +245,11 @@ as one line of JSON on stderr under `--json`:
 }
 ```
 
-`source` is `service`, `egress`, `sidecar` or `client` (the CLI itself: usage, configuration, or a lost
-connection). `reason` is the `reason=` token of an HTTP refusal header when there is one. In text mode
-the same fields print as one line. Workload CONNECT failures can carry the proxy's
-`x-agentplane-egress-detail` header in the transport error message. `retry_after_seconds` is the
-`google.rpc.RetryInfo` delay.
+`source` is `service` or `client` (the CLI itself: usage, configuration, or a lost
+connection). Direct HTTP callers can decode the diagnostic header as JSON. For gRPC CONNECT
+failures, grpc-go embeds the response headers in its transport error message; the CLI preserves
+that message, reports `source` as `client`, and leaves `reason` null. In text mode the same fields
+print as one line. `retry_after_seconds` is the `google.rpc.RetryInfo` delay.
 `NOT_FOUND` exits `5`; `ALREADY_EXISTS` and `ABORTED` exit `4`; `RESOURCE_EXHAUSTED`,
 `UNAVAILABLE` and `DEADLINE_EXCEEDED` exit `3`; other service errors exit `1`.
 
