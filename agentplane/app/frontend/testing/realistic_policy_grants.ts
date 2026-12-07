@@ -264,6 +264,7 @@ export function realisticPolicyGrants(): {
   identityBinding: PolicyBinding;
   operatorBinding: PolicyBinding;
   callerBinding: PolicyBinding;
+  sandboxBinding: PolicyBinding;
 } {
   const namespace = "agentplane-visual";
   const sets = definitions.map(([name, rules]) =>
@@ -310,6 +311,31 @@ export function realisticPolicyGrants(): {
       egressDiagnostics: {
         resolvedSets: [
           { identity: { namespace, name: "github-agent", uid: "set-github-agent" }, generation: "1", ruleIndices: [0] },
+        ],
+      },
+      status: { conditions: [{ type: "KubernetesReady", status: "True", reason: "Valid", observedGeneration: "1" }] },
+    }),
+    sandboxBinding: fromJson(PolicyBindingSchema, {
+      identity: { namespace, name: "ready-sandbox-coder-grant", uid: "binding-ready-coder" },
+      generation: "1",
+      ownerReferences: [
+        {
+          apiVersion: "agentplane.allegedly.works/v1alpha1",
+          kind: "Sandbox",
+          name: "ready-sandbox",
+          uid: "0f9c1d2e-0000-4000-8000-00000000a1b2",
+          controller: false,
+        },
+      ],
+      spec: { subject: { identity: { name: "coder-identity" } }, policySets: ["github-agent", "rerun-failed-jobs"] },
+      egressDiagnostics: {
+        resolvedSets: [
+          { identity: { namespace, name: "github-agent", uid: "set-github-agent" }, generation: "1", ruleIndices: [0] },
+          {
+            identity: { namespace, name: "rerun-failed-jobs", uid: "set-rerun-failed-jobs" },
+            generation: "1",
+            ruleIndices: [],
+          },
         ],
       },
       status: { conditions: [{ type: "KubernetesReady", status: "True", reason: "Valid", observedGeneration: "1" }] },

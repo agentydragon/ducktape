@@ -2835,7 +2835,12 @@ const visualHarness = {
     const fixture = realisticPolicyGrants();
     POLICY_SETS.push(...fixture.sets);
     identities.push(fixture.identity);
-    identityBindings.push(fixture.identityBinding, fixture.operatorBinding, fixture.callerBinding);
+    identityBindings.push(
+      fixture.identityBinding,
+      fixture.operatorBinding,
+      fixture.sandboxBinding,
+      fixture.callerBinding
+    );
   },
   setSandboxPreset(sandboxName: string, preset: string): void {
     const sandbox = SANDBOXES.find((candidate) => candidate.target?.name === sandboxName);

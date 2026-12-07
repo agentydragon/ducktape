@@ -16,13 +16,18 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 async def test_identity_dense_grants(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.add_realistic_policy_grants()
     await app.mount_app("/identities/coder-identity")
-    section = view.page.get_by_role("region", name="Grants for coder-identity")
+    page = view.page
+    sets = page.get_by_role("table", name="Effective policy sets")
+    await expect(sets.get_by_role("rowheader", name="send-to-coders")).to_be_visible()
+    await view.check(context="dense identity policy sets loaded")
+    await view.capture(target=page.locator("#app"))
+    await page.get_by_role("tab", name="Bindings").click()
+    section = page.get_by_role("region", name="Bindings for coder-identity")
     await expect(section.get_by_text("coder-identity-owned")).to_be_visible()
     await expect(section.get_by_text("coder-identity-extra")).to_be_visible()
     await expect(section.get_by_text("send-to-coders").filter(visible=True)).to_be_visible()
     await section.scroll_into_view_if_needed()
-    await view.check(context="dense identity bindings and policy sets loaded")
-    await view.capture(target=view.page.locator("#app"))
+    await view.capture("bindings", target=page.locator("#app"))
 
 
 @DESKTOP_AND_MOBILE
@@ -30,10 +35,10 @@ async def test_sandbox_dense_grants(view: VisualPage, app: AgentplaneFixture) ->
     await app.add_realistic_policy_grants()
     await app.bind_sandbox_identity("ready-sandbox", "coder-identity")
     await app.mount_app("/sandboxes/ready-sandbox?tab=policy")
-    binding = view.page.get_by_role("row").filter(has_text="coder-identity-owned")
-    await expect(binding.get_by_text("send-to-coders").filter(visible=True)).to_be_visible()
-    await binding.scroll_into_view_if_needed()
-    await view.check(context="dense sandbox binding loaded")
+    panel = view.page.get_by_role("tabpanel", name="Policies")
+    await expect(panel.get_by_text("ready-sandbox-coder-grant")).to_be_visible()
+    await expect(panel.get_by_text("github-agent, rerun-failed-jobs")).to_be_visible()
+    await view.check(context="sandbox-origin grant loaded")
     await view.capture(target=view.page.locator("#app"))
 
 
@@ -44,8 +49,8 @@ async def test_thread_form_dense_identity_grants(view: VisualPage, app: Agentpla
     await app.mount_app("/sandboxes/ready-sandbox")
     await view.page.get_by_role("button", name="New thread", exact=True).click()
     section = view.page.get_by_role("group", name="New thread").get_by_role("region", name="Environment identity")
-    await expect(section.get_by_text("coder-identity-owned")).to_be_visible()
-    await expect(section.get_by_text("send-to-coders").filter(visible=True)).to_be_visible()
+    await expect(section.get_by_role("table", name="Effective policy sets")).to_be_visible()
+    await expect(section.get_by_role("rowheader", name="send-to-coders")).to_be_visible()
     await section.scroll_into_view_if_needed()
     await view.check(context="dense identity grants in new thread form")
     await view.capture(target=view.page.locator("#app"))
