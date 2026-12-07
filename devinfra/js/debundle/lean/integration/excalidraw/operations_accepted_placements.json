@@ -365,7 +365,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/renderer/rendersnaps",
-    "units": [1470, 1471, 1472, 1473]
+    "units": [1470, 1471, 1472, 1473, 1474, 1475, 1476, 1477, 1478, 1479]
   },
   {
     "chunk": "editor",
@@ -442,7 +442,9 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/renderer/interactivescene",
-    "units": [1480, 1481, 1482, 1483, 1484, 1485, 1486, 1487, 1488, 1489, 1490, 1491, 1492, 1493, 1494, 1495, 1496]
+    "units": [
+      1480, 1481, 1482, 1483, 1484, 1485, 1486, 1487, 1488, 1489, 1490, 1491, 1492, 1493, 1494, 1495, 1496, 1497
+    ]
   },
   {
     "chunk": "main",
@@ -659,7 +661,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/colorpicker/colorpicker",
-    "units": [899, 902]
+    "units": [899, 900, 902]
   },
   {
     "chunk": "main",
@@ -809,7 +811,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/hyperlink/hyperlink",
-    "units": [1044, 1045, 1046, 1047, 1048, 1050, 1053]
+    "units": [1044, 1045, 1046, 1047, 1048, 1050, 1052, 1053, 1058]
   },
   {
     "chunk": "main",
@@ -2040,7 +2042,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/imageexportdialog",
-    "units": [1218]
+    "units": [1218, 1220]
   },
   {
     "chunk": "main",

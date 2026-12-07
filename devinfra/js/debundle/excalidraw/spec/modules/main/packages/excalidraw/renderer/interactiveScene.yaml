@@ -135,3 +135,13 @@ source_matches:
     bindings:
       - local: renderTextBox
         name: renderTextBox
+
+  - match: |
+      var _renderInteractiveScene = ({
+        canvas, elementsMap, visibleElements, selectedElements, allElementsMap,
+        scale, appState, renderConfig, device
+      }) => {
+        if (canvas === null) return {atLeastOneVisibleElement: !1, elementsMap};
+        STMT_LIST;
+      };
+    bindings: [_renderInteractiveScene]

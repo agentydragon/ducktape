@@ -50,3 +50,23 @@ source_matches:
     bindings:
       - local: getContextMenuLabel
         name: getContextMenuLabel
+
+  - match: |
+      var getCoordsForPopover = (element, appState, elementsMap) => {
+        let [x, y] = getAbsoluteCoords(element, elementsMap),
+          {x: viewportX, y: viewportY} = toViewport({sceneX: x + element.width / 2, sceneY: y}, appState),
+          left = viewportX - appState.offsetLeft - popupWidth / 2,
+          top = viewportY - appState.offsetTop - popupHeight;
+        return {x: left, y: top};
+      };
+    bindings: [getCoordsForPopover]
+
+  - match: |
+      var shouldHideLinkPopup = (element, elementsMap, appState, [pointerX, pointerY]) => {
+        let {x, y} = toScene({clientX: pointerX, clientY: pointerY}, appState),
+          tolerance = 15 / appState.zoom.value;
+        STMT_LIST;
+        let {x: left, y: top} = getCoordsForPopover(element, appState, elementsMap);
+        STMT_LIST;
+      };
+    bindings: [shouldHideLinkPopup]
