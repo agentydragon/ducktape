@@ -123,11 +123,13 @@ be archived. This check does not prevent new work admitted after the read by ano
 When Create thread is disabled, the phone form shows the reason beside the action. On desktop,
 hovering the button or focusing its wrapper shows the reason:
 Sandbox availability, an unconfirmed Session creation, Session materialization in progress, or model availability.
-The Identity page opens on **Policy sets**, listing known sets from unexpired bindings. A set
-expires when its last binding expires, and has no expiry if any binding is permanent. **Bindings**
-shows the full list with provenance and rule diagnostics, including expired or missing references
-still present in the watch. The Sandbox Policies tab links to that view and keeps the controls for
-grants tied to that Sandbox's lifecycle.
+The Identity page opens on **Policy sets**, showing known sets from unexpired bindings as
+wrapping badges. A badge shows when the last binding expires and omits the countdown if any
+binding is permanent. Hover or focus previews the rules and the active bindings that provide
+the set. Activating a badge opens a read-only rules dialog, with links to the contributing rows
+in **Bindings**. Binding rows show the same badge and dialog with their own rule diagnostics;
+the binding row shows the expiry. The Sandbox Policies tab links to the Identity view and
+keeps controls for grants tied to that Sandbox's lifecycle.
 
 The New thread form places editable **Thread settings** first. Its separate **Sandbox identity**
 section shows the same policy set summary and links to the Identity's **Bindings** tab. It distinguishes an unassigned Identity from a missing Identity resource and keeps

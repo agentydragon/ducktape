@@ -1,15 +1,16 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import { Button, Stack, Table, Text, Tooltip } from "@mantine/core";
-import { type JSX, useEffect, useId, useRef, useState } from "react";
+import { Group, Text } from "@mantine/core";
+import type { JSX } from "react";
 
 import type { PolicyBinding, PolicySet } from "../../../policy/v1/policy_service_pb";
-import { useCredentialMetadata } from "../egress/credential_watch";
+import { useNow } from "../ui/time_ago";
+import { PolicySetBadge, type SetBinding } from "./set_badge";
 import { matchesPolicySetVersion } from "./state";
-import { POLICY_SET_BUTTON_STYLES, PolicySetPreview, PolicySetRules } from "./table";
-import { TimeAgo, useNow } from "../ui/time_ago";
 
-export function identityBindingsPath(name: string): string {
-  return `/identities/${encodeURIComponent(name)}?tab=bindings`;
+export function identityBindingsPath(name: string, binding?: string): string {
+  const query = new URLSearchParams({ tab: "bindings" });
+  if (binding) query.set("binding", binding);
+  return `/identities/${encodeURIComponent(name)}?${query}`;
 }
 
 type EgressResolution =
@@ -55,143 +56,84 @@ function resolutionSummary(resolution: EgressResolution): string {
 }
 
 /** Shows known sets referenced by current bindings. Actual access is decided by each policy reader. */
-export function EffectivePolicySets({ bindings, sets }: { bindings: PolicyBinding[]; sets: PolicySet[] }): JSX.Element {
+export function EffectivePolicySets({
+  identityName,
+  bindings,
+  sets,
+}: {
+  identityName: string;
+  bindings: PolicyBinding[];
+  sets: PolicySet[];
+}): JSX.Element {
   const now = useNow();
-  const tableId = useId();
-  const tableRef = useRef<HTMLTableElement>(null);
-  const [openSet, setOpenSet] = useState<string | null>(null);
-  const credentials = useCredentialMetadata();
-  useEffect(() => {
-    if (!openSet) return;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && event.target instanceof Node && tableRef.current?.contains(event.target)) {
-        setOpenSet(null);
-      }
-    };
-    document.addEventListener("keydown", closeOnEscape, true);
-    return () => document.removeEventListener("keydown", closeOnEscape, true);
-  }, [openSet]);
-
-  const setsByName = new Map(sets.map((set) => [set.identity?.name ?? "", set]));
-  const expiryBySet = new Map<string, number>();
-  const bindingsBySet = new Map<string, PolicyBinding[]>();
+  const byName = new Map(sets.map((set) => [set.identity?.name, set]));
+  const bindingsBySet = new Map<string, (SetBinding & { binding: PolicyBinding })[]>();
   for (const binding of bindings) {
+    const name = binding.identity?.name;
     const spec = binding.spec;
-    if (!spec) continue;
-    const expiry = spec.expiresAt ? timestampDate(spec.expiresAt).getTime() : Infinity;
-    if (expiry <= now) continue;
-    for (const name of new Set(spec.policySets)) {
-      if (!setsByName.has(name)) continue;
-      expiryBySet.set(name, Math.max(expiryBySet.get(name) ?? 0, expiry));
-      const activeBindings = bindingsBySet.get(name) ?? [];
-      activeBindings.push(binding);
-      bindingsBySet.set(name, activeBindings);
+    if (!name || !spec) continue;
+    const expiry = spec.expiresAt ? timestampDate(spec.expiresAt).getTime() : null;
+    if (expiry !== null && expiry <= now) continue;
+    const contributor = { name, expiry, binding, href: identityBindingsPath(identityName, name) };
+    for (const setName of new Set(spec.policySets)) {
+      if (!byName.has(setName)) continue;
+      const contributors = bindingsBySet.get(setName) ?? [];
+      contributors.push(contributor);
+      bindingsBySet.set(setName, contributors);
     }
   }
-  if (expiryBySet.size === 0) {
+  if (bindingsBySet.size === 0) {
     return (
       <Text size="sm" c="dimmed">
         No policy sets are currently bound to this identity.
       </Text>
     );
   }
-
   return (
-    <Table ref={tableRef} aria-label="Effective policy sets">
-      <Table.Thead>
-        <Table.Tr>
-          <Table.Th>Policy set</Table.Th>
-          <Table.Th>Expires</Table.Th>
-        </Table.Tr>
-      </Table.Thead>
-      <Table.Tbody>
-        {[...expiryBySet]
-          .sort(([left], [right]) => left.localeCompare(right))
-          .flatMap(([name, expiry]) => {
-            const policySet = setsByName.get(name);
-            if (!policySet) return [];
-            const resolution = aggregateEgressResolution(bindingsBySet.get(name) ?? [], policySet);
-            const selected = openSet === name;
-            const detailsId = `${tableId}-${encodeURIComponent(name)}`;
-            const egressLabel = (index: number) =>
-              resolution.kind === "unavailable"
-                ? "resolution unavailable for this PolicySet version or binding"
-                : resolution.kind === "invalid"
-                  ? "does not grant egress"
-                  : resolution.ruleIndices.includes(index)
-                    ? "resolves for egress"
-                    : "does not grant egress";
-            const rows = [
-              <Table.Tr key={name}>
-                <Table.Th scope="row" fw={500} style={{ overflowWrap: "anywhere" }}>
-                  <Tooltip
-                    label={
-                      <Stack gap={2}>
-                        <PolicySetPreview policySet={policySet} egressLabel={egressLabel} />
-                        {policySet.spec?.rules.some((rule) => rule.type === "egress") && (
-                          <Text size="xs" c="dimmed">
-                            {resolutionSummary(resolution)}
-                          </Text>
-                        )}
-                      </Stack>
-                    }
-                    withArrow
-                    multiline
-                    w={360}
-                    disabled={selected}
-                    events={{ hover: true, focus: true, touch: false }}
-                  >
-                    <Button
-                      size="compact-sm"
-                      variant="subtle"
-                      px={4}
-                      styles={POLICY_SET_BUTTON_STYLES}
-                      aria-expanded={selected}
-                      aria-controls={selected ? detailsId : undefined}
-                      onClick={() => setOpenSet((current) => (current === name ? null : name))}
-                    >
-                      {name}
-                    </Button>
-                  </Tooltip>
-                </Table.Th>
-                <Table.Td>
-                  <Text size="sm" c="dimmed">
-                    {expiry === Infinity ? "No expiry" : <TimeAgo value={expiry} />}
-                  </Text>
-                </Table.Td>
-              </Table.Tr>,
-            ];
-            if (selected) {
-              rows.push(
-                <Table.Tr key={`${name}-rules`}>
-                  <Table.Td colSpan={2}>
-                    <Stack
-                      id={detailsId}
-                      role="region"
-                      aria-label={`Rules for ${name}`}
-                      gap="sm"
-                      style={{ userSelect: "text" }}
-                    >
-                      {policySet.spec?.rules.some((rule) => rule.type === "egress") && (
-                        <Text size="xs" c="dimmed">
-                          {resolutionSummary(resolution)}. Egress diagnostics do not verify credentials, proxy
-                          propagation, or access for a particular request.
-                        </Text>
-                      )}
-                      {resolution.kind === "invalid" && (
-                        <Text size="sm" c="red">
-                          {resolution.reason}
-                        </Text>
-                      )}
-                      <PolicySetRules policySet={policySet} credentials={credentials} egressLabel={egressLabel} />
-                    </Stack>
-                  </Table.Td>
-                </Table.Tr>
-              );
-            }
-            return rows;
-          })}
-      </Table.Tbody>
-    </Table>
+    <Group
+      component="ul"
+      role="list"
+      aria-label="Effective policy sets"
+      gap="xs"
+      m={0}
+      p={0}
+      style={{ listStyle: "none" }}
+    >
+      {[...bindingsBySet]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([name, contributors]) => {
+          const policySet = byName.get(name);
+          if (!policySet) return null;
+          const resolution = aggregateEgressResolution(
+            contributors.map(({ binding }) => binding),
+            policySet
+          );
+          const egressLabel = (index: number) =>
+            resolution.kind === "unavailable"
+              ? "resolution unavailable for this PolicySet version or binding"
+              : resolution.kind === "resolved" && resolution.ruleIndices.includes(index)
+                ? "resolves for egress"
+                : "does not grant egress";
+          const diagnostic = policySet.spec?.rules.some((rule) => rule.type === "egress")
+            ? resolution.kind === "invalid"
+              ? `${resolutionSummary(resolution)} ${resolution.reason}`
+              : resolutionSummary(resolution)
+            : undefined;
+          // The set stays bound until its last binding expires.
+          const expires = Math.max(...contributors.map(({ expiry }) => expiry ?? Infinity));
+          return (
+            <li key={name} style={{ minWidth: 0, maxWidth: "100%" }}>
+              <PolicySetBadge
+                name={name}
+                policySet={policySet}
+                egressLabel={egressLabel}
+                diagnostic={diagnostic}
+                expiry={expires === Infinity ? null : expires}
+                bindings={contributors.sort((a, b) => a.name.localeCompare(b.name))}
+              />
+            </li>
+          );
+        })}
+    </Group>
   );
 }

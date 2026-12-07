@@ -59,7 +59,11 @@ function NamedEnvironmentIdentity({ identityName }: { identityName: string }): J
             {identityName}
             {identity.spec?.description ? ` · ${identity.spec.description}` : ""}
           </Text>
-          <EffectivePolicySets bindings={policyState.resources.bindings} sets={policyState.resources.sets} />
+          <EffectivePolicySets
+            identityName={identityName}
+            bindings={policyState.resources.bindings}
+            sets={policyState.resources.sets}
+          />
           <Anchor component={Link} to={identityBindingsPath(identityName)} size="sm">
             View full bindings
           </Anchor>

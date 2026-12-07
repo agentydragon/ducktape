@@ -3,6 +3,7 @@ import { create } from "@bufbuild/protobuf";
 import { MantineProvider } from "@mantine/core";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { MemoryRouter } from "react-router";
 import { expect, it, vi } from "vitest";
 
 import {
@@ -49,13 +50,15 @@ it("opens one selected PolicySet and keeps diagnostics tied to its UID and gener
   async function render(currentValidSet = validSet, currentInvalidSet = invalidSet): Promise<void> {
     await act(async () => {
       root.render(
-        <MantineProvider>
-          <BindingsTable
-            bindings={[binding]}
-            policySets={[currentValidSet, currentInvalidSet]}
-            onRevoke={null}
-            subjectKind="identity"
-          />
+        <MantineProvider env="test">
+          <MemoryRouter>
+            <BindingsTable
+              bindings={[binding]}
+              policySets={[currentValidSet, currentInvalidSet]}
+              onRevoke={null}
+              subjectKind="identity"
+            />
+          </MemoryRouter>
         </MantineProvider>
       );
     });
@@ -69,33 +72,30 @@ it("opens one selected PolicySet and keeps diagnostics tied to its UID and gener
     expect(container.querySelector('[role="region"]')).toBeNull();
 
     await act(async () => policySetNameButton(container, "valid").click());
-    const details = container.querySelector('[role="region"][aria-label="Rules for valid"]');
+    const details = document.body.querySelector('[role="dialog"]');
     expect(details?.textContent).toContain("rules[0] · Egress · resolves for egress");
     expect(details?.textContent).toContain("allowed.example.org");
     expect(details?.textContent).not.toContain("refused.example.org");
     expect(details?.textContent).not.toContain("missing PolicySet");
-    expect(policySetNameButton(container, "valid").getAttribute("aria-expanded")).toBe("true");
+    expect(policySetNameButton(container, "valid").getAttribute("aria-haspopup")).toBe("dialog");
 
-    const outside = document.createElement("button");
-    container.append(outside);
-    const outsideEscape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
-    await act(async () => outside.dispatchEvent(outsideEscape));
-    expect(outsideEscape.defaultPrevented).toBe(false);
-    expect(container.querySelector('[aria-label="Rules for valid"]')).not.toBeNull();
-    outside.remove();
-
+    const closeDetails = async () => {
+      const close = document.body.querySelector<HTMLButtonElement>('[aria-label="Close policy set details"]');
+      if (!close) throw new Error("Missing close button");
+      await act(async () => close.click());
+    };
+    await closeDetails();
     await act(async () => policySetNameButton(container, "invalid · invalid for egress").click());
-    const invalidDetails = container.querySelector('[role="region"][aria-label="Rules for invalid"]');
-    expect(container.querySelector('[aria-label="Rules for valid"]')).toBeNull();
-    expect(invalidDetails?.textContent).toContain("no egress rules resolve. rules[0]: invalid host");
+    const invalidDetails = document.body.querySelector('[role="dialog"]');
+    expect(invalidDetails?.textContent).toContain("No egress rules resolve. rules[0]: invalid host");
     expect(invalidDetails?.textContent).toContain("does not grant egress");
 
-    await act(async () => policySetNameButton(container, "invalid · invalid for egress").click());
-    expect(container.querySelector('[role="region"]')).toBeNull();
+    await closeDetails();
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
 
     await render(validSet, { ...invalidSet, generation: 4n });
     await act(async () => policySetNameButton(container, "invalid · resolution unavailable").click());
-    const staleDetails = container.querySelector('[role="region"][aria-label="Rules for invalid"]');
+    const staleDetails = document.body.querySelector('[role="dialog"]');
     expect(staleDetails?.textContent).not.toContain("no egress rules resolve");
     expect(staleDetails?.textContent).toContain("resolution unavailable for this version");
     expect(staleDetails?.textContent).toContain("refused.example.org");
@@ -127,8 +127,15 @@ it("keeps every PolicySet available when one binding names many sets", async () 
   try {
     await act(async () => {
       root.render(
-        <MantineProvider>
-          <BindingsTable bindings={[manySetsBinding]} policySets={policySets} onRevoke={null} subjectKind="identity" />
+        <MantineProvider env="test">
+          <MemoryRouter>
+            <BindingsTable
+              bindings={[manySetsBinding]}
+              policySets={policySets}
+              onRevoke={null}
+              subjectKind="identity"
+            />
+          </MemoryRouter>
         </MantineProvider>
       );
     });
@@ -136,7 +143,7 @@ it("keeps every PolicySet available when one binding names many sets", async () 
       new Set(names)
     );
     await act(async () => policySetNameButton(container, "set-17").click());
-    expect(container.querySelector('[aria-label="Rules for set-17"]')?.textContent).toContain("set-17.example.org");
+    expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain("set-17.example.org");
   } finally {
     await act(async () => root.unmount());
     container.remove();

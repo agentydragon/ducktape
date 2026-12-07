@@ -496,13 +496,12 @@ async def test_identity_bindings_rules(view: VisualPage, app: AgentplaneFixture)
     await view.capture("effective-policy-set-preview", target=page.locator("#app"))
 
     await target.press("Enter")
-    await expect(target).to_have_attribute("aria-expanded", "true")
-    details = page.get_by_role("region", name="Rules for github-public")
+    details = page.get_by_role("dialog", name="Policy set: github-public")
     await expect(details).to_contain_text("api.github.com")
     await expect(details).to_contain_text("resolves for egress")
     await view.capture("identity-policy-set-details", target=page.locator("#app"))
 
-    await target.click()
+    await details.get_by_role("button", name="Close policy set details").click()
     await expect(details).to_have_count(0)
     await target.press("Enter")
     await expect(details).to_be_visible()
@@ -514,7 +513,7 @@ async def test_identity_bindings_rules(view: VisualPage, app: AgentplaneFixture)
 async def test_identity_policy_set_details(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_app("/identities/sandbox-policy-identity")
     page = view.page
-    sets = page.get_by_role("table", name="Effective policy sets")
+    sets = page.get_by_role("list", name="Effective policy sets")
     target = sets.get_by_role("button", name="github-public")
     await target.focus()
     preview = page.get_by_role("tooltip")
@@ -522,12 +521,12 @@ async def test_identity_policy_set_details(view: VisualPage, app: AgentplaneFixt
     await view.capture("identity-policy-set-preview", target=page.locator("#app"))
 
     await target.press("Enter")
-    details = page.get_by_role("region", name="Rules for github-public")
+    details = page.get_by_role("dialog", name="Policy set: github-public")
     await expect(details).to_contain_text("api.github.com")
     await expect(details).to_contain_text("resolves for egress")
     await view.capture("effective-policy-set-details", target=page.locator("#app"))
 
-    await target.click()
+    await details.get_by_role("button", name="Close policy set details").click()
     await expect(details).to_have_count(0)
 
 

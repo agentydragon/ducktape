@@ -896,9 +896,10 @@ async def test_external_caller_grants(view: VisualPage, app: AgentplaneFixture) 
     policy_set = grants.get_by_role("button", name="kube-reader")
     await expect(policy_set).to_be_visible()
     await policy_set.click()
-    await expect(grants.get_by_role("region", name="Rules for kube-reader")).to_be_visible()
-    assert await page.locator(".mantine-Modal-content").evaluate("el => el.scrollWidth <= el.clientWidth")
-    await view.capture(target=page.locator(".mantine-Modal-content"))
+    details = page.get_by_role("dialog", name="Policy set: kube-reader")
+    await expect(details).to_be_visible()
+    assert await details.evaluate("el => el.scrollWidth <= el.clientWidth")
+    await view.capture(target=details)
 
 
 @DESKTOP_AND_MOBILE
