@@ -11,3 +11,8 @@ source_matches:
       };
     bindings:
       - toValidURL
+
+  - match: |
+      var sanitizeUrlNamespace = toESM(requireSanitizeUrl());
+      var base62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    bindings: [sanitizeUrlNamespace]

@@ -280,3 +280,22 @@ source_matches:
   - match: |
       var castArray = value=>Array.isArray(value)?value:[value];
     bindings: [castArray]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        RE_RTL_CHECK = new RegExp(`^[^${RS_LTR_CHARS}]*[${RS_RTL_CHARS}]`),
+        isRTL = (text) => RE_RTL_CHECK.test(text),
+        DECLARATORS_AFTER = null;
+    bindings: [RE_RTL_CHECK, isRTL]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        toBrandedType = (value) => value,
+        DECLARATORS_AFTER = null;
+    bindings: [toBrandedType]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        PromisePool = AST_CONTAINS_STRING("pool"),
+        DECLARATORS_AFTER = null;
+    bindings: [PromisePool]
