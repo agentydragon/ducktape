@@ -300,6 +300,13 @@ theorem local_modifyObj {a : Addr} (ha : a.region = r) (f : Obj → Obj) :
   · rw [modify_eq_set! _ _ _ #[], ha, State.with_heap]
   · rw [modify_eq_set! _ _ _ #[], ha, State.with_heap, hst.heap, hst.cells]
 
+theorem local_initializeObj {a : Addr} (ha : a.region = r) (f : Obj → Obj) :
+    Local r R (initializeObj a f : M W Unit) := by
+  intro s t u s' hst run
+  rw [show initializeObj a f s = modifyObj a f s from by simp [initializeObj, ha, hst.region]] at run
+  rw [show initializeObj a f t = modifyObj a f t from by simp [initializeObj, ha, hst.region']]
+  exact local_modifyObj ha f s t u s' hst run
+
 theorem local_writeObj {a : Addr} (ha : a.region = r) (f : Obj → Obj) :
     Local r R (writeObj a f : M W Unit) := by
   intro s t u s' hst h
@@ -399,7 +406,7 @@ theorem local_makeFunc (env : Env) (f : Func) (displayName : DisplayName := f.di
   refine Local.bind' ?_ fun _ => Local.bind' ?_ fun _ => local_pure _
   · split
     · unfold addPrototype
-      exact (local_alloc _).bind' fun _ => local_modifyObj ha _
+      exact (local_alloc _).bind' fun _ => local_initializeObj ha _
     · exact local_pure _
   · unfold initSelf
     split
@@ -490,7 +497,7 @@ theorem local_finishDerived_plain (n : Nat) (env : Env) (name : DisplayName) (me
   have hp : proto.region = r := (alloc_region h1).trans hr1
   refine (local_alloc _).bind fun c ⟨s2, s2', hr2, h2⟩ => ?_
   have hc : c.region = r := (alloc_region h2).trans hr2
-  refine (local_modifyObj hp _).bind' fun _ => ?_
+  refine (local_initializeObj hp _).bind' fun _ => ?_
   refine (local_evalMembers_plain n env proto c members h hp hc).bind' fun _ => ?_
   exact (local_pure ()).bind' fun _ => local_pure _
 
@@ -606,7 +613,7 @@ theorem allocOnly_local (r : Nat) (R : Addr → Prop) (n : Nat) :
         have hp : proto.region = r := (alloc_region h2).trans hr2
         refine (local_alloc _).bind fun c ⟨s3, s3', hr3, h3⟩ => ?_
         have hc : c.region = r := (alloc_region h3).trans hr3
-        refine (local_modifyObj hp _).bind' fun _ => ?_
+        refine (local_initializeObj hp _).bind' fun _ => ?_
         refine
           (local_evalMembers_literal n env1 proto c members (allocOnlyClassMembers_literal he) hp
                 hc).bind'
@@ -706,7 +713,7 @@ theorem local_makeOpaque (code part : Nat) (cells : List (Option Addr)) (name : 
   refine Local.bind' ?_ fun _ => local_pure _
   split
   · unfold addPrototype
-    exact (local_alloc _).bind' fun _ => local_modifyObj ha _
+    exact (local_alloc _).bind' fun _ => local_initializeObj ha _
   · exact local_pure _
 
 theorem local_initClosures {env : Env} (code : Nat) (cells : List (Option Addr)) :

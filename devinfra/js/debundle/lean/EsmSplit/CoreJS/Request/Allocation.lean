@@ -19,7 +19,14 @@ theorem frames_alloc (r R) (o : Obj) : Frames r R (alloc o : M W Addr) := by
   · intro s hr
     unfold alloc
     split
-    · exact ⟨by simp [hr], rfl, fun _ _ => rfl, rfl, fun _ h => h⟩
+    · rename_i objs entry
+      refine ⟨by simp [hr], rfl, (fun _ _ => rfl), rfl, (fun _ h => h), ?_⟩
+      intro a outside _
+      rw [objAt_push entry]
+      split
+      · rename_i eq
+        exact (outside (congrArg Addr.region eq)).elim
+      · rfl
     · exact Preserves.refl r R s
 
 private def withObject (A : HeapNode → Prop) (a : Addr) (node : HeapNode) : Prop :=
@@ -230,7 +237,7 @@ theorem perform_newFunction (r R cells) {A} (away : Away r R A) (call : Call W)
       rcases hn with rfl | rfl
       · exact objectRoot
       · exact ha
-    refine (reachFrame_modifyObj away a ha _ ?_).bind fun _ _ =>
+    refine (reachFrame_initializeObj away a ha _ ?_).bind fun _ _ =>
       (reachFrame_toW r R cells A (.obj a) (safeVal_obj.2 ha)).bind fun w _ =>
         reachFrame_pure r R cells A (Told.value w) trivial
     intro o node hn

@@ -295,6 +295,13 @@ theorem modifyObj_keeps (a : Addr) (f : Obj → Obj) {base s : State W} (hb : Ex
   rw [objAt_modify s a f a' hne]
   exact hb.objs a' o h
 
+theorem initializeObj_keeps (a : Addr) (f : Obj → Obj) {base s : State W} (hb : Extends base s)
+    (ha : base.objAt a = none) : (initializeObj a f s).Keeps base := by
+  unfold initializeObj
+  split
+  · exact modifyObj_keeps a f hb ha
+  · exact hb
+
 theorem writeObj_keeps (a : Addr) (f : Obj → Obj) {base s : State W} (hb : Extends base s)
     (ha : base.objAt a = none) : (writeObj a f s).Keeps base := by
   unfold writeObj
@@ -381,7 +388,7 @@ theorem initSelf_keeps {env env1 : Env} {self : Bool} {x : Name} (v : Val) {base
 theorem addPrototype_keeps (a : Addr) (kind : FuncKind) {base s : State W} (hb : Extends base s)
     (ha : base.objAt a = none) : (addPrototype a kind s).Keeps base := by
   unfold addPrototype
-  exact keeps_bind (alloc_keeps _ hb) fun p s' _ hb' => modifyObj_keeps a _ hb' ha
+  exact keeps_bind (alloc_keeps _ hb) fun p s' _ hb' => initializeObj_keeps a _ hb' ha
 
 theorem makeFunc_keeps (env : Env) (f : Func) {base s : State W} (hb : Extends base s)
     (displayName : DisplayName := f.display) : (makeFunc env f displayName s).Keeps base := by
@@ -555,7 +562,7 @@ theorem finishDerived_plain_keeps (n : Nat) (env : Env) (name : DisplayName) (me
   have hp : base.objAt proto = none := hb.fresh (alloc_ok h1).1
   refine keeps_bind (alloc_keeps _ hb1) fun c s2 h2 hb2 => ?_
   have hc : base.objAt c = none := hb1.fresh (alloc_ok h2).1
-  refine keeps_bind (modifyObj_keeps proto _ hb2 hp) fun _ s3 _ hb3 => ?_
+  refine keeps_bind (initializeObj_keeps proto _ hb2 hp) fun _ s3 _ hb3 => ?_
   refine keeps_bind (evalMembers_plain_keeps n env proto c members h hb3 hp hc) fun _ s4 _ hb4 => ?_
   exact keeps_bind ((inert_pure ()).keeps hb4) fun _ s5 _ hb5 => (inert_pure _).keeps hb5
 
@@ -680,7 +687,7 @@ theorem allocOnly_keeps (n : Nat) :
         have hp : base.objAt proto = none := hb1.fresh (alloc_ok h2).1
         refine keeps_bind (alloc_keeps _ hb2) fun c s3 h3 hb3 => ?_
         have hc : base.objAt c = none := hb2.fresh (alloc_ok h3).1
-        refine keeps_bind (modifyObj_keeps proto _ hb3 hp) fun _ s4 _ hb4 => ?_
+        refine keeps_bind (initializeObj_keeps proto _ hb3 hp) fun _ s4 _ hb4 => ?_
         refine
           keeps_bind
             (evalMembers_literal_keeps n env1 proto c members (allocOnlyClassMembers_literal he) hb4

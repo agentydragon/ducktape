@@ -872,6 +872,7 @@ lean_library(
         ":corejs_class_parents",
         ":corejs_dense_array_spread",
         ":corejs_evaluator_frame",
+        ":corejs_host_promise",
         ":corejs_link_world",
         ":corejs_linked_cells",
         ":corejs_move",
@@ -1983,7 +1984,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.evaluatorFrames",
         "CoreJS.evaluatorFramesIn",
-        "CoreJS.execStmt_preservesCellDomain",
+        "CoreJS.execStmt_preservesLiveAndSealed",
         "CoreJS.split_import_alias",
         "CoreJS.split_import_original_cell",
         "CoreJS.LinkedBehavior.keptPivot_move",

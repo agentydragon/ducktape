@@ -85,6 +85,14 @@ theorem total_modifyObj (a : Addr) (f : Obj → Obj) : Total (Sized (W := W)) (m
   intro s ⟨heap, cells, region⟩
   exact ⟨(), _, rfl, ⟨isSome_modify s.heap a.region s.region _ heap, cells, region⟩, trivial⟩
 
+theorem total_initializeObj (a : Addr) (f : Obj → Obj) :
+    Total (Sized (W := W)) (initializeObj a f) := by
+  intro s hs
+  unfold initializeObj
+  split
+  · exact total_modifyObj a f s hs
+  · exact ⟨(), s, rfl, hs, trivial⟩
+
 theorem total_setCell (a : Addr) (v : Val) : Total (Sized (W := W)) (setCell a v) := by
   intro s ⟨heap, cells, region⟩
   exact ⟨(), _, rfl, ⟨heap, isSome_modify s.cells a.region s.region _ cells, region⟩, trivial⟩
@@ -107,7 +115,7 @@ theorem total_selfScope (env : Env) (self : Bool) (name : Name) :
 theorem total_addPrototype (a : Addr) (kind : FuncKind) :
     Total (Sized (W := W)) (addPrototype a kind) := by
   unfold addPrototype
-  exact (total_alloc _).bind fun _ _ => total_modifyObj _ _
+  exact (total_alloc _).bind fun _ _ => total_initializeObj _ _
 
 /-- The binding a statement initializes must exist in its scope. -/
 theorem total_initVar {env : Env} {x : Name} (found : (env.vars.lookup x).isSome) (v : Val) :
@@ -987,7 +995,10 @@ theorem total_completes (n : Nat) :
           rintro rfl
           rw [(alloc_ok h3).1] at protoAt
           cases protoAt
-        refine ok_bind ((total_modifyObj _ _).run hs3.1) fun _ s4 h4 hs4 => ?_
+        refine ok_bind ((total_initializeObj _ _).run hs3.1) fun _ s4 h4 hs4 => ?_
+        have current : proto.region = s3.region :=
+          (alloc_region h2).trans ((alloc_ok h2).2.region.symm.trans (alloc_ok h3).2.region.symm)
+        simp only [initializeObj, current, ↓reduceIte] at h4
         have F := staticFieldNames members
         have inv : ClassInv proto c (staticFieldNames members) s4 := by
           have hc4 : s4.objAt c = s3.objAt c := by

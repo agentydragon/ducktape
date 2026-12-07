@@ -42,6 +42,8 @@ js_test(
         "fixtures/array_spread/advance.mjs",
         "fixtures/array_spread/entry.mjs",
         "fixtures/array_spread/operations.json",
+        "fixtures/array_spread/reacquired.json",
+        "fixtures/array_spread/reacquired.mjs",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
     ],
