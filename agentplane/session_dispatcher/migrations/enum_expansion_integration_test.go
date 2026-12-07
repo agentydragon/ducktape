@@ -3,7 +3,6 @@ package migrations
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -11,7 +10,6 @@ import (
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-	"github.com/lib/pq"
 )
 
 func TestEnumExpansionPreservesLegacyWritersAndReceiptVersions(t *testing.T) {
@@ -163,21 +161,13 @@ func TestEnumExpansionPreservesLegacyWritersAndReceiptVersions(t *testing.T) {
 	assertDispatchEnumColumns(t, db, "dispatch", "new-writer", "change_reasoning_effort", "RUNNER_ADMITTED", 3, 3)
 	assertSessionEnumColumn("ACCEPTED", 3)
 
-	checkViolation := func(query string, args ...any) {
-		t.Helper()
-		_, err := db.ExecContext(t.Context(), query, args...)
-		var pgErr *pq.Error
-		if !errors.As(err, &pgErr) || pgErr.Code != "23514" {
-			t.Fatalf("want check violation, got %v from %s", err, query)
-		}
-	}
-	checkViolation(typedInsert, "inconsistent-insert", "compact", "UNKNOWN", 6, 8)
-	checkViolation("UPDATE dispatch SET state='FAILED',state_value=3 WHERE command_id='new-writer'")
-	checkViolation("UPDATE dispatch SET operation_value=NULL WHERE command_id='new-writer'")
-	checkViolation("UPDATE dispatch SET state='FAILED',state_value=8 WHERE command_id='unmapped-state'")
-	checkViolation("UPDATE session SET state='FAILED',state_value=3 WHERE session_id='retained-session'")
-	checkViolation("UPDATE session SET state='FUTURE_STATE' WHERE session_id='retained-session'")
-	checkViolation("UPDATE dispatch_tombstone SET operation_value=5 WHERE command_id='legacy-deleted'")
+	postgres.RejectWrite(t, db, typedInsert, "inconsistent-insert", "compact", "UNKNOWN", 6, 8)
+	postgres.RejectWrite(t, db, "UPDATE dispatch SET state='FAILED',state_value=3 WHERE command_id='new-writer'")
+	postgres.RejectWrite(t, db, "UPDATE dispatch SET operation_value=NULL WHERE command_id='new-writer'")
+	postgres.RejectWrite(t, db, "UPDATE dispatch SET state='FAILED',state_value=8 WHERE command_id='unmapped-state'")
+	postgres.RejectWrite(t, db, "UPDATE session SET state='FAILED',state_value=3 WHERE session_id='retained-session'")
+	postgres.RejectWrite(t, db, "UPDATE session SET state='FUTURE_STATE' WHERE session_id='retained-session'")
+	postgres.RejectWrite(t, db, "UPDATE dispatch_tombstone SET operation_value=5 WHERE command_id='legacy-deleted'")
 
 	postgres.Exec(t, db, "DELETE FROM dispatch WHERE command_id='old-writer'")
 	assertDispatchEnumColumns(t, db, "dispatch_tombstone", "old-writer", "interrupt_turn", "DELIVERING_TO_RUNNER", 5, 2)

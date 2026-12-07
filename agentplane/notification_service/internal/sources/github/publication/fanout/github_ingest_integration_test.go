@@ -23,7 +23,6 @@ import (
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/google/uuid"
-	"github.com/lib/pq"
 )
 
 type storedDelivery struct {
@@ -195,13 +194,9 @@ func TestDeliveryIsStoredAgainstTheSubjectsOfItsRepositoryAndNothingElse(t *test
 	}
 
 	// A delivery cannot be linked to a subject of a repository it is not in.
-	_, err := g.db.ExecContext(t.Context(), `
+	postgres.RejectWrite(t, g.db, `
 		INSERT INTO github_delivery_subject (delivery_position, repository_id, kind, subject_key) VALUES ($1, $2, 'pull_request', '7')`,
 		position, elsewhere)
-	var violation *pq.Error
-	if !errors.As(err, &violation) || violation.Code != "23503" {
-		t.Errorf("error = %v, want a foreign key violation", err)
-	}
 }
 
 func TestSubjectKeepsEveryCommitItHasBeenSeenAt(t *testing.T) {

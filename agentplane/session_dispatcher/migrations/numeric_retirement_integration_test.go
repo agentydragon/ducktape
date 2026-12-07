@@ -143,8 +143,7 @@ func TestDispatcherNumericRetirementPreservesEvidenceAndVersions(t *testing.T) {
 	if !errors.As(err, &pgErr) || pgErr.Code != "42703" {
 		t.Fatalf("legacy write after cleanup returned %v, want undefined_column", err)
 	}
-	_, err = db.ExecContext(t.Context(), `UPDATE session SET state_value=0 WHERE session_id='retained-session'`)
-	postgres.RequireIntegrityViolation(t, err)
+	postgres.RejectWrite(t, db, `UPDATE session SET state_value=0 WHERE session_id='retained-session'`)
 	if err := Up(t.Context(), db); err != nil {
 		t.Fatal("repeat cleanup:", err)
 	}

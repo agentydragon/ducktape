@@ -36,8 +36,7 @@ func TestSubscriptionCreationUsesTypedStorageAndEnforcesConstraints(t *testing.T
 	}
 	for _, assignment := range []string{"source_provider = 'unknown'", "creation_proto = NULL", "source_provider = NULL", "actions_after_sequence = NULL"} {
 		t.Run(assignment, func(t *testing.T) {
-			_, err := g.db.ExecContext(t.Context(), "UPDATE subscription SET "+assignment+" WHERE id = $1", subscription.ID)
-			postgres.RequireIntegrityViolation(t, err)
+			postgres.RejectWrite(t, g.db, "UPDATE subscription SET "+assignment+" WHERE id = $1", subscription.ID)
 		})
 	}
 }
