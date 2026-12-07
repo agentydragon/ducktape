@@ -271,6 +271,19 @@ test_runner(
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],
 )
 
+test_runner(
+    name = "string_code_units_test_runner",
+    src = "StringCodeUnitsTest.lean",
+    deps = ["//devinfra/js/debundle/lean:corejs_string_code_units"],
+)
+
+js_test(
+    name = "string_code_units_differential_test",
+    data = [":string_code_units_test_runner"],
+    entry_point = "string_code_units_differential_test.mjs",
+    env = {"STRING_CODE_UNITS": "$(rootpath :string_code_units_test_runner)"},
+)
+
 js_test(
     name = "error_realm_differential_test",
     data = [":error_realm_test_runner"],
