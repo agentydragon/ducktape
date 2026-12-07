@@ -145,7 +145,7 @@ func (s *Session) Catalog(ctx context.Context) ([]*action_servicepb.ActionGroup,
 	return response.GetActionGroups(), nil
 }
 
-// Submit submits a request once. A failed response is returned as-is so callers can recover by the same key.
+// Submit submits a request once. An RPC failure retains its status so callers can recover by the same key.
 func (s *Session) Submit(ctx context.Context, request *action_servicepb.SubmitActionRequestRequest) (*action_servicepb.ActionRequest, error) {
 	if request == nil {
 		return nil, errors.New("Action request is required")
@@ -243,7 +243,10 @@ func (s *Session) Await(ctx context.Context, requestID string) (*action_servicep
 			}
 		}
 	})
-	return last, err
+	if err != nil {
+		return last, fmt.Errorf("Action Service RPC %s: %w", action_servicepb.ActionService_WatchActionRequest_FullMethodName, err)
+	}
+	return last, nil
 }
 
 func (s *Session) delegatedContext(ctx context.Context) (context.Context, error) {
@@ -286,6 +289,9 @@ func withTimeout(timeout time.Duration) grpc.UnaryClientInterceptor {
 	return func(ctx context.Context, method string, request, reply any, connection *grpc.ClientConn, invoke grpc.UnaryInvoker, options ...grpc.CallOption) error {
 		ctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
-		return invoke(ctx, method, request, reply, connection, options...)
+		if err := invoke(ctx, method, request, reply, connection, options...); err != nil {
+			return fmt.Errorf("Action Service RPC %s: %w", method, err)
+		}
+		return nil
 	}
 }

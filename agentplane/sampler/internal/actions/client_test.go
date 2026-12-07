@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -322,12 +323,30 @@ func TestUnaryRPCUsesConfiguredTimeout(t *testing.T) {
 	if status.Code(err) != codes.DeadlineExceeded {
 		t.Fatalf("Catalog error = %v, want DeadlineExceeded", err)
 	}
+	if !strings.Contains(err.Error(), action_servicepb.ActionService_ListActionGroups_FullMethodName) {
+		t.Fatalf("Catalog timeout does not name ListActionGroups RPC: %v", err)
+	}
 	select {
 	case <-entered:
 	case <-time.After(time.Second):
 		t.Fatal("Catalog did not reach the service")
 	}
 	close(release)
+}
+
+func TestAwaitTimeoutNamesWatchRPC(t *testing.T) {
+	service := &actionsService{releaseWatch: make(chan struct{})}
+	client := newTestClient(t, service, time.Second)
+	session, err := client.Bind(testSessionID, &identitypb.Identity{Name: "sampler-user", Uid: "identity-incarnation-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	_, err = session.Await(ctx, "018f4e32-6632-7e7f-83dd-7f90ccf84f69")
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), action_servicepb.ActionService_WatchActionRequest_FullMethodName) {
+		t.Fatalf("Await error = %v, want deadline naming WatchActionRequest", err)
+	}
 }
 
 func TestDialRequiresCentralSamplerSVIDAndMutualTLS(t *testing.T) {
