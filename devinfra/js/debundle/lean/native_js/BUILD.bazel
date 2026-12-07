@@ -83,9 +83,20 @@ lean_library(
 )
 
 lean_library(
+    name = "constructor_sites",
+    srcs = ["NativeJs/ConstructorSites.lean"],
+    deps = [
+        ":parser",
+        ":resolve",
+        "//devinfra/js/debundle/lean:estree_units",
+    ],
+)
+
+lean_library(
     name = "main",
     srcs = ["NativeJs/Main.lean"],
     deps = [
+        ":constructor_sites",
         ":input",
         "//devinfra/js/debundle/lean:estree_encode",
     ],
@@ -138,4 +149,11 @@ js_test(
         "//devinfra/js/debundle/lean/operations:native_js_fixtures",
         "//devinfra/js/debundle/lean/translation:native_js_fixtures",
     ],
+)
+
+js_test(
+    name = "constructor_sites_test",
+    data = [":native_js"],
+    entry_point = "constructor_sites_test.mjs",
+    env = {"NATIVE_JS": "$(rootpath :native_js)"},
 )

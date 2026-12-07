@@ -46,3 +46,12 @@ Both modes accept annotated ESTree JSON snapshots where the splitter accepts
 them today. The Node frontend also handles printing, output checks, and
 opaque stand-in summaries. The native parser targets the project's module
 inputs and has partial coverage of ECMAScript early errors.
+
+`native_js constructor-sites FILE` reports the syntax positions of all constructor
+expressions in a physical module. Each row has the file-local Operations unit
+ordinal, the occurrence within that unit (both zero-based), the UTF-16 offset
+of the `new` keyword, and its one-based line and UTF-16 column. Nested captures
+appear in lexical order. Reading the original and emitted files separately
+gives their physical presentations; the emitted unit ordinal is **not** an
+original unit ID. A placement check still has to establish the correspondence,
+and call dispatch has to establish whether the constructor is the realm's Error.
