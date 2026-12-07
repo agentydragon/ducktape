@@ -285,3 +285,4 @@ import_order:
     - vendor/radix_ui/react_roving_focus/v1_0_2/src/rovingfocusgroup
     - vendor/radix_ui/react_presence/v1_0_0/src/presence
     - vendor/radix_ui/react_tabs/v1_0_2/src/tabs
+    - packages/excalidraw/components/spinner

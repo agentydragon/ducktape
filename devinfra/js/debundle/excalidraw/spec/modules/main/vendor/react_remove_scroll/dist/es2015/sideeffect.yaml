@@ -24,3 +24,12 @@ source_matches:
       - extractRef
       - deltaCompare
       - generateStyle
+
+  - match: |
+      function getOutermostShadowParent(node) {
+        for (var outermost = null; node !== null;)
+          (node instanceof ShadowRoot && ((outermost = node.host), (node = node.host)),
+            (node = node.parentNode));
+        return outermost;
+      }
+    bindings: [getOutermostShadowParent]
