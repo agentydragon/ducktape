@@ -1,0 +1,5 @@
+# npm package react-dom 19.3.0, file cjs/react-dom.production.js.
+source_matches:
+  - match: |
+      var require_react_dom_production = EXPR;
+    bindings: [require_react_dom_production]

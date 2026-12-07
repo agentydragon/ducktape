@@ -92,6 +92,8 @@ import_order:
     - packages/excalidraw/renderer/rendersnaps
     - vendor/jotai/esm/vanilla
     - vendor/zustand/esm/vanilla
+    - vendor/react-dom/cjs/react-dom.production
+    - vendor/react-dom/index
     - packages/excalidraw/zindex
     - packages/excalidraw/element/sortelements
     - packages/excalidraw/renderer/interactivescene
