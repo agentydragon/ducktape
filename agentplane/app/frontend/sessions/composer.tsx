@@ -1,7 +1,7 @@
 import { ActionIcon, Button, Group, Menu, Text, Textarea } from "@mantine/core";
 import { type JSX, type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
 
-import { IconPlayerStop, IconSend } from "../ui/icons";
+import { IconChevronDown, IconPlayerStop, IconSend } from "../ui/icons";
 
 import type { useComposerDrafts } from "./composer_drafts";
 
@@ -77,12 +77,16 @@ export function ThreadComposer({
       <Menu.Target>
         <Button
           className={className}
-          size="xs"
+          size="sm"
+          fw={400}
+          px="sm"
           variant="default"
           aria-label={syncHint ? `${draftLabel}: ${syncHint}` : draftLabel}
           title={syncHint}
+          rightSection={<IconChevronDown size={14} aria-hidden="true" color="var(--mantine-color-dimmed)" />}
         >
-          {draftLabel} ▾{syncHint && <span className="agentplane-drafts-sync-dot" aria-hidden="true" />}
+          {draftLabel}
+          {syncHint && <span className="agentplane-drafts-sync-dot" aria-hidden="true" />}
         </Button>
       </Menu.Target>
       <Menu.Dropdown className="agentplane-drafts-dropdown">
