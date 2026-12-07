@@ -30,6 +30,7 @@ from cluster.cdk8s.reflector import mirror_annotations
 
 NAME = "gaffer-private-archive"
 CONTRIBUTOR_TOKEN = "gaffer-private-contribute"
+DUCKTAPE_CONTRIBUTOR_TOKEN = "ducktape-scoped-contribute"
 OUTPUT_DIR = f"{GENERATED_ROOT}/agentplane-staging/{NAME}"
 
 
@@ -47,13 +48,14 @@ def github_app_ids() -> KustomizationSpecPostBuild:
 
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
-    _token(chart, NAME, permissions={"contents": "read"})
+    _token(chart, NAME, repository="gaffer-private", permissions={"contents": "read"})
     # TODO: Mint this token from a dedicated Agentplane GitHub App, separate from Flux automation.
-    _token(chart, CONTRIBUTOR_TOKEN, permissions={"contents": "write", "pull_requests": "write"})
+    for name, repository in ((CONTRIBUTOR_TOKEN, "gaffer-private"), (DUCKTAPE_CONTRIBUTOR_TOKEN, "ducktape")):
+        _token(chart, name, repository=repository, permissions={"contents": "write", "pull_requests": "write"})
     return chart
 
 
-def _token(chart: Chart, name: str, *, permissions: dict[str, str]) -> None:
+def _token(chart: Chart, name: str, *, repository: str, permissions: dict[str, str]) -> None:
     metadata = ApiObjectMetadata(name=name, namespace=GITHUB_APP_NAMESPACE)
     generator = GithubAccessToken(
         chart,
@@ -62,7 +64,7 @@ def _token(chart: Chart, name: str, *, permissions: dict[str, str]) -> None:
         spec=GithubAccessTokenSpec(
             app_id="${quote}${githubAppID}${quote}",
             install_id="${quote}${githubAppInstallationID}${quote}",
-            repositories=["gaffer-private"],
+            repositories=[repository],
             permissions=permissions,
             auth=GithubAccessTokenSpecAuth(
                 private_key=GithubAccessTokenSpecAuthPrivateKey(
