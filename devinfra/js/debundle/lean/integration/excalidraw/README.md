@@ -320,6 +320,13 @@ reads satisfy the two host promises used for editor placement. The page test
 runs a React-style listener through bind, apply and registration.
 [Page](EditorInit/Page.lean) · [Listener test](FunctionBindTest.lean)
 
+The [EditorInit runner](EditorInit/Runner.lean) applies that page world to the
+actual Operations CLI and reports the completed source prefix and first failed
+unit through [Operations GraphTrace](../../operations/Operations/GraphTrace.lean).
+`editor_init_runner_certificate_test` runs a one-module JavaScript fixture
+through the CLI, checks its candidate-normal certificate and emitted module,
+then confirms that omitting a required page promise rejects output publication.
+
 The pinned startup calls `Error(message)` five times before returning. The page
 gives each call a distinct identity and retains its message. Other properties,
 including `.stack`, require additional host semantics. Errors remain reachable
