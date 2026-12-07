@@ -69,7 +69,7 @@ because it compares its own module URL with the worker URL.
 | `packages/excalidraw/element/cropElement.yaml`         | `getFlipAdjustedCropPosition` placed. `recomputeOrigin` needs `getResizedElementAbsoluteCoords` (1267).                                  |
 | `packages/excalidraw/element/heading.yaml`             | Nine placed. Two wrappers have a region-access refusal. `headingForPointFromElement` needs `getCenterForBounds` (1272).                  |
 | `packages/excalidraw/element/index.yaml`               | cannot exchange units 2053 and 2054; unit 3007 has access to the moved region of unit 3414; unit 3414 would move ahead of unit 3007      |
-| `packages/excalidraw/element/linearElementEditor.yaml` | `Ku` (unit 1178) has no owner.                                                                                                           |
+| `packages/excalidraw/element/linearElementEditor.yaml` | `getElementPointsCoords` (1268) is placed. The earlier trial still has six other gaps, starting at `Ku` (1178).                          |
 | `packages/excalidraw/element/newElement.yaml`          | The text-anchor helper is placed. `_newElementBase` still needs the default element props `Ee` (459).                                    |
 | `packages/excalidraw/element/resizeElements.yaml`      | `Ql` (unit 1727) has no owner.                                                                                                           |
 | `packages/excalidraw/element/resizeTest.yaml`          | `isInsideTransformHandle` placed. `resizeTest` needs `canResizeFromSides` (1711).                                                        |
@@ -86,7 +86,7 @@ because it compares its own module URL with the worker URL.
 | `packages/excalidraw/renderer/staticSvgScene.yaml`     | Two helpers placed. `renderElementToSvg` needs the embed placeholder helper `Ec` (unit 1492).                                            |
 | `packages/excalidraw/scene/Scene.yaml`                 | `X0` (unit 1691) has no owner.                                                                                                           |
 | `packages/excalidraw/scene/scroll.yaml`                | Two helpers placed. `calculateScrollCenter` needs `getVisibleElements` (1745) and `getClosestElementBounds` (1269).                      |
-| `packages/excalidraw/snapping.yaml`                    | `Xl` (unit 1266) has no owner.                                                                                                           |
+| `packages/excalidraw/snapping.yaml`                    | `getDraggedElementsBounds` (1266) is placed. The earlier trial also needs `Gc` (1682), `a0` (1360) and `Zr` (1361).                      |
 | `packages/excalidraw/store.yaml`                       | `d0` (unit 1466) has no owner.                                                                                                           |
 | `packages/excalidraw/utils.yaml`                       | `ns` (unit 307) has no owner.                                                                                                            |
 | `vendor/es6_promise_pool/es6-promise-pool.yaml`        | cannot exchange units 2053 and 2054; unit 1684 may throw ahead of units it follows in the source                                         |
