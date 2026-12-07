@@ -85,6 +85,7 @@ lean_library(
 lean_library(
     name = "constructor_sites",
     srcs = ["NativeJs/ConstructorSites.lean"],
+    visibility = ["//devinfra/js/debundle/lean/operations:__pkg__"],
     deps = [
         ":parser",
         ":resolve",

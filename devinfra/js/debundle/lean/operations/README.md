@@ -1534,3 +1534,27 @@ boundaries, loaders, and caches. This approach owns its operation syntax,
 state machine, diagnostics, and future operation-log serialization. It should
 share CoreJS semantics and genuinely generic graph or proof rules with other
 approaches without importing the ordered-plan certificate format.
+
+### Diagnostic frames after a split
+
+Pass `--frame-map` to Operations (or set `frame_map = True` on
+`lean_debundle`) to include `frameMap` in a successful file-output verdict.
+For each changed input, the checker uses the placement's original unit ID
+and checks the ordered syntax after restoring binding spellings. It pairs
+constructor occurrences within that unit using the physical files' one-based
+lines and UTF-16 columns. A mismatch refuses publication. Unchanged verbatim
+scripts use their deployed locations directly.
+
+Pass the map to `reporterParser(parse, frameMap, {source, output})` from
+[reporter_parser.mjs](reporter_parser.mjs). Each resolver takes a module
+path and returns its deployed URL as `url` and its independently measured
+`sha256`. Use the returned parser for **both** exception frames and stack
+keys in the debug-ID registry, before the reporter looks up IDs by filename.
+Distribute the verdict with the build: artifact hashes detect stale bytes,
+but do not authenticate edits to the map itself.
+
+The adapter translates exact constructor coordinates. For a top-level
+function with no nested callable it also translates the matching declaration
+name. Other labels and unrecognized frames pass through. This opt-in check
+does not establish that a constructor is the built-in Error, that a site is
+reached, or that arbitrary stack observations are equivalent.

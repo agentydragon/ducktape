@@ -32,6 +32,8 @@ def _lean_debundle_impl(ctx):
     args.add("--out", tree.path)
     args.add("--report", ctx.outputs.report)
     args.add("--renames", "on" if ctx.attr.rename_members else "off")
+    if ctx.attr.frame_map:
+        args.add("--frame-map")
     if ctx.attr.keep_going:
         args.add("--keep-going")
     if ctx.file.source_aliases:
@@ -68,6 +70,7 @@ The `report` output group contains the verdict JSON.
         "chunk_modules": attr.string_dict(mandatory = True, doc = "Authored chunk IDs mapped to paths relative to the entry's directory."),
         "entry": attr.label(allow_single_file = True, doc = "Entry file for a graph declared in srcs."),
         "entry_path": attr.string(doc = "Entry path relative to source_tree."),
+        "frame_map": attr.bool(doc = "Include checked constructor locations and artifact digests in the verdict."),
         "host_promises": attr.string_list(doc = "Deployment host promises accepted by Operations."),
         "keep_going": attr.bool(doc = "Publish the accepted moves when Operations reports partial success."),
         "modules": attr.label_list(allow_files = [".yaml", ".yml"], mandatory = True, doc = "Authored module YAML files."),
