@@ -93,7 +93,14 @@ import_order:
     - packages/excalidraw/components/hyperlink/helpers
     - vendor/pako/dist/pako.esm
   main:
+    - packages/excalidraw/components/buttonicon
+    - packages/excalidraw/components/buttoniconselect
+    - packages/excalidraw/components/colorpicker/toppicks
+    - packages/excalidraw/components/buttonseparator
+    - packages/excalidraw/components/colorpicker/picker
+    - packages/excalidraw/components/colorpicker/shadelist
     - packages/excalidraw/renderer/rendersnaps
+    - packages/excalidraw/components/initializeapp
     - vendor/jotai/esm/vanilla
     - vendor/zustand/esm/vanilla
     - vendor/react-dom/cjs/react-dom.production
@@ -129,12 +136,15 @@ import_order:
     - packages/excalidraw/components/actions
     - packages/excalidraw/components/layerui
     - packages/excalidraw/components/helpdialog
+    - packages/excalidraw/components/toolbutton
     - packages/excalidraw/actions/actiondeleteselected
     - packages/excalidraw/components/colorpicker/keyboardnavhandlers
     - packages/excalidraw/components/colorpicker/colorpicker
     - packages/excalidraw/components/dropdownmenu/common
     - packages/excalidraw/components/dropdownmenu/dropdownmenuitem
     - packages/excalidraw/components/fontpicker/keyboardnavhandlers
+    - packages/excalidraw/actions/actionzindex
+    - packages/excalidraw/actions/actionduplicateselection
     - packages/excalidraw/actions/actionproperties
     - packages/excalidraw/components/tooltip
     - packages/excalidraw/actions/actioncanvas
@@ -178,8 +188,21 @@ import_order:
     - packages/excalidraw/element/elementcanvasbuttons
     - packages/excalidraw/components/magicbutton
     - packages/excalidraw/element/textwysiwyg
+    - vendor/jotai_scope/src/scopeprovider/scope
+    - vendor/jotai_scope/src/scopeprovider/scopeprovider
+    - generated/interop/loading_components
     - packages/excalidraw/components/app
     - packages/excalidraw/polyfill
+    - vendor/fuzzy/lib/fuzzy
+    - vendor/use_sync_external_store/cjs/use_sync_external_store_shim.production
+    - vendor/use_sync_external_store/shim/index
+    - vendor/use_sync_external_store/cjs/use_sync_external_store_shim/with_selector.production
+    - vendor/use_sync_external_store/shim/with_selector
+    - vendor/lodash.debounce/index
+    - vendor/scheduler/cjs/scheduler.production
+    - vendor/scheduler/index
+    - vendor/react-dom/cjs/react-dom-client.production
+    - vendor/react-dom/client
     - packages/excalidraw/index
     - vendor/floating_ui/utils/dist/floating_ui.utils
     - vendor/floating_ui/core/dist/floating_ui.core
@@ -187,6 +210,7 @@ import_order:
     - vendor/floating_ui/dom/dist/floating_ui.dom
     - vendor/floating_ui/react_dom/dist/floating_ui.react_dom
     - vendor/jotai/esm/react
+    - vendor/jotai_scope/src/reactruntime
     - vendor/jotai/esm/react/utils
     - vendor/aria_hidden/dist/es2015/index
     - vendor/tslib/tslib.es6

@@ -23,3 +23,10 @@ source_matches:
     bindings:
       - local: createTestHook
         name: createTestHook
+
+  - match: |
+      var loadingMessageJsx = toESM(requireJsx()),
+        initializeAppJsx = toESM(requireJsx()),
+        appReact = toESM(requireReact()),
+        appReactDOM = toESM(requireReactDOM());
+    bindings: [appReact, appReactDOM]

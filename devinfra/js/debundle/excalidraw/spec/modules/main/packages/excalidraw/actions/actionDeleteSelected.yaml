@@ -17,3 +17,12 @@ source_matches:
     bindings:
       - local: handleGroupEditingState
         name: handleGroupEditingState
+
+  - match: |
+      var toolButtonReact = toESM(requireReact());
+      var toolButtonJsx = toESM(requireJsx()),
+        actionDeleteSelectedJsx = toESM(requireJsx()),
+        actionZindexJsx = toESM(requireJsx()),
+        actionDuplicateSelectionJsx = toESM(requireJsx()),
+        actionPropertiesReact = toESM(requireReact());
+    bindings: [actionDeleteSelectedJsx]
