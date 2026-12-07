@@ -18,6 +18,8 @@ load(
     "K3S_TAGS",
     "MCP_EDGE_IMAGES",
     "PKI_IMAGES",
+    "PKI_INSTALL_DATA",
+    "PKI_INSTALL_ENV",
     "RUNNER_DISK_IMAGE",
     "VM_GUEST_BOOT_IMAGE",
     "VM_GUEST_ROOT_IMAGE",
@@ -130,17 +132,13 @@ py_test(
     name = "test_probe_cadence",
     size = "enormous",
     srcs = ["test_probe_cadence.py"],
-    data = [
+    data = PKI_INSTALL_DATA + [
         K3S_BINARY,
         ":probe_image_manifest",
-        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
         "//agentplane/system_tests/suites:probe_manifests.json",
-        "@cert_manager_v1_21_3_release//file",
     ],
-    env = {
+    env = PKI_INSTALL_ENV | {
         "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
-        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
-        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
         "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:probe_manifests.json)",
         "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :probe_image_manifest)",
     },
@@ -167,17 +165,13 @@ py_test(
     name = "test_import_transactions",
     size = "enormous",
     srcs = ["test_import_transactions.py"],
-    data = [
+    data = PKI_INSTALL_DATA + [
         K3S_BINARY,
         ":probe_image_manifest",
-        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
         "//agentplane/system_tests/suites:probe_manifests.json",
-        "@cert_manager_v1_21_3_release//file",
     ],
-    env = {
+    env = PKI_INSTALL_ENV | {
         "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
-        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
-        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
         "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:probe_manifests.json)",
         "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :probe_image_manifest)",
     },
@@ -223,17 +217,13 @@ py_test(
         "junit_duration_report=call",
         "--durations=0",
     ],
-    data = [
+    data = PKI_INSTALL_DATA + [
         K3S_BINARY,
         ":pod_image_manifest",
-        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
         "//agentplane/system_tests/suites:pod_manifests.json",
-        "@cert_manager_v1_21_3_release//file",
     ],
-    env = {
+    env = PKI_INSTALL_ENV | {
         "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
-        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
-        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
         "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:pod_manifests.json)",
         "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :pod_image_manifest)",
     },
@@ -263,17 +253,13 @@ py_test(
     name = "test_storage_startup",
     size = "enormous",
     srcs = ["test_storage_startup.py"],
-    data = [
+    data = PKI_INSTALL_DATA + [
         K3S_BINARY,
         ":pod_native_image_manifest",
-        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
         "//agentplane/system_tests/suites:pod_native_manifests.json",
-        "@cert_manager_v1_21_3_release//file",
     ],
-    env = {
+    env = PKI_INSTALL_ENV | {
         "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
-        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
-        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
         "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:pod_native_manifests.json)",
         "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :pod_native_image_manifest)",
     },
@@ -299,17 +285,13 @@ py_test(
     name = "test_dispatcher",
     size = "enormous",
     srcs = ["test_dispatcher.py"],
-    data = [
+    data = PKI_INSTALL_DATA + [
         K3S_BINARY,
         ":pod_native_image_manifest",
         ":pod_native_manifests.json",
-        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
-        "@cert_manager_v1_21_3_release//file",
     ],
-    env = {
+    env = PKI_INSTALL_ENV | {
         "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
-        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
-        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
         "K3S_FIXTURE_RLOCATION": "$(rlocationpath :pod_native_manifests.json)",
         "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :pod_native_image_manifest)",
     },
@@ -350,19 +332,15 @@ py_test(
     name = "test_vm_shutdown_diagnostic",
     size = "enormous",
     srcs = ["test_vm_shutdown_diagnostic.py"],
-    data = [
+    data = PKI_INSTALL_DATA + [
         K3S_BINARY,
         ":vm_image_manifest",
-        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
         "//agentplane/system_tests/suites:vm_manifests.json",
-        "@cert_manager_v1_21_3_release//file",
         "@kubevirt_operator_bundle//file",
         "@kyverno_install//file",
     ],
-    env = {
+    env = PKI_INSTALL_ENV | {
         "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
-        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
-        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
         "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:vm_manifests.json)",
         "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :vm_image_manifest)",
         "KUBEVIRT_OPERATOR_RLOCATION": "$(rlocationpath @kubevirt_operator_bundle//file)",
@@ -399,19 +377,15 @@ py_test(
     name = "test_vm_manual",
     size = "enormous",
     srcs = ["test_vm_manual.py"],
-    data = [
+    data = PKI_INSTALL_DATA + [
         K3S_BINARY,
         ":vm_image_manifest",
-        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
         "//agentplane/system_tests/suites:vm_manifests.json",
-        "@cert_manager_v1_21_3_release//file",
         "@kubevirt_operator_bundle//file",
         "@kyverno_install//file",
     ],
-    env = {
+    env = PKI_INSTALL_ENV | {
         "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
-        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
-        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
         "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:vm_manifests.json)",
         "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :vm_image_manifest)",
         "KUBEVIRT_OPERATOR_RLOCATION": "$(rlocationpath @kubevirt_operator_bundle//file)",
@@ -452,19 +426,15 @@ py_test(
     name = "test_vm_oom",
     size = "enormous",
     srcs = ["test_vm_oom.py"],
-    data = [
+    data = PKI_INSTALL_DATA + [
         K3S_BINARY,
         ":vm_image_manifest",
-        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
         "//agentplane/system_tests/suites:vm_manifests.json",
-        "@cert_manager_v1_21_3_release//file",
         "@kubevirt_operator_bundle//file",
         "@kyverno_install//file",
     ],
-    env = {
+    env = PKI_INSTALL_ENV | {
         "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
-        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
-        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
         "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:vm_manifests.json)",
         "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :vm_image_manifest)",
         "KUBEVIRT_OPERATOR_RLOCATION": "$(rlocationpath @kubevirt_operator_bundle//file)",
@@ -503,19 +473,15 @@ py_test(
     name = "test_vm_profile",
     size = "enormous",
     srcs = ["test_vm_oom.py"],
-    data = [
+    data = PKI_INSTALL_DATA + [
         K3S_BINARY,
         ":vm_profile_image_manifest",
-        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
         "//agentplane/system_tests/suites:vm_manifests.json",
-        "@cert_manager_v1_21_3_release//file",
         "@kubevirt_operator_bundle//file",
         "@kyverno_install//file",
     ],
-    env = {
+    env = PKI_INSTALL_ENV | {
         "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
-        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
-        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
         "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:vm_manifests.json)",
         "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :vm_profile_image_manifest)",
         "KUBEVIRT_OPERATOR_RLOCATION": "$(rlocationpath @kubevirt_operator_bundle//file)",
@@ -554,17 +520,13 @@ py_test(
     name = "test_real_model",
     size = "enormous",
     srcs = ["test_real_model.py"],
-    data = [
+    data = PKI_INSTALL_DATA + [
         K3S_BINARY,
         ":real_model_image_manifest",
-        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
         "//agentplane/system_tests/suites:real_model_manifests.json",
-        "@cert_manager_v1_21_3_release//file",
     ],
-    env = {
+    env = PKI_INSTALL_ENV | {
         "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
-        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
-        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
         "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:real_model_manifests.json)",
         "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :real_model_image_manifest)",
     },
@@ -617,17 +579,13 @@ py_test(
     name = "test_session_deletion",
     size = "enormous",
     srcs = ["test_session_deletion.py"],
-    data = [
+    data = PKI_INSTALL_DATA + [
         K3S_BINARY,
         ":deletion_image_manifest",
         ":pod_native_manifests.json",
-        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
-        "@cert_manager_v1_21_3_release//file",
     ],
-    env = {
+    env = PKI_INSTALL_ENV | {
         "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
-        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
-        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
         "K3S_FIXTURE_RLOCATION": "$(rlocationpath :pod_native_manifests.json)",
         "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :deletion_image_manifest)",
     },
@@ -786,17 +744,13 @@ py_test(
     name = "test_pod_platform",
     size = "enormous",
     srcs = ["test_pod_platform.py"],
-    data = [
+    data = PKI_INSTALL_DATA + [
         K3S_BINARY,
         ":pod_platform_image_manifest",
         ":pod_platform_manifests.json",
-        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
-        "@cert_manager_v1_21_3_release//file",
     ],
-    env = {
+    env = PKI_INSTALL_ENV | {
         "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
-        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
-        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
         "K3S_FIXTURE_RLOCATION": "$(rlocationpath :pod_platform_manifests.json)",
         "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :pod_platform_image_manifest)",
     },
@@ -829,17 +783,13 @@ py_test(
     name = "test_workload_reader_roll",
     size = "enormous",
     srcs = ["test_workload_reader_roll.py"],
-    data = [
+    data = PKI_INSTALL_DATA + [
         K3S_BINARY,
         ":workload_reader_roll_image_manifest",
-        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
         "//agentplane/system_tests/suites:pod_native_manifests.json",
-        "@cert_manager_v1_21_3_release//file",
     ],
-    env = {
+    env = PKI_INSTALL_ENV | {
         "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
-        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
-        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
         "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:pod_native_manifests.json)",
         "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :workload_reader_roll_image_manifest)",
     },
@@ -866,17 +816,13 @@ py_test(
     name = "test_pod_storage",
     size = "enormous",
     srcs = ["test_pod_storage.py"],
-    data = [
+    data = PKI_INSTALL_DATA + [
         K3S_BINARY,
         ":pod_native_image_manifest",
-        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
         "//agentplane/system_tests/suites:pod_native_manifests.json",
-        "@cert_manager_v1_21_3_release//file",
     ],
-    env = {
+    env = PKI_INSTALL_ENV | {
         "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
-        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
-        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
         "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:pod_native_manifests.json)",
         "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :pod_native_image_manifest)",
     },

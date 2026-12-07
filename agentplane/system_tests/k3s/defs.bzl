@@ -69,6 +69,13 @@ K3S_BINARY = "@k3s_linux_amd64//file:k3s"
 
 K3S_BINARY_RLOCATION = "$(rlocationpath " + K3S_BINARY + ")"
 
+_PKI_INSTALL_MANIFESTS = {
+    "CERT_MANAGER_INSTALL_RLOCATION": "@cert_manager_v1_21_3_release//file",
+    "TRUST_MANAGER_INSTALL_RLOCATION": "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
+}
+PKI_INSTALL_DATA = _PKI_INSTALL_MANIFESTS.values()
+PKI_INSTALL_ENV = {key: "$(rlocationpath {})".format(label) for key, label in _PKI_INSTALL_MANIFESTS.items()}
+
 # Each entry is an OCI image target mapped to the reference used when importing it into k3s.
 # Keep shared image facts here; each BUILD target selects the image groups it needs.
 # Fixture and guest references stay under baseline.FIXTURE_IMAGE_REPOSITORY: a stack removes

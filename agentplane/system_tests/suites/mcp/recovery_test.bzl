@@ -1,6 +1,6 @@
 """Bazel recipe for the isolated MCP recovery scenarios."""
 
-load("//agentplane/system_tests/k3s:defs.bzl", "K3S_BINARY", "K3S_BINARY_RLOCATION", "K3S_EXEC_PROPERTIES", "K3S_PERSISTENCE_PROPERTIES", "K3S_TAGS", "k3s_recycling_key")
+load("//agentplane/system_tests/k3s:defs.bzl", "K3S_BINARY", "K3S_BINARY_RLOCATION", "K3S_EXEC_PROPERTIES", "K3S_PERSISTENCE_PROPERTIES", "K3S_TAGS", "PKI_INSTALL_DATA", "PKI_INSTALL_ENV", "k3s_recycling_key")
 load("//devinfra/python:defs.bzl", "py_test")
 
 def mcp_recovery_test(name, fixture_manifest, image_manifest):
@@ -11,23 +11,17 @@ def mcp_recovery_test(name, fixture_manifest, image_manifest):
         fixture_manifest: Rendered Kubernetes fixture label.
         image_manifest: Label for the image list that fixture needs.
     """
-    cert_manager = "@cert_manager_v1_21_3_release//file"
-    trust_manager = "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml"
     py_test(
         name = name,
         size = "enormous",
         srcs = [name + ".py"],
-        data = [
+        data = PKI_INSTALL_DATA + [
             K3S_BINARY,
             image_manifest,
-            trust_manager,
             fixture_manifest,
-            cert_manager,
         ],
-        env = {
+        env = PKI_INSTALL_ENV | {
             "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
-            "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath {})".format(cert_manager),
-            "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath {})".format(trust_manager),
             "K3S_FIXTURE_RLOCATION": "$(rlocationpath {})".format(fixture_manifest),
             "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath {})".format(image_manifest),
         },

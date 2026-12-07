@@ -2,7 +2,7 @@
 # gazelle:resolve py cert_manager_clusterissuer_crds //cluster/cdk8s/providers/cert_manager:clusterissuer
 # gazelle:resolve py trust_manager_crds //cluster/cdk8s/providers/cert_manager:bundle
 load("@rules_oci//oci:defs.bzl", "oci_image")
-load("//agentplane/system_tests/k3s:defs.bzl", "K3S_BINARY", "K3S_EXEC_PROPERTIES", "K3S_PERSISTENCE_PROPERTIES", "K3S_TAGS", "image_manifest")
+load("//agentplane/system_tests/k3s:defs.bzl", "K3S_BINARY", "K3S_EXEC_PROPERTIES", "K3S_PERSISTENCE_PROPERTIES", "K3S_TAGS", "PKI_INSTALL_DATA", "PKI_INSTALL_ENV", "image_manifest")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 package(default_testonly = True)
@@ -108,17 +108,13 @@ py_test(
 py_test(
     name = "test_release_manifests",
     srcs = ["test_release_manifests.py"],
-    data = [
-        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
-        "@cert_manager_v1_21_3_release//file",
+    data = PKI_INSTALL_DATA + [
         "@kubevirt_operator_bundle//file",
         "@kyverno_install//file",
     ],
-    env = {
-        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
+    env = PKI_INSTALL_ENV | {
         "KUBEVIRT_OPERATOR_RLOCATION": "$(rlocationpath @kubevirt_operator_bundle//file)",
         "KYVERNO_INSTALL_RLOCATION": "$(rlocationpath @kyverno_install//file)",
-        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
     },
     deps = [
         ":release_manifests",
