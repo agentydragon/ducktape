@@ -1457,3 +1457,22 @@ lean_proof_test(
     ],
     deps = [":undefined_call"],
 )
+
+lean_library(
+    name = "relocated_stack_registry",
+    testonly = True,
+    srcs = ["CoreJSResearch/RelocatedStackRegistry.lean"],
+    deps = ["//devinfra/js/debundle/lean:corejs_value"],
+)
+
+lean_proof_test(
+    name = "relocated_stack_registry_test",
+    modules = ["CoreJSResearch.RelocatedStackRegistry"],
+    required_theorems = [
+        "CoreJS.RelocatedStackRegistry.register_log",
+        "CoreJS.RelocatedStackRegistry.registry_keys",
+        "CoreJS.RelocatedStackRegistry.reader_preserved",
+        "CoreJS.RelocatedStackRegistry.split_file_counterexample",
+    ],
+    deps = [":relocated_stack_registry"],
+)

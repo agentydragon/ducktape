@@ -1196,3 +1196,13 @@ executable_test(
         "//devinfra/js/debundle/lean/native_js:parser",
     ],
 )
+
+js_test(
+    name = "stack_presentation_test",
+    data = [
+        "fixtures/stack_presentation/entry.mjs",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "stack_presentation_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
