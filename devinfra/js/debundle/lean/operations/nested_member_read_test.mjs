@@ -160,13 +160,29 @@ const stableSet = ["--host-promise", "standard-globals"];
 
 test("keep own data facts across a retained intrinsic Set constructor", () => {
   const { entry, operation, out } = stageMove(`${setInput} ${construct} ${choose}`, [0, 2]);
-  const refusal = run([entry, operation, out], 1);
-  assert.equal(refusal.refusal.scheduleFailure.obligationCode, "structural_non_local_allocation");
   const verdict = run([...stableSet, entry, operation, out], 0);
   assert.equal(verdict.status, "accepted");
   const original = observeModule(entry);
   assert.deepEqual(original, { output: "", exports: { chosen: [["l"]] } });
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+});
+
+test("a replacement constructor receives the original primitive array and cannot reach the table", () => {
+  const source = `function describe() { return table.large; } ${setInput} ${construct} ${choose}`;
+  const { entry, operation, out } = stageMove(source, [1, 3]);
+  const preload = path.join(path.dirname(entry), "replacement.mjs");
+  writeFileSync(
+    preload,
+    `const NativeSet = Set;
+     Object.defineProperty(globalThis, 'Set', { configurable: true, get() {
+       console.log('lookup');
+       return class extends NativeSet { constructor(input) { super(input); console.log(JSON.stringify(input)); } };
+     } });`
+  );
+  assert.equal(run([entry, operation, out], 0).status, "accepted");
+  const original = observeModule(entry, preload);
+  assert.deepEqual(original, { output: 'lookup\n["s","l"]\n', exports: { chosen: [["l"]] } });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs"), preload), original);
 });
 
 test("an unrestricted Set can invoke an escaped callback that changes the record", () => {
@@ -200,6 +216,15 @@ test("a nested own read crosses a host call isolated from the table", () => {
   const { entry, operation, out } = stageMove(`${flatTable} report(0); ${readRows}`, [0, 2]);
   const verdict = run([entry, operation, out], 0);
   assert.equal(verdict.status, "accepted");
+  const original = observeModule(entry, host);
+  assert.deepEqual(original, { output: "[0]\n", exports: { rows: [["one"], ["two"]] } });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);
+});
+
+test("a hoisted reader outside the host call's reach does not invalidate the table fact", () => {
+  const source = `function describe() { return table.first; } ${flatTable} report(0); ${readRows}`;
+  const { entry, operation, out } = stageMove(source, [1, 3]);
+  assert.equal(run([entry, operation, out], 0).status, "accepted");
   const original = observeModule(entry, host);
   assert.deepEqual(original, { output: "[0]\n", exports: { rows: [["one"], ["two"]] } });
   assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);

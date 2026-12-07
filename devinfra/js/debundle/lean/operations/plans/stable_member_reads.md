@@ -2,12 +2,14 @@
 
 Goal: move a declaration whose initializer reads `o.k` (`o` bound to an allocation-only record literal) ahead of units it follows, across any unit that cannot reach `o`'s region. Real proofs only: no `sorry`, axioms or new trusted premises.
 
-Current behavior: [operations README](../README.md). For a single receiver with a flat, primitive-valued literal initializer, the checker can retain the exact fields across an effectful unit whose scope and reachable heap exclude the receiver's region. An intrinsic Set constructor can also establish `Extends` under `standard-globals`.
+For a single receiver initialized with a flat, primitive-valued literal, the retry checks a closed region set. It excludes the receiver and all linked regions that can reach it. Hoisted closures outside that set may capture the receiver. Each executing unit must fit inside the set, including its captures and anything already handed to the host.
+
+The retry covers `new` of a global constructor when its arguments can be reduced to allocations and primitive data reads. The global lookup, argument order, and constructor call stay in place. An intrinsic Set constructor can also establish `Extends` under `standard-globals`. [Operations README](../README.md)
 
 ## Remaining region checks
 
-- A hoisted closure can capture the receiver before its declaration runs. The initial whole-region check then fails even when the opaque call cannot reach that closure. Build a closed envelope excluding both the record and the closure, then check the actual callback roots and captures against it. `checkWindow` in `KeptPivot.lean` already verifies such envelopes for moving allocations.
-- A constructor or call may read only primitive fields from the record and pass the resulting primitives to other code. Its source scope still includes the receiver. Establish the reads in argument evaluation order, then apply the opaque-call frame to the remaining callee and arguments. Preserve any callee or earlier argument effects before substituting a read.
+- A linked region may contain both an inaccessible closure and an independent binding that the next unit uses. `checkWindow` in `KeptPivot.lean` has a record-level fallback for moving allocations. A projection retry may also need that precision.
+- Calls and constructors with effectful callee or argument expressions need a proof at the state reached after those effects. The global-constructor rule only cooks arguments with an allocation-only replacement.
 - Two-hop reads need provenance for the child object as well as the parent. The existing region check retains primitive properties of flat literals. A nested record needs a proof that both objects belong to the region being preserved.
 
 **Rejected: a per-move stable-read pivot** (OwnData through `CheckedRegion` of the read binding's region, the `prefix_key` shape). `checkRegion` requires every pre unit to be isolated from that region or its owner; Excalidraw `Z0` (`getFontFamilyFallbacks`, `case Ae.Excalifont:`) sits between `Ae` and `An` and captures `Ae`'s cell. Projection crosses `Z0` through `Extends` without a region condition.
@@ -20,7 +22,7 @@ Current behavior: [operations README](../README.md). For a single receiver with 
 
 ## Risks
 
-- **Fact limit** (`defaultFactLimit = 32`): newer facts evict older ones; a far read refuses. The region proof retains an entry only when it was present before the effectful unit.
+- **Fact limit** (`defaultFactLimit = 32`): newer facts evict older ones. The retry keeps one watched receiver within the same limit while its frame remains valid.
 - **Cost**: the current retry tracks one receiver of the refused pivot in each linked schedule. Measure larger sets of regions or receivers against the existing split budget.
 - **Fuel**: stand-ins must cost exactly what they replace (`padded`), or `RunsAgree.1` (∀ fuel) fails.
 - **Duplicate/computed keys**: `literalRecord_origin` needs distinct static keys; lifting it needs the last-definition rule (`keyedProps`).
