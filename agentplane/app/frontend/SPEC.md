@@ -175,7 +175,8 @@ Check status and retain their original input.
 
 - Drafts are private to the signed-in operator and Thread. The picker lists saved drafts; each tab
   chooses its own editor and keeps the selected text when switching Threads. Sync updates the list,
-  never the text in an open editor.
+  never the text in an open editor. Tabs that have verified the same account share pending edits
+  for the Thread through the picker even while server sync is unavailable.
   The button counts the drafts this tab can switch to, excluding the one open in the editor.
 - Draft editing does not require fresh History, a running Sandbox, or permission to send. Local
   edits retry sync on reconnect. If a stale tab edits a revision already changed or discarded,

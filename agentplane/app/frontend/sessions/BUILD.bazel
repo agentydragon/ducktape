@@ -366,6 +366,7 @@ ts_library(
         "//:node_modules/react",
         "//agentplane/app:app_service_pb",
         "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:listeners",
     ],
 )
 
