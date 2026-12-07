@@ -175,3 +175,8 @@ import_order:
     - packages/excalidraw/components/app
     - packages/excalidraw/polyfill
     - packages/excalidraw/index
+    - vendor/floating_ui/utils/dist/floating_ui.utils
+    - vendor/floating_ui/core/dist/floating_ui.core
+    - vendor/floating_ui/utils/dist/floating_ui.utils.dom
+    - vendor/floating_ui/dom/dist/floating_ui.dom
+    - vendor/floating_ui/react_dom/dist/floating_ui.react_dom
