@@ -8,6 +8,14 @@ Input: the chunks of one captured deployment and a log of operations (moves, bat
 
 The deployment also defines which public entry URLs clients may use, how their imports resolve, and which loader or host assumptions the claim needs. If a client can request another chunk after startup, the target covers that request's observable behavior within the declared contract. That needs evidence beyond equality of the two initialization runs. [Public clients and deployment realization](docs/import_guarantees.md). Deployment-level evidence not yet met: [operations PLAN § Deployment-level evidence](operations/PLAN.md#deployment-level-evidence).
 
+### What success must mean
+
+Target for both the Operations CLI and the Bazel action: exit zero and publish the checked output only when the input and reread output are observationally equivalent throughout the stated execution contract. The verdict must identify the entries, observations, checkpoints and host premises it covers. A synchronous module-initialization certificate does not cover later calls, jobs or lazy loads. For JavaScript, the evidence is the CoreJS theorem **and** conformance tests of the parser, lowering, evaluator and host behavior against native execution; the theorem alone is about CoreJS.
+
+A prefix ending at an unmodeled operation is useful as a diagnostic, but is **insufficient for success**. Even `all-outcomes` can relate two identical `unknown` results. An exhausted bound or a declined host request supplies no evidence about what follows. For a contract that promises normal startup in one deployment, establish a normal source ending in that modeled deployment and use preservation to prove the same ending and state for the published candidate. For a claim over a class of worlds or client calls, discharge the obligation over that class; one successful replay does not suffice. A modeled JavaScript exception can be a specified observable outcome; it cannot witness a promise of normal startup.
+
+**Migration status:** the ordinary CLI still accepts the [levels below](#acceptance), and the materialization action still publishes those acceptances. Until the [publication gates](operations/PLAN.md#publication-gates) are in place, read their success as placement acceptance, not as the target guarantee.
+
 ### Contiguous modules are not a requirement
 
 Owner decision (2026-12-04): nothing in the splitter, the operations CLI, the selector resolver or the spec format may require each output module to be a contiguous run of source units. Rollup-style bundles often emit modules contiguously, and the Tana and Excalidraw specs may end up contiguous, but that is not evidence that every capture or every readable split is. Keep non-contiguous placement expressible and checkable:
