@@ -1,0 +1,8 @@
+# Upstream owner: packages/excalidraw/scene/ShapeCache.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        satisfiesWordInvariant = (word) => { STMT_LIST; },
+        _ShapeCache = class{},
+        DECLARATORS_AFTER = null;
+    bindings: [_ShapeCache]

@@ -49,6 +49,9 @@ source_matches:
         ANYTHING = ANYTHING;
     bindings:
       - cappedElementCanvasSize
+  - match: |
+      var IMAGE_INVERT_FILTER = "invert(100%) hue-rotate(180deg) saturate(1.25)";
+    bindings: [IMAGE_INVERT_FILTER]
 
   - match: |
       var DECLARATORS_BEFORE = null,

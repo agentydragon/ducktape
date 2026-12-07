@@ -67,7 +67,13 @@ import_order:
     - packages/excalidraw/element/showselectedshapeactions
     - packages/excalidraw/element/elementlink
     - vendor/points_on_curve/lib/index
+    - packages/excalidraw/appstate
     - packages/excalidraw/utils
+    - packages/excalidraw/element/textwrapping
+    - packages/excalidraw/scene/shapecache
+    - packages/excalidraw/components/icons
+    - packages/excalidraw/workers
+    - packages/excalidraw/subset/subset-main
     - packages/excalidraw/fonts/cascadia/index
     - packages/excalidraw/fonts/comicshanns/index
     - packages/excalidraw/fonts/excalifont/index
@@ -77,6 +83,7 @@ import_order:
     - packages/excalidraw/fonts/virgil/index
     - packages/excalidraw/element/collision
     - packages/excalidraw/fonts/xiaolai/index
+    - packages/excalidraw/shapes
     - packages/excalidraw/snapping
     - packages/excalidraw/change
     - packages/excalidraw/components/hyperlink/helpers

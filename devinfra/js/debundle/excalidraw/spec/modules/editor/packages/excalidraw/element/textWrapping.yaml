@@ -1,0 +1,12 @@
+# Upstream owner: packages/excalidraw/element/textWrapping.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var COMMON = {WHITESPACE:/\s/u,HYPHEN:/-/u,OPENING:/<\(\[\{/u,CLOSING:/>\)\]\}.,:;!\?…\//u};
+    bindings: [COMMON]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        EMOJI = EXPR,
+        getLineBreakRegexSimple = ()=>Regex.or(getEmojiRegex(),Break.On(COMMON.HYPHEN,COMMON.WHITESPACE,CJK.CHAR)),
+        DECLARATORS_AFTER = null;
+    bindings: [EMOJI]

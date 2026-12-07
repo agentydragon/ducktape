@@ -14,3 +14,19 @@ source_matches:
       var splitIntoLines = (text) => normalizeText(text).split(`\n`);
     bindings:
       - splitIntoLines
+  - match: |
+      var getMinTextElementWidth = (font,lineHeight)=>measureText("",font,lineHeight).width+BOUND_TEXT_PADDING*2;
+    bindings: [getMinTextElementWidth]
+
+  - match: |
+      var detectLineHeight = (textElement) => { let lineCount=splitIntoLines(textElement.text).length; STMT_LIST; };
+    bindings: [detectLineHeight]
+
+  - match: |
+      var getApproxMinLineHeight = (fontSize,lineHeight)=>getLineHeightInPx(fontSize,lineHeight)+BOUND_TEXT_PADDING*2;
+    bindings: [getApproxMinLineHeight]
+
+  # The shared lazy provider and class are identified through this unique use.
+  - match: |
+      var getLineWidth = (text,font)=>(textMetricsProvider||(textMetricsProvider=new CanvasTextMetricsProvider),textMetricsProvider.getLineWidth(text,font));
+    bindings: [getLineWidth, textMetricsProvider, CanvasTextMetricsProvider]

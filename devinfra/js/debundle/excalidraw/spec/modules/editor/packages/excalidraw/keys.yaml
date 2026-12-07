@@ -32,3 +32,20 @@ source_matches:
   - match: |
       var shouldResizeFromCenter = (event) => event.altKey;
     bindings: [shouldResizeFromCenter]
+  - match: |
+      var isArrowKey = key=>key===KEYS.ARROW_LEFT||key===KEYS.ARROW_RIGHT||key===KEYS.ARROW_DOWN||key===KEYS.ARROW_UP;
+    bindings: [isArrowKey]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        shouldResizeFromCenter = event=>event.altKey,
+        shouldMaintainAspectRatio = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [shouldMaintainAspectRatio]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        shouldMaintainAspectRatio = event=>event.shiftKey,
+        shouldRotateWithDiscreteAngle = (event) => EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [shouldRotateWithDiscreteAngle]
