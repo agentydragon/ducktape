@@ -21,9 +21,10 @@ interface Snapshot {
   undo: Draft | null;
   notice: string | null;
   problem: string | null;
+  pendingSync: "local" | "unconfirmed-local" | null;
 }
 
-const EMPTY: Snapshot = { drafts: [], editor: null, undo: null, notice: null, problem: null };
+const EMPTY: Snapshot = { drafts: [], editor: null, undo: null, notice: null, problem: null, pendingSync: null };
 const SYNC_DELAY = 450;
 const ACCOUNT_HINT = "agentplane:drafts:last-verified-account";
 const OFFLINE_SELECTION = "agentplane:drafts:unverified:";
@@ -122,6 +123,7 @@ class ComposerDrafts {
       ...this.snapshot,
       ...patch,
       drafts: [...drafts.values()].sort((a, b) => b.updatedAt - a.updatedAt),
+      pendingSync: this.pending.size === 0 ? null : this.storageFailed ? "unconfirmed-local" : "local",
     };
     for (const listener of this.listeners) listener();
   }
@@ -304,7 +306,11 @@ class ComposerDrafts {
         this.publish({ notice: "Saved as a separate draft" });
       }
     }
-    if (wrote) await this.list();
+    if (wrote) {
+      // Acknowledged changes no longer need an indicator even while the list refreshes.
+      this.publish();
+      await this.list();
+    }
   }
 
   private ownsEditorDescendant(id: string): boolean {

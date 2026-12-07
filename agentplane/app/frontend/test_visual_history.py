@@ -234,7 +234,7 @@ async def test_composer_drafts(view: VisualPage, app: AgentplaneFixture) -> None
     await drafts.click()
     await page.get_by_role("menuitem", name="+ New draft").click()
     await composer.fill("Check the staging logs before we merge.")
-    await expect(drafts).to_contain_text("(2)")
+    await expect(drafts).to_have_accessible_name("Drafts (2)")
     await view.capture("composer")
 
     await drafts.click()
@@ -247,10 +247,12 @@ async def test_composer_drafts(view: VisualPage, app: AgentplaneFixture) -> None
     try:
         await composer.fill("Preserve this offline edit to the rollout draft.")
         await expect(page.get_by_text("Draft sync unavailable", exact=False)).to_be_visible()
+        await expect(drafts).to_have_accessible_name("Drafts (2): Saved on this device · waiting to sync")
+        await expect(drafts).to_have_attribute("title", "Saved on this device · waiting to sync")
         await view.capture("offline")
         await composer.fill("")
         await expect(page.get_by_text("Draft discarded", exact=True)).to_be_visible()
-        await expect(drafts).to_contain_text("(1)")
+        await expect(drafts).to_have_accessible_name("Drafts (1): Saved on this device · waiting to sync")
         await view.capture("discarded")
         await page.get_by_role("button", name="Undo", exact=True).click()
         await expect(composer).to_have_value("Preserve this offline edit to the rollout draft.")
@@ -258,6 +260,7 @@ async def test_composer_drafts(view: VisualPage, app: AgentplaneFixture) -> None
         await page.context.set_offline(False)
 
     await expect(page.get_by_text("Draft sync unavailable", exact=False)).to_have_count(0)
+    await expect(drafts).to_have_accessible_name("Drafts (2)")
     await app.mount_thread(RUNNING_THREAD)
     await expect(composer).to_have_value("")
     await app.mount_thread(IDLE_THREAD)

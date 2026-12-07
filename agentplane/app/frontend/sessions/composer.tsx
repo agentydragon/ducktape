@@ -65,11 +65,24 @@ export function ThreadComposer({
     requestAnimationFrame(() => field.setSelectionRange(at + 1, at + 1));
   }
 
+  const draftLabel = drafts.drafts.length > 0 ? `Drafts (${drafts.drafts.length})` : "Drafts";
+  const syncHint =
+    drafts.pendingSync === "local"
+      ? "Saved on this device · waiting to sync"
+      : drafts.pendingSync === "unconfirmed-local"
+        ? "Waiting to sync · local save may be incomplete"
+        : undefined;
   const draftPicker = (className: string): JSX.Element => (
     <Menu position="top-start" shadow="md" width={320} middlewares={{ flip: true, shift: true }}>
       <Menu.Target>
-        <Button className={className} size="xs" variant="default">
-          Drafts{drafts.drafts.length > 0 ? ` (${drafts.drafts.length})` : ""} ▾
+        <Button
+          className={className}
+          size="xs"
+          variant="default"
+          aria-label={syncHint ? `${draftLabel}: ${syncHint}` : draftLabel}
+          title={syncHint}
+        >
+          {draftLabel} ▾{syncHint && <span className="agentplane-drafts-sync-dot" aria-hidden="true" />}
         </Button>
       </Menu.Target>
       <Menu.Dropdown className="agentplane-drafts-dropdown">

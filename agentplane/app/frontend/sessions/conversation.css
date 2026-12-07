@@ -339,6 +339,14 @@
   margin-right: auto;
 }
 
+.agentplane-drafts-sync-dot {
+  width: 7px;
+  height: 7px;
+  margin-inline-start: 6px;
+  border-radius: 50%;
+  background: var(--mantine-color-orange-light-color);
+}
+
 @media (max-width: 760px) {
   .agentplane-drafts-mobile {
     display: inline-flex;
