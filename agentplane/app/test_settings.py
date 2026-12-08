@@ -89,8 +89,6 @@ def test_service_svid_callers_need_no_token_file_setting() -> None:
     _settings(
         session_dispatcher_tls=_svid(SESSION_DISPATCHER_URI),
         session_dispatcher_token_file=None,
-        runner_gateway_tls=_svid(SESSION_DISPATCHER_URI),
-        runner_gateway_token_file=None,
         history_service_tls=_svid(HISTORY_SERVICE_URI),
         history_service_token_file=None,
         policy_service_tls=_svid(POLICY_CONTROLLER_URI),

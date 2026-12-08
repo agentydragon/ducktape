@@ -265,7 +265,6 @@ def test_app_environment_peer_matches_receiver_and_mounted_service_identity(
     assert settings.session_dispatcher_tls is not None
     assert settings.session_dispatcher_tls.server_uri == SESSION_DISPATCHER_URI
     assert settings.session_dispatcher_target != peer.target
-    assert settings.runner_gateway_target is None
 
 
 def test_environment_receiver_can_watch_policy_and_mutate_only_desired_state(

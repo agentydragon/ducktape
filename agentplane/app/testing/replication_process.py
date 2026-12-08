@@ -226,12 +226,10 @@ def fixture_config() -> dict[str, object]:
                 for harness in ("HARNESS_CLAUDE", "HARNESS_CODEX")
             },
         },
-        "runner_gateway_target": "127.0.0.1:1",
         "session_dispatcher_target": "127.0.0.1:1",
         "history_service_target": "127.0.0.1:1",
         "notifications_url": unused,
         "notifications_token_file": "/test-unused-token",
-        "runner_gateway_token_file": "/test-unused-token",
         "session_dispatcher_token_file": "/test-unused-token",
         "history_service_token_file": "/test-unused-token",
         "egress_admin_token_file": "/test-unused-token",
@@ -640,15 +638,8 @@ async def app_process(
                 settings["environment_service"] = EnvironmentServicePeer(
                     target=environments.target, request_timeout_s=20, tls=environments.tls
                 ).model_dump(mode="json")
-                settings.update(
-                    {
-                        "runner_gateway_target": environments.target,
-                        "session_dispatcher_target": gateway.target,
-                        "runner_gateway_token_file": "",
-                        "session_dispatcher_token_file": "",
-                    }
-                )
-                settings["runner_gateway_tls"] = environments.tls.model_dump(mode="json")
+                settings["session_dispatcher_target"] = gateway.target
+                settings["session_dispatcher_token_file"] = ""
                 if gateway.tls is not None:
                     settings["session_dispatcher_tls"] = gateway.tls.model_dump(mode="json")
             if electric_url is not None:
