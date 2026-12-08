@@ -779,12 +779,15 @@ silently retry under a more privileged profile. A service-role profile that gran
 the caller likely needs an explicit user Decision or a reviewed typed grant scoped to the Action,
 profile and target.
 
-The `orchestration_v1` and `sessions` model and effort operations illustrate the distinction: both
-request the same Dispatcher changes, but `sessions` forwards the caller's Identity while
-`orchestration_v1` uses broker and launcher authority to reach a worker Session. Consolidating the
-tool names alone would not resolve which profile and authorization basis should apply. The [Session
-tool surface review](task_dag.md#session_tool_surface_convergence_design--review-a-common-agentplane-tool-surface)
-tracks the related operation-by-operation migration.
+The likely home for converged Session operations is the `sessions` group, with profile allowlists on
+individual Actions rather than on the group. `change_model` and `change_reasoning_effort` are clear
+multi-profile candidates: both request the same Dispatcher changes, while `sessions` forwards the
+caller's Identity and `orchestration_v1` uses broker and launcher authority to reach a worker
+Session. `submit_input`, `interrupt_turn`, Session reads and creation need an operation-by-operation
+contract and target-scope review before deciding whether they accept both profiles. Unique brokered
+operations such as `launch_sandbox` need no caller profile. The [Session tool surface
+review](task_dag.md#session_tool_surface_convergence_design--review-a-common-agentplane-tool-surface)
+tracks the migration and final per-Action profile matrix.
 
 ### What does an Identity reference mean after deletion and recreation?
 
