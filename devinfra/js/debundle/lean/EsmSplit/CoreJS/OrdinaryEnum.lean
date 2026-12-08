@@ -50,29 +50,29 @@ structure OpenKeys (s : State w) (a c : Addr) (keys : List String) : Prop where
   cell : s.cellAt c = some ⟨some (.obj a), true⟩
   region : a.region ≠ 0
   receiver : ∃ o, s.objAt a = some o ∧ o.proto = some objectProto ∧
-    o.frozen = false ∧ o.array = false ∧ ∀ key ∈ keys, o.props.lookup (.str key) = none
-  prototype : ∃ p, s.objAt objectProto = some p ∧ p.proto = none ∧
+    o.frozen = false ∧ o.array = false ∧ o.integerView = none ∧ ∀ key ∈ keys, o.props.lookup (.str key) = none
+  prototype : ∃ p, s.objAt objectProto = some p ∧ p.proto = none ∧ p.integerView = none ∧
     ∀ key ∈ keys, p.props.lookup (.str key) = none
 
 private theorem write {s : State w} {a c : Addr} {key : String} {rest : List String}
     (h : OpenKeys s a c (key :: rest)) (distinct : key ∉ rest) (v : Val) (call : Call w) :
     setProp call (.obj a) (.str (.text key)) v s = .ok () (s.withOwnData a key v) ∧
       OpenKeys (s.withOwnData a key v) a c rest := by
-  obtain ⟨cell, region, ⟨o, obj, parent, frozen, array, own⟩, ⟨p, proto, root, inherited⟩⟩ := h
+  obtain ⟨cell, region, ⟨o, obj, parent, frozen, array, noView, own⟩, ⟨p, proto, root, rootView, inherited⟩⟩ := h
   have absent : hasProp (.str key) (.obj a) s = .ok (.bool false) s := by
     change Res.ok (Val.bool (findProp s s.objectCount a (.str key)).isSome) s = _
     match s.objectCount with
     | 0 => rfl
-    | 1 => simp [findProp, obj, own _ List.mem_cons_self, parent]
-    | n + 2 => simp [findProp, obj, own _ List.mem_cons_self, parent, proto, inherited _ List.mem_cons_self, root]
-  refine ⟨setProp_after_absent obj array frozen (World.sealedBy_of_region region) absent call v
+    | 1 => simp [findProp, propertyAt, obj, own _ List.mem_cons_self, noView, parent]
+    | n + 2 => simp [findProp, propertyAt, obj, own _ List.mem_cons_self, noView, parent, proto, inherited _ List.mem_cons_self, rootView, root]
+  refine ⟨setProp_after_absent obj array noView frozen (World.sealedBy_of_region region) absent call v
     (State.rootWriteViolation_of_region region _), ?_⟩
   let insert := fun o : Obj => { o with props := setOwn o.props (.str key) (.data v true true true) }
   have modified : modifyObj a (Obj.withWrite insert) s = .ok () (s.withOwnData a key v) := rfl
   have self := modifyObj_self obj modified
   have other : objectProto ≠ a := fun eq => region (eq ▸ rfl)
-  refine ⟨cell, region, ⟨_, self, ?_, by simpa [insert] using frozen, by simpa [insert] using array, ?_⟩,
-    ⟨p, (objAt_modify s a (Obj.withWrite insert) objectProto other).trans proto, root,
+  refine ⟨cell, region, ⟨_, self, ?_, by simpa [insert] using frozen, by simpa [insert] using array, by simpa [insert] using noView, ?_⟩,
+    ⟨p, (objAt_modify s a (Obj.withWrite insert) objectProto other).trans proto, root, rootView,
       fun name mem => inherited _ (List.mem_cons_of_mem _ mem)⟩⟩
   · unfold Obj.withWrite; split <;> exact parent
   · intro name mem
@@ -242,7 +242,7 @@ are known at this position. The threshold follows the lowered comma tree. -/
 theorem evalFactory (env : Env) (display : DisplayName) (self param : Name) (b : Body)
     (s : State w) {cell : Addr} (bound : env.vars.lookup self = some cell)
     (undef : s.cellAt cell = some ⟨some .undef, true⟩) (region : s.region ≠ 0)
-    (root : ∃ p, s.objAt objectProto = some p ∧ p.proto = none ∧
+    (root : ∃ p, s.objAt objectProto = some p ∧ p.proto = none ∧ p.integerView = none ∧
       ∀ k ∈ b.keys, p.props.lookup (.str k) = none)
     (distinct : b.keys.Nodup) (n : Nat) :
     evalExpr (n + 5) env (.call (.func (factory display param b)) [.logical .or (.var self) (.obj [])]) s =
@@ -276,13 +276,13 @@ theorem evalFactory (env : Env) (display : DisplayName) (self param : Name) (b :
       rw [enterFactory]; simp only [M.bind_apply]
       cases cellAlloc : newCell (W := w) ⟨some (.obj a), true⟩ s2 with
       | ok c s3 =>
-        obtain ⟨p, hp, nullProto, absent⟩ := root
+        obtain ⟨p, hp, nullProto, rootView, absent⟩ := root
         let inner := {closed with vars := (param, c) :: closed.vars}
         have extends2 := (alloc_ok fnAlloc).2.trans (alloc_ok objAlloc).2
         have fresh : OpenKeys s3 a c (b.keys ++ []) :=
           ⟨newCell_value cellAlloc, by rw [alloc_region objAlloc, (alloc_ok fnAlloc).2.region]; exact region,
-            ⟨ordinary, (newCell_ok cellAlloc).2.objs _ _ (alloc_objAt objAlloc), rfl, rfl, rfl, by simp [ordinary]⟩,
-            ⟨p, ((extends2.trans (newCell_ok cellAlloc).2).objs _ _ hp), nullProto, by simpa using absent⟩⟩
+            ⟨ordinary, (newCell_ok cellAlloc).2.objs _ _ (alloc_objAt objAlloc), rfl, rfl, rfl, rfl, by simp [ordinary]⟩,
+            ⟨p, ((extends2.trans (newCell_ok cellAlloc).2).objs _ _ hp), nullProto, rootView, by simpa using absent⟩⟩
         change (((evalExpr (n + 1) inner (b.expr param) >>= fun v => pure (Flow.ret v)) >>=
           fun flow => (match flow with | .normal => execStmts (n + 2) inner [] | other => pure other)) >>=
           Flow.functionResult) s3 = _
@@ -310,7 +310,7 @@ private theorem replay_exhausts {s t : State w} {v : Val} (env : Env) (display :
 theorem factory_short (env : Env) (display : DisplayName) (self param : Name) (b : Body)
     {s t : State w} {v : Val} {cell : Addr} (bound : env.vars.lookup self = some cell)
     (undef : s.cellAt cell = some ⟨some .undef, true⟩) (region : s.region ≠ 0)
-    (root : ∃ p, s.objAt objectProto = some p ∧ p.proto = none ∧
+    (root : ∃ p, s.objAt objectProto = some p ∧ p.proto = none ∧ p.integerView = none ∧
       ∀ k ∈ b.keys, p.props.lookup (.str k) = none)
     (distinct : b.keys.Nodup) (depth : 2 ≤ b.depth) (fuel : Nat) (short : fuel < b.depth + 4) :
     evalExpr fuel env (.call (.func (factory display param b)) [.logical .or (.var self) (.obj [])]) s ≠ .ok v t := by

@@ -29,7 +29,7 @@ private theorem reachFrame_copySpreadKeys {r R cells A} (away : Away r R A) (cal
   | nil => exact reachFrame_pure r R cells A () trivial
   | cons key rest ih =>
     unfold copySpreadKeys
-    apply (reachFrame_getObj away hs).bind
+    apply (reachFrame_readOwnProperty away hs key).bind
     intro current _
     split
     · apply (reachFrame_getFrom away call getter hs (.obj source) (safeVal_obj.2 hs) key).bind
@@ -276,7 +276,7 @@ private theorem reachFrame_constructorCode {r R cells A} (away : Away r R A) (c 
     (hc : A (.obj c)) (code : Code) (safe : ∀ node ∈ code.nodes, A node) :
     ReachFrame G r R cells A (fun _ => True)
       (modifyObj c fun o => { o with code := some code } : M W Unit) := by
-  refine reachFrame_modifyObj away c hc (fun o => { o with code := some code }) ?_ (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩)
+  refine reachFrame_modifyObj away c hc (fun o => { o with code := some code }) ?_ (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl, rfl⟩)
   intro o node hn
   simp [Obj.nodes] at hn ⊢
   rcases hn with h | h | h | h

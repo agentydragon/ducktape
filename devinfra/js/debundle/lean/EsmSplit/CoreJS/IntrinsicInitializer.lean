@@ -26,7 +26,7 @@ theorem evalNew {w : World} {k : CollectionKind}
     (readObservedRef (.binding k.global) >>= fun ctor => constructTarget (n + 2) ctor ctor [] :
         M w Val) =
       _
-  have noRealmAddr : errorRealmAddr? (.host k.identity) = none := by cases k <;> decide
+  have noRealmAddr : modeledRealmAddr? (.host k.identity) = none := by cases k <;> decide
   rw [h.readObservedRef_eq_pure noRealmAddr, pure_bind]
   change constructHost _ k.identity (.host k.identity) [] = _
   unfold constructHost

@@ -167,7 +167,7 @@ private theorem reachFrame_startForInWatch {r R cells A} (away : Away r R A) (wa
     ReachFrame G r R cells A (fun _ => True) (startForInWatch watch a o : M W Unit) := by
   unfold startForInWatch
   split
-  · refine reachFrame_modifyObj away a address (fun o => { o with forInRevision := some 0 }) ?_ (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩)
+  · refine reachFrame_modifyObj away a address (fun o => { o with forInRevision := some 0 }) ?_ (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl, rfl⟩)
     intro object node member
     exact Or.inl (by simpa [Obj.nodes] using member)
   · exact reachFrame_pure r R cells A _ trivial
@@ -510,6 +510,22 @@ theorem perform_reachFrame {r R cells A} (away : Away r R A)
   | call f this args => exact perform_call call construct code hf f this args
   | construct f args => exact perform_construct call construct code hc f args
   | newObject p => exact perform_newObject r R cells call construct code p outside (fun _ => root)
+  | newIntegerView name backing length target =>
+    simp only [perform]
+    split
+    · rename_i kind _
+      apply (reachFrame_fromW r R cells A target).bind
+      intro v _
+      split
+      · exact reachFrame_unknown r R cells A _ _
+      · apply (reachFrame_alloc _ (fun node edge => ?_) outside).bind
+        · intro a ha
+          exact (reachFrame_toW r R cells A _ (safeVal_obj.2 ha)).bind fun _ _ =>
+            reachFrame_pure r R cells A _ trivial
+        · simp [Obj.nodes] at edge
+          subst node
+          exact intrinsic _
+    · exact reachFrame_unknown r R cells A _ _
   | newFunction part name length ctor =>
     exact
       perform_newFunction r R cells away call construct code part name length ctor outside

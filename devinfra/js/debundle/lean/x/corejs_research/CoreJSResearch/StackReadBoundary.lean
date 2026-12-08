@@ -196,7 +196,7 @@ theorem overrideRetained (stack : String) :
       getProp (sampleCall stack) (.obj receiver) (.str "stack") (shadowed W) =
         .throw (.str "user getter threw") (shadowAfter W) := by
   constructor
-  · simp [shadowed, reached, start, overrideObject, receiver, getter, State.objectCount, findProp,
+  · simp [shadowed, reached, start, overrideObject, receiver, getter, State.objectCount, findProp, propertyAt,
       State.objAt]
   · rfl
 

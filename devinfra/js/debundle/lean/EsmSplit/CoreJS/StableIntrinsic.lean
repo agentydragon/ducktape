@@ -3,12 +3,18 @@ import EsmSplit.CoreJS.StableIntrinsicDescriptor
 namespace CoreJS
 
 theorem World.StableRead.readObservedRef_eq_pure {w : World} {ref value} (h : w.StableRead ref value)
-    (plain : errorRealmAddr? value.val = none) : (readObservedRef ref : M w Val) = pure value.val := by
+    (plain : modeledRealmAddr? value.val = none) : (readObservedRef ref : M w Val) = pure value.val := by
   have raw : (readHostRef ref : M w Val) = pure value.val := by
     funext s
     simp only [readHostRef, World.observeRef, h]
     rfl
-  simp only [readObservedRef, raw, pure_bind, plain, Option.elim, ite_self]
+  have noInteger : integerViewRealmAddr? value.val = none := by
+    cases h : integerViewRealmAddr? value.val with
+    | none => rfl
+    | some _ => simp [modeledRealmAddr?, h, Option.orElse] at plain
+  have noError : errorRealmAddr? value.val = none := by
+    simpa [modeledRealmAddr?, noInteger, Option.orElse] using plain
+  simp only [readObservedRef, raw, pure_bind, noInteger, noError, Option.elim, ite_self]
 
 namespace StableIntrinsic
 
@@ -50,7 +56,7 @@ def dispatched (d : StableIntrinsic) : Bool :=
     (observedHostProperty d.owner d.key || d.constant)
 
 theorem member_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
-    (route : d.dispatched = true) (plain : errorRealmAddr? d.value.val = none) :
+    (route : d.dispatched = true) (plain : modeledRealmAddr? d.value.val = none) :
     (hostMember d.owner d.key : M w Val) = pure d.value.val := by
   simp only [dispatched, Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_true] at route
   obtain ⟨notMethod, observed | isConstant⟩ := route
@@ -66,7 +72,7 @@ theorem member_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
 
 private theorem evalRead_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
     (route : d.dispatched = true)
-    (owner : errorRealmAddr? (.host d.owner) = none) (value : errorRealmAddr? d.value.val = none) (env : Env) (n : Nat) :
+    (owner : modeledRealmAddr? (.host d.owner) = none) (value : modeledRealmAddr? d.value.val = none) (env : Env) (n : Nat) :
     evalExpr (W := w) (n + 3) env d.readExpr = pure d.value.val := by
     have binding := hw.1.readObservedRef_eq_pure owner
     change
@@ -79,7 +85,7 @@ private theorem evalRead_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied 
 
 private theorem evalRead {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
     (route : d.dispatched = true)
-    (owner : errorRealmAddr? (.host d.owner) = none) (value : errorRealmAddr? d.value.val = none) (env : Env) (fuel : Nat) :
+    (owner : modeledRealmAddr? (.host d.owner) = none) (value : modeledRealmAddr? d.value.val = none) (env : Env) (fuel : Nat) :
     (evalExpr fuel env d.readExpr : M w Val) = outOfFuel ∨
       evalExpr (W := w) fuel env d.readExpr = pure d.value.val := by
   match fuel with
@@ -103,7 +109,7 @@ def memberExpr (d : StableIntrinsic) (key : String) : Expr :=
 
 private theorem evalMember_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w) {key : String}
     (method : ((hostNamespaces.lookup d.owner).getD []).contains key = true)
-    (owner : errorRealmAddr? (.host d.owner) = none) (env : Env) (n : Nat) :
+    (owner : modeledRealmAddr? (.host d.owner) = none) (env : Env) (n : Nat) :
     evalExpr (W := w) (n + 3) env (d.memberExpr key) = pure (.host s!"{d.owner}.{key}") := by
   have binding := hw.1.readObservedRef_eq_pure owner
   change
@@ -144,7 +150,7 @@ theorem hostCall_symbolFor {w : World} (this : Val) (text : JSString) :
 effects: the registry is not state (`Val.registeredSymbol`). -/
 private theorem evalRegistry_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
     (route : d.dispatched = true)
-    (owner : errorRealmAddr? (.host d.owner) = none) (value : errorRealmAddr? d.value.val = none)
+    (owner : modeledRealmAddr? (.host d.owner) = none) (value : modeledRealmAddr? d.value.val = none)
     (registry : d.value = .identity IntrinsicName.symbolFor) (text : JSString)
     (env : Env) (n : Nat) :
     evalExpr (W := w) (n + 3) env (d.registryExpr text) = pure (.registeredSymbol text) := by
@@ -187,7 +193,7 @@ def evalValue? (d : StableIntrinsic) (e : Expr) :
             ∃ value : Val, evalExpr (W := w) fuel env e = pure value)) :=
   do
   let ⟨owner⟩ ←
-    if h : errorRealmAddr? (.host d.owner) = none then some (PLift.up h) else none
+    if h : modeledRealmAddr? (.host d.owner) = none then some (PLift.up h) else none
   if let some ⟨key, eq, method⟩ := d.memberMatch e then
     return ⟨⟨fun w hw fuel env => by
         rw [eq]
@@ -203,7 +209,7 @@ def evalValue? (d : StableIntrinsic) (e : Expr) :
     else
       none
   let ⟨value⟩ ←
-    if h : errorRealmAddr? d.value.val = none then some (PLift.up h) else none
+    if h : modeledRealmAddr? d.value.val = none then some (PLift.up h) else none
   if registry : d.value = .identity IntrinsicName.symbolFor then
     if let some ⟨text, eq⟩ := d.registryMatch e then
       return ⟨⟨fun w hw fuel env => by

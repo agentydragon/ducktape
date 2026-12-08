@@ -842,7 +842,7 @@ private theorem replay_defineOwn {source target : World} (addr : Addr) (ha : add
       exact replay_unknown "array length value is changed"
     · by_cases array : (ownIndexWrite obj key).isNone
       · simp [frozen, lengthChange, array]
-        exact replay_unknown "a property is defined on an array"
+        exact replay_unknown "unsupported array or typed-array property definition"
       · simp [frozen, lengthChange, array]
         apply replay_bind (replay_lift (applyDesc (obj.props.lookup key) desc))
         intro property

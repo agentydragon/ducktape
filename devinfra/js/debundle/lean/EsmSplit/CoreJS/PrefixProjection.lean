@@ -65,7 +65,7 @@ private def Shape.Holds (s : State w) : Shape → Val → Prop
   | .text str, v => v = .str str
   | .denseStrings values, v => ∃ a, v = .obj a ∧ s.objAt a = some (arrayObject (values.map Val.str))
   | .fields fs missing, v =>
-    ∃ a o, v = .obj a ∧ s.objAt a = some o ∧ o.proto = some objectProto ∧
+    ∃ a o, v = .obj a ∧ s.objAt a = some o ∧ o.proto = some objectProto ∧ o.integerView = none ∧
       (∀ k ∈ missing, o.props.lookup (.str k) = none) ∧ OwnLiterals fs o ∧
       ∀ k inner, fs.lookup k = some (.obj (inner.map RecordOrigin.property)) →
         (inner.map Prod.fst).Nodup →
@@ -81,8 +81,8 @@ private theorem Shape.transport {s t : State w} {shape : Shape} (h : shape.Holds
     obtain ⟨a, value, atObj⟩ := h
     exact ⟨a, value, objects _ _ atObj⟩
   | fields =>
-    obtain ⟨a, o, value, atObj, proto, absent, fields, nested⟩ := h
-    refine ⟨a, o, value, objects _ _ atObj, proto, absent, fields, ?_⟩
+    obtain ⟨a, o, value, atObj, proto, noView, absent, fields, nested⟩ := h
+    refine ⟨a, o, value, objects _ _ atObj, proto, noView, absent, fields, ?_⟩
     intro k inner field unique
     obtain ⟨b, child, parentField, atChild, literals⟩ := nested k inner field unique
     exact ⟨b, child, parentField, objects _ _ atChild, literals⟩
@@ -103,8 +103,8 @@ private def RootFacts (keys : List String) (s : State w) : Prop :=
 private theorem RootFacts.transport {s t : State w} (h : RootFacts keys s)
     (keeps : ∀ o, s.objAt objectProto = some o → t.objAt objectProto = some o) : RootFacts keys t := by
   intro k mem
-  obtain ⟨⟨o, atRoot, proto, absent⟩, offered⟩ := h k mem
-  exact ⟨⟨o, keeps o atRoot, proto, absent⟩, offered⟩
+  obtain ⟨⟨o, atRoot, proto, noView, absent⟩, offered⟩ := h k mem
+  exact ⟨⟨o, keeps o atRoot, proto, noView, absent⟩, offered⟩
 
 private structure Holds (p : Facts) (s : State w) : Prop where
   live : ∀ c, p.live c = true → (s.cellAt c).isSome
@@ -163,7 +163,7 @@ private theorem read_padded {s : State w} (h : Holds p s) (lk : env.vars.lookup 
     (lit : literal.literalValue? = some value) (n : Nat) :
     evalExpr n env (.get (.var x) (.str (.text key))) s =
       evalExpr n env (.seq .undef literal) s := by
-  obtain ⟨v, read, a, o, rfl, obj, _, _, fields, _⟩ := h.read lk fact
+  obtain ⟨v, read, a, o, rfl, obj, _, _, _, fields, _⟩ := h.read lk fact
   match n with
   | 0 | 1 => rfl
   | n + 2 =>
@@ -177,8 +177,8 @@ private theorem read_absent_padded {s : State w} (h : Holds p s) (lk : env.vars.
     (fact : p.entries.lookup c = some (.fields fs missing)) (own : key ∈ missing)
     (root : key ∈ p.absentKeys) (n : Nat) :
     evalExpr n env (.get (.var x) (.str (.text key))) s = evalExpr n env (.seq .undef .undef) s := by
-  obtain ⟨_, read, a, o, rfl, atObj, proto, absent, _, _⟩ := h.read lk fact
-  have miss : AbsentProperty s a objectProto key := ⟨⟨o, atObj, proto, absent key own⟩, (h.roots key root).1⟩
+  obtain ⟨_, read, a, o, rfl, atObj, proto, noView, absent, _, _⟩ := h.read lk fact
+  have miss : AbsentProperty s a objectProto key := ⟨⟨o, atObj, proto, noView, absent key own⟩, (h.roots key root).1⟩
   match n with
   | 0 | 1 => rfl
   | n + 2 =>
@@ -202,7 +202,7 @@ private theorem read_nested_padded {s : State w} {inner : List (String × Expr)}
     (lit : literal.literalValue? = some value) (n : Nat) :
     evalExpr n env (.get (.get (.var x) (.str (.text first))) (.str (.text key))) s =
       evalExpr n env (.seq .undef (.seq .undef literal)) s := by
-  obtain ⟨v, read, a, o, rfl, obj, _, _, _, nested⟩ := h.read lk fact
+  obtain ⟨v, read, a, o, rfl, obj, _, _, _, _, nested⟩ := h.read lk fact
   obtain ⟨b, child, descriptor, atChild, fields⟩ := nested first inner outer unique
   match n with
   | 0 | 1 | 2 => rfl
@@ -340,22 +340,22 @@ private def membership? (p : Facts) (env : Env) (key : String) (x : Name) :
   if absent : key ∈ missing ∧ key ∈ p.absentKeys then
     return ⟨false, by
       intro w n s h
-      obtain ⟨_, read, a, o, rfl, obj, proto, own, _, _⟩ := h.read lk fact
+      obtain ⟨_, read, a, o, rfl, obj, proto, noView, own, _, _⟩ := h.read lk fact
       have miss : AbsentProperty s a objectProto key :=
-        ⟨⟨o, obj, proto, own key absent.1⟩, (h.roots key absent.2).1⟩
+        ⟨⟨o, obj, proto, noView, own key absent.1⟩, (h.roots key absent.2).1⟩
       exact evalMembership read (miss.observe (callFn (n + 1))).2 n⟩
   let ⟨literal, ⟨field⟩⟩ ← found? (fs.lookup key)
   let ⟨v, ⟨lit⟩⟩ ← found? literal.literalValue?
   return ⟨true, by
     intro w n s h
-    obtain ⟨_, read, a, o, rfl, obj, _, _, fields, _⟩ := h.read lk fact
+    obtain ⟨_, read, a, o, rfl, obj, _, _, _, fields, _⟩ := h.read lk fact
     have own := fields _ _ _ field lit
     have present : hasProp (.str key) (.obj a) s = .ok (.bool true) s := by
       change Res.ok (Val.bool (findProp s s.objectCount a (.str key)).isSome) s = _
       have enough := State.objectCount_pos_of_objAt obj
       cases count : s.objectCount with
       | zero => simp [count] at enough
-      | succ n => simp [findProp, obj, own]
+      | succ n => simp [findProp, propertyAt, obj, own]
     exact evalMembership read present n⟩
 
 private def leaf? (p : Facts) (env : Env) : (e : Expr) → Option (Leaf p env e)
@@ -875,8 +875,8 @@ private def infer? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p env e
             cases shapeEq
             have allocs := property_allocs (by rw [← eq]; exact r.allocs)
             rw [eq] at run
-            obtain ⟨a, o, rfl, _, _, obj, proto, absent, fields⟩ := RecordOrigin.literalRecord_origin fs fresh.1 allocs run
-            refine ⟨a, o, rfl, obj, proto, ?_, ?_, ?_⟩
+            obtain ⟨a, o, rfl, _, _, obj, proto, noView, absent, fields⟩ := RecordOrigin.literalRecord_origin fs fresh.1 allocs run
+            refine ⟨a, o, rfl, obj, proto, noView, ?_, ?_, ?_⟩
             · intro k hk
               apply absent
               exact of_decide_eq_true (List.mem_filter.mp hk).2
@@ -889,7 +889,7 @@ private def infer? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p env e
               obtain ⟨value, descriptor, n, start, mid, parent, parentAt, evaluated, keeps⟩ :=
                 fields k e member
               have childAllocs := property_allocs (allocs _ member)
-              obtain ⟨b, child, rfl, _, fresh, atChild, _, _, children⟩ :=
+              obtain ⟨b, child, rfl, _, fresh, atChild, _, _, _, children⟩ :=
                 RecordOrigin.literalRecord_origin inner unique childAllocs evaluated
               have different : b ≠ a := by
                 intro same
@@ -1167,14 +1167,14 @@ private def projectionStep (bounded : Bool) (limit : Nat) (p : Facts) (recordPiv
 The region equality is what allows both to survive the same isolated step. -/
 private def LocalRecord (c : Addr) (fs : List (String × Expr)) (s : State w) : Prop :=
   ∃ a o m, s.cellAt c = some ⟨some (.obj a), m⟩ ∧ a.region = c.region ∧
-    s.objAt a = some o ∧ o.proto = some objectProto ∧ OwnLiterals fs o
+    s.objAt a = some o ∧ o.proto = some objectProto ∧ o.integerView = none ∧ OwnLiterals fs o
 
 private theorem LocalRecord.transfer (h : LocalRecord c fs s)
     (heap : t.heap[c.region]? = s.heap[c.region]?) (cells : t.cells[c.region]? = s.cells[c.region]?) :
     LocalRecord c fs t := by
-  obtain ⟨a, o, m, bound, same, obj, proto, own⟩ := h
+  obtain ⟨a, o, m, bound, same, obj, proto, noView, own⟩ := h
   exact ⟨a, o, m, by simpa only [State.cellAt, cells] using bound, same,
-    by simpa only [State.objAt, same, heap] using obj, proto, own⟩
+    by simpa only [State.objAt, same, heap] using obj, proto, noView, own⟩
 
 private theorem localRecord_created {id : Nat} {env : Env} {s t : State w} {c : Addr} (fs : List (String × Expr)) (distinct : (fs.map Prod.fst).Nodup)
     (allocs : allocOnlyProps (fs.map RecordOrigin.property) = true) (bound : env.vars.lookup name = some c)
@@ -1190,12 +1190,12 @@ private theorem localRecord_created {id : Nat} {env : Env} {s t : State w} {c : 
     obtain ⟨_, assignedState, assign, done_⟩ := bind_ok rest
     cases done_
     obtain ⟨rfl, _⟩ := assigned bound kind assign
-    obtain ⟨a, o, rfl, place, _, obj, proto, _, fields⟩ :=
+    obtain ⟨a, o, rfl, place, _, obj, proto, noView, _, fields⟩ :=
       RecordOrigin.literalRecord_origin fs distinct (property_allocs allocs) eval
     have base := (allocOnly_keeps n).1 env (.obj (fs.map RecordOrigin.property))
       { s with region := id + 1 } _ allocs (Extends.refl _)
     rw [eval] at base
-    refine ⟨a, o, b.mutable, ?_, place.trans region, obj, proto, ?_⟩
+    refine ⟨a, o, b.mutable, ?_, place.trans region, obj, proto, noView, ?_⟩
     · change (evaluated.assign c (.obj a)).cellAt c = _
       simp [State.cellAt_assign_self, base.cells c b present]
     · intro k e x found lit
@@ -1506,8 +1506,8 @@ private def restoreWatch (limit : Nat) (allowed : Nat → Bool) (factory : Optio
         intro d sh mem
         rcases List.mem_cons.mp mem with found | found
         · obtain ⟨rfl, rfl⟩ := Prod.mk.inj found
-          obtain ⟨a, o, m, cell, _, obj, proto, own⟩ := protected_.2.1
-          refine ⟨.obj a, m, cell, a, o, rfl, obj, proto, by simp, own, ?_⟩
+          obtain ⟨a, o, m, cell, _, obj, proto, noView, own⟩ := protected_.2.1
+          refine ⟨.obj a, m, cell, a, o, rfl, obj, proto, noView, by simp, own, ?_⟩
           intro k inner innerFound
           have primitive := primitives _ (lookup_mem innerFound)
           contradiction
@@ -1649,7 +1649,7 @@ private def absentKeys (promises : List HostPromise) (s : State World.probe) : L
   promises.filterMap fun
     | .objectPrototypeOwnAbsent k => do
       let root ← s.objAt objectProto
-      if root.proto = none ∧ root.props.lookup (.str k) = none then some k else none
+      if root.proto = none ∧ root.integerView = none ∧ root.props.lookup (.str k) = none then some k else none
     | _ => none
 
 private theorem linkedRootFacts (hw : HostPromise.Worlds promises w) :
@@ -1661,13 +1661,13 @@ private theorem linkedRootFacts (hw : HostPromise.Worlds promises w) :
   cases atRoot : ready.objAt objectProto with
   | none => simp [atRoot] at found
   | some root =>
-    by_cases valid : root.proto = none ∧ root.props.lookup (.str key) = none
-    · obtain ⟨parent, own⟩ := valid
-      have eq : key = k := by simpa [atRoot, parent, own] using found
+    by_cases valid : root.proto = none ∧ root.integerView = none ∧ root.props.lookup (.str key) = none
+    · obtain ⟨parent, noView, own⟩ := valid
+      have eq : key = k := by simpa [atRoot, parent, noView, own] using found
       subst k
-      exact ⟨⟨_, atRoot, parent, own⟩, hw _ offered⟩
+      exact ⟨⟨_, atRoot, parent, noView, own⟩, hw _ offered⟩
     · rw [atRoot] at found
-      change (if root.proto = none ∧ root.props.lookup (.str key) = none then some key else none) = some k at found
+      change (if root.proto = none ∧ root.integerView = none ∧ root.props.lookup (.str key) = none then some key else none) = some k at found
       rw [if_neg valid] at found
       contradiction
 
