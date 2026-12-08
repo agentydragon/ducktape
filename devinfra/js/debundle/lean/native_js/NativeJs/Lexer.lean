@@ -1,9 +1,14 @@
-import EsmSplit.ESTree.Syntax
+module
+
+public import EsmSplit.ESTree.Syntax
+
 import EsmSplit.CoreJS.JSString
 import EsmSplit.CoreJS.Number
 import Lean.Data.Lsp.Utf16
 import NativeJs.Unicode
 import NativeJs.RegExp
+
+public section
 
 namespace NativeJs
 
@@ -397,3 +402,5 @@ def scan (c : Cursor) (allowRegExp : Bool) : Except String (Token × Cursor) := 
     return finish (.punct punct) (start.skipAscii punct.utf8ByteSize)
 
 end NativeJs
+
+end
