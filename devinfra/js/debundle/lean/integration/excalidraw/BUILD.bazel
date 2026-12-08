@@ -25,6 +25,7 @@ executable_test(
 lean_library(
     name = "editor_init_dom",
     srcs = ["EditorInit/Dom.lean"],
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_detached_canvas_image",
         "//devinfra/js/debundle/lean:corejs_value",
@@ -40,6 +41,7 @@ executable_test(
 lean_library(
     name = "editor_init_deployment",
     srcs = ["EditorInit/Deployment.lean"],
+    module_system = True,
 )
 
 executable_test(
@@ -66,12 +68,14 @@ executable_test(
 lean_library(
     name = "editor_init_listeners",
     srcs = ["EditorInit/Listeners.lean"],
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_value"],
 )
 
 lean_library(
     name = "editor_init_bound_functions",
     srcs = ["EditorInit/BoundFunctions.lean"],
+    module_system = True,
     visibility = ["//devinfra/js/debundle/lean/model:__pkg__"],
     deps = ["//devinfra/js/debundle/lean:corejs_value"],
 )
@@ -85,6 +89,7 @@ executable_test(
 lean_library(
     name = "editor_init_text",
     srcs = ["EditorInit/Text.lean"],
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_value"],
 )
 
@@ -229,6 +234,7 @@ js_test(
 lean_library(
     name = "editor_init_numbers",
     srcs = ["EditorInit/Numbers.lean"],
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_value"],
 )
 
@@ -598,6 +604,7 @@ js_test(
 lean_library(
     name = "editor_init_host_errors",
     srcs = ["EditorInit/HostErrors.lean"],
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_value"],
 )
 

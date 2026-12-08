@@ -1,4 +1,8 @@
-import Lean.Data.Json
+module
+
+public import Lean.Data.Json
+
+public section
 
 open Lean (Json)
 
@@ -102,3 +106,5 @@ def Deployment.parse (input : String) : Except String Deployment := do
   return { random, now, clipboard, workerType, arraySorts, navigator := some { platform, userAgent } }
 
 end EditorInit
+
+end
