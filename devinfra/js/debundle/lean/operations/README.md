@@ -317,13 +317,13 @@ initialization (TDZ)`). The
 [index exchange fixture](fixtures/index_exchange/) moves two tables past an
 effectful prologue, then the index object over both.
 
-A declaration reading `o.k` or `o.k.j`, or Number arithmetic over bindings, can also run
+A declaration reading a fixed-key path such as `o.k.j`, or Number arithmetic over bindings, can run
 ahead when Lean knows the value in both schedules
 ([`PrefixProjection.lean`](../EsmSplit/CoreJS/PrefixProjection.lean)):
 `o` holds a record literal with distinct static keys. Each lookup must resolve
 to its own data property, and the last lookup must return a primitive literal.
-For a two-hop read, the first property must hold a second record literal with
-distinct static keys. The proof substitutes the same value at the same evaluator
+Each intermediate property must hold a fresh record literal with distinct
+static keys. The proof substitutes the same value at the same evaluator
 depth in both schedules. For a refused read with one receiver, the checker can
 keep a flat record's primitive fields across an effectful call. It checks
 that the binding and new record belong to the same region, then checks a
@@ -369,6 +369,8 @@ or `["plain", variants.large.file]`. The
 [nested member read fixture](fixtures/nested_member_read/) moves both kinds of
 literal past a host call. The [two-hop member read fixture](fixtures/two_hop_member_read/)
 moves a const array reading a nested const record ahead of an allocation-only declaration or a host call.
+The [deep member read fixture](fixtures/deep_member_read/) follows three and four
+own data descriptors from the same root.
 
 A supported `export default <expression>` stays in its original module and
 evaluates once, in the checked statement order. The default import sees the

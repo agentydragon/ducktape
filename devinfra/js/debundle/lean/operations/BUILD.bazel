@@ -367,6 +367,8 @@ js_test(
     name = "nested_member_read_test",
     data = [
         "fixtures/computed_initializer/host.mjs",
+        "fixtures/deep_member_read/entry.mjs",
+        "fixtures/deep_member_read/operations.json",
         "fixtures/nested_member_read/consumer.mjs",
         "fixtures/nested_member_read/entry.mjs",
         "fixtures/nested_member_read/operations.json",
