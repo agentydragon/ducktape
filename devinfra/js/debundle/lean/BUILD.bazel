@@ -1850,6 +1850,7 @@ lean_library(
 executable_test(
     name = "commuting_move_split_test",
     src = "CommutingMoveSplitTest.lean",
+    module_system = True,
     deps = [
         ":corejs_commuting_move_split",
     ],
@@ -2740,6 +2741,7 @@ executable_test(
 executable_test(
     name = "corejs_terminal_footprints_test",
     src = "TerminalFootprintsTest.lean",
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean/x/corejs_research:corejs_terminal_footprints"],
 )
 
