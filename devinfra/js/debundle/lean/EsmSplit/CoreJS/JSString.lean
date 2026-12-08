@@ -32,6 +32,11 @@ def encodeChar (c : Char) : List UInt16 :=
 def encode (s : String) : List UInt16 :=
   s.toList.flatMap encodeChar
 
+/-- Combine a leading and trailing UTF-16 surrogate into a scalar value.
+The caller checks that both code units are in the respective surrogate ranges. -/
+abbrev surrogatePair (hi lo : Nat) : Nat :=
+  0x10000 + (hi - 0xd800) * 0x400 + (lo - 0xdc00)
+
 /-- The scalar values of well-formed code units; `none` when a surrogate is unpaired. -/
 def decode : List UInt16 → Option (List Char)
   | [] => some []
@@ -42,8 +47,7 @@ def decode : List UInt16 → Option (List Char)
       match rest with
       | low :: rest =>
         if 0xdc00 ≤ low.toNat ∧ low.toNat ≤ 0xdfff then
-          (Char.ofNat (0x10000 + (unit.toNat - 0xd800) * 0x400 + (low.toNat - 0xdc00)) :: ·) <$>
-            decode rest
+          (Char.ofNat (surrogatePair unit.toNat low.toNat) :: ·) <$> decode rest
         else none
       | [] => none
     else none
