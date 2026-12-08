@@ -288,7 +288,7 @@ private theorem PrototypePath.proxySafe {s : State W} (hs : Access cells A s)
       have eq : actual = p := by simpa using hit
       subst actual
       exact ProxySlots.safe hs ha ho found
-    · cases propertyAt s _ key <;> simp_all
+    · simp [Option.map_eq_some_iff] at hit
   | inherited ho _ hproto _ ih => exact ih (hs.prototype ha ho hproto)
 
 theorem reachFrame_proxyLookup {r R cells A} (away : Away r R A) {a : Addr} (ha : A (.obj a))
@@ -300,10 +300,12 @@ theorem reachFrame_proxyLookup {r R cells A} (away : Away r R A) {a : Addr} (ha 
   constructor
   · intro s H C hs _
     have same (b : Addr) (hb : A (.obj b)) : s.objAt b = (s.put r H C).objAt b := by
-      rw [State.objAt_put, ite_eq_right (away.region _ hb)]
+      have excluded : b.region ≠ r := away.region _ hb
+      rw [State.objAt_put, ite_eq_right excluded]
     have eq := proxyLookup_same hs (hs.put away H C) same (key := key) rfl ha
+    change Res.ok (proxyLookup (s.put r H C) a key) (s.put r H C) =
+      Res.ok (proxyLookup s a key) (s.put r H C)
     rw [← eq]
-    rfl
   · intro s _ _
     exact Preserves.refl r R s
   · intro s hs _
@@ -327,8 +329,10 @@ theorem reachFrame_proxyOf {r R cells A} (away : Away r R A) (v : Val) (safe : S
     have ha := safeVal_obj.1 safe
     constructor
     · intro s H C _ _
-      simp [State.proxyOf, State.objAt_put, away.region _ ha]
-      rfl
+      change Res.ok ((s.put r H C).proxyOf (.obj a)) (s.put r H C) =
+        Res.ok (s.proxyOf (.obj a)) (s.put r H C)
+      have excluded : a.region ≠ r := away.region _ ha
+      simp [State.proxyOf, State.objAt_put, excluded]
     · intro s _ _
       exact Preserves.refl r R s
     · intro s hs _
@@ -361,7 +365,7 @@ theorem reachFrame_lookupProp {r R cells A} (away : Away r R A) {a : Addr} (ha :
     cases proxyLookup s a key <;> exact Preserves.refl r R s
   · intro s hs _
     unfold lookupProp
-    cases found : proxyLookup s a key with
+    cases found : proxyLookup s a key
     case some => exact hs
     refine ⟨fun p hp => ?_, hs⟩
     rw [findProp_eq_findOnPrototype] at hp
@@ -503,20 +507,7 @@ private theorem reachFrame_proxyCheckGet {r R cells A} (away : Away r R A)
   intro o _
   split
   · exact reachFrame_unknown r R cells A _ _
-  have decision : ReachFrame G r R cells A (fun _ => True)
-      (match o.props.lookup key with
-        | some (.data value false _ false) => lift (sameValue result value)
-        | some (.named name false _ false) =>
-          do lift (sameValue result (.str ((← getState).display.render name)))
-        | some (.accessor .undef _ _ false) => pure (result == .undef)
-        | _ => pure true : M W Bool) := by
-    split
-    · exact reachFrame_lift _ (by simp)
-    · apply (reachFrame_displayName _).bind
-      exact fun _ _ => reachFrame_lift _ (by simp)
-    · exact reachFrame_pure r R cells A _ trivial
-    · exact reachFrame_pure r R cells A _ trivial
-  apply decision.bind
+  apply (reachFrame_lift (P := fun _ => True) _ (by simp)).bind
   intro value _
   split
   · exact reachFrame_pure r R cells A result safe
@@ -542,15 +533,15 @@ theorem reachFrame_getFrom {r R cells A} (away : Away r R A) (call : Call W)
     have keySafe : SafeVal A key.val := by cases key <;> simp [PropertyKey.val, SafeVal, Val.nodes]
     have argsSafe : ∀ v ∈ [.obj proxy.target, key.val, base], SafeVal A v := by
       intro value mem
-      simp only [List.mem_cons, List.mem_singleton] at mem
-      rcases mem with rfl | rfl | rfl
-      · exact safeVal_obj.2 target
-      · exact keySafe
-      · exact hb
+      simp at mem
+      rcases mem with eq | eq | eq
+      · rw [eq]; exact safeVal_obj.2 target
+      · rw [eq]; exact keySafe
+      · rw [eq]; exact hb
     have invoke := framed trap (.obj proxy.handler) [.obj proxy.target, key.val, base] ht
       (safeVal_obj.2 handler) argsSafe
-    cases trap <;> first | exact forward | exact invoke.bind
-      (fun result h => reachFrame_proxyCheckGet away target key result h)
+    have trapped := invoke.bind (fun result h => reachFrame_proxyCheckGet away target key result h)
+    cases trap <;> first | exact forward | exact trapped
 
 private theorem reachFrame_protoProp {r R cells A} (away : Away r R A) (call : Call W)
     (framed :
@@ -1232,192 +1223,67 @@ theorem reachFrame_prim_defineProperty {r R cells A} (away : Away r R A) (call :
 private def prototypeTarget (target a : Addr) (_ : Obj) : Option Unit :=
   if a == target then some () else none
 
-private theorem reaches_eq_findOnPrototype (s : State W) (target : Addr) {o : Obj}
-    (present : s.objAt target = some o) (n : Nat) (start : Option Addr) :
-    reaches s target n start =
-      (start.bind (findOnPrototype s (prototypeTarget target) n)).isSome := by
-  induction n generalizing start with
-  | zero => cases start <;> rfl
-  | succ n ih =>
-    cases start with
+private theorem reachFrame_walkPrototype {r R cells A} (away : Away r R A) (target : Addr)
+    (parent : Option Addr) (safe : ∀ a ∈ parent, A (.obj a)) :
+    ReachFrame G r R cells A (fun _ => True) (walkPrototype target parent : M W Bool) := by
+  constructor
+  · intro s H C hs _
+    have same (a : Addr) (ha : A (.obj a)) : s.objAt a = (s.put r H C).objAt a := by
+      have excluded : a.region ≠ r := away.region _ ha
+      rw [State.objAt_put, ite_eq_right excluded]
+    unfold walkPrototype
+    cases parent with
     | none => rfl
     | some a =>
-      by_cases same : a = target
-      · subst a
-        simp [reaches, findOnPrototype, prototypeTarget, present]
-      · have different : (a == target) = false := by simpa using same
-        cases h : s.objAt a with
-        | none => simp [reaches, findOnPrototype, h, different]
-        | some obj => simp [reaches, findOnPrototype, h, different, prototypeTarget, ih, same]
-
-private theorem reaches_same {cells A} {s t : State W} (hs : Access cells A s)
-    (ht : Access cells A t) (same : ∀ a, A (.obj a) → s.objAt a = t.objAt a) {target : Addr}
-    {o : Obj} (present : s.objAt target = some o) (ha : A (.obj target)) (parent : Option Addr)
-    (parentSafe : ∀ a ∈ parent, A (.obj a)) :
-    reaches s target s.objectCount parent = reaches t target t.objectCount parent := by
-  rw [reaches_eq_findOnPrototype s target present,
-    reaches_eq_findOnPrototype t target ((same _ ha).symm.trans present)]
-  cases parent with
-  | none => rfl
-  | some p =>
-    simp only [Option.bind_some]
-    rw [findOnPrototype_same hs ht same _ (parentSafe p rfl)]
-
-private theorem proxyOnPrototype_same {cells A} {s t : State W} (hs : Access cells A s)
-    (ht : Access cells A t) (same : ∀ a, A (.obj a) → s.objAt a = t.objAt a)
-    (parent : Option Addr) (safe : ∀ a ∈ parent, A (.obj a)) :
-    parent.bind (findOnPrototype s (fun _ o => o.proxy) s.objectCount) =
-      parent.bind (findOnPrototype t (fun _ o => o.proxy) t.objectCount) := by
-  cases parent with
-  | none => rfl
-  | some address => exact findOnPrototype_same hs ht same _ (safe address rfl)
+      simp only [Option.bind_some]
+      rw [← findOnPrototype_same hs (hs.put away H C) same (prototypeHit target) (safe a rfl)]
+      cases answer : findOnPrototype s (prototypeHit target) s.objectCount a with
+      | none => rfl
+      | some hit => cases hit <;> rfl
+  · intro s _ _
+    unfold walkPrototype
+    cases parent.bind (findOnPrototype s (prototypeHit target) s.objectCount) with
+    | none => exact Preserves.refl r R s
+    | some hit => cases hit <;> exact Preserves.refl r R s
+  · intro s hs _
+    unfold walkPrototype
+    cases parent.bind (findOnPrototype s (prototypeHit target) s.objectCount) with
+    | none => exact ⟨trivial, hs⟩
+    | some hit =>
+      cases hit
+      · exact ⟨trivial, hs⟩
+      · exact hs
 
 theorem reachFrame_chainContains {r R cells A} (away : Away r R A) {target : Addr}
     (ht : A (.obj target)) (parent : Option Addr) (hp : ∀ a ∈ parent, A (.obj a)) :
-    ReachFrame G r R cells A (fun _ => True) (chainContains target parent : M W Bool) := by
-  constructor
-  · intro s H C hs _
-    let t := s.put r H C
-    have same (a : Addr) (ha : A (.obj a)) : s.objAt a = t.objAt a := by
-      rw [State.objAt_put, ite_eq_right (away.region _ ha)]
-    simp only [chainContains, M.bind_apply, getObj, getState]
-    rw [← same target ht]
-    cases present : s.objAt target with
-    | none => rfl
-    | some o =>
-      have proxy := proxyOnPrototype_same hs (hs.put away H C) same parent hp
-      have reach := reaches_same hs (hs.put away H C) same present ht parent hp
-      split
-      · rfl
-      · simp only [M.bind_apply, getState]
-        rw [← proxy, ← reach]
-        split <;> rfl
-  · intro s _ _
-    simp only [chainContains, M.bind_apply, getObj, getState]
-    cases s.objAt target with
-    | none => exact Preserves.refl r R s
-    | some o =>
-      split
-      · exact Preserves.refl r R s
-      · simp only [M.bind_apply, getState]
-        split <;> exact Preserves.refl r R s
-  · intro s hs _
-    simp only [chainContains, M.bind_apply, getObj, getState]
-    cases s.objAt target with
-    | none => exact hs
-    | some o =>
-      split
-      · exact hs
-      · simp only [M.bind_apply, getState]
-        split
-        · exact hs
-        · exact ⟨trivial, hs⟩
-
-private theorem reachFrame_checkPrototype {r R cells A} (away : Away r R A) {target : Addr}
-    (safeTarget : A (.obj target)) (parent : Option Addr) (safeParent : ∀ a ∈ parent, A (.obj a)) :
-    ReachFrame G r R cells A (fun _ => True)
-      (do
-        let s ← getState
-        let object ← getObj target
-        if (parent.bind (findOnPrototype s (fun _ o => o.proxy) s.objectCount)).isSome then
-          unknown "unsupported Proxy prototype operation"
-        else if object.proto == parent then
-          pure false
-        else if object.frozen || reaches s target s.objectCount parent then
-          throwErr .type
-              (if object.frozen then "cannot change the prototype of a frozen object"
-              else "cyclic __proto__ value")
-        else
-          pure true : M W Bool) := by
-  constructor
-  · intro s H C hs _
-    let t := s.put r H C
-    have same (a : Addr) (ha : A (.obj a)) : s.objAt a = t.objAt a := by
-      rw [State.objAt_put, ite_eq_right (away.region _ ha)]
-    have sameTarget : (s.put r H C).objAt target = s.objAt target := (same target safeTarget).symm
-    simp only [M.bind_apply, getState, getObj]
-    rw [sameTarget]
-    cases hs' : s.objAt target with
-    | none => rfl
-    | some o =>
-      have cycle := reaches_same hs (hs.put away H C) same hs' safeTarget parent safeParent
-      have proxy := proxyOnPrototype_same hs (hs.put away H C) same parent safeParent
-      rw [← cycle, ← proxy]
-      repeat' split <;> rfl
-  · intro s _ _
-    simp only [M.bind_apply, getState, getObj]
-    cases s.objAt target <;> repeat' split <;> exact Preserves.refl r R s
-  · intro s hs _
-    simp only [M.bind_apply, getState, getObj]
-    cases s.objAt target <;> repeat' split
-    all_goals first | exact hs | exact ⟨trivial, hs⟩ | exact ⟨(fun _ hn => by cases hn), hs⟩
+    ReachFrame G r R cells A (fun _ => True) (chainContains target parent : M W Bool) :=
+  (reachFrame_getObj away ht).bind fun _ _ => reachFrame_walkPrototype away target parent hp
 
 private theorem reachFrame_setPrototype {r R cells A} (away : Away r R A) {target : Addr}
     (safeTarget : A (.obj target)) (parent : Option Addr) (safeParent : ∀ a ∈ parent, A (.obj a)) :
-    ReachFrame G r R cells A (SafeVal A)
-      (do
-        let s ← getState
-        let object ← getObj target
-        if (parent.bind (findOnPrototype s (fun _ o => o.proxy) s.objectCount)).isSome then
-          unknown "unsupported Proxy prototype operation"
-        else if object.proto == parent then
-          pure (.obj target)
-        else if object.frozen || reaches s target s.objectCount parent then
-          throwErr .type
-              (if object.frozen then "cannot change the prototype of a frozen object"
-              else "cyclic __proto__ value")
-        else
-          writeObj target fun o => { o with proto := parent }
-          pure (.obj target) :
-        M W Val) := by
-  have operation :
-    ReachFrame G r R cells A (SafeVal A)
-      (do
-        let update ←
-          (do
-              let s ← getState
-              let object ← getObj target
-              if (parent.bind (findOnPrototype s (fun _ o => o.proxy) s.objectCount)).isSome then
-          unknown "unsupported Proxy prototype operation"
-        else if object.proto == parent then
-                pure false
-              else if object.frozen || reaches s target s.objectCount parent then
-                throwErr .type
-                    (if object.frozen then "cannot change the prototype of a frozen object"
-                    else "cyclic __proto__ value")
-              else
-                pure true)
-        if update then
-          writeObj target fun o => { o with proto := parent }
-        pure (.obj target) : M W Val) := by
-    apply (reachFrame_checkPrototype away safeTarget parent safeParent).bind
-    intro update _
-    cases update
-    · exact reachFrame_pure r R cells A _ (safeVal_obj.2 safeTarget)
-    · apply (reachFrame_writeObj away target safeTarget _ ?_).bind
-      · intro _ _
-        exact reachFrame_pure r R cells A _ (safeVal_obj.2 safeTarget)
-      · intro o node h
-        simp only [Obj.nodes, List.mem_append] at h
-        rcases h with ((hp | props) | code) | promise
-        · obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hp
-          exact Or.inr (safeParent a (Option.mem_toList.mp ha))
-        · exact
-            Or.inl (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ props)))
-        · exact Or.inl (List.mem_append_left _ (List.mem_append_right _ code))
-        · exact Or.inl (List.mem_append_right _ promise)
-  refine Eq.mpr (congrArg (ReachFrame G r R cells A (SafeVal A)) ?_) operation
-  funext s
-  simp only [M.bind_apply, getState, getObj]
-  cases s.objAt target with
-  | none => rfl
-  | some o =>
-    dsimp only
-    split
-    · rfl
-    · split <;> rfl
+    ReachFrame G r R cells A (SafeVal A) (setModeledPrototype target parent : M W Val) := by
+  unfold setModeledPrototype
+  apply (reachFrame_getObj away safeTarget).bind
+  intro o _
+  have keep : ReachFrame G r R cells A (SafeVal A) (pure (.obj target) : M W Val) :=
+    reachFrame_pure r R cells A (.obj target) (safeVal_obj.2 safeTarget)
+  split
+  · exact keep
+  split
+  · exact reachFrame_typeError _
+  apply (reachFrame_walkPrototype away target parent safeParent).bind
+  intro cyclic _
+  split
+  · exact reachFrame_typeError _
+  · apply (reachFrame_writeObj away target safeTarget _ ?_).bind
+    · exact fun _ _ => keep
+    · intro old node edge
+      simp only [Obj.nodes, List.mem_append] at edge
+      rcases edge with fromParent | fromOld
+      · obtain ⟨a, ha, rfl⟩ := List.mem_map.mp fromParent
+        exact Or.inr (safeParent a (by simpa using ha))
+      · exact Or.inl (by simp only [Obj.nodes, List.mem_append]; exact Or.inr fromOld)
 
-/-- The built-in prototype read exposes only a reachable prototype. -/
 theorem reachFrame_prim_getPrototypeOf {r R cells A} (away : Away r R A) (call : Call W)
     (args : List Val) (safe : ∀ x ∈ args, SafeVal A x) :
     ReachFrame G r R cells A (SafeVal A) (prim call .getPrototypeOf args) := by
@@ -1548,18 +1414,7 @@ theorem reachFrame_prim_setPrototypeOf {r R cells A} (away : Away r R A) (call :
   generalize args.getD 0 .undef = v at base ⊢
   let finish (parent : Option Addr) : M W Val :=
     match v with
-    | .obj target => do
-      let s ← getState
-      let object ← getObj target
-      if object.proto == parent then
-        pure v
-      else if object.frozen || reaches s target s.objectCount parent then
-        throwErr .type
-            (if object.frozen then "cannot change the prototype of a frozen object"
-            else "cyclic __proto__ value")
-      else
-        writeObj target fun o => { o with proto := parent }
-        pure v
+    | .obj target => setModeledPrototype target parent
     | .host name => unknown s!"host value {name} is inspected"
     | .error .. => unknown "an engine error is inspected"
     | v => pure v

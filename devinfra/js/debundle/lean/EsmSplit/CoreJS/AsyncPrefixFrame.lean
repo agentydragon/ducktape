@@ -43,15 +43,18 @@ theorem settle_frame {s t : State W} {promise : Addr} {result : PromiseSlot} {v 
   cases found : s.objAt promise with
   | none => simp [settle, getObj, found, M.bind_apply] at done
   | some obj =>
-    cases slot : obj.promise with
-    | none => simp [settle, getObj, found, M.bind_apply, slot, unknown] at done
-    | some
-      current =>
-      cases current <;> cases result <;>
-        simp [settle, getObj, found, M.bind_apply, slot, modifyObj, unknown, pureResult] at done
-      all_goals
-        rcases done with ⟨rfl, rfl⟩
-        exact ⟨rfl, fun a ha => objAt_modify s promise _ a ha, rfl, rfl, rfl, rfl⟩
+    cases ordinary : obj.proxy with
+    | some _ => simp [settle, getObj, found, M.bind_apply, ordinary, unknown] at done
+    | none =>
+      cases slot : obj.promise with
+      | none => simp [settle, getObj, found, M.bind_apply, ordinary, slot, unknown] at done
+      | some
+        current =>
+        cases current <;> cases result <;>
+          simp [settle, getObj, found, M.bind_apply, ordinary, slot, modifyObj, unknown, pureResult] at done
+        all_goals
+          rcases done with ⟨rfl, rfl⟩
+          exact ⟨rfl, fun a ha => objAt_modify s promise _ a ha, rfl, rfl, rfl, rfl⟩
 
 /-- A rejection reason can itself be an object; the promise's internal edge
 keeps that object in the same reachability envelope as the caller. -/
@@ -72,7 +75,9 @@ theorem settlement_edges {A : HeapNode → Prop} {obj : Obj} {value : Val} (safe
         Or.inl
           (by
             simp only [Obj.nodes, List.mem_append]; exact Or.inl old)
-    · exact Or.inr (safe _ payload)
+    · rcases payload with current | proxy
+      · exact Or.inr (safe _ current)
+      · exact Or.inl (by simp [Obj.nodes, proxy])
 
 private theorem settle_reachFrame {r R cells A} (away : Away r R A) {promise : Addr}
     (hp : A (.obj promise)) {value : Val} (safe : SafeVal A value) (reject : Bool) :

@@ -187,7 +187,7 @@ private theorem evalFactory (factory : FactoryBinding) (n : Nat) (env : Env) (na
     rw [evaluated] at keeps
     have get : getObj factory.addr mid = .ok o mid := by
       simp [getObj, keeps.objs _ _ atObj, ordinary]
-    simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf,
+    simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, pure,
       keeps.objs _ _ atObj, Option.bind_some, ordinary, pure_bind, get, M.bind_apply, code]
     rfl
   | _ => rfl

@@ -2252,19 +2252,22 @@ def PropertyKey.val : PropertyKey → Val
   | .symbol address => .symbol address
   | .registeredSymbol name => .registeredSymbol name
 
+def checkProxyGetInvariant (found : Option Property) (result : Val) : Except Abort Bool :=
+  match found with
+  | some (.data value false _ false) => sameValue result value
+  | some (.named _ false _ false) => .error (.unknown "unsupported Proxy get trap for a fixed name")
+  | some (.accessor .undef _ _ false) => .ok (result == .undef)
+  | _ => .ok true
+
 /-- A trap cannot misreport a non-configurable property with a fixed value.
 Read the descriptor after the trap has run. -/
 def proxyCheckGet (target : Addr) (key : PropertyKey) (result : Val) : M W Val := do
   let object ← getObj target
   if object.integerView.isSome then
     unknown "unsupported Proxy get trap for an integer-indexed target"
-  let same ← match object.props.lookup key with
-    | some (.data value false _ false) => lift (sameValue result value)
-    | some (.named name false _ false) =>
-      lift (sameValue result (.str ((← getState).display.render name)))
-    | some (.accessor .undef _ _ false) => pure (result == .undef)
-    | _ => pure true
-  if same then pure result else throwErr .type "Proxy get violates target property invariants"
+  else
+    let allowed ← lift (checkProxyGetInvariant (object.props.lookup key) result)
+    if allowed then pure result else throwErr .type "Proxy get violates target property invariants"
 
 /-- At the first proxy in a property walk, use the trap's handler as its
 receiver and keep the original receiver when forwarding the property read. -/
@@ -2746,20 +2749,36 @@ def logArg : Val → Except Abort String
     | some text => pure text
     | none => .error (.unknown "console.log writes an isolated UTF-16 surrogate")
 
-/-- Does a prototype chain come to `a`? -/
-def reaches (s : State W) (a : Addr) : Nat → Option Addr → Bool
-  | _, none | 0, _ => false
-  | steps + 1, some b => b == a || reaches s a steps ((s.objAt b).bind (·.proto))
+inductive PrototypeHit where
+  | target | proxy
 
-/-- Test the prototype chain, starting at the instance's parent. Both addresses
-come from modeled objects. Check the target exists before traversing the heap. -/
+def prototypeHit (target current : Addr) (object : Obj) : Option PrototypeHit :=
+  if object.proxy.isSome then some .proxy
+  else if current == target then some .target
+  else none
+
+def walkPrototype (target : Addr) (parent : Option Addr) : M W Bool := fun s =>
+  match parent.bind (findOnPrototype s (prototypeHit target) s.objectCount) with
+  | some .proxy => unknown "unsupported Proxy prototype operation" s
+  | some .target => .ok true s
+  | none => .ok false s
+
+/-- Test the prototype chain, starting at the instance's parent. -/
 def chainContains (target : Addr) (parent : Option Addr) : M W Bool := do
   let _ ← getObj target
-  let s ← getState
-  if (parent.bind (findOnPrototype s (fun _ o => o.proxy) s.objectCount)).isSome then
-    unknown "unsupported Proxy prototype operation"
+  walkPrototype target parent
+
+def setModeledPrototype (target : Addr) (parent : Option Addr) : M W Val := do
+  let object ← getObj target
+  if object.proto == parent then
+    pure (.obj target)
+  else if object.frozen then
+    throwErr .type "cannot change the prototype of a frozen object"
+  else if ← walkPrototype target parent then
+    throwErr .type "cyclic __proto__ value"
   else
-    pure (reaches s target s.objectCount parent)
+    writeObj target fun o => { o with proto := parent }
+    pure (.obj target)
 
 /-- OrdinaryHasInstance, after the callable check. A primitive left operand
 returns false before looking up the constructor's prototype. -/
@@ -3193,20 +3212,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
         | v =>
           some <$> requireObj "object prototype" v
       match arg 0 with
-      | .obj a =>
-        let s ← getState
-        let object ← getObj a
-        if (parent.bind (findOnPrototype s (fun _ o => o.proxy) s.objectCount)).isSome then
-          unknown "unsupported Proxy prototype operation"
-        else if object.proto == parent then
-          pure (arg 0)
-        else if object.frozen || reaches s a s.objectCount parent then
-          throwErr .type
-              (if object.frozen then "cannot change the prototype of a frozen object"
-              else "cyclic __proto__ value")
-        else
-          writeObj a fun o => { o with proto := parent }
-          pure (arg 0)
+      | .obj a => setModeledPrototype a parent
       | .host name =>
         unknown s!"host value {name} is inspected"
       | .error .. =>

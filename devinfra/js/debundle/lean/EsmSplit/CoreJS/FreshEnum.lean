@@ -34,7 +34,7 @@ private theorem body_runs {s : State w} {o : Obj} {a c : Addr} (n : Nat)
     (env : Env) (param : Name) {key value : JSString} {name : String} (decodes : key.toString? = some name)
     (address : env.vars.lookup param = some c)
     (cell : s.cellAt c = some { value := some (.obj a), mutable := true })
-    (obj : s.objAt a = some o) (hp : o.proto = none) (ha : o.props.lookup (.str name) = none)
+    (obj : s.objAt a = some o) (hp : o.proto = none) (noProxy : o.proxy = none) (ha : o.props.lookup (.str name) = none)
     (ordinary : o.array = false) (noView : o.integerView = none) (ext : o.frozen = false) :
     evalExpr (n + 4) env (body param key value) s =
       (writeObj a (FreshPropertyWrite.insertField (.str name) (.str value))
@@ -42,9 +42,9 @@ private theorem body_runs {s : State w} {o : Obj} {a c : Addr} (n : Nat)
   have read : readVar env param s = .ok (.obj a) s := by
     simp [readVar, address, M.bind_apply, getState, cell]; rfl
   have put := FreshPropertyWrite.setFrom_nullProto (callFn (n + 2)) (.str name) (.str value)
-    obj hp ha ordinary noView ext
+    obj hp noProxy ha ordinary noView ext
   simp only [body, evalExpr, evalTarget, pure_bind, bind_assoc, M.bind_apply, read, putRef,
-    setProp, toKey_literal decodes, getObj, obj, noView, put]
+    setProp, toKey_literal decodes, getObj, obj, noProxy, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, noView, put]
   cases set : writeObj a (FreshPropertyWrite.insertField (.str name) (.str value)) s with
   | ok u t =>
     obtain ⟨_, h⟩ := writeObj_ok set
@@ -82,7 +82,8 @@ private theorem call (n : Nat) (fname : DisplayName) (param : Name)
   let closed := env.capture f.closes
   have dispatch : callFn (W := w) (n + 7) (.obj fn) .undef [.obj a] s =
       runLocalCall (execStmts (n + 6)) f closed .undef [.obj a] s := by
-    simp only [callFn, dispatchCall, dispatchCallWithDeferred, M.bind_apply, getObj, hf]
+    simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, pure,
+      M.bind_apply, getObj, hf, Option.bind_some, funcObject, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
     rfl
   rw [dispatch]
   change (enterFunction f closed .undef [.obj a] >>= fun inner =>
@@ -93,7 +94,7 @@ private theorem call (n : Nat) (fname : DisplayName) (param : Name)
   | ok cell t =>
     let inner := {closed with vars := (param, cell) :: closed.vars}
     have eval := body_runs (value := value) n inner param decodes (by simp [inner]) (newCell_value allocates)
-      ((newCell_ok allocates).2.objs _ _ ho) rfl rfl rfl rfl rfl
+      ((newCell_ok allocates).2.objs _ _ ho) rfl rfl rfl rfl rfl rfl
     change ((continueBody (.ret <$> evalExpr (n + 4) inner (body param key value))
       (execStmts (n + 5) inner []) >>= Flow.functionResult) t) = _
     change (((evalExpr (n + 4) inner (body param key value) >>= fun v => pure (Flow.ret v))
@@ -141,7 +142,8 @@ private theorem short (padded : Bool) (env : Env) (fname : DisplayName) (param :
   let closed := env.capture f.closes
   have dispatch : callFn (W := w) 6 (.obj fn) .undef [.obj a] s2 =
       runLocalCall (execStmts 5) f closed .undef [.obj a] s2 := by
-    simp only [callFn, dispatchCall, dispatchCallWithDeferred, M.bind_apply, getObj, func]
+    simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, pure,
+      M.bind_apply, getObj, func, Option.bind_some, funcObject, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
     rfl
   rw [dispatch] at called
   change (enterFunction f closed .undef [.obj a] >>= fun inner =>
