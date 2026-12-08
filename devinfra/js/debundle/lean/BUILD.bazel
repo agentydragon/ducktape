@@ -461,6 +461,7 @@ exports_files(
 lean_library(
     name = "corejs_module_input",
     srcs = ["EsmSplit/CoreJS/ModuleInput.lean"],
+    module_system = True,
     deps = [
         ":corejs_estree_name",
         ":module_path",
@@ -480,6 +481,7 @@ lean_library(
 lean_library(
     name = "corejs_stand_in",
     srcs = ["EsmSplit/CoreJS/StandIn.lean"],
+    module_system = True,
     deps = [
         ":corejs_module_input",
         ":estree_stand_in_summary",
@@ -489,6 +491,7 @@ lean_library(
 lean_library(
     name = "corejs_module_location",
     srcs = ["EsmSplit/CoreJS/ModuleLocation.lean"],
+    module_system = True,
     deps = [
         ":corejs_module_input",
         ":estree_units",

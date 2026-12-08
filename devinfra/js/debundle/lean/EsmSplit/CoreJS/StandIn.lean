@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.ModuleInput
-import EsmSplit.ESTree.StandInSummary
+module
+
+public import EsmSplit.CoreJS.ModuleInput
+public import EsmSplit.ESTree.StandInSummary
+
+@[expose] public section
 
 /-! An unchanged graph module as one opaque unit.
 
@@ -17,20 +21,20 @@ namespace CoreJS.StandIn
 
 open ESTree.StandInSummary (HoistKind Summary)
 
-private def declKind : ESTree.VariableKind → Except String DeclKind
+def declKind : ESTree.VariableKind → Except String DeclKind
   | .var => pure .var
   | .let_ => pure .let_
   | .const => pure .const
   | other => throw s!"unsupported stand-in declaration kind {other.toString}"
 
-private def hoistKind : HoistKind → OpaqueHoistKind
+def hoistKind : HoistKind → OpaqueHoistKind
   | .ordinary => .ordinary true
   | .async => .asyncFn
   | .generator => .generator false
   | .asyncGenerator => .generator true
 
 /-- The set of `names`, if no name occurs twice. -/
-private def distinct (names : List String) : Option (Std.HashSet String) :=
+def distinct (names : List String) : Option (Std.HashSet String) :=
   names.foldlM (init := {}) fun seen x => if seen.contains x then none else some (seen.insert x)
 
 /-- Build the stand-in for module `name` from its frontend summary. `id` is
@@ -59,3 +63,5 @@ def ofSummary (name : String) (summary : Summary) (id : Nat) : Except String Mod
   return { name, imports, exports, body := [(id, .opaque id decls funs free .world)] }
 
 end CoreJS.StandIn
+
+end

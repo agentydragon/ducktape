@@ -1,8 +1,12 @@
-import EsmSplit.CoreJS.ModuleInput
-import EsmSplit.ESTreeUnits
-import EsmSplit.Lower
-import EsmSplit.ModulePath
-import EsmSplit.Plan
+module
+
+public import EsmSplit.CoreJS.ModuleInput
+public import EsmSplit.ESTreeUnits
+public import EsmSplit.Lower
+public import EsmSplit.ModulePath
+public import EsmSplit.Plan
+
+@[expose] public section
 
 /-! Check the location-dependent inputs of a proposed split in a static-file deployment.
 The caller supplies the effective URL and JavaScript source served at each requested path in each
@@ -32,12 +36,12 @@ inductive Use where
   | dynamicImport (request target : String)
   deriving Repr, BEq
 
-private def importMeta : ESTree.Expr → Bool
+def importMeta : ESTree.Expr → Bool
   | .metaProperty { name := "import", .. } { name := "meta", .. } => true
   | _ => false
 
 /-- Whether an assignment target writes a member of `import.meta`, at any depth of a destructuring pattern. -/
-private partial def targetsImportMeta : ESTree.Pattern → Bool
+partial def targetsImportMeta : ESTree.Pattern → Bool
   | .member m => importMeta m.object
   | .object properties => properties.any fun
     | .property _ value _ => targetsImportMeta value
@@ -142,7 +146,7 @@ partial def uses (entry : String) (n : ESTree.Node) (options : BrowserOptions :=
     out := out ++ (← uses entry child options)
   return out
 
-private def checkedEntryUses (source : ESTree.Program) (sourceEntry sourceText : String)
+def checkedEntryUses (source : ESTree.Program) (sourceEntry sourceText : String)
     (options : BrowserOptions) : Except String (Nat × Array (Nat × Use)) := do
   EsmSplit.validateModulePaths [sourceEntry]
   unless source.sourceText == some sourceText do
@@ -207,3 +211,5 @@ def check (source : ESTree.Program) (sourceEntry : String) (P : EsmSplit.Plan)
   return sites
 
 end CoreJS.ModuleLocation
+
+end
