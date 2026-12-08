@@ -324,32 +324,25 @@ func (w *DeliveryWorker) prepare(ctx context.Context, work queuedWork, sandbox S
 	if err := w.recordAssessment(ctx, work, owner, blocker, assessment); err != nil {
 		return false, err
 	}
+	reason := "sandbox_suspended"
 	switch assessment.GetState() {
 	case environmentpb.WakeState_WAKE_STATE_REQUESTED:
 		w.scheduleWakeDeadline(work.key, *work.wakeRequestedAt)
-		return false, w.noteWaiting(ctx, work, owner, "sandbox_resuming")
+		reason = "sandbox_resuming"
 	case environmentpb.WakeState_WAKE_STATE_RATE_LIMITED:
-		if assessment.GetRetryAt() != nil {
-			remaining := time.Until(assessment.GetRetryAt().AsTime())
-			if remaining > 0 {
-				w.queue.AddAfter(work.key, remaining)
-			}
-		}
-		return false, w.noteWaiting(ctx, work, owner, "wake_rate_limited")
+		w.scheduleWakeRetry(work.key, assessment)
+		reason = "wake_rate_limited"
 	case environmentpb.WakeState_WAKE_STATE_FAILED:
 		w.backoff(work.key, work.workID())
-		return false, w.noteWaiting(ctx, work, owner, "sandbox_wake_failed")
+		reason = "sandbox_wake_failed"
 	case environmentpb.WakeState_WAKE_STATE_NOT_NEEDED:
-		return false, w.noteWaiting(ctx, work, owner, "sandbox_not_ready")
+		reason = "sandbox_not_ready"
 	case environmentpb.WakeState_WAKE_STATE_AUTOMATIC_WAKE_DISABLED:
-		return false, w.noteWaiting(ctx, work, owner, "automatic_wake_disabled")
-	case environmentpb.WakeState_WAKE_STATE_DENIED:
-		return false, w.noteWaiting(ctx, work, owner, "sandbox_suspended")
+		reason = "automatic_wake_disabled"
 	case environmentpb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN:
-		return false, w.noteWaiting(ctx, work, owner, "sandbox_wake_outcome_unknown")
-	default:
-		return false, w.noteWaiting(ctx, work, owner, "sandbox_suspended")
+		reason = "sandbox_wake_outcome_unknown"
 	}
+	return false, w.noteWaiting(ctx, work, owner, reason)
 }
 
 func optionalIncarnation(incarnation string) *string {
