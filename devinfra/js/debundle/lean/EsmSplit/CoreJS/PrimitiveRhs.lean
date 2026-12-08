@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Syntax
+module
+
+public import EsmSplit.CoreJS.Syntax
+
+@[expose] public section
 
 /-! A single source-defined primitive RHS grammar. The caller supplies the
 binding policy: for example, names already initialized, all source-declared
@@ -167,3 +171,5 @@ example :
   decide
 
 end CoreJS.PrimitiveRhs
+
+end
