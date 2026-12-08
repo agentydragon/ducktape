@@ -38,7 +38,7 @@ private theorem reachFrame_makeOpaque {r R cells A} (away : Away r R A)
 private theorem reachFrame_initClosures {r R cells A} (away : Away r R A)
     (objects : ∀ a : Addr, Runs G r a.region → A (.obj a)) (objectRoot : A (.obj objectProto))
     (functionRoot : A (.obj functionProto)) (code : Nat) (captures : List (Option Addr))
-    (roots : ∀ a, some a ∈ captures → A (.cell a)) (env : Env) (safe : ∀ node ∈ env.nodes, A node)
+    (roots : ∀ a, some a ∈ captures → A (.cell a)) (env : Env) (safe : Env.Safe A env)
     (decls : List (Name × DeclKind)) (fns : List (String × Nat × Bool)) (part : Nat) :
     ReachFrame G r R cells A (fun _ => True)
       (initClosures code captures env decls fns part : M W Unit) := by
@@ -67,11 +67,11 @@ private theorem reachFrame_initClosures {r R cells A} (away : Away r R A)
       exact write.bind fun _ _ => ih restFns (part + 1)
 
 private theorem opaqueCells_nodes {A : HeapNode → Prop} {env : Env}
-    (safe : ∀ node ∈ env.nodes, A node) (decls : List (Name × DeclKind)) (funs : List OpaqueHoist)
+    (safe : Env.Safe A env) (decls : List (Name × DeclKind)) (funs : List OpaqueHoist)
     (free : List Name) : ∀ a, some a ∈ opaqueCells env decls funs free → A (.cell a) := by
   intro a ha
   obtain ⟨name, _, h⟩ := List.mem_map.mp ha
-  exact Env.nodes_lookup safe h
+  exact safe.lookup h
 
 theorem execOpaque_reachFrame_step {r R cells A n} (away : Away r R A)
     (objects : ∀ a : Addr, Runs G r a.region → A (.obj a)) (objectRoot : A (.obj objectProto))
@@ -81,7 +81,7 @@ theorem execOpaque_reachFrame_step {r R cells A n} (away : Away r R A)
         (∀ a, some a ∈ inner → A (.cell a)) →
           ReachFrame G r R inner A (SafeVal A) (converse n code inner told : M W Val))
     (env : Env) (code : Nat) (decls : List (Name × DeclKind)) (funs : List OpaqueHoist)
-    (free : List Name) (action : OpaqueRun) (safe : ∀ node ∈ env.nodes, A node) :
+    (free : List Name) (action : OpaqueRun) (safe : Env.Safe A env) :
     ReachFrame G r R cells A (FlowSafe A)
       (execStmt (n + 1) env (.opaque code decls funs free action) : M W Flow) := by
   have roots := opaqueCells_nodes safe decls funs free
@@ -89,7 +89,7 @@ theorem execOpaque_reachFrame_step {r R cells A n} (away : Away r R A)
   cases action with
   | world =>
     simp only [execStmt]
-    apply (reachFrame_toW r R cells A env.this (Env.nodes_this safe)).bind
+    apply (reachFrame_toW r R cells A env.this safe.this).bind
     intro this _
     apply
       ((conversation code _ (.run code 0 (.prim .undef) this [] false) roots).withCells roots).bind

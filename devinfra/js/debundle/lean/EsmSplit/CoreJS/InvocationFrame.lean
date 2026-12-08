@@ -73,11 +73,11 @@ theorem perform_construct {r R cells A} (call : Call W) (construct : Val → Lis
         (reachFrame_toW r R cells A v safe).bind fun w _ =>
           reachFrame_pure r R cells A (Told.value w) trivial
 
-private theorem env_cells_safe {A : HeapNode → Prop} {env} (h : ∀ node ∈ Env.nodes env, A node)
+private theorem env_cells_safe {A : HeapNode → Prop} {env} (h : Env.Safe A env)
     {names : List Name} {a : Addr} (hmem : some a ∈ names.map (env.vars.lookup ·)) :
     A (.cell a) := by
   obtain ⟨name, _, hl⟩ := List.mem_map.mp hmem
-  exact Env.nodes_lookup h hl
+  exact Env.Safe.lookup h hl
 
 private theorem opaque_cells_safe {A : HeapNode → Prop} {code part cells ctor}
     (h : ∀ node ∈ Code.nodes (.opaque code part cells ctor), A node) {a : Addr}
@@ -242,7 +242,7 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
           ReachFrame G r R inner A (SafeVal A) (converse n code inner told : M W Val))
     (run :
       ∀ f closed this args,
-        (∀ node ∈ Env.nodes closed, A node) →
+        Env.Safe A closed →
           SafeVal A this →
           (∀ a ∈ args, SafeVal A a) →
           ReachFrame G r R cells A (SafeVal A)
@@ -289,7 +289,7 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
             | none =>
               have safeThis : SafeVal A (if f.kind.isArrow then closed.this else this) := by
                 split
-                · exact Env.nodes_this caps
+                · exact Env.Safe.this caps
                 · exact ht
               exact
                 reachFrame_invokesOpaque conversation _ _ _ hc safeThis ha code part _
@@ -347,9 +347,9 @@ private theorem reachFrame_constructorReceiver {r R cells A} (root : A (.obj obj
 private theorem reachFrame_initDerivedFields {r R cells A n}
     (run :
       ∀ env a fs,
-        (∀ node ∈ Env.nodes env, A node) →
+        Env.Safe A env →
           A (.obj a) → ReachFrame G r R cells A (fun _ => True) (evalFields n env a fs : M W Unit))
-    (closed : Env) (safe : ∀ node ∈ closed.nodes, A node) (receiver : Val) (hr : SafeVal A receiver)
+    (closed : Env) (safe : Env.Safe A closed) (receiver : Val) (hr : SafeVal A receiver)
     (fields : List (PropertyKey × Expr)) :
     ReachFrame G r R cells A (fun _ => True)
       (initDerivedFields (evalFields n) closed receiver fields : M W Unit) := by
@@ -357,7 +357,7 @@ private theorem reachFrame_initDerivedFields {r R cells A n}
   split
   · exact reachFrame_pure r R cells A () trivial
   · cases receiver <;> try exact reachFrame_unknown r R cells A _ _
-    exact run _ _ _ (Env.nodes_setThis safe hr) (safeVal_obj.1 hr)
+    exact run _ _ _ (safe.setThis hr) (safeVal_obj.1 hr)
 
 private theorem reachFrame_constructRegExp {r R cells A} (regexpRoot : A (.obj regexpProto))
     (allocate : ∀ o : Obj, (∀ node ∈ o.nodes, A node) →
@@ -496,24 +496,24 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
           ReachFrame G r R inner A (SafeVal A) (converse n code inner told : M W Val))
     (fields :
       ∀ env a fs,
-        (∀ n ∈ Env.nodes env, A n) →
+        Env.Safe A env →
           A (.obj a) → ReachFrame G r R cells A (fun _ => True) (evalFields n env a fs : M W Unit))
     (enter :
       ∀ f closed this args target,
-        (∀ node ∈ Env.nodes closed, A node) →
+        Env.Safe A closed →
           SafeVal A this →
           (∀ a ∈ args, SafeVal A a) →
           SafeVal A target →
-          ReachFrame G r R cells A (fun env => ∀ node ∈ env.nodes, A node)
+          ReachFrame G r R cells A (fun env => Env.Safe A env)
             (enterFunction f closed this args target : M W Env))
     (stmts :
       ∀ env ss,
-        (∀ node ∈ Env.nodes env, A node) →
+        Env.Safe A env →
           ReachFrame G r R cells A (fun flow => ∀ v, flow = .ret v → SafeVal A v)
             (execStmts n env ss : M W Flow))
     (evalArgsFrame :
       ∀ env es,
-        (∀ node ∈ Env.nodes env, A node) →
+        Env.Safe A env →
           ReachFrame G r R cells A (fun vs => ∀ v ∈ vs, SafeVal A v)
             (evalArgs n env es : M W (List Val)))
     (smaller :
@@ -620,7 +620,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
             intro _ _
             apply (reachFrame_initDerivedFields fields closed caps receiver hr fs).bind
             intro _ _
-            apply (stmts { env with this := receiver } body.body (Env.nodes_setThis he hr)).bind
+            apply (stmts { env with this := receiver } body.body (Env.Safe.setThis he hr)).bind
             intro flow hflow
             cases flow
             case ret v =>
@@ -671,7 +671,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
           apply (reachFrame_constructorReceiver root allocate proto hp).bind
           intro receiver hra
           have hr := safeVal_obj.2 hra
-          have fieldEnv := Env.nodes_setThis caps hr
+          have fieldEnv := Env.Safe.setThis caps hr
           apply (fields { closed with this := .obj receiver } receiver fs fieldEnv hra).bind
           intro _ _
           let finishValue : Val → M W Val
