@@ -1,5 +1,9 @@
+module
+
 import Selector.Export
 import EsmSplit.ESTree.Syntax
+
+public section
 
 open Lean (Json)
 open Selector.Export
@@ -336,3 +340,5 @@ def main : IO Unit := do
     | .error message => message.contains "unsupported ESTree statement type"
     | .ok _ => false
   check unsupportedRefused "unsupported AST forms must fail closed during differentiator extraction"
+
+end

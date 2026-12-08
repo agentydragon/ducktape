@@ -1,4 +1,8 @@
+module
+
 import Selector.Align
+
+public section
 
 open Selector.Align
 
@@ -45,3 +49,5 @@ def main : IO Unit := do
   let broad ← IO.ofExcept (alignAllM enumerate #[.gap, .item "x", .gap]
     (Array.range 1000) [] 2500 "budget exhausted")
   check (broad.size == 1000) "trailing gap did not enumerate a broad selector in linear work"
+
+end

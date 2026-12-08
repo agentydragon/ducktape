@@ -1,5 +1,9 @@
+module
+
 import NativeJs.Parser
 import Selector.Source
+
+public section
 
 open Selector.Source
 
@@ -17,3 +21,5 @@ def main : IO Unit := do
   check (source.declarations.getD "d" #[] == #[4]) "function declaration not indexed"
   check (source.shadowed.contains "fetch") "import did not shadow global"
   check (!(source.declarations.contains "fetch")) "import incorrectly acquired a source declaration"
+
+end
