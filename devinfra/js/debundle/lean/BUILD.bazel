@@ -513,6 +513,7 @@ lean_library(
 lean_library(
     name = "corejs_binding_certificate",
     srcs = ["EsmSplit/CoreJS/BindingCertificate.lean"],
+    module_system = True,
     deps = [
         ":bundle",
         ":corejs_syntax",
@@ -1975,12 +1976,14 @@ lean_library(
 lean_library(
     name = "corejs_primitive_rhs",
     srcs = ["EsmSplit/CoreJS/PrimitiveRhs.lean"],
+    module_system = True,
     deps = [":corejs_syntax"],
 )
 
 lean_library(
     name = "corejs_decode",
     srcs = ["EsmSplit/CoreJS/Decode.lean"],
+    module_system = True,
     deps = [
         ":corejs_number",
         ":corejs_syntax",
@@ -1997,6 +2000,7 @@ lean_library(
 lean_library(
     name = "corejs_syntax_match",
     srcs = ["EsmSplit/CoreJS/SyntaxMatch.lean"],
+    module_system = True,
     deps = [":corejs_syntax"],
 )
 

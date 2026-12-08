@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Syntax
+module
+
+public import EsmSplit.CoreJS.Syntax
+
+@[expose] public section
 
 namespace CoreJS.SyntaxMatch
 
@@ -153,7 +157,7 @@ partial def exprEq : MatchEq Expr
     return ⟨callee ▸ arguments ▸ rfl⟩
   | .func a, .func b => (funcEq a b).map fun h => ⟨congrArg Expr.func h.down⟩
   | _, _ => none
-private partial def targetEq : MatchEq Target
+partial def targetEq : MatchEq Target
   | .var x, .var x' => (scalarEq x x').map fun h => ⟨congrArg Target.var h.down⟩
   | .frozen x, .frozen x' => (scalarEq x x').map fun h => ⟨congrArg Target.frozen h.down⟩
   | .member o k, .member o' k' => do
@@ -174,7 +178,7 @@ partial def superCallEq : MatchEq SuperCall
     let ⟨n⟩ ← listEq exprEq no no'
     return ⟨c ▸ y ▸ n ▸ rfl⟩
   | _, _ => none
-private partial def derivedCtorEq : MatchEq (Option (List Stmt × SuperCall × Func))
+partial def derivedCtorEq : MatchEq (Option (List Stmt × SuperCall × Func))
   | none, none => some ⟨rfl⟩
   | some (before, args, f), some (before', args', g) => do
     let ⟨p⟩ ← listEq stmtEq before before'
@@ -219,7 +223,7 @@ partial def funcEq : MatchEq Func
     let ⟨r⟩ ← scalarEq refusal refusal'
     return ⟨n ▸ k ▸ s ▸ a ▸ c ▸ p ▸ f ▸ r ▸ rfl⟩
   | _, _ => none
-private partial def classMemberEq : MatchEq ClassMember
+partial def classMemberEq : MatchEq ClassMember
   | .staticBlock body, .staticBlock body' => do
     let ⟨eq⟩ ← funcEq body body'
     return ⟨eq ▸ rfl⟩
@@ -244,7 +248,7 @@ private partial def classMemberEq : MatchEq ClassMember
     let ⟨value⟩ ← funcEq v v'
     return ⟨st ▸ key ▸ value ▸ rfl⟩
   | _, _ => none
-private partial def propEq : MatchEq PropDef
+partial def propEq : MatchEq PropDef
   | .init k v, .init k' v' => do
     let ⟨key⟩ ← exprEq k k'
     let ⟨value⟩ ← exprEq v v'
@@ -267,12 +271,12 @@ private partial def propEq : MatchEq PropDef
     let ⟨excluded⟩ ← scalarEq keys keys'
     return ⟨source ▸ excluded ▸ rfl⟩
   | _, _ => none
-private partial def objectBindingEq : MatchEq (Expr × BindingPattern)
+partial def objectBindingEq : MatchEq (Expr × BindingPattern)
   | (k, p), (k', p') => do
     let ⟨key⟩ ← exprEq k k'
     let ⟨pattern⟩ ← patternEq p p'
     return ⟨key ▸ pattern ▸ rfl⟩
-private partial def patternEq : MatchEq BindingPattern
+partial def patternEq : MatchEq BindingPattern
   | .name a, .name b => (scalarEq a b).map fun h => ⟨congrArg BindingPattern.name h.down⟩
   | .object a, .object b =>
     (listEq objectBindingEq a b).map fun h => ⟨congrArg BindingPattern.object h.down⟩
@@ -352,13 +356,13 @@ partial def stmtEq : MatchEq Stmt
   | _, _ => none
 end
 
-private def unitEq : MatchEq (Nat × Stmt)
+def unitEq : MatchEq (Nat × Stmt)
   | (i, s), (j, t) => do
     let ⟨id⟩ ← scalarEq i j
     let ⟨stmt⟩ ← stmtEq s t
     return ⟨id ▸ stmt ▸ rfl⟩
 
-private def moduleEq : MatchEq Module
+def moduleEq : MatchEq Module
   | ⟨n, i, b, e⟩, ⟨n', i', b', e'⟩ => do
     let ⟨name⟩ ← scalarEq n n'
     let ⟨imports⟩ ← scalarEq i i'
@@ -374,3 +378,5 @@ def programEq : MatchEq Program
     return ⟨entry ▸ modules ▸ rfl⟩
 
 end CoreJS.SyntaxMatch
+
+end

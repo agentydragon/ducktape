@@ -1,5 +1,9 @@
-import EsmSplit.Bundle
-import EsmSplit.CoreJS.Syntax
+module
+
+public import EsmSplit.Bundle
+public import EsmSplit.CoreJS.Syntax
+
+@[expose] public section
 
 /-!
 # CoreJS: typed binding certificates for a small syntax fragment
@@ -94,11 +98,11 @@ theorem bindingCertificate_witness {ss : List Stmt} {B : EsmSplit.Bundle} {i : N
 
 namespace BindingCertificateExamples
 
-private def validBundle : EsmSplit.Bundle :=
+def validBundle : EsmSplit.Bundle :=
   [{ src := "const result = (source = input, null);", defs := ["result"], eager := ["input"],
      writes := ["source"] }]
 
-private def validSyntax : List Stmt :=
+def validSyntax : List Stmt :=
   [.decl .const "result" (.seq (.assign (.var "source") (.var "input")) .null)]
 
 theorem accepts_actual_reads_and_writes : bindingCertificate validSyntax validBundle 0 = true := by
@@ -107,19 +111,19 @@ theorem accepts_actual_reads_and_writes : bindingCertificate validSyntax validBu
 theorem accepted_certificate_has_witness : BindingCertificateWitness validSyntax validBundle 0 :=
   bindingCertificate_witness accepts_actual_reads_and_writes
 
-private def missingWriteBundle : EsmSplit.Bundle :=
+def missingWriteBundle : EsmSplit.Bundle :=
   [{ src := "const result = null;" }]
 
-private def writingSyntax : List Stmt :=
+def writingSyntax : List Stmt :=
   [.decl .const "result" .null]
 
 theorem rejects_missing_write : bindingCertificate writingSyntax missingWriteBundle 0 = false := by
   decide
 
-private def missingReadBundle : EsmSplit.Bundle :=
+def missingReadBundle : EsmSplit.Bundle :=
   [{ src := "input;" }]
 
-private def readingSyntax : List Stmt :=
+def readingSyntax : List Stmt :=
   [.expr (.var "input")]
 
 theorem rejects_missing_read : bindingCertificate readingSyntax missingReadBundle 0 = false := by
@@ -195,3 +199,5 @@ theorem rejects_missing_short_circuit_write :
 end BindingCertificateExamples
 
 end CoreJS
+
+end
