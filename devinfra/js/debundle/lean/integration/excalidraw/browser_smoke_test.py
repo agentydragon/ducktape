@@ -543,7 +543,6 @@ async def smoke(
         assert namespace["scroll"] == {"scrollX": 170, "scrollY": 140}
         await page.wait_for_load_state("networkidle")
         assert errors == []
-        assert [url for url, response in responses.items() if response.status >= 400] == []
         required_files = {name: source.parent / name for name in ["main.js", editor, *providers]}
         expected_files = required_files | imported_files | (served_files or {})
         for name in required_files:
@@ -593,6 +592,8 @@ async def smoke(
         error = await rejection.value
         assert error.name == "TypeError"
         assert "Failed to resolve module specifier '@excalidraw/mermaid-to-excalidraw'" in error.message
+        assert errors == [str(error)]
+        assert [url for url, response in responses.items() if response.status >= 400] == []
         return {"startup": startup, "namespace": namespace, "probe": probe, "fetched": sorted(responses)}
 
 
