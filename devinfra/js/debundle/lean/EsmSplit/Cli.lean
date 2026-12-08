@@ -1,20 +1,12 @@
-import EsmSplit.ModulePath
-import EsmSplit.ResolverExport
-import EsmSplit.Split
-import Lean.Data.Json
+module
 
-/-! Helpers shared by the executables: the per-check report and spec reader. -/
+public import EsmSplit.Fast
 
-open EsmSplit Lean
+/-! Command-line argument handling and translation checker diagnostics. -/
+
+public section
 
 namespace EsmSplit
-
-/-- Report elapsed milliseconds and return the start time for the next phase. -/
-def reportElapsed (what : String) (t0 : Nat) : IO Nat := do
-  let t ← IO.monoMsNow
-  IO.println s!"  [time] {what}: {t - t0} ms"
-  (← IO.getStdout).flush
-  return t
 
 /-- Remove the first `--name value` pair from command-line arguments. -/
 def takeFlag (name : String) : List String → Option String × List String
@@ -34,148 +26,17 @@ def timedCheck (label : String) (p : Unit → Bool) : IO Bool := do
   (← IO.getStdout).flush
   return r
 
-/-- Check the plan's layout. An authored spec also requires checking that the plan follows its selectors.
-The translation checker constructs its plan from validated statement pairs and supplies no spec. -/
-def checkLayout (B : Bundle) (P : Plan) (spec : Option Spec) (verbose : Bool) : IO Bool := do
-  let check (name : String) (p : Unit → Bool) : IO Bool :=
-    if verbose then timedCheck name p else IO.lazyPure p
-  let unique ← check "UniqueDefs" fun _ => decide (UniqueDefs B)
-  let closed ← check "ReadsClosed" fun _ => decide (ReadsClosed B)
-  let faithful ←
-    match spec with
-    | some S =>
-      check "Faithful" fun _ => decide (Faithful B S P)
-    | none =>
-      pure true
+/-- Check the layout of the plan constructed from validated statement pairs. -/
+def checkLayout (B : Bundle) (P : Plan) : IO Bool := do
+  let unique ← timedCheck "UniqueDefs" fun _ => decide (UniqueDefs B)
+  let closed ← timedCheck "ReadsClosed" fun _ => decide (ReadsClosed B)
   let rs :=
-    [← check "Linkable" fun _ => decide (Linkable B P),
-      ← check "ExportsUnique" fun _ => decide (ExportsUnique B P),
-      ← check "Hygienic" fun _ => decide (Hygienic B P),
-      ← check "AssignsHome" fun _ => decide (AssignsHome B P),
-      ← check "Permutes" fun _ => decide (Permutes B P)]
-  return unique && closed && faithful && rs.all id
-
-def reportPlanChecks (B : Bundle) (S : Spec) (P : Plan) : IO Bool := do
-  let t0 ← IO.monoMsNow
-  let order ← IO.lazyPure fun _ => P.evalOrder
-  let exec ← IO.lazyPure fun _ => P.execOrder
-  IO.println s!"  module order  {" → ".intercalate order}"
-  IO.println
-      s!"  statement order  {if exec.length > 40 then s!"[{exec.length} statements]" else toString exec}  ({(← IO.monoMsNow) - t0} ms)"
-  let layout ← checkLayout B P (some S) true
-  let orderOk ← timedCheck "OrderOk" fun _ => decide (OrderOk B P)
-  return layout && orderOk
-
-/-- Read a spec file: `{"entry": "main.mjs", "modules": {"a.mjs": ["name", "#7"], …}, "order": ["a.mjs", …]}`.
-Module order follows the sorted keys of the parsed object; `order` is optional and keeps its order;
-`"sequential": true` makes the modules run in exactly that order (`Spec.sequential`). -/
-def parseSpec (j : Json) : Except String Spec := do
-  let entry ← j.getObjVal? "entry" >>= Json.getStr?
-  let mods ← j.getObjVal? "modules" >>= Json.getObj?
-  validateModulePaths (entry :: mods.toList.map (·.1))
-  let modules ←
-    mods.toList.mapM fun (name, v) => do
-        let sels ←
-          (← v.getArr?).toList.mapM fun x => do
-              let s ← x.getStr?
-              if s.startsWith "#" then
-                let some k := (s.drop 1).toNat? | throw s!"bad selector {s}"
-                pure (Selector.stmt k)
-              else
-                pure (Selector.name s)
-        pure (name, sels)
-  let order ←
-    match j.getObjVal? "order" with
-    | .ok v =>
-      do
-        let items ← v.getArr?
-        items.toList.mapM fun x => x.getStr?
-    | .error _ =>
-      pure []
-  let sequential := (j.getObjVal? "sequential" >>= Json.getBool?).toOption.getD false
-  let privateEntryBody ←
-    match j.getObjVal? "privateEntryBody" with
-    | .ok v =>
-      v.getBool?
-    | .error _ =>
-      pure false
-  pure { entry, modules, order, sequential, privateEntryBody }
-
-namespace StrictJson
-
-open Std.Internal.Parsec Std.Internal.Parsec.String
-
--- The ordinary Json parser overwrites object keys. Detect duplicate decoded
--- keys before checking the schema.
-mutual
-  private partial def value (context : String) : Parser Json := do
-    match ← peek! with
-    | '{' =>
-      skip
-      ws
-      if (← peek!) == '}' then
-        skip
-        ws
-        return .obj ∅
-      return .obj (← objectFields context ∅)
-    | '[' =>
-      skip
-      ws
-      if (← peek!) == ']' then
-        skip
-        ws
-        return .arr #[]
-      return .arr (← arrayItems context #[])
-    | _ => Lean.Json.Parser.anyCore
-
-  private partial def objectFields (context : String) (fields : Std.TreeMap.Raw String Json) :
-      Parser (Std.TreeMap.Raw String Json) := do
-    discard (pchar '"')
-    let key ← Lean.Json.Parser.str
-    if fields.contains key then fail s!"duplicate {context} key: {key}"
-    ws
-    discard (pchar ':')
-    ws
-    let fields := fields.insert key (← value context)
-    match ← any with
-    | '}' => ws *> pure fields
-    | ',' => ws *> objectFields context fields
-    | _ => fail s!"unexpected character in {context} object"
-
-  private partial def arrayItems (context : String) (items : Array Json) : Parser (Array Json) := do
-    let items := items.push (← value context)
-    match ← any with
-    | ']' => ws *> pure items
-    | ',' => ws *> arrayItems context items
-    | _ => fail s!"unexpected character in {context} array"
-end
-
-/-- Parse JSON without discarding duplicate object keys. The context names the
-input format in parser errors. -/
-def parse (context text : String) : Except String Json :=
-  Parser.run (ws *> value context <* eof) text
-
-end StrictJson
-
-/-- Decode exactly the externally authored certification format. Internal
-instance-control JSON has additional metadata and continues to use `parseSpec`. -/
-def parseAuthoredSpec (text : String) : Except String Spec := do
-  let j ← StrictJson.parse "authored spec" text
-  let fields ← j.getObj?
-  for (key, _) in fields.toList do
-    unless ["entry", "modules", "order", "sequential", "privateEntryBody"].contains key do
-      throw s!"unexpected authored spec field: {key}"
-  let sequential ←
-    match j.getObjVal? "sequential" with
-    | .ok value =>
-      value.getBool?
-    | .error _ =>
-      pure false
-  let spec ← parseSpec j
-  return { spec with sequential }
-
-def loadAuthoredSpec (path : System.FilePath) : IO Spec := do
-  IO.ofExcept (parseAuthoredSpec (← IO.FS.readFile path))
+    [← timedCheck "Linkable" fun _ => decide (Linkable B P),
+      ← timedCheck "ExportsUnique" fun _ => decide (ExportsUnique B P),
+      ← timedCheck "Hygienic" fun _ => decide (Hygienic B P),
+      ← timedCheck "AssignsHome" fun _ => decide (AssignsHome B P),
+      ← timedCheck "Permutes" fun _ => decide (Permutes B P)]
+  return unique && closed && rs.all id
 
 /-- Why two statements conflict, as the bits of `Bundle.conflictT`: 1 both touch the world, 2 `j` binds a name `i` reads,
 4 `i` binds a name `j` reads, 8 both bind a name. A pair conflicts if and only if some bit is set. -/
@@ -212,3 +73,5 @@ def conflictInversions (B : Bundle) (P : Plan) (all : Bool := false) :
     return (count, sample, every)
 
 end EsmSplit
+
+end

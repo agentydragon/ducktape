@@ -771,7 +771,7 @@ def main (args : List String) : IO UInt32 := do
     let P := res.plan
     let order ← IO.lazyPure fun _ => P.evalOrder
     IO.println s!"  modules evaluated from the entry: {order.length} of {P.mods.length}"
-    let layout ← checkLayout B P none true
+    let layout ← checkLayout B P
     let ordered ← timedCheck "OrderOk" fun _ => decide (OrderOk B P)
     if layout && ordered then
       IO.println "PLAN SOUND";

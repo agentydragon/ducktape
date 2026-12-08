@@ -125,10 +125,6 @@ def resolvedOwnershipSpec (placement : ResolvedOwnership) (chunk entry : String)
     field "import_order" (invalid "resolved import priority includes an owner with no units")
   return { entry, modules := names.map fun name => (name, (groups.getD name []).reverse), order }
 
-/-- Read a selector-only ownership export. The linked checker decides actual evaluation order. -/
-def parseResolvedSpec (j : Json) (chunk entry : String) (unitCount : Nat) : Except String Spec := do
-  (do resolvedOwnershipSpec (← decodeResolvedOwnership j) chunk entry unitCount).mapError display
-
 end EsmSplit
 
 end
