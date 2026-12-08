@@ -941,6 +941,7 @@ lean_library(
 executable_test(
     name = "corejs_host_promise_test",
     src = "EsmSplit/CoreJS/HostPromiseTest.lean",
+    module_system = True,
     deps = [":corejs_host_promise"],
 )
 
