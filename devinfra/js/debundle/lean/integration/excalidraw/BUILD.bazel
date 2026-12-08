@@ -649,6 +649,7 @@ lean_library(
 lean_library(
     name = "editor_init_page",
     srcs = ["EditorInit/Page.lean"],
+    module_system = True,
     deps = [
         ":editor_init_bound_functions",
         ":editor_init_deployment",
