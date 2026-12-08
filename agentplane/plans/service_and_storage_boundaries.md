@@ -38,7 +38,7 @@ For completed work, see the [Identity and policy migrations](#boundaries-discuss
 - After the Sandbox record moves to the database, which Environment, attachment and provisioning facts need independent records? Should Action boxes share this inventory, and which API admits commands? [Environment model](#what-is-an-environment-across-backends) · [Command authorization](#who-can-run-commands-in-an-environment)
 - What survives Session deletion or loss of its Environment? Which central Sessions can run with zero Environments? [Session deletion](#delete-one-session-by-id) · [Simplifications to review](#simplifications-to-review-next)
 - Where should the MCP listener, Action admission and Kubernetes grant workers run? Which components may act for an Identity, including the sampler? [MCP and Actions](#who-owns-an-action-submitted-through-an-mcp-connection) · [Grant reconciliation](#who-owns-requests-for-kubernetes-accounts-and-access) · [Delegation](#who-can-act-for-an-agentplane-identity-today)
-- Which execution profiles may each Action use (caller Identity, linked external account, service role), how can callers choose among several credentials, and which authorization basis applies? [Action authority](#how-should-an-action-choose-its-authority)
+- Should execution profiles be a first-class authority context, orthogonal to Actions and Action Groups? Define how Actions constrain compatible profiles, how callers select among credentials, who owns profile lifecycle, and which authorization basis applies. [Action authority](#how-should-an-action-choose-its-authority)
 - Should Agentplane provision grants into an egress-owned store? How long may a disconnected enforcer rely on its last policy, and who terminates existing streams? [External access provisioning](#should-agentplane-provision-egress-access-the-way-it-provisions-access-to-kubernetes) · [Revocation policy](#how-should-capability-revocation-work-across-services)
 - Where should first-party routes terminate? Who may spend through the inference gateway? [Sidecar routing](#how-should-a-sandbox-sidecar-reach-agentplane-services) · [Inference grants](#should-llm-ingress-run-in-the-central-egress-proxy)
 - Should receivers trust facts carried in the workload certificate and a pushed revocation list instead of asking PolicyService on every request? [Certificate verification](#can-certificates-and-revocation-replace-the-per-request-lookup)
@@ -720,33 +720,42 @@ account or an Agentplane service role. An Action may also have multiple linked a
 that a caller needs to choose between. A binary “caller or brokered” label does not describe that
 choice or the authority that permits it.
 
+An **execution profile** could represent the authority context under which an Action runs. It would
+be orthogonal to Actions and Action Groups: Actions describe operations, groups organize them, and a
+profile identifies a server-managed principal and credential context. That separation looks useful,
+but the object model and its ownership are undecided. A profile might be a durable record, a
+caller-specific handle to an existing linked account, or another view over credentials owned by
+their existing services. The design needs to establish how profiles are created, scoped, discovered,
+revoked and audited before choosing a representation.
+
 Keep these facts distinct:
 
-| Fact                | Example                                                                                                                                                                |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Requester           | The authenticated workload Identity or the Identity bound to an MCP Connection.                                                                                        |
-| Execution profile   | The caller Identity, a linked external account, or a configured Agentplane service role. A profile identifies the server-side principal, credential and allowed scope. |
-| Authorization basis | The owning backend's caller check, a typed grant such as a launcher grant, or an explicit user Decision.                                                               |
+| Fact                | Example                                                                                                                                                                                    |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Requester           | The authenticated workload Identity or the Identity bound to an MCP Connection.                                                                                                            |
+| Execution profile   | A candidate authority context: the caller Identity, a linked external account, or a configured Agentplane service role. It may identify a principal, credential binding and allowed scope. |
+| Authorization basis | The owning backend's caller check, a typed grant such as a launcher grant, or an explicit user Decision.                                                                                   |
 
-Declare the allowed execution profiles and authorization rules on each Action. An Action Group may
-supply defaults for its executor or provider, but should not be the security boundary: different
-Actions in one group can need different principals or approval rules. If an Action has one permitted
-profile, the caller need not choose it. If it has several, offer discoverable, caller-authorized
-profile handles and require an explicit selection. Resolve each handle server-side to the configured
-principal and credential; callers must not supply arbitrary Identity names, account names or secret
-material.
+One possible shape is for each Action to declare which profile types and scopes it accepts, while
+profile instances remain separate from Action Groups. Groups could provide executor or provider
+defaults, but different Actions in one group may need different principals or approval rules. The
+design should decide whether a single profile can contain multiple credential bindings, whether a
+caller selects a profile or a credential within it, and when selection can be inferred from the
+target. Any caller-visible reference should resolve server-side; callers should not submit arbitrary
+Identity names or secret material.
 
-For MCP, one option is to list the profiles for an Action through its catalog or a dedicated read
-tool, then pass the selected profile ID in the `request_action` envelope, outside the operation's
-arguments. The approval request and receipt should show the selected profile, resolved principal,
-target and authorization basis. Never return credentials. A direct MCP tool can pin one profile and
-should be offered only when the current policy permits that exact Action/profile/target to run
-without a user Decision.
+For MCP, possible discovery and selection designs include listing caller-authorized profiles through
+the Action catalog or a dedicated read tool, then passing a selected profile reference in the
+`request_action` envelope. The approval request and receipt should make the effective profile,
+resolved principal, target and authorization basis clear without returning credentials. A direct MCP
+tool might pin one profile when policy permits that exact Action/profile/target to run without a user
+Decision. The request shape, discovery surface and pinning rules remain to be designed.
 
-A service-role profile that grants authority beyond the caller should require a user Decision unless
-a separate, reviewed typed grant covers that exact Action, profile and target. Approval policy must
-not make an otherwise unavailable profile selectable, and denial in one profile must never trigger a
-retry under a more privileged profile.
+The authorization model should keep profile availability separate from approval: approval policy
+must not make an otherwise unavailable profile selectable, and denial under one profile must not
+silently retry under a more privileged profile. A service-role profile that grants authority beyond
+the caller likely needs an explicit user Decision or a reviewed typed grant scoped to the Action,
+profile and target.
 
 The `orchestration_v1` and `sessions` model and effort operations illustrate the distinction: both
 request the same Dispatcher changes, but `sessions` forwards the caller's Identity while
