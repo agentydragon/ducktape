@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.LiteralValue
-import EsmSplit.CoreJS.Scope
+module
+
+public import EsmSplit.CoreJS.LiteralValue
+public import EsmSplit.CoreJS.Scope
+
+@[expose] public section
 
 namespace CoreJS
 
@@ -86,3 +90,5 @@ theorem StringInitializer.closed {e : Expr} (a : StringInitializer (fun _ => non
     simpa only [h, ite_false] using run s
 
 end CoreJS
+
+end
