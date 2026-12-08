@@ -153,9 +153,10 @@ jobs:
           # to the shared cache.
           upload: ${{ github.event_name != 'pull_request_target' }}
 
-      - name: Check generated command policies
+      - name: Check shell environment and generated command policies
         run: |
           nix build --no-link --print-out-paths \
+            .#checks.x86_64-linux.agentplane-vm-shell-path \
             .#checks.x86_64-linux.claude-code-permissions \
             .#checks.x86_64-linux.codex-execpolicy-evaluation \
             .#checks.x86_64-linux.gemini-cli-integration
