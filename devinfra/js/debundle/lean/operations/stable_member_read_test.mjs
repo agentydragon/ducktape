@@ -44,8 +44,9 @@ function checkMove(source, units, expectedExit, args = []) {
 
 test("move the Object.defineProperty snapshot only with its stable intrinsic promise", () => {
   const source = "report(0); var defineProperty = Object.defineProperty;";
-  const promise = ["--host-promise", "Object.defineProperty"];
-  assert.equal(checkMove(source, [1], 0, promise).status, "accepted");
+  for (const id of ["Object.defineProperty", "ecmascript"]) {
+    assert.equal(checkMove(source, [1], 0, ["--host-promise", id]).status, "accepted");
+  }
 
   const withoutPromise = checkMove(source, [1], 1);
   assert.equal(withoutPromise.status, "rejected");
@@ -191,7 +192,7 @@ test("move Number arithmetic when a retained read projects in only one schedule"
     ].join("\n")
   );
   writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target: "constants.mjs", units: [0, 2, 3, 4] }]));
-  assert.equal(run(["--host-promise", "standard-globals", entry, operation, out], 0).status, "accepted");
+  assert.equal(run(["--host-promise", "ecmascript", entry, operation, out], 0).status, "accepted");
   const expected = { output: "", exports: { angle: Math.PI, label: "short", threshold: 6 } };
   assert.deepEqual(observeModule(entry), expected);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), expected);

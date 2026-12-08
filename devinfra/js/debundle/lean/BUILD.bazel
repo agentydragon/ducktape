@@ -869,7 +869,7 @@ lean_library(
 lean_library(
     name = "corejs_window_premises",
     srcs = ["EsmSplit/CoreJS/WindowPremises.lean"],
-    deps = [":corejs_host_profile"],
+    deps = [":corejs_ecmascript_premises"],
 )
 
 lean_library(

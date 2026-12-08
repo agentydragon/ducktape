@@ -8,7 +8,7 @@ import { observeModule } from "../TestSupport/observe_module.mjs";
 const fixture = path.join(import.meta.dirname, "fixtures", "fresh_symbol");
 const entry = path.join(fixture, "entry.mjs");
 const original = observeModule(path.join(fixture, "consumer.mjs"));
-const standard = ["--host-promise", "standard-globals"];
+const standard = ["--host-promise", "ecmascript"];
 
 function split(flags, units, expectedExit, source) {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "fresh-symbol-"));
@@ -58,7 +58,7 @@ for (const [name, source] of [
     'function Symbol() { throw "local"; } console.log("before"); export const key = Symbol("brand");',
   ],
 ]) {
-  test(`${name} stays under standard-globals`, () => {
+  test(`${name} stays under ecmascript`, () => {
     const { verdict, out } = split(standard, [2], 1, source);
     assert.match(verdict.reason, /unit 2 may throw ahead of units it follows in the source/);
     assert.equal(existsSync(out), false);

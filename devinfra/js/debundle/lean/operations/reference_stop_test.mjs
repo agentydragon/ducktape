@@ -120,11 +120,13 @@ test("a loop nest beyond the budget is given up", () => {
 test("the stock CLI uses only the selected startup type observations", () => {
   const files = {
     "entry.mjs": `const marker = 1;
+      if (typeof Object !== "function" || typeof Object.is !== "function") throw 0;
       if (typeof Symbol !== "function" || typeof Symbol.for !== "function") throw 1;
       if (typeof document !== "object") throw 2;
       export { marker };`,
   };
-  const language = ["--host-promise", "standard-globals"];
+  const language = ["--host-promise", "ecmascript"];
+  assert.match(split(files, [0]).reference.reason, /typeof Object/);
   assert.match(split(files, [0], language).reference.reason, /typeof document/);
   assert.equal(split(files, [0], [...language, "--host-promise", "window-startup"]).reference.end, "normal");
 });

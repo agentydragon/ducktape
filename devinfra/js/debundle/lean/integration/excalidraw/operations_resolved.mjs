@@ -4,7 +4,7 @@
 // units stay in their chunk. Test arguments (`--test_arg`) are passed to the
 // CLI: `--sequential` and `--exclude CHUNK::OWNER` are resolution options;
 // anything else is a leading flag, for example `--host-promise ID`. The targets pass
-// `--host-promise standard-globals --host-promise import-meta-absent-env`.
+// `--host-promise ecmascript --host-promise import-meta-absent-env`.
 // Writes `report.json` to the undeclared outputs.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";

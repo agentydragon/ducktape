@@ -22,5 +22,5 @@ def main : IO Unit := do
     "certificate startup requires a fully lowered graph"
   refused { state with parts := state.parts.map fun p => {p with modules := []} }
     "published layout differs from the checked installed program"
-  let other ← IO.ofExcept (GraphState.init [.standardGlobals] name input)
+  let other ← IO.ofExcept (GraphState.init [.ecmascript] name input)
   refused other "certificate startup requires the exact page host promises"

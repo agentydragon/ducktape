@@ -53,7 +53,7 @@ test("refuse moving the class ahead of the constants its definition reads", () =
   assert.equal(existsSync(out), false);
 });
 
-const standard = ["--host-promise", "standard-globals"];
+const standard = ["--host-promise", "ecmascript"];
 
 test("an intrinsic iterator method key can run ahead of a logging prologue", () => {
   const entry = path.join(fixture, "advance.mjs");

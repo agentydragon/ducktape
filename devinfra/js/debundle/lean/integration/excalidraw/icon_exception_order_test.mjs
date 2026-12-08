@@ -51,7 +51,7 @@ function split(name, ordinals, dependencies, status) {
   );
   const result = spawnSync(
     process.env.OPERATIONS,
-    ["--host-promise", "standard-globals", "--host-promise", "import-meta-absent-env", original, op, out],
+    ["--host-promise", "ecmascript", "--host-promise", "import-meta-absent-env", original, op, out],
     { encoding: "utf8" }
   );
   assert.ifError(result.error);

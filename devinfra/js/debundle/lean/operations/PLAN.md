@@ -315,7 +315,7 @@ editor=chunk-PN7KOLDJ.js bundle/main.js OUT`, which is the pilot's single
       [setup-time initializers](plans/setup_time_initializers.md).
       [Fixed data properties](../EsmSplit/CoreJS/RecordInitializer.lean) compose
       literal values and zero-argument collection constructors under
-      `standard-globals`. Iterable arguments, including `[]`, require
+      `ecmascript`. Iterable arguments, including `[]`, require
       additional evidence for the constructor's adder and iterator reads.
 
 - [ ] **Classic-script chunks.** Worker-style chunks are IIFE scripts (one

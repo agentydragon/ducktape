@@ -8,18 +8,23 @@ private def intrinsicMethods (path : String) (keys : List String) : List (HostRe
 private def methods (owner : String) (keys : List String) : List (HostRef × HostValue) :=
   keys.map fun k => (.property owner k, .identity s!"{owner}.{k}")
 
-/-- Additional observations in an unreplaced ECMAScript realm. The Symbol,
-Math and collection binding reads already come from `standard-globals`. -/
-def ecmascriptStartup : HostPremises := Id.run do
-  let arrays := ["Uint8Array", "Uint16Array", "Int32Array", "Uint32Array"]
+private def typedArrays := ["Uint8Array", "Uint16Array", "Int32Array", "Uint32Array"]
+
+/-- The ECMAScript bindings observed during initialization. Window aliases
+and host promises select from the same binding-to-value mapping. -/
+def ecmascriptBindings : List (String × String) :=
+  [("Object", IntrinsicName.object), ("Array", IntrinsicName.array), ("RegExp", IntrinsicName.regExp),
+   ("Symbol", IntrinsicName.symbol), ("Math", IntrinsicName.math), ("Error", "%Error%"), ("Promise", "%Promise%")] ++
+  CollectionKind.all.map (fun k => (k.global, k.identity)) ++
+  sameNames (["Date", "String", "Number", "Proxy", "parseInt", "encodeURIComponent"] ++ typedArrays)
+
+def ecmascript : HostPremises := Id.run do
   let types := fun (names : List String) => names.map fun n => (n, TypeofTag.function.text)
   return {
     typeofIdentities := types (["Proxy", "%Error%", "%Promise%",
       "Array.prototype.at", "Math.clz32", "%Object.is%", "%Object.assign%",
-      "Error.isError", "Error.prototype.toString"] ++ arrays)
-    refs := bindings ([("Object", IntrinsicName.object), ("Array", IntrinsicName.array), ("RegExp", IntrinsicName.regExp),
-      ("Error", "%Error%"), ("Promise", "%Promise%")] ++ sameNames
-      (["Date", "String", "Number", "Proxy", "parseInt", "encodeURIComponent"] ++ arrays)) ++
+      "Error.isError", "Error.prototype.toString"] ++ typedArrays)
+    refs := bindings ecmascriptBindings ++ intrinsicMethods "Symbol" ["for"] ++
       intrinsicMethods "Object" ["assign", "create", "defineProperty", "is", "getOwnPropertyDescriptor",
         "getOwnPropertyNames", "getPrototypeOf", "keys", "values", "prototype"] ++
       intrinsicMethods "Array" ["isArray", "prototype"] ++

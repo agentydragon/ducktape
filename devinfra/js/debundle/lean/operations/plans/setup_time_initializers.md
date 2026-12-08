@@ -6,15 +6,15 @@ Paths relative to `devinfra/js/debundle/lean/`.
 
 ## Status (parked 2026-12-05)
 
-Pivot checks already take host promises; `standard-globals` already covers `Math` methods, `Symbol.for` and no-argument `new WeakMap/Map/Set/WeakSet()`; the evaluator already has a `violated` outcome and a `World.sealed` write guard that no promise sets yet; `const` call/member initializers already lower concretely.
+Pivot checks already take host promises; `ecmascript` already covers `Math` methods, `Symbol.for` and no-argument `new WeakMap/Map/Set/WeakSet()`; the evaluator already has a `violated` outcome and a `World.sealed` write guard that no promise sets yet; `const` call/member initializers already lower concretely.
 
 **Remaining, in order:**
 
-1. (2) second layer: declarable `unmodified-{Object,Function,Array}-prototype` promises plus bundle `unmodified-builtin-prototypes` (separate from `standard-globals`), each setting `World.sealed`; syntactic refusal of visible bundle writes to a built-in prototype while declared; fixtures (no promise; visible write). Known gap: a write replacing a host-valued prototype member (`Object.prototype.toString = 1`) ends `unknown` before the guard.
+1. (2) second layer: declarable `unmodified-{Object,Function,Array}-prototype` promises plus bundle `unmodified-builtin-prototypes` (separate from `ecmascript`), each setting `World.sealed`; syntactic refusal of visible bundle writes to a built-in prototype while declared; fixtures (no promise; visible write). Known gap: a write replacing a host-valued prototype member (`Object.prototype.toString = 1`) ends `unknown` before the guard.
 2. C on (2): TS enum IIFEs, `new LocalClass()`, side-effect-free bundle calls, closed IIFEs, `var`-record field reads (Tana `infra/config/env` + 5 readers), `Object.defineProperty` alias read. Callee shape for later reuse by vendor summaries: inline `.func` or a cell holding a known closure.
 3. E on (2): `__publicField` fresh-key branch (`key in C`, then `C[k] = v`); `boundsCache` chain (getElementBounds, scroll, collision, sizeHelpers, resizeElements, snapping, linearElementEditor).
-4. D2 (approved): `new Set/Map([…])`, needs array-iteration and `add`/`set` facts under `standard-globals`.
-5. H (approved): `String.prototype` purity (`toLocaleUpperCase`, `DUMMY_TEXT`) under `standard-globals`; `navigator`/`devicePixelRatio` in a separate browser-host bundle.
+4. D2 (approved): `new Set/Map([…])`, needs array-iteration and `add`/`set` facts under `ecmascript`.
+5. H (approved): `String.prototype` purity (`toLocaleUpperCase`, `DUMMY_TEXT`) under `ecmascript`; `navigator`/`devicePixelRatio` in a separate browser-host bundle.
 
 **Waiting on the owner:**
 
@@ -129,7 +129,7 @@ Check the inline callee, argument and writes at both positions in the linked sch
 
 The checker proves the primitive string assignment `({ __proto__: null }).key = "value"` in a declaration. The literal allocates in the pivot region and explicitly removes its prototype before the first write. The checker also accepts a one-field string enum IIFE `(e => (e.key = "value", e))({ __proto__: null })`. The returned object is the one stored in the arrow's freshly allocated parameter cell. For `Kind || { __proto__: null }`, the checker also verifies the linked `var` cell was initially undefined and the prefixes leading to both pivot positions keep its value. A padded argument preserves the original call at every fuel. A plain `Kind || {}` still requires descriptor evidence for every first-written key on the ordinary prototype chain.
 
-The [initializer effects test](../initializer_effects_test.mjs) observes reordered output with an inherited setter installed by the host or the bundle, an inherited read-only property, and a truthy enum binding whose own setter runs. These cases satisfy `standard-globals`. The same test exercises a computed class key, a heritage call, array iteration, inherited enumerable keys and a replaced `Map.prototype.set`.
+The [initializer effects test](../initializer_effects_test.mjs) observes reordered output with an inherited setter installed by the host or the bundle, an inherited read-only property, and a truthy enum binding whose own setter runs. These cases satisfy `ecmascript`. The same test exercises a computed class key, a heritage call, array iteration, inherited enumerable keys and a replaced `Map.prototype.set`.
 
 Plug into `localPivotOk`/`completionChecked` (enum reads its own `var`: `varPivot` path). Fuel: per-unit fuel is unchanged by moves (`runUnits` gives each unit the same `n`); below `bound` the result is `.fuel` in both orders. Size: ~400 lines, 4 files. Excalidraw editor: `Dn` (`charWidth`), `O8`, enum `H8`, memoizers `DM`, `K_`; `nn` (`self`/`top`) and main `hw` (React version) read the host and stay out.
 
@@ -146,7 +146,7 @@ represent the proof-only array with its original per-element fuel budget.
 
 ### D2. Intrinsic collections with an array-literal argument (host promises)
 
-No-argument `new X()` runs ahead under `standard-globals` (`unreplaced-{WeakMap,Map,Set,WeakSet}`, [`IntrinsicInitializer.lean`](../../EsmSplit/CoreJS/IntrinsicInitializer.lean)). `new X([…])` iterates its argument: promises on `Array.prototype[Symbol.iterator]`, `%ArrayIteratorPrototype%.next`, `Set.prototype.add`, `Map.prototype.set` (all writable), and a model of the entries. ~250 lines. Owner decision.
+No-argument `new X()` runs ahead under `ecmascript` (`unreplaced-{WeakMap,Map,Set,WeakSet}`, [`IntrinsicInitializer.lean`](../../EsmSplit/CoreJS/IntrinsicInitializer.lean)). `new X([…])` iterates its argument: promises on `Array.prototype[Symbol.iterator]`, `%ArrayIteratorPrototype%.next`, `Set.prototype.add`, `Map.prototype.set` (all writable), and a model of the entries. ~250 lines. Owner decision.
 
 ### E. `__publicField` static fields
 
@@ -156,7 +156,7 @@ The operations graph links the real export to its wrapper, the wrapper to the co
 
 Remaining obligations for the linked move:
 
-- Prove the branch taken in each reachable prefix, or prove both branches for the admitted worlds. An inherited `boundsCache` selects the captured `Object.defineProperty`. Even the native function reads inherited `get` and `set` on the ordinary descriptor object. A getter can throw under `standard-globals`. The [pinned cache test](../../integration/excalidraw/bounds_cache_write_test.mjs) observes this throw and a successful installation of the actual `WeakMap`.
+- Prove the branch taken in each reachable prefix, or prove both branches for the admitted worlds. An inherited `boundsCache` selects the captured `Object.defineProperty`. Even the native function reads inherited `get` and `set` on the ordinary descriptor object. A getter can throw under `ecmascript`. The [pinned cache test](../../integration/excalidraw/bounds_cache_write_test.mjs) observes this throw and a successful installation of the actual `WeakMap`.
 - Protect the class cell, its reachable receiver and the new value while the class, field write and alias move past the crossed units. A reader of the receiver can observe its own keys before the write. The current `PivotLocal` proof protects a single allocation region. This initialization writes the class owner's region and allocates the value in the field statement's region.
 - Keeping the field call in place avoids advancing its effects. For a reached state, [ReadArgumentFrame.lean](../../EsmSplit/CoreJS/ReadArgumentFrame.lean) checks the live callee, the value read from the first argument, and the bindings captured by the remaining arguments. If their reachable heap excludes the alias region and the outer class cell, the call preserves both and ignores replacements of the alias region, including on a throw. The pinned class, field and alias pass in a linked slice. A method writing a property through the class's inner name also passes. A method reassigning the outer class binding fails, and running that callback in Node changes the advanced alias.
 - The linked checker now carries that condition from instantiation through the prefix. It certifies a named base class with literal method keys when the methods' free bindings stay inside the closed heap. The class owner allocates the inner self cell after instantiation, so its address differs from the occupied outer cell. The checker then keeps the stored class value and its reachable methods available to the field call while protecting the outer binding. The same window proof covers normal completion, uncaught throws and stops. [Class construction](../../EsmSplit/CoreJS/ClassBindingAccess.lean) · [Prefix and call checks](../../EsmSplit/CoreJS/ClassAliasWindow.lean)

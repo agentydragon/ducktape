@@ -251,12 +251,12 @@ js_test(
 js_test(
     name = "operations_resolved",
     size = "large",
-    # `standard-globals`: `constants` initializers such as `Math.PI / 12` complete normally.
+    # `ecmascript`: `constants` initializers such as `Math.PI / 12` complete normally.
     # `import-meta-absent-env`: the esbuild bundle keeps jotai's and zustand's `import.meta.env`
     # reads; a page sees `undefined`.
     args = [
         "--host-promise",
-        "standard-globals",
+        "ecmascript",
         "--host-promise",
         "import-meta-absent-env",
     ],
@@ -283,12 +283,12 @@ js_test(
 js_test(
     name = "operations_resolved_bench",
     size = "large",
-    # `standard-globals`: `constants` initializers such as `Math.PI / 12` complete normally.
+    # `ecmascript`: `constants` initializers such as `Math.PI / 12` complete normally.
     # `import-meta-absent-env`: the esbuild bundle keeps jotai's and zustand's `import.meta.env`
     # reads; a page sees `undefined`.
     args = [
         "--host-promise",
-        "standard-globals",
+        "ecmascript",
         "--host-promise",
         "import-meta-absent-env",
     ],
@@ -317,12 +317,12 @@ js_test(
 js_test(
     name = "operations_resolved_selected",
     size = "large",
-    # `standard-globals`: `constants` initializers such as `Math.PI / 12` complete normally.
+    # `ecmascript`: `constants` initializers such as `Math.PI / 12` complete normally.
     # `import-meta-absent-env`: the esbuild bundle keeps jotai's and zustand's `import.meta.env`
     # reads; a page sees `undefined`.
     args = [
         "--host-promise",
-        "standard-globals",
+        "ecmascript",
         "--host-promise",
         "import-meta-absent-env",
     ],

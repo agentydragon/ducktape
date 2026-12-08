@@ -1,4 +1,4 @@
-import EsmSplit.CoreJS.HostProfile
+import EsmSplit.CoreJS.ECMAScriptPremises
 
 namespace CoreJS.HostPremises
 
@@ -11,8 +11,8 @@ def windowStartup : HostPremises := Id.run do
   let aliases := HostProfile.aliases.map fun n => (n, "window")
   let globals := aliases ++ sameNames (objects ++ functions) ++ [("DOMException", "%DOMException%")]
   let windowMembers := aliases ++ sameNames ["document", "location", "navigator", "queueMicrotask",
-    "AbortController", "requestAnimationFrame"] ++ [("DOMException", "%DOMException%"), ("Object", IntrinsicName.object),
-    ("Error", "%Error%"), ("Promise", "%Promise%")]
+    "AbortController", "requestAnimationFrame"] ++ [("DOMException", "%DOMException%")] ++
+      ecmascriptBindings.filter (fun (name, _) => ["Object", "Error", "Promise"].contains name)
   let typed := fun (t : TypeofTag) (names : List String) => names.map fun n => (n,t.text)
   return {
     typeofIdentities := typed .object ("window" :: objects) ++ typed .function (functions ++ ["%DOMException%",

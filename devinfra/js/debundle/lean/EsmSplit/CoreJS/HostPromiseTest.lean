@@ -162,9 +162,9 @@ def main : IO Unit := do
   match readHostRef (.binding "console") (initialState World.probe 0 []) with
   | .unknown (.unansweredHostRef (.binding "console")) _ => pure ()
   | _ => throw (IO.userError "an unanswered global read lost its host reference")
-  -- `standard-globals` fixes the reads. The ECMAScript type follows even
+  -- `ecmascript` fixes the reads. The ECMAScript type follows even
   -- when the world supplies no separate typeof observations.
-  let language := HostPromise.premisesFor [.standardGlobals]
+  let language := HostPromise.premisesFor [.ecmascript]
   let symbol := HostRef.property "%Symbol%" "for"
   let realm := language.specialize World.probe
   let state := initialState realm 0 []
@@ -184,32 +184,33 @@ def main : IO Unit := do
     window.refs.lookup (.property "document" "nodeType") == some (.number 0x4022000000000000) &&
     (window.typeofBindings.lookup "Worker").isNone && (window.refs.lookup symbol).isNone)
     "selecting Window described an undeclared capability"
-  let given ← IO.ofExcept (({} : HostPromises).add HostPromise.ecmascriptStartup)
+  let given ← IO.ofExcept (({} : HostPromises).add HostPromise.ecmascript)
   refuses (given.add (.observations "other" { typeofIdentities := [("Proxy", "object")] }))
     "same typeof observation" "conflicting host identity types"
   refuses (given.add (.observations "other" { typeofBindings := [("Proxy", "undefined")] }))
     "type of the value read from Proxy" "conflicting global types"
   refuses (given.add (.observations "other" { typeofIdentities := [("%Symbol.for%", "object")] }))
     "intrinsic type" "the host cannot reclassify an intrinsic"
-  let some base := (({} : HostPromises).add .standardGlobals).toOption | throw (IO.userError "bundle refused")
+  let some base := (({} : HostPromises).add .ecmascript).toOption | throw (IO.userError "bundle refused")
   require (base.entries.map (fun (p, by_) => (p.id, by_)) ==
-      [("standard-globals", none), (StableIntrinsic.standardMathPI.id, some "standard-globals"),
-        (StableIntrinsic.unreplacedSymbol.id, some "standard-globals"),
-        ("unreplaced-Map", some "standard-globals"), ("unreplaced-Set", some "standard-globals"),
-        ("unreplaced-WeakMap", some "standard-globals"),
-        ("unreplaced-WeakSet", some "standard-globals")])
+      [("ecmascript", none), (StableIntrinsic.standardMathPI.id, some "ecmascript"),
+        (StableIntrinsic.unreplacedSymbol.id, some "ecmascript"),
+        ("Object.defineProperty", some "ecmascript"),
+        ("unreplaced-Map", some "ecmascript"), ("unreplaced-Set", some "ecmascript"),
+        ("unreplaced-WeakMap", some "ecmascript"),
+        ("unreplaced-WeakSet", some "ecmascript")])
     "a bundle brings what it implies"
-  require (base.given == [.standardGlobals]) "only the bundle is given"
-  refuses (base.add .standardGlobals) "is given twice (already given)" "bundle twice"
-  refuses (base.add (.intrinsic .standardMathPI)) "is given twice (already implied by `standard-globals`)"
+  require (base.given == [.ecmascript]) "only the bundle is given"
+  refuses (base.add .ecmascript) "is given twice (already given)" "bundle twice"
+  refuses (base.add (.intrinsic .standardMathPI)) "is given twice (already implied by `ecmascript`)"
     "a promise the bundle implies"
   -- A test-only descriptor reading the binding `Math` as another host value.
   let other : StableIntrinsic := ⟨"test-other-Math", "Math", "test.otherMath", "PI", .number 0⟩
-  refuses (base.add (.intrinsic other)) s!"contradicts `{StableIntrinsic.standardMathPI.id}`" "contradiction"
+  refuses (base.add (.intrinsic other)) "contradicts `ecmascript`" "contradiction"
   let some both := (base.add (.importMetaAbsent "env")).toOption | throw (IO.userError "independent promise refused")
-  require (both.given == [.standardGlobals, .importMetaAbsent "env"]) "independent promises compose"
+  require (both.given == [.ecmascript, .importMetaAbsent "env"]) "independent promises compose"
   require (HostPromise.importMetaAbsentKeys both.given == ["env"]) "absent keys"
-  require (HostPromise.intrinsics both.given == [.standardMathPI, .unreplacedSymbol]) "implied intrinsics"
+  require (HostPromise.intrinsics both.given == [.standardMathPI, .unreplacedSymbol, .objectDefineProperty]) "implied intrinsics"
   require ((HostPromise.ofId "Math.E").toOption.isNone) "unknown promise"
   require ((HostPromise.ofId StableIntrinsic.standardMathPI.id).toOption.isNone) "an implied fact is not a promise"
   require ((HostPromise.ofId StableIntrinsic.unreplacedSymbol.id).toOption.isNone) "unreplaced-Symbol is not a promise"
@@ -220,7 +221,7 @@ def main : IO Unit := do
       some (.intrinsic .objectDefineProperty)) "the native defineProperty read has its own promise"
   -- A test-only descriptor reading the binding `WeakMap` as another host value.
   let otherWeakMap : StableIntrinsic := ⟨"test-other-WeakMap", "WeakMap", "test.otherWeakMap", "size", .undef⟩
-  refuses (base.add (.intrinsic otherWeakMap)) "contradicts `unreplaced-WeakMap`" "a binding fact contradiction"
+  refuses (base.add (.intrinsic otherWeakMap)) "contradicts `ecmascript`" "a binding fact contradiction"
   -- `Math.min` read through the unreplaced `Math` is the method's identity.
   let d := StableIntrinsic.standardMathPI
   require (d.evalValue? (d.memberExpr "min")).isSome "a Math method read is pure under unreplaced-Math"

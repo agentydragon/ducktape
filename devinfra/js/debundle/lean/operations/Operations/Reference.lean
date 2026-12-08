@@ -13,34 +13,13 @@ namespace EsmSplit.Approaches.Operations
 open CoreJS
 open CoreJS.LinkedBehavior (CheckedLink linkState)
 
-/-- The global bindings the reference world answers, with the identities
-CoreJS gives those intrinsics (`hostMember`, `hostNamespaces`). -/
-def referenceIntrinsics : List (String × String) :=
-  [("Symbol", "%Symbol%"), ("Array", "%Array%"), ("Object", "%Object%"),
-    ("Math", "Math"), ("Number", "Number"), ("String", "String")]
-
-/-- The reference world gives only answers a browser whose intrinsics are
-unreplaced gives too: the intrinsic bindings above, and members of an
-intrinsic as `receiver.key`. It declines every other request: other host
-bindings and properties, host function calls, `typeof` of a host name, and
-opaque code, which includes every stand-in module. So, under the stand-in
-premise's reading (i), its run is a prefix of such a browser's run: it stops at
-or before the browser's first stop. A stop on a declined request may continue in
-another world; a stop the evaluator makes on its own happens in the browser too. -/
+/-- The underlying diagnostic world declines host reads. Specializing it
+with the selected promises supplies exactly the declared startup facts. -/
 def referenceWorld : World where
   σ := Unit
   init := ()
   step := fun fn _ _ st => (.unknown s!"host function {fn}", st)
   globalTypeof := fun name st => some (.unknown s!"typeof {name}", st)
-  hostRef := fun
-    | .binding n, st => (referenceIntrinsics.lookup n).map fun identity => (.identity identity, st)
-    | .property receiver key, st =>
-      do
-        let path ← receiver.dropPrefix? "%"
-        let path ← path.dropSuffix? "%"
-        guard (["Array", "Object", "Symbol"].contains ((path.toString.splitOn ".").headD ""))
-        return (.identity (IntrinsicName.ofPath s!"{path}.{key}"), st)
-    | .importMeta _, _ => none
   talk := fun
     | .host fn _ _ false, st => (.unknown s!"host function {fn}", st)
     | .host fn _ _ true, st => (.unknown s!"host constructor {fn}", st)

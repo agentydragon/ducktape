@@ -56,7 +56,7 @@ import_order:
       ],
       { encoding: "utf8" }
     );
-  const pagePromises = ["standard-globals", "import-meta-absent-env", "ecmascript-startup", "window-startup"];
+  const pagePromises = ["ecmascript", "import-meta-absent-env", "window-startup"];
   const certifiedOutput = path.join(certificateFixture, "certified");
   const certified = certify(certifiedOutput, pagePromises);
   assert.equal(certified.status, 0, certified.stderr || certified.stdout);
