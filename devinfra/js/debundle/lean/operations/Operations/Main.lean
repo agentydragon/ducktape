@@ -771,7 +771,7 @@ def main (args : List String)
       let some profile := deployment | throw (IO.userError "--trace-startup requires --deployment FILE")
       let trace ← profile.trace entry
       IO.println trace.compress
-      return if trace.getObjVal? "end" == .ok (.str "normal") then 0 else 1
+      return if (trace.getObjVal? "end").toOption == some (.str "normal") then 0 else 1
     catch e =>
       IO.println (verdict "rejected" [("reason", .str (toString e))]).compress
       return 1
