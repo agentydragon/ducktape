@@ -33,6 +33,7 @@ for (let i = 2; i < process.argv.length; i++) {
   else leading.push(arg);
 }
 const args = [
+  "--placement-only",
   "--keep-going",
   ...leading,
   "--spec-config",

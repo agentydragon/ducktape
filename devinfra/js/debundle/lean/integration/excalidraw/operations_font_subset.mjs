@@ -102,7 +102,7 @@ if (process.argv[2]) mkdirSync(workspace);
 writeFileSync(path.join(workspace, "package.json"), JSON.stringify({ type: "module" }));
 const out = path.join(workspace, "split");
 const original = path.join(dist, "prod", entry);
-const result = spawnSync(process.env.OPERATIONS, [original, operations, out], { encoding: "utf8" });
+const result = spawnSync(process.env.OPERATIONS, ["--placement-only", original, operations, out], { encoding: "utf8" });
 assert.ifError(result.error);
 assert.equal(result.status, 0, result.stdout + result.stderr);
 const verdict = JSON.parse(result.stdout);

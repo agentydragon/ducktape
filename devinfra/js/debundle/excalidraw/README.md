@@ -26,7 +26,10 @@ module it bundles. Every other chunk is `inline_in_entry`.
 ## Spec
 
 [`spec/`](spec) is the Lean spec. `:operations_split` resolves it and checks
-moves against the production bundle. `:spec_placements` and
+moves against the production bundle. It requires exact CoreJS equivalence and
+a complete modeled startup. The current full layout still falls short of that
+gate. `:operations_placement_preview` supplies the test-only layout for browser
+replay. `:spec_placements` and
 `:selected_deployment_placements` expose Rust resolver output for the explicit
 selector oracle and its placement-subset test.
 

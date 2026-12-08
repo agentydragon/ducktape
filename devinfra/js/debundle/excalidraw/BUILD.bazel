@@ -142,8 +142,7 @@ _ACTIVE_CHUNKS = [
     "chunk-BLPUKQJE",
 ]
 
-lean_debundle(
-    name = "operations_split",
+_OPERATIONS_SPLIT_INPUTS = dict(
     chunk_modules = {chunk: chunk + ".js" for chunk in _ACTIVE_CHUNKS},
     entry_path = "main.js",
     host_promises = [
@@ -154,11 +153,26 @@ lean_debundle(
     modules = glob(["spec/modules/**/*.yaml"]),
     modules_root = "spec/modules",
     rename_members = True,
-    report = "operations_report.json",
     source_aliases = "js-files.txt",
     source_tree = ":bundle",
     spec_config = "config.yaml",
     visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
+)
+
+lean_debundle(
+    name = "operations_split",
+    report = "operations_report.json",
+    **_OPERATIONS_SPLIT_INPUTS
+)
+
+# The browser comparison exercises the authored placement while the exact
+# checker and page model are extended to certify the full split.
+lean_debundle(
+    name = "operations_placement_preview",
+    testonly = True,
+    placement_only = True,
+    report = "operations_placement_preview.json",
+    **_OPERATIONS_SPLIT_INPUTS
 )
 
 # Chunks and their JS list share bazel-bin, the root the generated config's
