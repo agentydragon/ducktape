@@ -3,7 +3,13 @@ use debundle_e2e_support::saved_analysis::{command, command_with, rejected_split
 use debundle_e2e_support::*;
 use serde_json::{Value, json};
 use std::fs;
+use std::io::Write;
+use std::path::Path;
 use std::process::Command;
+
+fn path_arg(path: &Path) -> &str {
+    path.to_str().unwrap()
+}
 
 #[test]
 fn tree_placement_needs_no_output_root_for_single_or_batch() {
@@ -91,6 +97,202 @@ fn tree_placement_needs_no_output_root_for_single_or_batch() {
         }
         assert!(!root.join("unused").exists());
     }
+}
+
+#[test]
+fn subset_projects_omitted_generated_targets_but_keeps_original_chunk_requests() {
+    const ENCODE: &str = "packages/excalidraw/data/encode";
+    const JSON: &str = "packages/excalidraw/data/json";
+    const EMPTY: &str = "packages/excalidraw/data/empty";
+    let fixture = write_tree_fixture(&TreeFixture {
+        chunks: &[
+            (
+                "main",
+                "const kept = 1; const retained = 2; const omitted = 3;",
+            ),
+            (
+                "editor",
+                "const encode = 4; const json = 5; const empty = 6;",
+            ),
+        ],
+        module_roots: &[("main", "main"), ("editor", "editor")],
+        modules: &[
+            (
+                "main/kept.yaml",
+                r#"members:
+  - selector: { binding: { name: kept } }
+imports:
+  - module: retained
+  - module: omitted
+  - chunk: editor
+  - { chunk: editor, module: packages/excalidraw/data/encode }
+  - { chunk: editor, module: packages/excalidraw/data/json }
+  - { chunk: editor, module: packages/excalidraw/data/empty }
+"#,
+            ),
+            (
+                "main/retained.yaml",
+                "members:\n  - selector: { binding: { name: retained } }\n",
+            ),
+            (
+                "main/omitted.yaml",
+                "members:\n  - selector: { binding: { name: omitted } }\n",
+            ),
+            (
+                "editor/packages/excalidraw/data/encode.yaml",
+                "members:\n  - selector: { binding: { name: encode } }\n",
+            ),
+            (
+                "editor/packages/excalidraw/data/json.yaml",
+                "members:\n  - selector: { binding: { name: json } }\n",
+            ),
+            (
+                "editor/packages/excalidraw/data/empty.yaml",
+                "members:\n  - selector: { binding: { name: empty } }\n",
+            ),
+        ],
+    });
+    let root = fixture.root();
+    let config = root.join("spec_config.yaml");
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&config)
+        .unwrap()
+        .write_all(
+            b"chunk_imports:\n  main:\n    - chunk: editor\n    - { chunk: editor, module: packages/excalidraw/data/encode }\n    - { chunk: editor, module: packages/excalidraw/data/json }\n    - { chunk: editor, module: packages/excalidraw/data/empty }\n",
+        )
+        .unwrap();
+
+    let subset = root.join("subset.json");
+    let selected_path = root.join("selected.json");
+    let canonical_path = root.join("canonical.json");
+    fs::write(
+        &subset,
+        json!({"modules":[
+            {"chunk":"main","module":"kept"},
+            {"chunk":"main","module":"retained"},
+            {"chunk":"editor","module":JSON},
+            {"chunk":"editor","module":EMPTY,"bindings":[]}
+        ]})
+        .to_string(),
+    )
+    .unwrap();
+    let run = command(&[
+        "spec",
+        "resolve-placements",
+        "--tree-config",
+        path_arg(&config),
+        "--tree-modules",
+        path_arg(&root.join("modules")),
+        "--tree-vendor-marks",
+        path_arg(&root.join("vendor_marks.yaml")),
+        "--tree-source-root",
+        path_arg(root),
+        "--chunk",
+        "main",
+        "--chunk",
+        "editor",
+        "--ownership-subset",
+        path_arg(&subset),
+        "--canonical-out",
+        path_arg(&canonical_path),
+        "--out",
+        path_arg(&selected_path),
+    ]);
+    assert!(run.status.success(), "{}", run.stderr);
+    let selected: Value = serde_json::from_slice(&fs::read(&selected_path).unwrap()).unwrap();
+    let canonical: Value = serde_json::from_slice(&fs::read(&canonical_path).unwrap()).unwrap();
+    let single_selected_path = root.join("selected-main.json");
+    let single_canonical_path = root.join("canonical-main.json");
+    let single_run = command(&[
+        "spec",
+        "resolve-placement",
+        "--tree-config",
+        path_arg(&config),
+        "--tree-modules",
+        path_arg(&root.join("modules")),
+        "--tree-vendor-marks",
+        path_arg(&root.join("vendor_marks.yaml")),
+        "--tree-source-root",
+        path_arg(root),
+        "--chunk",
+        "main",
+        "--ownership-subset",
+        path_arg(&subset),
+        "--canonical-out",
+        path_arg(&single_canonical_path),
+        "--out",
+        path_arg(&single_selected_path),
+    ]);
+    assert!(single_run.status.success(), "{}", single_run.stderr);
+    let single_selected: Value =
+        serde_json::from_slice(&fs::read(single_selected_path).unwrap()).unwrap();
+    let single_canonical: Value =
+        serde_json::from_slice(&fs::read(single_canonical_path).unwrap()).unwrap();
+    let selected_main = &selected["placements"][0];
+    let selected_editor = &selected["placements"][1];
+    let canonical_main = &canonical["placements"][0];
+    let canonical_editor = &canonical["placements"][1];
+
+    let retained = json!({"module":"retained"});
+    let bare_editor = json!({"chunk":"editor"});
+    let qualified_editor_encode = json!({"chunk":"editor","module":ENCODE});
+    let qualified_editor_json = json!({"chunk":"editor","module":JSON});
+    let qualified_editor_empty = json!({"chunk":"editor","module":EMPTY});
+    assert_eq!(
+        selected_main["module_imports"]["kept"],
+        json!([retained, bare_editor, qualified_editor_json])
+    );
+    assert_eq!(
+        selected_main["chunk_imports"],
+        json!([bare_editor, qualified_editor_json])
+    );
+    assert_eq!(selected_main["import_order"], json!(["kept", "retained"]));
+    assert_eq!(selected_editor["import_order"], json!([JSON]));
+    assert_eq!(
+        single_selected["module_imports"]["kept"],
+        selected_main["module_imports"]["kept"]
+    );
+    assert_eq!(
+        single_selected["chunk_imports"],
+        selected_main["chunk_imports"]
+    );
+    assert_eq!(
+        single_canonical["module_imports"]["kept"],
+        canonical_main["module_imports"]["kept"]
+    );
+    assert_eq!(
+        single_canonical["chunk_imports"],
+        canonical_main["chunk_imports"]
+    );
+    assert_eq!(
+        canonical_main["module_imports"]["kept"],
+        json!([
+            {"module":"retained"},
+            {"module":"omitted"},
+            bare_editor,
+            qualified_editor_encode,
+            qualified_editor_json,
+            qualified_editor_empty
+        ])
+    );
+    assert_eq!(
+        canonical_main["chunk_imports"],
+        json!([
+            bare_editor,
+            qualified_editor_encode,
+            qualified_editor_json,
+            qualified_editor_empty
+        ])
+    );
+    assert_eq!(
+        canonical_main["import_order"],
+        json!(["kept", "retained", "omitted"])
+    );
+    assert_eq!(
+        canonical_editor["import_order"],
+        json!([ENCODE, JSON, EMPTY])
+    );
 }
 
 fn resolve(opts: FixtureOpts<'_>, subset: Option<Value>) -> (CommandResult, Option<Value>) {
