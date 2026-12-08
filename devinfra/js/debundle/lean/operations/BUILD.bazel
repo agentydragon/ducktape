@@ -102,7 +102,7 @@ js_test(
     ],
     entry_point = "writable_intrinsic_test.mjs",
     env = {
-        "FIXTURE": "direct",
+        "FIXTURES": "direct",
         "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
     },
 )
@@ -110,16 +110,17 @@ js_test(
 js_test(
     name = "writable_intrinsic_snapshot_test",
     data = [
+        "fixtures/writable_intrinsic/alias/entry.mjs",
+        "fixtures/writable_intrinsic/alias/operations.json",
         "fixtures/writable_intrinsic/snapshot/entry.mjs",
         "fixtures/writable_intrinsic/snapshot/operations.json",
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "writable_intrinsic_test.mjs",
     env = {
-        "FIXTURE": "snapshot",
+        "FIXTURES": "snapshot,alias",
         "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
     },
-    tags = ["manual"],  # Remove once the publication regression passes.
 )
 
 js_test(

@@ -893,6 +893,13 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
         check(Array.prototype.constructor === Array && Array[Symbol.species] === Array &&
             Array.prototype === Object.getPrototypeOf([]) &&
             typeof Object.getOwnPropertyDescriptor(Array.prototype, "at")?.value === "function", "Array intrinsics");
+        for (const [owner, keys] of [[Math, ["min", "max", "clz32", "random"]], [String, ["fromCharCode"]]]) {
+            for (const key of keys) {
+                const d = Object.getOwnPropertyDescriptor(owner, key);
+                check(typeof d?.value === "function" && d.writable && !d.enumerable && d.configurable,
+                    owner === Math ? "Math." + key : "String." + key);
+            }
+        }
         check(typeof Element === "function" && Element === window.Element &&
             typeof Object.getOwnPropertyDescriptor(Element.prototype, "replaceChildren")?.value === "function",
             "Element.prototype.replaceChildren");

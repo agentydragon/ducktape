@@ -1127,7 +1127,7 @@ private def finishProjected {promises : List HostPromise} {source candidate : Pr
 
 /-- Check the complete linked schedules. Callers checking additional public
 interfaces can use the same linker witnesses. -/
-def checkLinkedSchedules (promises : List HostPromise) {source candidate : Program}
+private def checkSchedulesWith (promises : List HostPromise) {source candidate : Program}
     (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
     (recordPivots : Std.HashSet Nat) (exactProjectedSwap := false)
     (incoming : Thunk (Option (IncomingRegions before.ready)) :=
@@ -1234,6 +1234,62 @@ def checkLinkedSchedules (promises : List HostPromise) {source candidate : Progr
       if leftFactory.isNone && rightFactory.isNone then throw reason
       let .ok result := projected (leftFactory.or left) (rightFactory.or right) | throw reason
       return result
+
+/-- A top-level property store or deletion has an explicit receiver. Computed keys
+can overwrite any property for that receiver. -/
+private def propertyMutation? : Expr → Option (Expr × Expr)
+  | .assign (.member base key) _ | .assignOp (.member base key) _ _
+  | .assignLogical (.member base key) _ _ | .update (.member base key) _ _
+  | .delete base key => some (base, key)
+  | _ => none
+
+/-- Source writes cannot justify a stable property snapshot. Track direct bindings
+and aliases by linked cell, independently of their spelling in different modules. -/
+private def writtenReads (promises : List HostPromise) (units : List LinkedUnit) : List HostRef := Id.run do
+  let refs := (HostPromise.premisesFor promises).refs
+  if refs.isEmpty then return []
+  let mut aliases : Std.HashMap Addr String := {}
+  let mut written : List HostRef := []
+  for u in units do
+    let receiver (base : Expr) : Option String := do
+      match base with
+      | .prim (.globalRef name) [] =>
+        let .identity id ← refs.lookup (.binding name) | none
+        return id
+      | .var name => aliases.get? (← u.env.vars.lookup name)
+      | _ => none
+    let some e := (match u.stmt with
+      | .expr e | .decl _ _ e => some e
+      | _ => none) | continue
+    if let .decl _ name _ := u.stmt then
+      if let some id := receiver e then
+        if let some cell := u.env.vars.lookup name then aliases := aliases.insert cell id
+    if let some (base, key) := propertyMutation? e then
+      if let some id := receiver base then
+        let known := match key with | .str text => text.toString? | _ => none
+        for (r, _) in refs do
+          if let .property owner k := r then
+            if owner == id && known.all (· == k) then written := written.insert r
+  return written
+
+/-- Prove the actual schedules with the premises that survive visible source writes.
+A proof using fewer world assumptions also holds under the supplied contract. -/
+def checkLinkedSchedules (promises : List HostPromise) {source candidate : Program}
+    (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
+    (recordPivots : Std.HashSet Nat) (exactProjectedSwap := false)
+    (incoming : Thunk (Option (IncomingRegions before.ready)) :=
+      Thunk.mk fun _ => IncomingRegions.prepare? before.ready)
+    (initial : Thunk (Option (PLift (before.ready = after.ready))) :=
+      Thunk.mk fun _ => StateMatch.probe before.ready after.ready) :
+    Except StructuralRefusal (ScheduleResult promises source candidate) := do
+  let written := writtenReads promises (unitsOf before.linked)
+  if written.isEmpty then
+    return ← checkSchedulesWith promises before after recordPivots exactProjectedSwap incoming initial
+  let ⟨kept, valid⟩ := HostPromise.withoutReads written promises
+  let ⟨level, stops, method, ⟨eq, exports, throws, stopped⟩⟩ ←
+    checkSchedulesWith kept before after recordPivots exactProjectedSwap incoming initial
+  return ⟨level, stops, method, eq.mono valid, exports,
+    fun w hw => throws w (valid w hw), fun h => (stopped h).mono valid⟩
 
 def checkStructuralSchedule (promises : List HostPromise) (source candidate : Program)
     (recordPivots : Std.HashSet Nat) (exactProjectedSwap := false) :

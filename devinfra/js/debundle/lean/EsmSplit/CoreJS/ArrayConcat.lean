@@ -67,7 +67,7 @@ def resumeConcat (concat : Concat) (stage : Stage) (value : WVal) : Next :=
   | .brand receiver, .prim (.bool true) =>
     (.get receiver (.prim (.str "constructor")), some (.concat concat .constructor))
   | .brand _, _ => (.unknown "Array.concat requires an ordinary array receiver", none)
-  | .constructor, .host "Array.prototype.constructor" | .constructor, .host IntrinsicName.array
+  | .constructor, .host IntrinsicName.array
   | .constructor, .prim .undef => nextSource concat
   | .constructor, _ => (.unknown "Array.concat requires the intrinsic array species", none)
   | .spreadable source, .prim (.bool true) =>

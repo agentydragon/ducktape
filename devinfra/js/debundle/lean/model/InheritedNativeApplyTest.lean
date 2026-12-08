@@ -7,9 +7,10 @@ private def host (observedApply : Option HostValue) : World :=
     hostRef := fun
       | .binding "Object", state => some (.identity "%Object%", state)
       | .binding "String", state => some (.identity "String", state)
+      | .property "String" "fromCharCode", state => some (.identity "%String.fromCharCode%", state)
       | .property "%Object%" "assign", state => some (.identity "%Object.assign%", state)
       | .property "%Object.assign%" "apply", state
-      | .property "String.fromCharCode" "apply", state => observedApply.map (·, state)
+      | .property "%String.fromCharCode%" "apply", state => observedApply.map (·, state)
       | _, _ => none }
 
 private def read (binding member : String) : Expr :=
@@ -33,7 +34,7 @@ private def afterUpdate (w : World) (update : Val → M w Unit) : IO (State w) :
 
 private def checkReads {w : World} (state : State w) (expected : String → Except UnknownReason Val) : IO Unit := do
   let reads := [("%Object.assign%", read "Object" "assign"),
-    ("String.fromCharCode", read "String" "fromCharCode")]
+    ("%String.fromCharCode%", read "String" "fromCharCode")]
   for (owner, expr) in reads do
     match expected owner, eval expr state with
     | .ok value, .ok observed _ =>

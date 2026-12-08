@@ -9,9 +9,9 @@ const fixture = path.join(import.meta.dirname, "fixtures", "host_profile");
 const entry = path.join(fixture, "entry.mjs");
 const original = observeModule(path.join(fixture, "consumer.mjs"));
 
-function run(flags, operations, expectedExit) {
+function run(flags, operations, expectedExit, source = entry) {
   const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "host-profile-")), "out");
-  const result = spawnSync(process.env.OPERATIONS, [...flags, entry, operations, out], { encoding: "utf8" });
+  const result = spawnSync(process.env.OPERATIONS, [...flags, source, operations, out], { encoding: "utf8" });
   assert.ifError(result.error);
   assert.equal(result.status, expectedExit, result.stdout + result.stderr);
   return { verdict: JSON.parse(result.stdout), out };
@@ -94,3 +94,16 @@ for (const [name, flags, reason] of [
     assert.match(verdict.reason, reason);
   });
 }
+
+test("the inherited and global Array constructors dispatch identically", () => {
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "array-identity-"));
+  const source = path.join(dir, "entry.mjs");
+  writeFileSync(
+    source,
+    "const marker = 1; export const result = [Array(2).length, [].constructor(2).length, [].constructor === Array];"
+  );
+  const { verdict, out } = run(["--host-promise", "ecmascript"], operationsFile(0, "marker.mjs"), 0, source);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.deepEqual(observeModule(source).exports.result, [2, 2, true]);
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(source));
+});
