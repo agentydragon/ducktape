@@ -102,7 +102,12 @@ func runServer(args []string) int {
 	healthService := health.NewServer()
 	healthService.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
 	healthpb.RegisterHealthServer(rpc, healthService)
-	shim := codexshim.Handler{Server: core, Limits: limits.Codex, ShellName: *shellName, ShellPath: *shellPath}
+	shim := codexshim.Handler{Server: core, Limits: limits.Codex}
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "shell-name" || f.Name == "shell-path" {
+			shim.ShellName, shim.ShellPath = *shellName, *shellPath
+		}
+	})
 	web := &http.Server{Handler: h2c.NewHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.ProtoMajor == 2 && strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc") {
 			rpc.ServeHTTP(w, r)
