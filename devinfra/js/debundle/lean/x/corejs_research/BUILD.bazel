@@ -1175,6 +1175,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_primitive_await",
     srcs = ["CoreJSResearch/PrimitiveAwait.lean"],
+    module_system = True,
     deps = [
         ":corejs_turn",
         "//devinfra/js/debundle/lean:corejs_async_prefix",
