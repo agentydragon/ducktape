@@ -562,6 +562,7 @@ lean_library(
 lean_library(
     name = "corejs_structural_refusal",
     srcs = ["EsmSplit/CoreJS/StructuralRefusal.lean"],
+    module_system = True,
     deps = [
         ":corejs_host_promise",
         ":corejs_reachability",
@@ -893,6 +894,7 @@ lean_library(
 lean_library(
     name = "corejs_stable_intrinsic",
     srcs = ["EsmSplit/CoreJS/StableIntrinsic.lean"],
+    module_system = True,
     deps = [":corejs_stable_intrinsic_descriptor"],
 )
 
@@ -913,12 +915,14 @@ lean_library(
 lean_library(
     name = "corejs_window_premises",
     srcs = ["EsmSplit/CoreJS/WindowPremises.lean"],
+    module_system = True,
     deps = [":corejs_ecmascript_premises"],
 )
 
 lean_library(
     name = "corejs_host_promise",
     srcs = ["EsmSplit/CoreJS/HostPromise.lean"],
+    module_system = True,
     deps = [
         ":corejs_ecmascript_premises",
         ":corejs_stable_intrinsic",
