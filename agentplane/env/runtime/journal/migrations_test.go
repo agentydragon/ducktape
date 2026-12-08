@@ -25,8 +25,8 @@ func TestJournalBaselineCreatesFinalSchema(t *testing.T) {
 	if err := db.QueryRowContext(t.Context(), "SELECT max(version_id) FROM "+journalMigrationTableName).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 5 {
-		t.Fatalf("journal version = %d, want 5", version)
+	if version != 7 {
+		t.Fatalf("journal version = %d, want 7", version)
 	}
 	for _, table := range []string{"event_entry", "command", "native_request", "native_request_command", "checkpoint", "seal"} {
 		var found int
@@ -91,7 +91,7 @@ func TestJournalBaselineAdoptsVersionThreeAndKeepsEvidence(t *testing.T) {
 	if err := adopted.conn.QueryRowContext(t.Context(), "SELECT max(version_id) FROM "+journalMigrationTableName).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 5 {
+	if version != 7 {
 		t.Fatalf("adopted version = %d", version)
 	}
 	for version := 1; version <= 3; version++ {
@@ -216,6 +216,12 @@ func setVersionFourSchema(t *testing.T, db *sql.DB) {
 	defer tx.Rollback()
 	// Reconstruct the pre-checkpoint schema before exercising its migration.
 	for _, statement := range []string{
+		"DROP INDEX IF EXISTS event_entry_kind_cursor",
+		"ALTER TABLE event_entry DROP COLUMN kind",
+		"ALTER TABLE event_entry DROP COLUMN timestamp_seconds",
+		"ALTER TABLE event_entry DROP COLUMN timestamp_nanos",
+		"ALTER TABLE event_entry DROP COLUMN metadata",
+		"ALTER TABLE event_entry DROP COLUMN details",
 		"DROP TABLE harness_failure_backfill",
 		"ALTER TABLE checkpoint DROP COLUMN harness_failure_cursor",
 		"ALTER TABLE checkpoint DROP COLUMN harness_failure_through_cursor",
@@ -224,7 +230,7 @@ func setVersionFourSchema(t *testing.T, db *sql.DB) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := tx.ExecContext(t.Context(), "DELETE FROM "+journalMigrationTableName+" WHERE version_id = 5"); err != nil {
+	if _, err := tx.ExecContext(t.Context(), "DELETE FROM "+journalMigrationTableName+" WHERE version_id IN (5, 6, 7)"); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Commit(); err != nil {
