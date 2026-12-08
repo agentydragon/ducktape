@@ -296,8 +296,8 @@ theorem completionChecked_sound {promises : List HostPromise} {ready : State Wor
       obtain ⟨v, hv⟩ := eventually w hw n pivot.env (by omega)
       have eval : evalExpr n pivot.env e { t with region := pivot.id + 1 } =
           .ok v { t with region := pivot.id + 1 } := by
-        have h := congrArg (fun m : M w Val => m { t with region := pivot.id + 1 }) hv
-        simpa using h
+        rw [hv]
+        rfl
       rw [hs]
       obtain ⟨f, u, run, _⟩ := decl_finish eval (sized t ht) (Extends.refl _)
         (declChecked_ready decl (t := { t with region := pivot.id + 1 }) ht.2.2.1)
