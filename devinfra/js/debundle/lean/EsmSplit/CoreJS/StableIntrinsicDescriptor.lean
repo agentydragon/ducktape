@@ -55,8 +55,8 @@ def objectDefineProperty : StableIntrinsic :=
     ⟨"defineProperty", .identity "%Object.defineProperty%"⟩⟩
 
 def objectDefineProperties : StableIntrinsic :=
-  ⟨"Object.defineProperties", "Object", IntrinsicName.object, "defineProperties",
-    .identity IntrinsicName.objectDefineProperties⟩
+  ⟨"Object.defineProperties", ⟨"Object", .object⟩,
+    ⟨"defineProperties", .identity IntrinsicName.objectDefineProperties⟩⟩
 
 /-- Parse exactly the production contracts used by certification. The returned
 premises are still enforced by the caller when selecting a proof strategy. -/
