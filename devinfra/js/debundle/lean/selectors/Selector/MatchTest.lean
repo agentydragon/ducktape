@@ -1,4 +1,8 @@
+module
+
 import Selector.Match
+
+public section
 
 open Selector.Match Selector.Alpha Selector.Align
 
@@ -68,3 +72,5 @@ def main : IO Unit := do
   let mismatched ← IO.ofExcept (matchWindow #[refPattern, refPattern]
     #[.identifier .reference "x", .identifier .reference "y"] .alpha { free := ["shared"] })
   check (mismatched.isNone) "matching window did not preserve shared identifier correspondence"
+
+end
