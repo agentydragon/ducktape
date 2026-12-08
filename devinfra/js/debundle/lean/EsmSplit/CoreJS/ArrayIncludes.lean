@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Value
+module
+
+public import EsmSplit.CoreJS.Value
+
+@[expose] public section
 
 /-! The observable traversal performed by `Array.prototype.includes` on a
 modeled Array. Each indexed read is a `Get`, so a hole can be supplied by the
@@ -24,9 +28,9 @@ def start (receiver : WVal) (args : List WVal) : Option Next := do
   let traversal : Traversal := { receiver, search, length := 0, index := 0 }
   return (.call (.host IntrinsicName.arrayIsArray) (.prim .undef) [receiver], some (.brand traversal))
 
-private def indexKey (index : Nat) : WVal := .prim (.str (toString index))
+def indexKey (index : Nat) : WVal := .prim (.str (toString index))
 
-private def next (traversal : Traversal) : Next :=
+def next (traversal : Traversal) : Next :=
   if traversal.index < traversal.length then
     (.get traversal.receiver (indexKey traversal.index), some (.item traversal))
   else
@@ -34,7 +38,7 @@ private def next (traversal : Traversal) : Next :=
 
 /-- SameValueZero for primitives and canonical CoreJS object handles. Host and
 error identities are opaque, so comparing them remains unsupported. -/
-private def sameValueZero : WVal → WVal → Option Bool
+def sameValueZero : WVal → WVal → Option Bool
   | .prim a, .prim b => some (a.sameValueZero b)
   | .handle a, .handle b => some (a == b)
   | .prim _, .handle _ | .handle _, .prim _ => some false
@@ -60,3 +64,5 @@ def resume (pending : Pending) (result : Told) : Next :=
   | _, _ => (.unknown "unexpected Array.includes observation", none)
 
 end CoreJS.ArrayIncludes
+
+end
