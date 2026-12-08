@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.Frame
-import EsmSplit.CoreJS.HostPromise
+module
+
+public import EsmSplit.CoreJS.Frame
+public import EsmSplit.CoreJS.HostPromise
+
+@[expose] public section
 
 namespace CoreJS
 
@@ -68,3 +72,5 @@ theorem intrinsicSet_extends {w : World} {n : Nat} {env : Env} {args : List Expr
       exact allocated _ allocates
 
 end CoreJS
+
+end
