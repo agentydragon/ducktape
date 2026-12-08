@@ -701,6 +701,7 @@ lean_library(
 lean_library(
     name = "corejs_binding_footprint",
     srcs = ["EsmSplit/CoreJS/BindingFootprint.lean"],
+    module_system = True,
     deps = [
         ":corejs_binding_certificate",
         ":corejs_cell_footprint",
@@ -737,6 +738,7 @@ lean_library(
 lean_library(
     name = "corejs_state_match",
     srcs = ["EsmSplit/CoreJS/StateMatch.lean"],
+    module_system = True,
     deps = [
         ":corejs_syntax_match",
         ":corejs_value",
@@ -746,6 +748,7 @@ lean_library(
 lean_library(
     name = "corejs_deployment_placement",
     srcs = ["EsmSplit/CoreJS/DeploymentPlacement.lean"],
+    module_system = True,
     deps = [
         ":corejs_syntax",
         ":module_path",
@@ -918,6 +921,7 @@ executable_test(
 lean_library(
     name = "corejs_record_origin",
     srcs = ["EsmSplit/CoreJS/RecordOrigin.lean"],
+    module_system = True,
     deps = [
         ":corejs_class_origin",
         ":corejs_literal_value",

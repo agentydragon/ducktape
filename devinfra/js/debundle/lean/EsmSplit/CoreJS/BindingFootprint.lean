@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.BindingCertificate
-import EsmSplit.CoreJS.CellFootprint
+module
+
+public import EsmSplit.CoreJS.BindingCertificate
+public import EsmSplit.CoreJS.CellFootprint
+
+@[expose] public section
 
 /-!
 # Semantic binding footprints for the certified syntax
@@ -457,3 +461,5 @@ theorem Stmt.bindingFootprint {W : World} {s : Stmt} {summary : BindingSummary}
   | _ => simp [Stmt.bindingSummary] at hs
 
 end CoreJS
+
+end

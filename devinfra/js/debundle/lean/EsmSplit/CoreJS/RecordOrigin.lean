@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.ClassOrigin
-import EsmSplit.CoreJS.LiteralValue
+module
+
+public import EsmSplit.CoreJS.ClassOrigin
+public import EsmSplit.CoreJS.LiteralValue
+
+@[expose] public section
 
 /-! # Own data descriptors established by a fresh record literal
 
@@ -290,3 +294,5 @@ theorem ValueOrigin.recordFields {s : State W} (fs : List (String × Expr))
 end RecordOrigin
 
 end CoreJS
+
+end
