@@ -1009,6 +1009,33 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_initializer_output",
+    testonly = False,
+    srcs = ["Operations/InitializerOutput.lean"],
+    deps = [
+        ":operations_graph",
+        ":operations_rename",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
+        "//devinfra/js/debundle/lean:corejs_link_world",
+        "//devinfra/js/debundle/lean:corejs_linked_initializer",
+        "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_syntax_match",
+        "//devinfra/js/debundle/lean:estree_units",
+        "//devinfra/js/debundle/lean/native_js:resolve",
+    ],
+)
+
+executable_test(
+    name = "operations_initializer_output_test",
+    src = "Operations/InitializerOutputTest.lean",
+    deps = [
+        ":operations_graph",
+        ":operations_initializer_output",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+lean_library(
     name = "operations_graph_trace",
     testonly = False,
     srcs = ["Operations/GraphTrace.lean"],
