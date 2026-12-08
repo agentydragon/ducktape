@@ -1199,7 +1199,11 @@ executable_test(
 executable_test(
     name = "operations_move_test",
     src = "Operations/MoveTest.lean",
-    deps = [":operations_move"],
+    deps = [
+        ":operations_graph_trace",
+        ":operations_move",
+        "//devinfra/js/debundle/lean:corejs_intrinsic_initializer",
+    ],
 )
 
 lean_library(

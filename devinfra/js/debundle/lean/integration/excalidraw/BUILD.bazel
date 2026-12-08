@@ -671,6 +671,7 @@ lean_library(
         ":editor_init_certificate",
         ":editor_init_page",
         ":registration_probe",
+        "//devinfra/js/debundle/lean:corejs_intrinsic_initializer",
         "//devinfra/js/debundle/lean:corejs_message_channels",
         "//devinfra/js/debundle/lean:corejs_run",
         "//devinfra/js/debundle/lean/operations:operations_discover",

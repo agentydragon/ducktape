@@ -764,6 +764,14 @@ def check_corejs_startup(
         trace = certificate.copy()
         assert trace.pop("candidateCertifiedNormal", None) is True, "missing certified candidate completion"
         assert trace.pop("candidateReplayMatched", None) is True, "missing candidate replay"
+        sites = trace.pop("collectionSites")
+        assert isinstance(sites, dict)
+        positions = {}
+        for layout in ("original", "candidate"):
+            (site,) = (row for row in sites[layout] if row["module"] == "main.js" and row["ordinal"] == 1560)
+            assert site["constructor"] == "Map"
+            positions[layout] = site["position"]
+        assert positions["candidate"] < positions["original"]
         assert trace == model, "the fully lowered CLI traced a different baseline"
     assert isinstance(startup, dict)
     registrations = startup["registrations"]

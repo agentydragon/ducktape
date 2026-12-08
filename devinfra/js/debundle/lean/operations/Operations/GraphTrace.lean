@@ -38,6 +38,28 @@ def traceUnits (fuel : Nat) (count : Nat) (units : List LinkedUnit) (s : State w
     | .fuel => .stopped count s unit .fuel
     | .violated promise => .stopped count s unit (.violated promise)
 
+/-- A checked replay may use a specialized step at the current site, but it
+must produce the evaluator's exact result, including its complete state.
+Receipts are carried separately; the trace remains usable by the certificate. -/
+def replayUnits {α : Type} (fuel : Nat)
+    (step : (u : LinkedUnit) → (s : State w) → Except String
+      ((r : Res w Flow) ×' Option α × PLift (runUnit fuel u.env u.id u.stmt s = r)))
+    (count : Nat) (units : List LinkedUnit) (s : State w) (sites : Array (Nat × α)) :
+    Except String ((r : GraphTrace w) ×' Array (Nat × α) × PLift (traceUnits fuel count units s = r)) := do
+  match us : units with
+  | [] => return ⟨.normal count s, sites, ⟨by simp [us, traceUnits]⟩⟩
+  | u :: rest =>
+    let ⟨r, site, ⟨eq⟩⟩ ← step u s
+    let sites := site.elim sites (fun a => sites.push (count, a))
+    match result : r with
+    | .ok _ t =>
+      let ⟨out, receipts, ⟨done⟩⟩ ← replayUnits fuel step (count + 1) rest t sites
+      return ⟨out, receipts, ⟨by simpa only [us, traceUnits, eq, result] using done⟩⟩
+    | .unknown why t => return ⟨.stopped count t u (.unknown why.message), sites, ⟨by simp [us, traceUnits, eq, result]⟩⟩
+    | .throw v t => return ⟨.stopped count t u (.threw v), sites, ⟨by simp [us, traceUnits, eq, result]⟩⟩
+    | .fuel => return ⟨.stopped count s u .fuel, sites, ⟨by simp [us, traceUnits, eq, result]⟩⟩
+    | .violated why => return ⟨.stopped count s u (.violated why), sites, ⟨by simp [us, traceUnits, eq, result]⟩⟩
+
 /-- A normal trace counts the complete schedule and has the exact final state
 of the evaluator used in the placement theorem. -/
 theorem traceUnits_normal {fuel start units s count final}

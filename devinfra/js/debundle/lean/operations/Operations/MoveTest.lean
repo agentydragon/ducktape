@@ -1,4 +1,6 @@
 import Operations.Move
+import Operations.GraphTrace
+import EsmSplit.CoreJS.IntrinsicInitializer
 
 namespace EsmSplit.Approaches.Operations
 
@@ -93,6 +95,39 @@ private def opaqueWorld (shouldThrow : Bool) : World where
     | .value (.prim (.bool true)), 1 =>
       (if shouldThrow then .throw (.prim (.str "opaque failure")) else .done (.prim .undef), 2)
     | _, _ => (.unknown "unexpected opaque conversation", state)
+
+/-- The crossed statement either replaces Map or installs an effectful getter
+which still returns Map. The binding is native on entry in both cases. -/
+private def mutableMap (getter : Bool) : World where
+  σ := Nat
+  init := 0
+  step := fun _ _ _ s => (.unknown "unexpected host call", s)
+  talk := fun
+    | .run .., _ => (.done (.prim .undef), 1)
+    | _, s => (.unknown "unexpected conversation", s)
+  hostRef := fun ref s =>
+    if ref == .binding "Map" then
+      if s == 0 then some (.identity "%Map%", s)
+      else if getter then some (.identity "%Map%", s + 1)
+      else some (.identity "replacement", s)
+    else none
+
+private def testCollectionSites : IO Unit := do
+  let p := source [.decl .const "result" CollectionKind.map.newExpr, .opaque 1 [] [] [] .world]
+  for getter in [false, true] do
+    let w := mutableMap getter
+    letI : DecidableEq w.σ := inferInstanceAs (DecidableEq Nat)
+    let native? := fun (k : CollectionKind) (s : w.σ) =>
+      if h : w.hostRef (.binding k.global) s = some (.identity k.identity, s) then some (PLift.up h) else none
+    let .ok linked ready := link p (initialState w p.regions []) | throw (IO.userError "link failed")
+    let units := unitsOf linked
+    let replay := fun us => replayUnits 32 (CollectionKind.replayStep 28 native?) 0 us ready #[]
+    match replay units with
+    | .ok ⟨.normal 2 _, #[(0, 0, "Map")], _⟩ => pure ()
+    | _ => throw (IO.userError "native Map at the first site should pass")
+    match replay units.reverse with
+    | .error "unit 0: cannot discharge the native Map lookup at this site" => pure ()
+    | _ => throw (IO.userError "moving the lookup after the mutation should fail")
 
 private def testRetainedOpaque : IO Unit := do
   let items : List LinkedInput.SourceItem :=
@@ -192,6 +227,7 @@ private def testChangedCachedBindings : IO Unit := do
     throw (IO.userError "candidate link used the cached declarations for different syntax")
 
 def test : IO Unit := do
+  testCollectionSites
   testChangedCachedBindings
   testRegistryAhead
   testReversedStartupImports
