@@ -17,32 +17,32 @@ open Lean (Json JsonNumber)
 
 namespace ESTree.Decode
 
-private inductive PathSegment where
+inductive PathSegment where
   | field (name : String)
   | index (value : Nat)
   deriving Repr
 
-private structure DecodeError where
+structure DecodeError where
   path : Array PathSegment := #[]
   nodeContexts : Array String := #[]
   sourceFile : Option String := none
   message : String
   deriving Repr, Inhabited
 
-private abbrev D := Except DecodeError
+abbrev D := Except DecodeError
 
-private def fail {α : Type} (message : String) : D α := .error { message }
+def fail {α : Type} (message : String) : D α := .error { message }
 
-private def addPathSegment (segment : PathSegment) (error : DecodeError) : DecodeError :=
+def addPathSegment (segment : PathSegment) (error : DecodeError) : DecodeError :=
   { error with path := #[segment] ++ error.path }
 
-private def addNodeContext (node : String) (error : DecodeError) : DecodeError :=
+def addNodeContext (node : String) (error : DecodeError) : DecodeError :=
   if error.path.isEmpty then { error with nodeContexts := #[node] ++ error.nodeContexts } else error
 
-private def addSourceFile (path : String) (error : DecodeError) : DecodeError :=
+def addSourceFile (path : String) (error : DecodeError) : DecodeError :=
   { error with sourceFile := some path }
 
-private def renderError (error : DecodeError) : String := Id.run do
+def renderError (error : DecodeError) : String := Id.run do
   let mut path := ""
   for segment in error.path do
     path := path ++ match segment with
@@ -63,7 +63,7 @@ private def renderError (error : DecodeError) : String := Id.run do
 @[inline] private def inIndex (i : Nat) (x : D α) : D α :=
   x.mapError (addPathSegment (.index i))
 
-private def typeOf (j : Json) : D String := do
+def typeOf (j : Json) : D String := do
   let .obj kvs := j | fail "expected a node object"
   let some (.str t) := kvs.get? "type" | fail "missing node type"
   return t
@@ -78,28 +78,28 @@ private def typeOf (j : Json) : D String := do
 @[inline] private def optional (j : Json) (key : String) : Option Json :=
   (j.getObjVal? key).toOption
 
-private def string (j : Json) (key : String) : D String := do
+def string (j : Json) (key : String) : D String := do
   match ← field j key with
   | .str s => pure s
   | _ => fail s!"field \"{key}\" is not a string"
 
-private def bool (j : Json) (key : String) : D Bool := do
+def bool (j : Json) (key : String) : D Bool := do
   match ← field j key with
   | .bool b => pure b
   | _ => fail s!"field \"{key}\" is not a boolean"
 
-private def array (j : Json) (key : String) : D (Array Json) := do
+def array (j : Json) (key : String) : D (Array Json) := do
   match ← field j key with
   | .arr a => pure a
   | _ => fail s!"field \"{key}\" is not an array"
 
-private def optString (j : Json) (key : String) : D (Option String) :=
+def optString (j : Json) (key : String) : D (Option String) :=
   match optional j key with
   | none => pure none
   | some (.str s) => pure (some s)
   | some _ => fail s!"field \"{key}\" is not a string"
 
-private def optNat (j : Json) (key : String) : D (Option Nat) :=
+def optNat (j : Json) (key : String) : D (Option Nat) :=
   match optional j key with
   | none => pure none
   | some v => (some <$> v.getNat?).mapError fun _ =>
@@ -124,13 +124,13 @@ private def optNat (j : Json) (key : String) : D (Option Nat) :=
   let v ← field j key
   inField key (f v)
 
-private def span (j : Json) : D (Option Span) := do
+def span (j : Json) : D (Option Span) := do
   match ← optNat j "start", ← optNat j "end" with
   | some start, some stop => pure (some ⟨start, stop⟩)
   | none, none => pure none
   | _, _ => fail "a node has only one of \"start\" and \"end\""
 
-private def identifier (j : Json) : D Identifier := do
+def identifier (j : Json) : D Identifier := do
   let t ← typeOf j
   unless t == "Identifier" do fail s!"expected an Identifier, found {t}"
   let binding ←
@@ -148,12 +148,12 @@ private def identifier (j : Json) : D Identifier := do
     | some _ => fail "Identifier: field \"d\" is not 1"
   return { name := ← string j "name", binding, binder := ← optNat j "b", declares }
 
-private def privateName (j : Json) : D String := do
+def privateName (j : Json) : D String := do
   let t ← typeOf j
   unless t == "PrivateIdentifier" do fail s!"expected a PrivateIdentifier, found {t}"
   string j "name"
 
-private def literal (j : Json) : D Literal := do
+def literal (j : Json) : D Literal := do
   let t ← typeOf j
   unless t == "Literal" do fail s!"expected a Literal, found {t}"
   let value ←
@@ -172,7 +172,7 @@ private def literal (j : Json) : D Literal := do
     | some r => inField "regex" do pure (some ⟨← string r "pattern", ← string r "flags"⟩)
   return { key, raw := ← optString j "raw", value, regex, bigint := ← optString j "bigint" }
 
-private def templateElement (j : Json) : D TemplateElement := do
+def templateElement (j : Json) : D TemplateElement := do
   let t ← typeOf j
   unless t == "TemplateElement" do fail s!"expected a TemplateElement, found {t}"
   let value ← field j "value"
@@ -191,12 +191,12 @@ private def templateElement (j : Json) : D TemplateElement := do
     raw := ← inField "value" (string value "raw"), cooked, tail := ← bool j "tail",
     cookedWellFormed := ← flag "cookedWellFormed", rawWellFormed := ← flag "rawWellFormed" }
 
-private def unaryOperator : String → D UnaryOperator
+def unaryOperator : String → D UnaryOperator
   | "-" => pure .minus | "+" => pure .plus | "!" => pure .not | "~" => pure .bitNot
   | "typeof" => pure .typeof | "void" => pure .void | "delete" => pure .delete
   | op => fail s!"unknown unary operator {op}"
 
-private def binaryOperator : String → D BinaryOperator
+def binaryOperator : String → D BinaryOperator
   | "==" => pure .eq | "!=" => pure .ne | "===" => pure .strictEq | "!==" => pure .strictNe
   | "<" => pure .lt | "<=" => pure .le | ">" => pure .gt | ">=" => pure .ge
   | "<<" => pure .shl | ">>" => pure .shr | ">>>" => pure .ushr
@@ -205,11 +205,11 @@ private def binaryOperator : String → D BinaryOperator
   | "in" => pure .in_ | "instanceof" => pure .instanceof
   | op => fail s!"unknown binary operator {op}"
 
-private def logicalOperator : String → D LogicalOperator
+def logicalOperator : String → D LogicalOperator
   | "||" => pure .or | "&&" => pure .and | "??" => pure .nullish
   | op => fail s!"unknown logical operator {op}"
 
-private def assignmentOperator (op : String) : D AssignmentOperator := do
+def assignmentOperator (op : String) : D AssignmentOperator := do
   if op == "=" then return .assign
   let some base := op.dropSuffix? "=" | fail s!"unknown assignment operator {op}"
   let base := base.toString
@@ -221,25 +221,25 @@ private def assignmentOperator (op : String) : D AssignmentOperator := do
     return .binary b
   | .error _ => fail s!"unknown assignment operator {op}"
 
-private def variableKind : String → D VariableKind
+def variableKind : String → D VariableKind
   | "var" => pure .var | "let" => pure .let_ | "const" => pure .const
   | "using" => pure .using | "await using" => pure .awaitUsing
   | k => fail s!"unknown declaration kind {k}"
 
 /-- A module request or a quoted import or export name. -/
-private def stringLiteral (j : Json) : D Literal := do
+def stringLiteral (j : Json) : D Literal := do
   let l ← literal j
   if l.string?.isNone then fail "expected a string literal"
   return l
 
-private def moduleExportName (j : Json) : D ModuleExportName := do
+def moduleExportName (j : Json) : D ModuleExportName := do
   match ← typeOf j with
   | "Identifier" => .identifier <$> identifier j
   | "Literal" => .string <$> stringLiteral j
   | t => fail s!"expected an Identifier or a string Literal, found {t}"
 
 /-- Every identifier below a node, in field-name order. -/
-private partial def identifiersBelow (j : Json) (acc : Array Identifier) : D (Array Identifier) := do
+partial def identifiersBelow (j : Json) (acc : Array Identifier) : D (Array Identifier) := do
   match j with
   | .obj kvs =>
     if kvs.get? "type" == some (.str "Identifier") then return acc.push (← identifier j)
@@ -247,16 +247,16 @@ private partial def identifiersBelow (j : Json) (acc : Array Identifier) : D (Ar
   | .arr items => items.foldlM (fun acc v => identifiersBelow v acc) acc
   | _ => pure acc
 
-private def unknownParts (j : Json) : D (Option Span × Array Identifier) := do
+def unknownParts (j : Json) : D (Option Span × Array Identifier) := do
   return (← span j, ← identifiersBelow j #[])
 
 mutual
 
-private partial def expr (j : Json) : D Expr := do
+partial def expr (j : Json) : D Expr := do
   let t ← typeOf j
   (exprOf t j).mapError (addNodeContext t)
 
-private partial def exprOf (t : String) (j : Json) : D Expr := do
+partial def exprOf (t : String) (j : Json) : D Expr := do
   match t with
   | "Identifier" => .identifier <$> identifier j
   | "Literal" => .literal <$> literal j
@@ -324,12 +324,12 @@ private partial def exprOf (t : String) (j : Json) : D Expr := do
     let (s, ids) ← unknownParts j
     return .unknown t s ids
 
-private partial def element (j : Json) : D Element := do
+partial def element (j : Json) : D Element := do
   if (← typeOf j) == "SpreadElement" then
     return .spread (← child j "argument" expr)
   .expr <$> expr j
 
-private partial def member (j : Json) : D MemberExpression := do
+partial def member (j : Json) : D MemberExpression := do
   let computed ← bool j "computed"
   let p ← field j "property"
   let property ←
@@ -343,7 +343,7 @@ private partial def member (j : Json) : D MemberExpression := do
         | t => fail s!"expected a member name, found {t}"
   return { object := ← child j "object" expr, property, optional := ← bool j "optional" }
 
-private partial def propertyKey (j : Json) : D PropertyKey := do
+partial def propertyKey (j : Json) : D PropertyKey := do
   let computed ← bool j "computed"
   let k ← field j "key"
   inField "key" do
@@ -356,7 +356,7 @@ private partial def propertyKey (j : Json) : D PropertyKey := do
       | "PrivateIdentifier" => .privateName <$> privateName k
       | t => fail s!"expected a property name, found {t}"
 
-private partial def objectMember (j : Json) : D ObjectMember := do
+partial def objectMember (j : Json) : D ObjectMember := do
   match ← typeOf j with
   | "SpreadElement" => .spread <$> child j "argument" expr
   | "Property" =>
@@ -371,12 +371,12 @@ private partial def objectMember (j : Json) : D ObjectMember := do
       method := ← bool j "method", shorthand := ← bool j "shorthand" }
   | t => fail s!"expected a Property or a SpreadElement, found {t}"
 
-private partial def templateLiteral (j : Json) : D TemplateLiteral := do
+partial def templateLiteral (j : Json) : D TemplateLiteral := do
   let t ← typeOf j
   unless t == "TemplateLiteral" do fail s!"expected a TemplateLiteral, found {t}"
   return { quasis := ← elements j "quasis" templateElement, expressions := ← elements j "expressions" expr }
 
-private partial def function_ (j : Json) : D Function := do
+partial def function_ (j : Json) : D Function := do
   let expression ← bool j "expression"
   let b ← field j "body"
   let body ←
@@ -393,12 +393,12 @@ private partial def function_ (j : Json) : D Function := do
     generator := ← bool j "generator", async := ← bool j "async", opaqueCaptures }
 
 /-- The statements of a `BlockStatement`. -/
-private partial def block (j : Json) : D (Array Stmt) := do
+partial def block (j : Json) : D (Array Stmt) := do
   let t ← typeOf j
   unless t == "BlockStatement" do fail s!"expected a BlockStatement, found {t}"
   elements j "body" stmt
 
-private partial def class_ (j : Json) : D Class := do
+partial def class_ (j : Json) : D Class := do
   let b ← field j "body"
   let body ←
     inField "body" do
@@ -407,7 +407,7 @@ private partial def class_ (j : Json) : D Class := do
       elements b "body" classMember
   return { span := ← span j, id := ← nullable j "id" identifier, superClass := ← nullable j "superClass" expr, body }
 
-private partial def classMember (j : Json) : D ClassMember := do
+partial def classMember (j : Json) : D ClassMember := do
   let t ← typeOf j
   let member : D ClassMember :=
     match t with
@@ -431,7 +431,7 @@ private partial def classMember (j : Json) : D ClassMember := do
     | _ => fail "expected a class member"
   member.mapError (addNodeContext t)
 
-private partial def pattern (j : Json) : D Pattern := do
+partial def pattern (j : Json) : D Pattern := do
   let t ← typeOf j
   let p : D Pattern :=
     match t with
@@ -445,7 +445,7 @@ private partial def pattern (j : Json) : D Pattern := do
     | _ => fail "not a pattern"
   p.mapError (addNodeContext t)
 
-private partial def patternProperty (j : Json) : D PatternProperty := do
+partial def patternProperty (j : Json) : D PatternProperty := do
   match ← typeOf j with
   | "RestElement" => .rest <$> child j "argument" pattern
   | "Property" =>
@@ -454,7 +454,7 @@ private partial def patternProperty (j : Json) : D PatternProperty := do
     return .property (← propertyKey j) (← child j "value" pattern) (← bool j "shorthand")
   | t => fail s!"expected a Property or a RestElement, found {t}"
 
-private partial def variableDeclaration (j : Json) : D VariableDeclaration := do
+partial def variableDeclaration (j : Json) : D VariableDeclaration := do
   let t ← typeOf j
   unless t == "VariableDeclaration" do fail s!"expected a VariableDeclaration, found {t}"
   return {
@@ -465,23 +465,23 @@ private partial def variableDeclaration (j : Json) : D VariableDeclaration := do
       return { span := ← span d, id := ← child d "id" pattern, init := ← nullable d "init" expr } }
 
 /-- A `VariableDeclaration`, `FunctionDeclaration` or `ClassDeclaration`, if `j` is one. -/
-private partial def declaration? (t : String) (j : Json) : Option (D Declaration) :=
+partial def declaration? (t : String) (j : Json) : Option (D Declaration) :=
   match t with
   | "VariableDeclaration" => some (.variable <$> variableDeclaration j)
   | "FunctionDeclaration" => some (.function_ <$> function_ j)
   | "ClassDeclaration" => some (.class_ <$> class_ j)
   | _ => none
 
-private partial def declaration (j : Json) : D Declaration := do
+partial def declaration (j : Json) : D Declaration := do
   let t ← typeOf j
   let some d := declaration? t j | fail s!"expected a declaration, found {t}"
   d.mapError (addNodeContext t)
 
-private partial def stmt (j : Json) : D Stmt := do
+partial def stmt (j : Json) : D Stmt := do
   let t ← typeOf j
   (stmtOf t j).mapError (addNodeContext t)
 
-private partial def stmtOf (t : String) (j : Json) : D Stmt := do
+partial def stmtOf (t : String) (j : Json) : D Stmt := do
   if let some d := declaration? t j then return .declaration (← d)
   match t with
   | "ExpressionStatement" => return .expression (← child j "expression" expr) (← optString j "directive")
@@ -526,27 +526,27 @@ private partial def stmtOf (t : String) (j : Json) : D Stmt := do
     let (s, ids) ← unknownParts j
     return .unknown t s ids
 
-private partial def forLeft (j : Json) : D ForLeft := do
+partial def forLeft (j : Json) : D ForLeft := do
   if (← typeOf j) == "VariableDeclaration" then
     return .variable (← variableDeclaration j)
   .pattern <$> pattern j
 
 end
 
-private def attributes (j : Json) : D (Array ImportAttribute) :=
+def attributes (j : Json) : D (Array ImportAttribute) :=
   elements j "attributes" fun a => do
     let t ← typeOf a
     unless t == "ImportAttribute" do fail s!"expected an ImportAttribute, found {t}"
     return { key := ← child a "key" moduleExportName, value := ← child a "value" literal }
 
-private def importSpecifier (j : Json) : D ImportSpecifier := do
+def importSpecifier (j : Json) : D ImportSpecifier := do
   match ← typeOf j with
   | "ImportDefaultSpecifier" => .default <$> child j "local" identifier
   | "ImportNamespaceSpecifier" => .namespace <$> child j "local" identifier
   | "ImportSpecifier" => return .named (← child j "imported" moduleExportName) (← child j "local" identifier)
   | t => fail s!"expected an import specifier, found {t}"
 
-private def moduleItemOf (t : String) (j : Json) : D ModuleItem := do
+def moduleItemOf (t : String) (j : Json) : D ModuleItem := do
   match t with
   | "ImportDeclaration" =>
     return .import_ {

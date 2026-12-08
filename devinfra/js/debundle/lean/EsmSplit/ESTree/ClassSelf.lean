@@ -19,7 +19,7 @@ binders are those of the name's references there, less those of its declarations
 
 namespace ESTree.ClassSelf
 
-private partial def patternIds : Pattern → Array Identifier
+partial def patternIds : Pattern → Array Identifier
   | .identifier id => #[id]
   | .object properties => properties.flatMap fun
     | .property _ value _ => patternIds value
@@ -30,7 +30,7 @@ private partial def patternIds : Pattern → Array Identifier
   | .member _ => #[]
 
 /-- The identifiers that declare a binding at `node` itself. -/
-private def declaredAt : Node → Array Identifier
+def declaredAt : Node → Array Identifier
   | .declarator d => patternIds d.id
   | .stmt (.declaration (.function_ f)) | .expr (.function_ f) | .expr (.arrow f) =>
     f.id.toArray ++ f.params.flatMap patternIds
@@ -39,7 +39,7 @@ private def declaredAt : Node → Array Identifier
   | _ => #[]
 
 /-- Add the nested binders that references and declarations of `name` below `node` use. -/
-private partial def binders (name : String) (node : Node) (found : Std.HashSet Nat × Std.HashSet Nat) :
+partial def binders (name : String) (node : Node) (found : Std.HashSet Nat × Std.HashSet Nat) :
     Std.HashSet Nat × Std.HashSet Nat :=
   let (refs, decls) := found
   let decls := (declaredAt node).foldl (init := decls) fun decls id =>
@@ -50,7 +50,7 @@ private partial def binders (name : String) (node : Node) (found : Std.HashSet N
     | _ => refs
   node.children.foldl (init := (refs, decls)) fun found child => binders name child found
 
-private def declaredClass : ModuleItem → Option Class
+def declaredClass : ModuleItem → Option Class
   | .statement (.declaration (.class_ c)) | .exportNamed { declaration := some (.class_ c), .. }
   | .exportDefault (.class_ c) => some c
   | _ => none
