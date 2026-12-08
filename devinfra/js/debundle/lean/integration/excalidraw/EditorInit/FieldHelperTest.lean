@@ -13,8 +13,8 @@ private def world (stop : Option Nat) : World where
   init := []
   step := fun fn _ _ s => (.unknown s!"unexpected host call {fn}", s)
   hostRef := fun
-    | .binding "Object", s => some (.identity "intrinsic.Object", s)
-    | .property "intrinsic.Object" "defineProperty", s => some (.identity "capturedFunction", "capture" :: s)
+    | .binding "Object", s => some (.identity "%Object%", s)
+    | .property "%Object%" "defineProperty", s => some (.identity "capturedFunction", "capture" :: s)
     | _, _ => none
   talk := fun
     | .run id 0 _ _ _ false, s =>

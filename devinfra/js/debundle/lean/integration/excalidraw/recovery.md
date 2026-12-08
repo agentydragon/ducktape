@@ -139,7 +139,7 @@ unrelated declaration fails the local-allocation check. Concrete linked
 execution under the browser-page profile reaches “host value window.WeakMap
 is constructed”.
 
-Under `--host-promise standard-globals`, the implied fact `unreplaced-WeakMap`
+Under `--host-promise ecmascript`, the implied fact `unreplaced-WeakMap`
 makes the binding read return `%WeakMap%` without effects. The zero-argument
 construct with that same new target allocates an empty object with the
 intrinsic prototype, and the pivot check accepts the declaration

@@ -1,3 +1,5 @@
+import EsmSplit.CoreJS.ECMAScriptPremises
+import EsmSplit.CoreJS.WindowPremises
 import EsmSplit.CoreJS.StableIntrinsic
 import EsmSplit.CoreJS.ThrowEquivalent
 
@@ -5,8 +7,8 @@ import EsmSplit.CoreJS.ThrowEquivalent
 # Host promises
 
 A host promise is one named assumption about the host. All promises are in one
-flat list. A bundle such as `standard-globals` is a promise too: it stands for
-the promises it implies. A run assumes the promises it is given
+flat list. A group such as `ecmascript` states its world observations directly.
+Those rows may also establish facts used by individual checker rules. A run assumes the promises it is given
 (`--host-promise`) and everything they imply. Every promise is a hypothesis of
 `HostPromise.Worlds`, never an axiom.
 -/
@@ -24,12 +26,11 @@ inductive HostPromise where
   /-- Reading the global binding `name` returns the host value `identity` and has
   no observable effects throughout initialization. -/
   | unreplacedBinding (name identity : String)
-  /-- In any ECMAScript host, the standard global bindings the implied
-  descriptors name still hold their intrinsics when the bundle initializes. -/
-  | standardGlobals
   /-- The host starts with the native Array iterator and next descriptors.
   These two intrinsic prototype records stay unchanged during initialization. -/
   | nativeArrayIteration
+  /-- Named, inspectable rows of stable reference and type observations. -/
+  | observations (name : String) (facts : HostPremises)
   /-- The ordinary-object root has a null prototype and lacks the given own
   string key throughout initialization. The promise leaves other keys unrestricted. -/
   | objectPrototypeOwnAbsent (key : String)
@@ -38,10 +39,10 @@ inductive HostPromise where
 namespace HostPromise
 
 def id : HostPromise → String
+  | .observations name _ => name
   | .intrinsic d => d.id
   | .importMetaAbsent key => s!"import-meta-absent-{key}"
   | .unreplacedBinding name _ => s!"unreplaced-{name}"
-  | .standardGlobals => "standard-globals"
   | .nativeArrayIteration => "native-array-iteration"
   | .objectPrototypeOwnAbsent key => s!"object-prototype-own-absent:{key}"
 
@@ -49,13 +50,8 @@ def id : HostPromise → String
 def unreplacedCollection (k : CollectionKind) : HostPromise :=
   .unreplacedBinding k.global k.identity
 
-/-- The promises this one stands for. Each is itself implication-free. -/
-def implies : HostPromise → List HostPromise
-  | .standardGlobals =>
-    .intrinsic .standardMathPI :: .intrinsic .unreplacedSymbol :: CollectionKind.all.map unreplacedCollection
-  | _ => []
-
 def Satisfied : HostPromise → World → Prop
+  | .observations _ facts, w => facts.Satisfied w
   | .intrinsic d, w => d.Satisfied w
   | .importMetaAbsent key, w => w.StableRead (.importMeta key) .undef
   | .unreplacedBinding name identity, w => w.StableRead (.binding name) (.identity identity)
@@ -64,26 +60,55 @@ def Satisfied : HostPromise → World → Prop
       w.sealedBy arrayIteratorProto = some "native-array-iteration"
   | .objectPrototypeOwnAbsent key, w =>
     (.str key, (.objectPrototypeOwnAbsent key : HostPromise).id) ∈ w.absentRootKeys
-  | .standardGlobals, w =>
-    StableIntrinsic.standardMathPI.Satisfied w ∧ StableIntrinsic.unreplacedSymbol.Satisfied w ∧
-      ∀ k ∈ CollectionKind.all, w.StableRead (.binding k.global) (.identity k.identity)
+/-- Evidence is a projection from one table of observations; checker rules
+and the executable replay therefore agree on each stable binding read. -/
+private abbrev Evidence (facts : HostPremises) (P : World → Prop) :=
+  PLift (∀ w, facts.Satisfied w → P w)
+
+private def readEvidence (facts : HostPremises) (r : HostRef) (v : HostValue) :
+    Option (Evidence facts (fun w => w.StableRead r v)) :=
+  if found : facts.refs.lookup r = some v then some ⟨fun _ h => h.2.1 r v found⟩ else none
+
+private def observationEvidence (facts : HostPremises) :
+    (p : HostPromise) → Option (Evidence facts p.Satisfied)
+  | .observations _ required =>
+    if included : facts.covers required then some ⟨fun _ h => h.of_covers included⟩ else none
+  | .intrinsic d => do
+    let ⟨binding⟩ ← readEvidence facts (.binding d.binding) (.identity d.owner)
+    if constant : d.constant = false then
+      let ⟨member⟩ ← readEvidence facts (.property d.owner d.key) d.value
+      return ⟨fun w h => ⟨binding w h, fun _ => member w h⟩⟩
+    else return ⟨fun w h => ⟨binding w h, fun bad => False.elim (constant bad)⟩⟩
+  | .unreplacedBinding n id => readEvidence facts (.binding n) (.identity id)
+  | .importMetaAbsent k => readEvidence facts (.importMeta k) .undef
+  | .nativeArrayIteration | .objectPrototypeOwnAbsent _ => none
+
+private def methodPromises : List HostPromise := [.intrinsic .objectFreeze, .intrinsic .objectDefineProperty]
+
+/-- The named facts consumed by existing initializer rules. Project them
+only when the selected observations actually establish them. -/
+def implies : HostPromise → List HostPromise
+  | .observations _ facts =>
+    let candidates := .intrinsic .standardMathPI :: .intrinsic .unreplacedSymbol ::
+      (methodPromises ++ CollectionKind.all.map unreplacedCollection)
+    candidates.filter fun q => (observationEvidence facts q).isSome
+  | _ => []
 
 theorem implied_satisfied {p q : HostPromise} {w : World} (hp : p.Satisfied w) (hq : q ∈ p.implies) :
     q.Satisfied w := by
   cases p with
-  | standardGlobals =>
-    simp only [implies, List.mem_cons, List.mem_map] at hq
-    rcases hq with rfl | rfl | ⟨k, hk, rfl⟩
-    · exact hp.1
-    · exact hp.2.1
-    · exact hp.2.2 k hk
-  | intrinsic _ | importMetaAbsent _ | unreplacedBinding _ _ | nativeArrayIteration
-  | objectPrototypeOwnAbsent _ => simp [implies] at hq
+  | observations name facts =>
+    have yes := (List.mem_filter.mp hq).2
+    cases found : observationEvidence facts q with
+    | none => simp [found] at yes
+    | some proof => exact proof.down w hp
+  | _ => simp [implies] at hq
 
 abbrev Worlds (ps : List HostPromise) (w : World) : Prop :=
   ∀ p ∈ ps, p.Satisfied w
 
 def text : HostPromise → String
+  | .observations name facts => name ++ ": " ++ "; ".intercalate facts.assumptions
   | .intrinsic d => d.assumption
   | .importMetaAbsent key =>
     s!"import-meta-absent-{key}: Throughout the run, no module's import.meta object has an own property {key}; its prototype is null (ECMA-262), so import.meta.{key} evaluates to undefined with no observable effects in every module. HTML hosts provide only url and resolve."
@@ -93,8 +118,6 @@ def text : HostPromise → String
     "native-array-iteration: Initialization starts with the native %Array.prototype%[Symbol.iterator] and %ArrayIteratorPrototype%.next own data properties. Neither prototype object changes during initialization."
   | .objectPrototypeOwnAbsent key =>
     s!"Throughout initialization, %Object.prototype% has a null prototype and has no own property named {repr key}."
-  | .standardGlobals =>
-    "standard-globals: In any ECMAScript host, the standard global bindings that the promises it implies name still hold their intrinsics when the bundle initializes."
 
 /-- `ps` and everything they imply. -/
 def closure (ps : List HostPromise) : List HostPromise :=
@@ -122,8 +145,8 @@ theorem intrinsics_worlds {ps : List HostPromise} {w : World} (h : Worlds ps w) 
   | intrinsic d' =>
     cases found
     exact closure_worlds h _ hp
-  | importMetaAbsent _ | unreplacedBinding _ _ | standardGlobals | nativeArrayIteration
-  | objectPrototypeOwnAbsent _ => cases found
+  | importMetaAbsent _ | unreplacedBinding _ _ | nativeArrayIteration
+  | objectPrototypeOwnAbsent _ | observations _ _ => cases found
 
 /-- Stable intrinsics given as promises hold where the intrinsics do. -/
 theorem ofIntrinsics_worlds {ds : List StableIntrinsic} {w : World} (h : StableIntrinsic.Worlds ds w) :
@@ -139,20 +162,42 @@ def importMetaAbsentKeys (ps : List HostPromise) : List String :=
     | .importMetaAbsent key => some key
     | _ => none
 
-/-- The host reads a promise fixes, with the result it fixes for each. A bundle
-fixes them through its implications. -/
+/-- The stable read results stated by a promise. -/
 def reads : HostPromise → List (HostRef × HostValue)
+  | .observations _ facts => facts.refs
   | .intrinsic d =>
     (.binding d.binding, .identity d.owner) ::
       (if d.constant then [] else [(.property d.owner d.key, d.value)])
   | .importMetaAbsent key => [(.importMeta key, .undef)]
   | .unreplacedBinding name identity => [(.binding name, .identity identity)]
-  | .standardGlobals | .nativeArrayIteration | .objectPrototypeOwnAbsent _ => []
+  | .nativeArrayIteration | .objectPrototypeOwnAbsent _ => []
+
+/-- Gather just the observable facts justified by the selected promises. In
+particular, a stable read does not itself establish the type of its result. -/
+def premisesFor (ps : List HostPromise) : HostPremises :=
+  let typed := ps.filterMap fun | .observations _ facts => some facts | _ => none
+  { refs := ps.flatMap reads, typeofBindings := typed.flatMap (·.typeofBindings),
+    typeofIdentities := typed.flatMap (·.typeofIdentities) }
+
+def admitObservations {facts : HostPremises} {w : World} (h : facts.Satisfied w) :
+    (ps : List HostPromise) → Except String (PLift (Worlds ps w))
+  | [] => .ok ⟨by intro p hp; cases hp⟩
+  | p :: ps => do
+    let some ⟨first⟩ := observationEvidence facts p | throw s!"startup observations do not establish {p.id}"
+    let ⟨rest⟩ ← admitObservations h ps
+    return ⟨by
+      intro q hq
+      rcases List.mem_cons.mp hq with rfl | member
+      · exact first w h
+      · exact rest q member⟩
+
+def ecmascript := HostPromise.observations "ecmascript" HostPremises.ecmascript
+
+def windowStartup := HostPromise.observations "window-startup" HostPremises.windowStartup
 
 /-- The CLI's fixed promise names. Key-specific promises are parsed by `ofId`. -/
 def catalog : List HostPromise :=
-  [.standardGlobals, .importMetaAbsent "env", .nativeArrayIteration, .intrinsic .objectFreeze,
-    .intrinsic .objectDefineProperty]
+  [ecmascript, windowStartup, .importMetaAbsent "env", .nativeArrayIteration, .intrinsic .objectFreeze]
 
 def ofId (name : String) : Except String HostPromise :=
   let keyPrefix := "object-prototype-own-absent:"
@@ -184,12 +229,31 @@ private def insert (a : HostPromises) (p : HostPromise) (impliedBy : Option Stri
     Except String HostPromises := do
   if let some (_, by_) := a.entries.find? (·.1.id == p.id) then
     throw s!"host promise `{p.id}` is given twice (already {source by_})"
-  for (q, by_) in a.entries do
-    for (ref, value) in p.reads do
-      for (ref', value') in q.reads do
-        if ref == ref' && value != value' then
-          throw s!"host promise `{p.id}` contradicts `{q.id}` ({source by_}) on the same host read"
-  return { entries := a.entries ++ [(p, impliedBy)] }
+  -- Check the whole set, including two different values for the same key
+  -- inside a proposed observation bundle. Identical rows are compatible.
+  let conflicts {α β : Type} [BEq α] [BEq β] (a b : List (α × β)) :=
+    a.any fun (k,v) => b.any fun (k',v') => k == k' && v != v'
+  for (q, by_) in (p, impliedBy) :: a.entries do
+    if conflicts p.reads q.reads then
+      throw s!"host promise `{p.id}` contradicts `{q.id}` ({source by_}) on the same host read"
+    if let .observations _ x := p then
+      if let .observations _ y := q then
+        if conflicts x.typeofBindings y.typeofBindings || conflicts x.typeofIdentities y.typeofIdentities then
+          throw s!"host promise `{p.id}` contradicts `{q.id}` ({source by_}) on the same typeof observation"
+  let entries := a.entries ++ [(p, impliedBy)]
+  let tables := entries.filterMap fun | (.observations _ facts, _) => some facts | _ => none
+  let identities := tables.flatMap (·.typeofIdentities)
+  for (id,t) in identities do
+    if (intrinsicType? id).any (·.text != t) then
+      throw s!"host promise `{p.id}` contradicts the intrinsic type of {id}"
+  let globals := tables.flatMap (·.typeofBindings)
+  for (q,_) in entries do
+    for (ref,v) in q.reads do
+      if let .binding n := ref then
+        if let some t := globals.lookup n then
+          if (v.typeof? (fun id => identities.lookup id)).any (· != t) then
+            throw s!"host promise `{p.id}` contradicts the type of the value read from {n}"
+  return { entries }
 
 /-- Give one more promise, with what it implies. A promise already in force, or
 one fixing a host read that a promise in force fixes to another result, is refused. -/

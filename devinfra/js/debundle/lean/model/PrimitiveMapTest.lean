@@ -6,7 +6,7 @@ private def newMap (args : List Val) : M World.probe Val :=
   construct 30 (.host "%Map%") args
 
 private def newArray (args : List Val) : M World.probe Val :=
-  construct 30 (.host "intrinsic.Array") args
+  construct 30 (.host "%Array%") args
 
 private def lookupMap (map key : Val) : M World.probe Val := do
   let method ← getProp (callFn 30) map (.str "get")

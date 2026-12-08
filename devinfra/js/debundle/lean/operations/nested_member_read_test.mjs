@@ -156,7 +156,7 @@ test("refuse an inherited property on the child", () => {
 const setInput = "const table = { small: 's', large: 'l' };";
 const construct = "const seen = new Set([table.small, table.large]);";
 const choose = "const chosen = [[table.large]]; export { chosen };";
-const stableSet = ["--host-promise", "standard-globals"];
+const stableSet = ["--host-promise", "ecmascript"];
 
 test("keep own data facts across a retained intrinsic Set constructor", () => {
   const { entry, operation, out } = stageMove(`${setInput} ${construct} ${choose}`, [0, 2]);

@@ -48,7 +48,7 @@ const cases = [
   ],
 ];
 
-function checkReordering({ source, candidate, setup, units, promises = ["standard-globals"] }) {
+function checkReordering({ source, candidate, setup, units, promises = ["ecmascript"] }) {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "initializer-effects-"));
   const entry = path.join(dir, "entry.mjs");
   const reordered = path.join(dir, "reordered.mjs");
@@ -288,7 +288,7 @@ test("extract a dense extension table spread with the iterator patch still ahead
     const log = path.join(dir, name + ".json");
     const out = path.join(dir, name);
     writeFileSync(log, JSON.stringify(operations));
-    const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "standard-globals", entry, log, out], {
+    const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, log, out], {
       encoding: "utf8",
     });
     assert.ifError(run.error);
@@ -341,7 +341,7 @@ test("advance two dense string-array spread initializers under native array iter
   const operations = path.join(fixture, "advance.json");
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "advance-array-spread-"));
   const out = path.join(dir, "split");
-  const refused = spawnSync(process.env.OPERATIONS, ["--host-promise", "standard-globals", entry, operations, out], {
+  const refused = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, operations, out], {
     encoding: "utf8",
   });
   assert.ifError(refused.error);
@@ -383,7 +383,7 @@ test("advance a dense spread whose producer runs after an opaque prefix", () => 
     assert.ifError(result.error);
     return result;
   };
-  const refusal = invoke("standard-globals");
+  const refusal = invoke("ecmascript");
   assert.equal(refusal.status, 1, refusal.stdout + refusal.stderr);
   assert.ok(JSON.parse(refusal.stdout).refusal.scheduleFailure);
   assert.equal(existsSync(out), false);

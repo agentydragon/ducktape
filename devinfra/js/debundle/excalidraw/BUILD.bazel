@@ -147,8 +147,9 @@ lean_debundle(
     chunk_modules = {chunk: chunk + ".js" for chunk in _ACTIVE_CHUNKS},
     entry_path = "main.js",
     host_promises = [
-        "standard-globals",
+        "ecmascript",
         "import-meta-absent-env",
+        "window-startup",
     ],
     modules = glob(["spec/modules/**/*.yaml"]),
     modules_root = "spec/modules",

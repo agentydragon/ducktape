@@ -1342,10 +1342,15 @@ export const cases = [
     `,
   },
   {
-    name: "a host value can be stored and passed, but not inspected",
-    source: `const m = Math; const o = { m }; const same = (x) => x; same(o.m); console.log("stored"); console.log(typeof m);`,
-    allowHost: true,
+    name: "the Math intrinsic retains its type when stored and passed",
+    source: `const o = { m: Math }; const same = (x) => x; console.log(typeof same(o.m));`,
+    end: "normal",
+  },
+  {
+    name: "typeof stops on a stored host value whose type is unknown",
+    source: `const o = { f: Math.abs }; const same = (x) => x; const f = same(o.f); console.log("stored"); console.log(typeof f);`,
     end: "unknown",
+    expectedStop: { detail: "host value Math.abs is inspected", left: 0, out: ["stored"] },
   },
   {
     name: "a method of Object.prototype is host code",
