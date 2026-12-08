@@ -2649,6 +2649,7 @@ executable_test(
 lean_library(
     name = "metadata_imports",
     srcs = ["EsmSplit/MetadataImports.lean"],
+    module_system = True,
     deps = [":plan"],
 )
 
