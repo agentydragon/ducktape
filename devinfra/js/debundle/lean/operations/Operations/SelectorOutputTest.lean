@@ -128,30 +128,14 @@ def main : IO Unit := do
   -- Ownership subsets filter individual readable members in memory, leaving
   -- other claims on the same module and unrelated owners in the source chunk.
   let memberSubsetInput ← mkInput "const first = 1; const second = 2; const third = 3;" #[
-    moduleSpec "picked" {
-      members := #[pin "First" "first", pin "Second" "second"]
-      imports := some #[.module "omitted", .chunk "editor", .qualified "editor" "kept", .qualified "editor" "omitted"]
-    },
+    moduleSpec "picked" { members := #[pin "First" "first", pin "Second" "second"] },
     moduleSpec "omitted" { members := #[pin "Omitted" "third"] }
   ]
   let memberSubsetJson ← IO.ofExcept (Json.parse
     "{\"modules\":[{\"chunk\":\"main\",\"module\":\"picked\",\"bindings\":[\"First\"]}]}" )
   let memberSubset ← IO.ofExcept (OwnershipSubset.parse memberSubsetJson)
-  let subset := { memberSubset with modules := memberSubset.modules ++ #[
-    { chunk := "editor", module := "kept" },
-    { chunk := "editor", module := "omitted", bindings := some #[] }] }
-  let mainPlacement ← IO.ofExcept
-    (EsmSplit.Approaches.Operations.SelectorOutput.resolveChunkSubset { memberSubsetInput with
-      chunkImports := some #[.module "omitted", .chunk "editor", .module "picked"] }
-      subset)
-  let editor ← mkInput "const kept = 1; const omitted = 2;" #[
-    moduleSpec "kept" { members := #[pin "Kept" "kept"] },
-    moduleSpec "omitted" { members := #[pin "Omitted" "omitted"] }]
-  let editorPlacement ← IO.ofExcept (resolveChunkSubset { editor with chunk := "editor" } subset)
-  let [projected, _] := EsmSplit.Approaches.Operations.Resolved.projectSubsetImports [
-      ⟨"main", "main.js", mainPlacement⟩, ⟨"editor", "editor.js", editorPlacement⟩]
-    | throw (IO.userError "projection changed the number of chunks")
-  let memberPlacement := projected.placement
+  let memberPlacement ← IO.ofExcept
+    (EsmSplit.Approaches.Operations.SelectorOutput.resolveChunkSubset memberSubsetInput memberSubset)
   check (memberPlacement.ownership.owners == ["picked"])
     "subset should retain only the selected owner"
   check ((memberPlacement.ownership.units[0]?.map (·.owner)).getD none == some "picked")
@@ -162,9 +146,6 @@ def main : IO Unit := do
     "subset retained an unselected member claim"
   check ((memberPlacement.ownership.units[2]?.map (·.owner)).getD none == none)
     "subset retained a claim from a module absent from the selection"
-  check (memberPlacement.imports == [("picked", [.chunk "editor", .qualified "editor" "kept"])] &&
-      memberPlacement.chunkImports == some [.chunk "editor", .module "picked"])
-    "subset kept a missing module request or changed the order of retained requests"
   let unknownBindingJson ← IO.ofExcept (Json.parse
     "{\"modules\":[{\"chunk\":\"main\",\"module\":\"picked\",\"bindings\":[\"Typo\"]}]}" )
   let unknownBinding ← IO.ofExcept (OwnershipSubset.parse unknownBindingJson)

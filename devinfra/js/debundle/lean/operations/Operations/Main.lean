@@ -636,8 +636,6 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
         selectorFailure.set failure.selectorFailure
         throw (IO.userError failure.reason)
     chunks := chunks ++ [{ chunk, file, placement := resolved }]
-  if ownershipSubset.isSome then
-    chunks := Resolved.projectSubsetImports chunks
   applyResolved promises name root out work files chunks chunkModules options.excluded.toList options.sequential keepGoing
     maxImportDepth renameMembers originalParse moves renamed report refusal batchRefusal guarantees
 

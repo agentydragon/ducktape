@@ -520,8 +520,9 @@ def resolveChunk (input : ChunkProgram) :
     Except String EsmSplit.Approaches.Operations.Resolved.Placement :=
   (resolveChunkWithDiagnostics input).mapError (·.reason)
 
-/-- Resolve this chunk's selected claims. The caller projects imports once the
-selected placements of all target chunks are known. -/
+/-- Resolve the full authored context, then expose only the claims named by a
+typed selection. This mirrors the Rust ownership-subset view while keeping the
+placement in memory and leaving ordinary `--exclude` planning semantics alone. -/
 def resolveChunkSubset (input : ChunkProgram) (subset : OwnershipSubset) :
     Except String EsmSplit.Approaches.Operations.Resolved.Placement :=
   (resolveChunkWithDiagnostics input (some subset)).mapError (·.reason)
