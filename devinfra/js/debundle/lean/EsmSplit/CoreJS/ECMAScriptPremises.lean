@@ -1,14 +1,18 @@
-import EsmSplit.CoreJS.HostProfile
+module
+
+public import EsmSplit.CoreJS.HostProfile
+
+@[expose] public section
 
 namespace CoreJS.HostPremises
 
-private def intrinsicMethods (path : String) (keys : List String) : List (HostRef × HostValue) :=
+def intrinsicMethods (path : String) (keys : List String) : List (HostRef × HostValue) :=
   keys.map fun k => (.property (IntrinsicName.ofPath path) k, .identity (IntrinsicName.ofPath s!"{path}.{k}"))
 
-private def methods (owner : String) (keys : List String) : List (HostRef × HostValue) :=
+def methods (owner : String) (keys : List String) : List (HostRef × HostValue) :=
   keys.map fun k => (.property owner k, .identity s!"{owner}.{k}")
 
-private def typedArrays := IntegerViewKind.all.map IntegerViewKind.name
+def typedArrays := IntegerViewKind.all.map IntegerViewKind.name
 
 /-- The ECMAScript bindings observed during initialization. Window aliases
 and host promises select from the same binding-to-value mapping. -/
@@ -37,3 +41,5 @@ def ecmascript : HostPremises := Id.run do
        (.property "Object.prototype.hasOwnProperty" "call", .identity "Function.prototype.call")] }
 
 end CoreJS.HostPremises
+
+end
