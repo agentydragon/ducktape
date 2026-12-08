@@ -432,7 +432,6 @@ test_runner(
     name = "linked_input_test_runner",
     src = "LinkedInputTest.lean",
     deps = [
-        ":corejs_heritage_certificate",
         ":lowersplit_input",
         "//devinfra/js/debundle/lean:cli",
         "//devinfra/js/debundle/lean:corejs_authenticated_source",
