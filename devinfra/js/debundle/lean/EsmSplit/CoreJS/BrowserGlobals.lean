@@ -1,3 +1,7 @@
+module
+
+
+@[expose] public section
 /-! Browser-page observations available to the linked checker. Each reached lookup
 needs its own world premise. A listed name can be absent in another browser or realm.
 The lists describe bindings and data-valued method references, never call results. -/
@@ -77,3 +81,5 @@ def methods : List (String × List String) :=
     ("URL", ["canParse", "createObjectURL", "parse", "revokeObjectURL"])]
 
 end CoreJS.BrowserGlobals
+
+end

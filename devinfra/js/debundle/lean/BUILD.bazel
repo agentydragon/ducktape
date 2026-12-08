@@ -1007,6 +1007,7 @@ lean_library(
 lean_library(
     name = "corejs_request_property",
     srcs = ["EsmSplit/CoreJS/Request/Property.lean"],
+    module_system = True,
     deps = [":corejs_host_frame"],
 )
 
@@ -1952,6 +1953,7 @@ lean_binary(
 lean_library(
     name = "corejs_browser_globals",
     srcs = ["EsmSplit/CoreJS/BrowserGlobals.lean"],
+    module_system = True,
 )
 
 lean_library(
