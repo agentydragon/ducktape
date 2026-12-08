@@ -894,7 +894,7 @@ private theorem safe_arg {A : HeapNode → Prop} {args : List Val} (safe : ∀ x
   rw [List.getD_eq_getElem?_getD]
   cases h : args[i]? with
   | none => exact fun _ hn => by cases hn
-  | some x => exact safe x (list_index_mem h)
+  | some x => exact safe x (List.mem_of_getElem? h)
 
 theorem reachFrame_requireObj {r R cells A} (what : String) (v : Val) (safe : SafeVal A v) :
     ReachFrame G r R cells A (fun a => A (.obj a)) (requireObj what v : M W Addr) := by

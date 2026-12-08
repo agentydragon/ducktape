@@ -226,17 +226,6 @@ theorem reachFrame_lift {r R cells A} {P : α → Prop} (result : Except Abort �
         ReachFrame.of_frames (frames_throwVal r R (.error kind message))
           (fun _ hs _ => ⟨(fun _ h => by cases h), hs⟩)
 
-theorem list_index_mem {α : Type} : ∀ {xs : List α} {i : Nat} {a : α}, xs[i]? = some a → a ∈ xs
-  | [], _, _, h => by simp at h
-  | x :: xs, 0, a, h => by
-    simp only [List.getElem?_cons_zero, Option.some.injEq] at h; subst a; simp
-  | x :: xs, i + 1, a, h => List.mem_cons_of_mem x (list_index_mem h)
-
-theorem array_index_mem {α : Type} {xs : Array α} {i : Nat} {a : α} (h : xs[i]? = some a) :
-    a ∈ xs := by
-  have ht : xs.toList[i]? = some a := by simpa using h
-  simpa using list_index_mem ht
-
 theorem reachFrame_fromW (r R cells A) (v : WVal) :
     ReachFrame G r R cells A (SafeVal A) (fromW v : M W Val) := by
   apply ReachFrame.of_frames (frames_fromW r R v)
@@ -247,7 +236,7 @@ theorem reachFrame_fromW (r R cells A) (v : WVal) :
     simp only [fromW]
     split
     · rename_i a ha
-      exact ⟨safeVal_obj.2 (hs.handed a (array_index_mem ha)), hs⟩
+      exact ⟨safeVal_obj.2 (hs.handed a (Array.mem_of_getElem? ha)), hs⟩
     · exact hs
   | error => exact ⟨by simp [SafeVal, Val.nodes], hs⟩
   | host => exact ⟨by simp [SafeVal, Val.nodes], hs⟩
@@ -291,7 +280,7 @@ theorem reachFrame_opaqueCell (r R cells A) (i : Nat) :
       · intro s hs hr; simp only [opaqueCell, hc]; exact Preserves.refl r R s
       · intro s hs hr
         simp only [opaqueCell, hc]
-        exact ⟨hs.supplied a (list_index_mem hc), hs⟩
+        exact ⟨hs.supplied a (List.mem_of_getElem? hc), hs⟩
 
 theorem reachFrame_readCell {r R cells A} (away : Away r R A) (a : Addr) (ha : A (.cell a)) :
     ReachFrame G r R cells A (SafeVal A) (readCell a : M W Val) := by

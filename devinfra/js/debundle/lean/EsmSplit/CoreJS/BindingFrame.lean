@@ -442,7 +442,7 @@ private theorem fixedParameterBindings_safe {A : HeapNode → Prop} (names : Lis
     rw [List.getD_eq_getElem?_getD]
     cases h : args[i]? with
     | none => exact fun _ hn => by cases hn
-    | some v => exact ha v (list_index_mem h)
+    | some v => exact ha v (List.mem_of_getElem? h)
   exact arg node (by simpa [Binding.nodes] using hn)
 
 private theorem reachFrame_parameterBindings {r R cells A} (root : A (.obj arrayProto))
