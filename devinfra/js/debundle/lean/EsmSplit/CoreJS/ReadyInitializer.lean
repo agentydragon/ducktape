@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.ClassOrigin
-import EsmSplit.CoreJS.Frame
+module
+
+public import EsmSplit.CoreJS.ClassOrigin
+public import EsmSplit.CoreJS.Frame
+
+@[expose] public section
 
 /-! An initializer built from primitives, binding reads, functions, regular
 expressions, local operators, arrays and object literals with string keys
@@ -923,3 +927,5 @@ theorem varDecl_noThrow {x : Name} {e : Expr} {a : Addr} (hr : e.ready = true)
     exact noThrow_bind (writeVar_noThrow hl ⟨old, keep.cells _ _ hc⟩) fun _ _ _ => noThrow_pure _ _
 
 end CoreJS
+
+end
