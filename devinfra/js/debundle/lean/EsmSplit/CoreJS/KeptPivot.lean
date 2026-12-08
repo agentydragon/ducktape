@@ -106,58 +106,26 @@ theorem KeptPivot.prefix {ready : State W} {pre crossed pivot A}
       KeptPivot.prefix checks us (fun v hv => mem v (List.mem_cons_of_mem _ hv)) mid t access' tail
     exact ⟨access'', heap'.trans heap, cells'.trans cells, fun _ => region' region⟩
 
-/-! The shared abrupt-exit induction: a window preserves the envelope for
-throwing or stopping results, and thrown values remain inside it. -/
+/-- A unit returns to the root region on success. Each stateful outcome keeps the frame. -/
 private theorem KeptPivot.stepAccessible {ready : State W} {pre crossed pivot A}
     (checks : KeptPivot ready pre crossed pivot A) {n : Nat} {u : LinkedUnit}
     (hu : u ∈ pre ++ crossed) {s : State W} (access : Access [] A s) :
-    Res.Accessible (unitStep n u s) [] A (fun _ => True) := by
-  have hp := (checks.frame n hu).accessible _ (Access.withRegion access (u.id + 1))
-    (checks.runs hu)
-  simp only [unitStep, runUnit, inRegion_result]
-  cases h : execStmt n u.env u.stmt { s with region := u.id + 1 } with
-  | ok f t =>
-    simp only [h, Res.Accessible]
-    exact ⟨trivial, Access.withRegion hp.2 0⟩
-  | throw v t =>
-    simp only [h, Res.Accessible] at hp ⊢
-    exact hp
-  | unknown why t =>
-    simp only [h, Res.Accessible] at hp ⊢
-    exact hp
-  | fuel =>
-    simp only [h, Res.Accessible] at hp ⊢
-    trivial
-  | violated promise =>
-    simp only [h, Res.Accessible] at hp ⊢
-    trivial
+    Res.Accessible (unitStep n u s) [] A (FlowSafe A) := by
+  have framed := (checks.frame n hu).accessible _ (Access.withRegion access (u.id + 1)) (checks.runs hu)
+  rw [unitStep, runUnit, inRegion_result]
+  cases h : execStmt n u.env u.stmt { s with region := u.id + 1 } <;> rw [h] at framed <;> try exact framed
+  exact ⟨framed.1, Access.withRegion framed.2 0⟩
 
-private theorem KeptPivot.abrupt {ready : State W} {pre crossed pivot A}
+private theorem KeptPivot.scheduleAccessible {ready : State W} {pre crossed pivot A}
     (checks : KeptPivot ready pre crossed pivot A) {n : Nat} :
-    ∀ (us : List LinkedUnit), (∀ u ∈ us, u ∈ pre ++ crossed) →
-      ∀ (s : State W) (result : Res W Unit), Access [] A s → runUnits n us s = result →
-        Res.Accessible result [] A (fun _ => True)
-  | [], _, _, result, access, run => by
-    cases run
-    exact ⟨trivial, access⟩
-  | u :: us, mem, s, result, access, run => by
-    have hu := mem u List.mem_cons_self
-    rw [runUnits_cons_apply] at run
-    cases h : unitStep n u s with
-    | ok f t1 =>
-      rw [h] at run
-      exact KeptPivot.abrupt checks us (fun x hx => mem x (List.mem_cons_of_mem _ hx)) t1 result
-        (checks.step hu access h).1 run
-    | throw v' t' =>
-      rw [h] at run
-      cases run
-      exact checks.stepAccessible hu access
-    | unknown why' t' =>
-      rw [h] at run
-      cases run
-      exact checks.stepAccessible hu access
-    | fuel => rw [h] at run; cases run
-    | violated _ => rw [h] at run; cases run
+    ∀ us : List LinkedUnit, (∀ u ∈ us, u ∈ pre ++ crossed) → ∀ s : State W, Access [] A s →
+      Res.Accessible (runUnits n us s) [] A (fun _ => True)
+  | [], _, _, access => ⟨trivial, access⟩
+  | u :: us, mem, s, access => by
+    have framed := checks.stepAccessible (n := n) (mem u List.mem_cons_self) access
+    rw [runUnits_cons_apply]
+    cases h : unitStep n u s <;> rw [h] at framed <;> try exact framed
+    exact checks.scheduleAccessible us (fun x hx => mem x (List.mem_cons_of_mem _ hx)) _ framed.2
 
 /-- Window units that throw keep the envelope and throw a value inside it. -/
 theorem KeptPivot.throw {ready : State W} {pre crossed pivot A}
@@ -165,7 +133,8 @@ theorem KeptPivot.throw {ready : State W} {pre crossed pivot A}
     ∀ us : List LinkedUnit, (∀ u ∈ us, u ∈ pre ++ crossed) → ∀ (s t : State W) (v : Val),
       Access [] A s → runUnits n us s = .throw v t → Access [] A t ∧ SafeVal A v := by
   intro us mem s t v access run
-  have h := checks.abrupt us mem s (.throw v t) access run
+  have h := checks.scheduleAccessible (n := n) us mem s access
+  rw [run] at h
   exact ⟨h.2, h.1⟩
 
 /-- Window units that stop keep the envelope. -/
@@ -174,7 +143,8 @@ theorem KeptPivot.stop {ready : State W} {pre crossed pivot A}
     ∀ us : List LinkedUnit, (∀ u ∈ us, u ∈ pre ++ crossed) → ∀ (s t : State W) (why : UnknownReason),
       Access [] A s → runUnits n us s = .unknown why t → Access [] A t := by
   intro us mem s t why access run
-  exact checks.abrupt us mem s (.unknown why t) access run
+  have h := checks.scheduleAccessible (n := n) us mem s access
+  rwa [run] at h
 
 /-- **Unreachable observers, normal completion.** Rows outside the envelope may
 point into the pivot's region; the window never reaches them. -/
