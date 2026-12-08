@@ -114,6 +114,8 @@ private def linkAccess (live : Bool) : Option Bool :=
   | .ok _ s => some (separated _ s)
   | _ => none
 
+-- The reduction walks the initial heap, including every reserved realm slot.
+set_option maxRecDepth 4096 in
 theorem access_differs : linkAccess false = some true ∧ linkAccess true = some false := by
   constructor <;> cbv
 
