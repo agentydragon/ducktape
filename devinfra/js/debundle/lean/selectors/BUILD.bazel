@@ -63,6 +63,7 @@ executable_test(
 lean_library(
     name = "alpha",
     srcs = ["Selector/Alpha.lean"],
+    module_system = True,
 )
 
 executable_test(
@@ -74,6 +75,7 @@ executable_test(
 lean_library(
     name = "align",
     srcs = ["Selector/Align.lean"],
+    module_system = True,
 )
 
 executable_test(
@@ -85,6 +87,7 @@ executable_test(
 lean_library(
     name = "match",
     srcs = ["Selector/Match.lean"],
+    module_system = True,
     deps = [
         ":align",
         ":alpha",
@@ -121,6 +124,7 @@ executable_test(
 lean_library(
     name = "globals",
     srcs = ["Selector/Globals.lean"],
+    module_system = True,
 )
 
 lean_library(

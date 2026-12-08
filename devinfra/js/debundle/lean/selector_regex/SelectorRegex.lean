@@ -1,3 +1,7 @@
+module
+
+@[expose] public section
+
 /-!
 # Debundle selector regex subset
 
@@ -19,25 +23,25 @@ This module has no FFI, other-language runtime, or serialization boundary.
 
 namespace Debundle.SelectorRegex
 
-private inductive ClassPart where
+inductive ClassPart where
   | literal (char : Char)
   | range (first last : Char)
   | digit
   deriving Inhabited, Repr
 
-private structure CharacterClass where
+structure CharacterClass where
   negated : Bool
   parts : List ClassPart
   deriving Inhabited, Repr
 
-private inductive Repetition where
+inductive Repetition where
   | optional
   | zeroOrMore
   | oneOrMore
   | exact (count : Nat)
   deriving Inhabited, Repr
 
-private inductive Regex where
+inductive Regex where
   | empty
   | literal (char : Char)
   | any
@@ -51,13 +55,13 @@ private inductive Regex where
 
 /-- A successfully parsed selector regex. -/
 structure Compiled where
-  private root : Regex
-  private depth : Nat
+  root : Regex
+  depth : Nat
 
-private def isAsciiDigit (char : Char) : Bool := '0' ≤ char && char ≤ '9'
+def isAsciiDigit (char : Char) : Bool := '0' ≤ char && char ≤ '9'
 
 -- regex-syntax 0.8.12 defines Rust `\d` as Unicode 16.0 General_Category=Nd.
-private def decimalDigitRanges : List (Nat × Nat) := [
+def decimalDigitRanges : List (Nat × Nat) := [
   (0x0030, 0x0039), (0x0660, 0x0669), (0x06F0, 0x06F9), (0x07C0, 0x07C9),
   (0x0966, 0x096F), (0x09E6, 0x09EF), (0x0A66, 0x0A6F), (0x0AE6, 0x0AEF),
   (0x0B66, 0x0B6F), (0x0BE6, 0x0BEF), (0x0C66, 0x0C6F), (0x0CE6, 0x0CEF),
@@ -78,22 +82,22 @@ private def decimalDigitRanges : List (Nat × Nat) := [
   (0x1E5F1, 0x1E5FA), (0x1E950, 0x1E959), (0x1FBF0, 0x1FBF9)
 ]
 
-private def isRegexDigit (char : Char) : Bool :=
+def isRegexDigit (char : Char) : Bool :=
   let codePoint := char.toNat
   decimalDigitRanges.any fun (first, last) => first ≤ codePoint && codePoint ≤ last
 
-private def parseNat (chars : List Char) : Option Nat :=
+def parseNat (chars : List Char) : Option Nat :=
   if chars.isEmpty then none
   else
     chars.foldlM (fun total char =>
       if isAsciiDigit char then some (total * 10 + (char.toNat - '0'.toNat)) else none) 0
 
-private def uniqueAppend (seen values : List Nat) : List Nat :=
+def uniqueAppend (seen values : List Nat) : List Nat :=
   values.foldl (fun result value => if result.contains value then result else result ++ [value]) seen
 
-private def appendAll (left right : List Nat) : List Nat := uniqueAppend left right
+def appendAll (left right : List Nat) : List Nat := uniqueAppend left right
 
-private def escapedClassPart : List Char → Except String (ClassPart × List Char)
+def escapedClassPart : List Char → Except String (ClassPart × List Char)
   | [] => .error "trailing backslash in regex"
   | 'd' :: rest => .ok (.digit, rest)
   | 'n' :: rest => .ok (.literal '\n', rest)
@@ -105,24 +109,24 @@ private def escapedClassPart : List Char → Except String (ClassPart × List Ch
       else
         .ok (.literal char, rest)
 
-private def partMatches (part : ClassPart) (char : Char) : Bool :=
+def partMatches (part : ClassPart) (char : Char) : Bool :=
   match part with
   | .literal expected => char == expected
   | .range first last => first.toNat ≤ char.toNat && char.toNat ≤ last.toNat
   | .digit => isRegexDigit char
 
-private def classMatches (cls : CharacterClass) (char : Char) : Bool :=
+def classMatches (cls : CharacterClass) (char : Char) : Bool :=
   let included := cls.parts.any (fun part => partMatches part char)
   if cls.negated then !included else included
 
-private def charMatches (regex : Regex) (char : Char) : Bool :=
+def charMatches (regex : Regex) (char : Char) : Bool :=
   match regex with
   | .literal expected => char == expected
   | .any => char != '\n'
   | .characterClass cls => classMatches cls char
   | _ => false
 
-private def parseExactRepetition : List Char → Except String (Repetition × List Char)
+def parseExactRepetition : List Char → Except String (Repetition × List Char)
   | '{' :: tail => do
       let (digits, rest) := tail.span isAsciiDigit
       let some count := parseNat digits | throw "expected an exact repetition count after '{'"
@@ -133,13 +137,13 @@ private def parseExactRepetition : List Char → Except String (Repetition × Li
       | _ => .error "expected '}' after exact repetition count"
   | _ => .error "expected an exact repetition"
 
-private def escapedClassPartOrLiteral : List Char → Except String (ClassPart × List Char)
+def escapedClassPartOrLiteral : List Char → Except String (ClassPart × List Char)
   | '\\' :: rest => escapedClassPart rest
   | char :: rest => .ok (.literal char, rest)
   | [] => .error "unterminated character class"
 
 mutual
-  private partial def parseAlternative (input : List Char) : Except String (Regex × List Char) := do
+  partial def parseAlternative (input : List Char) : Except String (Regex × List Char) := do
     let (first, rest) ← parseSequence input
     match rest with
     | '|' :: tail =>
@@ -149,7 +153,7 @@ mutual
         | _ => .ok (.alternative [first, other], remaining)
     | _ => .ok (first, rest)
 
-  private partial def parseSequence (input : List Char) : Except String (Regex × List Char) := do
+  partial def parseSequence (input : List Char) : Except String (Regex × List Char) := do
     match input with
     | [] | ')' :: _ | '|' :: _ => .ok (.sequence [], input)
     | _ =>
@@ -159,7 +163,7 @@ mutual
         | .sequence parts => .ok (.sequence (first :: parts), tail)
         | _ => .ok (.sequence [first, remaining], tail)
 
-  private partial def parseRepeated (input : List Char) : Except String (Regex × List Char) := do
+  partial def parseRepeated (input : List Char) : Except String (Regex × List Char) := do
     let (atom, rest) ← parseAtom input
     match rest with
     | '*' :: tail => .ok (.repeat atom .zeroOrMore, tail)
@@ -170,7 +174,7 @@ mutual
         .ok (.repeat atom repetition, remaining)
     | _ => .ok (atom, rest)
 
-  private partial def parseCharacterClassItems (input : List Char) :
+  partial def parseCharacterClassItems (input : List Char) :
       Except String (List ClassPart × List Char) := do
     match input with
     | [] => .error "unterminated character class"
@@ -196,7 +200,7 @@ mutual
             let (tailParts, remaining) ← parseCharacterClassItems rest
             .ok (first :: tailParts, remaining)
 
-  private partial def parseCharacterClass (input : List Char) : Except String (Regex × List Char) := do
+  partial def parseCharacterClass (input : List Char) : Except String (Regex × List Char) := do
     match input with
     | '[' :: rest =>
         let (negated, body) :=
@@ -210,7 +214,7 @@ mutual
         | _ => .error "unterminated character class"
     | _ => .error "expected '['"
 
-  private partial def parseAtom (input : List Char) : Except String (Regex × List Char) := do
+  partial def parseAtom (input : List Char) : Except String (Regex × List Char) := do
     match input with
     | '(' :: '?' :: _ => .error "lookaround, flags, and special groups are unsupported"
     | '(' :: rest =>
@@ -322,3 +326,5 @@ def matchesPattern (pattern value : String) : Except String Bool := do
   matchesCompiled (← compile pattern) value
 
 end Debundle.SelectorRegex
+
+end
