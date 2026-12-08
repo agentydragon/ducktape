@@ -520,10 +520,19 @@ lean_library(
     name = "intrinsic_error_reference_axioms_test_modules",
     testonly = True,
     srcs = ["CoreJSResearch/IntrinsicErrorReference.lean"],
+    module_system = True,
+    public_meta_deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_jsstring",
+        "//devinfra/js/debundle/lean:corejs_value",
+    ],
     visibility = ["//visibility:private"],
     deps = [
         ":stack_read_boundary_axioms_test_modules",
         "//devinfra/js/debundle/lean:corejs_class_origin",
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_jsstring",
+        "//devinfra/js/debundle/lean:corejs_value",
     ],
 )
 
