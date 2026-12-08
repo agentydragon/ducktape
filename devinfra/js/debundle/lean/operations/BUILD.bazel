@@ -1014,6 +1014,7 @@ lean_library(
     name = "operations_rename",
     testonly = False,
     srcs = ["Operations/Rename.lean"],
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_module_input",
         "//devinfra/js/debundle/lean:estree_class_self",
