@@ -762,6 +762,7 @@ js_test(
     data = [
         "fixtures/host_profile/consumer.mjs",
         "fixtures/host_profile/entry.mjs",
+        "host_promise_expectations.mjs",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
     ],
@@ -808,6 +809,7 @@ js_test(
     data = [
         "fixtures/import_meta_env/consumer.mjs",
         "fixtures/import_meta_env/entry.mjs",
+        "host_promise_expectations.mjs",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
     ],

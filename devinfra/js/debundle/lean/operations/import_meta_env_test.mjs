@@ -4,6 +4,7 @@ import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } fr
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
+import { ecmascriptPromises, reportedHostPromises } from "./host_promise_expectations.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "import_meta_env");
 const source = readFileSync(path.join(fixture, "entry.mjs"), "utf8");
@@ -44,28 +45,14 @@ for (const [name, flags, promises] of [
   [
     "the promise beside ecmascript",
     ["--host-promise", "ecmascript", ...promise],
-    [
-      { id: "ecmascript", impliedBy: null },
-      { id: "unreplaced-Math", impliedBy: "ecmascript" },
-      { id: "unreplaced-Symbol", impliedBy: "ecmascript" },
-      { id: "Object.defineProperty", impliedBy: "ecmascript" },
-      { id: "Object.defineProperties", impliedBy: "ecmascript" },
-      { id: "unreplaced-Map", impliedBy: "ecmascript" },
-      { id: "unreplaced-Set", impliedBy: "ecmascript" },
-      { id: "unreplaced-WeakMap", impliedBy: "ecmascript" },
-      { id: "unreplaced-WeakSet", impliedBy: "ecmascript" },
-      { id: "import-meta-absent-env", impliedBy: null },
-    ],
+    [...ecmascriptPromises, { id: "import-meta-absent-env", impliedBy: null }],
   ],
 ]) {
   test(`import.meta.env readers move under ${name}`, () => {
     const dir = input(source);
     const { verdict, out } = run(flags, dir, [0, 1, 2], 0);
     assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "vanilla.mjs"]);
-    assert.deepEqual(
-      verdict.hostPromises.map(({ id, impliedBy }) => ({ id, impliedBy })),
-      promises
-    );
+    assert.deepEqual(reportedHostPromises(verdict), promises);
     assert.match(readFileSync(path.join(out, "vanilla.mjs"), "utf8"), /import\.meta\.env/);
     copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
     assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);

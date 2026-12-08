@@ -183,6 +183,16 @@ def main : IO Unit := do
       (initialState (replaced.specialize World.probe) 0 []) with
   | .ok (.str t) _ => require (t == "number") "typeof ignored the replacement value"
   | _ => throw (IO.userError "typeof did not inspect the actual property value")
+  -- Override the ambient binding while retaining the standard receiver's property reads.
+  let bindings : HostPremises := { refs := [(.binding "saved", .identity "%Math%"), (.binding "Math", .identity "other")] }
+  let aliasWorld := bindings.specialize realm
+  let member := fun name => Expr.get (.prim (.globalRef name) []) (.str "min")
+  match evalExpr 10 ⟨[], .undef, none⟩ (member "saved") (initialState aliasWorld 0 []) with
+  | .ok (.host "%Math.min%") _ => pure ()
+  | _ => throw (IO.userError "saved realm receiver lost its static method")
+  match evalExpr 10 ⟨[], .undef, none⟩ (member "Math") (initialState aliasWorld 0 []) with
+  | .unknown (.unansweredHostRef (.property "other" "min")) _ => pure ()
+  | _ => throw (IO.userError "a rebound global inherited the native static method")
   let window := HostPromise.premisesFor [HostPromise.windowStartup]
   require (window.refs.lookup (.binding "document") == some (.identity "document") &&
     window.refs.lookup (.property "document" "nodeType") == some (.number 0x4022000000000000) &&
@@ -200,7 +210,7 @@ def main : IO Unit := do
       [("ecmascript", none), (StableIntrinsic.standardMathPI.id, some "ecmascript"),
         (StableIntrinsic.unreplacedSymbol.id, some "ecmascript"),
         ("Object.defineProperty", some "ecmascript"),
-        ("Object.defineProperties", some "ecmascript"),
+        ("Object.defineProperties", some "ecmascript"), (StableIntrinsic.mathMin.id, some "ecmascript"),
         ("unreplaced-Map", some "ecmascript"), ("unreplaced-Set", some "ecmascript"),
         ("unreplaced-WeakMap", some "ecmascript"),
         ("unreplaced-WeakSet", some "ecmascript")])
@@ -216,7 +226,7 @@ def main : IO Unit := do
   require (both.given == [.ecmascript, .importMetaAbsent "env"]) "independent promises compose"
   require (HostPromise.importMetaAbsentKeys both.given == ["env"]) "absent keys"
   require (HostPromise.intrinsics both.given ==
-      [.standardMathPI, .unreplacedSymbol, .objectDefineProperty, .objectDefineProperties])
+      [.standardMathPI, .unreplacedSymbol, .objectDefineProperty, .objectDefineProperties, .mathMin])
     "implied intrinsics"
   require ((HostPromise.ofId "Math.E").toOption.isNone) "unknown promise"
   require ((HostPromise.ofId StableIntrinsic.standardMathPI.id).toOption.isNone) "an implied fact is not a promise"

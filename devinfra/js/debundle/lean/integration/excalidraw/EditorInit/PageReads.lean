@@ -26,11 +26,6 @@ def embeddingRead (deployment : Deployment) : HostRef → Option HostValue
     return .identity "clipboard"
   | .property "root" "nodeType" => some (.number 0x3ff0000000000000)
   | .property "root" "ownerDocument" => some (.identity "document")
-  | .property "%Object%" "setPrototypeOf" => some (.identity "%Object.setPrototypeOf%")
-  | .property IntrinsicName.math key => do
-    guard (["floor", "log", "max", "min", "random", "round"].contains key)
-    return .identity (IntrinsicIdentity.staticMethod "Math" key).handle
-  | .property "String" "fromCharCode" => some (.identity "%String.fromCharCode%")
   | .property "root" key => do
     guard (["addEventListener", "removeEventListener"].contains key)
     return .identity s!"EventTarget.prototype.{key}"

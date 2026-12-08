@@ -88,7 +88,7 @@ def observationEvidence (facts : HostPremises) :
   | .nativeArrayIteration | .objectPrototypeOwnAbsent _ => none
 
 def methodPromises : List HostPromise :=
-  [.intrinsic .objectFreeze, .intrinsic .objectDefineProperty, .intrinsic .objectDefineProperties]
+  [.intrinsic .objectFreeze, .intrinsic .objectDefineProperty, .intrinsic .objectDefineProperties, .intrinsic .mathMin]
 
 /-- The named facts consumed by existing initializer rules. Project them
 only when the selected observations actually establish them. -/

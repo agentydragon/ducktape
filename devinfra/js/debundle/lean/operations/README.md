@@ -1336,8 +1336,12 @@ The value of `%Math%.PI` is not a premise. ECMAScript defines it as a
 non-writable, non-configurable data property holding π, so CoreJS defines that
 read (`intrinsicConstant?` in [`Value.lean`](../EsmSplit/CoreJS/Value.lean)):
 the binary64 value `0x400921fb54442d18`, without effects. The binding promise identifies the receiver as `%Math%`. Reading a writable method observes the actual receiver and key.
-For example, moving a snapshot of `Math.min` requires `--host-promise native-math-min`,
-which promises both the binding and an effect-free read of that property.
+For example, `ecmascript` supplies both the `Math` binding and an effect-free read of `%Math%.min`.
+A deployment can select just those two observations with `--host-promise native-math-min`.
+The same ECMAScript table records the standard values of the writable static methods on
+[Object](https://tc39.es/ecma262/#sec-properties-of-the-object-constructor),
+[Math](https://tc39.es/ecma262/#sec-function-properties-of-the-math-object) and
+[String](https://tc39.es/ecma262/#sec-properties-of-the-string-constructor) used during startup.
 The native call catalog (`hostNamespaces`) supplies behavior once a lookup returns a known function.
 Other startup reads are limited to the rows listed in the ECMAScript table.
 
