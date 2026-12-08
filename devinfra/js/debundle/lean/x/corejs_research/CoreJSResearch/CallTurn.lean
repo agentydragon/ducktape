@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.Eval
-import EsmSplit.CoreJS.Scope
-import CoreJSResearch.Turn
+module
+
+public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.Scope
+public import CoreJSResearch.Turn
+
+@[expose] public section
 
 /-! One dispatch table, with an ordinary and a turn-valued observation.
 The existing local bodies and host conversations do not enqueue in this
@@ -10,7 +14,7 @@ namespace CoreJS
 
 variable {W : World}
 
-private theorem hostInvoke_lift (opaqueBody : Nat → List (Option Addr) → Told → M W Val) (name : String)
+theorem hostInvoke_lift (opaqueBody : Nat → List (Option Addr) → Told → M W Val) (name : String)
     (this : Val) (args : List Val) :
     hostInvoke TurnM.lift (fun code cells told => TurnM.lift (opaqueBody code cells told)) name this args =
       TurnM.lift (hostInvoke (fun run => run) opaqueBody name this args) := by
@@ -22,7 +26,7 @@ private theorem hostInvoke_lift (opaqueBody : Nat → List (Option Addr) → Tol
   · rfl
   · simp only [TurnM.lift_bind]
 
-private theorem dispatchCall_lift (localBody : Func → Env → Val → List Val → M W Val)
+theorem dispatchCall_lift (localBody : Func → Env → Val → List Val → M W Val)
     (opaqueBody : Nat → List (Option Addr) → Told → M W Val) (callee this : Val) (args : List Val) :
     dispatchCall TurnM.lift (fun f closed r argv => TurnM.lift (localBody f closed r argv))
         (fun code cells told => TurnM.lift (opaqueBody code cells told)) callee this args =
@@ -225,3 +229,5 @@ theorem conversationStep_projects {request : Request → TurnM W Told} {legacy :
     | exact (requests _).attempt.bind fun _ => (TurnM.Projects.lift _).bind replies
 
 end CoreJS
+
+end
