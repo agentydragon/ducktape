@@ -50,7 +50,15 @@ loads the emitted editor and checks startup and browser behavior.
 The [per-unit inventory](startup_source_inventory.tsv) covers editor and main in
 the pinned v0.18.1 bundle. Its key is the chunk and original source ordinal.
 The 3,415 rows comprise 3,401 executable units and 14 module-syntax rows. The
-other seven statically reached chunks and the lazy chunks are outside this table.
+other seven statically reached chunks contribute 130 executable units. All 130
+already have output modules. Of these, 39 come from Excalidraw’s English locale and
+translation percentages (JSON), 74 from bundled libraries, 16 from runtime
+helpers and one from the build environment. Together the nine chunks account
+for all **3,531 original startup units**. The five-icon trial executes 3,536
+units because it adds five initializer helpers. Lazy chunks execute on other
+entry paths.
+[Whole-unit placement pin](../lean/integration/excalidraw/operations_accepted_placements.json) ·
+[Five-icon Chromium run](https://app.buildbuddy.io/invocation/5a3670a2-dcc5-46d2-9f3c-5f8b1098cebf)
 
 | Source evidence                                        | Units | In corresponding upstream module | Still in entry |
 | ------------------------------------------------------ | ----: | -------------------------------: | -------------: |
