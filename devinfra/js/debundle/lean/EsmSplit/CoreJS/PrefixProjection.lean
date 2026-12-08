@@ -1240,12 +1240,12 @@ private theorem localRecord_created {id : Nat} {env : Env} {s t : State w} {c : 
     obtain ⟨_, assignedState, assign, done_⟩ := bind_ok rest
     cases done_
     obtain ⟨rfl, _⟩ := assigned bound kind assign
-    obtain ⟨a, o, rfl, place, _, obj, proto, noView, _, fields⟩ :=
+    obtain ⟨a, o, rfl, place, _, obj, proto, noView, ordinary, _, fields⟩ :=
       RecordOrigin.literalRecord_origin fs distinct (RecordOrigin.property_allocs allocs) eval
     have base := (allocOnly_keeps n).1 env (.obj (fs.map RecordOrigin.property))
       { s with region := id + 1 } _ allocs (Extends.refl _)
     rw [eval] at base
-    refine ⟨a, o, b.mutable, ?_, place.trans region, obj, proto, noView, ?_⟩
+    refine ⟨a, o, b.mutable, ?_, place.trans region, obj, proto, noView, ordinary, ?_⟩
     · change (evaluated.assign c (.obj a)).cellAt c = _
       simp [State.cellAt_assign_self, base.cells c b present]
     · intro k e x found lit
@@ -1557,7 +1557,7 @@ private def restoreWatch (limit : Nat) (allowed : Nat → Bool) (factory : Optio
         rcases List.mem_cons.mp mem with found | found
         · obtain ⟨rfl, rfl⟩ := Prod.mk.inj found
           obtain ⟨a, o, m, cell, _, obj, proto, noView, ordinary, own⟩ := protected_.2.1
-          refine ⟨.obj a, m, cell, a, o, rfl, obj, proto, noView, by simp, ?_⟩
+          refine ⟨.obj a, m, cell, a, o, rfl, obj, proto, noView, ordinary, by simp, ?_⟩
           intro k e found
           obtain ⟨v, lit⟩ := Option.isSome_iff_exists.mp (primitives _ (lookup_mem found))
           exact ⟨v, own _ _ _ found lit, RecordOrigin.ValueOrigin.ofLiteral s ⟨[], .undef, none⟩ lit⟩
