@@ -461,14 +461,11 @@ theorem reachFrame_readObservedRef {r R cells A} (intrinsic : ∀ i, A (.obj ⟨
     · cases found : errorRealmAddr? value with
       | none => exact reachFrame_pure r R cells A value safe
       | some addr =>
-        unfold errorRealmAddr? at found
-        split at found
-        · cases found
-          exact reachFrame_pure r R cells A _ (safeVal_obj.2 (intrinsic _))
-        · split at found
-          · cases found
-            exact reachFrame_pure r R cells A _ (safeVal_obj.2 (intrinsic _))
-          · cases found
+        obtain ⟨region, index⟩ := addr
+        have regionZero := errorRealmAddr?_region found
+        change region = 0 at regionZero
+        subst region
+        exact reachFrame_pure r R cells A _ (safeVal_obj.2 (intrinsic _))
     · exact reachFrame_pure r R cells A value safe
   cases v : integerViewRealmAddr? value with
   | none => exact ordinary

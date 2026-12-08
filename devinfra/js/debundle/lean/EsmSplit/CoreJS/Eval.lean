@@ -332,7 +332,7 @@ def isConstructor (v : Val) : M W Bool := do
     | some (.host name) =>
       if name == "Function.prototype" then
         pure false
-      else if name == "%Error%" || name == "%DOMException%" then
+      else if (errorRealmConstructor? name).isSome then
         pure true
       else
         unknown "host constructor capability"

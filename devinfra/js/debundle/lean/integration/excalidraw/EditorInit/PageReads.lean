@@ -30,6 +30,8 @@ def embeddingRead (deployment : Deployment) : HostRef → Option HostValue
   | .property "root" key => do
     guard (["addEventListener", "removeEventListener"].contains key)
     return .identity s!"EventTarget.prototype.{key}"
+  | .binding name | .property "window" name =>
+    (NativeErrorKind.all.find? (·.name == name)).map fun k => .identity k.identity
   | _ => none
 
 def pageRead (deployment : Deployment) (ref : HostRef) : Option HostValue :=
