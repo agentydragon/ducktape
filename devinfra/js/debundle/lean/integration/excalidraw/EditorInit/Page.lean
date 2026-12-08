@@ -1,24 +1,28 @@
-import EditorInit.PageReads
-import EditorInit.ReactRoot
-import EditorInit.BoundFunctions
-import EditorInit.Dom
-import EditorInit.HostErrors
-import EditorInit.Listeners
-import EditorInit.Numbers
-import EditorInit.Text
-import EsmSplit.CoreJS.ApplyArrayLike
-import EsmSplit.CoreJS.ArrayCallbacks
-import EsmSplit.CoreJS.ArrayConcat
-import EsmSplit.CoreJS.ArrayPush
-import EsmSplit.CoreJS.ArrayFlat
-import EsmSplit.CoreJS.ArrayIncludes
-import EsmSplit.CoreJS.MessageChannels
-import EsmSplit.CoreJS.ObjectAssign
-import EsmSplit.CoreJS.OwnEnumeration
-import EsmSplit.CoreJS.SetMethods
-import EsmSplit.CoreJS.StringCodeUnits
-import EsmSplit.CoreJS.TypedArrays
-import EsmSplit.CoreJS.HostPromise
+module
+
+public import EditorInit.PageReads
+public import EditorInit.ReactRoot
+public import EditorInit.BoundFunctions
+public import EditorInit.Dom
+public import EditorInit.HostErrors
+public import EditorInit.Listeners
+public import EditorInit.Numbers
+public import EditorInit.Text
+public import EsmSplit.CoreJS.ApplyArrayLike
+public import EsmSplit.CoreJS.ArrayCallbacks
+public import EsmSplit.CoreJS.ArrayConcat
+public import EsmSplit.CoreJS.ArrayPush
+public import EsmSplit.CoreJS.ArrayFlat
+public import EsmSplit.CoreJS.ArrayIncludes
+public import EsmSplit.CoreJS.MessageChannels
+public import EsmSplit.CoreJS.ObjectAssign
+public import EsmSplit.CoreJS.OwnEnumeration
+public import EsmSplit.CoreJS.SetMethods
+public import EsmSplit.CoreJS.StringCodeUnits
+public import EsmSplit.CoreJS.TypedArrays
+public import EsmSplit.CoreJS.HostPromise
+
+public section
 
 open CoreJS
 
@@ -447,3 +451,5 @@ def pageEvidence (origin : String) (deployment : Deployment) :
   HostPromise.admitObservations (startupFacts.satisfied_specialize (basePage origin deployment)) promises
 
 end EditorInit
+
+end
