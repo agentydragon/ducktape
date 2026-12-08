@@ -1151,12 +1151,14 @@ lean_library(
 lean_library(
     name = "corejs_expression_frame",
     srcs = ["EsmSplit/CoreJS/ExpressionFrame.lean"],
+    module_system = True,
     deps = [":corejs_invocation_frame"],
 )
 
 lean_library(
     name = "corejs_iterator_frame",
     srcs = ["EsmSplit/CoreJS/IteratorFrame.lean"],
+    module_system = True,
     deps = [
         ":corejs_invocation_frame",
         ":corejs_iterator",
@@ -1166,6 +1168,7 @@ lean_library(
 lean_library(
     name = "corejs_object_frame",
     srcs = ["EsmSplit/CoreJS/ObjectFrame.lean"],
+    module_system = True,
     deps = [
         ":corejs_invocation_frame",
         ":corejs_request_allocation",
