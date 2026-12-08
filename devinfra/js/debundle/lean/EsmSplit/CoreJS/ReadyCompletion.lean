@@ -1135,6 +1135,36 @@ binding resolves, and a `var` binding is writable. -/
 def DeclReady (env : Env) (kind : DeclKind) (x : Name) (s : State W) : Prop :=
   ∃ a, env.vars.lookup x = some a ∧ (kind = .var → Writable s a)
 
+/-- Finish a declaration once its initializer has returned. A `var` binding
+must remain writable through the initializer; lexical bindings only need to
+resolve in the original environment. -/
+theorem decl_finish {kind : DeclKind} {x : Name} {e : Expr} {n : Nat} {env : Env}
+    {s s1 : State W} {v : Val} (eval : evalExpr n env e s = .ok v s1) (hs : Sized s1)
+    (keep : Extends s s1) (own : DeclReady env kind x s) :
+    ∃ f t, execStmt (n + 1) env (.decl kind x e) s = .ok f t ∧ Sized t := by
+  obtain ⟨a, hl, writable⟩ := own
+  cases kind
+  case var =>
+    obtain ⟨old, hc⟩ := writable rfl
+    obtain ⟨t, run, ht⟩ := writeVar_ok v hl ⟨old, keep.cells _ _ hc⟩ hs
+    refine ⟨.normal, t, ?_, ht⟩
+    rw [show execStmt (n + 1) env (.decl .var x e) s =
+      (evalExpr n env e >>= fun v => writeVar env x v >>= fun _ => pure Flow.normal) s from rfl,
+      M.bind_apply, eval]
+    simp only []
+    rw [M.bind_apply, run]
+    rfl
+  all_goals
+    obtain ⟨_, t, run, ht, _⟩ := total_initVar (W := W) (env := env) (x := x)
+      (by simp [hl]) v s1 hs
+    refine ⟨.normal, t, ?_, ht⟩
+    rw [show execStmt (n + 1) env (.decl _ x e) s =
+      (evalExpr n env e >>= fun v => initVar env x v >>= fun _ => pure Flow.normal) s from rfl,
+      M.bind_apply, eval]
+    simp only []
+    rw [M.bind_apply, run]
+    rfl
+
 /-- A declaration of a total initializer completes above its fuel bound. -/
 theorem decl_completes {kind : DeclKind} {x : Name} {e : Expr} (hr : e.total = true)
     (ha : e.allocOnly = true) {n : Nat} (hn : e.need + 1 ≤ n) (env : Env) (s : State W)
@@ -1142,32 +1172,12 @@ theorem decl_completes {kind : DeclKind} {x : Name} {e : Expr} (hr : e.total = t
     (own : DeclReady env kind x s) :
     ∃ f t, execStmt n env (.decl kind x e) s = .ok f t ∧ Sized t := by
   obtain ⟨n, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
-  obtain ⟨a, hl, writable⟩ := own
   obtain ⟨v, s1, h1, hs1⟩ := (total_completes n).1 env e s hr ha (by omega) hs hi hk
   have keep : Extends s s1 := by
     have k := (allocOnly_keeps n).1 env e s s ha (Extends.refl s)
     rw [h1] at k
     exact k
-  cases kind
-  case var =>
-    obtain ⟨old, hc⟩ := writable rfl
-    obtain ⟨t, run, ht⟩ := writeVar_ok v hl ⟨old, keep.cells _ _ hc⟩ hs1
-    refine ⟨.normal, t, ?_, ht⟩
-    rw [show execStmt (n + 1) env (.decl .var x e) s =
-      (evalExpr n env e >>= fun v => writeVar env x v >>= fun _ => pure Flow.normal) s from rfl,
-      M.bind_apply, h1]
-    simp only []
-    rw [M.bind_apply, run]
-    rfl
-  all_goals
-    obtain ⟨_, t, run, ht, _⟩ := total_initVar (W := W) (env := env) (x := x) (by simp [hl]) v s1 hs1
-    refine ⟨.normal, t, ?_, ht⟩
-    rw [show execStmt (n + 1) env (.decl _ x e) s =
-      (evalExpr n env e >>= fun v => initVar env x v >>= fun _ => pure Flow.normal) s from rfl,
-      M.bind_apply, h1]
-    simp only []
-    rw [M.bind_apply, run]
-    rfl
+  exact decl_finish h1 hs1 keep own
 
 theorem total_makeOpaque (code part : Nat) (cells : List (Option Addr)) (name : DisplayName)
     (length : Nat) (constructor : Bool) (proto : Addr) :

@@ -293,60 +293,24 @@ theorem completionChecked_sound {promises : List HostPromise} {ready : State Wor
       obtain ⟨bound, eventually⟩ := evaluate.2
       refine ⟨bound + 1, fun w hw display n hn t ht => ?_⟩
       obtain ⟨n, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
-      obtain ⟨a, hl, writable⟩ :=
-        declChecked_ready decl (t := { t with region := pivot.id + 1 }) ht.2.2.1
       obtain ⟨v, hv⟩ := eventually w hw n pivot.env (by omega)
+      have eval : evalExpr n pivot.env e { t with region := pivot.id + 1 } =
+          .ok v { t with region := pivot.id + 1 } := by
+        rw [hv]
+        rfl
       rw [hs]
-      cases kind
-      case var =>
-        -- The initializer leaves the state as it was, so the binding is still writable.
-        obtain ⟨u, run, _⟩ := writeVar_ok v hl (writable rfl) (sized t ht)
-        refine ⟨.normal, u, ?_⟩
-        rw [show execStmt (n + 1) pivot.env (.decl .var x e) { t with region := pivot.id + 1 } =
-          (evalExpr n pivot.env e >>= fun v => writeVar pivot.env x v >>= fun _ => pure Flow.normal)
-            { t with region := pivot.id + 1 } from rfl, hv, M.pure_bind, M.bind_apply, run]
-        rfl
-      all_goals
-        obtain ⟨_, u, hu, _, _⟩ := total_initVar (W := w) (env := pivot.env) (x := x)
-          (by simp [hl]) v { t with region := pivot.id + 1 } (sized t ht)
-        refine ⟨.normal, u, ?_⟩
-        rw [show execStmt (n + 1) pivot.env (.decl _ x e) { t with region := pivot.id + 1 } =
-          (evalExpr n pivot.env e >>= fun v => initVar pivot.env x v >>= fun _ => pure Flow.normal)
-            { t with region := pivot.id + 1 } from rfl, hv, M.pure_bind, M.bind_apply, hu]
-        rfl
+      obtain ⟨f, u, run, _⟩ := decl_finish eval (sized t ht) (Extends.refl _)
+        (declChecked_ready decl (t := { t with region := pivot.id + 1 }) ht.2.2.1)
+      exact ⟨f, u, run⟩
     · obtain ⟨⟨evaluate⟩, _⟩ := Option.isSome_iff_exists.mp allocates
       obtain ⟨bound, eventually⟩ := evaluate.completes
       refine ⟨bound + 1, fun w hw display n hn t ht => ?_⟩
       obtain ⟨n, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
-      obtain ⟨a, hl, writable⟩ :=
-        declChecked_ready decl (t := { t with region := pivot.id + 1 }) ht.2.2.1
       obtain ⟨v, u, hv, hu, keep⟩ := eventually w hw n pivot.env _ (by omega) (sized t ht)
       rw [hs]
-      cases kind
-      case var =>
-        obtain ⟨old, hc⟩ := writable rfl
-        obtain ⟨u', run, _⟩ := writeVar_ok v hl ⟨old, keep.cells _ _ hc⟩ hu
-        refine ⟨.normal, u', ?_⟩
-        rw [show execStmt (n + 1) pivot.env (.decl .var x e)
-            { t with region := pivot.id + 1 } =
-          (evalExpr n pivot.env e >>= fun v =>
-              writeVar pivot.env x v >>= fun _ => pure Flow.normal)
-            { t with region := pivot.id + 1 } from rfl, M.bind_apply, hv]
-        simp only []
-        rw [M.bind_apply, run]
-        rfl
-      all_goals
-        obtain ⟨_, u', run, _, _⟩ := total_initVar (W := w) (env := pivot.env) (x := x)
-          (by simp [hl]) v u hu
-        refine ⟨.normal, u', ?_⟩
-        rw [show execStmt (n + 1) pivot.env (.decl _ x e)
-            { t with region := pivot.id + 1 } =
-          (evalExpr n pivot.env e >>= fun v =>
-              initVar pivot.env x v >>= fun _ => pure Flow.normal)
-            { t with region := pivot.id + 1 } from rfl, M.bind_apply, hv]
-        simp only []
-        rw [M.bind_apply, run]
-        rfl
+      obtain ⟨f, u', run, _⟩ := decl_finish hv hu keep
+        (declChecked_ready decl (t := { t with region := pivot.id + 1 }) ht.2.2.1)
+      exact ⟨f, u', run⟩
   · rename_i code decls funs free fns hs
     simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
     obtain ⟨lengths, declsOk⟩ := h
