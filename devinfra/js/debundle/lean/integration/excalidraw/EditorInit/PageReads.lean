@@ -1,5 +1,9 @@
-import EditorInit.Deployment
-import EsmSplit.CoreJS.HostPromise
+module
+
+public import EditorInit.Deployment
+public import EsmSplit.CoreJS.HostPromise
+
+public section
 
 /-! Stable bindings and property reads in the pinned editor's startup realm.
 A missing entry leaves the read to another part of the page model. -/
@@ -36,3 +40,5 @@ def pageRead (deployment : Deployment) (ref : HostRef) : Option HostValue :=
   (startupFacts.refs.lookup ref).orElse fun _ => embeddingRead deployment ref
 
 end EditorInit
+
+end
