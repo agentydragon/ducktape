@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.ProjectedOrder
-import EsmSplit.LocalExportUnit
+module
+
+public import EsmSplit.CoreJS.ProjectedOrder
+public import EsmSplit.LocalExportUnit
+
+@[expose] public section
 
 /-! This contract starts with a CoreJS program and the original export-unit
 rows supplied alongside it by the source decoder. Parsing/lowering and printing
@@ -45,3 +49,5 @@ theorem loaded_ids {input : Program × List EsmSplit.LocalExportUnit} (checked :
   ProjectedOrder.terminal_loaded_ids checked.source checked.row.ordinal B P checked.terminal kept
 
 end CoreJS.TerminalSource
+
+end
