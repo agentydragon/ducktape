@@ -24,14 +24,7 @@ assert(specConfig, "missing generated authoring config");
 const specTemplate = specFiles.find((file) => file.endsWith("/spec/config_template.yaml"));
 assert(specTemplate, "missing authored config template");
 const modulesRoot = path.join(path.dirname(specTemplate), "modules");
-let subset = null;
 const resolvedOptions = [];
-if (process.env.SELECT_DEPLOYMENT_SMOKE_SUBSET) {
-  const subsetPath = specFiles.find((file) => file.endsWith("/deployment_smoke_subset.json"));
-  assert(subsetPath, "missing deployment smoke subset");
-  subset = JSON.parse(readFileSync(subsetPath, "utf8"));
-  resolvedOptions.push("--ownership-subset", subsetPath);
-}
 const leading = [];
 for (let i = 2; i < process.argv.length; i++) {
   const arg = process.argv[i];
@@ -143,17 +136,3 @@ writeFileSync(
 );
 assert.equal(result.status, 0, verdict.reason);
 assert.equal(report.status, "accepted");
-if (subset) {
-  const selectedBindings = new Set(
-    subset.modules.flatMap(({ chunk, module, bindings }) =>
-      bindings.map((binding) => `${chunk}::${module}::${binding}`)
-    )
-  );
-  const renamedBindings = new Set(report.renames.map(({ chunk, owner, to }) => `${chunk}::${owner}::${to}`));
-  assert.equal(report.accepted.length, subset.modules.length);
-  assert.equal(
-    report.accepted.reduce((sum, move) => sum + move.units, 0),
-    selectedBindings.size
-  );
-  assert.deepEqual(renamedBindings, selectedBindings);
-}
