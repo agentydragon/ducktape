@@ -144,6 +144,7 @@ js_test(
 executable_test(
     name = "detached_canvas_image_startup_test",
     src = "DetachedCanvasImageStartupTest.lean",
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_detached_canvas_image",
         "//devinfra/js/debundle/lean:corejs_eval",
@@ -190,6 +191,7 @@ js_test(
 executable_test(
     name = "object_define_properties_test",
     src = "ObjectDefinePropertiesTest.lean",
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_ecmascript_premises",
         "//devinfra/js/debundle/lean:corejs_eval",
@@ -199,6 +201,7 @@ executable_test(
 executable_test(
     name = "own_property_descriptors_test",
     src = "OwnPropertyDescriptorsTest.lean",
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_ecmascript_premises",
         "//devinfra/js/debundle/lean:corejs_eval",
