@@ -400,6 +400,7 @@ lean_library(
     name = "corejs_data_projection",
     testonly = True,
     srcs = ["CoreJSResearch/DataProjection.lean"],
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_class_parents",
         "//devinfra/js/debundle/lean:corejs_linked_cells",
@@ -720,6 +721,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_metadata_cells",
     srcs = ["CoreJSResearch/MetadataCells.lean"],
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_linked_cells",
         "//devinfra/js/debundle/lean:corejs_split",
@@ -785,6 +787,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_linked_entry_find",
     srcs = ["CoreJSResearch/LinkedEntryFind.lean"],
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_split"],
 )
 
@@ -924,6 +927,7 @@ lean_proof_test(
 lean_library(
     name = "entry_export_cells",
     srcs = ["CoreJSResearch/EntryExportCells.lean"],
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_split"],
 )
 
