@@ -31,11 +31,14 @@ def main() -> None:
     parser.add_argument("--renames", choices=("on", "off"), required=True)
     parser.add_argument("--frame-map", action="store_true")
     parser.add_argument("--keep-going", action="store_true")
+    parser.add_argument("--placement-only", action="store_true")
     args = parser.parse_args()
 
     command = [str(args.operations), f"--renames={args.renames}"]
     if args.frame_map:
         command.append("--frame-map")
+    if args.placement_only:
+        command.append("--placement-only")
     if args.keep_going:
         command.append("--keep-going")
     for promise in args.host_promise:

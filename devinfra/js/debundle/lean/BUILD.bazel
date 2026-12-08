@@ -245,6 +245,7 @@ lean_library(
 lean_library(
     name = "estree_initializer_source",
     srcs = ["EsmSplit/ESTree/InitializerSource.lean"],
+    module_system = True,
     deps = [
         ":estree_emit",
         ":estree_output_check",
@@ -264,12 +265,14 @@ executable_test(
 lean_library(
     name = "estree_print",
     srcs = ["EsmSplit/ESTree/Print.lean"],
+    module_system = True,
     deps = [":estree_output_check"],
 )
 
 executable_test(
     name = "estree_output_check_test",
     src = "ESTreeOutputCheckTest.lean",
+    module_system = True,
     deps = [
         ":estree_map",
         ":estree_output_check",
@@ -2715,6 +2718,7 @@ lean_proof_test(
 executable_test(
     name = "corejs_terminal_source_test",
     src = "TerminalSourceTest.lean",
+    module_system = True,
     deps = [
         ":corejs_interior_export_names",
         "//devinfra/js/debundle/lean/x/corejs_research:corejs_terminal_source",
@@ -2827,6 +2831,7 @@ lean_proof_test(
 lean_library(
     name = "literal_swap_check",
     srcs = ["EsmSplit/CoreJS/LiteralSwapCheck.lean"],
+    module_system = True,
     deps = [":exact_literal_move"],
 )
 

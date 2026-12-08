@@ -11,7 +11,7 @@ test("var cells start as undefined, bare var preserves a prior write, and the im
   const out = path.join(process.env.TEST_TMPDIR, "var-split");
   const run = spawnSync(
     process.env.OPERATIONS,
-    [path.join(fixture, "entry.mjs"), path.join(fixture, "operations.json"), out],
+    ["--placement-only", path.join(fixture, "entry.mjs"), path.join(fixture, "operations.json"), out],
     { encoding: "utf8" }
   );
   assert.ifError(run.error);

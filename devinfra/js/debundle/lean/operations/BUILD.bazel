@@ -2,7 +2,7 @@ load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test")
 load("//devinfra/lint:linters.bzl", "eslint_test")
-load("//devinfra/python:defs.bzl", "py_binary", "py_library")
+load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 package(
     default_testonly = True,
@@ -23,6 +23,20 @@ py_binary(
     testonly = False,
     main_module = "devinfra.js.debundle.lean.operations.materialize",
     deps = [":materialize"],
+)
+
+py_test(
+    name = "materialize_publication_test",
+    srcs = ["materialize_publication_test.py"],
+    data = ["//devinfra/js/debundle/lean:operations_core"],
+    env = {"OPERATIONS_CORE": "$(rlocationpath //devinfra/js/debundle/lean:operations_core)"},
+    deps = [
+        ":materialize",
+        "//:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
+    ],
 )
 
 js_test(
@@ -121,6 +135,13 @@ js_test(
         "FIXTURES": "snapshot,alias",
         "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
     },
+)
+
+js_test(
+    name = "certified_startup_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "certified_startup_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
 js_test(
@@ -1014,6 +1035,7 @@ lean_library(
     name = "operations_rename",
     testonly = False,
     srcs = ["Operations/Rename.lean"],
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_module_input",
         "//devinfra/js/debundle/lean:estree_class_self",

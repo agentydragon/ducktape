@@ -13,7 +13,7 @@ const log = JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8
 const tmp = process.env.TEST_TMPDIR;
 
 function operations(args) {
-  const run = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8" });
+  const run = spawnSync(process.env.OPERATIONS, ["--placement-only", ...args], { encoding: "utf8" });
   assert.ifError(run.error);
   assert.equal(run.signal, null, run.stderr);
   return { status: run.status, verdict: JSON.parse(run.stdout) };

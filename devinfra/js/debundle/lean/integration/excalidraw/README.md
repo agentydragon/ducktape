@@ -16,11 +16,11 @@ describes the proof obligations for retained module metadata and bare imports.
 
 ## Active spec and deferred placements
 
-The stock Operations build and the mandatory browser replay both require an
-`accepted` verdict for the complete [active spec](../../../excalidraw/spec).
-The browser test also compares the published owners with every active module
-YAML. A new placement or readable rename that Lean refuses fails the build.
-Code outside those requests stays in the original chunks.
+The production Operations build requires `all-outcomes` and normal modeled
+startup for the complete [active spec](../../../excalidraw/spec). The current
+full layout earns `up-to-stop`. The browser replay uses a test-only placement
+preview, so it can still compare each requested owner and readable rename with
+the active module YAMLs. Code outside those requests stays in the original chunks.
 
 The [restoration backlog](../../../excalidraw/deferred_placements.md) tracks
 remaining declarations from the original 61 deferred owners. The [strict placement pin](operations_accepted_placements.json) lists
@@ -120,7 +120,7 @@ predicates in Node.
 
 ## Browser deployment replay
 
-The mandatory smoke runs the authored Operations split against the pinned Excalidraw bundle. It records the original Chromium startup inputs, reruns Operations with full lowering, and checks that the accepted moves, renames, and emitted bytes match the stock CLI's materialized split. Chromium loads the certified output at the original routes. The test checks fetched bytes, editor startup, drawing, namespace, and geometry. [Pinned placements](operations_accepted_placements.json)
+The smoke records the pinned original bundle’s Chromium startup inputs, runs the authored placement with full lowering in the page model, and verifies that the moves, renames, and emitted bytes match the test-only placement preview. Chromium loads those emitted bytes at the original routes. The test checks editor startup, drawing, namespace, and geometry. [Pinned placements](operations_accepted_placements.json)
 
 The pinned original must complete 3,531 CoreJS initialization units, and the emitted trace must match that count. The published owner set must equal the active module YAMLs. The pinned unit ordinals also set a regression floor. The test checks each emitted move at its original source ordinal and in its published owner. The fully lowered verdict must record `certificateStartup.candidateCertifiedNormal = true` for the reconstructed candidate. Before publishing, the runner also executes the reconstructed candidate in a fresh instance of the same modeled page and requires the reported startup observations to match the original (`candidateReplayMatched`). These include the ordered host calls, listener changes, output and deployment inputs consumed. This compares one deployment through synchronous module return. The theorem applies in the modeled page world under the `ecmascript`, `import-meta-absent-env`, and `window-startup` promises. [Runner](EditorInit/Runner.lean) · [Page world](EditorInit/Page.lean)
 

@@ -146,9 +146,13 @@ test("advancing ToolButton's React interop ahead of App changes the first except
       { source: "entry.mjs", target: "advanced-tool-button.mjs", units: [3], importOrder: ["providers.mjs"] },
     ])
   );
-  const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", source, request, out], {
-    encoding: "utf8",
-  });
+  const run = spawnSync(
+    process.env.OPERATIONS,
+    ["--placement-only", "--host-promise", "ecmascript", source, request, out],
+    {
+      encoding: "utf8",
+    }
+  );
   assert.ifError(run.error);
   assert.equal(run.status, 1, run.stdout + run.stderr);
   assert.match(JSON.parse(run.stdout).refusal.scheduleFailure?.obligation ?? "", /unit 3 may throw ahead/, run.stdout);
@@ -181,9 +185,13 @@ test("early interop preserves both factory calls until ToolButton crosses the ne
     ])
   );
   const out = path.join(tmp, "five");
-  const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", original, request, out], {
-    encoding: "utf8",
-  });
+  const run = spawnSync(
+    process.env.OPERATIONS,
+    ["--placement-only", "--host-promise", "ecmascript", original, request, out],
+    {
+      encoding: "utf8",
+    }
+  );
   assert.ifError(run.error);
   assert.equal(run.status, 0, run.stdout + run.stderr);
   assert.match(readFileSync(path.join(out, "toolbutton.mjs"), "utf8"), /\.forwardRef\(/);

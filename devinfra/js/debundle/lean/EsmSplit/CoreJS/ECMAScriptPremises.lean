@@ -34,6 +34,7 @@ def ecmascript : HostPremises := Id.run do
       intrinsicMethods "Object" ["assign", "create", "defineProperty", "is", "getOwnPropertyDescriptor",
         "getOwnPropertyNames", "getOwnPropertySymbols", "getPrototypeOf", "keys", "values", "prototype"] ++
       intrinsicMethods "Array" ["isArray", "prototype"] ++
+      intrinsicMethods "Error" ["prototype"] ++
       methods "Symbol" ["replace", "split", "isConcatSpreadable"] ++ methods "Date" ["now"] ++ intrinsicMethods "Math" ["clz32"] ++
       [(.property IntrinsicName.math "LN2", .number 0x3fe62e42fefa39ef),
        (.property "%String.fromCharCode%" "apply", .identity "Function.prototype.apply"),

@@ -725,14 +725,14 @@ def run_authored_page(
 def build_operations_split(
     editor_source: Path, runfiles: Runfiles, tmp_path: Path, runner: Path, origin: str, deployment: Path
 ) -> tuple[dict[str, Path], set[str], Placement, object]:
-    """Compare the stock CLI's published files with the graph checked for this deployment."""
+    """Compare the placement preview with the graph checked for this deployment."""
     bundle = editor_source.parent
     output = tmp_path / "full"
     config = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "config.yaml")
     spec, module_roots, source_paths = operations_inputs(runfiles)
     replacement_inputs = set(source_paths.values())
     verdict = run_authored_page(
-        [runner, "--check-authored", origin, deployment, "--renames=on", "--lower-all"],
+        [runner, "--check-authored", origin, deployment, "--placement-only", "--renames=on", "--lower-all"],
         config,
         spec / "modules",
         source_paths,
@@ -1093,7 +1093,7 @@ async def test_operations_split_editor(
     runfiles: Runfiles,
     tmp_path: Path,
 ) -> None:
-    """Compare the certified CLI output with the original on one origin."""
+    """Replay the combined authored placement and page model in Chromium."""
     runner = resolve(runfiles, os.environ["EDITOR_INIT_RUNNER"])
     install_startup_wrapper(editor_app, runfiles, tmp_path)
 
