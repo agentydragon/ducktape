@@ -14,6 +14,7 @@ in this document. The following parts still need a data or process decision.
 - **Runtime, executors and relays.** Review which workspace and harness state survives losing its Environment, where Pod and VM process isolation belongs, and which relay duties must stay beside a workload. [Environment execution, networking and provisioning](#environment-execution-networking-and-provisioning)
 - **Integration app, frontend, CLI and Electric.** Review ownership of app-only records, frontend hosting, CLI operation with the app absent and the lifetime of Electric's shape cache. The launch form already has a narrower [Identity grant UI question](../app/frontend/TODO.md#identity-grants-in-the-sandbox-launch-form).
 - **Agent delegation.** Trace a worker launch, assignment and reply across Identities, Sandboxes and Sessions. [Who may delegate work to another agent?](#who-may-delegate-work-to-another-agent)
+- **Action authority.** The Action Service fronts both caller-authorized operations and brokered operations that use broader service or operator authority. Decide how callers select and receive approval for each. [How should an Action choose its authority?](#how-should-an-action-choose-its-authority)
 - **Deletion of linked records.** Each delete chose its own rule. Choose one rule per kind of link: ownership, live use, configuration reference and attribution. [Deletion rules](#how-should-deleting-a-record-treat-the-records-linked-to-it)
 - **Deferred topics.** The Git index is parked. Authored conversations are a proposal. Revisit their ownership if either becomes an active feature. [UI, replication and optional components](#ui-replication-and-optional-components)
 
@@ -37,6 +38,7 @@ For completed work, see the [Identity and policy migrations](#boundaries-discuss
 - After the Sandbox record moves to the database, which Environment, attachment and provisioning facts need independent records? Should Action boxes share this inventory, and which API admits commands? [Environment model](#what-is-an-environment-across-backends) · [Command authorization](#who-can-run-commands-in-an-environment)
 - What survives Session deletion or loss of its Environment? Which central Sessions can run with zero Environments? [Session deletion](#delete-one-session-by-id) · [Simplifications to review](#simplifications-to-review-next)
 - Where should the MCP listener, Action admission and Kubernetes grant workers run? Which components may act for an Identity, including the sampler? [MCP and Actions](#who-owns-an-action-submitted-through-an-mcp-connection) · [Grant reconciliation](#who-owns-requests-for-kubernetes-accounts-and-access) · [Delegation](#who-can-act-for-an-agentplane-identity-today)
+- Should an Action run with its caller's Identity, relying on the owning backend's authorization, or request brokered privilege that requires user approval? Should this be a per-call choice, separate Action definitions, or another contract? [Action authority](#how-should-an-action-choose-its-authority)
 - Should Agentplane provision grants into an egress-owned store? How long may a disconnected enforcer rely on its last policy, and who terminates existing streams? [External access provisioning](#should-agentplane-provision-egress-access-the-way-it-provisions-access-to-kubernetes) · [Revocation policy](#how-should-capability-revocation-work-across-services)
 - Where should first-party routes terminate? Who may spend through the inference gateway? [Sidecar routing](#how-should-a-sandbox-sidecar-reach-agentplane-services) · [Inference grants](#should-llm-ingress-run-in-the-central-egress-proxy)
 - Should receivers trust facts carried in the workload certificate and a pushed revocation list instead of asking PolicyService on every request? [Certificate verification](#can-certificates-and-revocation-replace-the-per-request-lookup)
@@ -709,6 +711,33 @@ Database placement is a separate question. If the edge disconnects before it rec
 receipt, Actions can resolve a retry using the submission key in its own database. No
 Connection update has to commit alongside acceptance today. A one-use Connection grant that
 had to be consumed when accepting an Action would change that analysis.
+
+### How should an Action choose its authority?
+
+The Action Service is an agent-facing path into Agentplane. It must support externally hosted MCP
+agents that cannot call Agentplane services directly, and it can also broker work that needs more
+authority than the calling Identity has. Those uses now share an Action surface, even though they
+have different authorization contracts.
+
+One candidate split is:
+
+| Mode               | Execution and authorization                                                                                                                                                                                               |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Caller Identity    | Actions carries the authenticated caller Identity to the owning backend. That backend checks the caller's current authority. This path is a candidate for routine auto-approval when the backend grants it.               |
+| Brokered privilege | Actions uses its own service authority, or another explicitly reviewed principal, for the requested operation. This path requires a user Decision in this candidate model and must be bounded to the approved capability. |
+
+The choice could be a per-call flag such as “act as my Identity” or “request brokered privilege,”
+separate Action definitions, or another contract. Decide whether callers may choose between modes
+for a given Action, which modes each Action supports, how an approval rule treats each mode, and how
+the effective authority appears in receipts and audit records. A caller must not name an arbitrary
+Identity. Action approval must not silently replace authorization at the backend that owns the
+operation.
+
+The `orchestration_v1` and `sessions` model and effort operations illustrate the distinction: both
+request the same Dispatcher changes, but `sessions` forwards the caller's Identity while
+`orchestration_v1` uses broker and launcher authority to reach a worker Session. Consolidating the
+tool names alone would not resolve which authority should apply. The [Session tool surface review](task_dag.md#session_tool_surface_convergence_design--review-a-common-agentplane-tool-surface)
+tracks the related operation-by-operation migration.
 
 ### What does an Identity reference mean after deletion and recreation?
 
