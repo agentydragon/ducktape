@@ -269,8 +269,10 @@ a deferred body. The checker tries postponing that initializer until after
 the crossed window in both schedules. Every temporary move must pass the
 ordinary completion and frame checks. The checker then exchanges the pivot
 and restores the closure's position. Independent startup effects may remain
-between the two initializers. A call through the closure or handing it to a
-host can prevent the move. [Crossed capture fixture](fixtures/crossed_capture/)
+between the two initializers. An immediately following declaration that only
+copies the closure's binding can move with the closure during the proof. Each
+temporary crossing still checks both bindings, including calls and host
+hand-offs through the alias. [Crossed capture fixture](fixtures/crossed_capture/)
 
 A previously evaluated class or function initializer may also capture the
 pivot in a deferred body. The checker temporarily postpones that initializer

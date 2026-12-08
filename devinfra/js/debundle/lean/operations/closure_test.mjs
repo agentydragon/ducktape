@@ -96,6 +96,38 @@ for (const interaction of ["observer(4);", "register(observer);"]) {
   });
 }
 
+function crossedAliasProgram(interaction) {
+  return `console.log("before");
+var observer = n => helper(n);
+var alias = observer;
+${interaction}
+var helper = n => n * 2;
+console.log(alias === observer, alias(5));
+export { alias, helper };`;
+}
+
+test("advance a var initializer past a deferred reader and its immediate alias", () => {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "crossed-alias-"));
+  const source = path.join(root, "entry.mjs");
+  const operations = path.join(root, "operation.json");
+  const out = path.join(root, "out");
+  writeFileSync(source, crossedAliasProgram('console.log("between");'));
+  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "helper.mjs", units: [4] }]));
+
+  const verdict = move(source, operations, out, 0);
+  assert.equal(verdict.status, "accepted");
+  assert.equal(verdict.guarantee, "up-to-stop");
+  const original = observeModule(source);
+  assert.equal(original.output, "before\nbetween\ntrue 10\n");
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+});
+
+for (const interaction of ["alias(4);", "register(alias);"]) {
+  test(`refuse to advance the captured var across ${interaction}`, () => {
+    rejectMove(crossedAliasProgram(interaction), [4], /moved region/);
+  });
+}
+
 test("move a function declaration whose first call precedes it in the source", () => {
   compareClosures("hoisted_function", '42\n["mul",30]\n');
 });

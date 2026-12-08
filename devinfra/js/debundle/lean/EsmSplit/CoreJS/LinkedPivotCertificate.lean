@@ -669,9 +669,34 @@ private def postponePrefixCapture? (checkOne : CheckOne promises ready) (pre cro
       let ⟨proof⟩ ← postponeObservers? checkOne left [observer, dependent] after_ crossed suffix pivot
       return ⟨by simpa only [split, r, List.append_assoc, List.cons_append, List.nil_append] using proof⟩
 
-/-- Postpone a crossed closure to just after the exchanged window in both
-orders. The ordinary checks must prove that each intervening unit can run
-without the closure's initialization, including calls and host hand-offs. -/
+/-- Postpone a crossed run in both orders, exchange the pivot, then restore
+the run. Every crossing uses the ordinary checked exchange. -/
+private def postponeCrossedRun? (checkOne : CheckOne promises ready)
+    (pre left observers right suffix : List PreparedUnit) (pivot : PreparedUnit) :
+    Option (PLift (Agrees true promises ready
+      (original (pre ++ left ++ observers ++ right ++ [pivot] ++ suffix))
+      (original (pre ++ [pivot] ++ left ++ observers ++ right ++ suffix)))) := do
+  let ⟨source⟩ ← checkRun? checkOne (pre ++ left) (right ++ [pivot]) suffix observers
+  let ⟨exchange⟩ ← (checkOne pre (left ++ right) (observers ++ suffix) pivot).toOption
+  let ⟨candidate⟩ ← match hr : right with
+    | [] => some ⟨by
+        simpa only [hr, List.append_nil] using
+          Agrees.refl true promises ready (original (pre ++ [pivot] ++ left ++ observers ++ suffix))⟩
+    | _ => checkRun? checkOne (pre ++ [pivot] ++ left) right suffix observers
+  return ⟨by
+    simp only [original, List.map_append, List.map_cons, List.append_assoc,
+      List.cons_append, List.nil_append] at source exchange candidate ⊢
+    exact source.symm.trans (exchange.trans candidate)⟩
+
+private def directAliasOf (alias observer : PreparedUnit) : Bool :=
+  match alias.unit.stmt with
+  | .decl _ _ (.var name) =>
+    (alias.unit.env.vars.lookup name).any fun addr => addr.region == observer.unit.id + 1
+  | _ => false
+
+/-- An immediately following alias can join its crossed closure in the
+temporary postponement. Its eager read then stays after the observer's
+initialization. Intervening uses of either binding still face the frame checks. -/
 private def postponeCrossedCapture? (checkOne : CheckOne promises ready)
     (pre crossed suffix : List PreparedUnit) (pivot : PreparedUnit) (id : Nat) :
     Option (PLift (Agrees true promises ready (original (pre ++ crossed ++ [pivot] ++ suffix))
@@ -682,20 +707,17 @@ private def postponeCrossedCapture? (checkOne : CheckOne promises ready)
   | [] => none
   | observer :: right => do
     guard (deferredFunction observer)
-    let ⟨source⟩ ← (checkOne (pre ++ left) (right ++ [pivot]) suffix observer).toOption
-    let ⟨exchange⟩ ← (checkOne pre (left ++ right) (observer :: suffix) pivot).toOption
-    let ⟨candidate⟩ ← match hr : right with
-      | [] => some ⟨by
-          simpa only [hr, List.append_nil] using
-            Agrees.refl true promises ready (original (pre ++ [pivot] ++ left ++ [observer] ++ suffix))⟩
-      | _ => (checkOne (pre ++ [pivot] ++ left) right suffix observer).toOption
     have split : crossed = left ++ observer :: right := by
       rw [← tail]
       exact (List.takeWhile_append_dropWhile (p := other) (l := crossed)).symm
-    return ⟨by
-      simp only [split, original, List.map_append, List.map_cons, List.append_assoc,
-        List.cons_append, List.nil_append] at source exchange candidate ⊢
-      exact source.symm.trans (exchange.trans candidate)⟩
+    if let some ⟨proof⟩ := postponeCrossedRun? checkOne pre left [observer] right suffix pivot then
+      return ⟨by simpa only [split, List.append_assoc, List.cons_append, List.nil_append] using proof⟩
+    match rest : right with
+    | [] => none
+    | alias :: after_ => do
+      guard (directAliasOf alias observer)
+      let ⟨proof⟩ ← postponeCrossedRun? checkOne pre left [observer, alias] after_ suffix pivot
+      return ⟨by simpa only [split, rest, List.append_assoc, List.cons_append, List.nil_append] using proof⟩
 
 private def postponeCapture? (checkOne : CheckOne promises ready)
     (pre crossed suffix : List PreparedUnit) (pivot : PreparedUnit) (why : StructuralRefusal) :
