@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.ExportRowsLink
-import EsmSplit.Split
+module
+
+public import EsmSplit.CoreJS.ExportRowsLink
+public import EsmSplit.Split
+
+@[expose] public section
 
 /-! Source-ordered metadata is selected from an independently sorted list of
 actual plan unit IDs. Executable IDs may occur anywhere between the rows. -/
@@ -66,6 +70,8 @@ theorem select_ordered_rows {ids : List Nat} {rows : List EsmSplit.LocalExportUn
       (fun a b _ _ ab ba => False.elim (Nat.lt_asymm ab ba)) selectedOrdered rowsOrdered
 
 end CoreJS.ExportRows
+
+end
 
 namespace EsmSplit
 
