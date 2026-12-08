@@ -1,5 +1,9 @@
-import CoreJSResearch.MetadataCells
-import CoreJSResearch.TerminalPlanLink
+module
+
+public import CoreJSResearch.MetadataCells
+public import CoreJSResearch.TerminalPlanLink
+
+@[expose] public section
 
 /-! Derive the candidate module binding facts from the full source bundle and
 plan, retaining trailing metadata units in the actual graph. -/
@@ -258,3 +262,5 @@ theorem const_planned_links {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit
   exact ⟨frames, before, after, allocated, names, linked, scopes, ready, same, schedule, outcomes⟩
 
 end CoreJS.TerminalPlanScope
+
+end
