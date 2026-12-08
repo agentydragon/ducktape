@@ -36,3 +36,13 @@ source_matches:
         decode = AST_CONTAINS_STRING("bstring"),
         DECLARATORS_AFTER;
     bindings: [stringToBase64, encode]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        base64ToString = (value, isByteString = !1) => isByteString ? window.atob(value) : byteStringToString(window.atob(value)),
+        encode = EXPR, decode = AST_CONTAINS_STRING("bstring"), DECLARATORS_AFTER;
+    bindings: [base64ToString, decode]
+
+imports:
+  - module: packages/excalidraw/element/index
+  - module: vendor/pako/dist/pako.esm

@@ -147,3 +147,80 @@ source_matches:
   - match: |
       var BindableElement = class { static unbindAffected(e, t, update) { t && visit(e, t, i => { !i || i.isDeleted || visitBound(e, i, (n, r, id) => { id === t.id && update(i, { [r]: null }); }); }); } };
     bindings: [BindableElement]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        isLinearElementSimpleAndAlreadyBound = (element, id, other) => id === other.id && isLinearElementSimple(element),
+        isLinearElementSimple = element => element.points.length < 3,
+        DECLARATORS_AFTER;
+    bindings: [isLinearElementSimpleAndAlreadyBound, isLinearElementSimple]
+
+  - match: |
+      var calculateFocusAndGap = (element, target, edge, elementsMap) => {
+        STMT_LIST;
+        return {focus: determineFocusDistance(target, adjacent, endpoint), gap: Math.max(1, distanceToBindableElement(target, endpoint))};
+      };
+    bindings: [calculateFocusAndGap]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getHeadingForElbowArrowSnap = (point, otherPoint, bindable, bounds, elementsMap, bindingPoint, zoom) => { STMT_LIST; },
+        getDistanceForBinding = (point, element, elementsMap, zoom) => {
+          let distance = distanceToBindableElement(element, point), gap = maxBindingGap(element, element.width, element.height, zoom);
+          return distance > gap ? null : distance;
+        }, DECLARATORS_AFTER;
+    bindings: [getHeadingForElbowArrowSnap, getDistanceForBinding]
+
+  - match: |
+      var calculateFixedPointForElbowArrowBinding = (arrow, element, edge, elementsMap) => {
+        STMT_LIST;
+        return {fixedPoint: normalizeFixedPoint([(point[0] - element.x) / element.width, (point[1] - element.y) / element.height])};
+      };
+    bindings: [calculateFixedPointForElbowArrowBinding]
+
+  - match: |
+      var getLinearElementEdgeCoors = (element, edge, elementsMap) => {
+        let index = edge === "start" ? 0 : -1;
+        return tupleToCoors(LinearElementEditor.getPointAtIndexGlobalCoordinates(element, index, elementsMap));
+      };
+    bindings: [getLinearElementEdgeCoors]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        bindingBorderTest = (element, {x: pointX, y: pointY}, elementsMap, zoom, fullShape) => { STMT_LIST; },
+        maxBindingGap = (element, width, height, zoom) => {
+          STMT_LIST;
+          return Math.max(16, Math.min(.25 * smallerDimension, 32), bindingHighlightThickness / zoomValue + bindingHighlightOffset);
+        },
+        determineFocusDistance = (element, start, end) => { STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [bindingBorderTest, maxBindingGap, determineFocusDistance]
+
+  - match: |
+      var bindingProperties = new Set(["boundElements", "frameId", "containerId", "startBinding", "endBinding"]);
+    bindings: [bindingProperties]
+
+  - match: |
+      var getGlobalFixedPointForBindableElement = (fixedPoint, element) => {
+        let [x, y] = normalizeFixedPoint(fixedPoint);
+        return pointRotateRads(pointFrom(element.x + element.width * x, element.y + element.height * y),
+          pointFrom(element.x + element.width / 2, element.y + element.height / 2), element.angle);
+      };
+    bindings: [getGlobalFixedPointForBindableElement]
+
+  - match: |
+      var normalizeFixedPoint = point => point && (Math.abs(point[0] - .5) < 1e-4 || Math.abs(point[1] - .5) < 1e-4)
+        ? point.map(coord => Math.abs(coord - .5) < 1e-4 ? .5001 : coord) : point;
+    bindings: [normalizeFixedPoint]
+
+  - match: |
+      publicField(BoundElement, "rebindAffected", (elements, element, update) => {
+        !element || element.isDeleted || bindableElementsVisitor(elements, element, (bindable, property) => { STMT_LIST; });
+      });
+    claim_statement: true
+
+  - match: |
+      publicField(BindableElement, "rebindAffected", (elements, element, update) => {
+        !element || element.isDeleted || boundElementsVisitor(elements, element, (bound, property, id) => { STMT_LIST; });
+      });
+    claim_statement: true

@@ -61,3 +61,17 @@ source_matches:
         getReferenceSnapPoints = (arg0, arg1, arg2, arg3) => { STMT_LIST; return EXPR.flatMap(ARGS); STMT_LIST; },
         DECLARATORS_AFTER;
     bindings: [getReferenceElements]
+
+  - match: |
+      var SnapCache = _SnapCache, isGridModeEnabled = app => app.props.gridModeEnabled ?? app.state.gridModeEnabled, DECLARATORS_AFTER;
+    bindings: [SnapCache]
+
+  - match: |
+      publicField(_SnapCache, "referenceSnapPoints", null),
+      publicField(_SnapCache, "visibleGaps", null),
+      publicField(_SnapCache, "setReferenceSnapPoints", EXPR),
+      publicField(_SnapCache, "getReferenceSnapPoints", EXPR),
+      publicField(_SnapCache, "setVisibleGaps", EXPR),
+      publicField(_SnapCache, "getVisibleGaps", EXPR),
+      publicField(_SnapCache, "destroy", EXPR);
+    claim_statement: true

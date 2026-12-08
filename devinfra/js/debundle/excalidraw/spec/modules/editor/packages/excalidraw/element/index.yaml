@@ -17,3 +17,11 @@ source_matches:
   - match: |
       var getNonDeletedElements = (elements) => elements.filter((element) => !element.isDeleted);
     bindings: [getNonDeletedElements]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        isNonDeletedElement = element => !element.isDeleted,
+        _clearElements = elements => getNonDeletedElements(elements).map(element => isLinearElementType(element.type) ? {...element, lastCommittedPoint: null} : element),
+        clearElementsForDatabase = elements => _clearElements(elements),
+        clearElementsForExport = elements => _clearElements(elements), DECLARATORS_AFTER;
+    bindings: [isNonDeletedElement, clearElementsForDatabase, clearElementsForExport]

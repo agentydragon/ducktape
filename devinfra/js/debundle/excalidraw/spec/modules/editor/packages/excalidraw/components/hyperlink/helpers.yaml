@@ -11,3 +11,33 @@ source_matches:
   - match: |
       var isPointHittingLink = (element, elementsMap, appState, [x,y], isMobile) => EXPR;
     bindings: [isPointHittingLink]
+
+  - match: |
+      var DECLARATORS_BEFORE, normalizeSVG = AST_CONTAINS_STRING("viewBox"), EXTERNAL_LINK_IMG = document.createElement("img");
+    bindings: [EXTERNAL_LINK_IMG]
+
+  - match: |
+      var ELEMENT_LINK_IMG = document.createElement("img");
+      ELEMENT_LINK_IMG.src = EXPR;
+      var getLinkHandleFromCoords = ([x1, y1, x2, y2], angle, appState) => { STMT_LIST; }, DECLARATORS_AFTER;
+    bindings: [ELEMENT_LINK_IMG]
+
+  - match: |
+      var DECLARATORS_BEFORE, normalizeSVG = AST_CONTAINS_STRING("viewBox"), EXTERNAL_LINK_IMG = document.createElement("img");
+      EXTERNAL_LINK_IMG.src = EXPR;
+    claim_statement: true
+
+  - match: |
+      var DECLARATORS_BEFORE, normalizeSVG = AST_CONTAINS_STRING("viewBox"), EXTERNAL_LINK_IMG = document.createElement("img");
+      EXTERNAL_LINK_IMG.src = EXPR;
+      var ELEMENT_LINK_IMG = document.createElement("img");
+      ELEMENT_LINK_IMG.src = EXPR;
+    claim_statement: true
+
+imports:
+  - module: packages/excalidraw/element/embeddable
+  - module: packages/excalidraw/constants
+  - module: packages/math/point
+  - module: packages/excalidraw/element/bounds
+  - module: packages/excalidraw/renderer/renderelement
+  - chunk: editor
