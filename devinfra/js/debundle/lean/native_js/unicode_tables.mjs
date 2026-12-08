@@ -20,11 +20,11 @@ function render(name, entries) {
   const pairs = entries.map(([first, last]) => `(0x${first.toString(16)}, 0x${last.toString(16)})`);
   const lines = [];
   for (let i = 0; i < pairs.length; i += 4) lines.push(`  ${pairs.slice(i, i + 4).join(", ")}`);
-  return `private def ${name} : Array (Nat × Nat) := #[\n${lines.join(",\n")}\n]`;
+  return `def ${name} : Array (Nat × Nat) := #[\n${lines.join(",\n")}\n]`;
 }
 
 function update(source, name, entries) {
-  const pattern = new RegExp(`private def ${name} : Array \\(Nat × Nat\\) := #\\[\\n[\\s\\S]*?\\n\\]`);
+  const pattern = new RegExp(`(?:private )?def ${name} : Array \\(Nat × Nat\\) := #\\[\\n[\\s\\S]*?\\n\\]`);
   if (!pattern.test(source)) throw new Error(`cannot find ${name} in Unicode.lean`);
   return source.replace(pattern, () => render(name, entries));
 }

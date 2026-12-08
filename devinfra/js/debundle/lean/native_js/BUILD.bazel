@@ -23,11 +23,13 @@ js_test(
 lean_library(
     name = "unicode",
     srcs = ["NativeJs/Unicode.lean"],
+    module_system = True,
 )
 
 lean_library(
     name = "regexp",
     srcs = ["NativeJs/RegExp.lean"],
+    module_system = True,
     deps = [":unicode"],
 )
 
