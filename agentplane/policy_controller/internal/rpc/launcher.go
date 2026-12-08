@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
@@ -13,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -102,6 +104,7 @@ func launcherPolicySpec(name string, uid uuid.UUID, grants []string) (policyapi.
 		}
 	}
 	if len(actions) != 0 {
+		slices.Sort(actions)
 		schema, err := json.Marshal(map[string]any{
 			"type": "object", "required": []string{"sandbox"},
 			"properties": map[string]any{"sandbox": map[string]any{
@@ -143,10 +146,26 @@ func (s *Service) storeLauncherGrant(ctx context.Context, set *policyapi.PolicyS
 		case err != nil:
 			return err
 		default:
-			if err := record.Decode(set); err != nil {
+			var stored policyapi.PolicySet
+			if err := record.Decode(&stored); err != nil {
 				return err
 			}
-			if !launcherOwned(set, ownerUID) {
+			// Older sets preserve the caller's action order. Normalize their lists before
+			// comparing the specs, including the exact target in the JSON schema.
+			for _, rule := range stored.Spec.Rules {
+				if rule.Policy != nil {
+					slices.Sort(rule.Policy.Actions["orchestration_v1"])
+				}
+			}
+			existing, err := policySetMessage(&stored)
+			if err != nil {
+				return err
+			}
+			desired, err := policySetMessage(set)
+			if err != nil {
+				return err
+			}
+			if !launcherOwned(&stored, ownerUID) || !proto.Equal(existing.Spec, desired.Spec) {
 				return identitystore.ErrPolicyExists
 			}
 		}
@@ -157,10 +176,12 @@ func (s *Service) storeLauncherGrant(ctx context.Context, set *policyapi.PolicyS
 		case err != nil:
 			return err
 		default:
-			if err := record.Decode(binding); err != nil {
+			var stored policyapi.PolicyBinding
+			if err := record.Decode(&stored); err != nil {
 				return err
 			}
-			if !launcherOwned(binding, ownerUID) {
+			pin := uuid.NullUUID{UUID: identityUID, Valid: identityUID != uuid.Nil}
+			if !launcherOwned(&stored, ownerUID) || record.IdentityUID != pin || !reflect.DeepEqual(stored.Spec, binding.Spec) {
 				return identitystore.ErrPolicyExists
 			}
 			return nil
