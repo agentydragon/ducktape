@@ -611,14 +611,21 @@ lean_library(
 )
 
 lean_library(
-    name = "corejs_move",
-    srcs = ["EsmSplit/CoreJS/Move.lean"],
+    name = "corejs_move_local",
+    srcs = ["EsmSplit/CoreJS/MoveLocal.lean"],
     module_system = True,
     deps = [
         ":corejs_frame",
         ":corejs_split",
         ":semantics",
     ],
+)
+
+lean_library(
+    name = "corejs_move",
+    srcs = ["EsmSplit/CoreJS/Move.lean"],
+    module_system = True,
+    deps = [":corejs_move_local"],
 )
 
 lean_library(
@@ -652,7 +659,7 @@ lean_library(
     name = "corejs_opaque_frame",
     srcs = ["EsmSplit/CoreJS/OpaqueFrame.lean"],
     module_system = True,
-    deps = [":corejs_move"],
+    deps = [":corejs_move_local"],
 )
 
 lean_library(
