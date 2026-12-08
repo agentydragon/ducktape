@@ -81,7 +81,7 @@ def main : IO Unit := do
   | _ => throw (IO.userError "Map scenario did not complete")
   let replacedAdder : M World.probe Val := do
     discard (deleteProp (.obj (collectionProto .map)) (.str "set"))
-    newMap [← newArray [← newArray [.str "z", .str "KeyZ"]]]
+    newMap [← newArray [← newArray [.str "z"]]]
   let absentValue : M World.probe Val := do
     newMap [← newArray [← newArray [.str "z"]]]
   let keyResult := unrepresentedMapKey state

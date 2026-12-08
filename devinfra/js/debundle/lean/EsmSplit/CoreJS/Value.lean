@@ -1695,21 +1695,27 @@ def readDenseArray (convert : Val → Option α) (bound : Nat) (why : String)
     | some value => pure value
     | none => unknown why) bound why v
 
+/-- A nullish input skips the adder lookup. Otherwise validate it before reading the iterable. -/
+def guardCollectionInput (kind : CollectionKind) (method : String) (iterable : Val)
+    (empty : α) (read : M W α) : M W α := do
+  if isNullish iterable then return empty
+  let prototype ← getObj (collectionProto kind)
+  let expected := s!"{kind.global}.prototype.{method}"
+  let intrinsic := match prototype.props.lookup (.str method) with
+    | some (.data (.host name) ..) => name == expected
+    | _ => false
+  if intrinsic then read else unknown s!"{kind.global} constructor requires the intrinsic {expected}"
+
 /-- With a non-nullish iterable, the intrinsic Set constructor checks
 `add` before acquiring the iterator. The snapshot is valid only when each
 insertion uses the native implementation. -/
 def primitiveSetEntries (iterable : Val) : M W (List Primitive) :=
-  if isNullish iterable then pure []
-  else do
-    let prototype ← getObj (collectionProto .set)
-    if prototype.props.lookup (.str "add") matches some (.data (.host "Set.prototype.add") ..) then
-      let values ← readDenseArray Val.primitive? 4096 "Set requires a small dense array of primitive data" iterable
-      let reversed := values.foldl (init := []) fun (entries : List Primitive) value =>
-        if entries.any (·.sameValueZero value) then entries
-        else canonicalCollectionKey value :: entries
-      pure reversed.reverse
-    else
-      unknown "Set constructor requires the intrinsic Set.prototype.add"
+  guardCollectionInput .set "add" iterable [] do
+    let values ← readDenseArray Val.primitive? 4096 "Set requires a small dense array of primitive data" iterable
+    let reversed := values.foldl (init := []) fun (entries : List Primitive) value =>
+      if entries.any (·.sameValueZero value) then entries
+      else canonicalCollectionKey value :: entries
+    pure reversed.reverse
 
 def constructPrimitiveSet (iterable : Val) : M W Val := do
   let entries ← primitiveSetEntries iterable
@@ -1722,27 +1728,18 @@ def readPrimitiveMapPair (entry : Val) : M W (Primitive × Primitive) := do
   | _ => unknown "Map entry is not a pair"
 
 def primitiveMapEntries (iterable : Val) : M W (List (Primitive × Primitive)) :=
-  if isNullish iterable then pure []
-  else do
-    let prototype ← getObj (collectionProto .map)
-    if prototype.props.lookup (.str "set") matches some (.data (.host "Map.prototype.set") ..) then
-      let entries ← readDenseArrayWith readPrimitiveMapPair 4096 "Map requires a small dense array of pair entries" iterable
-      pure (entries.foldl (init := []) fun map (key, value) => insertMapEntry key value map)
-    else
-      unknown "Map constructor requires the intrinsic Map.prototype.set"
+  guardCollectionInput .map "set" iterable [] do
+    let entries ← readDenseArrayWith readPrimitiveMapPair 4096
+      "Map requires a small dense array of pair entries" iterable
+    pure (entries.foldl (init := []) fun map (key, value) => insertMapEntry key value map)
 
 def constructPrimitiveMap (iterable : Val) : M W Val := do
   let entries ← primitiveMapEntries iterable
   .obj <$> alloc { collectionObject .map with mapData := some entries }
 
 def checkEmptyWeakMapInput (iterable : Val) : M W Unit :=
-  if isNullish iterable then pure ()
-  else do
-    let prototype ← getObj (collectionProto .weakMap)
-    if prototype.props.lookup (.str "set") matches some (.data (.host "WeakMap.prototype.set") ..) then
-      discard (readDenseArray Val.primitive? 0 "WeakMap requires an empty Array iterable" iterable)
-    else
-      unknown "WeakMap constructor requires the intrinsic WeakMap.prototype.set"
+  guardCollectionInput .weakMap "set" iterable () do
+    discard (readDenseArray Val.primitive? 0 "WeakMap requires an empty Array iterable" iterable)
 
 def constructEmptyWeakMap (iterable : Val) : M W Val := do
   checkEmptyWeakMapInput iterable
