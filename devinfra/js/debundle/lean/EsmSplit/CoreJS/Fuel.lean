@@ -567,23 +567,21 @@ theorem Mono.fields_succ (env : Env) (a : Addr) (fs : List (PropertyKey × Expr)
 
 theorem Mono.call_succ (callee this : Val) (args : List Val) :
     (callFn (n + 1) callee this args : M W _) ⊑ callFn (m + 1) callee this args := by
+  have regular (callee : Val) :
+      (dispatchCall (fun run => run) (runLocalCall (execStmts n)) (converse n) callee this args : M W Val) ⊑
+        dispatchCall (fun run => run) (runLocalCall (execStmts m)) (converse m) callee this args := by
+    unfold dispatchCall dispatchCallWithDeferred runLocalCall hostInvoke
+    mono ih
+    apply AsyncPrefix.invokeBody_le
+    mono ih
   cases callee with
   | host name =>
     by_cases special : name = IntrinsicName.objectDefineProperties
     · subst name
       change prim (callFn n) .defineProperties args ⊑ prim (callFn m) .defineProperties args
       exact prim_le ih.callLe .defineProperties args
-    · simp [callFn, special]
-      unfold dispatchCall dispatchCallWithDeferred runLocalCall hostInvoke
-      mono ih
-  | obj address =>
-    unfold callFn dispatchCall dispatchCallWithDeferred runLocalCall hostInvoke
-    mono ih
-    apply AsyncPrefix.invokeBody_le
-    mono ih
-  | _ =>
-    unfold callFn dispatchCall dispatchCallWithDeferred runLocalCall hostInvoke
-    mono ih
+    · simpa [callFn, special] using regular (.host name)
+  | _ => exact regular _
 
 theorem Mono.construct_succ (target callee : Val) (args : List Val) :
     (constructTarget (n + 1) target callee args : M W _) ⊑
