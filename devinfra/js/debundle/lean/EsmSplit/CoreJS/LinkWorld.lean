@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.LinkedBehavior
+module
+
+public import EsmSplit.CoreJS.LinkedBehavior
+
+@[expose] public section
 
 /-! The linker constructs scopes and allocates hoisted functions. Its result
 can be checked in one concrete world and transported to every initial host
@@ -229,7 +233,7 @@ def BindingCache.ofProgram (p : Program) : BindingCache :=
   p.modules.foldl (fun cache m => m.body.foldl (fun cache (id, stmt) =>
     cache.insert id ⟨stmt, stmt.bindings, rfl⟩) cache) {}
 
-private def CachedBindings.forStmt (entry : CachedBindings) (stmt : Stmt) :
+def CachedBindings.forStmt (entry : CachedBindings) (stmt : Stmt) :
     {bindings : List (Name × Binding) // bindings = stmt.bindings} :=
   -- Moves share the original statement objects. Even when an ID is reused for
   -- different syntax, this shortcut can return only the actual bindings.
@@ -240,13 +244,13 @@ private def CachedBindings.forStmt (entry : CachedBindings) (stmt : Stmt) :
   else
     ⟨stmt.bindings, rfl⟩
 
-private def BindingCache.lookupBindings (cache : BindingCache) (id : Nat) (stmt : Stmt) :
+def BindingCache.lookupBindings (cache : BindingCache) (id : Nat) (stmt : Stmt) :
     {bindings : List (Name × Binding) // bindings = stmt.bindings} :=
   match cache[id]? with
   | some entry => entry.forStmt stmt
   | none => ⟨stmt.bindings, rfl⟩
 
-private def declareTopsCached {W : World} (cache : BindingCache) :
+def declareTopsCached {W : World} (cache : BindingCache) :
     List (Nat × Stmt) → M W (List (Nat × List (Name × Addr)))
   | [] => pure []
   | (id, stmt) :: rest => do
@@ -262,7 +266,7 @@ private theorem declareTopsCached_eq {W : World} (cache : BindingCache) (tops : 
     rcases top with ⟨id, stmt⟩
     simp only [declareTopsCached, declareTops, (cache.lookupBindings id stmt).property, ih]
 
-private def checkLinkUsing (p : Program) (run : M World.probe (List (Module × Env)))
+def checkLinkUsing (p : Program) (run : M World.probe (List (Module × Env)))
     (same : run = link p) : Except String (CheckedLink p World.probe []) :=
   match h : run (initialState World.probe p.regions []) with
   | .ok linked ready => .ok ⟨linked, ready, by rw [← same]; exact h⟩
@@ -304,3 +308,5 @@ theorem CheckedProbePair.sameExports {source candidate : Program}
   exact exportsMatched
 
 end CoreJS.LinkedBehavior
+
+end

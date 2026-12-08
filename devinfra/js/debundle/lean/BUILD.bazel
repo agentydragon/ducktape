@@ -826,6 +826,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_link_world",
     srcs = ["EsmSplit/CoreJS/LinkWorld.lean"],
+    module_system = True,
     deps = [":corejs_linked_behavior"],
 )
 
@@ -944,6 +945,7 @@ lean_library(
 lean_library(
     name = "corejs_linked_pivot",
     srcs = ["EsmSplit/CoreJS/LinkedPivot.lean"],
+    module_system = True,
     deps = [
         ":corejs_linked_behavior",
         ":corejs_request_frame",
@@ -1643,6 +1645,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_single_module",
     srcs = ["EsmSplit/CoreJS/SingleModule.lean"],
+    module_system = True,
     deps = [
         ":corejs_linked_behavior",
         ":corejs_move",

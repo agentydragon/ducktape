@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.LinkedBehavior
-import EsmSplit.CoreJS.Request.Frame
+module
+
+public import EsmSplit.CoreJS.LinkedBehavior
+public import EsmSplit.CoreJS.Request.Frame
+
+@[expose] public section
 
 namespace CoreJS.LinkedBehavior
 
@@ -50,3 +54,5 @@ theorem runUnits_pivot_normal {W : World} {s : State W} {pre crossed suffix : Li
   exact ⟨Ne.symm different, hg, frames⟩
 
 end CoreJS.LinkedBehavior
+
+end
