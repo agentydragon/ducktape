@@ -45,7 +45,7 @@ theorem eval_logical_literal {W : World} (n : Nat) (env : Env) (op : LogOp) (lef
           pure left.value
         else
           evalExpr (n + 1) env right) := by
-  cases left <;> cases op <;> simp only [Literal.expr, Literal.value, evalExpr, M.pure_bind] <;> rfl
+  cases left <;> cases op <;> simp only [Literal.expr, Literal.value, evalExpr, pure_bind] <;> rfl
 
 /-- When the literal short-circuits, the original right-hand syntax cannot
 read a binding, throw, allocate or make a world request. -/
@@ -53,7 +53,7 @@ theorem eval_logical_literal_skipped {W : World} (n : Nat) (env : Env) (op : Log
     (right : Expr) (skips : shortCircuits op left.value = .ok true) :
     evalExpr (W := W) (n + 2) env (.logical op left.expr right) = pure left.value := by
   rw [eval_logical_literal, skips]
-  simp only [lift, M.pure_bind, ↓reduceIte]
+  simp only [lift, pure_bind, ↓reduceIte]
 
 /-- When the literal selects the right operand, its effects, failures and
 fuel use are exactly those of evaluating that operand at the remaining fuel. -/
@@ -61,7 +61,7 @@ theorem eval_logical_literal_selected {W : World} (n : Nat) (env : Env) (op : Lo
     (left : Literal) (right : Expr) (selects : shortCircuits op left.value = .ok false) :
     evalExpr (W := W) (n + 2) env (.logical op left.expr right) = evalExpr (n + 1) env right := by
   rw [eval_logical_literal, selects]
-  simp only [lift, M.pure_bind, Bool.false_eq_true, ↓reduceIte]
+  simp only [lift, pure_bind, Bool.false_eq_true, ↓reduceIte]
 
 /-- At insufficient fuel neither operand produces an outcome. -/
 theorem eval_logical_literal_low_fuel {W : World} (env : Env) (op : LogOp) (left : Literal)

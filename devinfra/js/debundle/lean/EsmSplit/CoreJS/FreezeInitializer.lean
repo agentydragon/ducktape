@@ -38,7 +38,7 @@ private theorem eval (env : Env) (ps : List PropDef)
         evalArgs (n + 2) env [.obj ps] >>= fun args => callFn (n + 2) callee base args : M w Val) = _
   have binding : (readObservedRef (.binding "Object") : M w Val) = pure (.host "intrinsic.Object") :=
     stable.1.readObservedRef_eq_pure (by decide)
-  rw [binding, M.pure_bind]
+  rw [binding, pure_bind]
   change (hostMember StableIntrinsic.objectFreeze.owner StableIntrinsic.objectFreeze.key >>= fun callee =>
     evalArgs (n + 2) env [.obj ps] >>= fun args => callFn (n + 2) callee (.host "intrinsic.Object") args : M w Val) = _
   have route : StableIntrinsic.objectFreeze.dispatched = true := by
@@ -46,8 +46,8 @@ private theorem eval (env : Env) (ps : List PropDef)
       String.startsWith_string_eq_false_iff.mpr (by decide)
     simp [StableIntrinsic.dispatched, StableIntrinsic.objectFreeze, observedHostProperty, prefixNe]
     decide
-  rw [StableIntrinsic.member_ok stable route (by decide), M.pure_bind]
-  simp only [evalArgs, Expr.argument, Bool.false_eq_true, ↓reduceIte, M.pure_bind, M.bind_assoc]
+  rw [StableIntrinsic.member_ok stable route (by decide), pure_bind]
+  simp only [evalArgs, Expr.argument, Bool.false_eq_true, ↓reduceIte, pure_bind, bind_assoc]
   apply M.bind_congr_ok
   intro s v t evaluated
   obtain ⟨a, rfl, _, _⟩ := literal_address evaluated

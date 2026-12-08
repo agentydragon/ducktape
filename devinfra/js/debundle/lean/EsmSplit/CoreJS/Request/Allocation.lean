@@ -132,7 +132,7 @@ private theorem perform_newObject_eq (call : Call W) (construct : Val → List V
         let w ← toW (.obj a)
         pure (Told.value w)) := by
   have mapSome (m : M W Addr) : some <$> m = (m >>= fun a => pure (some a)) := rfl
-  cases proto <;> simp only [perform, parentOf, mapSome, M.bind_assoc, M.pure_bind]
+  cases proto <;> simp only [perform, parentOf, mapSome, bind_assoc, pure_bind]
 
 /-- The actual Object.create primitive returns a safe fresh object when it succeeds.
 Its prototype can only be the supplied argument. -/
@@ -153,7 +153,7 @@ theorem reachFrame_create {r R cells A} (call : Call W) (args : List Val)
       exact eq ▸ hp a rfl
   have bad (why : String) : ReachFrame G r R cells A (SafeVal A) (throwErr .type why : M W Val) :=
     ReachFrame.of_frames (frames_throwVal r R _) fun s hs _ => ⟨by simp [SafeVal, Val.nodes], hs⟩
-  cases h : args.getD 0 .undef <;> simp only [prim, h, requireObj, M.pure_bind]
+  cases h : args.getD 0 .undef <;> simp only [prim, h, requireObj, pure_bind]
   all_goals
     try
       first
@@ -207,7 +207,7 @@ theorem perform_newFunction (r R cells) {A} (away : Away r R A) (call : Call W)
   intro supplied
   cases constructible with
   | false =>
-    simp only [perform, makeOpaque, Bool.false_eq_true, ↓reduceIte, M.bind_assoc, M.pure_bind]
+    simp only [perform, makeOpaque, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]
     refine (reachFrame_alloc _ ?_ outside).bind fun a ha =>
       (reachFrame_toW r R cells A (.obj a) (safeVal_obj.2 ha)).bind fun w _ =>
         reachFrame_pure r R cells A (Told.value w) trivial
@@ -222,7 +222,7 @@ theorem perform_newFunction (r R cells) {A} (away : Away r R A) (call : Call W)
       subst node
       exact supplied a hslot
   | true =>
-    simp only [perform, makeOpaque, ↓reduceIte, addPrototype, M.bind_assoc, M.pure_bind]
+    simp only [perform, makeOpaque, ↓reduceIte, addPrototype, bind_assoc, pure_bind]
     refine (reachFrame_alloc _ ?_ outside).bind fun a ha => ?_
     · intro node hn
       simp [Obj.nodes, DisplayName.property, Property.nodes, Val.nodes] at hn

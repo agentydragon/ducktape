@@ -19,7 +19,7 @@ private theorem evalIterator (stable : StableSymbol W) (n : Nat) (env : Env) :
     evalExpr (W := W) (n + 3) env iteratorExpr = pure (.wellKnownSymbol .iterator) := by
   change (readObservedRef (.binding "Symbol") >>= fun base =>
     getProp (callFn _) base (.str "iterator") : M W Val) = _
-  rw [stable.readObservedRef_eq_pure (by decide), M.pure_bind]
+  rw [stable.readObservedRef_eq_pure (by decide), pure_bind]
   funext s
   change ((toKey (.str "iterator") >>= fun k =>
     match k with
@@ -92,7 +92,7 @@ private theorem MethodKey.eval (stable : StableSymbol W) {static e key}
     match n with
     | 0 | 1 | 2 => rfl
     | n + 3 =>
-      rw [evalIterator stable, M.pure_bind, ite_eq_left (by simp [keyFuel, iteratorExpr])]
+      rw [evalIterator stable, pure_bind, ite_eq_left (by simp [keyFuel, iteratorExpr])]
       rfl
 
 private theorem MethodKey.total (stable : StableSymbol W) {static e key}
@@ -131,7 +131,7 @@ private theorem local_members (stable : StableSymbol W) (env : Env) (proto c : A
           · exact local_outOfFuel
         unfold evalMembers
         dsimp only
-        rw [← M.bind_assoc (evalExpr n env e) toKey]
+        rw [← bind_assoc (evalExpr n env e) toKey]
         refine lk.bind' fun k => ?_
         refine (local_makeClassMethod env _ k _ f).bind' fun v => ?_
         refine (local_defineOwn ?_ k _).bind' fun _ => ?_
@@ -210,12 +210,12 @@ private theorem total_members (stable : StableSymbol W) (env : Env) (proto c : A
         obtain ⟨⟨key, proof⟩, _⟩ := Option.isSome_iff_exists.mp hm.1
         unfold evalMembers
         dsimp only
-        rw [← M.bind_assoc (evalExpr n env e) toKey, proof.total stable enough env, M.pure_bind]
+        rw [← bind_assoc (evalExpr n env e) toKey, proof.total stable enough env, pure_bind]
         refine (total_method env _ key _ f proof.allowed.2).bind fun v value => ?_
         obtain ⟨a, rfl⟩ := value
         refine (total_define hp hc static key _ proof.allowed.1 rfl
           (by simp [Desc.plain, Val.plain])).bind fun _ _ => ?_
-        simp only [M.pure_bind, Option.toList_none, List.nil_append]
+        simp only [pure_bind, Option.toList_none, List.nil_append]
         exact (ih ms hm.2 tailFuel).bind fun keys _ => total_pure _ keys
 
 private theorem classInitializer_completes (stable : StableSymbol W) {name self ctor ms}

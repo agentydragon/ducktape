@@ -88,7 +88,7 @@ theorem run_eq_single (W : World) (display : Display) (fuel : Nat) (groups : Lis
   have checked : (checkIdentities (compileGroups 0 groups) : M W Unit) = pure () := by
     rw [body_eq, checkIdentities, body_ids]
     simp [List.nodup_range]
-  rw [checked, M.pure_bind, ← DeclarationGroup.declareGroups_eq]
+  rw [checked, pure_bind, ← DeclarationGroup.declareGroups_eq]
   apply M.bind_congr rfl
   intro frames
   let env := scope groups frames
@@ -98,7 +98,7 @@ theorem run_eq_single (W : World) (display : Display) (fuel : Nat) (groups : Lis
     dsimp only [env]
     rw [scope_eq, single_loaded]
     rfl
-  rw [linked, lift, M.pure_bind]
+  rw [linked, lift, pure_bind]
   let attach : Nat × Stmt → LinkedUnit := fun (id, s) => (id, s, env)
   have sameUnits :
     unitsOf [(bundleModule (statements groups), env)] = (compileGroups 0 groups).map attach := by
@@ -110,6 +110,6 @@ theorem run_eq_single (W : World) (display : Display) (fuel : Nat) (groups : Lis
     exact List.pairwise_map.2 (zip_range_sorted (statements groups))
   rw [sorted_units sorted]
   dsimp only [attach]
-  rw [DeclarationGroup.initFunctions_compileGroups, M.pure_bind, DeclarationGroup.runGroups_eq]
+  rw [DeclarationGroup.initFunctions_compileGroups, pure_bind, DeclarationGroup.runGroups_eq]
 
 end CoreJS.DeclarationProgram

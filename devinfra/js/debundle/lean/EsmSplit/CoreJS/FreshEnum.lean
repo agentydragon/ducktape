@@ -28,7 +28,7 @@ private theorem enter (closed : Env) (name : DisplayName) (param : Name) (k v : 
         pure { closed with vars := (param, c) :: closed.vars }) := by
   simp [arrow, enterFunction, enterBlock, strictArgumentsBindings, newTargetBindings,
     parameterBindings, fixedParameterBindings, declare, varNamesOf, Stmt.varNames,
-    lexDecls, funDecls, newCells, M.pure_bind, M.bind_assoc, Func.kind, Func.params, Func.body, FuncKind.isArrow]
+    lexDecls, funDecls, newCells, pure_bind, bind_assoc, Func.kind, Func.params, Func.body, FuncKind.isArrow]
 
 private theorem body_runs {s : State w} {o : Obj} {a c : Addr} (n : Nat)
     (env : Env) (param : Name) {key value : JSString} {name : String} (decodes : key.toString? = some name)
@@ -43,7 +43,7 @@ private theorem body_runs {s : State w} {o : Obj} {a c : Addr} (n : Nat)
     simp [readVar, address, M.bind_apply, getState, cell]; rfl
   have put := FreshPropertyWrite.setFrom_nullProto (callFn (n + 2)) (.str name) (.str value)
     obj hp ha ordinary ext
-  simp only [body, evalExpr, evalTarget, M.pure_bind, M.bind_assoc, M.bind_apply, read, putRef,
+  simp only [body, evalExpr, evalTarget, pure_bind, bind_assoc, M.bind_apply, read, putRef,
     setProp, toKey_literal decodes, put]
   cases set : writeObj a (FreshPropertyWrite.insertField (.str name) (.str value)) s with
   | ok u t =>
@@ -65,7 +65,7 @@ private def argument (padded : Bool) : Expr :=
 private theorem args (padded : Bool) (n : Nat) (env : Env) :
     evalArgs (W := w) (n + 5) env [argument padded] = (allocate >>= fun a => pure [Val.obj a]) := by
   cases padded <;> simp only [argument, evalArgs, literal, Expr.argument, evalExpr, evalProps,
-    M.bind_assoc, M.pure_bind, allocate, Bool.false_eq_true, ↓reduceIte] <;> rfl
+    bind_assoc, pure_bind, allocate, Bool.false_eq_true, ↓reduceIte] <;> rfl
 
 /-- Calling the allocated arrow binds its argument in a new cell, executes
 the strict assignment and returns the object read from that cell. -/
@@ -118,7 +118,7 @@ private theorem eval (padded : Bool) (n : Nat) (env : Env) (fname : DisplayName)
     evalExpr (W := w) (n + 8) env (expression padded fname param key value) =
       run (arrow fname param key value) env name value := by
   simp only [expression, evalExpr, directExprCall, arrow_makes,
-    args padded (n + 2) env, M.bind_assoc, M.pure_bind, run]
+    args padded (n + 2) env, bind_assoc, pure_bind, run]
   apply M.bind_congr_ok
   intro s fn t allocates
   simp only [M.bind_apply]
@@ -133,7 +133,7 @@ private theorem short (padded : Bool) (env : Env) (fname : DisplayName) (param :
     {s t : State w} {result : Val} :
     evalExpr 7 env (expression padded fname param k v) s ≠ .ok result t := by
   intro finishes
-  simp only [expression, evalExpr, directExprCall, arrow_makes, args padded 1 env, M.bind_assoc, M.pure_bind] at finishes
+  simp only [expression, evalExpr, directExprCall, arrow_makes, args padded 1 env, bind_assoc, pure_bind] at finishes
   obtain ⟨fn, s1, allocated, rest⟩ := bind_ok finishes
   obtain ⟨a, s2, allocatesReceiver, called⟩ := bind_ok rest
   have func := (created allocatesReceiver).extendsState.objs _ _ (alloc_objAt allocated)
@@ -243,7 +243,7 @@ theorem eval_selfFallback (f : Func) (fallback : Expr) (env : Env) (name : Name)
           rw [evalExpr, evalExpr]
           change ((readVar env name >>= _) t) = _
           simp only [M.bind_apply, read]; rfl
-      simp only [evalArgs, Expr.argument, M.bind_apply, arg, Bool.false_eq_true, ↓reduceIte, M.pure_bind]
+      simp only [evalArgs, Expr.argument, M.bind_apply, arg, Bool.false_eq_true, ↓reduceIte, pure_bind]
     | _ => rfl
 
 end CoreJS.FreshEnum
