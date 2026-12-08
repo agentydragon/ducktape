@@ -1,6 +1,11 @@
-import EsmSplit.ESTree.Syntax
+module
+
+public import EsmSplit.ESTree.Syntax
+
 import Std.Data.HashMap
 import Std.Data.HashSet
+
+public section
 
 /-!
 # Lexical annotations for the experimental JavaScript frontend
@@ -649,3 +654,5 @@ def resolve (program : Program) : Except String ResolvedProgram := do
   return { program := { program with body }, writtenImports }
 
 end NativeJs
+
+end
