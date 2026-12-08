@@ -1223,11 +1223,16 @@ def checkLinkedSchedules (promises : List HostPromise) {source candidate : Progr
     | .ok result => return result
     | .error reason =>
       let some (.nonLocalAllocation pivot) := reason.reasonCode | throw reason
-      let receiver := PrefixProjection.recordReceiver? before.ready incoming
-      let left := receiver sourceUnits pivot
-      let right := receiver candidateUnits pivot
-      if left.isNone && right.isNone then throw reason
-      let .ok result := projected left right | throw reason
+      let receiver := fun units checkFactory =>
+        PrefixProjection.recordReceiver? before.ready incoming units pivot checkFactory
+      let left := receiver sourceUnits false
+      let right := receiver candidateUnits false
+      if left.isSome || right.isSome then
+        if let .ok result := projected left right then return result
+      let leftFactory := receiver sourceUnits true
+      let rightFactory := receiver candidateUnits true
+      if leftFactory.isNone && rightFactory.isNone then throw reason
+      let .ok result := projected (leftFactory.or left) (rightFactory.or right) | throw reason
       return result
 
 def checkStructuralSchedule (promises : List HostPromise) (source candidate : Program)
