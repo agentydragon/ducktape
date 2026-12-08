@@ -595,6 +595,7 @@ lean_library(
 lean_library(
     name = "corejs_class_parents",
     srcs = ["EsmSplit/CoreJS/ClassParents.lean"],
+    module_system = True,
     deps = [
         ":corejs_class_origin",
         ":corejs_scope",
@@ -1383,6 +1384,7 @@ lean_library(
 lean_library(
     name = "corejs_ready_initializer",
     srcs = ["EsmSplit/CoreJS/ReadyInitializer.lean"],
+    module_system = True,
     deps = [
         ":corejs_class_origin",
         ":corejs_frame",
@@ -2626,6 +2628,7 @@ build_test(
 lean_library(
     name = "corejs_declaring_owner",
     srcs = ["EsmSplit/CoreJS/DeclaringOwner.lean"],
+    module_system = True,
     deps = [":corejs_split"],
 )
 
