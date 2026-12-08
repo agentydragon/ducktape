@@ -490,8 +490,10 @@ private theorem reachFrame_hostMember {r R cells A} (away : Away r R A) (root : 
         · split
           · exact reachFrame_readIntrinsicPrototype "Array" arrayProto arrayRoot
           · split
-            · exact reachFrame_readHostApply away intrinsic name
-            · exact reachFrame_readObservedRef intrinsic (.property name key)
+            · exact reachFrame_readIntrinsicPrototype "Error" errorProto (intrinsic _)
+            · split
+              · exact reachFrame_readHostApply away intrinsic name
+              · exact reachFrame_readObservedRef intrinsic (.property name key)
 
 private theorem stringOwn_safe {A s key v} (h : stringOwn s key = some (.ok v)) : SafeVal A v := by
   cases key with
