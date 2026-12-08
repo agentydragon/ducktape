@@ -71,3 +71,24 @@ const indirect =
 const otherFrame = run(indirect);
 assert.notEqual(otherFrame.status, 0);
 assert.match(otherFrame.stderr, /expected a supported anonymous IIFE/);
+// Verify module hoisting and every lookup-table write in V8 and CoreJS.
+// UTF-16 indexing must keep the two halves of an astral character distinct.
+const alphabet = "b🚲a";
+const source =
+  body("", "") +
+  `
+if (i !== undefined || end !== undefined) throw 1;
+const letters = ${JSON.stringify(alphabet)}, forward = [], reverse = [];
+for (var i = 0, end = letters.length; i < end; ++i)
+  (forward[i] = letters[i], reverse[letters.charCodeAt(i)] = i);
+if (i !== end || end !== ${alphabet.length}) throw 2;
+${Array.from(
+  { length: alphabet.length },
+  (_, i) =>
+    `if (forward[${i}] !== ${JSON.stringify(alphabet[i])} || reverse[${alphabet.charCodeAt(i)}] !== ${i}) throw 3;`
+).join("\n")}
+`;
+native(source);
+const loop = run(source);
+assert.equal(loop.status, 0, loop.stderr);
+assert.equal(JSON.parse(loop.stdout).ending, "normal", loop.stdout);
