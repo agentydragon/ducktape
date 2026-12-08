@@ -196,6 +196,7 @@ lean_proof_test(
 lean_library(
     name = "ordered_const_syntax",
     srcs = ["CoreJSResearch/OrderedConstSyntax.lean"],
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_primitive_rhs",
         "//devinfra/js/debundle/lean:ordered_region",
@@ -295,6 +296,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_indexed_prototype_write",
     srcs = ["CoreJSResearch/IndexedPrototypeWrite.lean"],
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:hoisted_function_link"],
 )
 
@@ -666,6 +668,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_terminal_source",
     srcs = ["CoreJSResearch/TerminalSource.lean"],
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_projected_order",
         "//devinfra/js/debundle/lean:local_export_unit",
