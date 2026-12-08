@@ -193,6 +193,10 @@ private def Placement.displayError (placement : Placement) (error : PlacementErr
 private def directory (file : String) : String :=
   String.join ((file.splitOn "/").dropLast.map (· ++ "/"))
 
+/-- Output route of an owner within the named source chunk. -/
+def moduleTarget (file chunk owner : String) : String :=
+  directory file ++ chunk ++ "/" ++ owner ++ ".mjs"
+
 /-- The steps of owners `[0, n)` in `import_order`, where owner `k` reads `reads k`: the
 strongly connected components of the reads, so only owners in an import cycle move together.
 Each step follows the steps it reads (an owner read from a later position moves first and
@@ -205,12 +209,12 @@ def stepOrder (n : Nat) (reads : Nat → List Nat) : List (List Nat) :=
 private def importPath (chunk file : String) (chunkModules : List ChunkModule) (entry : ImportEntry) :
     Except String String := do
   match entry with
-  | .module owner => return directory file ++ chunk ++ "/" ++ owner ++ ".mjs"
+  | .module owner => return moduleTarget file chunk owner
   | .chunk id | .qualified id _ =>
     let some module := ChunkModule.lookup chunkModules id
       | throw s!"chunk {chunk}: imports: chunk `{id}` has no --chunk binding"
     if let .qualified _ owner := entry then
-      return directory module ++ id ++ "/" ++ owner ++ ".mjs"
+      return moduleTarget module id owner
     return module
 
 /-- Convert each `(chunk ID, graph module path, export)` in order and pass
@@ -278,7 +282,7 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
         | .name _ => none
     let ownerOf : Std.HashMap Nat Nat := Std.HashMap.ofList <|
       order.zipIdx.flatMap fun (owner, k) => (selectedOf owner).map (·, k)
-    let target (k : Nat) := directory file ++ chunk ++ "/" ++ order[k]! ++ ".mjs"
+    let target (k : Nat) := moduleTarget file chunk order[k]!
     -- The units each owner's units mention outside it.
     let mentioned (k : Nat) : List Nat :=
       let selected := selectedOf order[k]!
