@@ -1,4 +1,8 @@
+module
+
 import EsmSplit.CoreJS.PlanPlacement
+
+public section
 
 open CoreJS CoreJS.PlanPlacement
 
@@ -71,3 +75,5 @@ private def test : IO Unit := do
 
 def main : IO Unit :=
   test
+
+end

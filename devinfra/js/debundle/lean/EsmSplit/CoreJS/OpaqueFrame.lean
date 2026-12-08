@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Move
+module
+
+public import EsmSplit.CoreJS.MoveLocal
+
+@[expose] public section
 
 /-!
 # Framing a conversation with opaque code
@@ -435,7 +439,7 @@ theorem readOnceWorld_frames (r : Nat) (R : Addr → Prop) (a : Addr) (ha : a.re
   converse_frames r R 0 [some a] n
     (fun k _ req hp => readOnceWorld_request_frames r R a ha k req hp) told
 
-private def readOnceEnv : Env :=
+def readOnceEnv : Env :=
   { vars := [("x", ⟨1, 0⟩), ("y", ⟨2, 0⟩)], this := .undef }
 
 /-- The final commutation theorem has a concrete instance: initialize `x`, and let opaque code read `y`.
@@ -454,7 +458,7 @@ theorem readOnceWorld_commutes (n : Nat) :
   · intro k hk req hp
     exact readOnceWorld_request_frames 1 (fun _ => False) ⟨2, 0⟩ (by decide) k req hp
 
-private def readOnceState (value : Option Val) : State readOnceWorld where
+def readOnceState (value : Option Val) : State readOnceWorld where
   heap := #[#[], #[], #[]]
   cells := #[#[], #[{ value, mutable := true }], #[]]
   region := 2
@@ -476,3 +480,5 @@ theorem readOnceWorld_caught :
   rfl
 
 end CoreJS
+
+end

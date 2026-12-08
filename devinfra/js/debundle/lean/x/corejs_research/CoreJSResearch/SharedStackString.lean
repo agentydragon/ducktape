@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Value
+module
+
+public import EsmSplit.CoreJS.Value
+
+@[expose] public section
 
 /-!
 # A conditional shared-stack-string comparison
@@ -85,7 +89,7 @@ theorem movedWrite (stack : String) (left right : Nat → M W Val) (hl : SharedR
     exact hr site state
   rw [leftEq, rightEq]
   simp [original, moved, write, bind, pure, setCell, marker, setProp, setFrom, setOnReceiver,
-    stringKey, registry, lift, lookupProp, getState, State.objectCount, findProp, State.objAt, getObj, defineOwn,
+    stringKey, registry, lift, lookupProp, getState, State.objectCount, findProp, propertyAt, State.objAt, getObj, defineOwn,
     ownIndexWrite, applyDesc, writeObj, World.sealedBy, State.rootWriteViolation, objectProto, modifyObj, Obj.withWrite, defineOwnProps, setOwn,
     initial, final, Except.pure]
 
@@ -98,9 +102,9 @@ theorem mutantLookup (stack : String) :
       (Val.num 1 : Val) ≠ .num 2 := by
   refine ⟨?_, ?_, ?_⟩
   · simp [getProp, getPropWith, getFromWith, stringKey, lookupProp, getState,
-      State.objectCount, findProp, State.objAt, registry, bind, pure, final]
+      State.objectCount, findProp, propertyAt, State.objAt, registry, bind, pure, final]
   · simp [getProp, getPropWith, getFromWith, stringKey, lookupProp, getState,
-      State.objectCount, findProp, State.objAt, registry, bind, pure, final]
+      State.objectCount, findProp, propertyAt, State.objAt, registry, bind, pure, final]
   · decide
 
 /-- The changed write leads to a different final state, not merely a different
@@ -163,3 +167,5 @@ theorem overrideThrows (stack : String) :
     cases impossible
 
 end CoreJS.SharedStackString
+
+end

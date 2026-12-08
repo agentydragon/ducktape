@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Value
+module
+
+public import EsmSplit.CoreJS.Value
+
+@[expose] public section
 
 /-! The ordinary-array path through `Array.prototype.flat`. Property reads and
 presence checks remain CoreJS requests so the caller observes getters, holes
@@ -50,7 +54,7 @@ def start (fn : String) (array : WVal) (args : List WVal) : Option Next := do
     | _ => none
   return (.call (.host IntrinsicName.arrayIsArray) (.prim .undef) [array], some (.flat {} (.receiver array depth)))
 
-private def next (flat : Flat) : List Cursor → Next
+def next (flat : Flat) : List Cursor → Next
   | [] => (.prim (.sparseArray []) flat.values.reverse, some .result)
   | cursor :: rest =>
     if cursor.index < cursor.length then
@@ -58,12 +62,12 @@ private def next (flat : Flat) : List Cursor → Next
       (.has (.prim (.str (toString cursor.index))) cursor.array, some (.flat pending (.present cursor)))
     else next flat rest
 
-private def append (flat : Flat) (value : WVal) : Next :=
+def append (flat : Flat) (value : WVal) : Next :=
   if flat.count < 4294967295 then
     next {flat with count := flat.count + 1, values := value :: flat.values} flat.cursors
   else (.unknown "Array.flat exceeds the modeled array length", none)
 
-private def resumeFlat (flat : Flat) (stage : Stage) (value : WVal) : Next :=
+def resumeFlat (flat : Flat) (stage : Stage) (value : WVal) : Next :=
   match stage, value with
   | .receiver array depth, .prim (.bool true) =>
     (.get array (.prim (.str "length")), some (.flat flat (.length array depth true)))
@@ -75,7 +79,7 @@ private def resumeFlat (flat : Flat) (stage : Stage) (value : WVal) : Next :=
       let flat := {flat with cursors := {array, length, depth} :: flat.cursors}
       if root then (.get array (.prim (.str "constructor")), some (.flat flat .constructor))
       else next flat flat.cursors
-  | .constructor, .host "Array.prototype.constructor" | .constructor, .host IntrinsicName.array
+  | .constructor, .host IntrinsicName.array
   | .constructor, .prim .undef => next flat flat.cursors
   | .present cursor, .prim (.bool true) =>
     (.get cursor.array (.prim (.str (toString cursor.index))), some (.flat flat (.item cursor.depth)))
@@ -96,3 +100,5 @@ def resume (pending : Pending) (value : WVal) : Next :=
   | .result, value => (.done value, none)
 
 end CoreJS.ArrayFlat
+
+end

@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Value
+module
+
+public import EsmSplit.CoreJS.Value
+
+@[expose] public section
 
 /-! Object.assign for a modeled target and modeled or nullish sources. Each
 source contributes one ordered snapshot of its own keys. Descriptors, reads,
@@ -25,7 +29,7 @@ inductive Pending where
 
 abbrev Next := Request × Option Pending
 
-private def copySources (target : WVal) : List WVal → Next
+def copySources (target : WVal) : List WVal → Next
   | [] => (.done target, none)
   | .prim .undef :: rest | .prim .null :: rest => copySources target rest
   | source@(.handle _) :: rest => (.keys source, some (.snapshot ⟨target, rest⟩ source))
@@ -35,9 +39,9 @@ def start : List WVal → Option Next
   | target@(.handle _) :: sources => some (copySources target sources)
   | _ => none
 
-private def propertyName (key : String) : WVal := .prim (.str key)
+def propertyName (key : String) : WVal := .prim (.str key)
 
-private def copyProperties (copy : Properties) : Next :=
+def copyProperties (copy : Properties) : Next :=
   match copy.keys with
   | [] => copySources copy.target copy.remaining
   | key :: rest =>
@@ -63,3 +67,5 @@ def resume (pending : Pending) (reply : Told) : Next :=
   | _, _ => (.unknown "unexpected Object.assign observation", none)
 
 end CoreJS.ObjectAssign
+
+end

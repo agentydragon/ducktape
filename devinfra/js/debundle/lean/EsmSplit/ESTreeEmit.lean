@@ -1,11 +1,15 @@
-import EsmSplit.CoreJS.ModuleInput
-import EsmSplit.CoreJS.Syntax
-import EsmSplit.ESTree.ClassSelf
-import EsmSplit.ESTree.Map
-import EsmSplit.Lower
-import EsmSplit.ModulePath
-import EsmSplit.Plan
-import Lean.Data.Json
+module
+
+public import EsmSplit.CoreJS.ModuleInput
+public import EsmSplit.CoreJS.Syntax
+public import EsmSplit.ESTree.ClassSelf
+public import EsmSplit.ESTree.Map
+public import EsmSplit.Lower
+public import EsmSplit.ModulePath
+public import EsmSplit.Plan
+public import Lean.Data.Json
+
+public section
 
 /-! Assemble each output module as ESTree. The original nodes supply declarations, code and
 import attributes; the plan supplies ownership, glue requests and exported binding names. -/
@@ -224,3 +228,5 @@ def corePrograms (program : CoreJS.Program) (nodes : Array TopLevel) (source : S
       (← coreModule m nodes origin (if m.name == program.entry then hashbangOf source else none) display worker)
 
 end EsmSplit.ESTreeEmit
+
+end

@@ -1,6 +1,10 @@
-import Selector.Align
-import Selector.Alpha
-import SelectorRegex
+module
+
+public import Selector.Align
+public import Selector.Alpha
+public import SelectorRegex
+
+@[expose] public section
 
 /-!
 # Structural selector matching
@@ -73,19 +77,19 @@ inductive Pattern where
       (children : Array (Align.Part Pattern))
   deriving Inhabited
 
-private partial def containsString (subject : Subject) (expected : String) : Bool :=
+partial def containsString (subject : Subject) (expected : String) : Bool :=
   match subject with
   | .literal (.string value) | .literal (.templateQuasi value) => value == expected
   | .node _ _ _ children => children.any (containsString · expected)
   | _ => false
 
-private partial def containsReference (subject : Subject) (name : String) : Bool :=
+partial def containsReference (subject : Subject) (name : String) : Bool :=
   match subject with
   | .identifier .reference value => value == name
   | .node _ _ _ children => children.any (containsReference · name)
   | _ => false
 
-private def addAnchor (anchors : Array String) (anchor : String) : Array String :=
+def addAnchor (anchors : Array String) (anchor : String) : Array String :=
   if anchors.contains anchor then anchors else anchors.push anchor
 
 /-- The unresolved authored anchors a candidate collector must settle before
@@ -102,7 +106,7 @@ partial def bindingAnchors (pattern : Pattern) : Array String := Id.run do
     | _ => #[]
   return anchors.foldl addAnchor #[]
 
-private def settledBinding (bindings : List (String × String)) (anchor : String) : Except String String := do
+def settledBinding (bindings : List (String × String)) (anchor : String) : Except String String := do
   match bindings.filter (fun (name, _) => name == anchor) with
   | [(_, binding)] => return binding
   | [] => throw s!"unresolved AST_CONTAINS_BINDING anchor `{anchor}`"
@@ -132,7 +136,7 @@ partial def bindAnchors (pattern : Pattern) (bindings : List (String × String))
 /-- A match returns the identifier correspondence that survived alignment.
 Unsupported constructs and work-budget exhaustion remain distinct from a
 normal non-match. -/
-private partial def matchTreeUnchecked (pattern : Pattern) (subject : Subject)
+partial def matchTreeUnchecked (pattern : Pattern) (subject : Subject)
     (mode : Alpha.Mode) (state : Alpha.State) : Except String (Option Alpha.State) := do
   match pattern, subject with
   | .any expected, _ => return if subject.category == expected then some state else none
@@ -198,3 +202,5 @@ def matchWindow (patterns : Array Pattern) (subjects : Array Subject)
   return some state
 
 end Selector.Match
+
+end

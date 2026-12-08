@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.ClassOrigin
-import EsmSplit.CoreJS.Scope
+module
+
+public import EsmSplit.CoreJS.ClassOrigin
+public import EsmSplit.CoreJS.Scope
+
+@[expose] public section
 
 namespace CoreJS
 
@@ -30,7 +34,7 @@ theorem getProp_ownData {s : State W} {a : Addr} {o : Obj} {key : String} {v : V
     have hCount := State.objectCount_pos_of_objAt hObj
     cases hFuel : s.objectCount with
     | zero => simp [hFuel] at hCount
-    | succ n => simp only [findProp, hObj, hp]
+    | succ n => simp only [findProp, propertyAt, hObj, hp]
   change getFrom call a (.obj a) key s = _
   simp only [getFrom, getFromWith, M.bind_apply, hLookup] <;> rfl
 
@@ -144,3 +148,5 @@ theorem derivedHeritageLocal {n id : Nat} {env : Env} {dest parent : Name} {name
           fun v => (local_initVar home v).bind' fun _ => local_pure _
 
 end CoreJS
+
+end

@@ -17,7 +17,7 @@ test("Operations emits a working split from the default launcher without the Nod
   delete env.DEBUNDLE_LEAN_OUTPUT_FRONTEND;
   delete env.DEBUNDLE_LEAN_OUTPUT_PRINTER;
   delete env.DEBUNDLE_LEAN_OUTPUT_AUDIT;
-  const args = [path.join(input, "entry.mjs"), path.join(input, "operations.json")];
+  const args = ["--placement-only", path.join(input, "entry.mjs"), path.join(input, "operations.json")];
   const stdout = execFileSync(process.env.OPERATIONS, [...args, output], { encoding: "utf8", env });
   const verdict = JSON.parse(stdout);
   assert.equal(verdict.status, "accepted");

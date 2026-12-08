@@ -1,9 +1,13 @@
-import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.CoreJS.LinkedBehavior
-import EsmSplit.CoreJS.Move
-import EsmSplit.CoreJS.OrderedRegion
-import EsmSplit.CoreJS.Split
-import EsmSplit.Split
+module
+
+public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.LinkedBehavior
+public import EsmSplit.CoreJS.Move
+public import EsmSplit.CoreJS.OrderedRegion
+public import EsmSplit.CoreJS.Split
+public import EsmSplit.Split
+
+@[expose] public section
 
 /-! Actual-link facts for hoisted functions in a plan produced from an authored
 specification. Moving a function declaration between modules does not change
@@ -28,9 +32,9 @@ def primitiveConstValue_decidable : (value : Expr) → Decidable (primitiveConst
   | .num _ => isTrue trivial
   | .str _ => isTrue trivial
   | .regexp _ | .var _ | .host _ | .this | .func _ | .obj _ | .arr _ | .spreadArg _ | .cls .. |
-    .derived .. | .get .. | .getSuper _ | .getOptional .. | .getOptionalThen .. | .hasProp .. |
+    .derived .. | .get .. | .getSuper _ | .chain .. | .hasProp .. |
     .delete .. | .assign .. | .assignOp .. | .assignLogical .. | .update .. | .call .. |
-    .callMethod .. | .callSuper .. | .callOptionalReceiver .. | .callOptionalCallee .. | .new .. |
+    .callMethod .. | .callSuper .. | .new .. |
     .prim .. | .unary .. | .binary .. | .logical .. | .cond .. | .seq .. =>
     isFalse (by simp [primitiveConstValue])
 
@@ -557,3 +561,5 @@ theorem planned_independent_primitive_closure_crossing {ss : List Stmt} {bundle 
   exact candidateMem
 
 end CoreJS.HoistedFunctionLink
+
+end

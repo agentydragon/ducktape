@@ -1,5 +1,9 @@
-import NativeJs.Parser
-import NativeJs.Resolve
+module
+
+public import NativeJs.Parser
+public import NativeJs.Resolve
+
+public section
 
 namespace NativeJs
 
@@ -33,3 +37,5 @@ def readModuleWithConstructorOffsets (path : System.FilePath) :
   IO.ofExcept ((resolveSourceWithConstructorOffsets source).mapError fun why => s!"{path}: {why}")
 
 end NativeJs
+
+end

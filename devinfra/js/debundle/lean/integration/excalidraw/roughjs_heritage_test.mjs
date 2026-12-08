@@ -5,9 +5,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { runInNewContext } from "node:vm";
-import { dumpParsed } from "../../translation/annotated_estree.mjs";
-import { acorn, eslintScope } from "../../translation/parser.mjs";
-import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
+import { dumpParsed } from "../../frontend/annotated_estree.mjs";
+import { acorn, eslintScope } from "../../frontend/parser.mjs";
+import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
 
 const chunk = "chunk-X4ON7R5K.js";
 const bundle = process.env.EXCALIDRAW_OUTPUTS.split(" ").find((file) => file.endsWith("/bundle"));
@@ -88,7 +88,9 @@ function move(name, sourcePath, units) {
   const request = path.join(cases, name + ".json");
   const out = path.join(cases, name);
   writeFileSync(request, JSON.stringify([{ source: path.basename(sourcePath), target: worker, units }]));
-  const result = spawnSync(process.env.OPERATIONS, [sourcePath, request, out], { encoding: "utf8" });
+  const result = spawnSync(process.env.OPERATIONS, ["--placement-only", sourcePath, request, out], {
+    encoding: "utf8",
+  });
   assert.ifError(result.error);
   assert.equal(result.signal, null, result.stderr);
   return { out, status: result.status, verdict: JSON.parse(result.stdout) };

@@ -1,5 +1,9 @@
+module
+
 import EsmSplit.ESTree.InitializerSource
 import NativeJs.Input
+
+public section
 
 open ESTree.InitializerSource
 
@@ -33,3 +37,5 @@ private def exercise : Except String Unit := do
     throw "factored a function whose inferred name comes from its declaration"
 
 def main : IO Unit := IO.ofExcept exercise
+
+end

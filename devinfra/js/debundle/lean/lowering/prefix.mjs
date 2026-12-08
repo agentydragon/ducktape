@@ -1,7 +1,7 @@
 // node prefix.mjs <bundle.json> <n> > prefix.json
 import { readFileSync } from "node:fs";
-import { topLevelStatements } from "../translation/scope_metadata.mjs";
-import { dump } from "../translation/parser.mjs";
+import { topLevelStatements } from "../frontend/scope_metadata.mjs";
+import { dump } from "../frontend/parser.mjs";
 
 const [file, n] = process.argv.slice(2);
 const program = JSON.parse(readFileSync(file, "utf8"));

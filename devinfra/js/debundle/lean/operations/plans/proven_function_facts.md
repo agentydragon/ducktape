@@ -37,7 +37,7 @@ Paths relative to `devinfra/js/debundle/lean/`. Bundle: Excalidraw 0.18.1 with R
    - `Symbol.for` is modeled (#22335/#22342).
    - Host member reads and host calls (`Object.assign`, `Array.isArray`, `Array.prototype.reduce`) are world requests (#22338), and so is `new` of a host value (#22358).
    - React's init now makes world requests instead of stopping. No world that answers host conversations exists yet to show how far it gets.
-   - The re-measurement is step D4 of the [guarantee audit](../../debug/guarantee_audit/README.md) § 5 D, which expects the next stop at `typeof reportError` (#22419).
+   - Re-measure with a world that faithfully executes stand-ins and callbacks; `typeof` on host values is now delegated (#22419). See the [guarantee audit](../../debug/guarantee_audit/README.md#d-remaining-work).
 5. **Excalidraw hands `W` to the world today.**
    - `He=ra(mo())` (editor 331) and every main alias `X=T(R(),1)` pass `W` to `ra`/`T`, which is `__toESM` in the stand-in runtime chunk `chunk-BLPUKQJE.js`.
    - Since #22338 a host call with an object argument is also a world conversation that hands the object over.

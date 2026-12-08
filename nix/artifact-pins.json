@@ -61,8 +61,8 @@
       "sha256": "w0CwGvRhMSwuTDmnMDhCo/8FlmQ8Vh5D455Ih/901p0="
     },
     "debundle": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdebundle%2Fsha256-f5601dfc55df/debundle",
-      "sha256": "cncnGbHK7FwLzHhm9bOYI1byRVCYJhUh4PCM9zHDUv4="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdebundle%2Fsha256-951878501e12/debundle",
+      "sha256": "jE7B4Gl/eDACZ8YHaeHD2CG/BwuO1HH5mhL2hm9QQyo="
     },
     "skill-cluster_health": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-cluster_health%2Fsha256-81a6e5b648f2/cluster_health.skill",
@@ -253,7 +253,7 @@
       "sha256": "vT5Cpag3oseVseRIpc8bilinDCqDshwutu9gg/yCRLQ="
     },
     "debundle-run": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdebundle%2Fsha256-f5601dfc55df/debundle-run",
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdebundle%2Fsha256-951878501e12/debundle-run",
       "sha256": "2JY6+14MS5Jbg8YQivdH3oc12WaVPbr1oDFG9gryrCk="
     },
     "workspace-gc-native": {

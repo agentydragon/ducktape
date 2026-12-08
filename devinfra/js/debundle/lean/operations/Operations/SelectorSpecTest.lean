@@ -1,4 +1,8 @@
+module
+
 import Operations.SelectorSpec
+
+public section
 
 namespace EsmSplit.Approaches.Operations.AuthoredSpec
 
@@ -277,3 +281,5 @@ end EsmSplit.Approaches.Operations.AuthoredSpec
 
 def main (args : List String) : IO Unit :=
   EsmSplit.Approaches.Operations.AuthoredSpec.test args
+
+end

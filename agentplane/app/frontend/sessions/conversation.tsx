@@ -186,14 +186,14 @@ function AutosuspendHint({
           </Popover.Target>
           <Popover.Dropdown style={{ overflowWrap: "anywhere" }}>
             <Stack gap="xs">
-              <Text size="xs">{title}</Text>
+              <Text size="sm">{title}</Text>
               {hint.blockers.map((blocker) => (
-                <Text key={`${blocker.reason}:${blocker.sessionId ?? ""}`} size="xs">
+                <Text key={`${blocker.reason}:${blocker.sessionId ?? ""}`} size="sm">
                   {AUTOSUSPEND_BLOCKER_LABELS[blocker.reason] ?? blocker.reason}
                   {blocker.sessionId && (
                     <>
                       {" · "}
-                      <Anchor component={Link} to={`/threads/${encodeURIComponent(blocker.sessionId)}`} size="xs">
+                      <Anchor component={Link} to={`/threads/${encodeURIComponent(blocker.sessionId)}`} size="sm">
                         {sessionName(blocker.sessionId)}
                       </Anchor>
                     </>

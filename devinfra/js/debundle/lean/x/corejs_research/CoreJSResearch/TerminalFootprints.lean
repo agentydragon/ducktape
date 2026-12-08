@@ -1,5 +1,9 @@
-import CoreJSResearch.MetadataCells
-import EsmSplit.LocalExportUnit
+module
+
+public import CoreJSResearch.MetadataCells
+public import EsmSplit.LocalExportUnit
+
+@[expose] public section
 
 /-! Decide the metadata-aware source footprint relation against the supplied
 full original bundle. The checker does not construct or alter that bundle. -/
@@ -67,3 +71,5 @@ instance (ss : List Stmt) (B : EsmSplit.Bundle) (row : EsmSplit.LocalExportUnit)
   infer_instance
 
 end CoreJS.MetadataCells
+
+end

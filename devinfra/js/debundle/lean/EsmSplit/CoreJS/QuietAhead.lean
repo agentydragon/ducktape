@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.ReadyInitializer
+module
+
+public import EsmSplit.CoreJS.ReadyInitializer
+
+@[expose] public section
 
 /-! Statements that cannot throw from any state, so running one ahead of the
 units it follows in the source cannot suppress their effects. The operations
@@ -127,3 +131,5 @@ theorem quietAhead_noThrow {st : Stmt} (h : st.quietAhead = true) (n : Nat) (env
         exact noThrow_bind (neverThrows_initClosures _ _ _ _ _ _ h s) fun _ _ _ => noThrow_pure _ _
 
 end CoreJS
+
+end

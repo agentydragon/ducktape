@@ -62,6 +62,7 @@ def test_executor_selects_native_implementation(runtime: dict[str, Any]) -> None
     environment = runtime["environment"]
     executor = environment["executor"]
     assert executor["implementation"] == "native"
+    assert executor["shell"] == {"name": "bash", "path": "/run/current-system/sw/bin/bash"}
     assert executor["owner"] == {"kind": "systemd"}
     assert executor["placement"] == "systemd"
     assert staging.STAGING_VM_RESOURCES.executor_workload is not None

@@ -34,11 +34,13 @@ typed syntax by default. This covers entry modules and full dependency reads.
 Resolved placements check the SHA-256 of the bytes being parsed. Set
 `DEBUNDLE_LEAN_JS_FRONTEND=acorn` to use Acorn for source loading.
 
-The Unicode identifier ranges are generated from the pinned Acorn. After
-changing that pin, regenerate and check them from the repository root:
+The Unicode identifier ranges and regular-expression property aliases are
+generated from the pinned Acorn. Regenerate and check both after changing the pin.
 
 ```sh
-bb run //devinfra/js/debundle/lean/native_js:update_unicode_tables -- --write "$PWD/devinfra/js/debundle/lean/native_js/NativeJs/Unicode.lean"
+bb run //devinfra/js/debundle/lean/native_js:update_unicode_tables -- --write \
+  "$PWD/devinfra/js/debundle/lean/native_js/NativeJs/Unicode.lean" \
+  "$PWD/devinfra/js/debundle/lean/native_js/NativeJs/RegExp.lean"
 bbr test //devinfra/js/debundle/lean/native_js:unicode_tables_test
 ```
 

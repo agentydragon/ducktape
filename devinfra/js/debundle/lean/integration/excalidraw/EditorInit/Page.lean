@@ -135,11 +135,11 @@ private def deploymentCall (deployment : Deployment) (fn : String) (self : Primi
     match specifier.toString? with
     | some target => (.ret .undef, {s with imports := s.imports.push target})
     | none => (.unknown "ill-formed dynamic import specifier", s)
-  | "Math.random", _, [] =>
+  | "%Math.random%", _, [] =>
     match deployment.random[s.randomConsumed]? with
     | some draw => (.ret (.num (Float.ofBits draw.bits)), {s with randomConsumed := s.randomConsumed + 1, calls := s.calls.push "Math.random"})
     | none => (.unknown "Math.random exhausted the deployment input", s)
-  | "String.fromCharCode", _, args => (stringResult (stringFromCharCode args), s)
+  | "%String.fromCharCode%", _, args => (stringResult (stringFromCharCode args), s)
   | "Number.prototype.toString", .num n, [.num radix] =>
     if radix == 36 then
       match deployment.random.find? (fun draw => draw.bits == n.toBits) with
@@ -170,6 +170,7 @@ private def basePage (origin : String) (deployment : Deployment) : World where
         if let some value := MessageChannels.portRef s.channels owner key then
           return (value, {s with calls := s.calls.push key})
       (Dom.read s.dom r).map (·, s)
+  integerElement := fun backing index s => TypedArrays.element s.memory backing index
   hostSet := fun owner key value s =>
     match TypedArrays.write owner key value s.memory with
     | some (result, memory) => some (result, {s with memory})
@@ -203,7 +204,7 @@ private def basePage (origin : String) (deployment : Deployment) : World where
       else Dom.globalTypeof n
     type.map fun t => (.ret (.str t), s)
   hostObject := fun name =>
-    if BoundFunctions.isIdentity name || ["window", "document", "root", "location", "navigator", "performance", "Math.clz32", "%Object%", "%Object.assign%",
+    if BoundFunctions.isIdentity name || ["window", "document", "root", "location", "navigator", "performance", "%Math.clz32%", "%Object%", "%Object.assign%",
         "%Promise%", "AbortController", "requestAnimationFrame", "Array.prototype.at"].contains name ||
         (CollectionKind.ofIdentity? name).isSome then
       some { identity := name }
@@ -219,7 +220,12 @@ private def basePage (origin : String) (deployment : Deployment) : World where
     else ((deployment.clipboard.bind (·.has owner key)).orElse fun _ => Dom.inProperty s.dom owner key).map (·, s)
   step := deploymentCall deployment
   talk := fun msg s =>
-    if let some (request, memory) := TypedArrays.talk msg s.memory then (request, {s with memory}) else
+    if let some (request, memory) := TypedArrays.talk msg s.memory then
+      let s := {s with memory}
+      match request with
+      | .newIntegerView .. => (request, {s with pending := .forward :: s.pending})
+      | _ => (request, s)
+    else
     if let some (request, dom) := Dom.talk msg s.dom then
       let calls := if dom.canvasImage.contexts.size != s.dom.canvasImage.contexts.size then
         s.calls.push "getContext" else s.calls
@@ -241,6 +247,8 @@ private def basePage (origin : String) (deployment : Deployment) : World where
     | .host "queueMicrotask" (.prim .undef) [.handle handle] false
     | .host "queueMicrotask" (.host "window") [.handle handle] false =>
       (.prim .valueTypeof [.handle handle], {s with pending := .enqueueMicrotask handle :: s.pending})
+    | .host "%TypedArray%" _ _ _ =>
+      (.throw (.error .type "TypedArray is not directly constructible"), s)
     | .host "%Object.is%" _ args false =>
       match objectIs (args.getD 0 (.prim .undef)) (args.getD 1 (.prim .undef)) with
       | some b => (.done (.prim (.bool b)), s)
@@ -288,7 +296,7 @@ private def basePage (origin : String) (deployment : Deployment) : World where
       | none => (.unknown "Array.sort has no deployment observation", s)
     | .host "Function.prototype.apply" target [thisArg, arrayLike] false =>
       let hostCallable := fun name =>
-        ["%Object.assign%", "String.fromCharCode"].contains name ||
+        ["%Object.assign%", "%String.fromCharCode%"].contains name ||
           (BoundFunctions.identities s.boundFunctions).contains name
       continueWith .apply s (ApplyArrayLike.start hostCallable target thisArg arrayLike)
     | .host "Function.prototype.call" fn (thisArg :: args) false =>
@@ -323,7 +331,8 @@ private def basePage (origin : String) (deployment : Deployment) : World where
       match ([("%Object.create%", Prim.create),
               ("%Object.defineProperty%", Prim.defineProperty),
               ("%Object.getOwnPropertyDescriptor%", Prim.getOwnPropertyDescriptor),
-              ("%Object.getPrototypeOf%", Prim.getPrototypeOf)] : List _).lookup fn with
+              ("%Object.getPrototypeOf%", Prim.getPrototypeOf),
+              ("%Object.setPrototypeOf%", Prim.setPrototypeOf)] : List _).lookup fn with
       | some op => (.prim op args, {s with pending := .forward :: s.pending})
       | none => (.unknown s!"unimplemented host function {fn}", s)
     | .value v =>
@@ -422,6 +431,15 @@ private def basePage (origin : String) (deployment : Deployment) : World where
 
 def page (origin : String) (deployment : Deployment) : World :=
   startupFacts.specialize (basePage origin deployment)
+
+/-- Discharge a single lookup in this deployment model. This uses the page's
+declared binding data; the browser integration checks it independently. -/
+def nativeCollectionAt? (origin : String) (deployment : Deployment) (k : CollectionKind)
+    (t : (page origin deployment).σ) :
+    Option (PLift ((page origin deployment).hostRef (.binding k.global) t = some (.identity k.identity, t))) :=
+  if h : startupFacts.refs.lookup (.binding k.global) = some (.identity k.identity) then
+    some ⟨by simp [page, HostPremises.specialize, h]⟩
+  else none
 
 def pageEvidence (origin : String) (deployment : Deployment) :
     Except String (PLift (HostPromise.Worlds promises (page origin deployment))) :=

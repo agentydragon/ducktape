@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.BindingFrame
-import EsmSplit.CoreJS.Request.Allocation
+module
+
+public import EsmSplit.CoreJS.BindingFrame
+public import EsmSplit.CoreJS.Request.Allocation
+
+@[expose] public section
 
 /-!
 # Reachability frames for host calls and global observations
@@ -241,8 +245,59 @@ private theorem reachFrame_objectFreeze {r R cells A} (away : Away r R A)
   cases v <;> try exact reachFrame_pure r R cells A _ safe
   all_goals try exact reachFrame_unknown r R cells A _ _
   rename_i a
+  apply (reachFrame_getObj away (safeVal_obj.1 safe)).bind
+  intro o _
+  split
+  · exact reachFrame_unknown r R cells A _ _
   exact (reachFrame_writeObj away a (safeVal_obj.1 safe) Obj.freeze
     (fun o n edge => Or.inl (freeze_nodes o ▸ edge))).bind fun _ _ => reachFrame_pure r R cells A _ safe
+
+private theorem reachFrame_integerViewGetter {r R cells A} (away : Away r R A)
+    (key : String) (v : Val) (safe : SafeVal A v) :
+    ReachFrame G r R cells A (SafeVal A) (integerViewGetter key v : M W Val) := by
+  unfold integerViewGetter
+  have brand : ReachFrame G r R cells A (fun _ : Option IntegerView => True)
+      (integerViewBrand v : M W (Option IntegerView)) := by
+    cases v
+    case obj a =>
+      exact (reachFrame_getObj away (safeVal_obj.1 safe)).bind fun o _ =>
+        reachFrame_pure r R cells A o.integerView trivial
+    case host => exact reachFrame_unknown r R cells A _ _
+    all_goals exact reachFrame_pure r R cells A none trivial
+  apply brand.bind
+  intro slot _
+  split
+  · apply reachFrame_pure
+    cases slot <;> simp [SafeVal, Val.nodes]
+  cases slot with
+  | none => exact reachFrame_typeError _
+  | some view =>
+    apply reachFrame_hostObservation r R cells A (W.hostRef (.property view.backing key))
+      (fun value => pure value.val)
+      (fun value => reachFrame_pure r R cells A _ (by cases value <;> simp [SafeVal, HostValue.val, Val.nodes]))
+      (.model s!"unsupported typed array metadata {key}")
+    intro s
+    split <;> rename_i h <;> simp only [h] <;> rfl
+
+private theorem reachFrame_objectGetOwnPropertySymbols {r R cells A} (away : Away r R A)
+    (outside : ∀ a : Addr, Runs G r a.region → A (.obj a)) (arrayRoot : A (.obj arrayProto))
+    (receiver : Val) (safe : SafeVal A receiver) :
+    ReachFrame G r R cells A (SafeVal A) (objectGetOwnPropertySymbols receiver : M W Val) := by
+  have array (values : List Val) (safeValues : ∀ v ∈ values, SafeVal A v) :
+      ReachFrame G r R cells A (SafeVal A) (constructArray values : M W Val) :=
+    reachFrame_constructArray arrayRoot (fun o hs => reachFrame_alloc o hs outside) values safeValues
+  cases receiver <;> simp only [objectGetOwnPropertySymbols]
+  case obj a =>
+    apply (reachFrame_getObj away (safeVal_obj.1 safe)).bind
+    intro o _
+    apply array
+    intro value mem
+    obtain ⟨⟨key, _⟩, _, eq⟩ := List.mem_filterMap.mp mem
+    cases key <;> simp [PropertyKey.symbolValue?] at eq
+    all_goals subst value; simp [SafeVal, Val.nodes]
+  case undef | null => exact reachFrame_typeError _
+  case host | error => exact reachFrame_unknown r R cells A _ _
+  all_goals exact array [] (by simp)
 
 theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : List Val)
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
@@ -281,7 +336,14 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
       cases args with
       | nil => simp [SafeVal, Val.nodes]
       | cons a rest => exact safe a (by simp)
+    split
+    · apply reachFrame_objectGetOwnPropertySymbols away outside arrayRoot
+      cases args with
+      | nil => simp [SafeVal, Val.nodes]
+      | cons a rest => exact safe a (by simp)
     unfold hostCallRemaining
+    split
+    · exact reachFrame_integerViewGetter away _ this safeThis
     split
     · exact reachFrame_setAdd away this _ safeThis
     split
@@ -393,20 +455,33 @@ theorem reachFrame_readObservedRef {r R cells A} (intrinsic : ∀ i, A (.obj ⟨
   unfold readObservedRef
   apply (reachFrame_readHostRef r R cells A ref).bind
   intro value safe
-  split
-  · cases found : errorRealmAddr? value with
-    | none => exact reachFrame_pure r R cells A value safe
-    | some addr =>
-      simp only [Option.elim]
-      unfold errorRealmAddr? at found
-      split at found
-      · cases found
-        exact reachFrame_pure r R cells A _ (safeVal_obj.2 (intrinsic _))
-      · split at found
+  have ordinary : ReachFrame G r R cells A (SafeVal A)
+      (pure (if W.errorRealm.isSome then (errorRealmAddr? value).elim value .obj else value) : M W Val) := by
+    split
+    · cases found : errorRealmAddr? value with
+      | none => exact reachFrame_pure r R cells A value safe
+      | some addr =>
+        unfold errorRealmAddr? at found
+        split at found
         · cases found
           exact reachFrame_pure r R cells A _ (safeVal_obj.2 (intrinsic _))
-        · cases found
-  · exact reachFrame_pure r R cells A value safe
+        · split at found
+          · cases found
+            exact reachFrame_pure r R cells A _ (safeVal_obj.2 (intrinsic _))
+          · cases found
+    · exact reachFrame_pure r R cells A value safe
+  cases v : integerViewRealmAddr? value with
+  | none => exact ordinary
+  | some addr =>
+    cases value <;> try cases v
+    case host name =>
+      simp only [integerViewRealmAddr?] at v
+      cases kind : IntegerViewKind.ofIntrinsicName? name with
+      | none => simp [kind] at v
+      | some k =>
+        simp [kind] at v
+        subst addr
+        exact reachFrame_pure r R cells A _ (safeVal_obj.2 (intrinsic _))
 
 /-- A classified host object's `in` observation has no CoreJS heap handle or edge. -/
 theorem reachFrame_observeHostIn (r R cells A) (name key : String) :
@@ -431,3 +506,5 @@ theorem reachFrame_observeHostIn (r R cells A) (name key : String) :
     exact reachFrame_unknown r R cells A _ _
 
 end CoreJS
+
+end

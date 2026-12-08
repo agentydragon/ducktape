@@ -28,23 +28,23 @@ private theorem enter (closed : Env) (name : DisplayName) (param : Name) (k v : 
         pure { closed with vars := (param, c) :: closed.vars }) := by
   simp [arrow, enterFunction, enterBlock, strictArgumentsBindings, newTargetBindings,
     parameterBindings, fixedParameterBindings, declare, varNamesOf, Stmt.varNames,
-    lexDecls, funDecls, newCells, pure_bind, bind_assoc, Func.kind, Func.params, Func.body, FuncKind.isArrow]
+    lexDecls, funDecls, newCells, pure_bind, Func.kind, Func.params, Func.body, FuncKind.isArrow]
 
 private theorem body_runs {s : State w} {o : Obj} {a c : Addr} (n : Nat)
     (env : Env) (param : Name) {key value : JSString} {name : String} (decodes : key.toString? = some name)
     (address : env.vars.lookup param = some c)
     (cell : s.cellAt c = some { value := some (.obj a), mutable := true })
     (obj : s.objAt a = some o) (hp : o.proto = none) (ha : o.props.lookup (.str name) = none)
-    (ordinary : o.array = false) (ext : o.frozen = false) :
+    (ordinary : o.array = false) (noView : o.integerView = none) (ext : o.frozen = false) :
     evalExpr (n + 4) env (body param key value) s =
       (writeObj a (FreshPropertyWrite.insertField (.str name) (.str value))
         >>= fun _ => pure (Val.obj a)) s := by
   have read : readVar env param s = .ok (.obj a) s := by
     simp [readVar, address, M.bind_apply, getState, cell]; rfl
   have put := FreshPropertyWrite.setFrom_nullProto (callFn (n + 2)) (.str name) (.str value)
-    obj hp ha ordinary ext
+    obj hp ha ordinary noView ext
   simp only [body, evalExpr, evalTarget, pure_bind, bind_assoc, M.bind_apply, read, putRef,
-    setProp, toKey_literal decodes, put]
+    setProp, toKey_literal decodes, getObj, obj, noView, put]
   cases set : writeObj a (FreshPropertyWrite.insertField (.str name) (.str value)) s with
   | ok u t =>
     obtain ⟨_, h⟩ := writeObj_ok set
@@ -93,7 +93,7 @@ private theorem call (n : Nat) (fname : DisplayName) (param : Name)
   | ok cell t =>
     let inner := {closed with vars := (param, cell) :: closed.vars}
     have eval := body_runs (value := value) n inner param decodes (by simp [inner]) (newCell_value allocates)
-      ((newCell_ok allocates).2.objs _ _ ho) rfl rfl rfl rfl
+      ((newCell_ok allocates).2.objs _ _ ho) rfl rfl rfl rfl rfl
     change ((continueBody (.ret <$> evalExpr (n + 4) inner (body param key value))
       (execStmts (n + 5) inner []) >>= Flow.functionResult) t) = _
     change (((evalExpr (n + 4) inner (body param key value) >>= fun v => pure (Flow.ret v))

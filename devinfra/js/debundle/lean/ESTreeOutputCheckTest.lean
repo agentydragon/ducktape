@@ -1,6 +1,10 @@
+module
+
 import EsmSplit.ESTree.Map
 import EsmSplit.ESTree.OutputCheck
 import NativeJs.Input
+
+public section
 
 open ESTree ESTree.OutputCheck
 
@@ -47,3 +51,5 @@ def main : IO Unit := do
   let .error "callable source text differs" := compare input planned edited |
     throw (IO.userError "expected refusal of changed callable text")
   checkBinderIdentity
+
+end

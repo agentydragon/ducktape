@@ -1,4 +1,8 @@
-import Std
+module
+
+public import Std
+
+@[expose] public section
 
 /-!
 # Scope-aware identifier correspondence
@@ -43,7 +47,7 @@ def pop (state : State) : State :=
   | _ :: rest => if rest.isEmpty then state else { state with frames := rest }
   | [] => state
 
-private def recordFree (state : State) (name value : String) : State :=
+def recordFree (state : State) (name value : String) : State :=
   if !state.free.contains name then state
   else
     match state.seen.lookup name with
@@ -55,17 +59,17 @@ private def recordFree (state : State) (name value : String) : State :=
 def freeBindings (state : State) : List (String × String) :=
   state.seen.filterMap fun (name, value) => value.map (name, ·)
 
-private def hasSubject (frame : Frame) (value : String) : Bool :=
+def hasSubject (frame : Frame) (value : String) : Bool :=
   frame.pairs.any fun pair => pair.2 == value
 
 /-- Locate a frame in innermost-first order. -/
-private def frameIndex (frames : List Frame) (pred : FrameKind → Bool) : Option Nat :=
+def frameIndex (frames : List Frame) (pred : FrameKind → Bool) : Option Nat :=
   frames.findIdx? fun frame => pred frame.kind
 
-private def bindAt (state : State) (index : Nat) (name value : String) : State :=
+def bindAt (state : State) (index : Nat) (name value : String) : State :=
   { state with frames := state.frames.modify index fun frame => { frame with pairs := (name, value) :: frame.pairs } }
 
-private def bindNew (state : State) (index : Nat) (name value : String) (mode : Mode) : Option State :=
+def bindNew (state : State) (index : Nat) (name value : String) (mode : Mode) : Option State :=
   match mode with
   | .exact => if name == value then some state else none
   | .alpha => some (bindAt state index name value)
@@ -102,3 +106,5 @@ def prebind (state : State) (name value : String) : Option State := do
   else some (recordFree (bindAt state rootIndex name value) name value)
 
 end Selector.Alpha
+
+end

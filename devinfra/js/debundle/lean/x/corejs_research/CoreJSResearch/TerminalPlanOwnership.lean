@@ -1,5 +1,9 @@
-import CoreJSResearch.TerminalSource
-import EsmSplit.Split
+module
+
+public import CoreJSResearch.TerminalSource
+public import EsmSplit.Split
+
+@[expose] public section
 
 /-! Original-unit ownership for the actual full-bundle plan. This is separate
 from execution and export equivalence: selectors and source ordinals remain
@@ -44,3 +48,5 @@ theorem all_original_owners {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit
     cases h.2
 
 end CoreJS.TerminalPlanOwnership
+
+end

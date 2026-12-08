@@ -1,4 +1,8 @@
-import Std
+module
+
+public import Std
+
+@[expose] public section
 
 namespace EsmSplit
 
@@ -42,7 +46,7 @@ def normalizePathFrom (path spec : String) : String :=
       []
   "/".intercalate stack.reverse
 
-private def commonPrefixLength (left right : List String) : Nat :=
+def commonPrefixLength (left right : List String) : Nat :=
   Id.run do
     let mut n := 0
     for (a, b) in left.zip right do
@@ -52,7 +56,7 @@ private def commonPrefixLength (left right : List String) : Nat :=
     return n
 
 /-- Split the validated URL path using lists so concrete renderings reduce in the kernel. -/
-private def pathSegments (path : String) : List String :=
+def pathSegments (path : String) : List String :=
   let parts :=
     path.toList.foldr
       (fun c (acc : List (List Char)) =>
@@ -75,7 +79,7 @@ def relativeUrlSpecifier (fromFile targetFile : String) : String :=
     let relative := "/".intercalate parts
     return if parts.head? == some ".." then relative else "./" ++ relative
 
-private def safeRelativeRequest (source : String) : Bool :=
+def safeRelativeRequest (source : String) : Bool :=
   Id.run do
     if !(source.startsWith "./" || source.startsWith "../") then
       return false
@@ -110,3 +114,5 @@ def rebaseRelativeRequest (fromFile modulePath source : String) : Except String 
   return relativeUrlSpecifier modulePath target
 
 end EsmSplit
+
+end

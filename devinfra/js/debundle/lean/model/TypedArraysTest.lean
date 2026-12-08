@@ -1,4 +1,8 @@
+module
+
 import EsmSplit.CoreJS.TypedArrays
+
+public section
 
 open CoreJS
 
@@ -8,7 +12,7 @@ private def newView (memory : TypedArrays.Memory) (name : String) (args : List W
     TypedArrays.talk (.host name (.host name) args true) memory
     | throw s!"{name} constructor was not modeled"
   match request with
-  | .done (.host identity) => pure (identity, memory)
+  | .newIntegerView _ identity _ _ => pure (identity, memory)
   | .throw (.error .range message) => throw s!"{name} threw RangeError: {message}"
   | .throw _ => throw s!"{name} threw an unexpected value"
   | .unknown reason => throw s!"{name} stopped: {reason}"
@@ -51,7 +55,7 @@ private def copyArray : Except String String := do
     TypedArrays.talk (.host "Int32Array" (.host "Int32Array") [.handle 0] true) memory
     | throw "typed-array array constructor did not request its numeric snapshot"
   let input : List Float := [-1.9, 2147483648, 4294967297, 0.0 / 0.0, 1.0 / 0.0]
-  let some (.done (.host identity), memory) := TypedArrays.talk (.numbers input) pending
+  let some (.newIntegerView _ identity _ _, memory) := TypedArrays.talk (.numbers input) pending
     | throw "typed-array numeric snapshot was not copied"
   let values ← (List.range input.length).mapM fun i => readText memory identity (toString i)
   pure s!"copy:{String.intercalate ":" values}"
@@ -136,7 +140,7 @@ private def aliasAndBounds : Except String (List String) := do
   let unsupportedRead := (TypedArrays.read memory "ordinary object" "0").isNone
   let unsupportedWrite := (TypedArrays.write "ordinary object" "0" (.num 1) memory).isNone
   lines := lines ++ [s!"bounds:{← before}:{← after}:{outOfBounds}:{misaligned}:{beyondEnd}",
-    s!"unsupported:{unsupportedRead}:{unsupportedWrite}:{(TypedArrays.Kind.ofName? "Uint8ClampedArray").isNone}"]
+    s!"unsupported:{unsupportedRead}:{unsupportedWrite}:{(IntegerViewKind.ofName? "Uint8ClampedArray").isNone}"]
   pure lines
 
 def main : IO Unit := do
@@ -150,3 +154,5 @@ def main : IO Unit := do
     | .ok values => pure values
     | .error reason => throw (IO.userError reason)
   IO.println (String.intercalate "\n" (lines ++ metadata ++ aliases))
+
+end

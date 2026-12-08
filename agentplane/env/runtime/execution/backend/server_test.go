@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -20,6 +21,39 @@ import (
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
 )
+
+func TestShellValidateExecutable(t *testing.T) {
+	dir := t.TempDir()
+	executable := filepath.Join(dir, "executable")
+	nonExecutable := filepath.Join(dir, "non-executable")
+	for path, mode := range map[string]os.FileMode{executable: 0700, nonExecutable: 0600} {
+		if err := os.WriteFile(path, nil, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	symlink := filepath.Join(dir, "bash")
+	if err := os.Symlink(executable, symlink); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct{ name, path, want string }{
+		{"file", executable, ""},
+		{"symlink", symlink, ""},
+		{"missing", filepath.Join(dir, "missing"), "no such file"},
+		{"directory", dir, "regular file"},
+		{"permission", nonExecutable, "not executable"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			err := (Shell{Name: "bash", Path: test.path}).ValidateExecutable()
+			if test.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("shell validation = %v, want %q", err, test.want)
+			}
+		})
+	}
+}
 
 func TestStartOwnedUsesManagedProcessAdmission(t *testing.T) {
 	for _, test := range []struct {

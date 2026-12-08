@@ -94,6 +94,7 @@ def Request.fill (regs : Array WVal) (r : Request) : Request :=
   | .call f this args => .call (v f) (v this) (args.map v)
   | .construct f args => .construct (v f) (args.map v)
   | .newObject proto => .newObject (proto.map v)
+  | .newIntegerView name backing length target => .newIntegerView name backing length (v target)
   | .newFunction part name length constructor => .newFunction part name length constructor
   | .prim p args => .prim p (args.map v)
 
@@ -242,7 +243,11 @@ def errorKind : String → Except String ErrorKind
 
 /-- A call records a return, throw, engine error, or an unrepresentable host result. -/
 def recorded (j : Json) : Except String Recorded := do
-  let fn ← j.getObjValAs? String "fn"
+  let name ← j.getObjValAs? String "fn"
+  let fn := match name.splitOn "." with
+    | [owner, key] => if ((hostNamespaces.lookup owner).getD []).contains key then
+        (IntrinsicIdentity.staticMethod owner key).handle else name
+    | _ => name
   let this ← j.getObjVal? "this" >>= primitive
   let args ← (← j.getObjVal? "args" >>= Json.getArr?).toList.mapM primitive
   let result ←
@@ -416,7 +421,11 @@ def hostRefs (j : Json) : Except String (List (HostRef × String)) := do
     | .ok all =>
       (← all.getArr?).toList.mapM fun m => do
         match (← m.getArr?).toList with
-        | [.str receiver, .str key] => pure (HostRef.property receiver key, s!"{receiver}.{key}")
+        | [.str receiver, .str key] =>
+          if ((hostNamespaces.lookup receiver).getD []).contains key then
+            let owner := if receiver == "Math" then IntrinsicName.math else receiver
+            pure (HostRef.property owner key, (IntrinsicIdentity.staticMethod receiver key).handle)
+          else pure (HostRef.property receiver key, s!"{receiver}.{key}")
         | _ => throw s!"not a host member: {m.compress}"
     | .error _ => pure []
   -- `"hostBindings": [name, …]`: a global binding that reads as the host value `name`.
@@ -507,7 +516,7 @@ def showObj (o : Obj) : String :=
     | some .pending => " promise: pending"
     | some (.fulfilled value) => s!" promise: fulfilled {showVal value}"
     | some (.rejected reason) => s!" promise: rejected {showVal reason}"
-  s!"{o.proto.map showAddr} {o.props.map fun (k, p) => (showKey k, showProperty p)} {o.code.map showCode} {o.array} {repr o.regexp}{promise}"
+  s!"{o.proto.map showAddr} {o.props.map fun (k, p) => (showKey k, showProperty p)} {o.code.map showCode} {o.array} {repr o.integerView} {repr o.regexp}{promise}"
 
 def showBinding (b : Binding) : String :=
   s!"{b.value.map showVal} {b.mutable}"
@@ -606,10 +615,10 @@ def main (args : List String) : IO UInt32 := do
         (Json.mkObj
             [("prototypes",
                 Json.mkObj
-                  [("Object.prototype", strings ("__proto__" :: objectProtoNames)),
+                  [("Object.prototype", strings ("__proto__" :: "constructor" :: objectProtoMethods)),
                     ("Function.prototype",
-                      strings (["length", "name", "arguments", "caller"] ++ functionProtoNames)),
-                    ("Array.prototype", strings ("length" :: arrayProtoNames)),
+                      strings ["length", "name", "arguments", "caller", "apply", "bind", "call", "constructor", "toString"]),
+                    ("Array.prototype", strings ("length" :: "constructor" :: arrayProtoMethods)),
                     ("ArrayIterator.prototype", ownStringNames arrayIteratorPrototype),
                     ("Iterator.prototype", ownStringNames iteratorPrototype),
                     ("Generator.prototype", ownStringNames generatorPrototype),

@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Value
+module
+
+public import EsmSplit.CoreJS.Value
+
+@[expose] public section
 
 /-! The default-species path through `Array.prototype.concat` for a modeled
 ordinary Array receiver. IsConcatSpreadable, indexed presence and value reads
@@ -40,30 +44,30 @@ def start (fn : String) (receiver : WVal) (args : List WVal) : Option Next := do
   return (.call (.host IntrinsicName.arrayIsArray) (.prim .undef) [receiver],
     some (.concat concat (.brand receiver)))
 
-private def nextSource (concat : Concat) : Next :=
+def nextSource (concat : Concat) : Next :=
   match concat.remaining with
   | [] => (.prim (.sparseArray concat.holes) concat.values.reverse, some .result)
   | source :: remaining =>
     (.prim .isConcatSpreadable [source],
       some (.concat {concat with remaining} (.spreadable source)))
 
-private def nextIndex (concat : Concat) (source : WVal) (length index : Nat) : Next :=
+def nextIndex (concat : Concat) (source : WVal) (length index : Nat) : Next :=
   if index < length then
     (.has (.prim (.str (toString index))) source,
       some (.concat concat (.present source length index)))
   else nextSource concat
 
-private def add (concat : Concat) (value : WVal) : Option Concat :=
+def add (concat : Concat) (value : WVal) : Option Concat :=
   if concat.count < 4294967295 then
     some {concat with count := concat.count + 1, values := value :: concat.values}
   else none
 
-private def resumeConcat (concat : Concat) (stage : Stage) (value : WVal) : Next :=
+def resumeConcat (concat : Concat) (stage : Stage) (value : WVal) : Next :=
   match stage, value with
   | .brand receiver, .prim (.bool true) =>
     (.get receiver (.prim (.str "constructor")), some (.concat concat .constructor))
   | .brand _, _ => (.unknown "Array.concat requires an ordinary array receiver", none)
-  | .constructor, .host "Array.prototype.constructor" | .constructor, .host IntrinsicName.array
+  | .constructor, .host IntrinsicName.array
   | .constructor, .prim .undef => nextSource concat
   | .constructor, _ => (.unknown "Array.concat requires the intrinsic array species", none)
   | .spreadable source, .prim (.bool true) =>
@@ -101,3 +105,5 @@ def resume (pending : Pending) (value : WVal) : Next :=
   | .result, value => (.done value, none)
 
 end CoreJS.ArrayConcat
+
+end

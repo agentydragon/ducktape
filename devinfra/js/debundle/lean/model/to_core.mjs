@@ -42,7 +42,7 @@ export const WELL_KNOWN_SYMBOLS = [
   "dispose",
   "asyncDispose",
 ];
-import { opaqueCaptureNames, parseModule, topLevelStatements } from "../translation/scope_metadata.mjs";
+import { opaqueCaptureNames, parseModule, topLevelStatements } from "../frontend/scope_metadata.mjs";
 
 export class Refused extends Error {
   constructor(node, why) {
@@ -444,7 +444,8 @@ export function coreFromParsed(
         else if (scopeManager && !HOST_GLOBALS.includes(node.name))
           refuse(node, `the name ${node.name}, which the program does not declare`);
         else if (!(node.name in globalThis)) emit("var", node.name);
-        else if (allowHost || HOST_GLOBALS.includes(node.name)) emit("host", node.name);
+        else if (allowHost || HOST_GLOBALS.includes(node.name))
+          emit("host", node.name === "Math" ? "%Math%" : node.name);
         else refuse(node, `the host global ${node.name}`);
         break;
       case "ThisExpression":

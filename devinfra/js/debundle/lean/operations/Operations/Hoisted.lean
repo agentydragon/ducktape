@@ -316,6 +316,42 @@ abbrev Checked (promises : List HostPromise) (source candidate : Program) :=
   (strength : Strength) ×
     PLift (SameExports source candidate ∧ strength.Holds (HostPromise.Worlds promises) source candidate)
 
+/-- A declaration that captures the writable method via the stable-read rule.
+Match linked syntax, where a shadowed Object is a lexical read, not a globalRef. -/
+private def capturesDefiner : CoreJS.Stmt → Bool
+  | .decl _ _ (.get (.prim (.globalRef name) []) (.str key)) =>
+    let method := StableIntrinsic.objectDefineProperty
+    name == method.binding.name && key == (method.property.key : JSString)
+  | _ => false
+
+/-- An inert unit, literal initializer or closure creation cannot replace a
+realm method or invoke a setter. Do not extend this to arbitrary computed
+keys or property reads: their coercions and getters can run supplied code. -/
+private def transparentToCapture (stmt : CoreJS.Stmt) : Bool :=
+  stmt.inert || match stmt with
+    | .decl _ _ e => e.isLiteral || (e matches .func _)
+    | _ => false
+
+/-- Record the preceding capture for each potentially effectful unit, including
+captures themselves. An exchange inside one interval is left to the normal
+checker. Crossing a capture in either direction changes at least one pair. -/
+private def captureIntervals (units : List LinkedUnit) : List (Nat × Option Nat) := Id.run do
+  let mut previous := none
+  let mut result := []
+  for u in units do
+    unless transparentToCapture u.stmt do
+      result := (u.id, previous) :: result
+      if capturesDefiner u.stmt then previous := some u.id
+  return result
+
+private def captureConflict? (source candidate : List LinkedUnit) : Option Nat := Id.run do
+  unless source.any (fun u => capturesDefiner u.stmt) do return none
+  let intervals := Std.HashMap.ofList (captureIntervals source)
+  for (id, previous) in captureIntervals candidate do
+    unless intervals[id]? == some previous do
+      return some id
+  return none
+
 /-- Prove the move by exact adjacent exchanges when possible. Otherwise run
 allocation-only declarations ahead of crossed units by the linked pivot rule:
 each moved initializer writes only its own region, the linked heap holds no
@@ -331,11 +367,13 @@ their stable intrinsics, to show that an initializer reading one completes
 normally wherever it runs. Exact exchanges give equal runs (`.runs`); the
 pivot rule gives equal endings and equal effects up to a stop (`.stops`),
 or equal endings only (`.endings`) when the schedule rotates a local group. -/
-def checkLinkedMoveNaming (promises : List HostPromise) {source candidate : Program}
+private def checkUnder (promises : List HostPromise) {source candidate : Program}
     (pair : CheckedProbePair source candidate) (allowInitializerSwap := false)
     (incoming : Thunk (Option (IncomingRegions pair.before.ready)) :=
       Thunk.mk fun _ => IncomingRegions.prepare? pair.before.ready) :
-    Except MoveRefusal (Checked promises source candidate) :=
+    Except MoveRefusal (Checked promises source candidate) := do
+  let before := unitsOf pair.before.linked
+  let after := unitsOf pair.after.linked
   -- Both checks compare the two linked heaps, whose closures carry their whole
   -- function bodies: compare them once.
   let initial := Thunk.mk fun _ => StateMatch.probe pair.before.ready pair.after.ready
@@ -343,8 +381,6 @@ def checkLinkedMoveNaming (promises : List HostPromise) {source candidate : Prog
   | .ok ⟨exports, runs⟩ =>
     return ⟨.runs, exports, fun w _ display n => runs w display n⟩
   | .error refusal => do
-    let before := unitsOf pair.before.linked
-    let after := unitsOf pair.after.linked
     let exact := refusal.reason
     -- Names the units in each refusal's schedules (a diagnostic suffix only).
     let located (ids : List Nat) (why obligation exactExchange : String)
@@ -375,6 +411,24 @@ def checkLinkedMoveNaming (promises : List HostPromise) {source candidate : Prog
     | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}" pivot.reason exact
         (StructuralRefusal.reasonCode pivot) (StructuralRefusal.regionWitness? pivot)
         (StructuralRefusal.linkedScheduleDifference? pivot))
+
+/-- A capture crossing a possible write cannot use the startup identity as
+evidence. Other proofs of the same schedules remain available, e.g. when the
+crossed unit only initializes a fresh object. Keep independent deployment
+contracts (such as absence of an own prototype key). -/
+def checkLinkedMoveNaming (promises : List HostPromise) {source candidate : Program}
+    (pair : CheckedProbePair source candidate) (allowInitializerSwap := false)
+    (incoming : Thunk (Option (IncomingRegions pair.before.ready)) :=
+      Thunk.mk fun _ => IncomingRegions.prepare? pair.before.ready) :
+    Except MoveRefusal (Checked promises source candidate) := do
+  let before := unitsOf pair.before.linked
+  let after := unitsOf pair.after.linked
+  let some id := captureConflict? before after |
+    return ← checkUnder promises pair allowInitializerSwap incoming
+  let keep := fun (p : HostPromise) => !(p matches .observations .. | .intrinsic .. | .unreplacedBinding ..)
+  let ⟨level, ⟨exports, holds⟩⟩ ← (checkUnder (promises.filter keep) pair allowInitializerSwap incoming).mapError fun refusal =>
+    { refusal with reason := s!"cannot justify the Object.defineProperty capture across unit {id} without stable host reads: {refusal.reason}" }
+  return ⟨level, exports, holds.mono (fun _ hw p hp => hw p (List.mem_filter.mp hp).1)⟩
 
 def checkLinkedMove (promises : List HostPromise) {source candidate : Program}
     (pair : CheckedProbePair source candidate) (allowInitializerSwap := false) :

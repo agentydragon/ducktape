@@ -371,18 +371,18 @@ macro_rules
     `(tactic|
       ( intro x hx
         first
-        | ( simp only [Expr.free, Target.free, PropDef.free, ClassMember.free, Stmt.free, freeExprs,
+        | ( simp only [Expr.free, freeChain, Target.free, PropDef.free, ClassMember.free, Stmt.free, freeExprs,
               freeProps, freeMembers, freeStmts, BindingPattern.free, freeObjectBindings,
               freeArrayBindings, List.flatMap_cons, List.mem_append, List.mem_cons,
               List.not_mem_nil, or_false] at hx
             done)
         | ( try
-              simp only [Expr.free, Target.free, PropDef.free, ClassMember.free, Stmt.free,
+              simp only [Expr.free, freeChain, Target.free, PropDef.free, ClassMember.free, Stmt.free,
                 freeExprs, freeProps, freeMembers, freeStmts, BindingPattern.free,
                 freeObjectBindings, freeArrayBindings, List.flatMap_cons, List.mem_append,
                 List.mem_cons, List.not_mem_nil, or_false] at hx
             try
-              simp only [Expr.free, Target.free, PropDef.free, ClassMember.free, Stmt.free,
+              simp only [Expr.free, freeChain, Target.free, PropDef.free, ClassMember.free, Stmt.free,
                 freeExprs, freeProps, freeMembers, freeStmts, BindingPattern.free,
                 freeObjectBindings, freeArrayBindings, List.flatMap_cons, List.mem_append,
                 List.mem_cons, List.not_mem_nil, or_false]
@@ -647,6 +647,20 @@ theorem Same.derived_succ (env env' : Env) (name : DisplayName) (self : Bool) (p
         (((h2.withThis (.obj c)).withHome (some c)).mono fun x hx =>
           List.mem_append_right _ (staticInitializers_free members keys step hstep x hx))
 
+private theorem Same.chain (env env' : Env) (steps : List (ChainStep Expr))
+    (value receiver : Val) (skipped : Bool) (hN : Agree (freeChain steps) env env') :
+    (evalChain (evalExpr n env) (evalArgs n env) (callFn n) steps value receiver skipped : M W _) =
+      evalChain (evalExpr n env') (evalArgs n env') (callFn n) steps value receiver skipped := by
+  induction steps generalizing value receiver skipped with
+  | nil => rfl
+  | cons step rest next =>
+    cases step <;> cases skipped <;> simp only [evalChain]
+    all_goals
+      repeat' first
+        | with_reducible exact next _ _ _ (hN.mono (by free_mem))
+        | same_part ih hN
+        | same_step
+
 set_option maxHeartbeats 1000000 in
 theorem Same.expr_succ (env env' : Env) (e : Expr) (hN : Agree e.free env env') :
     (evalExpr (n + 1) env e : M W _) = evalExpr (n + 1) env' e := by
@@ -658,7 +672,11 @@ theorem Same.expr_succ (env env' : Env) (e : Expr) (hN : Agree e.free env env') 
     unfold evalExpr
     rw [hN.home, hN.this]
     same ih hN
-  | callOptionalCallee _ _ _ property => cases property <;> unfold evalExpr <;> same ih hN
+  | chain base steps superReceiver =>
+    unfold evalExpr
+    rw [hN.this]
+    refine M.bind_congr (ih.expr _ _ _ (hN.mono (by free_mem))) fun value => ?_
+    exact ih.chain _ _ _ _ _ _ (hN.mono (by free_mem))
   | assign t rhs =>
     unfold evalExpr
     refine ih.assign_like hN (by free_mem) fun r hr => ?_

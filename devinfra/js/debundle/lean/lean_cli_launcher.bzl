@@ -31,7 +31,7 @@ _lean_cli_launcher = rule(
 
 def lean_cli_binary(name, core, with_node = True):
     """Run a Lean entry point with optional Node helper runfiles."""
-    module_io = "//devinfra/js/debundle/lean/translation:module_io" if with_node else None
+    module_io = "//devinfra/js/debundle/lean/frontend:module_io" if with_node else None
     _lean_cli_launcher(
         name = name + "_launcher",
         out = name + "_launcher.sh",

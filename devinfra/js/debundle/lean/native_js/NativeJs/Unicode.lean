@@ -1,3 +1,6 @@
+module
+
+@[expose] public section
 /-!
 # ECMAScript identifier code points
 
@@ -10,7 +13,7 @@ are handled below.
 
 namespace NativeJs.Unicode
 
-private def startRanges : Array (Nat × Nat) := #[
+def startRanges : Array (Nat × Nat) := #[
   (0xaa, 0xaa), (0xb5, 0xb5), (0xba, 0xba), (0xc0, 0xd6),
   (0xd8, 0xf6), (0xf8, 0x2c1), (0x2c6, 0x2d1), (0x2e0, 0x2e4),
   (0x2ec, 0x2ec), (0x2ee, 0x2ee), (0x370, 0x374), (0x376, 0x377),
@@ -187,7 +190,7 @@ private def startRanges : Array (Nat × Nat) := #[
   (0x3d000, 0x3fc3f)
 ]
 
-private def extraContinueRanges : Array (Nat × Nat) := #[
+def extraContinueRanges : Array (Nat × Nat) := #[
   (0xb7, 0xb7), (0x300, 0x36f), (0x387, 0x387), (0x483, 0x487),
   (0x591, 0x5bd), (0x5bf, 0x5bf), (0x5c1, 0x5c2), (0x5c4, 0x5c5),
   (0x5c7, 0x5c9), (0x610, 0x61a), (0x64b, 0x669), (0x670, 0x670),
@@ -291,7 +294,7 @@ private def extraContinueRanges : Array (Nat × Nat) := #[
   (0x1e950, 0x1e959), (0x1fbf0, 0x1fbf9), (0xe0100, 0xe01ef)
 ]
 
-private partial def contains (ranges : Array (Nat × Nat)) (cp low high : Nat) : Bool :=
+partial def contains (ranges : Array (Nat × Nat)) (cp low high : Nat) : Bool :=
   if low < high then
     let mid := (low + high) / 2
     let (first, last) := ranges[mid]!
@@ -314,3 +317,5 @@ def isIdContinue (c : Char) : Bool :=
       contains extraContinueRanges cp 0 extraContinueRanges.size
 
 end NativeJs.Unicode
+
+end

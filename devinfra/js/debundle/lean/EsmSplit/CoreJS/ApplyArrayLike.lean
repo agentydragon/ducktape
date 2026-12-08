@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Value
+module
+
+public import EsmSplit.CoreJS.Value
+
+@[expose] public section
 
 /-! Function.prototype.apply checks its target before inspecting the argument
 list. Nullish lists are empty. The array-like path reads length once, then
@@ -25,10 +29,10 @@ inductive Pending where
 
 abbrev Next := Request × Option Pending
 
-private def notCallable : Next :=
+def notCallable : Next :=
   (.throw (.error .type "Function.prototype.apply target is not callable"), none)
 
-private def readArguments (args : Arguments) : Next :=
+def readArguments (args : Arguments) : Next :=
   match args.arrayLike with
   | .prim .null | .prim .undef => (.call args.target args.thisArg [], some .result)
   | .host _ | .handle _ => (.get args.arrayLike (.prim (.str "length")), some (.length args))
@@ -45,7 +49,7 @@ def start (hostCallable : String → Bool) (target thisArg arrayLike : WVal) : N
     else (.unknown "cannot establish that the apply host target is callable", none)
   | .prim _ | .error .. => notCallable
 
-private def nextItem (items : Items) : Next :=
+def nextItem (items : Items) : Next :=
   if items.index == items.length then
     (.call items.target items.thisArg items.reversed.reverse, some .result)
   else
@@ -68,3 +72,5 @@ def resume (pending : Pending) (reply : Told) : Next :=
   | _, _ => (.unknown "unexpected Function.prototype.apply observation", none)
 
 end CoreJS.ApplyArrayLike
+
+end

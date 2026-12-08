@@ -62,6 +62,7 @@ import_order:
   assert.equal(certified.status, 0, certified.stderr || certified.stdout);
   const verdict = JSON.parse(certified.stdout);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.equal(verdict.certificateStartup.candidateReplayMatched, true);
   assert.deepEqual(
     verdict.moves.map((move) => move.units),
     [[0]]
@@ -87,4 +88,22 @@ import_order:
   assert.equal(refusal.status, "rejected");
   assert.match(refusal.reason, /Math.random exhausted the deployment input/);
   assert.equal(existsSync(stoppedOutput), false);
+
+  writeFileSync(
+    deployment,
+    JSON.stringify({
+      random: [{ bits: "3fe0000000000000", radix36: "0.i" }],
+      platform: "Linux",
+      userAgent: "Node fixture",
+    })
+  );
+  const replayedOutput = path.join(certificateFixture, "replayed");
+  const replayed = certify(replayedOutput, pagePromises);
+  assert.equal(replayed.status, 0, replayed.stderr || replayed.stdout);
+  const replayedVerdict = JSON.parse(replayed.stdout);
+  assert.equal(replayedVerdict.guarantee, "all-outcomes");
+  assert.equal(replayedVerdict.reference.end, "stopped");
+  assert.equal(replayedVerdict.certificateStartup.end, "normal");
+  assert.equal(replayedVerdict.certificateStartup.randomConsumed, 1);
+  assert.equal((await import(pathToFileURL(path.join(replayedOutput, "main.js")))).answer, 42);
 }

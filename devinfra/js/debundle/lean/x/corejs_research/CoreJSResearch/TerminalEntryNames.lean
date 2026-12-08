@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.InteriorExportNames
+module
+
+public import EsmSplit.CoreJS.InteriorExportNames
+
+@[expose] public section
 
 /-! Source-plan linkage facts for an original local-export unit. They retain
 its original ordinal, public/local pairs and the authored declaring owner;
@@ -32,3 +36,5 @@ theorem bound_to_original_owner {B : EsmSplit.Bundle} {S : EsmSplit.Spec} {P : E
   InteriorExportNames.row_pair_binding valid entryIn ownerIn owned footprint declOwned pair declared
 
 end CoreJS.TerminalEntryNames
+
+end

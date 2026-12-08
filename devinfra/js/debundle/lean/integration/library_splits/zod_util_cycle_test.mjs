@@ -5,7 +5,7 @@ import { cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "no
 import { createRequire } from "node:module";
 import path from "node:path";
 import { parse } from "acorn";
-import { topLevelStatements } from "../../translation/scope_metadata.mjs";
+import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
 
 const util = "v4/core/util.js";
 const core = "v4/core/core.js";

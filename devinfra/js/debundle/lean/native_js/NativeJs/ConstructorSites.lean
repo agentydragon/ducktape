@@ -1,6 +1,11 @@
-import EsmSplit.ESTreeUnits
-import NativeJs.Parser
-import NativeJs.Resolve
+module
+
+public import EsmSplit.ESTreeUnits
+public import Lean.Data.Lsp.Utf16
+public import NativeJs.Parser
+public import NativeJs.Resolve
+
+public section
 
 namespace NativeJs
 
@@ -40,7 +45,7 @@ def constructorSitesFromOffsets (source : String) (units : Array ESTree.TopLevel
       next := next + 1
       if next == offsets.size then return sites
       occurrence := occurrence + 1
-    let width := if c.toNat > 0xffff then 2 else 1
+    let width := (Lean.Char.utf16Size c).toNat
     offset := offset + width
     if c == '\r' || c == '\n' || c == '\u2028' || c == '\u2029' then
       unless prevCR && c == '\n' do line := line + 1
@@ -59,3 +64,5 @@ def constructorSites (source : String) : Except String (Array ConstructorSite) :
   constructorSitesFromOffsets source (← ESTreeUnits.nodes resolved.program) offsets
 
 end NativeJs
+
+end

@@ -92,6 +92,7 @@ def world (origin slot location : String) : World :=
     sealed := base.sealed, absentRootKeys := base.absentRootKeys
     hostObject := base.hostObject, hostTypeof := base.hostTypeof, hostInObject := base.hostInObject
     step := fun n t a => liftPage (base.step n t a)
+    integerElement := fun backing index s => base.integerElement backing index s.pageState
     hostRef := fun r => liftOpt (base.hostRef r)
     globalTypeof := fun n => liftOpt (base.globalTypeof n)
     hostIn := fun o k => liftOpt (base.hostIn o k)

@@ -1,3 +1,7 @@
+module
+
+@[expose] public section
+
 /-!
 # Selector globals
 
@@ -102,3 +106,5 @@ def names : Array String := #[
 ]
 
 end Selector.Globals
+
+end

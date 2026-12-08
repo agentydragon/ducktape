@@ -202,6 +202,15 @@ def perform (call : Call W) (construct : Val → List Val → M W Val) (code : N
       | some p =>
         some <$> requireObj "object prototype" (← fromW p)
     pure (.value (← toW (.obj (← alloc { proto := parent, props := [] }))))
+  | .newIntegerView name backing length target => do
+    let some kind := IntegerViewKind.ofName? name
+      | unknown "unknown typed array constructor"
+    if (← fromW target) != .obj (integerViewConstructor kind) then
+      unknown "unsupported typed array new target"
+    let addr ← alloc {
+      proto := some (integerViewProto kind), props := [],
+      integerView := some { backing, length, kind } }
+    pure (.value (← toW (.obj addr)))
   | .newFunction part name length constructor => do
     pure (.value (← toW (← makeOpaque code part cells (.fixed name) length constructor)))
   | .prim (.privateSlot _) _ => unknown "private element operations require lexical access"
@@ -703,6 +712,26 @@ def runLocalCall (body : Env → List Stmt → M W Flow) (f : Func) (closed : En
   pure (.obj c)
 
 
+/-- A property step gets the value of the reference and retains its base for EvaluateCall.
+A call produces a value with no receiver. After a nullish guard, the next parenthesis
+boundary resumes evaluation with the value undefined and no receiver. -/
+def evalChain (eval : Expr → M W Val) (args : List Expr → M W (List Val)) (call : Call W) :
+    List (ChainStep Expr) → Val → Val → Bool → M W Val
+  | [], value, _, _ => pure value
+  | .boundary :: tail, value, receiver, _ => evalChain eval args call tail value receiver false
+  | _ :: tail, value, receiver, true => evalChain eval args call tail value receiver true
+  | .guard :: tail, value, receiver, false => do
+    if ← lift (shortCircuits .nullish value W.hostObject) then
+      evalChain eval args call tail value receiver false
+    else
+      evalChain eval args call tail .undef .undef true
+  | .get key :: tail, value, _, false => do
+    let property ← getProp call value (← eval key)
+    evalChain eval args call tail property value false
+  | .call argv :: tail, value, receiver, false => do
+    let result ← call value receiver (← args argv)
+    evalChain eval args call tail result .undef false
+
 mutual
 def evalExpr : Nat → Env → Expr → M W Val
   | 0, _, _ => outOfFuel
@@ -743,22 +772,10 @@ def evalExpr : Nat → Env → Expr → M W Val
     | .get o k => readProperty (getProp (callFn n)) (evalExpr n env o) (evalExpr n env k)
     | .getSuper k => do
       getSuperProp (callFn n) env.home env.this (← evalExpr n env k)
-    | .getOptional o k => do
-      let base ← evalExpr n env o
-      if !(← lift (shortCircuits .nullish base W.hostObject)) then
-        pure .undef
-      else
-        do
-          let key ← evalExpr n env k
-          getProp (callFn n) base key
-    | .getOptionalThen o k property => do
-      let base ← evalExpr n env o
-      if !(← lift (shortCircuits .nullish base W.hostObject)) then
-        pure .undef
-      else
-        do
-          let value ← getProp (callFn n) base (← evalExpr n env k)
-          getProp (callFn n) value (← evalExpr n env property)
+    | .chain base steps superReceiver => do
+      let value ← evalExpr n env base
+      evalChain (evalExpr n env) (evalArgs n env) (callFn n) steps value
+        (if superReceiver then env.this else .undef) false
     | .hasProp k o => do
       let key ← evalExpr n env k
       let base ← evalExpr n env o
@@ -801,34 +818,9 @@ def evalExpr : Nat → Env → Expr → M W Val
       let key ← evalExpr n env k
       let callee ← getProp (callFn n) base key
       callFn n callee base (← evalArgs n env args)
-    | .callSuper k args optional => do
+    | .callSuper k args => do
       let callee ← getSuperProp (callFn n) env.home env.this (← evalExpr n env k)
-      if optional then
-        if !(← lift (shortCircuits .nullish callee W.hostObject)) then
-          return .undef
       callFn n callee env.this (← evalArgs n env args)
-    | .callOptionalReceiver o k args => do
-      let base ← evalExpr n env o
-      if !(← lift (shortCircuits .nullish base W.hostObject)) then
-        pure .undef
-      else
-        do
-          let key ← evalExpr n env k
-          let callee ← getProp (callFn n) base key
-          callFn n callee base (← evalArgs n env args)
-    | .callOptionalCallee o k args property => do
-      let base ← evalExpr n env o
-      let key ← evalExpr n env k
-      let callee ← getProp (callFn n) base key
-      if !(← lift (shortCircuits .nullish callee W.hostObject)) then
-        pure .undef
-      else
-        let result ← callFn n callee base (← evalArgs n env args)
-        match property with
-        | none =>
-          pure result
-        | some property =>
-          getProp (callFn n) result (← evalExpr n env property)
     | .new f args => do
       let callee ← evalExpr n env f
       constructTarget n callee callee (← evalArgs n env args)
@@ -1259,24 +1251,31 @@ theorem evalExpr_cond (n : Nat) (env : Env) (test yes no : Expr) (s : State W) :
     | error err => cases err <;> simp [bind, h, ht, lift, throwErr, throwVal, unknown]
   | _ => simp [bind, h]
 
-/-- A guarded access stops before either key, retaining the state left by the
-receiver. An abrupt receiver is already propagated by the evaluator's bind. -/
-theorem evalExpr_getOptionalThen_skip (n : Nat) (env : Env) (o k property : Expr) {s post : State W}
-    {base : Val} (receiver : evalExpr n env o s = .ok base post)
-    (skips : shortCircuits .nullish base W.hostObject = .ok false) :
-    evalExpr (n + 1) env (.getOptionalThen o k property) s = .ok .undef post := by
-  simp [evalExpr, bind, pure, receiver, skips, lift]
+/-- A skipped chain executes no keys or arguments up to its enclosing boundary. -/
+theorem evalChain_skipped (eval : Expr → M W Val) (args : List Expr → M W (List Val)) (call : Call W)
+    (steps : List (ChainStep Expr)) (unbroken : .boundary ∉ steps) :
+    evalChain eval args call steps .undef .undef true = pure .undef := by
+  induction steps with
+  | nil => rfl
+  | cons step tail ih =>
+    cases step <;> simp_all [evalChain]
 
-/-- Once the guard succeeds, the first property read may throw. In that case
-the continuation does not run, and the getter's actual state is retained. -/
-theorem evalExpr_getOptionalThen_throw (n : Nat) (env : Env) (o k property : Expr)
+theorem evalExpr_chain_skip (n : Nat) (env : Env) (o : Expr) (tail : List (ChainStep Expr))
+    {s post : State W} {base : Val} (receiver : evalExpr n env o s = .ok base post)
+    (skips : shortCircuits .nullish base W.hostObject = .ok false) (unbroken : .boundary ∉ tail) :
+    evalExpr (n + 1) env (.chain o (.guard :: tail)) s = .ok .undef post := by
+  simp [evalExpr, evalChain, bind, pure, receiver, skips, lift, evalChain_skipped _ _ _ tail unbroken]
+
+/-- A throwing getter retains its state and suppresses every continuation, including
+those outside the guarded region. -/
+theorem evalExpr_chain_get_throw (n : Nat) (env : Env) (o k : Expr) (tail : List (ChainStep Expr))
     {s ready keyed stopped : State W} {base key why : Val}
     (receiver : evalExpr n env o s = .ok base ready)
     (continues : shortCircuits .nullish base W.hostObject = .ok true)
     (evalKey : evalExpr n env k ready = .ok key keyed)
     (getter : getProp (callFn n) base key keyed = .throw why stopped) :
-    evalExpr (n + 1) env (.getOptionalThen o k property) s = .throw why stopped := by
-  simp [evalExpr, bind, pure, receiver, continues, lift, evalKey, getter]
+    evalExpr (n + 1) env (.chain o (.guard :: .get k :: tail)) s = .throw why stopped := by
+  simp [evalExpr, evalChain, bind, pure, receiver, continues, lift, evalKey, getter]
 
 def construct (n : Nat) (callee : Val) (args : List Val) : M W Val :=
   constructTarget n callee callee args

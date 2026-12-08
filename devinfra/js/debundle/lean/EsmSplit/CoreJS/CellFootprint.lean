@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Reachability
+module
+
+public import EsmSplit.CoreJS.Reachability
+
+@[expose] public section
 
 /-!
 # Successful computations with binding footprints
@@ -428,3 +432,5 @@ theorem CellFootprint.inRegion_commute {rd wr rd' wr' : Addr → Prop} {m : M W 
   exact hm'.trans (congrArg (Res.ok a) hstate.symm)
 
 end CoreJS
+
+end

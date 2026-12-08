@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Value
+module
+
+public import EsmSplit.CoreJS.Value
+
+@[expose] public section
 
 /-! MessageChannel construction and MessagePort handler state for synchronous
 startup. Posting, delivery, transfer, and explicit start and close calls stay
@@ -20,10 +24,10 @@ def count (state : State) : Nat := state.ports.size / 2
 
 def started (state : State) : Nat := (state.ports.filter (·.enabled)).size
 
-private def channelPrefix := "MessageChannel instance "
-private def portPrefix := "MessagePort instance "
+def channelPrefix := "MessageChannel instance "
+def portPrefix := "MessagePort instance "
 
-private def index? (stem name : String) : Option Nat := do
+def index? (stem name : String) : Option Nat := do
   let index ← (← name.dropPrefix? stem).toString.toNat?
   guard (name == s!"{stem}{index}")
   return index
@@ -48,7 +52,7 @@ def portRef (state : State) (owner key : String) : Option HostValue := do
   guard (index < state.ports.size)
   return .identity s!"{portPrefix}{index}"
 
-private def onmessagePort (state : State) (owner key : String) : Option (Nat × Port) := do
+def onmessagePort (state : State) (owner key : String) : Option (Nat × Port) := do
   guard (key == "onmessage")
   let index ← index? portPrefix owner
   let port ← state.ports[index]?
@@ -58,7 +62,7 @@ def getHandler (state : State) (owner key : String) : Option WVal := do
   let (_, port) ← onmessagePort state owner key
   return (port.handler.map WVal.handle).getD (.prim .null)
 
-private def assignHandler (state : State) (index : Nat) (handler : Option Nat) : HostResult × State :=
+def assignHandler (state : State) (index : Nat) (handler : Option Nat) : HostResult × State :=
   (.ret .undef, { ports := state.ports.set! index { handler, enabled := true } })
 
 def setPrimitive (state : State) (owner key : String) (value : Primitive) : Option (HostResult × State) := do
@@ -75,3 +79,5 @@ def setHandle (state : State) (owner key : String) (handle : Nat) (callable : Bo
     return (.unknown "MessagePort.onmessage needs a callable object", state)
 
 end CoreJS.MessageChannels
+
+end

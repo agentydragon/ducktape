@@ -1,5 +1,9 @@
+module
+
 import CoreJSResearch.PropertyTurn
 import EsmSplit.CoreJS.StateMatch
+
+public section
 
 open CoreJS
 
@@ -357,3 +361,5 @@ def main : IO Unit := do
   unless refused.state.world.handed == #[objectProto] do
     throw (IO.userError "the object argument was not handed to the world")
   assertQueue refused
+
+end

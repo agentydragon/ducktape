@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Value
+module
+
+public import EsmSplit.CoreJS.Value
+
+@[expose] public section
 
 /-! Callback traversal for map, filter, reduce and forEach on modeled Arrays.
 The conversation runs callbacks and property operations in the CoreJS evaluator. -/
@@ -44,9 +48,9 @@ def start (fn : String) (array : WVal) (args : List WVal) : Option Next := do
   let traversal : Traversal := { op, array, callback }
   return (.call (.host IntrinsicName.arrayIsArray) (.prim .undef) [array], some (.brand traversal))
 
-private def key (t : Traversal) : WVal := .prim (.str (toString t.index))
+def key (t : Traversal) : WVal := .prim (.str (toString t.index))
 
-private def next (t : Traversal) : Next :=
+def next (t : Traversal) : Next :=
   if t.index < t.length then
     (.has (key t) t.array, some (.present t))
   else match t.op with
@@ -69,7 +73,7 @@ def resume (pending : Pending) (value : WVal) : Next :=
     else match t.op with
     | .filter _ | .map _ => (.get t.array (.prim (.str "constructor")), some (.constructor t))
     | _ => next t
-  | .constructor t, .host "Array.prototype.constructor" | .constructor t, .host IntrinsicName.array
+  | .constructor t, .host IntrinsicName.array
   | .constructor t, .prim .undef => next t
   | .present t, .prim (.bool true) => (.get t.array (key t), some (.item t))
   | .present t, .prim (.bool false) =>
@@ -103,3 +107,5 @@ def resume (pending : Pending) (value : WVal) : Next :=
   | _, _ => (.unknown "unsupported array receiver, callback or species constructor", none)
 
 end CoreJS.ArrayCallbacks
+
+end

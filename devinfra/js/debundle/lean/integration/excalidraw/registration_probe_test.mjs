@@ -58,6 +58,21 @@ native(symbols);
 const registry = run(symbols);
 assert.equal(registry.status, 0, registry.stderr);
 assert.equal(JSON.parse(registry.stdout).ending, "normal", registry.stdout);
+// A feature check inspects the ambient function; a literal has its own type
+// even when the ambient binding is shadowed.
+const bigint =
+  body("", "") +
+  `
+if (typeof BigInt !== "function" || typeof 1n !== "bigint") throw 1;
+(function (BigInt) {
+  if (typeof BigInt !== "number" || typeof 0xffn !== "bigint") throw 2;
+})(0);
+`;
+native(bigint);
+const bigints = run(bigint);
+assert.equal(bigints.status, 0, bigints.stderr);
+assert.equal(JSON.parse(bigints.stdout).ending, "normal", bigints.stdout);
+
 // Template objects are allocated before real source units, even when their
 // tagged literal appears later. They must not supply the capture location.
 const tagged = body("", "") + "\nfunction tag(parts) { return parts[0]; }\nconst label = tag`later`;";
@@ -112,3 +127,30 @@ native(source);
 const loop = run(source);
 assert.equal(loop.status, 0, loop.stderr);
 assert.equal(JSON.parse(loop.stdout).ending, "normal", loop.stdout);
+
+const views =
+  body("", "") +
+  `
+const view = new Uint8Array(1);
+const alias = new Uint8Array(view.buffer);
+const methods = {
+  read() { return this[0]; },
+  get original() { return this; },
+  1: 99,
+  "-0": 99,
+};
+Object.setPrototypeOf(methods, Uint8Array.prototype);
+if (Object.setPrototypeOf(view, methods) !== view) throw 4;
+if (Object.getPrototypeOf(view) !== methods || view.original !== view) throw 5;
+if (!(view instanceof Uint8Array)) throw 6;
+view[0] = 298;
+if (view.read() !== 42 || alias[0] !== 42 || view.length !== 1) throw 7;
+if (view[1] !== undefined || view["-0"] !== undefined || (1 in view) || !("0" in view)) throw 8;
+if (alias.read !== undefined || Object.getOwnPropertyDescriptor(view, "0").value !== 42) throw 9;
+Object.setPrototypeOf(view, null);
+if (view instanceof Uint8Array || view.read !== undefined || view[0] !== 42) throw 10;
+`;
+native(views);
+const typedArrays = run(views);
+assert.equal(typedArrays.status, 0, typedArrays.stderr);
+assert.equal(JSON.parse(typedArrays.stdout).ending, "normal", typedArrays.stdout);

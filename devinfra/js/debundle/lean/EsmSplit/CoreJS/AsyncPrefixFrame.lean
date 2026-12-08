@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.AsyncPrefix
-import EsmSplit.CoreJS.Frame
-import EsmSplit.CoreJS.Request.Allocation
+module
+
+public import EsmSplit.CoreJS.AsyncPrefix
+public import EsmSplit.CoreJS.Frame
+public import EsmSplit.CoreJS.Request.Allocation
+
+@[expose] public section
 
 namespace CoreJS.AsyncPrefix
 
@@ -44,7 +48,7 @@ theorem settle_frame {s t : State W} {promise : Addr} {result : PromiseSlot} {v 
     | some
       current =>
       cases current <;> cases result <;>
-        simp [settle, getObj, found, M.bind_apply, slot, modifyObj, unknown, pureResult] at done
+        simp [settle, getObj, found, M.bind_apply, slot, unknown] at done
       all_goals
         rcases done with ⟨rfl, rfl⟩
         exact ⟨rfl, fun a ha => objAt_modify s promise _ a ha, rfl, rfl, rfl, rfl⟩
@@ -86,13 +90,13 @@ private theorem settle_reachFrame {r R cells A} (away : Away r R A) {promise : A
       · apply
           (reachFrame_modifyObj away promise hp
               (fun o => { o with promise := some (.fulfilled value) })
-              (fun o => settlement_edges (obj := o) safe false) (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩)).bind
+              (fun o => settlement_edges (obj := o) safe false) (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl, rfl⟩)).bind
         intro _ _
         exact reachFrame_pure r R cells A (P := SafeVal A) (Val.obj promise) (safeVal_obj.2 hp)
       · apply
           (reachFrame_modifyObj away promise hp
               (fun o => { o with promise := some (.rejected value) })
-              (fun o => settlement_edges (obj := o) safe true) (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩)).bind
+              (fun o => settlement_edges (obj := o) safe true) (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl, rfl⟩)).bind
         intro _ _
         exact reachFrame_pure r R cells A (P := SafeVal A) (Val.obj promise) (safeVal_obj.2 hp)
     | fulfilled
@@ -125,3 +129,5 @@ theorem invokeBody_reachFrame {r R cells A} (away : Away r R A) (prototype : Add
   cases outcome <;> exact complete_reachFrame (cells := cells) away promise hp _ safe
 
 end CoreJS.AsyncPrefix
+
+end

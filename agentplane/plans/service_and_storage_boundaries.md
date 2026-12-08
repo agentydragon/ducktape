@@ -14,6 +14,7 @@ in this document. The following parts still need a data or process decision.
 - **Runtime, executors and relays.** Review which workspace and harness state survives losing its Environment, where Pod and VM process isolation belongs, and which relay duties must stay beside a workload. [Environment execution, networking and provisioning](#environment-execution-networking-and-provisioning)
 - **Integration app, frontend, CLI and Electric.** Review ownership of app-only records, frontend hosting, CLI operation with the app absent and the lifetime of Electric's shape cache. The launch form already has a narrower [Identity grant UI question](../app/frontend/TODO.md#identity-grants-in-the-sandbox-launch-form).
 - **Agent delegation.** Trace a worker launch, assignment and reply across Identities, Sandboxes and Sessions. [Who may delegate work to another agent?](#who-may-delegate-work-to-another-agent)
+- **Action authority.** The Action Service fronts both caller-authorized operations and brokered operations that use broader service or operator authority. Decide how callers select and receive approval for each. [How should an Action choose its authority?](#how-should-an-action-choose-its-authority)
 - **Deletion of linked records.** Each delete chose its own rule. Choose one rule per kind of link: ownership, live use, configuration reference and attribution. [Deletion rules](#how-should-deleting-a-record-treat-the-records-linked-to-it)
 - **Deferred topics.** The Git index is parked. Authored conversations are a proposal. Revisit their ownership if either becomes an active feature. [UI, replication and optional components](#ui-replication-and-optional-components)
 
@@ -37,6 +38,7 @@ For completed work, see the [Identity and policy migrations](#boundaries-discuss
 - After the Sandbox record moves to the database, which Environment, attachment and provisioning facts need independent records? Should Action boxes share this inventory, and which API admits commands? [Environment model](#what-is-an-environment-across-backends) · [Command authorization](#who-can-run-commands-in-an-environment)
 - What survives Session deletion or loss of its Environment? Which central Sessions can run with zero Environments? [Session deletion](#delete-one-session-by-id) · [Simplifications to review](#simplifications-to-review-next)
 - Where should the MCP listener, Action admission and Kubernetes grant workers run? Which components may act for an Identity, including the sampler? [MCP and Actions](#who-owns-an-action-submitted-through-an-mcp-connection) · [Grant reconciliation](#who-owns-requests-for-kubernetes-accounts-and-access) · [Delegation](#who-can-act-for-an-agentplane-identity-today)
+- Should execution profiles be a first-class authority context, orthogonal to Actions and Action Groups? Define how Actions constrain compatible profiles, how callers select among credentials, who owns profile lifecycle, how direct MCP tools participate, and which authorization basis applies. Preserve unprofiled Actions during migration; settle the rollout and pending-request details. [Action authority](#how-should-an-action-choose-its-authority)
 - Should Agentplane provision grants into an egress-owned store? How long may a disconnected enforcer rely on its last policy, and who terminates existing streams? [External access provisioning](#should-agentplane-provision-egress-access-the-way-it-provisions-access-to-kubernetes) · [Revocation policy](#how-should-capability-revocation-work-across-services)
 - Where should first-party routes terminate? Who may spend through the inference gateway? [Sidecar routing](#how-should-a-sandbox-sidecar-reach-agentplane-services) · [Inference grants](#should-llm-ingress-run-in-the-central-egress-proxy)
 - Should receivers trust facts carried in the workload certificate and a pushed revocation list instead of asking PolicyService on every request? [Certificate verification](#can-certificates-and-revocation-replace-the-per-request-lookup)
@@ -709,6 +711,83 @@ Database placement is a separate question. If the edge disconnects before it rec
 receipt, Actions can resolve a retry using the submission key in its own database. No
 Connection update has to commit alongside acceptance today. A one-use Connection grant that
 had to be consumed when accepting an Action would change that analysis.
+
+### How should an Action choose its authority?
+
+The Action Service is an agent-facing path into Agentplane. Some Actions forward the caller's
+Identity so an owning backend can check its permissions. Other Actions may use a linked external
+account or an Agentplane service role. An Action may also have multiple linked accounts or credentials
+that a caller needs to choose between. A binary “caller or brokered” label does not describe that
+choice or the authority that permits it.
+
+An **execution profile** could represent the authority context under which an Action runs. It would
+be orthogonal to Actions and Action Groups: Actions describe operations, groups organize them, and a
+profile identifies a server-managed principal and credential context. That separation looks useful,
+but the object model and its ownership are undecided. A profile might be a durable record, a
+caller-specific handle to an existing linked account, or another view over credentials owned by
+their existing services. The design needs to establish how profiles are created, scoped, discovered,
+revoked and audited before choosing a representation.
+
+Keep these facts distinct:
+
+| Fact                | Example                                                                                                                                                                                    |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Requester           | The authenticated workload Identity or the Identity bound to an MCP Connection.                                                                                                            |
+| Execution profile   | A candidate authority context: the caller Identity, a linked external account, or a configured Agentplane service role. It may identify a principal, credential binding and allowed scope. |
+| Authorization basis | The owning backend's caller check, a typed grant such as a launcher grant, or an explicit user Decision.                                                                                   |
+
+One possible shape is for each Action to declare which profile types and scopes it accepts, while
+profile instances remain separate from Action Groups. Groups could provide executor or provider
+defaults, but different Actions in one group may need different principals or approval rules. The
+design should decide whether a single profile can contain multiple credential bindings, whether a
+caller selects a profile or a credential within it, and when selection can be inferred from the
+target. Any caller-visible reference should resolve server-side; callers should not submit arbitrary
+Identity names or secret material.
+
+A useful compatibility rule is to leave `allowed_profiles` unset on an unprofiled Action. It keeps
+its current executor and authorization behavior and receives no execution profile. An empty declared
+list should be invalid, so unset has one meaning. Action introspection should identify the legacy
+profile mode explicitly; an explicit profile selection on an unprofiled Action should be refused.
+Do not route an old request through a newly introduced profile implicitly; pending requests need to
+retain the authority behavior under which they were admitted.
+
+For a profile-aware Action, a single allowed profile can be selected implicitly. If the Action allows
+several profiles, require the caller to select one from the caller-authorized options. If no allowed
+profile is available to that caller, refuse the request rather than falling back to legacy behavior.
+
+The current discovery preference is to have Action introspection return the profile IDs that Action
+accepts, and to provide `list_execution_profiles` and `get_execution_profile` for profile discovery
+and detail. MCP Edge's generic `request_action` tool should be able to submit any profile-aware
+Action with the selected profile reference in its request envelope. That supplies a fallback for
+profile selection and approval even if a direct tool does not support it. The Action Service validates
+the reference. The approval request and receipt should make the effective profile, resolved principal,
+target and authorization basis clear without returning credentials. The profile resource shape,
+caller filtering and exact request contract still need design.
+
+The direct MCP tool surface remains undecided as a convenience on top of that fallback. Options
+include exposing a profile selector on each tool, binding a tool to one profile, or limiting direct
+tools to an implicit caller profile. Decide how those choices interact with approval and the current
+direct-tool behavior.
+
+The migration question is how to keep that legacy path safe through deployment and configuration
+changes, including how approvals and receipts represent it. An absent profile must not select broader
+authority accidentally.
+
+The authorization model should keep profile availability separate from approval: approval policy
+must not make an otherwise unavailable profile selectable, and denial under one profile must not
+silently retry under a more privileged profile. A service-role profile that grants authority beyond
+the caller likely needs an explicit user Decision or a reviewed typed grant scoped to the Action,
+profile and target.
+
+The likely home for converged Session operations is the `sessions` group, with profile allowlists on
+individual Actions rather than on the group. `change_model` and `change_reasoning_effort` are clear
+multi-profile candidates: both request the same Dispatcher changes, while `sessions` forwards the
+caller's Identity and `orchestration_v1` uses broker and launcher authority to reach a worker
+Session. `submit_input`, `interrupt_turn`, Session reads and creation need an operation-by-operation
+contract and target-scope review before deciding whether they accept both profiles. Unique brokered
+operations such as `launch_sandbox` need no caller profile. The [Session tool surface
+review](task_dag.md#session_tool_surface_convergence_design--review-a-common-agentplane-tool-surface)
+tracks the migration and final per-Action profile matrix.
 
 ### What does an Identity reference mean after deletion and recreation?
 

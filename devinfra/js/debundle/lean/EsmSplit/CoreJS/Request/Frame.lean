@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Reachability
+module
+
+public import EsmSplit.CoreJS.Reachability
+
+@[expose] public section
 
 /-!
 # Reachability frames for binding requests and own keys
@@ -368,8 +372,8 @@ private theorem objAt_modified (s : State W) (a : Addr) (f : Obj → Obj) :
 private theorem modifyObj_preserves {r R} (a : Addr) (ha : a.region ≠ r) (f : Obj → Obj)
     (s : State W) (props : a.region ≠ s.region → W.sealedBy a ≠ none → ∀ o, (f o).props = o.props)
     (root : a = objectProto → s.region ≠ 0 → ∀ key promise o, (key, promise) ∈ W.absentRootKeys →
-      s.objAt a = some o → o.proto = none → o.props.lookup key = none →
-      (f o).proto = none ∧ (f o).props.lookup key = none) :
+      s.objAt a = some o → o.proto = none → o.integerView = none → o.props.lookup key = none →
+      (f o).proto = none ∧ (f o).integerView = none ∧ (f o).props.lookup key = none) :
     (modifyObj a f s).Preserves r R s := by
   refine ⟨by simp [Array.getElem?_modify, ha], rfl, (fun _ _ => rfl), rfl, (fun _ h => h), ?_, ?_⟩
   · intro b outside isSealed
@@ -382,24 +386,24 @@ private theorem modifyObj_preserves {r R} (a : Addr) (ha : a.region ≠ r) (f : 
       | some o => simp [props outside isSealed o]
     · change (({ s with heap := _ } : State W).objAt b).map Obj.props = _
       rw [objAt_modify _ _ _ _ same]
-  · intro active key promise offered ⟨o, found, proto, absent⟩
+  · intro active key promise offered ⟨o, found, proto, noView, absent⟩
     by_cases same : a = objectProto
     · subst a
-      refine ⟨f o, ?_, root rfl active key promise o offered found proto absent⟩
+      refine ⟨f o, ?_, root rfl active key promise o offered found proto noView absent⟩
       change ({ s with heap := _ } : State W).objAt objectProto = _
       rw [objAt_modified, found]
       rfl
-    · refine ⟨o, ?_, proto, absent⟩
+    · refine ⟨o, ?_, proto, noView, absent⟩
       change ({ s with heap := _ } : State W).objAt objectProto = _
       rw [objAt_modify _ _ _ _ (Ne.symm same), found]
 
 theorem frames_modifyObj {r R} (a : Addr) (ha : a.region ≠ r) (f : Obj → Obj)
     (props : W.sealedBy a ≠ none → ∀ o, (f o).props = o.props)
-    (root : a = objectProto → ∀ o, (f o).proto = o.proto ∧ (f o).props = o.props) :
+    (root : a = objectProto → ∀ o, (f o).proto = o.proto ∧ (f o).integerView = o.integerView ∧ (f o).props = o.props) :
     Frames r R (modifyObj a f : M W Unit) :=
   ⟨fun s H C _ => modifyObj_replace a ha f s H C,
-    fun s _ => modifyObj_preserves a ha f s (fun _ => props) fun eq _ _ _ o _ _ hp hk =>
-      ⟨(root eq o).1.trans hp, by rw [(root eq o).2, hk]⟩⟩
+    fun s _ => modifyObj_preserves a ha f s (fun _ => props) fun eq _ _ _ o _ _ hp hi hk =>
+      ⟨(root eq o).1.trans hp, (root eq o).2.1.trans hi, by rw [(root eq o).2.2, hk]⟩⟩
 
 private theorem frames_initializeObj {r R} (a : Addr) (ha : a.region ≠ r) (f : Obj → Obj) :
     Frames r R (initializeObj a f : M W Unit) := by
@@ -445,7 +449,7 @@ private theorem modifyObj_accessible {cells A} {s : State W} (hs : Access cells 
 theorem reachFrame_modifyObj {r R cells A} (away : Away r R A) (a : Addr) (ha : A (.obj a))
     (f : Obj → Obj) (edges : ∀ o n, n ∈ (f o).nodes → n ∈ o.nodes ∨ A n)
     (props : W.sealedBy a ≠ none → ∀ o, (f o).props = o.props)
-    (root : a = objectProto → ∀ o, (f o).proto = o.proto ∧ (f o).props = o.props) :
+    (root : a = objectProto → ∀ o, (f o).proto = o.proto ∧ (f o).integerView = o.integerView ∧ (f o).props = o.props) :
     ReachFrame G r R cells A (fun _ => True) (modifyObj a f : M W Unit) :=
   ReachFrame.of_frames (frames_modifyObj a (away.region _ ha) f props root) fun _ hs _ =>
     modifyObj_accessible hs a f edges
@@ -480,7 +484,7 @@ theorem frames_writeObj {r R} (a : Addr) (ha : a.region ≠ r) (f : Obj → Obj)
       | none =>
         simp only [writeObj, hs, Option.orElse, allows]
         refine modifyObj_preserves a ha (Obj.withWrite f) s (fun _ h => (h hs).elim) ?_
-        rintro rfl _ key promise o offered found _ _
+        rintro rfl _ key promise o offered found _ _ _
         simpa using State.rootWriteViolation_sound found offered allows
 
 theorem reachFrame_writeObj {r R cells A} (away : Away r R A) (a : Addr) (ha : A (.obj a))
@@ -503,9 +507,9 @@ theorem reachFrame_ownKeys {r R cells A} (away : Away r R A) (v : Val) (hv : Saf
     ReachFrame G r R cells A (fun _ => True) (ownKeys v : M W (List PropertyKey)) := by
   cases v <;> try exact reachFrame_unknown r R cells A _ _
   case obj a =>
-    exact
-      (reachFrame_getObj away (safeVal_obj.1 hv)).bind fun o _ =>
-        reachFrame_pure r R cells A (ownPropertyKeys o.props) trivial
+    apply (reachFrame_getObj away (safeVal_obj.1 hv)).bind
+    intro o _
+    split <;> exact reachFrame_pure r R cells A _ trivial
 
 /-- The currently proved request family: binding reads and writes, initialization, and own-key enumeration. -/
 def Request.bindingOrKeys : Request → Bool
@@ -635,3 +639,5 @@ theorem opaque_world_reachFrame (r R A) (n : Nat) (env : Env) (code : Nat)
     exact fun _ _ => reachFrame_pure r R _ A Flow.normal trivial
 
 end CoreJS
+
+end

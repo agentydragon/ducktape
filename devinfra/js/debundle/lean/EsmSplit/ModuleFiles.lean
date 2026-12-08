@@ -1,11 +1,15 @@
-import EsmSplit.ESTree.Decode
-import EsmSplit.ESTree.Encode
-import EsmSplit.ESTree.OutputCheck
-import EsmSplit.ESTree.Print
-import EsmSplit.ESTree.StandInSummary
-import EsmSplit.ESTreeUnits
-import EsmSplit.ModulePath
-import NativeJs.Input
+module
+
+public import EsmSplit.ESTree.Decode
+public import EsmSplit.ESTree.Encode
+public import EsmSplit.ESTree.OutputCheck
+public import EsmSplit.ESTree.Print
+public import EsmSplit.ESTree.StandInSummary
+public import EsmSplit.ESTreeUnits
+public import EsmSplit.ModulePath
+public import NativeJs.Input
+
+public section
 
 namespace EsmSplit.ModuleFiles
 
@@ -445,3 +449,5 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
       | .error error => throw error
 
 end EsmSplit.ModuleFiles
+
+end

@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.AsyncPrefix
-import EsmSplit.CoreJS.Eval
-import CoreJSResearch.Turn
+module
+
+public import EsmSplit.CoreJS.AsyncPrefix
+public import EsmSplit.CoreJS.Eval
+public import CoreJSResearch.Turn
+
+@[expose] public section
 
 /-!
 An explicit FIFO for one discarded primitive `await` per activation. A caller
@@ -40,14 +44,14 @@ def isPending (s : State W) (promise : Addr) : Bool :=
   | some .pending => true
   | _ => false
 
-private def liftCompletion (jobs : List Job) : Res W Val → Result W Val
+def liftCompletion (jobs : List Job) : Res W Val → Result W Val
   | .ok v state => .ok v ⟨state, jobs⟩
   | .unknown why state => .unknown why ⟨state, jobs⟩
   | .throw _ state => .unknown (.model "model: promise settlement threw") ⟨state, jobs⟩
   | .fuel => .fuel
   | .violated promise => .violated promise
 
-private def suspend (promise : Addr) (operand : Val) (env : Env) (body : List Stmt)
+def suspend (promise : Addr) (operand : Val) (env : Env) (body : List Stmt)
     (turn : Turn W) : Result W Val :=
   if !isPrimitive operand then .unknown (.model "await operand requires thenable semantics") turn
   else
@@ -132,7 +136,7 @@ def onResume (job : Job) (fuel : Nat) (s : State W) : Res W Val :=
     Flow.functionResult flow
   AsyncPrefix.finish job.promise (body { s with region := job.region })
 
-private def restoreRegion (region : Nat) (jobs : List Job) : Res W Val → Result W Unit
+def restoreRegion (region : Nat) (jobs : List Job) : Res W Val → Result W Unit
   | .ok _ state => .ok () ⟨{ state with region }, jobs⟩
   | .unknown why state => .unknown why ⟨{ state with region }, jobs⟩
   | .throw _ state => .unknown (.model "model: promise settlement threw") ⟨{ state with region }, jobs⟩
@@ -158,7 +162,7 @@ def runJobWith (job : Job) (body : TurnM W Val) (turn : Turn W) : Result W Unit 
     | .violated promise => .violated promise
   else .unknown (.model "model: queued continuation requires a pending promise") turn
 
-private def jobBody (job : Job) (fuel : Nat) : M W Val := do
+def jobBody (job : Job) (fuel : Nat) : M W Val := do
   let flow ← execStmts fuel job.env job.body
   Flow.functionResult flow
 
@@ -271,3 +275,5 @@ def TurnResult.checkpoint (jobFuel quota : Nat) :
   | .violated _ => none
 
 end CoreJS
+
+end

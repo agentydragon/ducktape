@@ -33,62 +33,11 @@ Tactics finish leaf goals. The ideas (the frame fact, "slide the maximum to the 
 
 ## 5. How far does the check scale?
 
-Raw output: [`records/`](records).
-
-### Historical results
-
-The tables below record the study's inputs and checker revisions.
-
-**The first version was slow in the wrong places.** The checks were plain statements (`∀ i ∈ range n, …`) and `decide` ran them as written.
-A profile of real bundles found the cost at once: a closure recomputed inside a loop, list scans for membership, and `B.stmt i`, which is a list lookup.
-Each check now has an algorithm over `TreeSet`/`TreeMap` tables and a theorem that it computes the statement
-([`Fast.lean`](../EsmSplit/Fast.lean), [`Bundle.lean`](../EsmSplit/Bundle.lean)). The statements in `Plan.lean` did not change.
-The `Decidable` instances run the fast algorithms, compiled and in the kernel. The equivalence proofs are about 450 lines of Lean, more than everything else in the core.
-
-| Check                                 | Before                                                   | Now                                                                                                           |
-| ------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| read closure (`ReadsClosed`, `reads`) | list closure with `eraseDups`, recomputed for every name | worklist over a `TreeMap` index of what each declaration mentions; proved closed and least (`closeFrom_spec`) |
-| `UniqueDefs`                          | all pairs of statements                                  | one pass with a set                                                                                           |
-| `Hygienic`, `Linkable`                | scan the module's statements for every name              | one table per module: declared, exported, imported from                                                       |
-| `Permutes`                            | list membership                                          | sets                                                                                                          |
-| `Faithful`                            | claimants recomputed for every module                    | claimants once per statement, one statement set per module                                                    |
-| `OrderOk`                             | `reads` recomputed for every pair                        | read sets and statements looked up in tables built once                                                       |
-| `mkPlan` (untrusted)                  | list scans                                               | index maps; the same modules as before on 30 real splits                                                      |
-
-**Compiled, real bundles**, split into contiguous blocks (a timing workload; § 7 shows which block splits are valid). "Whole run" is parse JSON, footprints, `mkPlan` and the seven checks; every stage is in [`records/real_bundles_3_final.md`](records/real_bundles_3_final.md).
-The historical minified rows count each declarator list as one statement. The current checker gives each declarator its own ordinal.
-
-| Input             | Statements | Modules | Whole run before        | Whole run now | `ReadsClosed` now | Verdict                          |
-| ----------------- | ---------- | ------- | ----------------------- | ------------- | ----------------- | -------------------------------- |
-| lodash, first 100 | 100        | 4       | 113 ms                  | 5 ms          | 0 ms              | accepted                         |
-| lodash, first 200 | 200        | 8       | 717 ms                  | 8 ms          | 1 ms              | accepted                         |
-| lodash, first 300 | 300        | 12      | 2,561 ms                | 19 ms         | 1 ms              | accepted                         |
-| semver            | 59         | 4       | 153 ms                  | 19 ms         | 1 ms              | accepted                         |
-| lodash            | 670        | 6       | 53,927 ms               | 42 ms         | 6 ms              | accepted                         |
-| acorn             | 447        | 5       | 4,176 ms                | 63 ms         | 2 ms              | accepted                         |
-| acorn, minified   | 374        | 5       | 5,394 ms                | 67 ms         | 4 ms              | rejected: OrderOk front-end rule |
-| zod, minified     | 805        | 8       | did not finish in 240 s | 320 ms        | 61 ms             | rejected: OrderOk front-end rule |
-| zod               | 1,072      | 8       | not run                 | 218 ms        | 19 ms             | rejected: OrderOk front-end rule |
-
-**Compiled, K renamed copies of lodash.** The total after each stage of the work:
-
-| K   | Statements | Modules | Indexed closure, module tables | + shared tables, `Permutes` sets, `mkPlan` indexes | + `Faithful` tables | Final run: `mkPlan` | `ReadsClosed` | `Faithful` | `OrderOk` | all checks |
-| --- | ---------- | ------- | ------------------------------ | -------------------------------------------------- | ------------------- | ------------------- | ------------- | ---------- | --------- | ---------- |
-| 1   | 670        | 6       | 129 ms                         | 82 ms                                              | 59 ms               | 3 ms                | 5 ms          | 2 ms       | 11 ms     | 20 ms      |
-| 2   | 1,340      | 12      | 486 ms                         | 230 ms                                             | 115 ms              | 9 ms                | 12 ms         | 6 ms       | 33 ms     | 54 ms      |
-| 4   | 2,680      | 24      | 2,108 ms                       | 1,009 ms                                           | 276 ms              | 30 ms               | 25 ms         | 20 ms      | 150 ms    | 205 ms     |
-| 8   | 5,360      | 48      | 10,640 ms                      | 5,268 ms                                           | 841 ms              | 79 ms               | 51 ms         | 76 ms      | 433 ms    | 594 ms     |
-| 16  | 10,720     | 96      | 57,772 ms                      | 35,248 ms                                          | 2,853 ms            | 264 ms              | 112 ms        | 312 ms     | 1,736 ms  | 2,290 ms   |
-| 32  | 21,440     | 192     | did not finish (cap 300 s)     | 252,080 ms                                         | 10,482 ms           | 1,026 ms            | 297 ms        | 1,293 ms   | 7,014 ms  | 9,107 ms   |
-| 64  | 42,880     | 384     | –                              | –                                                  | 42,036 ms           | 3,570 ms            | 458 ms        | 5,165 ms   | 26,390 ms | 33,955 ms  |
-
-- **Still quadratic: `OrderOk`.** It checks every pair of the execution order: 7 of the 10 s at 21,440 statements, 28 of 42 s at 42,880.
-  The fix is known and not done. `OrderOk` holds iff every conflicting pair `a < b` has `pos a < pos b`. The conflicting pairs are few:
-  the effect statements form a chain, each name a statement reads points at its declaration, and two declarations of one name conflict.
-  That is one lookup per read instead of one per pair. The proof must show that this implies the `Pairwise` condition `exec_reorder` consumes.
-- **`Faithful`** still compares every selector with every statement (5 s at 42,880); an index from names to declaring statements would remove that.
-
-The semantic theorem does not depend on bundle size.
+The historical whole-plan checker replaced repeated list scans and closure recomputation with
+indexed tables and proved those algorithms equivalent to the specifications. Its benchmark
+results describe that checker, not the current Operations CLI. The
+[measurements and raw output at the time](https://github.com/agentydragon/ducktape/tree/cc87e424504d47d294eebf0541f431171deac525/devinfra/js/debundle/lean/experiments)
+remain in Git history. For current scaling work see the [Operations plan](../operations/PLAN.md).
 
 ## 6. Lower the AST into Lean
 
@@ -96,14 +45,14 @@ The idea: acorn's ESTree goes into Lean as data, and Lean computes the footprint
 same nodes, and the analysis that was my weakest trusted part (including the callback soundness hole in § 1) becomes Lean code that can be tested,
 and later proved.
 
-[`dump_ast.mjs`](../translation/dump_ast.mjs) writes ESTree as JSON, with an independent oracle (`eslint-scope`) for each statement's free variables.
+[`dump_ast.mjs`](../frontend/dump_ast.mjs) writes ESTree as JSON, with an independent oracle (`eslint-scope`) for each statement's free variables.
 Lean treats each declarator in a top-level `var`, `let` or `const` list as a separate unit, so a spec can place them apart.
 
-Run the dumper through Bazel from the repository root, or use Node after the [standalone translation setup](../translation/README.md#run-it).
+Run the dumper through Bazel from the repository root, or use Node after the [standalone frontend setup](../frontend/README.md).
 
 ```sh
-bb run //devinfra/js/debundle/lean/translation:dump_ast -- /path/to/bundle.mjs > bundle.json
-node devinfra/js/debundle/lean/translation/dump_ast.mjs /path/to/bundle.mjs > bundle.json
+bb run //devinfra/js/debundle/lean/frontend:dump_ast -- /path/to/bundle.mjs > bundle.json
+node devinfra/js/debundle/lean/frontend/dump_ast.mjs /path/to/bundle.mjs > bundle.json
 ```
 
 [`Lower.lean`](../EsmSplit/Lower.lean) (306 lines) reads it as `Lean.Json`, which is untyped, so **every** node type of JavaScript is representable.
@@ -169,32 +118,12 @@ Compare their footprints with `bb run "$p/lowering:compare_footprints" -- "$out/
 
 ## 7. Library placement experiments
 
-The scheduled diagnostic sweep and its preview runner have been retired. The counts below are historical results from 2,892 placements of six bundles; the result files remain archived under [split results](../integration/library_splits/results), but there are no runnable sweep targets.
-
-The historical smoke probes called lodash `chunk`, `get`, `set`, `merge`, `cloneDeep`, `groupBy`, `sortBy`, and `uniqBy`; Acorn parsing, tokens, and syntax errors; semver `valid`, `compare`, `satisfies`, `inc`, `coerce`, and `Range`; and zod parsing and validation errors. [`results/summary.md`](../integration/library_splits/results/summary.md) has the archived per-bundle table.
-
-| Strategy                                                                           | Splits    | Accepted  | Accepted, Node differs | Rejected, Node breaks | Rejected, Node fine | Failing checks (splits)                                  |
-| ---------------------------------------------------------------------------------- | --------- | --------- | ---------------------- | --------------------- | ------------------- | -------------------------------------------------------- |
-| halves: `[0, n/2)` and `[n/2, n)`, the second module is the entry                  | 6         | 6         | 0                      | 0                     | 0                   | –                                                        |
-| every single cut `[0, c)` and `[c, n)` (every 4th for zod, every cut for the rest) | 2,153     | 2,136     | 0                      | 14                    | 3                   | `AssignsHome` 17                                         |
-| 2–8 contiguous blocks                                                              | 42        | 26        | 0                      | 16                    | 0                   | `OrderOk` 16, `AssignsHome` 4                            |
-| each statement to a random one of 2, 3, 5 or 8 modules                             | 480       | 2         | 0                      | 476                   | 2                   | `OrderOk` 478, `AssignsHome` 378                         |
-| single cuts with the _first_ module as the entry                                   | 211       | 0         | 0                      | 211                   | 0                   | `ExportOutsideEntry` 211, `OrderOk` 211, `AssignsHome` 2 |
-| **all**                                                                            | **2,892** | **2,170** | **0**                  | **717**               | **5**               |                                                          |
-
-- **No accepted split behaved differently.** That is the soundness claim, tested on 2,170 accepted splits. It holds relative to the footprints and the front-end rules, and debundle's corpus later showed those incomplete (§ 11): a `var` nested in a top-level block, and an entry export name that collides with a glue export.
-- **Halving is mostly fine, which I did not expect.** With the entry in the second half, the entry imports the first half. If the first half refers back to the second
-  (a function calling a helper declared later), it imports it too, and the cycle is cut at the entry. The order of the bodies stays the bundle's order.
-  99.2% of the single cuts are accepted.
-- **A cut can still be invalid.** All 17 rejected single cuts fail `AssignsHome`: a statement assigns a top-level binding that now lives on the other side
-  (lodash cut at 422: statement 422 assigns `getTag`, declared by statement 421; acorn cut at 41: `warnedAboutEcmaVersion`). ES imports are read-only, so the assignment would throw.
-  Three of the 17 run fine in my smoke test, because the assignment sits in a path the test does not take.
-- **Three or more modules break the order.** A forward reference from block 0 to block 1 makes block 1 run first, because an import runs before the importer.
-  Lodash and semver survive all 7 block splits. Acorn survives 5 of 7 and zod 1 of 7: the `proto.method = function …` stores of acorn and the `var X = factory(…)` calls of zod are effects (§ 13), and effects keep their order.
-- **Arbitrary placement almost never works:** 2 of 480 accepted (two semver placements, and Node agrees), and 476 break in Node. The other 2 are semver splits that reorder effects which do not show in the smoke test.
-- **Putting the entry in the wrong half loses the API.** The `export { … }` statement is a statement like any other; I had not checked that it stays in the entry module.
-  `lowersplit` now rejects it (`ExportOutsideEntry`). Before this experiment the checker would have accepted a split with the exports in a non-entry module.
-- **The checker is conservative in 5 of 722 rejections** (0.7%): 3 reassignments that are not on the executed path and 2 random placements.
+The retired placement sweep tested 2,892 splits of six public bundles. Its findings included
+invalid cross-module assignments, observable initialization reordering, and an entry export
+omission; regression cases remain in the current suites. These were tests of the historical
+checker, not certificates for the Operations CLI. The
+[results and per-bundle summary](https://github.com/agentydragon/ducktape/tree/cc87e424504d47d294eebf0541f431171deac525/devinfra/js/debundle/lean/integration/library_splits/results)
+remain in Git history.
 
 ## 9. What already exists, and what I would reuse
 
@@ -361,7 +290,7 @@ structure World where
 
 - Every top-level statement of a program carries an _identity_, a number no other statement of the program has. The statement with identity `i` owns region `i + 1`. Its bindings and, for a function declaration, its function are made there when the program is linked, and what it allocates when it runs goes there too.
 - So where a statement allocates depends on its identity and on nothing else: not on its module, and not on what ran before it. Two statements that only allocate end in equal states in either order, with no renaming of addresses.
-- A program that is split into modules keeps the identities of its statements. The front end numbers the top-level statements of a file as [`translation/annotated_estree.mjs`](../translation/annotated_estree.mjs) numbers a bundle's (a declaration list counts once for each name), and takes other numbers for a file when told: `split_diagnostic … --plan` writes, for each module, the bundle statements it holds.
+- A program that is split into modules keeps the identities of its statements. The front end numbers the top-level statements of a file as [`frontend/annotated_estree.mjs`](../frontend/annotated_estree.mjs) numbers a bundle's (a declaration list counts once for each name), and takes other numbers for a file when told: `split_diagnostic … --plan` writes, for each module, the bundle statements it holds.
 - A closure keeps only the bindings of the names its code can mean (`Env.capture` of `Func.closes`, the free names of the function). So two scopes that give those names the same bindings give the same closure, and a function made in a module of a split is the object it is in the bundle.
 - Linking visits the statements of all modules in the order of their identities, not module by module. No program code runs while a program is linked, so that order cannot be observed, and it makes the state after linking independent of how the statements are divided into modules.
 
@@ -458,7 +387,7 @@ theorem moves_preserve (hvalid : EsmSplit.Valid B S P) (hfp : FootprintsOfSyntax
 - _Only normal endings._ The theorem says nothing about a run that throws or reaches unknown code. That is why it needs no invariant that an allocating expression never ends `unknown`: a run that ends normally ran every statement to its end.
 - _Class boundary:_ fixed-string-key classes may have deferred instance fields and allocation-only static initializers. The proof tracks static initializers' eager binding reads; static blocks, effectful initializers and heritage remain outside `Expr.allocOnly`.
 
-`corejs --lowering-census bundle.json [--host-contract contract.json]` reports every executable unit refused by concrete linked lowering, including units that structural mode can retain as opaque. The annotated ESTree is produced by `translation:dump_ast`. The default profile is `empty`; select `ecmascript` or `browser-page` with a contract such as `{"profile":"ecmascript"}`. Refusals include the unit ordinal and its first reason. The census does not link providers or certify a split; callable bodies may be deferred opaque code. [Public corpus results](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md#one-lowering-in-lean).
+`corejs --lowering-census bundle.json [--host-contract contract.json]` reports every executable unit refused by concrete linked lowering, including units that structural mode can retain as opaque. The annotated ESTree is produced by `frontend:dump_ast`. The default profile is `empty`; select `ecmascript` or `browser-page` with a contract such as `{"profile":"ecmascript"}`. Refusals include the unit ordinal and its first reason. The census does not link providers or certify a split; callable bodies may be deferred opaque code. [Public corpus results](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md#one-lowering-in-lean).
 
 `ordered_plan_move_census --moves program.json [footprints.jsonl]` counts, per statement, what `MayMove` can move. On the large bundle (9,707 units) 3,136 are inert (764 in the model's syntax, 2,372 opaque function declarations: async, generator, or destructuring parameters) and 3,606 only allocate (2,921 declarations in the model's syntax, 685 opaque declarations of a function or an arrow): 6,742, 69% of the units. The other 2,579 opaque units run code: 1,333 declarations that call a function or construct, 607 expression statements, 421 classes and 218 other declarations. Against the footprints of `lower` without P3 (one line per identity), the analysis calls none of the 6,742 an effect and lists every name the allocating ones read; it describes all 3,606 as writing their names, which is more than is proved, not wrong.
 

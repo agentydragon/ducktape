@@ -1,4 +1,8 @@
+module
+
 import EsmSplit.CoreJS.Eval
+
+public section
 
 open CoreJS
 
@@ -94,3 +98,5 @@ def main : IO Unit := do
   | .unknown (.model "Map.set requires represented primitive keys and values") _,
     .unknown (.model "Map.set requires represented primitive keys and values") _ => pure ()
   | _, _ => throw (IO.userError "Map.set must refuse unrepresented object keys and values")
+
+end

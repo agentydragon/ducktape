@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Value
+module
+
+public import EsmSplit.CoreJS.Value
+
+@[expose] public section
 
 /-! The state of one CoreJS turn. The queue is observed alongside the
 language state, not hidden in it or projected away by an admission rule. -/
@@ -144,3 +148,5 @@ theorem lift_attempt (m : M W α) : lift (CoreJS.attempt m) = attempt (lift m) :
 end TurnM
 
 end CoreJS
+
+end

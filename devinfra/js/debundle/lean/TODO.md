@@ -2,6 +2,8 @@
 
 Operations CLI work: [operations PLAN](operations/PLAN.md) and [acceptance tracker](https://github.com/agentydragon/ducktape/issues/20280). Track-specific TODOs: [effects](effects/TODO.md), [translation](translation/PLAN.md).
 
+- **Acorn source layout.** Consider an authored Lean Operations YAML spec for a pinned Acorn release that recovers the upstream `acorn/src/` module layout as far as the emitted bundle and checker allow. Record any units that must stay grouped or in the entry. Add a small Node smoke test that imports the emitted entry and compares Acorn's parse output for representative JavaScript with the original package.
+
 - **Deferred async functions and methods.** Revisit hoisting, captured bindings, calls and promise outcomes after the basic CoreJS splitter handles useful synchronous regions. Stack and callable-source inspection need their own later contract.
 
 - **Remaining Rust resolver consumers.** The stock Operations CLI resolves the authored Excalidraw spec directly. Track remaining imported-placement consumers and the Rust deletion gate in the [Operations plan](operations/PLAN.md).

@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Eval
+module
+
+public import EsmSplit.CoreJS.Eval
+
+@[expose] public section
 
 /-!
 # A reached stack-property read
@@ -196,7 +200,7 @@ theorem overrideRetained (stack : String) :
       getProp (sampleCall stack) (.obj receiver) (.str "stack") (shadowed W) =
         .throw (.str "user getter threw") (shadowAfter W) := by
   constructor
-  · simp [shadowed, reached, start, overrideObject, receiver, getter, State.objectCount, findProp,
+  · simp [shadowed, reached, start, overrideObject, receiver, getter, State.objectCount, findProp, propertyAt,
       State.objAt]
   · rfl
 
@@ -208,3 +212,5 @@ theorem engineErrorReadUnknown (call : Call W) (state : State W) (message : Stri
   rfl
 
 end CoreJS.StackReadBoundary
+
+end

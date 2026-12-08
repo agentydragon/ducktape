@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Split
+module
+
+public import EsmSplit.CoreJS.Split
+
+@[expose] public section
 
 /-! Source/plan facts for the live cells available to a generated module.
 An export list can publish a local declaration or an imported binding even
@@ -221,3 +225,5 @@ theorem linked_alias_iff {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.Sp
   rw [agreement u hu, agreement v hv]
 
 end CoreJS.EntryExportCells
+
+end

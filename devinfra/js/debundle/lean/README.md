@@ -22,7 +22,8 @@ Next work: [operations PLAN](operations/PLAN.md). Contract and acceptance: [SPEC
 | [`operations/`](operations/)                                                | CLI docs, plan, JavaScript tests and fixtures                                                             |
 | [`EsmSplit/CoreJS/`](EsmSplit/CoreJS/)                                      | CoreJS: the JavaScript model, its linker and evaluator, and the schedule proofs the CLI checks moves with |
 | [`EsmSplit/ESTree/`](EsmSplit/ESTree/), [`native_js/`](native_js/README.md) | Typed ESTree and the Lean JavaScript parser                                                               |
-| [`translation/`](translation/README.md)                                     | Node/Acorn frontend (used by `operations_with_node`) and the translation validator                        |
+| [`frontend/`](frontend/README.md)                                           | Node/Acorn parser, scope annotations, printer and readback for `operations_with_node`                     |
+| [`translation/`](translation/README.md)                                     | Translation validator and its experiments                                                                 |
 | [`model/`](model/README.md)                                                 | Differential tests of CoreJS against Node                                                                 |
 | [`integration/`](integration/)                                              | Excalidraw and public-library splits                                                                      |
 

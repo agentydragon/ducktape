@@ -22,6 +22,56 @@ The inner critical path is a chain of Lean actions, one per module:
 Same module, same inputs, different runs: `IndexedInlinePlan` 56 s vs 323 s; `VisibleElementsModelTest`
 once 603 s. Compare chains across runs only with that noise in mind.
 
+An Operations build on 2026-12-07 had an 843 s critical path from `Scope` through
+`Move`, the opaque request frames, and `Operations.Graph` to the CLI. Lean's internal profiler on
+three modules ([invocation](https://app.buildbuddy.io/invocation/e43169eb-55e7-49d9-a4ea-4754fa5bbf8f))
+reported 72 s cumulative tactic execution in `Scope`, including repeated slow simplifications;
+`NativeRecord` spent 12.7 s in `rfl`; and `ExactLiteralMove` spent 60 s in type checking and 26 s
+in tactics, including several `cbv` calls. These are instrumented, cumulative times, not a clean
+comparison of action wall time. Profile individual declarations before rewriting proofs.
+
+## Operations build after the request-frame split
+
+On 2026-12-08, compare `//devinfra/js/debundle/lean:operations_core` at
+`4f86b50f` (before #22933 and #22934) and `099ce673` (after both). Warm the
+remote action cache for each tree, then in each make the same proof-body edit:
+change `frames_pure`'s `Preserves.refl` term in `OpaqueFrame.lean` to
+`by exact Preserves.refl …`, leaving its statement unchanged. Run both
+`bbr build … --config=nolint` arms concurrently. The trees also differ by
+an intervening artifact-pin commit; this is one pair of runs, not a controlled
+estimate of the PRs' independent effects.
+
+| Measurement                               |                Before |                After |
+| ----------------------------------------- | --------------------: | -------------------: |
+| Cached build, elapsed                     |                4.44 s |               4.13 s |
+| Proof edit, elapsed                       |              520.43 s |             490.75 s |
+| Proof edit, critical path                 |              517.69 s |             488.22 s |
+| Fresh `LeanCompile` executions            |                    91 |                   88 |
+| `Reachability` on critical path           |     26.60 s, executed |       0.01 s, cached |
+| `OpaqueFrame` input tree on critical path | 15,661 files, 2.67 GB | 7,814 files, 1.11 GB |
+
+[Before build](https://app.buildbuddy.io/invocation/773130cd-eb8d-4a4c-8f08-a6db245c3c31),
+[after build](https://app.buildbuddy.io/invocation/98b5fb3f-12e8-43da-87c3-e5b862130383).
+A separate pair adding a private declaration took 554 s in both versions; the
+proof-body pair's 30 s difference could also reflect host variation. Neither
+shows a broad speedup for all edits. The after build still recompiles many
+non-module consumers of `OpaqueFrame`, and its critical path runs through
+`LinkedPivotCertificate` and the Operations CLI chain.
+
+An attempted `Scope.free_mem` tactic rewrite avoided repeating a simplification
+and compiled successfully. One profiled pair showed 113 s versus 101 s
+cumulative tactic time, but a simultaneous uninstrumented pair on the same
+worker took 77.16 s versus 77.40 s elapsed. Do not assume that tactic change
+speeds up the build. [Baseline](https://app.buildbuddy.io/invocation/8d7ea991-e432-4653-89cc-6ba2eb346054),
+[candidate](https://app.buildbuddy.io/invocation/7c14e30a-8f6f-450b-9183-8ef19adb66c1).
+
+A targeted [Lean profiler run of `LinkedPivotCertificate`](https://app.buildbuddy.io/invocation/abe57b40-8536-4bfd-b1fb-3251476a3d01)
+took 41.70 s elapsed; its cumulative profiler reported 2.22 s of tactic
+execution and 3.22 s of type checking. These counters can overlap and do not
+account for all process time. Together with the large imported toolchain and
+host variance below, this makes a proof-tactic rewrite a weak first bet; measure
+import and IO costs on this module before restructuring it.
+
 ## Root cause: per-action Firecracker overhead
 
 `LinkedBehaviorExamples` compiles in 15 s on a workstation (139 % CPU), 40–135 s on RBE. In PR CI, fresh
@@ -159,9 +209,9 @@ LeanProofCheck,LeanCc,LeanLink}=local`; tests stay on RBE, results still upload.
   fetch per executor host. Validate with one probe action, then the A/B below. Deferred by the owner.
 - **Persistent volume.** Not offered on managed executors. Only the self-hosted `kvm-vm` pool could mount
   one; it is sized for k3s system tests, so this means capacity and placement work.
-- **D1: trim `compile_files`** in `patches/martianoff_rules_lean_proof_gates.patch`: drop `*.ilean`
-  (88 MB, 2.5k files), `Lake*` (114 MB), `LeanExport`, non-`lean` `bin/` (76 MB): −5k files (33 %),
-  −280 MB (11 %). Setup-only win, a few seconds per action. No repin. Keep `.ir`/`.ir.sig`: the
+- **D1: trim `compile_files` further.** Legacy compilation now excludes toolchain `*.ilean` editor
+  metadata (2,591 files, 89.7 MB for Lean 4.36 Linux x86-64). Investigate whether `Lake*`,
+  `LeanExport`, and non-`lean` `bin/` are needed before excluding them. Keep `.ir`/`.ir.sig`: the
   interpreter (`#guard`) needs them (`unknown declaration … _redArg` without).
 - **D2: Lean `module` files** with `public import`. Importers skip `.olean.private` (1.37 GB
   toolchain-wide) and most `.server`, likely more than halving cold reads. Migrates ~400 files under

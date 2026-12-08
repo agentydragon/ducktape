@@ -8,12 +8,14 @@ import { observeModule } from "../TestSupport/observe_module.mjs";
 const fixture = path.join(import.meta.dirname, "fixtures", "tagged_templates");
 const operations = JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8"));
 
-function split(input, log) {
+function split(input, log, flags = []) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "tagged-templates-"));
   const moves = path.join(root, "operations.json");
   writeFileSync(moves, JSON.stringify(log));
   const out = path.join(root, "out");
-  const run = spawnSync(process.env.OPERATIONS, [path.join(fixture, input), moves, out], { encoding: "utf8" });
+  const run = spawnSync(process.env.OPERATIONS, [...flags, path.join(fixture, input), moves, out], {
+    encoding: "utf8",
+  });
   assert.ifError(run.error);
   assert.equal(run.status, 0, run.stdout + run.stderr);
   return { out, modules: JSON.parse(run.stdout).modules.toSorted() };
@@ -41,7 +43,7 @@ test("moved sites keep their template object identity, strings and member receiv
 });
 
 test("a graph input moves a unit beside its tagged templates", () => {
-  const { out, modules } = split("consumer.mjs", operations.slice(2));
+  const { out, modules } = split("consumer.mjs", operations.slice(2), ["--placement-only"]);
   assert.deepEqual(modules, ["bar.mjs", "consumer.mjs", "entry.mjs"]);
   assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
 });

@@ -1,5 +1,9 @@
-import EsmSplit.ESTree.Syntax
-import Selector.Project
+module
+
+public import EsmSplit.ESTree.Syntax
+public import Selector.Project
+
+@[expose] public section
 
 /-!
 # Selector ambiguity repair hints
@@ -20,7 +24,7 @@ open Lean (Json)
 
 namespace Selector.Diagnostics
 
-private inductive TopLevelKind where
+inductive TopLevelKind where
   | importDeclaration
   | functionDeclaration
   | classDeclaration
@@ -33,13 +37,13 @@ private inductive TopLevelKind where
   | moduleDeclaration
   deriving Repr, BEq, Ord, Inhabited
 
-private inductive VarKind where
+inductive VarKind where
   | var
   | let_
   | const
   deriving Repr, BEq, Ord, Inhabited
 
-private inductive Feature where
+inductive Feature where
   | topLevelKind (value : TopLevelKind)
   | varKind (value : VarKind)
   | functionArity (value : Nat)
@@ -59,22 +63,22 @@ structure Hint where
   anchor : Json
   deriving Inhabited
 
-private structure RankedHint where
+structure RankedHint where
   candidateBodyIndex : Nat
   anchorBodyIndex : Nat
   feature : Feature
   deriving Repr, Inhabited
 
-private def pushUnique (features : Array Feature) (feature : Feature) : Array Feature :=
+def pushUnique (features : Array Feature) (feature : Feature) : Array Feature :=
   if features.contains feature then features else features.push feature
 
-private def pushAll (into : Array Feature) (source : Array Feature) : Array Feature :=
+def pushAll (into : Array Feature) (source : Array Feature) : Array Feature :=
   source.foldl pushUnique into
 
-private def isAnythingName (name : String) : Bool :=
+def isAnythingName (name : String) : Bool :=
   Selector.Project.isKeyword name "ANYTHING"
 
-private def topLevelKind : ESTree.ModuleItem → TopLevelKind
+def topLevelKind : ESTree.ModuleItem → TopLevelKind
   | .import_ _ => .importDeclaration
   | .exportNamed declaration =>
     match declaration.declaration with
@@ -89,7 +93,7 @@ private def topLevelKind : ESTree.ModuleItem → TopLevelKind
   | .statement (.expression ..) => .expressionStatement
   | .statement _ => .statement
 
-private def topLevelKindName : TopLevelKind → String
+def topLevelKindName : TopLevelKind → String
   | .importDeclaration => "import_declaration"
   | .functionDeclaration => "function_declaration"
   | .classDeclaration => "class_declaration"
@@ -101,17 +105,17 @@ private def topLevelKindName : TopLevelKind → String
   | .statement => "statement"
   | .moduleDeclaration => "module_declaration"
 
-private def topLevelDecl : ESTree.ModuleItem → Option ESTree.Declaration
+def topLevelDecl : ESTree.ModuleItem → Option ESTree.Declaration
   | .statement (.declaration declaration) => some declaration
   | .exportNamed { declaration := some declaration, .. } => some declaration
   | _ => none
 
-private def asciiHexDigit (character : Char) : Bool :=
+def asciiHexDigit (character : Char) : Bool :=
   ('0' ≤ character && character ≤ '9') ||
   ('a' ≤ character && character ≤ 'f') ||
   ('A' ≤ character && character ≤ 'F')
 
-private def volatileString (value : String) : Bool := Id.run do
+def volatileString (value : String) : Bool := Id.run do
   let chars := value.toList
   let tail := chars.reverse.takeWhile asciiHexDigit
   if tail.length < 4 then return false
@@ -119,37 +123,37 @@ private def volatileString (value : String) : Bool := Id.run do
   return !stablePrefix.isEmpty && stablePrefix.any fun character =>
     character != '-' && character != '_' && character != '.'
 
-private def stableFeature : Feature → Bool
+def stableFeature : Feature → Bool
   | .stringLiteral value => !volatileString value
   | .callCallee value => value.contains '.'
   | _ => true
 
-private def stability : Feature → Nat
+def stability : Feature → Nat
   | .topLevelKind _ | .varKind _ | .functionArity _ => 1
   | .stringLiteral value => if volatileString value then 0 else 2
   | .numberLiteral _ | .boolLiteral _ | .objectKey _ | .classMember _ |
     .memberProperty _ | .callCallee _ | .importSource _ => 2
 
-private def anchorClass : Feature → Nat
+def anchorClass : Feature → Nat
   | .stringLiteral _ | .numberLiteral _ | .boolLiteral _ | .objectKey _ => 0
   | .classMember _ | .memberProperty _ | .callCallee _ => 1
   | .topLevelKind _ | .varKind _ | .functionArity _ | .importSource _ => 2
 
-private def featureCost : Feature → Nat
+def featureCost : Feature → Nat
   | .stringLiteral value | .numberLiteral value => value.toList.length
   | .objectKey value | .classMember value | .memberProperty value | .callCallee value =>
     value.toList.length
   | .boolLiteral _ => 1
   | .topLevelKind _ | .varKind _ | .functionArity _ | .importSource _ => 0
 
-private def featureBefore (left right : Feature) (leftSelectivity rightSelectivity : Nat) : Bool :=
+def featureBefore (left right : Feature) (leftSelectivity rightSelectivity : Nat) : Bool :=
   if leftSelectivity != rightSelectivity then leftSelectivity < rightSelectivity
   else if stability left != stability right then stability left > stability right
   else if anchorClass left != anchorClass right then anchorClass left < anchorClass right
   else if featureCost left != featureCost right then featureCost left < featureCost right
   else compare left right == .lt
 
-private def featureJson : Feature → Json
+def featureJson : Feature → Json
   | .topLevelKind value => Json.mkObj [("kind", .str "top_level_kind"),
       ("value", .str (topLevelKindName value))]
   | .varKind .var => Json.mkObj [("kind", .str "var_kind"), ("value", .str "var")]
@@ -165,24 +169,24 @@ private def featureJson : Feature → Json
   | .callCallee value => Json.mkObj [("kind", .str "call_callee"), ("value", .str value)]
   | .importSource value => Json.mkObj [("kind", .str "import_source"), ("value", .str value)]
 
-private def child? (children : Array Selector.Match.Subject) (index : Nat) : Option Selector.Match.Subject :=
+def child? (children : Array Selector.Match.Subject) (index : Nat) : Option Selector.Match.Subject :=
   children[index]?
 
-private def privateName? : Selector.Match.Subject → Option String
+def privateName? : Selector.Match.Subject → Option String
   | .node _ "PrivateIdentifier" labels _ => labels.head?
   | _ => none
 
-private def staticName? : Selector.Match.Subject → Option String
+def staticName? : Selector.Match.Subject → Option String
   | .identifier .literal name => if isAnythingName name then none else some name
   | .literal (.string value) => some value
   | .literal (.number value) => some value
   | .literal (.bigint value) => some value
   | _ => none
 
-private def propertyName? (subject : Selector.Match.Subject) : Option String :=
+def propertyName? (subject : Selector.Match.Subject) : Option String :=
   staticName? subject <|> privateName? subject
 
-private partial def expressionLabel? : Selector.Match.Subject → Option String
+partial def expressionLabel? : Selector.Match.Subject → Option String
   | .identifier .reference name => if isAnythingName name then none else some name
   | .node _ "Super" _ _ => some "super"
   | .node _ "ImportExpression" _ _ => some "import"
@@ -194,33 +198,33 @@ private partial def expressionLabel? : Selector.Match.Subject → Option String
     return object ++ "." ++ property
   | _ => none
 
-private def isRegexPredicateCall (children : Array Selector.Match.Subject) : Bool :=
+def isRegexPredicateCall (children : Array Selector.Match.Subject) : Bool :=
   match child? children 0 with
   | some (.identifier .reference "STR_LITERAL_MATCHING_RE") => true
   | _ => false
 
-private def isHoleStatement (kind : String) (children : Array Selector.Match.Subject) : Bool :=
+def isHoleStatement (kind : String) (children : Array Selector.Match.Subject) : Bool :=
   if kind != "ExpressionStatement" then false
   else match child? children 0 with
     | some (.identifier .reference name) =>
       Selector.Project.isKeyword name "STMT" || isAnythingName name
     | _ => false
 
-private def isObjectPropertyRun (children : Array Selector.Match.Subject) : Bool :=
+def isObjectPropertyRun (children : Array Selector.Match.Subject) : Bool :=
   match child? children 0, child? children 1 with
   | some (.identifier .literal key), some (.identifier .reference value) =>
     key == value && isAnythingName key
   | _, _ => false
 
-private def isStringSubject : Selector.Match.Subject → Bool
+def isStringSubject : Selector.Match.Subject → Bool
   | .literal (.string _) => true
   | _ => false
 
-private def keyChildren (kind : String) (category : Selector.Match.Category) : Bool :=
+def keyChildren (kind : String) (category : Selector.Match.Category) : Bool :=
   (kind == "Property" && category == .property) ||
   (category == .classMember && ["Constructor", "Method", "ClassProp"].contains kind)
 
-private partial def subjectFeatures (subject : Selector.Match.Subject) : Array Feature := Id.run do
+partial def subjectFeatures (subject : Selector.Match.Subject) : Array Feature := Id.run do
   match subject with
   | .literal (.string value) => return #[.stringLiteral value]
   | .literal (.number value) | .literal (.bigint value) => return #[.numberLiteral value]
@@ -259,7 +263,7 @@ private partial def subjectFeatures (subject : Selector.Match.Subject) : Array F
         features := pushAll features (subjectFeatures child)
     return features
 
-private def topLevelFeatures (topLevel : ESTree.TopLevel) : Except String (Array Feature) := do
+def topLevelFeatures (topLevel : ESTree.TopLevel) : Except String (Array Feature) := do
   let mut features := #[.topLevelKind (topLevelKind topLevel.item)]
   match topLevelDecl topLevel.item with
   | some (.variable declaration) =>
@@ -286,36 +290,36 @@ private def topLevelFeatures (topLevel : ESTree.TopLevel) : Except String (Array
   let subject ← Selector.Project.subject topLevel
   return pushAll features (subjectFeatures subject)
 
-private def featuresForStatement (program : ESTree.Program) (statement : Nat) : Except String (Array Feature) := do
+def featuresForStatement (program : ESTree.Program) (statement : Nat) : Except String (Array Feature) := do
   let some topLevel := program.body[statement]? | throw s!"selector diagnostic references missing top-level statement {statement}"
   (topLevelFeatures topLevel).mapError fun error =>
     s!"cannot compute selector differentiator for top-level statement {statement}: {error}"
 
-private def statementAtOffset (bodySize statement : Nat) (offset : Int) : Option Nat :=
+def statementAtOffset (bodySize statement : Nat) (offset : Int) : Option Nat :=
   match offset with
   | 0 => if statement < bodySize then some statement else none
   | -1 => if statement > 0 then some (statement - 1) else none
   | 1 => if statement + 1 < bodySize then some (statement + 1) else none
   | _ => none
 
-private def countFeature (items : Array (Nat × Nat × Array Feature)) (feature : Feature) : Nat :=
+def countFeature (items : Array (Nat × Nat × Array Feature)) (feature : Feature) : Nat :=
   items.foldl (fun count (_, _, features) => count + if features.contains feature then 1 else 0) 0
 
-private def bestUniqueFeature (items : Array (Nat × Nat × Array Feature)) (itemIndex : Nat) : Option Feature := Id.run do
+def bestUniqueFeature (items : Array (Nat × Nat × Array Feature)) (itemIndex : Nat) : Option Feature := Id.run do
   let some (_, _, features) := items[itemIndex]? | return none
   let ranked := features.toList.mergeSort fun left right =>
     featureBefore left right (countFeature items left) (countFeature items right)
   return ranked.find? fun feature =>
     countFeature items feature == 1 && stableFeature feature
 
-private def rankHintBefore (left right : RankedHint) : Bool :=
+def rankHintBefore (left right : RankedHint) : Bool :=
   if left.candidateBodyIndex != right.candidateBodyIndex then
     left.candidateBodyIndex < right.candidateBodyIndex
   else if left.anchorBodyIndex != right.anchorBodyIndex then
     left.anchorBodyIndex < right.anchorBodyIndex
   else compare left.feature right.feature != .gt
 
-private def hintJson (hint : RankedHint) : Hint := {
+def hintJson (hint : RankedHint) : Hint := {
   candidateBodyIndex := hint.candidateBodyIndex
   anchorBodyIndex := hint.anchorBodyIndex
   anchor := featureJson hint.feature
@@ -347,3 +351,5 @@ def differentiators (program : ESTree.Program) (candidateBodyIndices : Array Nat
   return (result.toList.mergeSort rankHintBefore).toArray.map hintJson
 
 end Selector.Diagnostics
+
+end

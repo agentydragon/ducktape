@@ -1,5 +1,9 @@
-import EsmSplit.Plan
-import EsmSplit.Semantics
+module
+
+public import EsmSplit.Plan
+public import EsmSplit.Semantics
+
+@[expose] public section
 
 namespace EsmSplit
 
@@ -35,3 +39,5 @@ theorem sound_correct {B : Bundle} {P : Plan} (h : Sound B P) : Correct B P := b
   exact ⟨⟨hnd, hmem⟩, hyg, fun _ _ M s0 => B.exec_reorder M s0 B.length P.execOrder hnd hmem hord⟩
 
 end EsmSplit
+
+end

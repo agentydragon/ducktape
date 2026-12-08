@@ -1,6 +1,10 @@
+module
+
 import EsmSplit.CoreJS.AsyncPrefix
 import EsmSplit.CoreJS.Eval
 import Lean.Data.Json
+
+public section
 
 open CoreJS Lean
 
@@ -63,3 +67,5 @@ def main : IO Unit := do
     AsyncPrefix.invoke objectProto (fun _ => pure (.obj objectProto)) 32
       state | throw (IO.userError "unsupported object resolution was settled")
   IO.println observed.compress
+
+end

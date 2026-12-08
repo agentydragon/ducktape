@@ -1,4 +1,8 @@
-import Std
+module
+
+public import Std
+
+@[expose] public section
 
 /-!
 # Align ordered selector lists with run holes
@@ -26,7 +30,7 @@ structure Match (σ : Type) where
 
 /-- Propagate an unsupported construct or exhausted matching
 budget from an item comparison. A failure must not become a normal non-match. -/
-private partial def searchM (matchItem : α → β → σ → Except ε (Option σ))
+partial def searchM (matchItem : α → β → σ → Except ε (Option σ))
     (pattern : Array (Part α)) (subject : Array β) (p s : Nat)
     (state : σ) (positions : Array (Option Nat)) : Except ε (Option (Match σ)) := do
   if p == pattern.size then
@@ -72,7 +76,7 @@ namespace Selector.Align
 /-- Enumerate every complete top-level alignment, retaining the independent
 state of each successful branch. Unlike `alignM`, this is for selector sites:
 distinct placements must remain visible to ambiguity detection. -/
-private def lowerBound (positions : Array Nat) (target : Nat) : Nat := Id.run do
+def lowerBound (positions : Array Nat) (target : Nat) : Nat := Id.run do
   let mut low := 0
   let mut high := positions.size
   while low < high do
@@ -81,10 +85,10 @@ private def lowerBound (positions : Array Nat) (target : Nat) : Nat := Id.run do
     else high := middle
   return low
 
-private def positionsInRange (positions : Array Nat) (start stop : Nat) : Array Nat :=
+def positionsInRange (positions : Array Nat) (start stop : Nat) : Array Nat :=
   positions.extract (lowerBound positions start) (lowerBound positions stop)
 
-private partial def searchAllM (possiblePositions : Option (Array (Array Nat)))
+partial def searchAllM (possiblePositions : Option (Array (Array Nat)))
     (matchItem : α → β → σ → Except ε (Option σ))
     (exhausted : ε) (pattern : Array (Part α)) (subject : Array β) (p s : Nat)
     (state : σ) (positions : Array (Option Nat)) : StateT Nat (Except ε) (Array (Match σ)) := do
@@ -156,3 +160,5 @@ def alignAllIndexedM (possiblePositions : Array (Array Nat))
   return result
 
 end Selector.Align
+
+end

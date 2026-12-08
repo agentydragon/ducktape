@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.Value
-import Std.Data.HashMap
+module
+
+public import EsmSplit.CoreJS.Value
+public import Std.Data.HashMap
+
+@[expose] public section
 
 /-! Entry namespace diagnostics use the public name and the resolved live cell.
 Only a failed permutation check builds the comparison indexes and examples. -/
@@ -15,20 +19,20 @@ def resolve (entry : String) (linked : List (Module × Env)) : Except String Bin
       let some cell := env.vars.lookup localName | throw s!"unbound entry export {publicName}"
       return (publicName, cell)
 
-private def label (name : Name) : String :=
+def label (name : Name) : String :=
   if name.length ≤ 80 then name.quote else (name.take 80).toString.quote ++ "…"
 
-private def cell (a : Addr) : String :=
+def cell (a : Addr) : String :=
   s!"@{a.region}.{a.index}"
 
-private structure Examples where
+structure Examples where
   count : Nat := 0
   shown : Array String := #[]
 
-private def Examples.add (xs : Examples) (describe : Unit → String) : Examples :=
+def Examples.add (xs : Examples) (describe : Unit → String) : Examples :=
   ⟨xs.count + 1, if xs.shown.size < 3 then xs.shown.push (describe ()) else xs.shown⟩
 
-private def Examples.render (xs : Examples) (kind : String) : String :=
+def Examples.render (xs : Examples) (kind : String) : String :=
   let suffix := if xs.count > xs.shown.size then ", …" else ""
   if xs.count == 0 then s!"{kind} 0"
   else s!"{kind} {xs.count}: {String.intercalate ", " xs.shown.toList}{suffix}"
@@ -63,3 +67,5 @@ def mismatch (original candidate : Bindings) : String :=
         [header, extra.render "extra", missing.render "missing", changed.render "retargeted"]
 
 end CoreJS.EntryExports
+
+end
