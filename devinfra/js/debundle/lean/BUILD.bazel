@@ -45,6 +45,18 @@ eslint_test(
 )
 
 lean_library(
+    name = "esm_split",
+    srcs = ["EsmSplit.lean"],
+    module_system = True,
+    deps = [
+        ":cli",
+        ":correct",
+        ":resolver_export",
+        ":split",
+    ],
+)
+
+lean_library(
     name = "module_order",
     srcs = ["EsmSplit/ModuleOrder.lean"],
     module_system = True,
@@ -267,6 +279,7 @@ executable_test(
 test_runner(
     name = "estree_round_trip_test_runner",
     src = "ESTreeRoundTripTest.lean",
+    module_system = True,
     visibility = ["//devinfra/js/debundle/lean/translation:__pkg__"],
     deps = [
         ":estree_decode",
