@@ -608,6 +608,7 @@ js_test(
 executable_test(
     name = "proxy_test",
     src = "ProxyTest.lean",
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_ecmascript_premises",
         "//devinfra/js/debundle/lean:corejs_eval",
