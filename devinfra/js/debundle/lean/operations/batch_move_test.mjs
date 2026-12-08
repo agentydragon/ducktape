@@ -10,11 +10,11 @@ const entry = path.join(fixture, "entry.mjs");
 const moves = JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8"));
 const tmp = process.env.TEST_TMPDIR;
 
-function split(name, operations, input = entry) {
+function split(name, operations, input = entry, flags = []) {
   const file = path.join(tmp, `${name}.json`);
   writeFileSync(file, JSON.stringify(operations));
   const out = path.join(tmp, name);
-  const result = spawnSync(process.env.OPERATIONS, [input, file, out], { encoding: "utf8" });
+  const result = spawnSync(process.env.OPERATIONS, [...flags, input, file, out], { encoding: "utf8" });
   assert.ifError(result.error);
   assert.equal(result.signal, null, result.stderr);
   return { out, status: result.status, verdict: JSON.parse(result.stdout) };
@@ -32,9 +32,9 @@ const observe = (file) =>
   );
 
 test("a batch publishes the same modules as its moves one at a time", () => {
-  const batch = split("batch", [{ op: "batch", moves }]);
+  const batch = split("batch", [{ op: "batch", moves }], entry, ["--placement-only"]);
   assert.equal(batch.status, 0, JSON.stringify(batch.verdict));
-  const sequential = split("sequential", moves);
+  const sequential = split("sequential", moves, entry, ["--placement-only"]);
   assert.equal(sequential.status, 0, JSON.stringify(sequential.verdict));
   assert.deepEqual(tree(batch.out), tree(sequential.out));
   assert.deepEqual(Object.keys(tree(batch.out)).sort(), ["a.mjs", "b.mjs", "entry.mjs"]);
@@ -48,7 +48,7 @@ test("a batch accepts moves whose intermediate layout is refused", () => {
   assert.equal(sequential.status, 1);
   assert.equal(sequential.verdict.refusal.operation, 1);
   // In a batch, `b` declares its imports in the final layout: `a.mjs`, which the next move creates.
-  const batch = split("reversed-batch", [{ op: "batch", moves: [moves[1], moves[0]] }]);
+  const batch = split("reversed-batch", [{ op: "batch", moves: [moves[1], moves[0]] }], entry, ["--placement-only"]);
   assert.equal(batch.status, 0, JSON.stringify(batch.verdict));
   assert.equal(observe(path.join(batch.out, "entry.mjs")), observe(entry));
 });
@@ -77,7 +77,9 @@ test("startup phases infer both binding imports and effect-only predecessors", (
     { target: "ready.mjs", units: [2] },
     { target: "late.mjs", units: [3] },
   ];
-  const { out, status, verdict } = split("phases", [{ op: "phases", source: "entry.mjs", phases }]);
+  const { out, status, verdict } = split("phases", [{ op: "phases", source: "entry.mjs", phases }], entry, [
+    "--placement-only",
+  ]);
   assert.equal(status, 0, JSON.stringify(verdict));
   assert.deepEqual(observe(path.join(out, "entry.mjs")), observe(entry));
   assert.match(readFileSync(path.join(out, "late.mjs"), "utf8"), /import ["']\.\/ready\.mjs["']/);
