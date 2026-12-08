@@ -35,7 +35,7 @@ def main : IO Unit := do
   unless result.helperId.toNat == 1 do throw (IO.userError "did not reuse the original local export ordinal")
   let some module := result.candidate.find "entry.mjs" | throw (IO.userError "lost the entry module")
   unless module.body.map Prod.fst == [2] do throw (IO.userError "renumbered the original declaration")
-  refuse state caller (provider.replace "42" "43") "changed existing unit 0"
+  refuse state caller (provider.replace "42" "43") "emitted syntax differs from original var declaration 0"
   refuse state caller (provider ++ " globalThis.extra = true;") "exactly one additional executable unit"
   refuse state (caller.replace "factory, result }" "factory, result, initialize }") provider "changed caller exports"
   refuse state caller (provider ++ " export { factory as extra };") "unchanged existing exports"
@@ -54,8 +54,8 @@ def main : IO Unit := do
     throw (IO.userError "lost the stock template registry")
 
   let opaqueTail := " while (false) { 1; }"
-  let opaque ← IO.ofExcept (stock (original ++ opaqueTail))
-  let _ ← IO.ofExcept (check opaque (caller ++ opaqueTail) provider)
-  refuse opaque (caller ++ " while (false) { 2; }") provider "emitted syntax differs from original opaque unit"
+  let withOpaque ← IO.ofExcept (stock (original ++ opaqueTail))
+  let _ ← IO.ofExcept (check withOpaque (caller ++ opaqueTail) provider)
+  refuse withOpaque (caller ++ " while (false) { 2; }") provider "emitted syntax differs from original opaque unit"
   refuse state (caller.replace "initialize();" "(initialize = factory, initialize());") provider
     "assignment to imported binding initialize"
