@@ -1,7 +1,11 @@
-import Lean.Data.Json
-import Selector.Diagnostics
-import Selector.Resolution
-import Selector.Source
+module
+
+public import Lean.Data.Json
+public import Selector.Diagnostics
+public import Selector.Resolution
+public import Selector.Source
+
+@[expose] public section
 
 /-!
 # Selector outcome and placement export
@@ -133,7 +137,7 @@ structure OutcomeRow where
   outcome : OutcomeValue
   deriving Inhabited
 
-private structure OutcomeIdentity where
+structure OutcomeIdentity where
   chunk : String
   placement : EntityReference
   selectorKind : SelectorKind
@@ -166,36 +170,36 @@ structure Output where
   outcomes : OutcomeReport
   deriving Inhabited
 
-private def entityJson : EntityName → Json
+def entityJson : EntityName → Json
   | .export name => Json.mkObj [("export", .str name)]
   | .anonymousStatement index => Json.mkObj [("anonymous_statement", Lean.toJson index)]
 
-private def entityReferenceJson (reference : EntityReference) : Json :=
+def entityReferenceJson (reference : EntityReference) : Json :=
   Json.mkObj <| [("logical_module", .str reference.logicalModule)] ++
     reference.entity.toList.map fun entity => ("entity", entityJson entity)
 
-private def placementIdentityJson (row : OutcomeRow) : Json :=
+def placementIdentityJson (row : OutcomeRow) : Json :=
   Json.mkObj [
     ("logical_module", .str row.logicalModule),
     ("entity", entityJson row.entity),
     ("selector_kind", .str row.selectorKind.label)]
 
-private def candidateJson (candidate : Candidate) : Json :=
+def candidateJson (candidate : Candidate) : Json :=
   Json.mkObj <| [("body_index", Lean.toJson candidate.bodyIndex)] ++
     candidate.binding.toList.map fun binding => ("binding", .str binding)
 
-private def nearMissJson (nearMiss : NearMiss) : Json := Json.mkObj [
+def nearMissJson (nearMiss : NearMiss) : Json := Json.mkObj [
   ("body_index", Lean.toJson nearMiss.bodyIndex),
   ("bindings", Lean.toJson nearMiss.bindings),
   ("score", Lean.toJson nearMiss.score),
   ("reason", nearMiss.reason)]
 
-private def differentiatorJson (differentiator : Differentiator) : Json := Json.mkObj [
+def differentiatorJson (differentiator : Differentiator) : Json := Json.mkObj [
   ("candidate_body_index", Lean.toJson differentiator.candidateBodyIndex),
   ("anchor_body_index", Lean.toJson differentiator.anchorBodyIndex),
   ("anchor", differentiator.anchor)]
 
-private def outcomeJson : OutcomeValue → Json
+def outcomeJson : OutcomeValue → Json
   | .resolved bodyIndex binding references =>
     let resolvedBy := if references.isEmpty then
       Json.mkObj [("by", .str "own_selector")]
@@ -236,12 +240,12 @@ private def outcomeJson : OutcomeValue → Json
       ("kind", .str "invalid"),
       ("error", Json.mkObj <| [("message", .str diagnostic.message)] ++ causeFields)]
 
-private def outcomeSeverity : OutcomeValue → String
+def outcomeSeverity : OutcomeValue → String
   | .resolved .. => "ok"
   | .noMatch .. | .unsatisfiable .. | .ambiguous .. | .conflict .. |
     .tooBroad .. | .duplicateClaim .. | .invalid .. => "error"
 
-private def outcomeRowJson (row : OutcomeRow) (includeSelectorIndex := false) : Json := Json.mkObj <|
+def outcomeRowJson (row : OutcomeRow) (includeSelectorIndex := false) : Json := Json.mkObj <|
   [
     ("chunk", .str row.chunk),
     ("placement", placementIdentityJson row)] ++
@@ -250,7 +254,7 @@ private def outcomeRowJson (row : OutcomeRow) (includeSelectorIndex := false) : 
   row.selectorPreview.toList.map (fun value => ("selector_preview", .str value)) ++
   [("outcome", outcomeJson row.outcome), ("severity", .str (outcomeSeverity row.outcome))]
 
-private def outcomeKind : OutcomeValue → String
+def outcomeKind : OutcomeValue → String
   | .resolved .. => "resolved"
   | .noMatch .. => "no_match"
   | .unsatisfiable .. => "unsatisfiable"
@@ -260,7 +264,7 @@ private def outcomeKind : OutcomeValue → String
   | .duplicateClaim .. => "duplicate_claim"
   | .invalid .. => "invalid"
 
-private def outcomeIdentity (row : OutcomeRow) :
+def outcomeIdentity (row : OutcomeRow) :
     OutcomeIdentity :=
   { chunk := row.chunk
     placement := { logicalModule := row.logicalModule, entity := some row.entity }
@@ -269,7 +273,7 @@ private def outcomeIdentity (row : OutcomeRow) :
     targetBinding := row.targetBinding
     selectorPreview := row.selectorPreview }
 
-private def orderedOutcomes (report : OutcomeReport) : Array OutcomeRow :=
+def orderedOutcomes (report : OutcomeReport) : Array OutcomeRow :=
   report.outcomes.toList.mergeSort (fun left right =>
     compare (outcomeIdentity left) (outcomeIdentity right) == .lt) |>.toArray
 
@@ -302,16 +306,16 @@ def OutcomeReport.failureDiagnosticsJson? (report : OutcomeReport) : Option Json
     ("counts", Json.mkObj <| countRows.map fun (kind, count) => (kind, Lean.toJson count)),
     ("outcomes", .arr <| failures.map fun row => outcomeRowJson row true)]
 
-private def importEntryJson : ImportEntry → Json
+def importEntryJson : ImportEntry → Json
   | .module path => Json.mkObj [("module", .str path)]
   | .chunk id => Json.mkObj [("chunk", .str id)]
   | .qualified id owner => Json.mkObj [("chunk", .str id), ("module", .str owner)]
 
-private def optionalStringJson : Option String → Json
+def optionalStringJson : Option String → Json
   | none => .null
   | some value => .str value
 
-private def placementUnitJson (unit : PlacementUnit) : Json :=
+def placementUnitJson (unit : PlacementUnit) : Json :=
   Json.mkObj <| [
     ("ordinal", Lean.toJson unit.ordinal),
     ("owner", optionalStringJson unit.owner)] ++
@@ -335,19 +339,19 @@ def Output.toJson (output : Output) : Json := Json.mkObj [
   ("placement", output.placement.toJson),
   ("outcomes", output.outcomes.toJson)]
 
-private def statementIndex (source : Source.Index) (unit : Selector.Source.SourceUnitOrdinal) : Except String Nat := do
+def statementIndex (source : Source.Index) (unit : Selector.Source.SourceUnitOrdinal) : Except String Nat := do
   match source.units[Selector.Source.SourceUnitOrdinal.toNat unit]? with
   | some sourceUnit => pure (Selector.Source.StatementIndex.toNat sourceUnit.statement)
   | none => throw s!"selector place references missing source-unit ordinal {Selector.Source.SourceUnitOrdinal.toNat unit}"
 
-private def targetOutcomeName : EntityName → Option String
+def targetOutcomeName : EntityName → Option String
   | .export name => some name
   | .anonymousStatement _ => none
 
-private def targetBinding (target : Target) (place : Resolution.Place) : Option String :=
+def targetBinding (target : Target) (place : Resolution.Place) : Option String :=
   if (targetOutcomeName target.entity).isSome then place.binding else none
 
-private def referenceTargets (info : EntityInfo) (names : Array String) : Array EntityReference := Id.run do
+def referenceTargets (info : EntityInfo) (names : Array String) : Array EntityReference := Id.run do
   let mut result := #[]
   for name in names do
     for reference in info.references do
@@ -355,14 +359,14 @@ private def referenceTargets (info : EntityInfo) (names : Array String) : Array 
         result := result.push reference.target
   return result
 
-private def placeCandidate (source : Source.Index) (target : Target) (place : Resolution.Place) :
+def placeCandidate (source : Source.Index) (target : Target) (place : Resolution.Place) :
     Except String Candidate := do
   return {
     bodyIndex := ← statementIndex source place.unit
     binding := targetBinding target place
   }
 
-private def rejectedValue (info : EntityInfo) (reason : Resolution.Rejection) : OutcomeValue :=
+def rejectedValue (info : EntityInfo) (reason : Resolution.Rejection) : OutcomeValue :=
   match reason with
   | .noMatch => .noMatch #[]
   | .tooBroad count => .tooBroad count 100
@@ -371,7 +375,7 @@ private def rejectedValue (info : EntityInfo) (reason : Resolution.Rejection) : 
       message,
       cause := Json.mkObj [("cause", .str "unsupported"), ("reason", .str message)] }
 
-private def decisionValue (program : ESTree.Program) (source : Source.Index)
+def decisionValue (program : ESTree.Program) (source : Source.Index)
     (info : EntityInfo) (target : Target)
     (decision : Resolution.Decision) (colliding : Bool) (collisionGroup : EntityReference) :
     Except String OutcomeValue := do
@@ -398,17 +402,17 @@ private def decisionValue (program : ESTree.Program) (source : Source.Index)
     return .ambiguous (orderedCandidates.take 5 |>.toArray) truncated differentiators
   | .rejected reason => return rejectedValue info reason
 
-private def collisionReference (info : EntityInfo) : Except String EntityReference := do
+def collisionReference (info : EntityInfo) : Except String EntityReference := do
   match info.targets[0]? with
   | some target => pure { logicalModule := info.logicalModule, entity := some target.entity }
   | none => throw "a colliding selector entity has no exported targets"
 
-private def firstResolvedPlace (decisions : Array Resolution.Decision) : Option Resolution.Place := do
+def firstResolvedPlace (decisions : Array Resolution.Decision) : Option Resolution.Place := do
   match decisions[0]? with
   | some (Resolution.Decision.resolved place _) => some place
   | _ => none
 
-private def collisionGroupIndex (entities : Array Resolution.Entity)
+def collisionGroupIndex (entities : Array Resolution.Entity)
     (decisions : Array (Array Resolution.Decision)) (entityIndex : Nat) : Nat := Id.run do
   let some ownPlace := firstResolvedPlace (decisions[entityIndex]?.getD #[]) | return entityIndex
   for otherIndex in [0:entityIndex] do
@@ -418,7 +422,7 @@ private def collisionGroupIndex (entities : Array Resolution.Entity)
           if otherPlace.unit == ownPlace.unit then return otherIndex
   return entityIndex
 
-private def buildOutcomeRows (program : ESTree.Program) (source : Source.Index)
+def buildOutcomeRows (program : ESTree.Program) (source : Source.Index)
     (entities : Array Resolution.Entity)
     (infos : Array EntityInfo) (results : Array Resolution.Result) :
     Except String (Array OutcomeRow) := do
@@ -527,3 +531,5 @@ def buildOutput (program : ESTree.Program) (chunkId sourceSha256 : String)
   return { placement, outcomes }
 
 end Selector.Export
+
+end
