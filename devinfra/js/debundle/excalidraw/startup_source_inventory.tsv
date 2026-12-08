@@ -681,7 +681,7 @@ editor	678	VariableDeclarator	Es	first-party	packages/excalidraw/components/icon
 editor	679	VariableDeclarator	_	first-party	packages/excalidraw/components/icons.tsx:27:13	createIcon	editor/packages/excalidraw/components/icons.mjs		mapped source identifier
 editor	680	VariableDeclarator	z	first-party	packages/excalidraw/components/icons.tsx:53:6	tablerIconProps	editor/packages/excalidraw/components/icons.mjs		mapped source identifier
 editor	681	VariableDeclarator	N	first-party	packages/excalidraw/components/icons.tsx:63:6	modifiedTablerIconProps	editor/packages/excalidraw/components/icons.mjs		mapped source identifier
-editor	682	VariableDeclarator	ry	first-party	packages/excalidraw/components/icons.tsx:75:13	PlusPromoIcon	chunk-PN7KOLDJ.js	editor/packages/excalidraw/components/icons.mjs	mapped source identifier
+editor	682	VariableDeclarator	ry	first-party	packages/excalidraw/components/icons.tsx:75:13	PlusPromoIcon	chunk-PN7KOLDJ.js		mapped source identifier
 editor	683	VariableDeclarator	Uy	first-party	packages/excalidraw/components/icons.tsx:87:13	LibraryIcon	chunk-PN7KOLDJ.js		mapped source identifier
 editor	684	VariableDeclarator	ly	first-party	packages/excalidraw/components/icons.tsx:100:13	PlusIcon	chunk-PN7KOLDJ.js		mapped source identifier
 editor	685	VariableDeclarator	oy	first-party	packages/excalidraw/components/icons.tsx:110:13	DotsIcon	chunk-PN7KOLDJ.js		mapped source identifier

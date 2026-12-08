@@ -54,11 +54,11 @@ other seven statically reached chunks contribute 130 executable units. All 130
 already have output modules. Of these, 39 come from Excalidraw’s English locale and
 translation percentages (JSON), 74 from bundled libraries, 16 from runtime
 helpers and one from the build environment. Together the nine chunks account
-for all **3,531 original startup units**. The five-icon trial executes 3,536
-units because it adds five initializer helpers. Lazy chunks execute on other
-entry paths.
-[Whole-unit placement pin](../lean/integration/excalidraw/operations_accepted_placements.json) ·
-[Five-icon Chromium run](https://app.buildbuddy.io/invocation/5a3670a2-dcc5-46d2-9f3c-5f8b1098cebf)
+for all **3,531 original startup units**. Lazy chunks execute on other entry
+paths. The inventory refresh reads whole-unit owners from the same
+`:operations_placement_preview` report used by the browser replay. The strict
+publication check runs separately.
+[Whole-unit placement pin](../lean/integration/excalidraw/operations_accepted_placements.json)
 
 | Source evidence                                        | Units | In corresponding upstream module | Still in entry |
 | ------------------------------------------------------ | ----: | -------------------------------: | -------------: |
@@ -92,15 +92,15 @@ this corpus. These categories stay outside the first-party declaration count.
 [Upstream release](https://github.com/excalidraw/excalidraw/tree/v0.18.1/packages)
 
 `output_module` is where the accepted placement puts the **whole unit**.
-`initializer_module` records a separately checked initializer body. Editor
-682, for example, retains its declaration in the editor entry and constructs
-`PlusPromoIcon` through a helper in the icons module. Blank module columns on
-import/export rows indicate that the placement checker counts executable units.
-The checked-in snapshot uses the production layout at `7301e6e803`. To refresh
-the placement columns, build `//devinfra/js/debundle/excalidraw:source_inventory`
-and copy its `current_source_inventory.tsv` output over the snapshot. This
-action validates both bundle digests before joining the accepted verdict.
-Changing either input requires renewing the ordinal and upstream evidence.
+`initializer_module` is blank in this whole-unit baseline. At the snapshot revision, editor 682 is
+the complete `PlusPromoIcon` declaration in the editor entry; the standalone
+initializer plan has been removed. Blank module columns on import/export rows
+indicate that the placement checker counts executable units. The checked-in
+snapshot uses the production layout at `7301e6e803`. To refresh the placement
+columns, build `//devinfra/js/debundle/excalidraw:source_inventory` and copy its
+`current_source_inventory.tsv` output over the snapshot. This action validates
+both bundle digests before joining the accepted verdict. Changing either input
+requires renewing the ordinal and upstream evidence.
 
 For per-unit refusal witnesses and candidate proof rules, see the
 [historical blocker survey](remaining_startup_blockers.md).
