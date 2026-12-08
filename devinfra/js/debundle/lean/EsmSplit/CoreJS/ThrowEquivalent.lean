@@ -318,8 +318,7 @@ theorem view_put {A : HeapNode → Prop} {t : State W} {v : Val} {r : Nat}
     (access : Access [] A t) (safe : SafeVal A v) (away : ∀ node, A node → node.addr.region ≠ r)
     (H : Array Obj) (C : Array Binding) : View (t.put r H C) v = View t v := by
   have access' : Access [] A (t.put r H C) :=
-    ⟨access.handed, access.supplied,
-      fun a b ha he => access.closed a b ha ((edge_put away ha).mp he)⟩
+    Access.put (R := fun _ => False) access ⟨away, fun _ _ h => h.elim⟩ H C
   have forward {node} (h : Exposed (t.put r H C) v node) : Exposed t v node := by
     induction h with
     | handed ha => exact .handed ha

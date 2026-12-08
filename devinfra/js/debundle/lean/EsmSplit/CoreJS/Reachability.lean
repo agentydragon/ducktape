@@ -100,6 +100,32 @@ structure Access (cells : List (Option Addr)) (A : HeapNode → Prop) (s : State
   supplied : ∀ a, some a ∈ cells → A (.cell a)
   closed : ∀ a b, A a → Edge s a b → A b
 
+/-- Transport a closed envelope when every target edge from an envelope node
+also exists in the source graph. Unrelated rows may change; destination handed
+objects must be roots of the envelope. -/
+theorem Access.transport {cells : List (Option Addr)} {A : HeapNode → Prop} {s : State W}
+    {V : World} {t : State V} (access : Access cells A s)
+    (handed : ∀ a ∈ t.world.handed, A (.obj a))
+    (edges : ∀ src dst, A src → Edge t src dst → Edge s src dst) :
+    Access cells A t := by
+  refine ⟨handed, access.supplied, ?_⟩
+  intro src dst hsrc edge
+  exact access.closed _ _ hsrc (edges src dst hsrc edge)
+
+/-- Replacing the supplied binding roots keeps the same graph envelope. -/
+theorem Access.withCells {cells other : List (Option Addr)} {A : HeapNode → Prop} {s : State W}
+    (access : Access cells A s) (roots : ∀ a, some a ∈ other → A (.cell a)) : Access other A s :=
+  ⟨access.handed, roots, access.closed⟩
+
+/-- Selecting an allocation region leaves the stored graph and its roots intact. -/
+theorem Access.withRegion {cells : List (Option Addr)} {A : HeapNode → Prop} {s : State W}
+    (access : Access cells A s) (region : Nat) : Access cells A { s with region := region } := by
+  apply access.transport (by simpa using access.handed)
+  intro src dst hsrc edge
+  cases edge with
+  | obj ho hn => exact .obj (by simpa [State.objAt] using ho) hn
+  | cell hc hn => exact .cell (by simpa [State.cellAt] using hc) hn
+
 /-- Enumerate the allocated records by their real addresses. -/
 private def rowsCheck (rows : Array (Array α)) (check : Addr → α → Bool) : Bool :=
   rows.zipIdx.all fun (row, region) => row.zipIdx.all fun (item, index) => check ⟨region, index⟩ item
@@ -401,10 +427,11 @@ theorem Access.put {cells : List (Option Addr)} {A : HeapNode → Prop} {s : Sta
 theorem Access.world {cells : List (Option Addr)} {A : HeapNode → Prop} {s : State W}
     (h : Access cells A s) (host : Host W) (hh : ∀ a ∈ host.handed, A (.obj a)) :
     Access cells A { s with world := host } := by
-  refine ⟨hh, h.supplied, fun a b ha he => h.closed a b ha ?_⟩
-  cases he with
-  | obj ho hn => exact .obj ho hn
-  | cell hc hn => exact .cell hc hn
+  apply h.transport hh
+  intro src dst hsrc edge
+  cases edge with
+  | obj ho hn => exact .obj (by simpa [State.objAt] using ho) hn
+  | cell hc hn => exact .cell (by simpa [State.cellAt] using hc) hn
 
 /-- The actual state update used by `setCell`. It cannot create a binding at a missing address. -/
 def State.assign (s : State W) (a : Addr) (v : Val) : State W :=
