@@ -19,6 +19,7 @@ from agentplane.env.e2e.testing.gateway import Gateway, bind_incarnation
 from agentplane.env.e2e.testing.model_config import model_config
 from agentplane.env.e2e.testing.process_fixtures import RunnerProcess, pid1_container, wait_for_exit
 from agentplane.env.runtime.control import environment_runtime_pb2_grpc
+from agentplane.env.runtime.journal.testing.reader import read_entries
 from agentplane.grpc.calls import ServiceError
 from agentplane.history_service.client import HistoryServiceClient
 from agentplane.proto import event_log_pb2, session_pb2
@@ -185,8 +186,7 @@ class RunningRunner:
         with closing(
             sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=_JOURNAL_BUSY_TIMEOUT_SECONDS)
         ) as connection:
-            rows = connection.execute("SELECT payload FROM event_entry ORDER BY cursor").fetchall()
-        return [event_log_pb2.EventEntry.FromString(payload) for (payload,) in rows]
+            return read_entries(connection)
 
     async def history_entries(self, session_id: str, after: int = 0) -> list[event_log_pb2.EventEntry]:
         """Read the runner's committed entries back from its configured History Service."""
