@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.HostProfile
-import EsmSplit.CoreJS.Scope
+module
+
+public import EsmSplit.CoreJS.HostProfile
+public import EsmSplit.CoreJS.Scope
+
+@[expose] public section
 
 /-! A limit on empty native WeakMap construction: with the `unreplaced-WeakMap`
 fact (`HostPromise.unreplacedCollection`) the object record cannot carry the
@@ -10,7 +14,7 @@ namespace CoreJS.WeakMapBoundary
 /-- The represented fields of an empty noncallable object with default internal
 slots and enumeration metadata. A new weak map (`collectionObject .weakMap`) and
 an ordinary lookalike can have this shape with the same prototype. -/
-private def PlainShape (proto : Option Addr) (o : Obj) : Prop :=
+def PlainShape (proto : Option Addr) (o : Obj) : Prop :=
   o.proto = proto ∧
     o.props = [] ∧
     o.code = none ∧ o.array = false ∧ o.integerView = none ∧ o.frozen = false ∧ o.regexp = none ∧ o.promise = none ∧
@@ -27,3 +31,5 @@ theorem sameShape_sameObservation (p : Option Addr) (a b : Obj) (ha : PlainShape
   simp_all [PlainShape]
 
 end CoreJS.WeakMapBoundary
+
+end

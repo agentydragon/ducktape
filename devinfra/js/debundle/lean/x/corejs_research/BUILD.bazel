@@ -486,6 +486,7 @@ lean_library(
     name = "weakmap_boundary_test_modules",
     testonly = True,
     srcs = ["CoreJSResearch/WeakMapBoundary.lean"],
+    module_system = True,
     visibility = ["//visibility:private"],
     deps = [
         "//devinfra/js/debundle/lean:corejs_host_profile",
@@ -1015,6 +1016,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_indexed_default_snapshot",
     srcs = ["CoreJSResearch/IndexedDefaultSnapshot.lean"],
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],
 )
 
