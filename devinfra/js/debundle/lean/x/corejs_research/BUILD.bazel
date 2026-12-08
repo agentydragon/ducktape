@@ -1091,6 +1091,7 @@ lean_library(
 lean_library(
     name = "corejs_call_turn",
     srcs = ["CoreJSResearch/CallTurn.lean"],
+    module_system = True,
     deps = [
         ":corejs_turn",
         "//devinfra/js/debundle/lean:corejs_eval",
