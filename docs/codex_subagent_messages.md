@@ -27,12 +27,20 @@ plaintext delivery paths, including Code Mode and collaboration function calls
 that Responses explicitly marks with an empty `encrypted_function_args` list.
 [Codex message handling][plaintext-handling] · [Plaintext marker][plaintext-marker]
 
-The encrypted path keeps the delegated text out of the ordinary local tool
-arguments, history, and transcript in readable form. That reduces plaintext
-exposure to the CLI and intermediaries relaying or recording the exchange.
-Plaintext lets the harness inspect, audit, transform, or route the message to a
-recipient that lacks OpenAI's encrypted-input support. The recipient still
-gets the message content, and its own response can disclose it.
+HTTPS protects against passive network observers. Message encryption also
+keeps the body opaque after TLS termination, including in the CLI's tool
+arguments and any traces that record the encrypted exchange. A user who
+trusts OpenAI with the content and wants to keep it out of proxy logs or
+shared local traces gets a narrower set of readers. OpenAI still processes
+the plaintext, and the recipient model can disclose it in its response.
+
+For an operator who controls the CLI and wants to audit delegation, losing
+access to the exact text is a cost. Plaintext lets the operator inspect,
+transform, or route the message to a recipient that lacks OpenAI's encrypted
+input support. The encrypted path leaves decryption under OpenAI's control.
+The public implementation write-up describes how Codex avoids recording
+plaintext task text and gives no product rationale for limiting operator
+visibility.
 [OpenAI's implementation write-up][encryption-pr] · [Plaintext support change][plaintext-pr]
 
 The public sources establish which component encrypts and which component
