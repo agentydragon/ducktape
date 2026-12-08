@@ -1,8 +1,12 @@
-import CoreJSResearch.CallTurn
-import EsmSplit.CoreJS.Eval
-import CoreJSResearch.PrimitiveAwait
-import EsmSplit.CoreJS.Scope
-import EsmSplit.CoreJS.Schedule
+module
+
+public import CoreJSResearch.CallTurn
+public import EsmSplit.CoreJS.Eval
+public import CoreJSResearch.PrimitiveAwait
+public import EsmSplit.CoreJS.Scope
+public import EsmSplit.CoreJS.Schedule
+
+@[expose] public section
 
 namespace CoreJS
 
