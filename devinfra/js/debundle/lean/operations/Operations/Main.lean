@@ -386,7 +386,7 @@ private structure KeepGoingReport where
 
 private inductive ResolvedInput where
   | placements (files : Array String)
-  | authoredSpec (config modulesRoot : String) (ownershipSubset : Option String)
+  | authoredSpec (config modulesRoot : String)
   deriving Inhabited
 
 /-- Validated resolved-mode options shared by both input paths. -/
@@ -404,20 +404,17 @@ private structure RawResolvedArgs where
   placements : Array String := #[]
   specConfig : Option String := none
   modulesRoot : Option String := none
-  ownershipSubset : Option String := none
   chunks : Array String := #[]
   excluded : Array ChunkOwner := #[]
   sequential : Bool := false
 
 private def ResolvedArgs.validate (raw : RawResolvedArgs) : Except String ResolvedArgs := do
-  if raw.ownershipSubset.isSome && raw.specConfig.isNone then
-    throw "--ownership-subset requires --spec-config"
   if raw.specConfig.isSome && !raw.placements.isEmpty then
     throw "--spec-config and --placements cannot be combined"
   let input ← match raw.specConfig with
     | some config =>
       let some modulesRoot := raw.modulesRoot | throw "--spec-config requires --modules-root"
-      pure (.authoredSpec config modulesRoot raw.ownershipSubset)
+      pure (.authoredSpec config modulesRoot)
     | none =>
       if raw.modulesRoot.isSome then throw "--modules-root requires --spec-config"
       if raw.placements.isEmpty then throw "expected --placements or --spec-config"
@@ -581,7 +578,6 @@ private def runResolved (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
 The resulting placements stay in memory throughout the matching and move path. -/
 private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out work : System.FilePath)
     (tree : AuthoredSpec.Tree) (chunkModules : List Resolved.ChunkModule) (options : ResolvedArgs)
-    (ownershipSubset : Option SelectorOutput.OwnershipSubset)
     (standIns keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (moves : IO.Ref (List Resolved.Move)) (renamed : IO.Ref (List Resolved.Rename))
     (report : IO.Ref KeepGoingReport) (refusal batchRefusal : IO.Ref (Option LogRefusal))
@@ -630,7 +626,7 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
       importOrder := priority
       chunkImports
     }
-    let resolved ← match SelectorOutput.resolveChunkWithDiagnostics input ownershipSubset with
+    let resolved ← match SelectorOutput.resolveChunkWithDiagnostics input with
       | .ok resolved => pure resolved
       | .error failure => do
         selectorFailure.set failure.selectorFailure
@@ -644,9 +640,6 @@ private partial def resolvedArgs (acc : RawResolvedArgs) : List String → Excep
   | "--placements" :: file :: rest => resolvedArgs { acc with placements := acc.placements.push file } rest
   | "--spec-config" :: file :: rest => resolvedArgs { acc with specConfig := some file } rest
   | "--modules-root" :: dir :: rest => resolvedArgs { acc with modulesRoot := some dir } rest
-  | "--ownership-subset" :: file :: rest =>
-    if acc.ownershipSubset.isSome then throw "--ownership-subset may be given only once"
-    else resolvedArgs { acc with ownershipSubset := some file } rest
   | "--chunk" :: id :: rest => resolvedArgs { acc with chunks := acc.chunks.push id } rest
   | "--exclude" :: pair :: rest =>
     match pair.splitOn "::" with
@@ -658,7 +651,7 @@ private def usage : String :=
   "usage: operations [FLAGS] SOURCE.js OPERATION.json OUT, " ++
     "operations [FLAGS] AST.json OPERATION.json, or operations [FLAGS] [--renames=on|off] " ++
     "((--placements RESOLVED.json)+ | --spec-config CONFIG.yaml --modules-root DIR) " ++
-    "(--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--ownership-subset JSON] [--sequential] ENTRY.js OUT; " ++
+    "(--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--sequential] ENTRY.js OUT; " ++
     "FLAGS are --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
       "--max-import-depth N and --reference-budget-ms N"
 
@@ -791,19 +784,9 @@ def main (args : List String)
       let renameMembers := flagged.renames.getD keepGoing
       let program ← IO.FS.withTempDir fun work => do
         match options.input with
-        | .authoredSpec config modules subsetFile => do
+        | .authoredSpec config modules => do
           let tree ← AuthoredSpec.loadTree config modules
-          let ownershipSubset ← match subsetFile with
-            | none => pure none
-            | some file => do
-              let json ← IO.ofExcept ((Lean.Json.parse (← IO.FS.readFile file)).mapError fun why => s!"{file}: {why}")
-              let subset ← IO.ofExcept (SelectorOutput.OwnershipSubset.parse json)
-              for selection in subset.modules do
-                unless tree.modules.any (fun module => module.chunk == selection.chunk &&
-                    module.canonicalPath == selection.module) do
-                  throw (IO.userError s!"ownership subset names unknown module {selection.chunk}::{selection.module}")
-              pure (some subset)
-          runAuthored promises emptyMap entry outDir work tree chunkModules options ownershipSubset standIns keepGoing
+          runAuthored promises emptyMap entry outDir work tree chunkModules options standIns keepGoing
             flagged.maxImportDepth renameMembers moves renamed kept refusal batchRefusal selectorFailure guarantees
         | .placements files => do
           let mut chunks : Array Resolved.ChunkPlacement := #[]
