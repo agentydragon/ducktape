@@ -318,6 +318,7 @@ lean_library(
 lean_library(
     name = "translate_input",
     srcs = ["EsmSplit/TranslateInput.lean"],
+    module_system = True,
     visibility = ["//devinfra/js/debundle/lean/mutants:__subpackages__"],
     deps = [
         ":estree_units",
