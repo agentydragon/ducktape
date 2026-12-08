@@ -1,7 +1,11 @@
-import EsmSplit.CoreJS.LinkedBehavior
-import EsmSplit.CoreJS.SingleModule
-import EsmSplit.CoreJS.Split
-import EsmSplit.Split
+module
+
+public import EsmSplit.CoreJS.LinkedBehavior
+public import EsmSplit.CoreJS.SingleModule
+public import EsmSplit.CoreJS.Split
+public import EsmSplit.Split
+
+@[expose] public section
 
 /-! Build-time link invariants for planner output. -/
 
@@ -197,3 +201,5 @@ theorem planned_runs_with_exports (ss : List Stmt) (bundle : EsmSplit.Bundle) (s
   exact planned_runs ss bundle spec valid footprints ordered w display fuel
 
 end CoreJS.OrderedRegion
+
+end

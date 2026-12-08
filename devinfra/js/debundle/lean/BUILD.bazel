@@ -1540,6 +1540,7 @@ lean_library(
 lean_library(
     name = "corejs_projected_order",
     srcs = ["EsmSplit/CoreJS/ProjectedOrder.lean"],
+    module_system = True,
     deps = [
         ":corejs_linked_behavior",
         ":corejs_split",
@@ -1676,6 +1677,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_order_preserving_split",
     srcs = ["EsmSplit/CoreJS/OrderPreservingSplit.lean"],
+    module_system = True,
     deps = [
         ":corejs_deployment_placement",
         ":corejs_link_world",
@@ -1689,6 +1691,7 @@ lean_library(
 lean_library(
     name = "ordered_region",
     srcs = ["EsmSplit/CoreJS/OrderedRegion.lean"],
+    module_system = True,
     deps = [
         ":corejs_linked_behavior",
         ":corejs_single_module",
@@ -1764,6 +1767,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_plan_placement",
     srcs = ["EsmSplit/CoreJS/PlanPlacement.lean"],
+    module_system = True,
     deps = [
         ":corejs_deployment_placement",
         ":corejs_split",
