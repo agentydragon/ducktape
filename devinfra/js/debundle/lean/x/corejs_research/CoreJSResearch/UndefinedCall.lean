@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Scope
+module
+
+public import EsmSplit.CoreJS.Scope
+
+@[expose] public section
 
 /-! A retained method can throw before a later capture is read. Check the
 callee and argument reads in the method's live environment. -/
@@ -70,7 +74,7 @@ theorem bind_fuel {env : Env} {s : State w} {callee : Name} {names : List Name}
     have args := arguments_fuel names reads (n + 1) (by omega)
     simp only [execStmts, execStmt, evalExpr, continueBody, directExprCall, M.bind_apply, undef, args]
 
-private def variableArguments? : (args : List Expr) →
+def variableArguments? : (args : List Expr) →
     Option ((names : List Name) × PLift (names.map Expr.var = args))
   | [] => some ⟨[], ⟨rfl⟩⟩
   | .var x :: rest => do
@@ -136,3 +140,5 @@ def methodGuard? : (body : List Stmt) → Option (MethodGuard body)
   | _ => none
 
 end CoreJS.UndefinedCall
+
+end

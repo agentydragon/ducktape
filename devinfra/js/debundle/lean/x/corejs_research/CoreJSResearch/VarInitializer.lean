@@ -1,11 +1,15 @@
-import EsmSplit.CoreJS.Eval
+module
+
+public import EsmSplit.CoreJS.Eval
+
+@[expose] public section
 
 /-! Initializers for single module-level `var` declarations. A declaration may
 read earlier bindings or its own already allocated cell. -/
 
 namespace CoreJS.VarInitializer
 
-private def scalar (earlier : List Name) (name : Name) : Expr → Bool
+def scalar (earlier : List Name) (name : Name) : Expr → Bool
   | .undef | .null | .bool _ | .num _ | .str _ => true
   | .var read => read == name || earlier.contains read
   | _ => false
@@ -28,3 +32,5 @@ theorem execute_initializer {w : World} (fuel : Nat) (env : Env) (name : Name) (
   rfl
 
 end CoreJS.VarInitializer
+
+end

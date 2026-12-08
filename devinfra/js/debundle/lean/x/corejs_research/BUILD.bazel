@@ -139,6 +139,7 @@ lean_library(
 lean_library(
     name = "corejs_array_parameter",
     srcs = ["CoreJSResearch/ArrayParameter.lean"],
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_scope",
@@ -375,6 +376,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_switch_fallthrough",
     srcs = ["CoreJSResearch/SwitchFallthrough.lean"],
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_scope"],
 )
 
@@ -1044,6 +1046,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_var_initializer",
     srcs = ["CoreJSResearch/VarInitializer.lean"],
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],
 )
 
@@ -1390,6 +1393,7 @@ lean_proof_test(
 lean_library(
     name = "undefined_call",
     srcs = ["CoreJSResearch/UndefinedCall.lean"],
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_scope"],
 )
 
