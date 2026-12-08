@@ -2381,6 +2381,7 @@ lean_proof_test(
         "CoreJS.binop_ne_strings",
         "CoreJS.evalExpr_cond",
         "CoreJS.fuel_mono",
+        "CoreJS.observations_iff_of_agree_above",
         "CoreJS.Ends.unique",
         "CoreJS.same",
         "CoreJS.runUnit_agree",

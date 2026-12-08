@@ -725,6 +725,24 @@ theorem fuel_mono {n m : Nat} {P : Program} {r : Res W Unit} (h : runProgram W d
   · exact absurd (h ▸ hf) hr
   · exact he ▸ h
 
+/-- An observation of a completed run can be compared at any common sufficient depth.
+The predicate can retain just the part of an abrupt result exposed to the host. -/
+theorem observations_iff_of_agree_above {source candidate : Program} (minimum : Nat)
+    (Q : Res W Unit → Prop) (noFuel : ¬ Q .fuel)
+    (agree : ∀ n, minimum ≤ n →
+      (Q (runProgram W display n source) ↔ Q (runProgram W display n candidate))) :
+    (∃ n, Q (runProgram W display n source)) ↔ ∃ n, Q (runProgram W display n candidate) := by
+  have above (p : Program) (n : Nat) (seen : Q (runProgram W display n p)) :
+      Q (runProgram W display (max n minimum) p) := by
+    have done : runProgram W display n p ≠ .fuel := fun h => noFuel (h ▸ seen)
+    rw [fuel_mono rfl done (Nat.le_max_left n minimum)]
+    exact seen
+  constructor
+  · rintro ⟨n, seen⟩
+    exact ⟨_, (agree _ (Nat.le_max_right n minimum)).mp (above source n seen)⟩
+  · rintro ⟨n, seen⟩
+    exact ⟨_, (agree _ (Nat.le_max_right n minimum)).mpr (above candidate n seen)⟩
+
 /-- The program ends with `r`: some bound on the depth is enough. -/
 def Ends (W : World) (display : Display) (P : Program) (r : Res W Unit) : Prop :=
   ∃ n, runProgram W display n P = r ∧ r ≠ .fuel

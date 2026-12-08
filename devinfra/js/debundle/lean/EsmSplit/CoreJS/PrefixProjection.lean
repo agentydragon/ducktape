@@ -702,27 +702,41 @@ private def stringKey? (p : Facts) (env : Env) (x : Name) : Option (Key p env (.
   guard (p.immutable c)
   key? p env (.var x)
 
-private def stringStep? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p env e) := do
+/-- A prefix discharges the lexical-cell premises of a string initializer once.
+Exact projection uses its depth to match exhaustion. Above that depth a string
+literal has the same result directly. -/
+private structure LinkedString (p : Facts) (env : Env) (e : Expr) where
+  text : JSString
+  depth : Nat
+  run : ∀ {w} n (s : State w), Holds p s →
+    evalExpr n env e s = if depth ≤ n then .ok (.str text) s else .fuel
+
+private def linkedString? (p : Facts) (env : Env) (e : Expr) : Option (LinkedString p env e) := do
   let known := fun x => (stringKey? p env x).map (fun k => JSString.text k.text)
   let a ← stringInitializer? known e
-  match depthEq : a.depth with
+  return ⟨a.text, a.depth, fun n s hs => a.run env s (fun x v hv => by
+    obtain ⟨k, _, rfl⟩ := Option.map_eq_some_iff.mp hv
+    exact k.run 0 s hs) n⟩
+
+private def LinkedString.original (a : LinkedString p env e) : ExprStep p env e :=
+  ⟨e, some (.text a.text), fun _ _ _ => rfl, by
+    intro w n s t v hs ok
+    rw [a.run n s hs] at ok
+    split at ok
+    · cases ok
+      exact ⟨Extends.refl _, fun sh h => by cases h; rfl⟩
+    · contradiction⟩
+
+private def stringStep? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p env e) := do
+  let a ← linkedString? p env e
+  match eq : a.depth with
   | 0 => none
   | depth + 1 =>
-    let replacement := paddedString depth a.text
-    have run {w} (n : Nat) (s : State w) (hs : Holds p s) :=
-      a.run env s (fun x v hv => by
-        obtain ⟨k, _, rfl⟩ := Option.map_eq_some_iff.mp hv
-        exact k.run 0 s hs) n
-    return ⟨replacement, some (.text a.text), by
+    return { a.original with
+      replacement := paddedString depth a.text
+      same := by
         intro w n s hs
-        rw [run n s hs, depthEq, evalExpr_paddedString],
-      by
-        intro w n s t v hs ok
-        rw [run n s hs] at ok
-        split at ok
-        · cases ok
-          exact ⟨Extends.refl _, fun sh h => by cases h; rfl⟩
-        · contradiction⟩
+        rw [a.run n s hs, eq, evalExpr_paddedString] }
 
 private def stringArgument (n : Nat) (env : Env) (e : Expr) : M W (List Val) := do
   let (spread, operand) := e.argument
@@ -1148,33 +1162,53 @@ private def step (limit : Nat) (p : Facts) (recordPivots : Std.HashSet Nat) : (u
           exact hs⟩
     else forgetEntries p u
 
-/-- A spread can finish before the equivalent flat literal. Both allocate
-the identical array once the slower literal has enough fuel. -/
-private def fastSpread? (limit : Nat) (p : Facts) : (u : LinkedUnit) → Option ((n : Nat) ×' Step p u n)
+/-- Lift expression equivalence above a sufficient bound through a declaration.
+Facts for following units still come from successful executions of the original. -/
+private def declAbove {id : Nat} {p : Facts} {env : Env} {kind : DeclKind} {x : Name} {e : Expr}
+    (original : Step p ⟨id, .decl kind x e, env⟩) (replacement : Expr) (minimum : Nat)
+    (same : ∀ {w} n (s : State w), Holds p s → minimum ≤ n →
+      evalExpr n env e s = evalExpr n env replacement s) :
+    Step p ⟨id, .decl kind x e, env⟩ (minimum + 1) :=
+  ⟨.decl kind x replacement, original.after, by
+    intro w n s hs enough
+    cases n with
+    | zero => omega
+    | succ n =>
+      change execStmt _ env (.decl kind x e) s = execStmt _ env (.decl kind x replacement) s
+      simp only [execDecl, M.bind_apply, same n s hs (by omega)], original.post⟩
+
+/-- Both initializer rules use unpadded literals in the sufficient-fuel pass. -/
+private def initializerAbove? (limit : Nat) (p : Facts) :
+    (u : LinkedUnit) → Option ((n : Nat) ×' Step p u n)
   | ⟨id, .decl kind x (.arr es), env⟩ => do
     guard (p.nativeIteration && variableSpread (.arr es))
     let ⟨c, ⟨lk⟩⟩ ← found? (env.vars.lookup x)
     let a ← stringArguments? p env es
-    guard (a.depth < a.values.length + 1)
-    let ⟨flat, values, depth⟩ := literalStringArgs p env a.values
+    let ⟨flat, values, _⟩ := literalStringArgs p env a.values
     let source := denseArrayStep p env a (.arr es) fun _ _ _ => rfl
     let step := declStep limit p id env kind x _ c lk source
-    return ⟨max a.depth flat.depth + 2, .decl kind x (.arr (a.values.map Expr.str)), step.after, by
+    return ⟨_, declAbove step (.arr (a.values.map Expr.str)) (max a.depth flat.depth + 1) (by
       intro w n s hs enough
+      have left : a.depth + 1 ≤ n := by omega
+      have right : flat.depth + 1 ≤ n := by omega
+      simp only [evalStringArray a s hs, evalStringArray flat s hs, left, right, ↓reduceIte, values])⟩
+  | ⟨id, .decl kind x e, env⟩ => do
+    guard (e matches .binary .add .. | .unary .toString _)
+    let a ← linkedString? p env e
+    let ⟨c, ⟨lk⟩⟩ ← found? (env.vars.lookup x)
+    let step := declStep limit p id env kind x _ c lk a.original
+    return ⟨_, declAbove step (.str a.text) (max a.depth 1) (by
+      intro w n s hs enough
+      have left : a.depth ≤ n := by omega
       cases n with
       | zero => omega
-      | succ n =>
-        have left : a.depth + 1 ≤ n := by omega
-        have right : flat.depth + 1 ≤ n := by omega
-        change execStmt _ env (.decl kind x (.arr es)) s = execStmt _ env (.decl kind x (.arr _)) s
-        simp only [execDecl, M.bind_apply, evalStringArray a s hs, evalStringArray flat s hs, left, right,
-          ↓reduceIte, values], step.post⟩
+      | succ n => simp only [a.run _ s hs, left, ↓reduceIte]; rfl)⟩
   | _ => none
 
 private def projectionStep (bounded : Bool) (limit : Nat) (p : Facts) (recordPivots : Std.HashSet Nat)
     (u : LinkedUnit) : (bound : Nat) ×' Step p u (if bounded then bound else 0) :=
   if enabled : bounded then
-    match fastSpread? limit p u with
+    match initializerAbove? limit p u with
     | some ⟨bound, checked⟩ => ⟨bound, by simpa [enabled] using checked⟩
     | none => ⟨0, by simpa using step limit p recordPivots u⟩
   else ⟨0, by simpa using step limit p recordPivots u⟩
