@@ -29,7 +29,7 @@ struct ResolvedPlacement {
     chunk_id: String,
     source_sha256: String,
     import_order: Vec<ModulePath>,
-    /// Authored `imports:` lists of owners in `import_order`, copied verbatim.
+    /// Authored `imports:` lists for owners in `import_order`; subset views project targets.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     module_imports: BTreeMap<ModulePath, Vec<ModuleImport>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -467,6 +467,57 @@ fn resolve_placements_inner(
         }
         selected.push(selection);
     }
+
+    if let Some(subset) = &subset {
+        // Qualified imports can target another chunk in this same result. Use
+        // resolved selected owners, which omit subset entries that materialize
+        // no units, instead of treating subset file membership as output
+        // existence. The requested chunks are already resolved above; compute
+        // only missing target orders from the remaining canonical results.
+        let mut selected_import_orders = selected
+            .iter()
+            .map(|placement| (placement.chunk_id.clone(), placement.import_order.clone()))
+            .collect::<BTreeMap<_, _>>();
+        let target_chunks = selected
+            .iter()
+            .flat_map(|placement| {
+                placement
+                    .module_imports
+                    .values()
+                    .flatten()
+                    .chain(placement.chunk_imports.iter().flatten())
+            })
+            .filter_map(|entry| match entry {
+                ModuleImport::Qualified { chunk, .. } => Some(chunk.clone()),
+                ModuleImport::Module { .. } | ModuleImport::Chunk { .. } => None,
+            })
+            .filter(|chunk| !selected_import_orders.contains_key(chunk))
+            .collect::<BTreeSet<_>>();
+        for chunk in target_chunks {
+            let Some(ownership) = resolved.get(&chunk) else {
+                continue;
+            };
+            let authored = spec
+                .import_order
+                .get(&chunk)
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            let added = added.get(&chunk).map(Vec::as_slice).unwrap_or_default();
+            let (placement, _) =
+                placement_view(ownership, &chunk, "", (authored, added), Some(subset))?;
+            selected_import_orders.insert(chunk, placement.import_order);
+        }
+        for placement in &mut selected {
+            let chunk = placement.chunk_id.as_str();
+            for imports in placement
+                .module_imports
+                .values_mut()
+                .chain(placement.chunk_imports.iter_mut())
+            {
+                imports.retain(|entry| keep_import(entry, chunk, &selected_import_orders));
+            }
+        }
+    }
     Ok(Resolution {
         selected,
         canonical,
@@ -612,8 +663,31 @@ fn check_import_chunks(
     Ok(())
 }
 
-/// The authored `imports:` lists of the owners `import_order` retains, copied
-/// verbatim. Owners without a list are absent: the consumer derives theirs.
+/// Whether an authored import still names a generated target in this subset.
+/// Bare chunk requests refer to original chunk files and remain valid.
+fn keep_import(
+    entry: &ModuleImport,
+    chunk: &str,
+    selected_import_orders: &BTreeMap<String, Vec<ModulePath>>,
+) -> bool {
+    let contains_owner = |chunk: &str, module: &ModulePath| {
+        selected_import_orders
+            .get(chunk)
+            .is_some_and(|owners| owners.contains(module))
+    };
+    match entry {
+        ModuleImport::Module { module } => contains_owner(chunk, module),
+        ModuleImport::Chunk { .. } => true,
+        ModuleImport::Qualified {
+            chunk: target_chunk,
+            module: target_module,
+        } => contains_owner(target_chunk, target_module),
+    }
+}
+
+/// The authored `imports:` lists of retained owners, with requests to omitted
+/// generated modules projected away. Owners without a list are absent: the
+/// consumer derives theirs.
 fn declared_imports(
     modules: Option<&BTreeMap<String, LogicalModule>>,
     import_order: &[ModulePath],

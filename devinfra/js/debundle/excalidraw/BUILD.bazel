@@ -33,7 +33,7 @@ js_library(
 # JS library makes the source files available through runfiles across packages.
 js_library(
     name = "selector_spec_inputs",
-    srcs = glob(["spec/**"]) + ["deployment_smoke_subset.json"],
+    srcs = glob(["spec/**"]),
     visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
 )
 

@@ -295,38 +295,6 @@ js_test(
     ],
 )
 
-# Exercise in-process ownership filtering against the pinned bundle.
-js_test(
-    name = "operations_resolved_selected",
-    size = "large",
-    # `ecmascript`: `constants` initializers such as `Math.PI / 12` complete normally.
-    # `import-meta-absent-env`: the esbuild bundle keeps jotai's and zustand's `import.meta.env`
-    # reads; a page sees `undefined`.
-    args = [
-        "--host-promise",
-        "ecmascript",
-        "--host-promise",
-        "import-meta-absent-env",
-    ],
-    data = [
-        "chunk_paths.mjs",
-        "//:node_modules/yaml",
-        "//devinfra/js/debundle/excalidraw:bundle",
-        "//devinfra/js/debundle/excalidraw:inputs",
-        "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
-        "//devinfra/js/debundle/lean:operations",
-    ],
-    entry_point = "operations_resolved.mjs",
-    env = {
-        "EXCALIDRAW_INPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:inputs)",
-        "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
-        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
-        "EXCALIDRAW_SPEC_FILES": "$(rootpaths //devinfra/js/debundle/excalidraw:selector_spec_inputs)",
-        "SELECT_DEPLOYMENT_SMOKE_SUBSET": "1",
-    },
-    tags = ["manual"],
-)
-
 js_test(
     name = "identity_baseline",
     size = "medium",

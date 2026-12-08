@@ -75,7 +75,7 @@ export function SandboxStatusTrigger({
     setMode(null);
   };
   return (
-    <Popover opened={mode !== null} onDismiss={dismiss} withArrow position="bottom" shadow="md">
+    <Popover opened={mode !== null} onDismiss={dismiss} position="bottom">
       <Popover.Target>
         <button
           type="button"
@@ -111,9 +111,6 @@ export function SandboxStatusTrigger({
         onPointerEnter={() => window.clearTimeout(timer.current)}
         onPointerLeave={leave}
         style={{
-          background: "var(--mantine-color-dark-7)",
-          color: "white",
-          fontSize: "var(--mantine-font-size-xs)",
           userSelect: "text",
         }}
       >

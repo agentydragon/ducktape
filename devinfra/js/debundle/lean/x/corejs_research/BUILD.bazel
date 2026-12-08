@@ -435,7 +435,10 @@ lean_library(
     name = "corejs_wrapper_linked",
     testonly = True,
     srcs = ["CoreJSResearch/WrapperLinked.lean"],
-    deps = [":corejs_wrapper_move"],
+    deps = [
+        ":corejs_wrapper_move",
+        "//devinfra/js/debundle/lean:corejs_move",
+    ],
 )
 
 lean_library(

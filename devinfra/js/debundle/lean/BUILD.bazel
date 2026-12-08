@@ -611,14 +611,21 @@ lean_library(
 )
 
 lean_library(
-    name = "corejs_move",
-    srcs = ["EsmSplit/CoreJS/Move.lean"],
+    name = "corejs_move_local",
+    srcs = ["EsmSplit/CoreJS/MoveLocal.lean"],
     module_system = True,
     deps = [
         ":corejs_frame",
         ":corejs_split",
         ":semantics",
     ],
+)
+
+lean_library(
+    name = "corejs_move",
+    srcs = ["EsmSplit/CoreJS/Move.lean"],
+    module_system = True,
+    deps = [":corejs_move_local"],
 )
 
 lean_library(
@@ -651,7 +658,8 @@ lean_library(
 lean_library(
     name = "corejs_opaque_frame",
     srcs = ["EsmSplit/CoreJS/OpaqueFrame.lean"],
-    deps = [":corejs_move"],
+    module_system = True,
+    deps = [":corejs_move_local"],
 )
 
 lean_library(
@@ -666,6 +674,7 @@ lean_library(
 lean_library(
     name = "corejs_reachability",
     srcs = ["EsmSplit/CoreJS/Reachability.lean"],
+    module_system = True,
     deps = [":corejs_opaque_frame"],
 )
 
@@ -814,6 +823,7 @@ lean_library(
 lean_library(
     name = "corejs_request_frame",
     srcs = ["EsmSplit/CoreJS/Request/Frame.lean"],
+    module_system = True,
     deps = [":corejs_reachability"],
 )
 
@@ -918,13 +928,13 @@ lean_library(
     deps = [
         ":corejs_linked_behavior",
         ":corejs_request_frame",
-        ":corejs_split",
     ],
 )
 
 lean_library(
     name = "corejs_request_allocation",
     srcs = ["EsmSplit/CoreJS/Request/Allocation.lean"],
+    module_system = True,
     deps = [":corejs_request_frame"],
 )
 
@@ -1540,11 +1550,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_sparse_projected_order",
     srcs = ["EsmSplit/CoreJS/SparseProjectedOrder.lean"],
-    deps = [
-        ":corejs_plan_placement",
-        ":corejs_split",
-        ":split",
-    ],
+    deps = [":corejs_plan_placement"],
 )
 
 lean_library(

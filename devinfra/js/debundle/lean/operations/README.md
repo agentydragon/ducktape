@@ -886,14 +886,6 @@ published. `--exclude`, `--sequential`, and `--renames` work as with resolved
 placements. Regex selectors support the syntax used by the current specs;
 other regex constructs are rejected.
 
-`--ownership-subset FILE` is available with `--spec-config`. It accepts a
-selection-only JSON object with `modules`, each containing `chunk` and
-canonical `module` paths, plus optional `bindings` and
-`anonymous_statements` arrays. Omitting either array keeps every claim of that
-kind for the module. The CLI resolves and validates the complete authored
-placement before filtering to the selected claims; unknown modules or claim
-names refuse the run. A `placements` field is accepted only when it is empty.
-
 Alternatively, the CLI can take the Rust selector resolver's ownership export
 ([format](../../docs/selector_resolution.md#exporting-resolved-ownership)):
 

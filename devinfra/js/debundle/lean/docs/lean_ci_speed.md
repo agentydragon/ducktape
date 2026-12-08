@@ -22,6 +22,14 @@ The inner critical path is a chain of Lean actions, one per module:
 Same module, same inputs, different runs: `IndexedInlinePlan` 56 s vs 323 s; `VisibleElementsModelTest`
 once 603 s. Compare chains across runs only with that noise in mind.
 
+An Operations build on 2026-12-07 had an 843 s critical path from `Scope` through
+`Move`, the opaque request frames, and `Operations.Graph` to the CLI. Lean's internal profiler on
+three modules ([invocation](https://app.buildbuddy.io/invocation/e43169eb-55e7-49d9-a4ea-4754fa5bbf8f))
+reported 72 s cumulative tactic execution in `Scope`, including repeated slow simplifications;
+`NativeRecord` spent 12.7 s in `rfl`; and `ExactLiteralMove` spent 60 s in type checking and 26 s
+in tactics, including several `cbv` calls. These are instrumented, cumulative times, not a clean
+comparison of action wall time. Profile individual declarations before rewriting proofs.
+
 ## Root cause: per-action Firecracker overhead
 
 `LinkedBehaviorExamples` compiles in 15 s on a workstation (139 % CPU), 40–135 s on RBE. In PR CI, fresh

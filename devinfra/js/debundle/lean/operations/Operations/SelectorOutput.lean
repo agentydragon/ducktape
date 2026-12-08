@@ -20,65 +20,6 @@ structure SelectorRefusal where
 
 instance : ToString SelectorRefusal := ⟨SelectorRefusal.reason⟩
 
-structure OwnershipSubsetModule where
-  chunk : String
-  /-- Canonical module path, matching `AuthoredSpec.canonicalModulePath`. -/
-  module : String
-  /-- Omission keeps every resolved member claim for this module. -/
-  bindings : Option (Array String) := none
-  /-- Omission keeps every resolved anonymous claim for this module. -/
-  anonymousStatements : Option (Array Nat) := none
-  deriving Repr, Inhabited, BEq
-
-structure OwnershipSubset where
-  modules : Array OwnershipSubsetModule
-  deriving Repr, Inhabited
-
-private def hasDuplicates {α : Type} [BEq α] (values : Array α) : Bool :=
-  values.toList.eraseDups.length != values.size
-
-private def optionalStrings (json : Json) (key : String) : Except String (Option (Array String)) := do
-  match json.getObjVal? key with
-  | .error _ => pure none
-  | .ok value => some <$> ((← value.getArr?).mapM (·.getStr?))
-
-private def optionalNats (json : Json) (key : String) : Except String (Option (Array Nat)) := do
-  match json.getObjVal? key with
-  | .error _ => pure none
-  | .ok value => some <$> ((← value.getArr?).mapM (·.getNat?))
-
-private def validateObjectKeys (json : Json) (context : String) (allowed : List String) : Except String Unit := do
-  let object ← json.getObj?
-  for (key, _) in object.toList do
-    unless allowed.contains key do throw s!"{context}: unsupported field {reprStr key}"
-
-private def parseSubsetModule (json : Json) : Except String OwnershipSubsetModule := do
-  validateObjectKeys json "ownership subset module" ["chunk", "module", "bindings", "anonymous_statements"]
-  let chunk ← json.getObjValAs? String "chunk"
-  let rawPath ← json.getObjValAs? String "module"
-  let module ← AuthoredSpec.canonicalModulePath rawPath
-  let bindings ← optionalStrings json "bindings"
-  let anonymousStatements ← optionalNats json "anonymous_statements"
-  if bindings.any hasDuplicates then throw s!"{chunk}::{module}: duplicate binding in ownership subset"
-  if anonymousStatements.any hasDuplicates then
-    throw s!"{chunk}::{module}: duplicate anonymous statement in ownership subset"
-  return { chunk, module, bindings, anonymousStatements }
-
-/-- Parse the Rust resolver's selection-only ownership subset. Fresh placements
-are rejected because this interface filters authored claims only. -/
-def OwnershipSubset.parse (json : Json) : Except String OwnershipSubset := do
-  validateObjectKeys json "ownership subset" ["modules", "placements"]
-  let modules ← json.getObjValAs? (Array Json) "modules"
-  match json.getObjVal? "placements" with
-  | .error _ => pure ()
-  | .ok (.obj placements) =>
-    unless placements.isEmpty do throw "ownership subset placements must be empty"
-  | .ok _ => throw "ownership subset placements must be an object"
-  let modules ← modules.mapM parseSubsetModule
-  if hasDuplicates (modules.map fun module => (module.chunk, module.module)) then
-    throw "duplicate module in ownership subset"
-  return { modules }
-
 private def selectorKind : SelectorCandidates.SelectorKind → Selector.Export.SelectorKind
   | .memberBinding => .binding
   | .sourceMatch => .sourceMatches
@@ -383,82 +324,6 @@ private def settleChunk (input : ChunkProgram) : Except String SettledChunk := d
     pinResults
   }
 
-private def validateSubset (candidates : ChunkCandidates) (subset : OwnershipSubset) : Except String Unit := do
-  for selection in subset.modules do
-    if selection.chunk != candidates.chunk then continue
-    unless candidates.modules.any (·.canonicalPath == selection.module) do
-      throw s!"ownership subset names unknown module {selection.chunk}::{selection.module}"
-    let knownBindings :=
-      (candidates.entities.filter (·.identity.canonicalModulePath == selection.module)).flatMap
-        (fun candidate => candidate.identity.targets.map (·.exportName)) ++
-      (candidates.pins.filter (·.canonicalModulePath == selection.module)).map (·.exportName)
-    for binding in selection.bindings.getD #[] do
-      unless knownBindings.contains binding do
-        throw s!"ownership subset names unknown binding {reprStr binding} in {selection.chunk}::{selection.module}"
-    let knownAnonymous := (candidates.entities.filter fun candidate =>
-      candidate.identity.canonicalModulePath == selection.module &&
-        candidate.identity.kind == .claimStatement).filterMap (·.identity.anonymousStatementIndex)
-    for index in selection.anonymousStatements.getD #[] do
-      unless knownAnonymous.contains index do
-        throw s!"ownership subset names unknown anonymous statement selector index {index} in {selection.chunk}::{selection.module}"
-
-private def keepsTarget (subset : OwnershipSubset) (info : Selector.Export.EntityInfo)
-    (target : Selector.Export.Target) : Bool := Id.run do
-  let some selection := subset.modules.find? fun selection =>
-    selection.chunk == info.chunk && selection.module == info.placementModule
-    | return false
-  match target.entity with
-  | .export name => return selection.bindings.all (·.contains name)
-  | .anonymousStatement index => return selection.anonymousStatements.all (·.contains index)
-
-/-- Retain only selected, settled claims. The public subset resolver validates
-the complete canonical placement before calling this filter. -/
-private def selectedResolvedTarget (subset : OwnershipSubset) (entity : Selector.Resolution.Entity)
-    (info : Selector.Export.EntityInfo) (result : Selector.Resolution.Result) :
-    Option (Selector.Resolution.Entity × Selector.Export.EntityInfo × Selector.Resolution.Result) := Id.run do
-  let decisions := Selector.Resolution.decisions entity result
-  let positions := info.targets.zipIdx.filterMap fun (target, index) =>
-    if keepsTarget subset info target then
-      match decisions[index]? with
-      | some (.resolved place _) => some (index, place)
-      | _ => none
-    else none
-  if positions.isEmpty then return none
-  let indices := positions.map Prod.fst
-  let selectedEntity := {
-    entity with
-    exports := indices.map fun index => entity.exports[index]!
-    rows := #[]
-    references := #[]
-  }
-  let selectedInfo := { info with targets := indices.map fun index => info.targets[index]! }
-  let row : Selector.Resolution.Row := { places := positions.map Prod.snd }
-  let selectedResult : Selector.Resolution.Result := .ok {
-    rows := #[row]
-    unreferencedRows := 1
-  }
-  return some (selectedEntity, selectedInfo, selectedResult)
-
-private def exportSelectedPlacement (settled : SettledChunk) (subset : OwnershipSubset) :
-    Except String Selector.Export.Placement := do
-  validateSubset settled.candidates subset
-  let mut entities := #[]
-  let mut infos := #[]
-  let mut results := #[]
-  for ((candidate, info), result) in (settled.candidates.entities.zip settled.sourceInfos).zip settled.sourceResults do
-    if let some (entity, info, result) := selectedResolvedTarget subset candidate.entity info result then
-      entities := entities.push entity
-      infos := infos.push info
-      results := results.push result
-  for ((entity, info), result) in (settled.pinEntities.zip settled.pinInfos).zip settled.pinResults do
-    if let some (entity, info, result) := selectedResolvedTarget subset entity info result then
-      entities := entities.push entity
-      infos := infos.push info
-      results := results.push result
-  Selector.Export.buildPlacement settled.candidates.chunk settled.sourceSha256
-    settled.candidates.importOrder (settled.candidates.modules.map owner)
-    settled.candidates.sourceIndex entities infos results (settled.candidates.chunkImports.map (·.map exportImport))
-
 /-- Build selector diagnostics independently from canonical placement. A
 duplicate binding claim is included as a Rust-shaped outcome row here; callers
 that need executable placement must use `resolveOutput` or `resolveChunk`,
@@ -504,27 +369,15 @@ def resolveOutput (input : ChunkProgram) : Except String Selector.Export.Output 
 /-- Resolve placement while retaining selector outcomes for the Operations
 rejection boundary. The ordinary placement APIs project this back to the
 existing reason string. -/
-def resolveChunkWithDiagnostics (input : ChunkProgram) (subset : Option OwnershipSubset := none) :
+def resolveChunkWithDiagnostics (input : ChunkProgram) :
     Except SelectorRefusal EsmSplit.Approaches.Operations.Resolved.Placement := do
   let settled ← (settleChunk input).mapError fun reason => { reason }
   rejectDuplicateBindingClaims settled |>.mapError fun reason => { reason }
-  let canonical ← exportPlacementWithDiagnostics settled
-  let placement ← match subset with
-    | none => pure canonical
-    | some subset =>
-      (exportSelectedPlacement settled subset).mapError fun reason => { reason }
-  return EsmSplit.Approaches.Operations.Resolved.Placement.fromSelector placement
+  return EsmSplit.Approaches.Operations.Resolved.Placement.fromSelector (← exportPlacementWithDiagnostics settled)
 
 /-- Return a typed placement suitable for direct move construction. -/
 def resolveChunk (input : ChunkProgram) :
     Except String EsmSplit.Approaches.Operations.Resolved.Placement :=
   (resolveChunkWithDiagnostics input).mapError (·.reason)
-
-/-- Resolve the full authored context, then expose only the claims named by a
-typed selection. This mirrors the Rust ownership-subset view while keeping the
-placement in memory and leaving ordinary `--exclude` planning semantics alone. -/
-def resolveChunkSubset (input : ChunkProgram) (subset : OwnershipSubset) :
-    Except String EsmSplit.Approaches.Operations.Resolved.Placement :=
-  (resolveChunkWithDiagnostics input (some subset)).mapError (·.reason)
 
 end EsmSplit.Approaches.Operations.SelectorOutput
