@@ -38,6 +38,26 @@ for (const padding of ["", "\n\n// 🚲\n"]) {
   assert.equal(report.completedSourceUnits, 1);
   assert.equal(report.ending, "normal");
 }
+// The page's feature guard selects the registry; a symbol key and its spelling
+// address separate properties. Exercise both the global and the read binding.
+const symbols =
+  body("", "") +
+  `
+(function () {
+  const factory = Symbol;
+  const key = typeof Symbol === "function" && typeof Symbol.for === "function" ? Symbol.for("label") : null;
+  if (typeof factory !== "function" || typeof key !== "symbol") throw 1;
+  const again = factory.for("la" + "bel");
+  if (key !== again || key === factory.for("other")) throw 2;
+  const table = { label: 1 };
+  table[key] = 2;
+  if (table[again] !== 2 || table.label !== 1) throw 3;
+})();
+`;
+native(symbols);
+const registry = run(symbols);
+assert.equal(registry.status, 0, registry.stderr);
+assert.equal(JSON.parse(registry.stdout).ending, "normal", registry.stdout);
 // Template objects are allocated before real source units, even when their
 // tagged literal appears later. They must not supply the capture location.
 const tagged = body("", "") + "\nfunction tag(parts) { return parts[0]; }\nconst label = tag`later`;";
