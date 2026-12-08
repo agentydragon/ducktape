@@ -3272,6 +3272,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_export_rows_link",
     srcs = ["EsmSplit/CoreJS/ExportRowsLink.lean"],
+    module_system = True,
     deps = [
         ":corejs_export_rows",
         ":corejs_indexed_entry_link",
