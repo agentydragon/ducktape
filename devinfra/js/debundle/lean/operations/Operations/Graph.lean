@@ -254,11 +254,13 @@ structure GraphModule where
   source : String
   nodes : Array ESTree.TopLevel
   writtenImports : Option (List String) := none
+  constructorOffsets : Option (Array Nat) := none
 
 def GraphModule.fromAST (name : String) (ast : ESTree.Program)
-    (writtenImports : Option (List String) := none) : Except String GraphModule := do
+    (writtenImports : Option (List String) := none) (constructorOffsets : Option (Array Nat) := none) :
+    Except String GraphModule := do
   let some source := ast.sourceText | throw "missing source text"
-  return { name, ast, source, nodes := ← ESTreeUnits.checkedNodes ast source, writtenImports }
+  return { name, ast, source, nodes := ← ESTreeUnits.checkedNodes ast source, writtenImports, constructorOffsets }
 
 /-- Resolve only ordinary static requests from the parsed source, with the same
 URL rules the linker will use. The host must load the source and emitted files
@@ -541,7 +543,7 @@ def GraphInput.pushStandIn (input : GraphInput) (name : String) (summary : ESTre
     let modeled ← LinkedInput.decodeFieldHelperStandIn? original file.nodes input.nextUnit.toNat
     return (file, modeled)
   let (file, original) := detailed.getD <|
-    (⟨name, { body := #[], sourceType := .module, sourceText := source }, source, #[default], none⟩, original)
+    (⟨name, { body := #[], sourceType := .module, sourceText := source }, source, #[default], none, none⟩, original)
   let next : GraphInput :=
     { input with
       files := input.files.push (file, original, []),

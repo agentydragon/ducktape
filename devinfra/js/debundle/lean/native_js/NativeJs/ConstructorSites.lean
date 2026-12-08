@@ -12,14 +12,10 @@ structure ConstructorSite where
   column : Nat
   deriving Lean.ToJson
 
-/-- Recover constructor keyword positions from this physical file. Unit numbering
-is local to the file: mapping an emitted unit back to the source is a separate
-obligation of a placement certificate. Lines and UTF-16 columns start at one. -/
-def constructorSites (source : String) : Except String (Array ConstructorSite) := do
-  let (parsed, offsets) ← parseWithConstructorOffsets source
-  let resolved ← resolve parsed
+/-- Add physical unit, line and UTF-16 column data to parser-recorded offsets. -/
+def constructorSitesFromOffsets (source : String) (units : Array ESTree.TopLevel)
+    (offsets : Array Nat) : Except String (Array ConstructorSite) := do
   if offsets.isEmpty then return #[]
-  let units ← ESTreeUnits.nodes resolved.program
   let mut unit := 0
   let mut occurrence := 0
   let mut next := 0
@@ -53,5 +49,13 @@ def constructorSites (source : String) : Except String (Array ConstructorSite) :
       column := column + width
     prevCR := c == '\r'
   throw "unconsumed constructor offsets"
+
+/-- Recover constructor keyword positions from this physical file. Unit numbering
+is local to the file: mapping an emitted unit back to the source is a separate
+obligation of a placement certificate. Lines and UTF-16 columns start at one. -/
+def constructorSites (source : String) : Except String (Array ConstructorSite) := do
+  let (parsed, offsets) ← parseWithConstructorOffsets source
+  let resolved ← resolve parsed
+  constructorSitesFromOffsets source (← ESTreeUnits.nodes resolved.program) offsets
 
 end NativeJs

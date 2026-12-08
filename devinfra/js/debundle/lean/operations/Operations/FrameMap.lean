@@ -9,9 +9,10 @@ open Lean (Json)
 open EsmSplit.ModuleFiles (OutputPart Readback)
 open CoreJS.LinkedInput (OriginalUnits)
 
-private def groupSites (text : String) : Except String (Std.HashMap Nat (Array NativeJs.ConstructorSite)) := do
+private def groupSites (sites : Except String (Array NativeJs.ConstructorSite)) :
+    Except String (Std.HashMap Nat (Array NativeJs.ConstructorSite)) := do
   let mut groups := {}
-  for site in ← NativeJs.constructorSites text do
+  for site in ← sites do
     groups := groups.insert site.unit ((groups.getD site.unit #[]).push site)
   return groups
 
@@ -52,20 +53,28 @@ def build (parts : List OutputPart) (original : OriginalUnits) (pinned : List St
     if part.verbatim then continue
     let [source] := part.programs.keys.filter pinned.contains |
       throw (IO.userError "expected one original module per changed part")
-    let sourceSites ← IO.ofExcept (groupSites part.source)
+    let sourceSiteArray := match part.constructorOffsets with
+      | some offsets => NativeJs.constructorSitesFromOffsets part.source part.sourceNodes offsets
+      | none => NativeJs.constructorSites part.source
+    let sourceSites ← IO.ofExcept (groupSites sourceSiteArray)
     let mut byId : Std.HashMap Nat (Array NativeJs.ConstructorSite) := {}
     for (localUnit, sites) in sourceSites do
       let some id := (byPath.getD source #[])[localUnit]? | throw (IO.userError "missing original unit")
       byId := byId.insert id sites
     sources := sources.push (source, digest part.source)
     for name in part.programs.keys do
-      let text ← IO.FS.readFile (readback.directory / name)
-      outputs := outputs.push (name, digest text)
-      let sites ← IO.ofExcept (groupSites text)
       let some physical := readback.files.get? name | throw (IO.userError s!"missing {name}")
+      let text ← match physical.sourceText with
+        | some text => pure text
+        | none => IO.FS.readFile (readback.directory / name)
+      outputs := outputs.push (name, digest text)
+      let physicalUnits ← IO.ofExcept (ESTreeUnits.nodes physical)
+      let siteArray := match readback.constructorOffsets.get? name with
+        | some offsets => NativeJs.constructorSitesFromOffsets text physicalUnits offsets
+        | none => NativeJs.constructorSites text
+      let sites ← IO.ofExcept (groupSites siteArray)
       let some logical := restored.get? name | throw (IO.userError s!"missing restored {name}")
       let some m := program.find name | throw (IO.userError s!"missing placement for {name}")
-      let physical ← IO.ofExcept (ESTreeUnits.nodes physical)
       let logical ← IO.ofExcept (ESTreeUnits.nodes logical)
       let slots := CoreJS.LinkedInput.executableSlots logical
       unless slots.size == m.body.length do throw (IO.userError s!"{name}: wrong executable slot count")
@@ -73,7 +82,7 @@ def build (parts : List OutputPart) (original : OriginalUnits) (pinned : List St
         let emittedSites := sites.getD slot #[]
         let toSites := byId.getD id #[]
         if emittedSites.isEmpty && toSites.isEmpty then continue
-        let (some orig, some emit, some reread) := (original.nodes[id]?, logical[slot]?, physical[slot]?) |
+        let (some orig, some emit, some reread) := (original.nodes[id]?, logical[slot]?, physicalUnits[slot]?) |
           throw (IO.userError s!"{name}: missing constructor unit {id}")
         let some origin := original.paths[id]? |
           throw (IO.userError s!"{name}: missing original constructor unit path {id}")
