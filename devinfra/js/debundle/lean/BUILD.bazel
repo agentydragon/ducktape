@@ -256,6 +256,7 @@ lean_library(
 executable_test(
     name = "estree_initializer_source_test",
     src = "InitializerSourceTest.lean",
+    module_system = True,
     deps = [
         ":estree_initializer_source",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -2757,6 +2758,7 @@ lean_proof_test(
 executable_test(
     name = "corejs_terminal_entry_names_test",
     src = "TerminalEntryNamesTest.lean",
+    module_system = True,
     deps = [
         ":split",
         "//devinfra/js/debundle/lean/x/corejs_research:corejs_terminal_entry_names",
@@ -3395,6 +3397,7 @@ test_runner(
 executable_test(
     name = "call_turn_test",
     src = "CallTurnTest.lean",
+    module_system = True,
     deps = [
         ":corejs_state_match",
         "//devinfra/js/debundle/lean/x/corejs_research:corejs_property_turn",
