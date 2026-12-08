@@ -284,17 +284,11 @@ theorem completionChecked_sound {promises : List HostPromise} {ready : State Wor
                 have rows : t.cells[c.region]? = (linkState w display ready).cells[c.region]? := by
                   rw [own]; exact ht.2.2.1
                 exact (cellAt_of_rows (s := linkState w display ready) rows).trans hc
-      obtain ⟨v, u, eval, hu⟩ := (total_completes n).1 pivot.env e
-        { t with region := pivot.id + 1 } hr ha (by omega) (sized t ht) initialized keyed
-      have keep : Extends { t with region := pivot.id + 1 } u := by
-        have k := (allocOnly_keeps n).1 pivot.env e { t with region := pivot.id + 1 }
-          { t with region := pivot.id + 1 } ha (Extends.refl _)
-        rw [eval] at k
-        exact k
-      obtain ⟨f, u', run, _⟩ := decl_finish (kind := kind) (x := x) eval hu keep
+      obtain ⟨f, u, run, _⟩ := decl_completes (kind := kind) (x := x) hr ha hn pivot.env _
+        (sized t ht) initialized keyed
         (declChecked_ready decl (t := { t with region := pivot.id + 1 }) ht.2.2.1)
       rw [hs]
-      exact ⟨f, u', run⟩
+      exact ⟨f, u, run⟩
     · obtain ⟨⟨evaluate⟩⟩ := Option.isSome_iff_exists.mp found
       obtain ⟨bound, eventually⟩ := evaluate.2
       refine ⟨bound + 1, fun w hw display n hn t ht => ?_⟩
