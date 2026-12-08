@@ -34,7 +34,6 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/timestamppb"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -48,19 +47,6 @@ type serviceTestClient struct {
 	client.WithWatch
 	policies     *identitystore.Store
 	environments *testEnvironments
-}
-
-func (c *serviceTestClient) bindingNames(t *testing.T) []string {
-	t.Helper()
-	rows, err := c.policies.Policies(t.Context(), identitystore.Binding)
-	if err != nil {
-		t.Fatal(err)
-	}
-	names := make([]string, 0, len(rows))
-	for _, row := range rows {
-		names = append(names, row.Name)
-	}
-	return names
 }
 
 type policyClients map[string]policypb.PolicyServiceClient
@@ -399,8 +385,8 @@ func TestPolicyWritesAreDeniedToCallersOutsideTheWriterAllowlist(t *testing.T) {
 				t, tc.writers,
 				testSandbox("worker", "sandbox-uid"), testIdentity("agent-worker"), policySet("base"),
 			)
-			grant := &policypb.GrantSandboxPolicyBindingRequest{SandboxNamespace: "policies", SandboxName: "worker", SandboxUid: "sandbox-uid", PolicySets: []string{"base"}}
-			if _, err := api[tc.caller].GrantSandboxPolicyBinding(testContext(t), grant); status.Code(err) != codes.PermissionDenied {
+			grant := &policypb.GrantIdentityPolicyBindingRequest{IdentityName: "agent-worker", IdentityUid: "uid-agent-worker", PolicySets: []string{"base"}}
+			if _, err := api[tc.caller].GrantIdentityPolicyBinding(testContext(t), grant); status.Code(err) != codes.PermissionDenied {
 				t.Fatalf("grant: %v", err)
 			}
 			revoke := &policypb.RevokeSandboxPolicyBindingRequest{SandboxNamespace: "policies", SandboxName: "worker", SandboxUid: "sandbox-uid", BindingName: "grant", BindingUid: "binding-uid"}
@@ -408,67 +394,6 @@ func TestPolicyWritesAreDeniedToCallersOutsideTheWriterAllowlist(t *testing.T) {
 				t.Fatalf("revoke: %v", err)
 			}
 		})
-	}
-}
-
-func TestGrantCreatesBindingForExactSandboxIncarnation(t *testing.T) {
-	api, kube := fixture(
-		t,
-		testSandbox("worker", "sandbox-uid"), testIdentity("agent-worker"), policySet("base"),
-	)
-	expiresAt := timestamppb.New(time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC))
-	created, err := api["app"].GrantSandboxPolicyBinding(testContext(t), &policypb.GrantSandboxPolicyBindingRequest{
-		SandboxNamespace: "policies", SandboxName: "worker", SandboxUid: "sandbox-uid", PolicySets: []string{"base"}, ExpiresAt: expiresAt,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	binding := created.GetBinding()
-	if binding.GetIdentity().GetNamespace() != "policies" || !strings.HasPrefix(binding.GetIdentity().GetName(), "worker-") || binding.GetIdentity().GetUid() == "" {
-		t.Fatalf("created identity = %v", binding.GetIdentity())
-	}
-	if binding.GetSpec().GetSubject().GetIdentity().GetName() != "agent-worker" || binding.GetSpec().GetSubject().GetNamespace() != "" ||
-		len(binding.GetSpec().GetPolicySets()) != 1 || binding.GetSpec().GetPolicySets()[0] != "base" ||
-		binding.GetSpec().GetExpiresAt() == nil || !binding.GetSpec().GetExpiresAt().AsTime().Equal(expiresAt.AsTime()) {
-		t.Fatalf("created binding spec = %v", binding.GetSpec())
-	}
-	owners := binding.GetOwnerReferences()
-	if len(owners) != 1 || owners[0].GetApiVersion() != sandboxapi.GroupVersion.String() || owners[0].GetKind() != sandboxapi.SandboxKind ||
-		owners[0].GetName() != "worker" || owners[0].GetUid() != "sandbox-uid" || owners[0].GetController() {
-		t.Fatalf("created binding owners = %v", owners)
-	}
-	row, err := kube.policies.Policy(t.Context(), identitystore.Binding, binding.GetIdentity().GetName())
-	if err != nil || row.UID.String() != binding.GetIdentity().GetUid() {
-		t.Fatalf("stored grant: %+v, %v", row, err)
-	}
-}
-
-func TestGrantRejectsStaleSandboxAndInvalidPolicySets(t *testing.T) {
-	api, kube := fixture(
-		t,
-		testSandbox("worker", "sandbox-current"), testIdentity("agent-worker"), policySet("base"),
-	)
-	call := func(uid string, sets ...string) error {
-		_, err := api["app"].GrantSandboxPolicyBinding(testContext(t), &policypb.GrantSandboxPolicyBindingRequest{
-			SandboxNamespace: "policies", SandboxName: "worker", SandboxUid: uid, PolicySets: sets,
-		})
-		return err
-	}
-	if err := call("sandbox-replaced", "base"); status.Code(err) != codes.NotFound {
-		t.Fatalf("stale Sandbox UID grant: %v", err)
-	}
-	if _, err := api["app"].GrantSandboxPolicyBinding(testContext(t), &policypb.GrantSandboxPolicyBindingRequest{
-		SandboxNamespace: "policies", SandboxName: "Upper", SandboxUid: "sandbox-current", PolicySets: []string{"base"},
-	}); status.Code(err) != codes.InvalidArgument {
-		t.Fatalf("grant with invalid Sandbox name: %v", err)
-	}
-	for _, sets := range [][]string{nil, {"missing"}, {"base", "base"}, {""}} {
-		if err := call("sandbox-current", sets...); status.Code(err) != codes.InvalidArgument {
-			t.Errorf("grant with PolicySets %q: %v", sets, err)
-		}
-	}
-	if names := kube.bindingNames(t); len(names) != 0 {
-		t.Fatalf("invalid grants created bindings: %v", names)
 	}
 }
 

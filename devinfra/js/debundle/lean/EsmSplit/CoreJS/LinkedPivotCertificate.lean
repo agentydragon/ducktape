@@ -32,6 +32,29 @@ private abbrev MoveEquivalent (promises : List HostPromise) (ready : State World
     RunsAgree promises ready (original pre ++ original crossed ++ [pivot.unit] ++ suffix)
       (original pre ++ [pivot.unit] ++ original crossed ++ suffix)
 
+/-- A completing pivot preserves all three observations when its read window is framed. -/
+private theorem readsAgree {promises : List HostPromise} {ready : State World.probe}
+    {pre crossed suffix : List LinkedUnit} {pivot : LinkedUnit} {reads : List Addr}
+    (localStep : ∀ w, HostPromise.Worlds promises w → ∀ n,
+      Local (pivot.id + 1) (· ∈ reads) (execStmt n pivot.env pivot.stmt : M w Flow))
+    (framed : FramedReads ready pre crossed pivot reads)
+    (region0 : ready.region = 0)
+    (done : completionChecked promises ready reads pivot = true) :
+    Agrees true promises ready (pre ++ crossed ++ [pivot] ++ suffix)
+      (pre ++ [pivot] ++ crossed ++ suffix) := by
+  obtain ⟨bound, completes⟩ := completionChecked_sound done
+  refine ⟨⟨fun w hw display n final => ?_, bound,
+    fun w hw display n hn ⟨v, out, world, view⟩ => ?_⟩,
+    fun _ => ⟨bound, fun w hw display n hn ⟨out, world, view⟩ => ?_⟩⟩
+  · obtain ⟨_, _, window, _⟩ := framed w display
+    exact checkedReads_move n final (localStep w hw n) window
+  · obtain ⟨_, _, window, hinit⟩ := framed w display
+    exact checkedReads_throw n (localStep w hw n) window region0 (hinit n)
+      (fun t ht => completes w hw display n hn t ht) v out world view
+  · obtain ⟨_, _, window, hinit⟩ := framed w display
+    exact checkedReads_stop n (localStep w hw n) window region0 (hinit n)
+      (fun t ht => completes w hw display n hn t ht) out world view
+
 /-- A checked local pivot that completes agrees on every outcome, stops included. -/
 private theorem pivotAgree {promises : List HostPromise} {ready : State World.probe}
     {pre crossed suffix : List LinkedUnit} {pivot : LinkedUnit} {A : HeapNode → Prop}
@@ -39,35 +62,10 @@ private theorem pivotAgree {promises : List HostPromise} {ready : State World.pr
     (region0 : ready.region = 0) (done : completionChecked promises ready [] pivot = true) :
     Agrees true promises ready (pre ++ crossed ++ [pivot] ++ suffix)
       (pre ++ [pivot] ++ crossed ++ suffix) := by
-  obtain ⟨bound, completes⟩ := completionChecked_sound done
-  refine ⟨⟨fun w hw display n final => keptPivot_move n final (localStep w hw n) (checks.forWorld w display),
-    bound, fun w hw display n hn v out world view => ?_⟩,
-    fun _ => ⟨bound, fun w hw display n hn out world view => ?_⟩⟩
-  · exact checkedReads_throw n (Local.of_false (localStep w hw n))
-      ((⟨checks.forWorld w display, fun _ h => by simp at h⟩ : CheckedReads _ _ _ _ [] _).window)
-      region0 (fun _ _ _ h => by simp at h) (fun t ht => completes w hw display n hn t ht) v out world view
-  · exact checkedReads_stop n (Local.of_false (localStep w hw n))
-      ((⟨checks.forWorld w display, fun _ h => by simp at h⟩ : CheckedReads _ _ _ _ [] _).window)
-      region0 (fun _ _ _ h => by simp at h) (fun t ht => completes w hw display n hn t ht) out world view
-
-/-- A checked reading pivot that completes agrees on every outcome. -/
-private theorem readsAgree {promises : List HostPromise} {ready : State World.probe}
-    {pre crossed suffix : List LinkedUnit} {pivot : LinkedUnit}
-    (reads : ReadsLocal pivot) (checks : FramedReads ready pre crossed pivot) (region0 : ready.region = 0)
-    (done : completionChecked promises ready (foreignReads pivot) pivot = true) :
-    Agrees true promises ready (pre ++ crossed ++ [pivot] ++ suffix)
-      (pre ++ [pivot] ++ crossed ++ suffix) := by
-  obtain ⟨bound, completes⟩ := completionChecked_sound done
-  refine ⟨⟨fun w _ display n final => ?_, bound, fun w hw display n hn v out world view => ?_⟩,
-    fun _ => ⟨bound, fun w hw display n hn out world view => ?_⟩⟩
-  · obtain ⟨_, _, window, _⟩ := checks w display
-    exact checkedReads_move n final (reads w n) window
-  · obtain ⟨_, _, window, init⟩ := checks w display
-    exact checkedReads_throw n (reads w n) window region0 (init n)
-      (fun t ht => completes w hw display n hn t ht) v out world view
-  · obtain ⟨_, _, window, init⟩ := checks w display
-    exact checkedReads_stop n (reads w n) window region0 (init n)
-      (fun t ht => completes w hw display n hn t ht) out world view
+  apply readsAgree (reads := []) (fun w hw n => Local.of_false (localStep w hw n)) _ region0 done
+  intro w display
+  let empty : CheckedReads _ _ _ _ [] _ := ⟨checks.forWorld w display, fun _ h => by simp at h⟩
+  exact ⟨_, _, empty.window, fun _ _ _ _ h => by simp at h⟩
 
 /-- An inert pivot leaves every reset state as it is. -/
 private theorem inertAgree {promises : List HostPromise} {ready : State World.probe}
@@ -75,8 +73,8 @@ private theorem inertAgree {promises : List HostPromise} {ready : State World.pr
     (region0 : ready.region = 0) :
     Agrees true promises ready (pre ++ crossed ++ [pivot] ++ suffix)
       (pre ++ [pivot] ++ crossed ++ suffix) := by
-  refine ⟨⟨fun w hw display n final => ?_, 1, fun w hw display n hn v out world view => ?_⟩,
-    fun _ => ⟨1, fun w hw display n hn out world view => ?_⟩⟩
+  refine ⟨⟨fun w hw display n final => ?_, 1, fun w hw display n hn ⟨v, out, world, view⟩ => ?_⟩,
+    fun _ => ⟨1, fun w hw display n hn ⟨out, world, view⟩ => ?_⟩⟩
   · apply Iff.symm
     apply
       runUnits_pivot n _ _ _ pivot (fun _ => True) _ _ (fun _ _ => trivial)
@@ -163,7 +161,7 @@ private theorem rotateAgree {promises : List HostPromise} {ready : State World.p
       runUnits n pre (linkState w display ready) = .ok () t → OwnCells ready u t) :
     RunsAgree promises ready (pre ++ [b] ++ group ++ suffix) (pre ++ group ++ [b] ++ suffix) := by
   refine ⟨fun w hw display n final => rotateLocal n _ final pre group suffix b (hb w hw n)
-    (locals w hw n), 0, fun w hw display n _ v out world view => ?_⟩
+    (locals w hw n), 0, fun w hw display n _ ⟨v, out, world, view⟩ => ?_⟩
   have perm : ∀ u, u ∈ group ++ [b] ↔ u ∈ b :: group := fun u => by simp [or_comm]
   have allLocal : ∀ u ∈ b :: group, PivotLocal w n u := by
     intro u hu
@@ -244,7 +242,7 @@ private theorem rotateStops {promises : List HostPromise} {ready : State World.p
       t.region = 0 ∧ ∀ u ∈ b :: group, t.heap[u.id + 1]? = (linkState w display ready).heap[u.id + 1]? ∧
         t.cells[u.id + 1]? = (linkState w display ready).cells[u.id + 1]?) :
     StopsAgree promises ready (pre ++ [b] ++ group ++ suffix) (pre ++ group ++ [b] ++ suffix) := by
-  refine ⟨bound, fun w hw display n hn out world view => ?_⟩
+  refine ⟨bound, fun w hw display n hn ⟨out, world, view⟩ => ?_⟩
   have perm : ∀ u, u ∈ group ++ [b] ↔ u ∈ b :: group := fun u => by simp [or_comm]
   have allLocal : ∀ u ∈ b :: group, PivotLocal w n u := by
     intro u hu
@@ -578,7 +576,7 @@ private def checkDirectMove (promises : List HostPromise) (ready : State World.p
           some (PLift.up h) else none) | throw notCompleted
       return ⟨by
           simpa only [List.map_append, List.map_cons, List.map_nil] using
-            readsAgree (suffix := original suffix) reads checks.down region0 done⟩
+            readsAgree (suffix := original suffix) (fun w _ n => reads w n) checks.down region0 done⟩
     | none =>
       throw
         (.coded (.nonLocalAllocation pivot.unit.id) s!"unit {pivot.unit.id} is not a local allocating declaration")
@@ -1120,12 +1118,12 @@ private def finishProjected {promises : List HostPromise} {source candidate : Pr
   · intro w hw display v out world view
     obtain ⟨minimum, thrown⟩ := middle.1.2
     exact bridge hw display (fun r => ∃ t, r = .throw v t ∧ t.out = out ∧ t.world = world ∧ View t v = view)
-      (by simp) minimum fun n enough => thrown w hw display n enough v out world view
+      (by simp) minimum fun n enough => thrown w hw display n enough ⟨v, out, world, view⟩
   · intro enabled w hw display out world view
     obtain ⟨minimum, stopped⟩ := middle.2 enabled
     exact bridge hw display
       (fun r => ∃ why t, r = .unknown why t ∧ t.out = out ∧ t.world = world ∧ View t .undef = view)
-      (by simp) minimum fun n enough => stopped w hw display n enough out world view
+      (by simp) minimum fun n enough => stopped w hw display n enough ⟨out, world, view⟩
 
 /-- Check the complete linked schedules. Callers checking additional public
 interfaces can use the same linker witnesses. -/

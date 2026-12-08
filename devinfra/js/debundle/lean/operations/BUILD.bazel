@@ -902,6 +902,22 @@ js_test(
 )
 
 js_test(
+    name = "factor_initializer_test",
+    data = [
+        "fixtures/factor_initializer/config.yaml",
+        "fixtures/factor_initializer/main.js",
+        "fixtures/factor_initializer/modules/logic/logic.yaml",
+        "fixtures/factor_initializer/plan.yaml",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "factor_initializer_test.mjs",
+    env = {
+        "CONFIG": "$(rootpath fixtures/factor_initializer/config.yaml)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
+)
+
+js_test(
     name = "selector_refusal_test",
     data = [
         "fixtures/selector_refusal/ambiguous/config.yaml",
@@ -1009,6 +1025,33 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_initializer_output",
+    testonly = False,
+    srcs = ["Operations/InitializerOutput.lean"],
+    deps = [
+        ":operations_graph",
+        ":operations_rename",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
+        "//devinfra/js/debundle/lean:corejs_link_world",
+        "//devinfra/js/debundle/lean:corejs_linked_initializer",
+        "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_syntax_match",
+        "//devinfra/js/debundle/lean:estree_units",
+        "//devinfra/js/debundle/lean/native_js:resolve",
+    ],
+)
+
+executable_test(
+    name = "operations_initializer_output_test",
+    src = "Operations/InitializerOutputTest.lean",
+    deps = [
+        ":operations_graph",
+        ":operations_initializer_output",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+lean_library(
     name = "operations_graph_trace",
     testonly = False,
     srcs = ["Operations/GraphTrace.lean"],
@@ -1060,6 +1103,15 @@ lean_library(
     ],
 )
 
+executable_test(
+    name = "frame_map_import_test",
+    src = "Operations/FrameMapImportTest.lean",
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean/native_js:parser",
+    ],
+)
+
 lean_library(
     name = "operations_frame_map",
     testonly = False,
@@ -1074,6 +1126,20 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_initializer_publication",
+    testonly = False,
+    srcs = ["Operations/InitializerPublication.lean"],
+    deps = [
+        ":operations_initializer_output",
+        ":operations_initializer_plan",
+        "//devinfra/js/debundle/lean:corejs_terminal_initializer",
+        "//devinfra/js/debundle/lean:estree_initializer_modules",
+        "//devinfra/js/debundle/lean:module_path",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+lean_library(
     name = "operations_main",
     testonly = False,
     srcs = ["Operations/Main.lean"],
@@ -1081,6 +1147,7 @@ lean_library(
         ":operations_discover",
         ":operations_frame_map",
         ":operations_graph",
+        ":operations_initializer_publication",
         ":operations_move",
         ":operations_reference",
         ":operations_resolved",
@@ -1229,6 +1296,25 @@ executable_test(
     deps = [
         ":operations_selector_output",
         "//devinfra/js/debundle/lean/native_js:parser",
+    ],
+)
+
+lean_library(
+    name = "operations_initializer_plan",
+    testonly = False,
+    srcs = ["Operations/InitializerPlan.lean"],
+    deps = [
+        ":operations_selector_output",
+        "//devinfra/js/debundle/lean/native_js:parser",
+    ],
+)
+
+executable_test(
+    name = "operations_initializer_plan_test",
+    src = "Operations/InitializerPlanTest.lean",
+    deps = [
+        ":operations_initializer_plan",
+        "//devinfra/js/debundle/lean:estree_output_check",
     ],
 )
 

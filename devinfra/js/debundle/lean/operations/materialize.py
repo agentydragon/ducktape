@@ -29,6 +29,7 @@ def main() -> None:
     parser.add_argument("--source-aliases", type=Path)
     parser.add_argument("--host-promise", action="append", default=[])
     parser.add_argument("--renames", choices=("on", "off"), required=True)
+    parser.add_argument("--factor-initializer", type=Path)
     parser.add_argument("--frame-map", action="store_true")
     parser.add_argument("--keep-going", action="store_true")
     args = parser.parse_args()
@@ -41,6 +42,8 @@ def main() -> None:
     for promise in args.host_promise:
         command.extend(["--host-promise", promise])
     command.extend(["--spec-config", str(args.config), "--modules-root", str(args.modules_root)])
+    if args.factor_initializer:
+        command.extend(["--factor-initializer", str(args.factor_initializer)])
     aliases = source_aliases(args.source_aliases)
     for chunk, path in args.chunk:
         command.extend(["--chunk", f"{chunk}={aliases.get(path, path)}"])

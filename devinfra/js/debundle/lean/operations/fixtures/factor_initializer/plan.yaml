@@ -1,0 +1,5 @@
+chunk: main
+owner: logic
+helper: initialize
+match: "var selected = make();"
+binding: selected

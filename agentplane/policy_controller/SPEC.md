@@ -67,16 +67,13 @@ Crossplane declaration with a new UID.
   appears. It touches only native bindings carrying its label and its own policy namespace, so
   several Agentplane instances' controllers share a cluster.
 
-`PolicyService.GrantSandboxPolicyBinding` and `RevokeSandboxPolicyBinding` are the operator write
-boundary. `writer_services` lists the exact service SPIFFE IDs allowed to write;
+New operator grants use `GrantIdentityPolicyBinding`. The legacy `RevokeSandboxPolicyBinding`
+method remains available to revoke existing Sandbox-owned grants. `writer_services` lists the exact service SPIFFE IDs allowed to write;
 an empty list denies writes. `reader_services` independently lists the exact service SPIFFE IDs
 for the policy read methods. Neither role implies the other, and both require the gRPC listener to
 verify clients with `grpc_tls.client_ca_file`. Bearers, workload SVIDs and delegation envelopes
 are refused. A service certificate proves only its listed service
-identity. Grant requires the exact live Sandbox UID, its live acting Identity and existing unique
-PolicySet names. The binding names that Identity as its subject and the Sandbox UID as its sole,
-non-controller owner. Other workloads acting as that Identity share the grant. Grant verifies the
-Identity UID in the transaction that creates the binding. Revoke requires the Sandbox UID and the
+identity. Revoke requires the Sandbox UID and the
 binding's observed UID. The binding must belong to that Sandbox incarnation and name its acting
 Identity. Revoke refuses Flux-managed bindings. The delete checks the record UID and revision.
 
@@ -169,12 +166,6 @@ That refusal is `FAILED_PRECONDITION` with a `PreconditionFailure` violation per
 (type `PolicyBinding`, subject its name) and per credential (type `WorkloadCredential`, subject
 `namespace/name`). The check is advisory; a reference created between the read and the delete is
 not fenced.
-
-The Sandbox read is a call separate from the database write. Grant rereads the
-Sandbox after the write and attempts UID-guarded cleanup if the Sandbox was replaced, rebound or
-its Identity changed. This detects a race after the write; it is not an atomic fence. The Sandbox
-owner reference governs cleanup; a direct Identity grant uses the `identity-uid` label and pins the
-UID at insert.
 
 ## Kubernetes account intent
 

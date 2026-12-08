@@ -106,73 +106,45 @@ theorem KeptPivot.prefix {ready : State W} {pre crossed pivot A}
       KeptPivot.prefix checks us (fun v hv => mem v (List.mem_cons_of_mem _ hv)) mid t access' tail
     exact ⟨access'', heap'.trans heap, cells'.trans cells, fun _ => region' region⟩
 
+/-- A unit returns to the root region on success. Each stateful outcome keeps the frame. -/
+private theorem KeptPivot.stepAccessible {ready : State W} {pre crossed pivot A}
+    (checks : KeptPivot ready pre crossed pivot A) {n : Nat} {u : LinkedUnit}
+    (hu : u ∈ pre ++ crossed) {s : State W} (access : Access [] A s) :
+    Res.Accessible (unitStep n u s) [] A (FlowSafe A) := by
+  have framed := (checks.frame n hu).accessible _ (Access.withRegion access (u.id + 1)) (checks.runs hu)
+  rw [unitStep, runUnit, inRegion_result]
+  cases h : execStmt n u.env u.stmt { s with region := u.id + 1 } <;> rw [h] at framed <;> try exact framed
+  exact ⟨framed.1, Access.withRegion framed.2 0⟩
+
+private theorem KeptPivot.scheduleAccessible {ready : State W} {pre crossed pivot A}
+    (checks : KeptPivot ready pre crossed pivot A) {n : Nat} :
+    ∀ us : List LinkedUnit, (∀ u ∈ us, u ∈ pre ++ crossed) → ∀ s : State W, Access [] A s →
+      Res.Accessible (runUnits n us s) [] A (fun _ => True)
+  | [], _, _, access => ⟨trivial, access⟩
+  | u :: us, mem, s, access => by
+    have framed := checks.stepAccessible (n := n) (mem u List.mem_cons_self) access
+    rw [runUnits_cons_apply]
+    cases h : unitStep n u s <;> rw [h] at framed <;> try exact framed
+    exact checks.scheduleAccessible us (fun x hx => mem x (List.mem_cons_of_mem _ hx)) _ framed.2
+
 /-- Window units that throw keep the envelope and throw a value inside it. -/
 theorem KeptPivot.throw {ready : State W} {pre crossed pivot A}
     (checks : KeptPivot ready pre crossed pivot A) {n : Nat} :
     ∀ us : List LinkedUnit, (∀ u ∈ us, u ∈ pre ++ crossed) → ∀ (s t : State W) (v : Val),
-      Access [] A s → runUnits n us s = .throw v t → Access [] A t ∧ SafeVal A v
-  | [], _, _, _, _, _, run => by cases run
-  | u :: us, mem, s, t, v, access, run => by
-    have hu := mem u List.mem_cons_self
-    rw [runUnits_cons_apply] at run
-    cases h : unitStep n u s with
-    | ok f t1 =>
-      rw [h] at run
-      exact KeptPivot.throw checks us (fun x hx => mem x (List.mem_cons_of_mem _ hx)) t1 t v
-        (checks.step hu access h).1 run
-    | throw v' t' =>
-      rw [h] at run
-      cases run
-      have hp := (checks.frame n hu).accessible _ (Access.withRegion access (u.id + 1))
-        (checks.runs hu)
-      unfold unitStep runUnit at h
-      rw [inRegion_result] at h
-      cases h' : execStmt n u.env u.stmt { s with region := u.id + 1 } with
-      | throw v'' t'' =>
-        rw [h'] at h hp
-        cases h
-        exact ⟨hp.2, hp.1⟩
-      | ok _ _ => rw [h'] at h; cases h
-      | unknown _ _ => rw [h'] at h; cases h
-      | fuel => rw [h'] at h; cases h
-      | violated _ => rw [h'] at h; cases h
-    | unknown _ _ => rw [h] at run; cases run
-    | fuel => rw [h] at run; cases run
-    | violated _ => rw [h] at run; cases run
+      Access [] A s → runUnits n us s = .throw v t → Access [] A t ∧ SafeVal A v := by
+  intro us mem s t v access run
+  have h := checks.scheduleAccessible (n := n) us mem s access
+  rw [run] at h
+  exact ⟨h.2, h.1⟩
 
 /-- Window units that stop keep the envelope. -/
 theorem KeptPivot.stop {ready : State W} {pre crossed pivot A}
     (checks : KeptPivot ready pre crossed pivot A) {n : Nat} :
     ∀ us : List LinkedUnit, (∀ u ∈ us, u ∈ pre ++ crossed) → ∀ (s t : State W) (why : UnknownReason),
-      Access [] A s → runUnits n us s = .unknown why t → Access [] A t
-  | [], _, _, _, _, _, run => by cases run
-  | u :: us, mem, s, t, why, access, run => by
-    have hu := mem u List.mem_cons_self
-    rw [runUnits_cons_apply] at run
-    cases h : unitStep n u s with
-    | ok f t1 =>
-      rw [h] at run
-      exact KeptPivot.stop checks us (fun x hx => mem x (List.mem_cons_of_mem _ hx)) t1 t why
-        (checks.step hu access h).1 run
-    | unknown why' t' =>
-      rw [h] at run
-      cases run
-      have hp := (checks.frame n hu).accessible _ (Access.withRegion access (u.id + 1))
-        (checks.runs hu)
-      unfold unitStep runUnit at h
-      rw [inRegion_result] at h
-      cases h' : execStmt n u.env u.stmt { s with region := u.id + 1 } with
-      | unknown _ t'' =>
-        rw [h'] at h hp
-        cases h
-        exact hp
-      | ok _ _ => rw [h'] at h; cases h
-      | throw _ _ => rw [h'] at h; cases h
-      | fuel => rw [h'] at h; cases h
-      | violated _ => rw [h'] at h; cases h
-    | throw _ _ => rw [h] at run; cases run
-    | fuel => rw [h] at run; cases run
-    | violated _ => rw [h] at run; cases run
+      Access [] A s → runUnits n us s = .unknown why t → Access [] A t := by
+  intro us mem s t why access run
+  have h := checks.scheduleAccessible (n := n) us mem s access
+  rwa [run] at h
 
 /-- **Unreachable observers, normal completion.** Rows outside the envelope may
 point into the pivot's region; the window never reaches them. -/

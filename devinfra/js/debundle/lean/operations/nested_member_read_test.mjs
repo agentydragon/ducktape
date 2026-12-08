@@ -221,6 +221,26 @@ test("a nested own read crosses a host call isolated from the table", () => {
   assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);
 });
 
+const computedTable = "const table = { first: '__proto__', second: 'two' };";
+const keyIndex = "const index = { [table.first]: 'first', [table.second]: 'second' };";
+
+test("keep record facts through a retained object with computed own string keys", () => {
+  const source = `${computedTable} ${keyIndex} report(0); ${readRows} export { index };`;
+  const { entry, operation, out } = stageMove(source, [0, 3]);
+  assert.equal(run([entry, operation, out], 0).status, "accepted");
+  const original = observeModule(entry, host);
+  assert.deepEqual(original, {
+    output: "[0]\n",
+    exports: { index: { ["__proto__"]: "first", two: "second" }, rows: [["__proto__"], ["two"]] },
+  });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);
+});
+
+test("refuse computed keys after a write invalidates the own string fact", () => {
+  const source = `${computedTable} report(0); table.first = 'changed'; ${keyIndex} export { index };`;
+  assert.equal(checkMove(source, [0, 3], 1).status, "rejected");
+});
+
 test("a hoisted reader outside the host call's reach does not invalidate the table fact", () => {
   const source = `function describe() { return table.first; } ${flatTable} report(0); ${readRows}`;
   const { entry, operation, out } = stageMove(source, [1, 3]);

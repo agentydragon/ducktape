@@ -218,7 +218,7 @@ func (s *Service) RevokeIdentityPolicyBinding(ctx context.Context, request *poli
 	if binding.Labels[policyapi.IdentityUIDLabel] != identity.UID || binding.Spec.Subject.Identity == nil || binding.Spec.Subject.Identity.Name != identity.Name || len(binding.OwnerReferences) != 0 {
 		return nil, status.Error(codes.Aborted, "PolicyBinding is not owned by this Identity")
 	}
-	if err := s.removeBinding(ctx, binding, true); err != nil {
+	if err := s.removeBinding(ctx, binding); err != nil {
 		return nil, err
 	}
 	return &policypb.RevokeIdentityPolicyBindingResponse{}, nil

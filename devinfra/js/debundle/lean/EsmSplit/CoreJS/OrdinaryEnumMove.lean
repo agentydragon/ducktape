@@ -243,8 +243,8 @@ theorem Site.agrees (p : Site) {promises : List HostPromise} {ready : State Worl
     window p (checks.forWorld w display) region initial n (preserve w hw n)
   have linkedRows (w : World) (display : Display) : p.LinkedRows (linkState w display ready) :=
     ⟨rows.heap, rows.cells, rows.undef⟩
-  refine ⟨⟨fun w hw display n final => ?_, p.body.depth + 5, fun w hw display n high v out world view => ?_⟩,
-    fun _ => ⟨p.body.depth + 5, fun w hw display n high out world view => ?_⟩⟩
+  refine ⟨⟨fun w hw display n final => ?_, p.body.depth + 5, fun w hw display n high ⟨v, out, world, view⟩ => ?_⟩,
+    fun _ => ⟨p.body.depth + 5, fun w hw display n high ⟨out, world, view⟩ => ?_⟩⟩
   · let Q := win w hw display n
     exact (runUnits_pivot n pre crossed suffix p.unit _ _ final Q.start Q.keep (Q.comm (linkedRows w display))).symm
   · let Q := win w hw display n

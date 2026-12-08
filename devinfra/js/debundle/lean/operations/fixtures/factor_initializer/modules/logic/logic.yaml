@@ -1,0 +1,3 @@
+source_matches:
+  - match: "var factory = () => 42;"
+    bindings: [factory]

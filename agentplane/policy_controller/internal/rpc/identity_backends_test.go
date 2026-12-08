@@ -379,27 +379,6 @@ func TestOwnedBindingsFollowTheirIdentity(t *testing.T) {
 	})
 }
 
-func TestSandboxGrantResolvesItsIdentity(t *testing.T) {
-	withDatabase(t, func(t *testing.T, f *backendFixture) {
-		identity := f.create(t, "agent-worker")
-		sandbox := &sandboxRecord{namespace: policyNS, name: "worker", uid: "sandbox-uid", identity: "agent-worker"}
-		f.environments.record(sandbox)
-		granted, err := f.app.GrantSandboxPolicyBinding(testContext(t), &policypb.GrantSandboxPolicyBindingRequest{
-			SandboxNamespace: policyNS, SandboxName: "worker", SandboxUid: sandbox.uid, PolicySets: []string{"base"},
-		})
-		if err != nil || granted.GetBinding().GetSpec().GetSubject().GetIdentity().GetName() != identity.GetIdentity().GetName() {
-			t.Fatalf("grant = %v, %v", granted, err)
-		}
-		// The Sandbox's grant names the Identity without owning it, so the Identity is not deletable until it is revoked.
-		removePolicy(t, f.store, identitystore.Binding, granted.GetBinding().GetIdentity().GetName())
-		f.deleteIdentity(t, identity)
-		_, err = f.app.GrantSandboxPolicyBinding(testContext(t), &policypb.GrantSandboxPolicyBindingRequest{
-			SandboxNamespace: policyNS, SandboxName: "worker", SandboxUid: sandbox.uid, PolicySets: []string{"base"},
-		})
-		wantCode(t, "grant after the Identity was deleted", err, codes.FailedPrecondition)
-	})
-}
-
 // The Crossplane provider owns no special RPCs: it reads, creates and deletes as every writer does.
 func TestProviderRecordLifecycleUsesOrdinaryRPCs(t *testing.T) {
 	withDatabase(t, func(t *testing.T, f *backendFixture) {
