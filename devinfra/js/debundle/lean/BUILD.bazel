@@ -244,6 +244,17 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "estree_initializer_modules",
+    srcs = ["EsmSplit/ESTree/InitializerModules.lean"],
+    deps = [
+        ":estree_initializer_source",
+        ":estree_output_check",
+        ":estree_source",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
 executable_test(
     name = "estree_initializer_source_test",
     src = "InitializerSourceTest.lean",

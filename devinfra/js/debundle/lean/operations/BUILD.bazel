@@ -902,6 +902,22 @@ js_test(
 )
 
 js_test(
+    name = "factor_initializer_test",
+    data = [
+        "fixtures/factor_initializer/config.yaml",
+        "fixtures/factor_initializer/main.js",
+        "fixtures/factor_initializer/modules/logic/logic.yaml",
+        "fixtures/factor_initializer/plan.yaml",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "factor_initializer_test.mjs",
+    env = {
+        "CONFIG": "$(rootpath fixtures/factor_initializer/config.yaml)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
+)
+
+js_test(
     name = "selector_refusal_test",
     data = [
         "fixtures/selector_refusal/ambiguous/config.yaml",
@@ -1101,6 +1117,20 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_initializer_publication",
+    testonly = False,
+    srcs = ["Operations/InitializerPublication.lean"],
+    deps = [
+        ":operations_initializer_output",
+        ":operations_initializer_plan",
+        "//devinfra/js/debundle/lean:corejs_terminal_initializer",
+        "//devinfra/js/debundle/lean:estree_initializer_modules",
+        "//devinfra/js/debundle/lean:module_path",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+lean_library(
     name = "operations_main",
     testonly = False,
     srcs = ["Operations/Main.lean"],
@@ -1108,6 +1138,7 @@ lean_library(
         ":operations_discover",
         ":operations_frame_map",
         ":operations_graph",
+        ":operations_initializer_publication",
         ":operations_move",
         ":operations_reference",
         ":operations_resolved",
@@ -1256,6 +1287,25 @@ executable_test(
     deps = [
         ":operations_selector_output",
         "//devinfra/js/debundle/lean/native_js:parser",
+    ],
+)
+
+lean_library(
+    name = "operations_initializer_plan",
+    testonly = False,
+    srcs = ["Operations/InitializerPlan.lean"],
+    deps = [
+        ":operations_selector_output",
+        "//devinfra/js/debundle/lean/native_js:parser",
+    ],
+)
+
+executable_test(
+    name = "operations_initializer_plan_test",
+    src = "Operations/InitializerPlanTest.lean",
+    deps = [
+        ":operations_initializer_plan",
+        "//devinfra/js/debundle/lean:estree_output_check",
     ],
 )
 

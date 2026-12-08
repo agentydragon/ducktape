@@ -377,7 +377,8 @@ private def stageModule (stage : System.FilePath) (name text : String) : IO Unit
 /-- Verify every staged module before publishing the directory by rename. -/
 def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FilePath)
     (checkOnly timings : Bool) (check : Readback → IO (Except CertificationRefusal α))
-    (checkPhase : Option String := none) (preferNative := false) (nativePrinter := false) :
+    (checkPhase : Option String := none) (preferNative := false) (nativePrinter := false)
+    (finalizeStage : System.FilePath → IO Unit := fun _ => pure ()) :
     IO (Except CertificationRefusal α) := do
   let names := parts.flatMap (·.programs.keys)
   IO.ofExcept (EsmSplit.validateModulePaths names)
@@ -460,6 +461,7 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
     let result ← verify stage
     if result.isOk then
       timePhase timings "output_publication" fun _ => do
+        finalizeStage stage
         IO.FS.rename stage out
         promoted.set true
     return result
