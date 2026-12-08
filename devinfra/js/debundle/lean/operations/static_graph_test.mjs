@@ -235,13 +235,13 @@ test("a standalone input keeps the logical entry name from its operation", () =>
   const requests = JSON.parse(readFileSync(path.join(input, "operations.json")));
   writeFileSync(path.join(input, "operations.json"), JSON.stringify([requests[0]]));
   const out = path.join(tmp, "emitted-singleton");
-  const result = split(input, out, "lib/provider.mjs");
+  const result = split(input, out, "lib/provider.mjs", ["--placement-only"]);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.deepEqual(JSON.parse(result.stdout).modules.sort(), ["lib/provider.mjs", "shared/next-value.mjs"]);
 });
 
 for (const [name, request, refusal] of [
-  ["missing", "./missing.js", /ENOENT.*missing.js/],
+  ["missing", "./missing.js", /no such file or directory.*file: .*missing\.js/s],
   ["bare", "node:fs", /expected a relative module request/],
   ["file-url", "file:///outside.mjs", /expected a relative module request/],
   ["outside", "../outside.js", /import leaves the module tree/],
