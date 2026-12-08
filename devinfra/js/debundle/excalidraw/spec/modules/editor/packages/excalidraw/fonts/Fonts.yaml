@@ -1,0 +1,12 @@
+# Upstream: packages/excalidraw/fonts/Fonts.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE,
+        getVerticalOffset = (fontFamily, fontSize, lineHeightPx) => {
+          let { unitsPerEm: unitsPerEm, ascender: ascender, descender: descender } = EXPR,
+            scale = fontSize / unitsPerEm,
+            leading = (lineHeightPx - scale * ascender + scale * descender) / 2;
+          return scale * ascender + leading;
+        },
+        DECLARATORS_AFTER;
+    bindings: [getVerticalOffset]

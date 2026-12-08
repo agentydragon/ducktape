@@ -133,6 +133,7 @@ import_order:
     - packages/excalidraw/element/sizehelpers
     - packages/excalidraw/element/index
     - packages/excalidraw/data/encode
+    - packages/excalidraw/fonts/fonts
   main:
     - vendor/react-dom/cjs/react-dom.production
     - vendor/react-dom/index

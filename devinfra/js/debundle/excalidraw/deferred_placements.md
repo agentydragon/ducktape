@@ -151,7 +151,7 @@ The decoder's former Pako prerequisite is now placed. Adding both decoding helpe
 | `packages/excalidraw/element/collision.yaml`           | Units 1152, 1155 and 1156 placed. The bounds-cache trial still refuses `hitElementBoundingBox` (1154) through `getElementBounds` (1264). |
 | `packages/excalidraw/element/cropElement.yaml`         | `getFlipAdjustedCropPosition` placed. `recomputeOrigin` needs `getResizedElementAbsoluteCoords` (1267).                                  |
 | `packages/excalidraw/element/heading.yaml`             | The heading owner includes 1235 and its bounds helper 1272. Two other wrappers had region-access refusals.                               |
-| `packages/excalidraw/element/index.yaml`               | cannot exchange units 2053 and 2054; unit 3007 has access to the moved region of unit 3414; unit 3414 would move ahead of unit 3007      |
+| `packages/excalidraw/element/index.yaml`               | `hashString` (1744) is placed with its SVG renderer consumer.                                                                            |
 | `packages/excalidraw/element/linearElementEditor.yaml` | `getElementPointsCoords` (1268) is placed. The earlier trial still has six other gaps, starting at `Ku` (1178).                          |
 | `packages/excalidraw/element/newElement.yaml`          | `DEFAULT_ELEMENT_PROPS` (459) is placed. Recheck its remaining consumers with that binding available.                                    |
 | `packages/excalidraw/element/resizeElements.yaml`      | `Ql` (unit 1727) has no owner.                                                                                                           |
@@ -162,11 +162,10 @@ The decoder's former Pako prerequisite is now placed. Adding both decoding helpe
 | `packages/excalidraw/element/transformHandles.yaml`    | `m8` (unit 378) has no owner.                                                                                                            |
 | `packages/excalidraw/element/utils.yaml`               | `deconstructRectanguloidElement` placed. `deconstructDiamondElement` needs `getDiamondPoints` (1252).                                    |
 | `packages/excalidraw/fonts/ExcalidrawFontFace.yaml`    | `FontMetadata` owns `LOCAL_FONT_PROTOCOL`. The class still needs `subsetWoff2GlyphsByCodepoints` (874) and its lazy loaders.             |
-| `packages/excalidraw/fonts/Fonts.yaml`                 | The class needs the `ExcalidrawFontFace` alias (unit 883), `FONT_METADATA` (unit 861), font descriptors and text helpers.                |
+| `packages/excalidraw/fonts/Fonts.yaml`                 | `getVerticalOffset` and `FONT_METADATA` are placed. The class still needs `ExcalidrawFontFace` (883) and font descriptors.               |
 | `packages/excalidraw/random.yaml`                      | cannot exchange units 2053 and 2054; unit 3097 may throw ahead of units it follows in the source                                         |
 | `packages/excalidraw/renderer/renderElement.yaml`      | Five helpers placed. `generateElementCanvas` needs `IMAGE_INVERT_FILTER` (unit 1191).                                                    |
 | `packages/excalidraw/renderer/staticScene.yaml`        | Four helpers placed. `renderLinkIcon` needs an image created at startup (unit 1519).                                                     |
-| `packages/excalidraw/renderer/staticSvgScene.yaml`     | Two helpers placed. `renderElementToSvg` needs the embed placeholder helper `Ec` (unit 1492).                                            |
 | `packages/excalidraw/scene/Scene.yaml`                 | `X0` (unit 1691) has no owner.                                                                                                           |
 | `packages/excalidraw/scene/scroll.yaml`                | Two helpers placed. `calculateScrollCenter` needs `getVisibleElements` (1745) and `getClosestElementBounds` (1269).                      |
 | `packages/excalidraw/snapping.yaml`                    | Six snapping declarations and `getDraggedElementsBounds` are placed. Gap search still needs `getVisibleAndNonSelectedElements` (1682).   |

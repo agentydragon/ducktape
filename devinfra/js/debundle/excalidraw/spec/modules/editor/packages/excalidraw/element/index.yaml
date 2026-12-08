@@ -12,7 +12,7 @@ source_matches:
         hashString = (arg0) => { STMT_LIST; let DECLARATORS_BEFORE, value = 5381, DECLARATORS_AFTER; STMT_LIST; },
         getVisibleElements = (arg0) => EXPR.filter(ARGS),
         DECLARATORS_AFTER;
-    bindings: [getVisibleElements]
+    bindings: [hashString, getVisibleElements]
 
   - match: |
       var getNonDeletedElements = (elements) => elements.filter((element) => !element.isDeleted);
