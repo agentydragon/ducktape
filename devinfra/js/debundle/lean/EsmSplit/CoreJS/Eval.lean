@@ -962,6 +962,8 @@ def evalFields : Nat → Env → Addr → List (PropertyKey × Expr) → M W Uni
     evalFields n env a rest
 def callFn : Nat → Val → Val → List Val → M W Val
   | 0, _, _, _ => outOfFuel
+  | n + 1, .host IntrinsicName.objectDefineProperties, _, args =>
+    prim (callFn n) .defineProperties args
   | n + 1, callee, this, args =>
     dispatchCall (fun run => run) (runLocalCall (execStmts n)) (converse n) callee this args
 /-- Default derived constructors preserve the original new target through the superclass chain. -/

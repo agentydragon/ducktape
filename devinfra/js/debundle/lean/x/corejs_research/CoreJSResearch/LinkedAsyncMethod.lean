@@ -77,13 +77,17 @@ private def invoke (methods : List Method) (fuel : Nat) (callee receiver : Val)
   match fuel with
   | 0 => TurnM.lift outOfFuel
   | n + 1 =>
-    dispatchCallWithDeferred TurnM.lift
-      (fun f closed this argv => TurnM.lift (runLocalCall (execStmts n) f closed this argv))
-      (fun f closed this argv reason =>
-        match methods.find? (fun m => sameDeferred m.declaration f) with
-        | some method => invokeAwait method.body closed this argv method.resultBinding fuel
-        | none => TurnM.lift (unknown s!"deferred function {f.name}: {reason}"))
-      (fun code cells told => TurnM.lift (converse n code cells told)) callee receiver args
+    match callee with
+    | .host IntrinsicName.objectDefineProperties =>
+      TurnM.lift (prim (callFn n) .defineProperties args)
+    | _ =>
+      dispatchCallWithDeferred TurnM.lift
+        (fun f closed this argv => TurnM.lift (runLocalCall (execStmts n) f closed this argv))
+        (fun f closed this argv reason =>
+          match methods.find? (fun m => sameDeferred m.declaration f) with
+          | some method => invokeAwait method.body closed this argv method.resultBinding fuel
+          | none => TurnM.lift (unknown s!"deferred function {f.name}: {reason}"))
+        (fun code cells told => TurnM.lift (converse n code cells told)) callee receiver args
 
 private def methodCall? : Stmt → Option (Option Name × Expr × Expr × List Expr)
   | .decl .const target (.callMethod receiver key args) => some (some target, receiver, key, args)

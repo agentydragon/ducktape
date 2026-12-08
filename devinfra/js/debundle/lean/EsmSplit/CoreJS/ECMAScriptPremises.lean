@@ -31,7 +31,7 @@ def ecmascript : HostPremises := Id.run do
       "Array.prototype.at", "%Math.clz32%", "%Object.is%", "%Object.assign%",
       "Error.isError", "Error.prototype.toString"] ++ typedArrays.map IntrinsicName.ofPath)
     refs := bindings ecmascriptBindings ++ intrinsicMethods "Symbol" ["for"] ++
-      intrinsicMethods "Object" ["assign", "create", "defineProperty", "is", "getOwnPropertyDescriptor",
+      intrinsicMethods "Object" ["assign", "create", "defineProperties", "defineProperty", "is", "getOwnPropertyDescriptor",
         "getOwnPropertyDescriptors", "getOwnPropertyNames", "getOwnPropertySymbols", "getPrototypeOf",
         "keys", "values", "prototype"] ++
       intrinsicMethods "Array" ["isArray", "prototype"] ++

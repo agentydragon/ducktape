@@ -1693,7 +1693,8 @@ property produced it. Opaque identities still require a world observation. -/
 def intrinsicType? : String → Option TypeofTag
   | IntrinsicName.symbol | IntrinsicName.symbolFor | IntrinsicName.symbolKeyFor
   | IntrinsicName.array | IntrinsicName.arrayIsArray | IntrinsicName.regExp
-  | IntrinsicName.function | IntrinsicName.object | IntrinsicName.objectCreate | IntrinsicName.objectFreeze
+  | IntrinsicName.function | IntrinsicName.object | IntrinsicName.objectCreate
+  | IntrinsicName.objectDefineProperties | IntrinsicName.objectFreeze
   | IntrinsicName.objectGetOwnPropertyDescriptors | IntrinsicName.objectGetOwnPropertySymbols
   | IntrinsicName.throwTypeError => some .function
   | IntrinsicName.math => some .object
@@ -2429,8 +2430,8 @@ def observeHostIn (name key : String) : M W Val := fun s =>
 modeled intrinsic prototypes validate the handle and return a heap object. -/
 def observedHostProperty (owner key : String) : Bool :=
   owner == "window" || owner.startsWith "window." || (owner == IntrinsicName.array && key != "prototype") ||
-    (owner == IntrinsicName.object && (key == "defineProperty" || key == "freeze" ||
-      key == "getOwnPropertyDescriptors")) ||
+    (owner == IntrinsicName.object &&
+      (key == "defineProperties" || key == "defineProperty" || key == "freeze" || key == "getOwnPropertyDescriptors")) ||
     (owner == IntrinsicName.symbol && (key == "for" || key == "keyFor")) ||
     ((hostNamespaces.lookup (if owner == IntrinsicName.math then "Math" else owner)).getD []).contains key
 
@@ -2892,6 +2893,17 @@ def ownPropertyKeys (props : List (PropertyKey × Property)) : List PropertyKey 
         if key.string?.any (fun name => (arrayIndex? name).isNone) then some key else none) ++
     props.filterMap fun (key, _) => if key.string?.isNone then some key else none
 
+/-- The names of the own properties of an object, in ECMAScript enumeration order. -/
+def ownKeys (v : Val) : M W (List PropertyKey) :=
+  match v with
+  | .obj a => do
+    let o ← getObj a
+    let ordinary := ownPropertyKeys o.props
+    if let some view := o.integerView then
+      return (List.range view.length).map (fun i => .str (toString i)) ++ ordinary
+    return ordinary
+  | _ => unknown "the own keys of a value that is not an object of the program"
+
 def ordinaryForIn (o : Obj) : Bool :=
   !o.array && o.code.isNone && o.regexp.isNone && o.integerView.isNone
 
@@ -3050,6 +3062,67 @@ def readOwnProperty (a : Addr) (k : PropertyKey) : M W (Option Property) := do
   let o ← getObj a
   return (propertyAt (← getState) o k).join
 
+def definePropertiesKeys (source : Val) : M W (List PropertyKey) :=
+  match source with
+  | .obj _ => ownKeys source
+  | .str text => pure ((List.range text.length).map (fun i => .str (toString i)) ++ [.str "length"])
+  | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => pure []
+  | .undef | .null => throwErr .type "cannot convert undefined or null to object"
+  | .error .. => unknown "engine error properties are inspected"
+  | .host name => unknown s!"host value {name} is inspected"
+
+def definePropertiesOwnProperty (source : Val) (key : PropertyKey) : M W (Option Property) :=
+  match source with
+  | .obj a => readOwnProperty a key
+  | .str text => do
+    match stringOwn text key with
+    | some value =>
+      let value ← lift value
+      pure (some (.data value false (key != .str "length") false))
+    | none => pure none
+  | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => pure none
+  | .undef | .null => throwErr .type "cannot convert undefined or null to object"
+  | .error .. => unknown "engine error properties are inspected"
+  | .host name => unknown s!"host value {name} is inspected"
+
+def propertyKeyValue : PropertyKey → Val
+  | .str name => .str name
+  | .wellKnownSymbol sym => .wellKnownSymbol sym
+  | .symbol identity => .symbol identity
+  | .registeredSymbol key => .registeredSymbol key
+
+/-- Collect every enumerable own property descriptor before changing the target.
+The own-key list is a snapshot; each property's enumerability and value are read
+when its key is reached. -/
+def collectDefineProperties (call : Call W) (source : Val) : List PropertyKey → M W (List (PropertyKey × Desc))
+  | [] => pure []
+  | key :: rest => do
+    match ← definePropertiesOwnProperty source key with
+    | some own =>
+      if own.enumerable then do
+        let descriptor ← getProp call source (propertyKeyValue key)
+        let descriptor ← toDesc call descriptor
+        return (key, descriptor) :: (← collectDefineProperties call source rest)
+      else
+        collectDefineProperties call source rest
+    | none => collectDefineProperties call source rest
+
+def defineCollectedProperties (target : Addr) : List (PropertyKey × Desc) → M W Unit
+  | [] => pure ()
+  | (key, descriptor) :: rest => do
+    defineOwn target key descriptor
+    defineCollectedProperties target rest
+
+/-- Object.defineProperties converts the full descriptor map before defining
+any property. A later definition may throw after earlier definitions have stuck. -/
+def objectDefineProperties (call : Call W) (args : List Val) : M W Val := do
+  let target ← requireObj "Object.defineProperties target" (args.getD 0 .undef)
+  let source := args.getD 1 .undef
+  let keys ← definePropertiesKeys source
+  let descriptors ← collectDefineProperties call source keys
+  defineCollectedProperties target descriptors
+  pure (args.getD 0 .undef)
+
 /-- String boxing exposes UTF-16 code units and a non-enumerable length. -/
 def readStringOwnProperty (s : JSString) (k : PropertyKey) : M W (Option Property) := do
   match stringOwn s k with
@@ -3196,6 +3269,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     let line ← lift (args.mapM logArg)
     modifyState fun s => { s with out := s.out.push (" ".intercalate line) }
     pure .undef
+  | .defineProperties => objectDefineProperties call args
   | .create => objectCreate args
   | .getPrototypeOf =>
     match arg 0 with
@@ -3283,17 +3357,6 @@ def writeCell (a : Addr) (v : Val) : M W Unit := do
     throwErr .type "assignment to constant variable"
   | _ =>
     throwErr .reference "cannot access a binding before initialization"
-
-/-- The names of the own properties of an object, in ECMAScript enumeration order. -/
-def ownKeys (v : Val) : M W (List PropertyKey) :=
-  match v with
-  | .obj a => do
-    let o ← getObj a
-    let ordinary := ownPropertyKeys o.props
-    if let some view := o.integerView then
-      return (List.range view.length).map (fun i => .str (toString i)) ++ ordinary
-    return ordinary
-  | _ => unknown "the own keys of a value that is not an object of the program"
 
 /-- Copy own descriptions to result entries in the order of the key snapshot. -/
 def ownDescriptorEntries (read : PropertyKey → M W (Option Property)) :

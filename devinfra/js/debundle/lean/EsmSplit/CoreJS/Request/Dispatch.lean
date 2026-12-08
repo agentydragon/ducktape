@@ -461,6 +461,7 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
   | getOwnPropertyDescriptor => exact reachFrame_getOwnPropertyDescriptor away objects root _ _ (safe_arg safe 0)
   | setPrototypeOf => exact reachFrame_prim_setPrototypeOf away call args safe
   | defineProperty => exact reachFrame_prim_defineProperty away call hf root arrayRoot intrinsic args safe
+  | defineProperties => exact reachFrame_prim_defineProperties away call hf root arrayRoot intrinsic args safe
 
 theorem perform_prim {r R cells A} (away : Away r R A) (call : Call W)
     (construct : Val → List Val → M W Val) (code) (hf : CallFramed G r R cells A call)
