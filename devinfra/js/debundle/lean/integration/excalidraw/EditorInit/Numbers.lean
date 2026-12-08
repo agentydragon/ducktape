@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Value
+module
+
+public import EsmSplit.CoreJS.Value
+
+public section
 
 open CoreJS
 
@@ -34,3 +38,5 @@ def numericCall (fn : String) (args : List Primitive) : Option HostResult := do
   | _ => none
 
 end EditorInit
+
+end
