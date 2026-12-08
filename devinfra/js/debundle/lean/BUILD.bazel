@@ -518,6 +518,7 @@ lean_library(
 lean_library(
     name = "corejs_dynamic_imports",
     srcs = ["EsmSplit/CoreJS/DynamicImports.lean"],
+    module_system = True,
     deps = [":corejs_module_location"],
 )
 
@@ -1195,6 +1196,7 @@ lean_library(
 lean_library(
     name = "corejs_request_dispatch",
     srcs = ["EsmSplit/CoreJS/Request/Dispatch.lean"],
+    module_system = True,
     deps = [
         ":corejs_expression_frame",
         ":corejs_invocation_frame",
@@ -1206,6 +1208,7 @@ lean_library(
 lean_library(
     name = "corejs_statement_frame",
     srcs = ["EsmSplit/CoreJS/StatementFrame.lean"],
+    module_system = True,
     deps = [
         ":corejs_iterator_frame",
         ":corejs_object_frame",
