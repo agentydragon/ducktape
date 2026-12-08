@@ -1,4 +1,8 @@
-import EsmSplit.ESTree.Syntax
+module
+
+public import EsmSplit.ESTree.Syntax
+
+@[expose] public section
 
 /-!
 # Writing the annotated ESTree
@@ -11,15 +15,15 @@ open Lean (Json JsonNumber)
 
 namespace ESTree.Encode
 
-private def node (type : String) (fields : List (String × Json)) : Json :=
+def node (type : String) (fields : List (String × Json)) : Json :=
   Json.mkObj (("type", .str type) :: fields)
 
-private def opt (o : Option α) (f : α → Json) : Json :=
+def opt (o : Option α) (f : α → Json) : Json :=
   match o with
   | some a => f a
   | none => .null
 
-private def arr (a : Array α) (f : α → Json) : Json :=
+def arr (a : Array α) (f : α → Json) : Json :=
   .arr (a.map f)
 
 /-- Insert `start` and `end` into an encoded node. -/
@@ -40,7 +44,7 @@ def identifier (id : Identifier) : Json :=
     ([("name", .str id.name)] ++ resolution ++ (id.binder.toList.map fun b => ("b", .num b)) ++
       (if id.declares then [("d", .num 1)] else []))
 
-private def privateName (name : String) : Json :=
+def privateName (name : String) : Json :=
   node "PrivateIdentifier" [("name", .str name)]
 
 def literal (l : Literal) : Json :=
@@ -56,18 +60,18 @@ def literal (l : Literal) : Json :=
       (l.regex.toList.map fun r => ("regex", Json.mkObj [("pattern", .str r.pattern), ("flags", .str r.flags)])) ++
       (l.bigint.toList.map fun b => ("bigint", .str b)))
 
-private def templateElement (t : TemplateElement) : Json :=
+def templateElement (t : TemplateElement) : Json :=
   node "TemplateElement"
     ([("value", Json.mkObj [("raw", .str t.raw), ("cooked", opt t.cooked .str)]), ("tail", .bool t.tail)] ++
       (if t.cookedWellFormed then [] else [("cookedWellFormed", .bool false)]) ++
       (if t.rawWellFormed then [] else [("rawWellFormed", .bool false)]))
 
-private def moduleExportName : ModuleExportName → Json
+def moduleExportName : ModuleExportName → Json
   | .identifier id => identifier id
   | .string l => literal l
 
 /-- `computed` and `key` of a property, method or member. -/
-private def keyFields (key : Json) (computed : Bool) : List (String × Json) :=
+def keyFields (key : Json) (computed : Bool) : List (String × Json) :=
   [("computed", .bool computed), ("key", key)]
 
 mutual
@@ -112,11 +116,11 @@ partial def expr : Expr → Json
   | .metaProperty meta_ property => node "MetaProperty" [("meta", identifier meta_), ("property", identifier property)]
   | .unknown type s _ => withSpan s (node type [])
 
-private partial def element : Element → Json
+partial def element : Element → Json
   | .expr e => expr e
   | .spread argument => node "SpreadElement" [("argument", expr argument)]
 
-private partial def member (m : MemberExpression) : Json :=
+partial def member (m : MemberExpression) : Json :=
   let (property, computed) :=
     match m.property with
     | .identifier id => (identifier id, false)
@@ -125,13 +129,13 @@ private partial def member (m : MemberExpression) : Json :=
   node "MemberExpression"
     [("object", expr m.object), ("property", property), ("computed", .bool computed), ("optional", .bool m.optional)]
 
-private partial def propertyKey : PropertyKey → List (String × Json)
+partial def propertyKey : PropertyKey → List (String × Json)
   | .identifier id => keyFields (identifier id) false
   | .literal l => keyFields (literal l) false
   | .privateName name => keyFields (privateName name) false
   | .computed e => keyFields (expr e) true
 
-private partial def objectMember : ObjectMember → Json
+partial def objectMember : ObjectMember → Json
   | .spread argument => node "SpreadElement" [("argument", expr argument)]
   | .property p =>
     withSpan p.span <| node "Property"
@@ -139,7 +143,7 @@ private partial def objectMember : ObjectMember → Json
           ("kind", .str (match p.kind with | .init => "init" | .get => "get" | .set => "set"))] ++
         propertyKey p.key)
 
-private partial def templateLiteral (t : TemplateLiteral) : Json :=
+partial def templateLiteral (t : TemplateLiteral) : Json :=
   node "TemplateLiteral" [("expressions", arr t.expressions expr), ("quasis", arr t.quasis templateElement)]
 
 partial def function_ (type : String) (f : Function) : Json :=
@@ -152,7 +156,7 @@ partial def function_ (type : String) (f : Function) : Json :=
         ("async", .bool f.async), ("params", arr f.params pattern), ("body", body)] ++
       (f.opaqueCaptures.toList.map fun names => ("opaqueCaptures", arr names .str)))
 
-private partial def block (stmts : Array Stmt) : Json :=
+partial def block (stmts : Array Stmt) : Json :=
   node "BlockStatement" [("body", arr stmts stmt)]
 
 partial def class_ (type : String) (c : Class) : Json :=
@@ -160,7 +164,7 @@ partial def class_ (type : String) (c : Class) : Json :=
     [("id", opt c.id identifier), ("superClass", opt c.superClass expr),
       ("body", node "ClassBody" [("body", arr c.body classMember)])]
 
-private partial def classMember : ClassMember → Json
+partial def classMember : ClassMember → Json
   | .method m =>
     withSpan m.span <| node "MethodDefinition"
       ([("static", .bool m.static), ("value", function_ "FunctionExpression" m.value),
@@ -179,7 +183,7 @@ partial def pattern : Pattern → Json
   | .assign left right => node "AssignmentPattern" [("left", pattern left), ("right", expr right)]
   | .member m => member m
 
-private partial def patternProperty : PatternProperty → Json
+partial def patternProperty : PatternProperty → Json
   | .rest argument => node "RestElement" [("argument", pattern argument)]
   | .property key value shorthand =>
     node "Property"
@@ -231,13 +235,13 @@ partial def stmt : Stmt → Json
       [("await", .bool await), ("left", forLeft left), ("right", expr right), ("body", stmt body)]
   | .unknown type s _ => withSpan s (node type [])
 
-private partial def forLeft : ForLeft → Json
+partial def forLeft : ForLeft → Json
   | .variable d => variableDeclaration d
   | .pattern p => pattern p
 
 end
 
-private def attributes (a : Array ImportAttribute) : Json :=
+def attributes (a : Array ImportAttribute) : Json :=
   arr a fun a => node "ImportAttribute" [("key", moduleExportName a.key), ("value", literal a.value)]
 
 def moduleItem : ModuleItem → Json
@@ -282,3 +286,5 @@ def files (f : Files) : Json :=
   Json.mkObj (f.toList.map fun (path, p) => (path, program p))
 
 end ESTree.Encode
+
+end

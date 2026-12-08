@@ -1,5 +1,9 @@
-import Lean.Data.Json
-import Std.Data.TreeMap
+module
+
+public import Lean.Data.Json
+public import Std.Data.TreeMap
+
+@[expose] public section
 
 /-!
 # The annotated ESTree, as Lean data
@@ -478,3 +482,5 @@ abbrev Files :=
   Std.TreeMap String Program
 
 end ESTree
+
+end

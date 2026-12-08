@@ -173,6 +173,7 @@ lean_proof_test(
 lean_library(
     name = "estree_syntax",
     srcs = ["EsmSplit/ESTree/Syntax.lean"],
+    module_system = True,
     visibility = [
         "//devinfra/js/debundle/lean/native_js:__pkg__",
         "//devinfra/js/debundle/lean/selectors:__pkg__",
@@ -182,6 +183,7 @@ lean_library(
 lean_library(
     name = "estree_decode",
     srcs = ["EsmSplit/ESTree/Decode.lean"],
+    module_system = True,
     visibility = ["//devinfra/js/debundle/lean:__subpackages__"],
     deps = [":estree_syntax"],
 )
@@ -189,6 +191,7 @@ lean_library(
 lean_library(
     name = "estree_encode",
     srcs = ["EsmSplit/ESTree/Encode.lean"],
+    module_system = True,
     visibility = ["//devinfra/js/debundle/lean/native_js:__pkg__"],
     deps = [":estree_syntax"],
 )
@@ -196,24 +199,28 @@ lean_library(
 lean_library(
     name = "estree_class_self",
     srcs = ["EsmSplit/ESTree/ClassSelf.lean"],
+    module_system = True,
     deps = [":estree_node"],
 )
 
 lean_library(
     name = "estree_map",
     srcs = ["EsmSplit/ESTree/Map.lean"],
+    module_system = True,
     deps = [":estree_syntax"],
 )
 
 lean_library(
     name = "estree_node",
     srcs = ["EsmSplit/ESTree/Node.lean"],
+    module_system = True,
     deps = [":estree_syntax"],
 )
 
 lean_library(
     name = "estree_stand_in_summary",
     srcs = ["EsmSplit/ESTree/StandInSummary.lean"],
+    module_system = True,
     deps = [
         ":estree_decode",
         ":estree_node",
@@ -310,6 +317,7 @@ lean_library(
 lean_library(
     name = "lower_module",
     srcs = ["EsmSplit/Lower.lean"],
+    module_system = True,
     visibility = [
         "//devinfra/js/debundle/lean/mutants:__subpackages__",
         "//devinfra/js/debundle/lean/operations:__pkg__",
