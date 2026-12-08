@@ -742,6 +742,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_terminal_entry_cells",
     srcs = ["CoreJSResearch/TerminalEntryCells.lean"],
+    module_system = True,
     deps = [
         ":corejs_metadata_cells",
         ":corejs_terminal_entry_names",

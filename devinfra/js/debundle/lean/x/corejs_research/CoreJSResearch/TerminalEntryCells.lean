@@ -1,5 +1,9 @@
-import CoreJSResearch.MetadataCells
-import CoreJSResearch.TerminalEntryNames
+module
+
+public import CoreJSResearch.MetadataCells
+public import CoreJSResearch.TerminalEntryNames
+
+@[expose] public section
 
 /-! Plan-bound entry exports resolve to source live cells before execution.
 The source declarations, full valid plan and executable footprints are input
@@ -64,3 +68,4 @@ theorem entry_cells {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.Spec} {
   exact ⟨a, sourceCell, (agree pair.2 admission).trans sourceCell⟩
 
 end CoreJS.TerminalEntryCells
+end
