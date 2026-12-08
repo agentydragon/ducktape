@@ -144,6 +144,7 @@ def _chart(app: App) -> Chart:
         },
     )
     for provider, env, source in (
+        ("openai", "OPENAI_API_KEY", "llm-openai"),
         ("groq", "GROQ_API_KEY", "llm-groq"),
         ("gemini", "GEMINI_API_KEY", "llm-gemini"),
         # The canonical Mistral credential lives in ducktape-flux.

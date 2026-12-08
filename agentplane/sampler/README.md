@@ -445,11 +445,12 @@ Session creation accepts harness and model choices. The Dispatcher uses its one 
 sampler target; the app catalog, browser, Actions inputs and stored session specs carry no routing
 metadata.
 
-Staging offers official OpenAI ChatGPT routes through wrapped Codex and third-party coding models
-through the central sampler with standard Responses and JSON exec. Adding a third-party route to
-Agentplane's coding-model selection automatically gives it that contract. The Haku preset uses
-the central sampler for Qwen; existing sessions keep their harness. Backend model contracts and
-Codex metadata remain available for existing sessions.
+Staging offers subscription-backed GPT-6 routes through wrapped Codex, plus direct OpenAI API
+routes through Codex and the central sampler. Third-party coding models also use the central
+sampler with standard Responses and JSON exec. Adding a route to Agentplane's coding-model
+selection automatically gives it that contract. The Haku preset uses the central sampler for
+Qwen; existing sessions keep their harness. Backend model contracts and Codex metadata remain
+available for existing sessions.
 
 Staging combines Agentplane-owned compatibility policy with shared model reasoning metadata.
 A model change always preserves the API. An idle, settled ChatGPT Responses Lite Session can

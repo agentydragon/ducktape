@@ -43,14 +43,16 @@ def codex_auto_compact_tokens(routes: Sequence[Route]) -> dict[Route, int]:
 def codex_catalog(routes: Sequence[Route]) -> str | None:
     """Entries for the routes that need one, or None when none does.
 
-    A ChatGPT route uses the separately pinned upstream model catalog. Any other route gets an entry only where `RUNNER_CONTEXT_OVERRIDES` sets its window. A route without an entry keeps
-    the metadata Codex falls back to for an unknown slug.
+    ChatGPT-subscription and direct OpenAI API routes use the separately pinned
+    upstream model catalog, with their Agentplane route identity as the slug. Any
+    other route gets an entry only where `RUNNER_CONTEXT_OVERRIDES` sets its window.
+    A route without an entry keeps the metadata Codex falls back to for an unknown slug.
     """
     root = Runfiles.CreateOrRaise().root()
     upstream = _upstream_models(root)
     entries = []
     for route in sorted(routes, key=lambda route: route.id):
-        if route.upstream.provider is Provider.CHATGPT:
+        if route.upstream.provider in (Provider.CHATGPT, Provider.OPENAI):
             if (entry := upstream.get(route.model.id)) is None:
                 raise ValueError(f"The pinned deployment catalog has no entry for {route.model.id=}")
             entries.append({**entry, "slug": route.id})

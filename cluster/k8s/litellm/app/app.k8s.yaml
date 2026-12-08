@@ -303,6 +303,40 @@ data:
           max_input_tokens: 500000
           max_output_tokens: 128000
           max_tokens: 128000
+      - model_name: openai/oai-responses/gpt-6.2-astra
+        litellm_params:
+          model: openai/gpt-6.2-astra
+          api_key: os.environ/OPENAI_API_KEY
+        model_info:
+          mode: responses
+          supports_function_calling: true
+          max_input_tokens: 922000
+          max_output_tokens: 128000
+          max_tokens: 128000
+      - model_name: openai/oai-responses/gpt-6.2-sol
+        litellm_params:
+          model: openai/gpt-6.2-sol
+          api_key: os.environ/OPENAI_API_KEY
+        model_info:
+          mode: responses
+          supports_function_calling: true
+          max_input_tokens: 922000
+          max_output_tokens: 128000
+          max_tokens: 128000
+      - model_name: openai/oai-responses/gpt-6.1-terra
+        litellm_params:
+          model: openai/gpt-6.1-terra
+          api_key: os.environ/OPENAI_API_KEY
+        model_info:
+          mode: responses
+          supports_function_calling: true
+      - model_name: openai/oai-responses/gpt-6-luna
+        litellm_params:
+          model: openai/gpt-6-luna
+          api_key: os.environ/OPENAI_API_KEY
+        model_info:
+          mode: responses
+          supports_function_calling: true
       - model_name: anthropic-max20/ant-messages/claude-opus-5-5
         litellm_params:
           model: anthropic/claude-opus-5-5
@@ -908,6 +942,11 @@ spec:
                 secretKeyRef:
                   key: api-key
                   name: litellm-anthropic-key
+            - name: OPENAI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: OPENAI_API_KEY
+                  name: litellm-openai-key
             - name: GROQ_API_KEY
               valueFrom:
                 secretKeyRef:

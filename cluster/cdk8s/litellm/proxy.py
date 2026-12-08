@@ -141,6 +141,9 @@ class LiteLLMProxy(Construct):
                 secret(
                     "ANTHROPIC_API_KEY", SecretRef(namespace=NAMESPACE, name="litellm-anthropic-key").key("api-key")
                 ),
+                secret(
+                    "OPENAI_API_KEY", SecretRef(namespace=NAMESPACE, name="litellm-openai-key").key("OPENAI_API_KEY")
+                ),
                 secret("GROQ_API_KEY", SecretRef(namespace=NAMESPACE, name="litellm-groq-key").key("GROQ_API_KEY")),
                 secret(
                     "GEMINI_API_KEY", SecretRef(namespace=NAMESPACE, name="litellm-gemini-key").key("GEMINI_API_KEY")

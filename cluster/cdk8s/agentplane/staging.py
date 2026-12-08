@@ -193,8 +193,8 @@ _GOOGLE_MCP_ORIGIN = f"http://{google_mcp.SERVICE.authority}"
 _MCP_CLIENT_METADATA_URL = f"https://{_ACTIONS_HOSTNAME}/oauth/client-metadata.json"
 
 
-# Official OpenAI routes use Responses Lite and freeform Code mode.
-# New third-party coding routes use standard Responses with JSON exec.
+# ChatGPT-subscription Codex routes use Responses Lite and freeform Code mode.
+# Direct API and third-party routes use standard Responses with JSON exec.
 _LITE_RESPONSES = ResponsesConfig(dialect="lite")
 _STANDARD_RESPONSES = ResponsesConfig(dialect="standard")
 _ANTHROPIC_MESSAGES = AnthropicMessagesConfig(
@@ -488,6 +488,9 @@ def _anthropic_auto_compact_tokens(route: Route) -> int:
 
 def environment(*, identity_catalog: bool) -> Environment:
     """Build staging with the selected policy catalog for both app and orchestration presets."""
+    # Sampler-side provider compaction currently requires Responses Lite. The direct
+    # OpenAI routes use standard Responses, while Codex receives its separate model
+    # metadata and compaction thresholds through codex_catalog().
     openai_compaction_tokens = codex_auto_compact_tokens(
         [route for route in STAGING_APP_MODELS.central_sampler if route.upstream.provider is Provider.CHATGPT]
     )
