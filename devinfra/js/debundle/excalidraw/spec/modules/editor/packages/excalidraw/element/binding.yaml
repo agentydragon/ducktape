@@ -66,6 +66,27 @@ source_matches:
     bindings: [newBindingAfterDuplication]
 
   - match: |
+      var maybeBindLinearElement = (element, appState, pointerCoords, elementsMap, elements) => {
+        appState.startBoundElement != null && bindLinearElement(element, appState.startBoundElement, "start", elementsMap);
+        let hoveredElement = getHoveredElementForBinding(pointerCoords, elements, elementsMap, appState.zoom, isElbowArrow(element), isElbowArrow(element));
+        hoveredElement !== null && (isLinearElementSimpleAndAlreadyBoundOnOppositeEdge(element, hoveredElement, "end") || bindLinearElement(element, hoveredElement, "end", elementsMap));
+      };
+    bindings: [maybeBindLinearElement]
+
+  - match: |
+      var getHoveredElementForBinding = (pointerCoords, elements, elementsMap, zoom, fullShape, considerAllElements) => {
+        if (considerAllElements) {
+          STMT_LIST;
+          let borderTestElements = candidateElements.filter(element => bindingBorderTest(element, pointerCoords, elementsMap, zoom, !1));
+          return borderTestElements.length === 1
+            ? borderTestElements[0]
+            : candidateElements.sort((a, b) => b.width ** 2 + b.height ** 2 - (a.width ** 2 + a.height ** 2)).pop();
+        }
+        return getElementAtPositionForBinding(elements, EXPR);
+      };
+    bindings: [getHoveredElementForBinding]
+
+  - match: |
       var DECLARATORS_BEFORE,
         bindLinearElement = (arg0, arg1, arg2, arg3) => { STMT_LIST; let DECLARATORS_BEFORE, value = ({ ANYTHING, elementId: EXPR, ANYTHING }), DECLARATORS_AFTER; STMT_LIST; },
         isLinearElementSimpleAndAlreadyBoundOnOppositeEdge = AST_CONTAINS_STRING("endBinding"),
