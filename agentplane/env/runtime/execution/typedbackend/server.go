@@ -17,13 +17,15 @@ import (
 type Server struct {
 	pb.UnimplementedExecutorServer
 	native *native.Server
+	shell  *pb.ExecutionShell
 }
 
 // UnknownFileCode is the upstream code (JSON-RPC invalid params) of a rejection naming a file handle the
 // execution session does not hold.
 const UnknownFileCode int32 = -32602
 
-func New(s *native.Server) *Server { return &Server{native: s} }
+func New(s *native.Server, shell *pb.ExecutionShell) *Server { return &Server{native: s, shell: shell} }
+
 func completed() *pb.ExecutionStatus {
 	return &pb.ExecutionStatus{Outcome: pb.ExecutionStatus_OUTCOME_COMPLETED}
 }
@@ -72,7 +74,7 @@ func (s *Server) OpenSession(r *pb.OpenSessionRequest, stream pb.Executor_OpenSe
 	}
 	if err == nil {
 		response.ExecutionSessionId = sess.ID()
-		response.Shell = &pb.ExecutionShell{Name: "bash", Path: "/bin/bash"}
+		response.Shell = s.shell
 	}
 	var changed <-chan struct{}
 	if sess != nil {

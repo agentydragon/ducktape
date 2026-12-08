@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 
@@ -59,6 +60,8 @@ func runServer(args []string) int {
 	flags.SetOutput(io.Discard)
 	ws := flags.String("listen", "", "Codex WebSocket URL")
 	limitsJSON := flags.String("limits-json", "", "execution limit overrides as JSON")
+	shellName := flags.String("shell-name", "bash", "shell name")
+	shellPath := flags.String("shell-path", "/bin/bash", "absolute shell path")
 	commandSocket := flags.String("command-socket", "", "Runtime-owned command launcher socket")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
 		return 64
@@ -68,6 +71,10 @@ func runServer(args []string) int {
 			fmt.Fprintln(os.Stderr, err)
 			return 64
 		}
+	}
+	if !filepath.IsAbs(*shellPath) || (*shellName != "bash" && *shellName != "sh" && *shellName != "zsh") {
+		fmt.Fprintln(os.Stderr, "invalid executor shell name or path")
+		return 64
 	}
 	limits, err := settings.Parse(*limitsJSON)
 	if err != nil {
@@ -91,11 +98,16 @@ func runServer(args []string) int {
 	}
 	defer listener.Close()
 	rpc := grpc.NewServer()
-	pb.RegisterExecutorServer(rpc, typedbackend.New(core))
+	pb.RegisterExecutorServer(rpc, typedbackend.New(core, &pb.ExecutionShell{Name: *shellName, Path: *shellPath}))
 	healthService := health.NewServer()
 	healthService.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
 	healthpb.RegisterHealthServer(rpc, healthService)
 	shim := codexshim.Handler{Server: core, Limits: limits.Codex}
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "shell-name" || f.Name == "shell-path" {
+			shim.ShellName, shim.ShellPath = *shellName, *shellPath
+		}
+	})
 	web := &http.Server{Handler: h2c.NewHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.ProtoMajor == 2 && strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc") {
 			rpc.ServeHTTP(w, r)
