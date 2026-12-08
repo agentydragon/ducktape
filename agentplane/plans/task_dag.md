@@ -2494,6 +2494,10 @@ for generating Go and Python settings bindings. Compare it with the current type
 
 - Compare protobuf-aware YAML, textproto and binary protobuf for the settings file. Check presence,
   defaults, unknown fields, deployment diffs and startup diagnostics.
+- Prefer forward-compatible settings where safe: an older reader should survive additive fields in
+  newer configuration. Specify how each format and decoder handles unknown fields; protobuf alone
+  does not determine that behavior. Keep explicit validation and rollout gates where an ignored
+  field would change required or security-critical behavior. Test old-reader/new-config overlap.
 - Go must reject invalid settings at startup. Go-only validation is acceptable initially. Python may
   render well-formed settings that Go rejects on semantic grounds. Consider shared schema rules
   such as Protovalidate if synthesis-time checking is worth the integration cost. Keep runtime
@@ -2503,6 +2507,13 @@ The [sidecar and LLM ingress spike](https://github.com/agentydragon/ducktape/pul
 generated bindings, Buf protoyaml and Protovalidate. Decide whether the App's generated configuration
 API can reuse settings schemas for fields it exposes to the browser. Start from the
 [current settings contract](../AGENTS.md#settings).
+
+**Example, 2026-12-08:** staging Sandbox `public-coder-ducktape-2` retained a runtime image from
+before [#22926](https://github.com/agentydragon/ducktape/pull/22926), while its shared ConfigMap
+gained `environment.executor.shell` in [#22928](https://github.com/agentydragon/ducktape/pull/22928).
+After restarting, its strict JSON reader rejected the field (`json: unknown field "shell"`) and
+crash-looped. Updating the template image did not update the existing Pod. Include long-lived
+Sandboxes and projected config updates in the compatibility and rollout design.
 
 The shared strict YAML loader is the interim improvement. Choose the schema and file format before
 planning the service migrations.
