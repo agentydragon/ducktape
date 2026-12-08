@@ -209,9 +209,9 @@ LeanProofCheck,LeanCc,LeanLink}=local`; tests stay on RBE, results still upload.
   fetch per executor host. Validate with one probe action, then the A/B below. Deferred by the owner.
 - **Persistent volume.** Not offered on managed executors. Only the self-hosted `kvm-vm` pool could mount
   one; it is sized for k3s system tests, so this means capacity and placement work.
-- **D1: trim `compile_files`** in `patches/martianoff_rules_lean_proof_gates.patch`: drop `*.ilean`
-  (88 MB, 2.5k files), `Lake*` (114 MB), `LeanExport`, non-`lean` `bin/` (76 MB): −5k files (33 %),
-  −280 MB (11 %). Setup-only win, a few seconds per action. No repin. Keep `.ir`/`.ir.sig`: the
+- **D1: trim `compile_files` further.** Legacy compilation now excludes toolchain `*.ilean` editor
+  metadata (2,591 files, 89.7 MB for Lean 4.36 Linux x86-64). Investigate whether `Lake*`,
+  `LeanExport`, and non-`lean` `bin/` are needed before excluding them. Keep `.ir`/`.ir.sig`: the
   interpreter (`#guard`) needs them (`unknown declaration … _redArg` without).
 - **D2: Lean `module` files** with `public import`. Importers skip `.olean.private` (1.37 GB
   toolchain-wide) and most `.server`, likely more than halving cold reads. Migrates ~400 files under

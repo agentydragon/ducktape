@@ -2,7 +2,17 @@ diff --git a/lean/private/repositories.bzl b/lean/private/repositories.bzl
 index 8c1aba8..235ab51 100644
 --- a/lean/private/repositories.bzl
 +++ b/lean/private/repositories.bzl
-@@ -41,8 +41,33 @@ filegroup(
+@@ -19,6 +19,9 @@ filegroup(
+         ["{p}bin/**", "{p}lib/lean/**"],
+         exclude = [
+             "{p}lib/lean/**/*.a",
++            # `.ilean` is editor information, not an input to Lean's compiler.
++            # Exclude it from each remote compile's workspace image.
++            "{p}lib/lean/**/*.ilean",
+             "{p}lib/lean/**/*.lib",
+         ],
+     ),
+@@ -41,8 +44,33 @@ filegroup(
      ),
  )
  
