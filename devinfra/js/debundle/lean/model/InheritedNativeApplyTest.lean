@@ -1,4 +1,8 @@
+module
+
 import EsmSplit.CoreJS.Eval
+
+public section
 
 open CoreJS
 
@@ -58,3 +62,5 @@ def main : IO Unit := do
   checkReads (← afterUpdate own remove) (fun _ => .ok (.host "own apply"))
   let missing := host none
   checkReads (← afterUpdate missing remove) (fun owner => .error (.unansweredHostRef (.property owner "apply")))
+
+end

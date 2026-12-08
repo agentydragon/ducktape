@@ -1,4 +1,8 @@
+module
+
 import EsmSplit.CoreJS.Eval
+
+public section
 
 open CoreJS
 
@@ -85,3 +89,5 @@ private def checkStops : IO Unit := do
 def main : IO Unit := do
   checkRoundTrip
   checkStops
+
+end

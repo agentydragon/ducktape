@@ -1,4 +1,8 @@
+module
+
 import EsmSplit.CoreJS.Eval
+
+public section
 
 open CoreJS
 
@@ -105,3 +109,5 @@ def main : IO Unit := do
   | .unknown why _ => throw (IO.userError why.message)
   | .fuel => throw (IO.userError "RegExp replacement exhausted fuel")
   | .violated _ => throw (IO.userError "RegExp replacement violated a promise")
+
+end

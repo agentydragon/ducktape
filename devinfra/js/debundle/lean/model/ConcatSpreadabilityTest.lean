@@ -1,4 +1,8 @@
+module
+
 import EsmSplit.CoreJS.Eval
+
+public section
 
 open CoreJS
 
@@ -54,3 +58,5 @@ def main : IO Unit := do
   | .throw _ _ => throw (IO.userError "IsConcatSpreadable scenario unexpectedly threw")
   | .fuel => throw (IO.userError "IsConcatSpreadable scenario exhausted fuel")
   | .violated promise => throw (IO.userError s!"IsConcatSpreadable scenario violated {promise}")
+
+end
