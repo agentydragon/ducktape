@@ -30,7 +30,7 @@ from agentplane.action_service.sandbox.binding import PodExecutorBinding
 from agentplane.action_service.sandbox.contract.actions import Action
 from agentplane.app.action_federation_settings import ExchangeFederationSettings
 from agentplane.egress.settings import FeatureGates
-from agentplane.env.config import Executor, GuestResources, ResourceLimits, SystemdExecutorOwner
+from agentplane.env.config import Executor, ExecutorShell, GuestResources, ResourceLimits, SystemdExecutorOwner
 from agentplane.identity.operator.settings import OperatorOidcSettings
 from agentplane.llm_ingress.models import AttributionConfig, AttributionField, AttributionJsonHeader, VerifiedClaim
 from agentplane.net.peertls.config import (
@@ -792,7 +792,12 @@ def environment(*, identity_catalog: bool) -> Environment:
         # holds their disk instead of following it elsewhere.
         vm_storage_class=piraeus_storage.SSD_LOCAL,
         vm_resources=STAGING_VM_RESOURCES,
-        vm_executor=Executor(url="ws://127.0.0.1:4501", owner=SystemdExecutorOwner(), placement="systemd"),
+        vm_executor=Executor(
+            shell=ExecutorShell(name="bash", path="/run/current-system/sw/bin/bash"),
+            url="ws://127.0.0.1:4501",
+            owner=SystemdExecutorOwner(),
+            placement="systemd",
+        ),
     )
 
 

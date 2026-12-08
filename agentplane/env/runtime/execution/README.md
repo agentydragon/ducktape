@@ -13,10 +13,15 @@ and adapts the typed API to its WebSocket protocol. Both owners support that com
 with direct command placement. Omitting `environment.executor` selects local tools at configuration
 time. An executor failure cannot switch a running environment to local tools.
 
+The native implementation requires `environment.executor.shell` with a supported shell name and
+an absolute executable path in the executor's environment. The upstream Codex implementation
+reports the shell it discovers itself.
+
 Native execution limits are optional overrides in the Runtime configuration, for example:
 
 ```json
 "executor": {
+  "shell": { "name": "bash", "path": "/bin/bash" },
   "url": "ws://127.0.0.1:4501",
   "owner": { "kind": "companion", "socket": "/run/agentplane/executor/control.sock" },
   "implementation": "native",
