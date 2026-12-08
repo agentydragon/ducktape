@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../TestSupport/observe_module.mjs";
@@ -68,9 +69,35 @@ test("font-size and zoom actions must keep their positions in the pinned action 
     actionCanvas: [964, 965, 966],
     actionTextAutoResize: [1522],
   };
-  const original = write("source.mjs", [...imports, ...Object.values(actions).flat().map(main.emit), report]);
+  const sourceUnits = Object.values(actions).flat();
+  const original = write("source.mjs", [...imports, ...sourceUnits.map(main.emit), report]);
   for (const [owner, units] of Object.entries(actions)) write(`${owner}.mjs`, [...imports, ...units.map(main.emit)]);
 
+  const checkPhases = (label, owners) => {
+    const phases = owners.map((owner) => ({
+      target: `${owner}.mjs`,
+      units: actions[owner].map((ordinal) => imports.length + sourceUnits.indexOf(ordinal)),
+    }));
+    const operations = write(`${label}.json`, [JSON.stringify([{ op: "phases", source: "source.mjs", phases }])]);
+    const out = path.join(tmp, label);
+    const run = spawnSync(
+      process.env.OPERATIONS,
+      [
+        "--host-promise",
+        "ecmascript",
+        "--host-promise",
+        "import-meta-absent-env",
+        "--host-promise",
+        "window-startup",
+        original,
+        operations,
+        out,
+      ],
+      { encoding: "utf8" }
+    );
+    assert.ifError(run.error);
+    return { run, out, verdict: JSON.parse(run.stdout) };
+  };
   const observe = (label, order) => {
     const requests = order.map((owner) => `import "./${owner}.mjs";`);
     return observeModule(write(`${label}.mjs`, [...imports, ...requests, report]));
@@ -80,7 +107,15 @@ test("font-size and zoom actions must keep their positions in the pinned action 
   const recorded = (actionNames) => ({ output: "", exports: { actionNames } });
   const sourceOrder = recorded(["deleteSelectedElements", ...fontAndZoom, "autoResize"]);
   assert.deepEqual(observeModule(original), sourceOrder);
-  assert.deepEqual(observe("source-order", Object.keys(actions)), sourceOrder);
+  const ordered = checkPhases("source-order", Object.keys(actions));
+  assert.equal(ordered.run.status, 0, ordered.run.stdout + ordered.run.stderr);
+  assert.equal(ordered.verdict.guarantee, "all-outcomes");
+  assert.deepEqual(observeModule(path.join(ordered.out, "source.mjs")), sourceOrder);
+
+  const early = checkPhases("early", textProviders);
+  assert.equal(early.run.status, 1, early.run.stdout + early.run.stderr);
+  assert.equal(early.verdict.status, "rejected");
+  assert.equal(existsSync(early.out), false);
   assert.deepEqual(
     observe("providers-first", [...textProviders, "actionDeleteSelected", "actionTextAutoResize"]),
     recorded([...fontAndZoom, "deleteSelectedElements", "autoResize"])
