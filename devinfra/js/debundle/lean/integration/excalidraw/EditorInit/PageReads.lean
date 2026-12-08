@@ -1,6 +1,9 @@
-import EditorInit.Deployment
-import EsmSplit.CoreJS.RealmStaticMethods
-import EsmSplit.CoreJS.HostPromise
+module
+
+public import EditorInit.Deployment
+public import EsmSplit.CoreJS.HostPromise
+
+public section
 
 /-! Stable bindings and property reads in the pinned editor's startup realm.
 A missing entry leaves the read to another part of the page model. -/
@@ -14,9 +17,7 @@ def promises : List HostPromise :=
 
 def startupFacts := HostPromise.premisesFor promises
 
-def embeddingRead (deployment : Deployment) (ref : HostRef) : Option HostValue := do
-  if let some value := HostPremises.nativeStaticMethods.refs.lookup ref then return value
-  match ref with
+def embeddingRead (deployment : Deployment) : HostRef → Option HostValue
   | .property "window" "EXCALIDRAW_EXPORT_SOURCE" | .property "window" "event" => some .undef
   | .binding "top" | .property "window" "top" => some (.identity "window")
   | .binding "devicePixelRatio" | .property "window" "devicePixelRatio" => some (.number 0x3ff0000000000000)
@@ -34,3 +35,5 @@ def pageRead (deployment : Deployment) (ref : HostRef) : Option HostValue :=
   (startupFacts.refs.lookup ref).orElse fun _ => embeddingRead deployment ref
 
 end EditorInit
+
+end

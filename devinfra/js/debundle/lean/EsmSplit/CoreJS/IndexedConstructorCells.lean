@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.InteriorPlanExports
-import EsmSplit.CoreJS.SparseProjectedOrder
+module
+
+public import EsmSplit.CoreJS.InteriorPlanExports
+public import EsmSplit.CoreJS.SparseProjectedOrder
+
+@[expose] public section
 
 /-! The source-ID-aware CoreJS constructor satisfies the structural interface
 used by the interior export and scope-address lemmas. No constructed program is
@@ -31,3 +35,5 @@ theorem projection_and_schedule {source : List (Nat × Stmt)} {B : EsmSplit.Bund
   ⟨projection source B P, SparseProjectedOrder.loaded_ids_of_order_kept kept⟩
 
 end CoreJS.IndexedConstructorCells
+
+end

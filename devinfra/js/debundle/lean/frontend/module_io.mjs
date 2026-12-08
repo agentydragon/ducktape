@@ -1,5 +1,4 @@
 // Parse input modules, print generated modules, and check the staged files.
-import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -33,11 +32,9 @@ function readOutputProgram(source) {
 
 const hashbangLine = (text) => (text.startsWith("#!") ? { hashbang: text.split(/[\r\n\u2028\u2029]/, 1)[0] } : {});
 
-function readProgram(file, parse, expectedHash) {
+function readProgram(file, parse) {
   try {
     const bytes = fs.readFileSync(file);
-    if (expectedHash !== undefined && createHash("sha256").update(bytes).digest("hex") !== expectedHash)
-      throw new Error("resolved placement source_sha256 differs from source bytes");
     return parse(utf8.decode(bytes));
   } catch (error) {
     throw new Error(`${file}: ${error.message}`);
@@ -207,9 +204,6 @@ try {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, code);
     }
-  } else if (mode === "--parse-sha256") {
-    const [digest, input, output] = args;
-    writeJson(output, readProgram(input, linkedProgram, digest));
   } else if (mode === "--parse") {
     const [input, output] = args;
     writeJson(output, readProgram(input, linkedProgram));
@@ -219,16 +213,14 @@ try {
   } else if (mode === "--check-output") {
     checkOutput(...args);
   } else if (mode === "--read-modules" || mode === "--summarize-modules") {
-    // An optional map from module name to the SHA-256 its bytes must have.
-    const [directory, names, output, digestsFile] = args;
+    const [directory, names, output] = args;
     const root = fs.realpathSync(directory);
     const read = mode === "--read-modules" ? linkedProgram : summarize;
-    const digests = new Map(digestsFile === undefined ? [] : Object.entries(readMap(digestsFile, "digest")));
     const modules = readJson(names).map((name) => {
       const file = outputPath(root, name);
       if (fs.realpathSync(file) !== file) throw new Error(`unsupported module alias: ${name}`);
       if (!fs.statSync(file).isFile()) throw new Error(`expected a regular module file: ${name}`);
-      return [name, readProgram(file, read, digests.get(name))];
+      return [name, readProgram(file, read)];
     });
     writeJson(output, Object.fromEntries(modules));
   } else throw new Error(`unknown mode: ${mode}`);

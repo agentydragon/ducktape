@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.Frame
-import EsmSplit.CoreJS.HostPromise
+module
+
+public import EsmSplit.CoreJS.Frame
+public import EsmSplit.CoreJS.HostPromise
+
+@[expose] public section
 
 namespace CoreJS
 
@@ -22,7 +26,7 @@ private theorem inert_setEntries (input : Val) : Inert (primitiveSetEntries inpu
     · apply inert_bind ?_ fun _ => inert_pure _
       unfold readDenseArray readDenseArrayWith
       split <;> try exact inert_unknown _
-      apply inert_bind (inert_bind inert_getState fun _ => inert_pure _) fun _ => ?_
+      apply inert_bind (inert_lookupProp _ _) fun _ => ?_
       split <;> try exact inert_unknown _
       apply inert_bind ?_ fun _ => ?_
       · unfold checkArrayIteratorNext
@@ -68,3 +72,5 @@ theorem intrinsicSet_extends {w : World} {n : Nat} {env : Env} {args : List Expr
       exact allocated _ allocates
 
 end CoreJS
+
+end

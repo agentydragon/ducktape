@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.HostPromise
-import EsmSplit.CoreJS.LinkWorld
-import Lean.Data.Json
+module
+
+public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.LinkWorld
+public import Lean.Data.Json
+
+public section
 
 /-! Where a run of the original stops, in one concrete world, to report how
 much of each accepted move the guarantee covers. A move's guarantee says
@@ -174,3 +178,5 @@ def ReferenceRun.toJson (run : ReferenceRun promises original) (locate : Nat →
   Lean.Json.mkObj (common ++ fields)
 
 end EsmSplit.Approaches.Operations
+
+end

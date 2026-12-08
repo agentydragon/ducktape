@@ -330,6 +330,7 @@ lean_library(
 lean_library(
     name = "intrinsic_members",
     srcs = ["EsmSplit/IntrinsicMembers.lean"],
+    module_system = True,
     visibility = ["//devinfra/js/debundle/lean/mutants:__subpackages__"],
 )
 
@@ -347,6 +348,7 @@ lean_library(
 lean_library(
     name = "intrinsics",
     srcs = ["EsmSplit/Intrinsics.lean"],
+    module_system = True,
     visibility = ["//devinfra/js/debundle/lean/mutants:__subpackages__"],
     deps = [":intrinsic_members"],
 )
@@ -354,6 +356,7 @@ lean_library(
 lean_library(
     name = "effects",
     srcs = ["EsmSplit/Effects.lean"],
+    module_system = True,
     visibility = ["//devinfra/js/debundle/lean/mutants:__subpackages__"],
     deps = [
         ":effects_domain",
@@ -920,13 +923,6 @@ lean_library(
 )
 
 lean_library(
-    name = "corejs_realm_static_methods",
-    srcs = ["EsmSplit/CoreJS/RealmStaticMethods.lean"],
-    module_system = True,
-    deps = [":corejs_ecmascript_premises"],
-)
-
-lean_library(
     name = "corejs_window_premises",
     srcs = ["EsmSplit/CoreJS/WindowPremises.lean"],
     module_system = True,
@@ -948,10 +944,8 @@ lean_library(
 executable_test(
     name = "corejs_host_promise_test",
     src = "EsmSplit/CoreJS/HostPromiseTest.lean",
-    deps = [
-        ":corejs_host_promise",
-        ":corejs_realm_static_methods",
-    ],
+    module_system = True,
+    deps = [":corejs_host_promise"],
 )
 
 lean_library(
@@ -1008,6 +1002,7 @@ lean_library(
 lean_library(
     name = "corejs_set_constructor_frame",
     srcs = ["EsmSplit/CoreJS/SetConstructorFrame.lean"],
+    module_system = True,
     deps = [
         ":corejs_frame",
         ":corejs_host_promise",
@@ -1054,6 +1049,7 @@ lean_library(
 lean_library(
     name = "corejs_class_initializer",
     srcs = ["EsmSplit/CoreJS/ClassInitializer.lean"],
+    module_system = True,
     deps = [
         ":corejs_host_promise",
         ":corejs_ready_completion",
@@ -1063,6 +1059,7 @@ lean_library(
 lean_library(
     name = "corejs_allocating_initializer",
     srcs = ["EsmSplit/CoreJS/AllocatingInitializer.lean"],
+    module_system = True,
     deps = [
         ":corejs_host_promise",
         ":corejs_ready_completion",
@@ -2514,7 +2511,7 @@ lean_proof_test(
         "CoreJS.Access.put",
         "CoreJS.Access.assign",
         "CoreJS.reachFrame_alloc",
-        "CoreJS.reachFrame_create",
+        "CoreJS.reachFrame_objectCreate",
         "CoreJS.perform_newObject",
         "CoreJS.perform_newFunction",
         "CoreJS.perform_bindingOrKeys",
@@ -2982,6 +2979,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_indexed_constructor_cells",
     srcs = ["EsmSplit/CoreJS/IndexedConstructorCells.lean"],
+    module_system = True,
     deps = [
         ":corejs_interior_plan_exports",
         ":corejs_sparse_projected_order",
@@ -3002,6 +3000,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_indexed_allocated_cells",
     srcs = ["EsmSplit/CoreJS/IndexedAllocatedCells.lean"],
+    module_system = True,
     deps = [":corejs_indexed_constructor_cells"],
 )
 
@@ -3022,6 +3021,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_indexed_entry_link",
     srcs = ["EsmSplit/CoreJS/IndexedEntryLink.lean"],
+    module_system = True,
     deps = [
         ":corejs_entry_exports",
         ":corejs_indexed_allocated_cells",
@@ -3067,6 +3067,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_indexed_units_agree",
     srcs = ["EsmSplit/CoreJS/IndexedUnitsAgree.lean"],
+    module_system = True,
     deps = [":corejs_indexed_entry_link"],
 )
 
@@ -3089,6 +3090,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_indexed_sorted_scopes",
     srcs = ["EsmSplit/CoreJS/IndexedSortedScopes.lean"],
+    module_system = True,
     deps = [
         ":corejs_indexed_units_agree",
         ":ordered_region",

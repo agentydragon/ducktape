@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.RealmStaticMethods
+import EsmSplit.CoreJS.ECMAScriptPremises
 import EsmSplit.CoreJS.Eval
 
 public section
@@ -12,8 +12,7 @@ private def host (observedApply : Option HostValue) : World :=
     hostRef := fun
       | .property "%Object.assign%" "apply", state
       | .property "%String.fromCharCode%" "apply", state => observedApply.map (·, state)
-      | ref, state => ((HostPremises.nativeStaticMethods.refs.lookup ref).orElse fun _ =>
-          HostPremises.ecmascript.refs.lookup ref).map (·, state) }
+      | ref, state => (HostPremises.ecmascript.refs.lookup ref).map (·, state) }
 
 private def read (binding member : String) : Expr :=
   .get (.get (.prim (.globalRef binding) []) (.str member)) (.str "apply")

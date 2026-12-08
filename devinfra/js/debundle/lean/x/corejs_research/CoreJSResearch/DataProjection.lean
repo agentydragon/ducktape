@@ -30,6 +30,7 @@ structure ReceiverAt (s : State W) (env : Env) (base : Name) (cell obj : Addr) (
   lookup : env.vars.lookup base = some cell
   binding : ∃ mutable, s.cellAt cell = some ⟨some (.obj obj), mutable⟩
   object : s.objAt obj = some record
+  ordinary : record.proxy = none
 
 def Field.own (record : Obj) (f : Field) : Prop :=
   ∃ w e c, record.props.lookup (.str f.key) = some (.data f.value w e c)
@@ -56,7 +57,7 @@ private theorem field_eq (h : ReceiverAt s env base cell obj record) (hp : f.own
       cases n with
       | zero => rfl
       | succ n =>
-        have hg := getProp_ownData (callFn (W := _) (n + 1)) h.object hd
+        have hg := getProp_ownData (callFn (W := _) (n + 1)) h.object h.ordinary hd
         have key : (pure (.str f.key) : M _ Val) s = .ok (.str f.key) s := rfl
         simp only [Field.statement, execStmt, evalExpr, writeField, M.bind_apply, hv, key, hg]
 
@@ -107,7 +108,7 @@ private theorem writes_eq (n : Nat) (fs : List Field) (s : State W)
                 cases hu
               have hfrozen := hk.cells cell _ hne frozen
               exact
-                ih rest _ ⟨h.lookup, ⟨false, hfrozen⟩, hk.objs obj _ h.object⟩
+                ih rest _ ⟨h.lookup, ⟨false, hfrozen⟩, hk.objs obj _ h.object, h.ordinary⟩
                   (fun g hg => hp g (List.mem_cons_of_mem _ hg)) hfrozen
       | throw
       | unknown
@@ -145,7 +146,7 @@ private theorem ReceiverAt.after_local (h : ReceiverAt s env base cell obj recor
   obtain ⟨u, hu, rfl⟩ := inRegion_ok_state run
   obtain ⟨H, C, rfl, _⟩ := hl _ _ _ _ (Sees.refl rfl) hu
   obtain ⟨mutable, hb⟩ := h.binding
-  refine ⟨h.lookup, ⟨mutable, ?_⟩, ?_⟩
+  refine ⟨h.lookup, ⟨mutable, ?_⟩, ?_, h.ordinary⟩
   · change (s.put (j + 1) H C).cellAt cell = _
     simpa [State.cellAt_put, hc] using hb
   · change (s.put (j + 1) H C).objAt obj = _
@@ -256,7 +257,7 @@ private theorem snapshot_eq (n : Nat) (fs : List Field) (s : State W)
             have frozen : u.cellAt c = some ⟨some (.obj obj), false⟩ := by
               simp [u, State.cellAt_assign_self, newCell_value hn]
             have hc : ReceiverAt u (capturedEnv env tmp c) tmp c obj record :=
-              ⟨by simp [capturedEnv], ⟨false, frozen⟩, ext.objs _ _ h.object⟩
+              ⟨by simp [capturedEnv], ⟨false, frozen⟩, ext.objs _ _ h.object, h.ordinary⟩
             have he := writes_eq (k + 2) fs u hc hp frozen
             have hi : initVar (capturedEnv env tmp c) tmp (.obj obj) t = .ok () u := by
               simp only [initVar, capturedEnv, List.lookup_cons, BEq.rfl]
@@ -281,7 +282,7 @@ theorem declaration_commutes_at {s : State W} (fs : List Field) (n : Nat)
   have eqAt (s' : State W) (h' : ReceiverAt s' env source cell obj record) :
     a s' = inRegion i (snapshot n env tmp obj fs) s' := by
     have h'' : ReceiverAt { s' with region := i + 1 } env source cell obj record :=
-      ⟨h'.lookup, h'.binding, h'.object⟩
+      ⟨h'.lookup, h'.binding, h'.object, h'.ordinary⟩
     have he := snapshot_eq n fs _ h'' hp hs
     simp only [a, runUnit, inRegion, M.bind_apply, modifyState, he]
   have hw := snapshot_local (W := W) (obj := obj) (R := fun _ => False) n fs home ht

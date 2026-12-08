@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.HostPromise
-import EsmSplit.CoreJS.ReadyCompletion
+module
+
+public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.ReadyCompletion
+
+@[expose] public section
 
 namespace CoreJS
 
@@ -12,3 +16,5 @@ structure AllocatingInitializer (promises : List HostPromise) (e : Expr) : Prop 
     ∃ v t, evalExpr (W := w) fuel env e s = .ok v t ∧ Sized t ∧ Extends s t
 
 end CoreJS
+
+end

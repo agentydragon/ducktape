@@ -33,7 +33,7 @@ structure Preserves (r : Nat) (R : Addr → Prop) (s t : State W) : Prop where
   region : t.region = s.region
   live : ∀ a, (s.cellAt a).isSome → (t.cellAt a).isSome
   sealedProps : ∀ a, a.region ≠ s.region → W.sealedBy a ≠ none →
-    (t.objAt a).map Obj.props = (s.objAt a).map Obj.props
+    (t.objAt a).map Obj.propertySnapshot = (s.objAt a).map Obj.propertySnapshot
   rootOwnAbsent : s.region ≠ 0 → ∀ key promise, (key, promise) ∈ W.absentRootKeys →
     s.RootOwnAbsent key → t.RootOwnAbsent key
 

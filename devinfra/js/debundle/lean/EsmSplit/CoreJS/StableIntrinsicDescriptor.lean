@@ -54,6 +54,10 @@ def objectDefineProperty : StableIntrinsic :=
   ⟨"Object.defineProperty", ⟨"Object", .object⟩,
     ⟨"defineProperty", .identity "%Object.defineProperty%"⟩⟩
 
+def objectDefineProperties : StableIntrinsic :=
+  ⟨"Object.defineProperties", ⟨"Object", .object⟩,
+    ⟨"defineProperties", .identity IntrinsicName.objectDefineProperties⟩⟩
+
 /-- Parse exactly the production contracts used by certification. The returned
 premises are still enforced by the caller when selecting a proof strategy. -/
 def readContract (j : Lean.Json) : Except String (HostProfile × List StableIntrinsic) := do

@@ -1,5 +1,8 @@
+module
+
 import EsmSplit.CoreJS.HostPromise
-import EsmSplit.CoreJS.RealmStaticMethods
+
+public section
 
 open CoreJS
 
@@ -180,14 +183,9 @@ def main : IO Unit := do
       (initialState (replaced.specialize World.probe) 0 []) with
   | .ok (.str t) _ => require (t == "number") "typeof ignored the replacement value"
   | _ => throw (IO.userError "typeof did not inspect the actual property value")
-  -- Saved aliases and rebound globals consult different receivers. Both
-  -- ambient bindings here come from the deployment, separately from the
-  -- optional ECMA-262 static data property observations.
-  let observed := HostPremises.nativeStaticMethods
-  require ((language.refs.lookup (.property "%Math%" "min")).isNone &&
-      (observed.refs.lookup (.binding "Math")).isNone) "static method and binding assumptions are independent"
+  -- Override the ambient binding while retaining the standard receiver's property reads.
   let bindings : HostPremises := { refs := [(.binding "saved", .identity "%Math%"), (.binding "Math", .identity "other")] }
-  let aliasWorld := bindings.specialize (observed.specialize World.probe)
+  let aliasWorld := bindings.specialize realm
   let member := fun name => Expr.get (.prim (.globalRef name) []) (.str "min")
   match evalExpr 10 ⟨[], .undef, none⟩ (member "saved") (initialState aliasWorld 0 []) with
   | .ok (.host "%Math.min%") _ => pure ()
@@ -212,6 +210,7 @@ def main : IO Unit := do
       [("ecmascript", none), (StableIntrinsic.standardMathPI.id, some "ecmascript"),
         (StableIntrinsic.unreplacedSymbol.id, some "ecmascript"),
         ("Object.defineProperty", some "ecmascript"),
+        ("Object.defineProperties", some "ecmascript"), (StableIntrinsic.mathMin.id, some "ecmascript"),
         ("unreplaced-Map", some "ecmascript"), ("unreplaced-Set", some "ecmascript"),
         ("unreplaced-WeakMap", some "ecmascript"),
         ("unreplaced-WeakSet", some "ecmascript")])
@@ -226,7 +225,9 @@ def main : IO Unit := do
   let some both := (base.add (.importMetaAbsent "env")).toOption | throw (IO.userError "independent promise refused")
   require (both.given == [.ecmascript, .importMetaAbsent "env"]) "independent promises compose"
   require (HostPromise.importMetaAbsentKeys both.given == ["env"]) "absent keys"
-  require (HostPromise.intrinsics both.given == [.standardMathPI, .unreplacedSymbol, .objectDefineProperty]) "implied intrinsics"
+  require (HostPromise.intrinsics both.given ==
+      [.standardMathPI, .unreplacedSymbol, .objectDefineProperty, .objectDefineProperties, .mathMin])
+    "implied intrinsics"
   require ((HostPromise.ofId "Math.E").toOption.isNone) "unknown promise"
   require ((HostPromise.ofId StableIntrinsic.standardMathPI.id).toOption.isNone) "an implied fact is not a promise"
   require ((HostPromise.ofId StableIntrinsic.unreplacedSymbol.id).toOption.isNone) "unreplaced-Symbol is not a promise"
@@ -235,6 +236,8 @@ def main : IO Unit := do
   require ((HostPromise.ofId rootKey.id).toOption == some rootKey) "an absence promise preserves its exact key"
   require ((HostPromise.ofId StableIntrinsic.objectDefineProperty.id).toOption.isNone)
     "the native defineProperty read is derived from ecmascript"
+  require ((HostPromise.ofId StableIntrinsic.objectDefineProperties.id).toOption.isNone)
+    "the native defineProperties read is derived from ecmascript"
   -- A test-only descriptor reading the binding `WeakMap` as another host value.
   let otherWeakMap : StableIntrinsic := ⟨"test-other-WeakMap", ⟨"WeakMap", ⟨"test.otherWeakMap"⟩⟩, ⟨"size", .undef⟩⟩
   refuses (base.add (.intrinsic otherWeakMap)) "contradicts `ecmascript`" "a binding fact contradiction"

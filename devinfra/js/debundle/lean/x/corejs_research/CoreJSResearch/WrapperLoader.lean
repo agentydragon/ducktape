@@ -60,7 +60,7 @@ private theorem own_exports {W : World} {s t : State W} {moduleObj exportsObj : 
     (empty : s.objAt moduleObj = some emptyObject)
     (write : createData moduleObj (.str "exports") (.obj exportsObj) s = .ok () t) :
     t.objAt moduleObj = some (moduleObject exportsObj) := by
-  have read : getObj moduleObj s = .ok emptyObject s := by simp [getObj, empty]
+  have read : getObj moduleObj s = .ok emptyObject s := by simp [getObj, empty, emptyObject]
   unfold createData defineOwn at write
   rw [bind_of_ok read] at write
   change
@@ -97,7 +97,7 @@ theorem prepareArgs_origin {W : World} {n : Nat} {env : Env} {cache : Name} {s t
   have publishedObject : s4.objAt moduleObj = some (moduleObject exportsObj) := by
     simpa only [State.objAt, heap] using moduleAt
   have hGet : exportsGet n (.obj moduleObj) s4 = .ok (.obj exportsObj) s4 :=
-    getProp_ownData (callFn n) publishedObject (w := true) (e := true) (c := true) (by rfl)
+    getProp_ownData (callFn n) publishedObject (by rfl) (w := true) (e := true) (c := true) (by rfl)
   have hRead : readVar env cache s4 = .ok (.obj moduleObj) s4 := by
     simp only [readVar, hcell, M.bind_apply, getState, published]
     rfl
@@ -147,13 +147,14 @@ theorem cache_hit {W : World} (n : Nat) (env : Env) (callback cache : Name) (s :
 new cache cell or a simplified callback. Applies at every fuel, including the
 syntax steps before `eval_body` is applicable. -/
 theorem call_from_object {W : World} (fuel : Nat) (s : State W) (addr : Addr)
-    (callback cache : Name) (closed : Env) (o : Obj) (ho : s.objAt addr = some o)
+    (callback cache : Name) (closed : Env) (o : Obj) (ho : s.objAt addr = some o) (ordinary : o.proxy = none)
     (code : o.code = some (.closure (loader callback cache) closed [])) (this : Val)
     (args : List Val) :
     callFn (fuel + 1) (.obj addr) this args s =
       runLocalCall (execStmts fuel) (loader callback cache) closed this args s := by
-  have read : getObj addr s = .ok o s := by simp [getObj, ho]
-  simp only [callFn, dispatchCall, dispatchCallWithDeferred, M.bind_apply, read, code]
+  have read : getObj addr s = .ok o s := by simp [getObj, ho, ordinary]
+  simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf,
+    M.bind_apply, pure, ho, Option.bind_some, ordinary, read, code]
   rfl
 
 /-- Read the loader through a linked binding, call it, and continue from the
@@ -162,7 +163,7 @@ has this same suffix, at every fuel. -/
 theorem linked_suffix {W : World} {α : Type} (fuel : Nat) (s : State W) (env : Env)
     (alias callback cache : Name) (cell addr : Addr) (closed : Env) (o : Obj)
     (lookup : env.vars.lookup alias = some cell) (mutable : Bool)
-    (binding : s.cellAt cell = some ⟨some (.obj addr), mutable⟩) (object : s.objAt addr = some o)
+    (binding : s.cellAt cell = some ⟨some (.obj addr), mutable⟩) (object : s.objAt addr = some o) (ordinary : o.proxy = none)
     (code : o.code = some (.closure (loader callback cache) closed []))
     (continuation : Val → M W α) :
     (do
@@ -182,7 +183,7 @@ theorem linked_suffix {W : World} {α : Type} (fuel : Nat) (s : State W) (env : 
   cases fuel with
   | zero => rfl
   | succ n =>
-    simp only [M.bind_apply, call_from_object n s addr callback cache closed o object code]
+    simp only [M.bind_apply, call_from_object n s addr callback cache closed o object ordinary code]
 
 /-- Compose the checked swap with an unchanged linked prefix, for the exact
 esbuild loader returned by the factory. The prefix can throw, refuse or

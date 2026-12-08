@@ -19,6 +19,8 @@ theorem hostInvoke_lift (opaqueBody : Nat → List (Option Addr) → Told → M 
     hostInvoke TurnM.lift (fun code cells told => TurnM.lift (opaqueBody code cells told)) name this args =
       TurnM.lift (hostInvoke (fun run => run) opaqueBody name this args) := by
   unfold hostInvoke
+  split
+  · rfl
   simp only [TurnM.lift_bind]
   congr 1
   funext state
@@ -31,7 +33,10 @@ theorem dispatchCall_lift (localBody : Func → Env → Val → List Val → M W
     dispatchCall TurnM.lift (fun f closed r argv => TurnM.lift (localBody f closed r argv))
         (fun code cells told => TurnM.lift (opaqueBody code cells told)) callee this args =
       TurnM.lift (dispatchCall (fun run => run) localBody opaqueBody callee this args) := by
-  cases callee <;> simp only [dispatchCall, dispatchCallWithDeferred, TurnM.lift_bind, hostInvoke_lift]
+  simp only [dispatchCall, dispatchCallWithDeferred, TurnM.lift_bind]
+  congr 1
+  funext resolved
+  cases resolved <;> simp only [TurnM.lift_bind, hostInvoke_lift]
   congr
   funext obj
   cases obj.code with
@@ -48,9 +53,13 @@ def callFnTurn (fuel : Nat) (callee this : Val) (args : List Val) : TurnM W Val 
   match fuel with
   | 0 => TurnM.lift outOfFuel
   | n + 1 =>
-    dispatchCall TurnM.lift
-      (fun f closed r argv => TurnM.lift (runLocalCall (execStmts n) f closed r argv))
-      (fun code cells told => TurnM.lift (converse n code cells told)) callee this args
+    match callee with
+    | .host IntrinsicName.objectDefineProperties =>
+      TurnM.lift (prim (callFn n) .defineProperties args)
+    | _ =>
+      dispatchCall TurnM.lift
+        (fun f closed r argv => TurnM.lift (runLocalCall (execStmts n) f closed r argv))
+        (fun code cells told => TurnM.lift (converse n code cells told)) callee this args
 
 /-- Full same-fuel overlap, including any changes to the heap, cells, host,
 output and handed-out identities. Existing jobs survive every stateful outcome. -/
@@ -61,7 +70,16 @@ theorem callFnTurn_overlap (fuel : Nat) (callee this : Val) (args : List Val) :
   | zero =>
     rw [callFn]; rfl
   | succ n =>
-    rw [callFn]; exact dispatchCall_lift _ _ _ _ _
+    cases callee with
+    | host name =>
+      by_cases special : name = IntrinsicName.objectDefineProperties
+      · subst name
+        simp [callFnTurn, callFn]
+      · simp [callFnTurn, callFn, special]
+        exact dispatchCall_lift _ _ _ _ _
+    | _ =>
+      simp only [callFnTurn, callFn]
+      exact dispatchCall_lift _ _ _ _ _
 
 /-- Ordinary callee and argument evaluation hand their current turn to the
 resolved call. In particular, callee expressions, aliases and nested

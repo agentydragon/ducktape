@@ -188,6 +188,24 @@ js_test(
 )
 
 executable_test(
+    name = "object_define_properties_test",
+    src = "ObjectDefinePropertiesTest.lean",
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_ecmascript_premises",
+        "//devinfra/js/debundle/lean:corejs_eval",
+    ],
+)
+
+executable_test(
+    name = "own_property_descriptors_test",
+    src = "OwnPropertyDescriptorsTest.lean",
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_ecmascript_premises",
+        "//devinfra/js/debundle/lean:corejs_eval",
+    ],
+)
+
+executable_test(
     name = "host_property_assignment_test",
     src = "HostPropertyAssignmentTest.lean",
     module_system = True,
@@ -199,8 +217,8 @@ executable_test(
     src = "InheritedNativeApplyTest.lean",
     module_system = True,
     deps = [
+        "//devinfra/js/debundle/lean:corejs_ecmascript_premises",
         "//devinfra/js/debundle/lean:corejs_eval",
-        "//devinfra/js/debundle/lean:corejs_realm_static_methods",
     ],
 )
 
@@ -606,4 +624,14 @@ js_test(
         "SAVED_ASYNC_METHOD": "$(rootpath //devinfra/js/debundle/cases:realizability/await_in_instance_class_field_is_allowed/static/app.js)",
     },
     no_copy_to_bin = ["//devinfra/js/debundle/cases:realizability/await_in_instance_class_field_is_allowed/static/app.js"],
+)
+
+executable_test(
+    name = "proxy_test",
+    src = "ProxyTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_ecmascript_premises",
+        "//devinfra/js/debundle/lean:corejs_eval",
+    ],
 )

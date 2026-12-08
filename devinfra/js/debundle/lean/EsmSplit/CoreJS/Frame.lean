@@ -163,7 +163,14 @@ theorem inert_bind {α β : Type} {m : M W α} {f : α → M W β} (hm : Inert m
 theorem inert_getObj (a : Addr) : Inert (getObj a : M W Obj) := by
   intro s
   unfold getObj
-  cases s.objAt a <;> rfl
+  cases s.objAt a with
+  | none => rfl
+  | some o => cases h : o.proxy <;> simp [h, unknown]
+
+theorem inert_lookupProp (a : Addr) (key : PropertyKey) : Inert (lookupProp a key : M W (Option Property)) := by
+  intro s
+  unfold lookupProp
+  cases proxyLookup s a key <;> rfl
 
 theorem inert_readVar (env : Env) (x : Name) : Inert (readVar env x : M W Val) := by
   unfold readVar

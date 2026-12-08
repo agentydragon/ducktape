@@ -571,7 +571,9 @@ def hostCode : Nat := 0
 handed the receiver and the arguments. -/
 abbrev hostInvoke {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
     (opaqueBody : Nat → List (Option Addr) → Told → m Val) (name : String) (this : Val) (args : List Val) : m Val :=
-  do
+  if name == IntrinsicName.objectGetOwnPropertyDescriptors then
+    sync (getOwnPropertyDescriptors (args.headD .undef))
+  else do
     let state ← sync getState
     if hostAnswers state name this args then sync (hostCall name this args)
     else
@@ -590,7 +592,8 @@ def dispatchCallWithDeferred {m : Type → Type} [Monad m] (sync : {α : Type} �
     (localBody : Func → Env → Val → List Val → m Val)
     (deferred : Func → Env → Val → List Val → String → m Val)
     (opaqueBody : Nat → List (Option Addr) → Told → m Val) (callee this : Val) (args : List Val) :
-    m Val :=
+    m Val := do
+  let callee ← sync (proxyCallTarget callee)
   match callee with
   | .obj a => do
     match (← sync (getObj a)).code with
@@ -959,6 +962,8 @@ def evalFields : Nat → Env → Addr → List (PropertyKey × Expr) → M W Uni
     evalFields n env a rest
 def callFn : Nat → Val → Val → List Val → M W Val
   | 0, _, _, _ => outOfFuel
+  | n + 1, .host IntrinsicName.objectDefineProperties, _, args =>
+    prim (callFn n) .defineProperties args
   | n + 1, callee, this, args =>
     dispatchCall (fun run => run) (runLocalCall (execStmts n)) (converse n) callee this args
 /-- Default derived constructors preserve the original new target through the superclass chain. -/

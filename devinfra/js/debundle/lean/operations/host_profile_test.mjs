@@ -35,6 +35,8 @@ const bundle = [
   { id: "unreplaced-Math", impliedBy: "ecmascript" },
   { id: "unreplaced-Symbol", impliedBy: "ecmascript" },
   { id: "Object.defineProperty", impliedBy: "ecmascript" },
+  { id: "Object.defineProperties", impliedBy: "ecmascript" },
+  { id: "native-math-min", impliedBy: "ecmascript" },
   { id: "unreplaced-Map", impliedBy: "ecmascript" },
   { id: "unreplaced-Set", impliedBy: "ecmascript" },
   { id: "unreplaced-WeakMap", impliedBy: "ecmascript" },

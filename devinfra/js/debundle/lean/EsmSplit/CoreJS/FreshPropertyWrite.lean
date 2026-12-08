@@ -48,15 +48,15 @@ first strict assignment inserts an own data property. Its lookup cannot call
 a setter. The ordinary write guard still applies. -/
 theorem setFrom_nullProto {w : World} {s : State w} {a : Addr} {o : Obj} (call : Call w)
     (k : PropertyKey) (v : Val) (atReceiver : s.objAt a = some o)
-    (proto : o.proto = none) (absent : o.props.lookup k = none)
+    (proto : o.proto = none) (noProxy : o.proxy = none) (absent : o.props.lookup k = none)
     (ordinary : o.array = false) (noView : o.integerView = none) (extensible : o.frozen = false) :
     setFrom call a (.obj a) k v s = writeObj a (insertField k v) s := by
   have lookup : lookupProp a k s = .ok none s := by
-    change Res.ok (findProp s s.objectCount a k) s = _
-    cases s.objectCount with
-    | zero => rfl
-    | succ n => simp [findProp, atReceiver, propertyAt, absent, noView, proto]
-  simp only [setFrom, M.bind_apply, lookup, setOnReceiver, getObj, atReceiver, absent,
+    cases count : s.objectCount with
+    | zero => simp [lookupProp, proxyLookup, count, findOnPrototype, findProp]
+    | succ n => simp [lookupProp, proxyLookup, count, findOnPrototype, proxyLookupStep,
+        findProp, atReceiver, propertyAt, absent, noView, noProxy, proto]
+  simp only [setFrom, M.bind_apply, lookup, setOnReceiver, getObj, atReceiver, noProxy, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, absent,
     defineOwn, extensible, ordinary, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
     ownIndexWrite, noView, Option.isSome_none, Bool.false_and, Option.isNone_some, Option.getD_some]
   rfl
@@ -86,7 +86,7 @@ private theorem eval_write (env : Env) (n : Nat) {text : JSString} {key : String
   have step : setProp (callFn (n + 4)) (.obj a) (.str text) (.str value) s2 =
       writeObj a (insertField (.str key) (.str value)) s2 := by
     simp only [setProp, M.bind_apply, toKey_literal decodes, getObj, receiver]
-    exact setFrom_nullProto _ _ _ receiver rfl rfl rfl rfl rfl
+    exact setFrom_nullProto _ _ _ receiver rfl rfl rfl rfl rfl rfl
   simp only [M.bind_apply, step]
 
 private theorem frames {text : JSString} {key : String} (decodes : text.toString? = some key)

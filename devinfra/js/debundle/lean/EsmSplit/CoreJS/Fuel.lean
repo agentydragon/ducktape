@@ -86,9 +86,11 @@ macro_rules
 
 theorem getFrom_le {call call' : Call W} (h : Call.le call call') (a : Addr) (base : Val)
     (k : PropertyKey) : getFrom call a base k ⊑ getFrom call' a base k := by
-  unfold getFrom getFromWith
-  repeat' mono_step
-  exact h _ _ _
+  unfold getFrom getFromWith getOrdinaryFromWith
+  repeat'
+    first
+    | exact h _ _ _
+    | mono_step
 
 theorem copySpreadKeys_le {call call' : Call W} (h : Call.le call call') (target source : Addr)
     (keys : List PropertyKey) :
@@ -165,6 +167,28 @@ theorem toDesc_le {call call' : Call W} (h : Call.le call call') (v : Val) :
     | exact getProp_le h _ _
     | mono_step
 
+private theorem collectDefineProperties_le {call call' : Call W} (h : Call.le call call')
+    (source : Val) (keys : List PropertyKey) :
+    collectDefineProperties call source keys ⊑ collectDefineProperties call' source keys := by
+  induction keys with
+  | nil => exact M.le_refl _
+  | cons key rest ih =>
+    unfold collectDefineProperties
+    repeat'
+      first
+      | exact ih
+      | exact getProp_le h _ _
+      | exact toDesc_le h _
+      | mono_step
+
+private theorem objectDefineProperties_le {call call' : Call W} (h : Call.le call call')
+    (args : List Val) : objectDefineProperties call args ⊑ objectDefineProperties call' args := by
+  unfold objectDefineProperties
+  repeat'
+    first
+    | exact collectDefineProperties_le h _ _
+    | mono_step
+
 theorem regexpFlags_le {call call' : Call W} (h : Call.le call call') (v : Val)
     (keys : List (String × String)) : regexpFlags call v keys ⊑ regexpFlags call' v keys := by
   induction keys with
@@ -232,6 +256,7 @@ theorem prim_le {call call' : Call W} (h : Call.le call call') (p : Prim) (args 
     | exact stringSplit_le h _ _ _
     | exact instanceOf_le h _ _
     | exact concatSpreadable_le h _
+    | exact objectDefineProperties_le h args
     | exact h _ _ _
     | exact toDesc_le h _
     | exact regexpFlags_le h _ _
@@ -542,10 +567,21 @@ theorem Mono.fields_succ (env : Env) (a : Addr) (fs : List (PropertyKey × Expr)
 
 theorem Mono.call_succ (callee this : Val) (args : List Val) :
     (callFn (n + 1) callee this args : M W _) ⊑ callFn (m + 1) callee this args := by
-  unfold callFn dispatchCall dispatchCallWithDeferred runLocalCall hostInvoke
-  mono ih
-  apply AsyncPrefix.invokeBody_le
-  mono ih
+  have regular (callee : Val) :
+      (dispatchCall (fun run => run) (runLocalCall (execStmts n)) (CoreJS.converse n) callee this args : M W Val) ⊑
+        dispatchCall (fun run => run) (runLocalCall (execStmts m)) (CoreJS.converse m) callee this args := by
+    unfold dispatchCall dispatchCallWithDeferred runLocalCall hostInvoke
+    mono ih
+    apply AsyncPrefix.invokeBody_le
+    mono ih
+  cases callee with
+  | host name =>
+    by_cases special : name = IntrinsicName.objectDefineProperties
+    · subst name
+      change prim (callFn n) .defineProperties args ⊑ prim (callFn m) .defineProperties args
+      exact prim_le ih.callLe .defineProperties args
+    · simpa [callFn, special] using regular (.host name)
+  | _ => exact regular _
 
 theorem Mono.construct_succ (target callee : Val) (args : List Val) :
     (constructTarget (n + 1) target callee args : M W _) ⊑

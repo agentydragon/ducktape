@@ -26,25 +26,33 @@ theorem setProp_after_absent {s : State W} {receiver : Addr} {o : Obj} {key : St
     (call : Call W) (v : Val) (allows : s.rootAllowsOwnData receiver key v) :
     setProp call (.obj receiver) (.str key) v s =
       .ok () (s.withOwnData receiver key v) := by
-  change Res.ok (Val.bool (findProp s s.objectCount receiver (.str key)).isSome) s =
-    Res.ok (Val.bool false) s at absent
-  have missing : findProp s s.objectCount receiver (.str key) = none := by
-    cases found : findProp s s.objectCount receiver (.str key) with
-    | none => rfl
-    | some p => simp [found] at absent
+  have lookup : lookupProp receiver (.str key) s = .ok none s := by
+    simp only [hasProp, M.bind_apply, show toKey (.str key) s = .ok (.str key) s from rfl] at absent
+    cases found : lookupProp receiver (.str key) s with
+    | ok value state =>
+      cases value
+      · have same : state = s := by simpa [found, pure] using absent
+        subst state
+        rfl
+      · simp [found, pure] at absent
+    | throw | unknown | fuel | violated => simp [found] at absent
+  have plain : o.proxy = none := by
+    have enough := State.objectCount_pos_of_objAt present
+    cases count : s.objectCount with
+    | zero => simp [count] at enough
+    | succ n =>
+      cases found : o.proxy with
+      | none => rfl
+      | some proxy => simp [lookupProp, proxyLookup, count, findOnPrototype, present, proxyLookupStep, found, unknown] at lookup
   have own : o.props.lookup (.str key) = none := by
     have enough := State.objectCount_pos_of_objAt present
     cases count : s.objectCount with
     | zero => simp [count] at enough
     | succ n =>
-      rw [count] at missing
       cases field : o.props.lookup (.str key) with
       | none => rfl
-      | some p => simp [findProp, propertyAt, present, field] at missing
-  have lookup : lookupProp receiver (.str key) s = .ok none s := by
-    change Res.ok (findProp s s.objectCount receiver (.str key)) s = _
-    rw [missing]
-  have get : getObj receiver s = .ok o s := by simp [getObj, present]
+      | some p => simp [lookupProp, proxyLookup, count, findOnPrototype, present, proxyLookupStep, plain, findProp, propertyAt, field] at lookup
+  have get : getObj receiver s = .ok o s := by simp [getObj, present, plain]
   simp only [setProp, M.bind_apply, show toKey (.str key) s = .ok (.str key) s from rfl, get, noView]
   simp only [setFrom, setOnReceiver, M.bind_apply, lookup, get, own, defineOwn, extensible,
     ordinary, noView, Option.isSome_none, Bool.false_and, Bool.false_eq_true, ↓reduceIte, ownIndexWrite, Option.isNone_some,

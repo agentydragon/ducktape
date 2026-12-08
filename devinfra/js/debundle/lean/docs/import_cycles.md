@@ -1,6 +1,6 @@
 # Import cycles between moved modules
 
-Why the operations CLI may emit cyclic output, what it costs the host, and where the checker stays conservative. Mechanics: [Import order](../operations/README.md#import-order), [Import depth](../operations/README.md#import-depth), `--placements` steps in [Moves from resolved selector ownership](../operations/README.md#moves-from-resolved-selector-ownership).
+Why the operations CLI may emit cyclic output, what it costs the host, and where the checker stays conservative. Mechanics: [Import order](../operations/README.md#import-order), [Import depth](../operations/README.md#import-depth), and [moves from authored selector ownership](../operations/README.md#moves-from-authored-selector-ownership).
 
 ## Proof
 

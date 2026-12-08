@@ -138,11 +138,11 @@ private theorem perform_newObject_eq (call : Call W) (construct : Val → List V
   have mapSome (m : M W Addr) : some <$> m = (m >>= fun a => pure (some a)) := rfl
   cases proto <;> simp only [perform, parentOf, mapSome, bind_assoc, pure_bind]
 
-/-- The actual Object.create primitive returns a safe fresh object when it succeeds.
+/-- Object.create returns a safe fresh object when it succeeds.
 Its prototype can only be the supplied argument. -/
-theorem reachFrame_create {r R cells A} (call : Call W) (args : List Val)
+theorem reachFrame_objectCreate {r R cells A} (args : List Val)
     (prototype : SafeVal A (args.getD 0 .undef)) (outside : ∀ a : Addr, Runs G r a.region → A (.obj a)) :
-    ReachFrame G r R cells A (SafeVal A) (prim call .create args) := by
+    ReachFrame G r R cells A (SafeVal A) (objectCreate (W := W) args) := by
   have fresh (parent : Option Addr) (hp : ∀ a ∈ parent, A (.obj a)) :
     ReachFrame G r R cells A (SafeVal A)
       (Val.obj <$> alloc { proto := parent, props := [] } : M W Val) := by
@@ -157,7 +157,7 @@ theorem reachFrame_create {r R cells A} (call : Call W) (args : List Val)
       exact eq ▸ hp a rfl
   have bad (why : String) : ReachFrame G r R cells A (SafeVal A) (throwErr .type why : M W Val) :=
     ReachFrame.of_frames (frames_throwVal r R _) fun s hs _ => ⟨by simp [SafeVal, Val.nodes], hs⟩
-  cases h : args.getD 0 .undef <;> simp only [prim, h, requireObj, pure_bind]
+  cases h : args.getD 0 .undef <;> simp only [objectCreate, h, requireObj, pure_bind]
   all_goals
     try
       first

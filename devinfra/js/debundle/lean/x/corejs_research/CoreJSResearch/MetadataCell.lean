@@ -51,7 +51,10 @@ def root? (env : Env) (s : State W) :
     match bound : s.cellAt cell with
     | some ⟨some (.obj addr), false⟩ =>
       match live : s.objAt addr with
-      | some obj => some ⟨(cell, addr), ⟨⟨obj, ⟨found, ⟨false, bound⟩, live⟩, bound⟩⟩⟩
+      | some obj =>
+        if ordinary : obj.proxy = none then
+          some ⟨(cell, addr), ⟨⟨obj, ⟨found, ⟨false, bound⟩, live, ordinary⟩, bound⟩⟩⟩
+        else none
       | none => none
     | _ => none
 

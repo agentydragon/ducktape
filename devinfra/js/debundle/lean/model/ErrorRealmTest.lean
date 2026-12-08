@@ -151,20 +151,30 @@ private def checkECMAScriptPrototype : IO Unit := do
   let world := HostPremises.ecmascript.specialize World.probe
   let error := binding "Error"
   let proto := Expr.get error (.str "prototype")
+  let create := Expr.get (binding "Object") (.str "create")
   let program : M world Bool := do
     let eval := evalExpr 50 ⟨[], .undef, none⟩
     let call := callFn 50
     let p ← eval proto
     let parent ← prim call .getPrototypeOf [p]
-    let child ← prim call .create [p]
+    let child ← eval (.callMethod (binding "Object") (.str "create") [proto])
+    let alias ← eval create
+    let empty ← call alias .undef [.null, .undef]
     let childParent ← prim call .getPrototypeOf [child]
+    let emptyParent ← prim call .getPrototypeOf [empty]
     let constructor ← getProp call p (.str "constructor")
     let original ← eval error
     pure (p == .obj errorProto && parent == .obj objectProto && childParent == p &&
-      constructor == original)
+      child != p && emptyParent == .null && constructor == original)
   match program { initialState world 1 [] with region := 1 } with
   | .ok true _ => pure ()
   | _ => throw (IO.userError "the observed Error prototype did not preserve identity or inheritance")
+  match runExpr world (.call create [.num 0]) with
+  | .throw (.error .type _) _ => pure ()
+  | _ => throw (IO.userError "Object.create accepted a non-object prototype")
+  match runExpr world (.call create [.null, .obj []]) with
+  | .unknown (.model "Object.create with properties") _ => pure ()
+  | _ => throw (IO.userError "Object.create did not stop at the descriptor overload")
   let unobserved := errorWorld none (.identity "%Error%") .undef
   match runExpr unobserved proto with
   | .unknown (.unansweredHostRef (.property "%Error%" "prototype")) _ => pure ()

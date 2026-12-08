@@ -99,8 +99,6 @@ lean_library(
     deps = [
         ":parser",
         ":resolve",
-        "@lean4_hash//:fast",
-        "@lean4_hash//:hex",
     ],
 )
 
