@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.ClassParents
+module
+
+public import EsmSplit.CoreJS.ClassParents
+
+@[expose] public section
 
 /-! Exact fuel and effects of spreading a dense array through the native
 iterator. These checks only read descriptors. The evaluator still uses the
@@ -92,17 +96,17 @@ private theorem getIterator_native {s : State W} {a : Addr} {o : Obj}
   simp only [addrResult, next]
   rfl
 
-private def inRange (length : Float) (index : Nat) : Prop :=
+def inRange (length : Float) (index : Nat) : Prop :=
   index < 9007199254740991 ∧ Float.ofNat (index + 1) ≤ length
 
 /-- Own data on every visited index and an exact last cursor position. -/
-private def DenseSteps (o : Obj) (length : Float) : Nat → List Val → Prop
+def DenseSteps (o : Obj) (length : Float) : Nat → List Val → Prop
   | i, [] => ¬ inRange length i
   | i, v :: rest => inRange length i ∧
     (∃ w e c, o.props.lookup (.str (toString i)) = some (.data v w e c)) ∧
     DenseSteps o length (i + 1) rest
 
-private def steps? (o : Obj) (length : Float) : (index left : Nat) →
+def steps? (o : Obj) (length : Float) : (index left : Nat) →
     Option ((texts : List JSString) ×' DenseSteps o length index (texts.map Val.str))
   | i, 0 =>
     if h : i < 9007199254740991 ∧ Float.ofNat (i + 1) ≤ length then none
@@ -176,3 +180,5 @@ theorem DenseStringSnapshot.iterate {s : State W} {a : Addr} {o : Obj} (checked 
   simpa only [List.length_map] using collect_dense atObj checked.size call 0 _ checked.dense fuel
 
 end CoreJS
+
+end

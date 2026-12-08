@@ -470,6 +470,7 @@ lean_library(
 lean_library(
     name = "corejs_estree_name",
     srcs = ["EsmSplit/CoreJS/ESTreeName.lean"],
+    module_system = True,
     deps = [
         ":corejs_syntax",
         ":estree_syntax",
@@ -958,6 +959,7 @@ lean_library(
 lean_library(
     name = "corejs_dense_array_spread",
     srcs = ["EsmSplit/CoreJS/DenseArraySpread.lean"],
+    module_system = True,
     deps = [":corejs_class_parents"],
 )
 
@@ -1135,6 +1137,7 @@ executable_test(
 lean_library(
     name = "corejs_invocation_frame",
     srcs = ["EsmSplit/CoreJS/InvocationFrame.lean"],
+    module_system = True,
     deps = [
         ":corejs_async_prefix_frame",
         ":corejs_binding_frame",
@@ -2098,6 +2101,7 @@ lean_library(
 lean_library(
     name = "corejs_host_profile",
     srcs = ["EsmSplit/CoreJS/HostProfile.lean"],
+    module_system = True,
     deps = [
         ":corejs_browser_globals",
         ":corejs_value",
