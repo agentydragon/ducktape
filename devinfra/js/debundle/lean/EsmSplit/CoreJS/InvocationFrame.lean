@@ -284,7 +284,7 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
     | host name =>
       have different : name ≠ IntrinsicName.objectDefineProperties :=
         fun same => native (congrArg Val.host same)
-      simp [callFn, different]
+      simp [callFn]
     | _ => rfl
   simp only [regular, dispatchCall, dispatchCallWithDeferred]
   apply (reachFrame_proxyCallTarget away callee hc).bind
