@@ -472,6 +472,29 @@ py_test(
 )
 
 py_test(
+    name = "certified_startup_prefix_test",
+    size = "medium",
+    srcs = [_EXCALIDRAW_BROWSER_PY],
+    args = [
+        "-k",
+        "test_certified_startup_prefix",
+    ],
+    data = _EXCALIDRAW_BROWSER_DATA + [
+        "operations_accepted_placements.json",
+        ":editor_init_runner",
+        "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
+    ],
+    env = dict(
+        _EXCALIDRAW_BROWSER_ENV,
+        EDITOR_INIT_RUNNER = "$(rlocationpath :editor_init_runner)",
+        EXCALIDRAW_ACCEPTED_PLACEMENTS = "$(rlocationpath operations_accepted_placements.json)",
+        EXCALIDRAW_SPEC_FILES = "$(rlocationpaths //devinfra/js/debundle/excalidraw:selector_spec_inputs)",
+    ),
+    main = _EXCALIDRAW_BROWSER_PY,
+    deps = _EXCALIDRAW_BROWSER_DEPS,
+)
+
+py_test(
     name = "excalidraw_operations_split_browser_smoke",
     size = "medium",
     srcs = [_EXCALIDRAW_BROWSER_PY],
