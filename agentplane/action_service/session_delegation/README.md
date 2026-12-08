@@ -39,8 +39,8 @@ direct tool as `<group>__<action>`:
 | `sessions/read_turns`              | `sessions__read_turns`     | Offered          |
 | `sessions/cancel_input`            | `sessions__cancel_input`   | Offered          |
 | `sessions/interrupt_turn`          | `sessions__interrupt_turn` | Offered          |
-| `sessions/change_model`            | Generic `request_action`   | Multi-profile    |
-| `sessions/change_reasoning_effort` | Generic `request_action`   | Multi-profile    |
+| `sessions/change_model`            | Generic `request_action`   | Profile-aware    |
+| `sessions/change_reasoning_effort` | Generic `request_action`   | Profile-aware    |
 
 The schemas are defined by the typed Go input records in `contract/inputs.go`; unknown fields are
 rejected. Target references include namespace, name and immutable UID. Session and command IDs are
@@ -48,7 +48,7 @@ caller-minted UUIDs. Creation accepts one offered runtime configuration and opti
 `additional_instructions` is an additive standing brief and does not start a turn. Submit the first
 task separately with `sessions__submit_input`.
 
-`change_model` and `change_reasoning_effort` accept two execution profiles. Discover their IDs and
+`change_model` and `change_reasoning_effort` support caller and service modes. A deployment configures the allowed profiles. Discover their IDs and
 descriptions with `list_execution_profiles`; `get_action` lists the profile IDs accepted by each
 Action. A generic MCP `request_action` puts the selected `execution_profile_id` beside `action` and
 `arguments`, not inside Action arguments. `caller_identity` uses the caller's normal Dispatcher

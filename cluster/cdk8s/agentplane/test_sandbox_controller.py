@@ -9,6 +9,7 @@ import pytest
 import pytest_bazel
 from more_itertools import one
 
+from agentplane.action_service.catalog import ExecutionProfile
 from agentplane.action_service.settings import Settings as ActionSettings
 from agentplane.app.settings import Settings as AppSettings
 from agentplane.environments.settings import Settings
@@ -232,11 +233,8 @@ def test_actions_environment_peer_matches_receiver_and_separates_dispatcher(
 def test_actions_service_launcher_and_reader_require_its_existing_namespaced_launcher_grant(
     launcher: ServiceAccountRef | None, allowed: bool
 ) -> None:
-    # Keep this matrix about the existing orchestration launcher grant. The staging Action Service profile adds
-    # independent read-only authority, which is covered below.
-    env = replace(staging.ENV, namespace="receiver-test", actions=replace(staging.ENV.actions, execution_profiles={}))
     authority = sandbox_controller.environment_service_authority(
-        env,
+        replace(staging.ENV, namespace="receiver-test", actions=replace(staging.ENV.actions, session_delegation=None)),
         launchers=() if launcher is None else (launcher,),
         operator_service_callers=frozenset(),
         wake_service_callers=frozenset(),
@@ -250,8 +248,24 @@ def test_actions_service_launcher_and_reader_require_its_existing_namespaced_lau
 
 
 def test_action_service_profile_grants_read_only_environment_authority() -> None:
+    env = staging.ENV
+    assert env.actions.session_delegation is not None
+    configured = replace(
+        env.actions,
+        execution_profiles={
+            "operator": ExecutionProfile(
+                mode="action_service",
+                title="Operator",
+                description="Use service authority",
+                requires_operator_decision=True,
+            )
+        },
+        session_delegation=replace(
+            env.actions.session_delegation, session_action_profiles={"change_model": frozenset({"operator"})}
+        ),
+    )
     authority = sandbox_controller.environment_service_authority(
-        staging.ENV,
+        replace(env, actions=configured),
         launchers=(),
         operator_service_callers=frozenset(),
         wake_service_callers=frozenset(),

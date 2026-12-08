@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
@@ -48,7 +49,7 @@ func (s *Service) SubmitActionRequest(ctx context.Context, request *action_servi
 		// A service reader acts as no caller.
 		return nil, grpcgate.ErrUnauthenticated
 	}
-	input, arguments, requestedProfileID, err := submission(request)
+	input, arguments, err := submission(request)
 	if err != nil {
 		return nil, err
 	}
@@ -56,7 +57,7 @@ func (s *Service) SubmitActionRequest(ctx context.Context, request *action_servi
 	if err != nil {
 		return nil, err
 	}
-	input.ExecutionProfile, err = s.executionProfile(definition, requestedProfileID)
+	input.ExecutionProfile, err = s.executionProfile(definition, request.ExecutionProfileId)
 	if err != nil {
 		return nil, err
 	}
@@ -99,13 +100,13 @@ func (s *Service) SubmitActionRequest(ctx context.Context, request *action_servi
 
 // submission reads a submission's envelope, and its arguments as jsonschema.UnmarshalJSON decodes them, which is how
 // the input schema and the policies read them.
-func submission(request *action_servicepb.SubmitActionRequestRequest) (store.ActionRequestInput, map[string]any, *string, error) {
+func submission(request *action_servicepb.SubmitActionRequestRequest) (store.ActionRequestInput, map[string]any, error) {
 	if request.GetArguments() == nil {
-		return store.ActionRequestInput{}, nil, nil, invalidRequest("arguments are required: {} for an Action without arguments")
+		return store.ActionRequestInput{}, nil, invalidRequest("arguments are required: {} for an Action without arguments")
 	}
 	document, err := protojson.Marshal(request.GetArguments())
 	if err != nil {
-		return store.ActionRequestInput{}, nil, nil, invalidRequest("arguments are not JSON: %v", err)
+		return store.ActionRequestInput{}, nil, invalidRequest("arguments are not JSON: %v", err)
 	}
 	input := store.ActionRequestInput{
 		IdempotencyKey: request.GetIdempotencyKey(),
@@ -113,14 +114,14 @@ func submission(request *action_servicepb.SubmitActionRequestRequest) (store.Act
 		Arguments:      document, Title: request.GetTitle(), Description: request.Description,
 	}
 	if err := input.Validate(); err != nil {
-		return store.ActionRequestInput{}, nil, nil, err
+		return store.ActionRequestInput{}, nil, err
 	}
 	arguments, err := jsonschema.UnmarshalJSON(bytes.NewReader(document))
 	if err != nil {
-		return store.ActionRequestInput{}, nil, nil, invalidRequest("arguments are not JSON: %v", err)
+		return store.ActionRequestInput{}, nil, invalidRequest("arguments are not JSON: %v", err)
 	}
 	// Validate held them to a JSON object.
-	return input, arguments.(map[string]any), request.ExecutionProfileId, nil
+	return input, arguments.(map[string]any), nil
 }
 
 func (s *Service) executionProfile(definition catalog.ActionDefinition, requestedID *string) (*store.ExecutionProfile, error) {
@@ -132,7 +133,7 @@ func (s *Service) executionProfile(definition catalog.ActionDefinition, requeste
 	}
 	if requestedID == nil {
 		if len(definition.AllowedProfiles) != 1 {
-			return nil, invalidRequest("execution_profile_id is required when the Action accepts multiple profiles")
+			return nil, invalidRequest("choose an execution_profile_id from: %s", strings.Join(definition.AllowedProfiles, ", "))
 		}
 		requestedID = &definition.AllowedProfiles[0]
 	}
@@ -140,7 +141,7 @@ func (s *Service) executionProfile(definition catalog.ActionDefinition, requeste
 		return nil, invalidRequest("execution_profile_id must not be empty")
 	}
 	if !slices.Contains(definition.AllowedProfiles, *requestedID) {
-		return nil, invalidRequest("the selected execution profile is not allowed for this Action")
+		return nil, invalidRequest("execution profile is not allowed for this Action; choose from: %s", strings.Join(definition.AllowedProfiles, ", "))
 	}
 	profile, found := s.catalog.Profile(*requestedID)
 	if !found {

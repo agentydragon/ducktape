@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
+	"gopkg.in/yaml.v3"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
@@ -98,6 +99,59 @@ func TestASubmissionNoPolicyDecidesWaitsForAnOperator(t *testing.T) {
 	read, err := s.client.GetActionRequest(as(t, callerCertificate), &action_servicepb.GetActionRequestRequest{RequestId: got.GetId()})
 	if err != nil || !proto.Equal(read.GetActionRequest(), got) {
 		t.Errorf("the stored request reads %v, %v; want the receipt", read, err)
+	}
+}
+
+func TestProfileSelectionAndOperatorDecision(t *testing.T) {
+	var groups catalog.Settings
+	if err := yaml.Unmarshal([]byte(`
+test-group:
+  title: Session controls
+  description: Queued Session changes
+  executor: {kind: session_delegation, description: Session Dispatcher}
+  actions:
+    change: {description: Choose an authority, allowed_profiles: [caller, service]}
+    single: {description: Use the configured authority, allowed_profiles: [caller]}
+`), &groups); err != nil {
+		t.Fatal(err)
+	}
+	configured, err := catalog.New(groups, catalog.ExecutionProfiles{
+		"caller":  {Mode: "caller_identity", Title: "Requester", Description: "Use the submitting Identity."},
+		"service": {Mode: "action_service", Title: "Broker", Description: "Use service authority.", RequiresOperatorDecision: true},
+	}, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := serveWith(t, configured)
+	s.bind(t, exactActions("test-group", "change"))
+	request := envelope(t, "profile", "test-group", "change", map[string]any{})
+	_, err = s.submitAs(t, callerCertificate, request)
+	wantCode(t, "ambiguous profile", err, codes.InvalidArgument)
+	request.ExecutionProfileId = new("other")
+	_, err = s.submitAs(t, callerCertificate, request)
+	wantCode(t, "disallowed profile", err, codes.InvalidArgument)
+	request.ExecutionProfileId = new("service")
+	request.DecidedOnly = true
+	_, err = s.submitAs(t, callerCertificate, request)
+	wantCode(t, "operator-only profile despite matching policy", err, codes.PermissionDenied)
+	request.DecidedOnly = false
+	got, err := s.submitAs(t, callerCertificate, request)
+	if err != nil || got.GetState() != pending || !got.GetExecutionProfile().GetRequiresOperatorDecision() {
+		t.Fatalf("service profile submission = %v, %v", got, err)
+	}
+	read, err := s.client.GetActionRequest(as(t, callerCertificate), &action_servicepb.GetActionRequestRequest{RequestId: got.GetId()})
+	if err != nil || !proto.Equal(read.GetActionRequest().GetExecutionProfile(), got.GetExecutionProfile()) {
+		t.Fatalf("stored profile = %v, %v", read, err)
+	}
+	request.IdempotencyKey = "caller-profile"
+	request.ExecutionProfileId = new("caller")
+	got, err = s.submitAs(t, callerCertificate, request)
+	if err != nil || got.GetState() != allowed || got.GetExecutionProfile().GetId() != "caller" {
+		t.Fatalf("caller profile submission = %v, %v", got, err)
+	}
+	implicit, err := s.submitAs(t, callerCertificate, envelope(t, "sole-profile", "test-group", "single", map[string]any{}))
+	if err != nil || implicit.GetExecutionProfile().GetId() != "caller" {
+		t.Fatalf("single profile submission = %v, %v", implicit, err)
 	}
 }
 

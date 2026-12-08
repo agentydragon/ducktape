@@ -289,7 +289,8 @@ func (a *commands) printResult(r *action_servicepb.ActionRequest) error {
 func (a *commands) submitCommand() *cobra.Command {
 	var key, title, description, arguments, until, profileID string
 	var wait bool
-	command := &cobra.Command{
+	var command *cobra.Command
+	command = &cobra.Command{
 		Use:   "submit GROUP/ACTION --title TEXT [--profile ID] [--arguments JSON|@FILE|-] [--wait [--until decision|terminal]]",
 		Short: "Submit an Action request",
 		Long: `Calls ActionService.SubmitActionRequest. --arguments is sent as an object and validated by the service against
@@ -329,7 +330,7 @@ Without --wait it prints the receipt and exits 0 once the request is recorded, w
 				IdempotencyKey: key, Action: &action_servicepb.ActionIdentity{Group: group, Name: name},
 				Arguments: parsedArguments, Title: title,
 			}
-			if profileID != "" {
+			if command.Flags().Changed("profile") {
 				request.ExecutionProfileId = &profileID
 			}
 			if description != "" {

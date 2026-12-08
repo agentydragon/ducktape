@@ -24,7 +24,7 @@ from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletion
 from pydantic import AnyHttpUrl
 from source_watcher_crds.io.fluxcd.extensions.source import ArtifactGeneratorSpecArtifacts
 
-from agentplane.action_service.catalog import ActionGroup, ExecutionProfile, McpExecutorBinding
+from agentplane.action_service.catalog import ActionGroup, McpExecutorBinding
 from agentplane.action_service.mcp_settings import McpClientMetadataSettings, McpOAuthServer
 from agentplane.action_service.sandbox.binding import PodExecutorBinding
 from agentplane.action_service.sandbox.contract.actions import Action
@@ -177,27 +177,6 @@ from model_catalog.catalog import (
 
 _HOSTNAME = "agentplane-staging.allegedly.works"
 _ACTIONS_HOSTNAME = "agentplane-actions-staging.allegedly.works"
-_CALLER_IDENTITY_PROFILE = "caller_identity"
-_ACTION_SERVICE_PROFILE = "action_service"
-_ACTION_EXECUTION_PROFILES = {
-    _CALLER_IDENTITY_PROFILE: ExecutionProfile(
-        mode="caller_identity",
-        title="Calling identity",
-        description=(
-            "Use the Identity that submitted this Action request. "
-            "The Session Dispatcher checks the caller's Session and Environment access; normal Action policy applies."
-        ),
-    ),
-    _ACTION_SERVICE_PROFILE: ExecutionProfile(
-        mode="action_service",
-        title="Action Service",
-        description=(
-            "Use the Agentplane Action Service workload SVID for this Session change. "
-            "Requires an operator decision; Actions confirms the exact Environment UID before dispatch."
-        ),
-        requires_operator_decision=True,
-    ),
-}
 _NOTIFICATIONS_HOSTNAME = "agentplane-notifications-staging.allegedly.works"
 _AUTHENTIK = "https://auth.allegedly.works"
 _ACTIONS_OIDC_APP = f"{_AUTHENTIK}/application/o/agentplane-staging-actions"
@@ -724,7 +703,6 @@ def environment(*, identity_catalog: bool) -> Environment:
             caller_service_account_namespaces=frozenset({STAGING_NAMESPACE, haku_namespace.NAMESPACE}),
             mcp_servers=_MCP_SERVERS,
             action_groups=_ACTION_GROUPS,
-            execution_profiles=_ACTION_EXECUTION_PROFILES,
             mcp_client_metadata=McpClientMetadataSettings(
                 url=AnyHttpUrl(_MCP_CLIENT_METADATA_URL), client_name="Agentplane staging"
             ),
@@ -774,6 +752,8 @@ def environment(*, identity_catalog: bool) -> Environment:
                         "create_session",
                         "submit_input",
                         "interrupt_turn",
+                        "change_model",
+                        "change_reasoning_effort",
                         "get_session",
                         "list_sessions",
                         "read_turns",
@@ -795,13 +775,7 @@ def environment(*, identity_catalog: bool) -> Environment:
                             "interrupt_turn",
                         }
                     ),
-                },
-                profiled_actions_by_group={
-                    "sessions": {
-                        action: frozenset({_CALLER_IDENTITY_PROFILE, _ACTION_SERVICE_PROFILE})
-                        for action in ("change_model", "change_reasoning_effort")
-                    }
-                },
+                }
             ),
         ),
         mcp_edge=McpEdgeProps(

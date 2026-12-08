@@ -132,7 +132,7 @@ requirement without credentials. Put the principal and authorization basis in th
 the authenticated caller to the owning backend.
 `action_service` uses the Action Service SVID and always waits for an operator decision; an Action
 auto-approval policy cannot approve it. In the first implementation, `sessions/change_model` and
-`sessions/change_reasoning_effort` accept both profiles. Their multi-profile calls use MCP Edge's
+`sessions/change_reasoning_effort` can be configured for either or both modes. Their multi-profile calls use MCP Edge's
 generic `request_action` tool or the CLI; the direct-tool contract remains under review.
 
 For example, an executor-generated Action can receive a profile allowlist without duplicating its
@@ -561,7 +561,7 @@ Connection delegation methods. The live effective Identity's PolicyBindings rema
 grants. An actor's own bindings or reader role never become the effective caller's grants.
 
 The optional `session_delegation_service` setting names only the Central Sampler SVID. It admits
-Session-provenance calls to `ListActionGroups`, `SubmitActionRequest`, `ListActionRequests`,
+Session-provenance calls to `ListActionGroups`, `ListExecutionProfiles`, `GetExecutionProfile`, `SubmitActionRequest`, `ListActionRequests`,
 `GetActionRequest`, and `WatchActionRequest`; all other methods remain refused. The sampler receives
 no direct service-reader or bearer role, and its effective Identity still needs its own live Action
 PolicyBinding. This receiver setting defaults to disabled. Release and pin the receiver image before

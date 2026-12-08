@@ -179,7 +179,7 @@ writes by older replicas during a roll. The service never looks up a same-name l
 it in, and a caller-delegating executor must refuse requests whose required caller proof is absent.
 
 The optional `session_delegation_service` setting admits only the Central Sampler's exact service
-SVID, `spiffe://agentplane/central-sampler`, on `ListActionGroups`, `SubmitActionRequest`,
+SVID, `spiffe://agentplane/central-sampler`, on `ListActionGroups`, `ListExecutionProfiles`, `GetExecutionProfile`, `SubmitActionRequest`,
 `ListActionRequests`, `GetActionRequest`, and `WatchActionRequest`. These calls require typed Session
 provenance and a live effective Identity; the sampler gains no direct read, caller, or operator role.
 Its admitted service actor and Session UUID are retained as optional receipt attribution, while the
@@ -440,14 +440,22 @@ other incarnation and reads only that incarnation's Sessions. A repeated launch 
 Sandbox; any other launch of a taken name is refused, and a launch may not bind a PolicySet a
 Sandbox owns.
 
-## Same-principal Session delegation Actions
+## Session delegation Actions
 
-A `session_delegation` group forwards the Action caller's exact Identity incarnation; a retained
+By default a `session_delegation` group forwards the Action caller's exact Identity incarnation; a retained
 ServiceAccount-subject caller is refused. Each outbound call authenticates as the Action Service
 actor and carries the effective Identity, Action request UUID and Execution UUID in the shared
 delegation envelope. Discovery, Dispatcher and History apply their normal resource checks to that
 effective caller; privileged actor membership does not widen the Identity's authority. Missing
 Identity UIDs fail closed, and ambiguous mutation replies end as `execution_unknown` without replay.
+
+The model and reasoning-effort Actions support per-Action profile allowlists. Discovery lists the
+allowed IDs. Submission rejects an explicit profile on an unprofiled Action, selects a sole allowed
+profile implicitly, and requires an explicit choice among multiple profiles. The request pins its
+profile at admission. A service-mode request requires an operator decision even under a matching
+auto-approval policy. Before dispatch, Actions verifies the exact Environment namespace, name and UID
+with Environment Service and passes that UID as a Dispatcher precondition. Caller-mode requests use
+the normal delegated checks. Neither path retries with another principal.
 
 The reviewed `environments` group lists and reads eligible targets. These reads admit the current
 Identity's exact self-read and return the current snapshot immediately; they neither wait nor

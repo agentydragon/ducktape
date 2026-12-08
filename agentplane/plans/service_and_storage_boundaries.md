@@ -765,7 +765,7 @@ authority beyond the caller requires an explicit operator decision.
 The first multi-profile Actions are `sessions/change_model` and
 `sessions/change_reasoning_effort`. Each accepts `caller_identity` or `action_service`; the
 Action Service confirms the exact Environment UID before making a brokered Dispatcher call. Their
-old `orchestration_v1` names are hidden from new discovery and submission while the executor route
+old `orchestration_v1` names can be hidden from new discovery and submission while the executor route
 remains for already-admitted requests. `launch_sandbox` stays in `orchestration_v1`. Other Session
 operations need an operation-by-operation contract and target-scope review before they accept either
 profile. The [Session tool surface review](task_dag.md#session_tool_surface_convergence_design--review-a-common-agentplane-tool-surface)

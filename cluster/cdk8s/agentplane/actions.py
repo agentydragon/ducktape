@@ -65,7 +65,10 @@ MCP_OAUTH_DIR = "/etc/agentplane-mcp"
 ORCHESTRATION_GROUP = "orchestration_v1"
 ENVIRONMENTS_GROUP = "environments"
 SESSIONS_GROUP = "sessions"
-_PROFILED_SESSION_ACTIONS = frozenset({"change_model", "change_reasoning_effort"})
+_SESSION_PROFILE_METHODS = {
+    "change_model": "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeModel",
+    "change_reasoning_effort": "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeReasoningEffort",
+}
 SANDBOX_GROUP = "sandbox"
 _PEER_TIMEOUT_SECONDS = 15
 _DELEGATED_PEER_TIMEOUT_SECONDS = 40
@@ -95,28 +98,30 @@ def session_delegation_callers(env: Environment) -> dict[ServiceAccountRef, Pods
     return {ServiceAccountRef(namespace=env.namespace, name=NAME): service(env.namespace).pods}
 
 
-def action_service_profile_enabled(env: Environment) -> bool:
-    """Whether a configured Action can use the Action Service SVID as its execution principal."""
-    service_profiles = {
-        profile_id for profile_id, profile in env.actions.execution_profiles.items() if profile.mode == "action_service"
-    }
-    for action_group in env.actions.action_groups.values():
-        if any(
-            action.allowed_profiles and action.allowed_profiles & service_profiles
-            for action in action_group.actions.values()
-        ):
-            return True
+def action_service_profile_methods(env: Environment) -> frozenset[str]:
     props = env.actions.session_delegation
-    return props is not None and any(
-        profiles & service_profiles for group in props.profiled_actions_by_group.values() for profiles in group.values()
+    if props is None:
+        return frozenset()
+    return frozenset(
+        _SESSION_PROFILE_METHODS[action]
+        for action, profiles in props.session_action_profiles.items()
+        if any(env.actions.execution_profiles[profile].mode == "action_service" for profile in profiles)
     )
 
 
-def _session_delegation_groups(props: SessionDelegationProps) -> dict[str, ActionGroup]:
+def action_service_profile_enabled(env: Environment) -> bool:
+    return bool(action_service_profile_methods(env))
+
+
+def _session_delegation_groups(props: SessionDelegationProps, *, service_profile: bool) -> dict[str, ActionGroup]:
     """Build only the existing-environment delegation groups, with their approved direct tools."""
     executor = SessionDelegationExecutorBinding(
         kind="session_delegation",
-        description="Forwards the authenticated caller's ServiceAccount identity to same-principal Session APIs.",
+        description=(
+            "Uses the authority selected for the Action. See its allowed execution profiles."
+            if service_profile
+            else "Forwards the authenticated caller's Identity to the owning Session APIs."
+        ),
     )
     return {
         ENVIRONMENTS_GROUP: ActionGroup(
@@ -128,35 +133,28 @@ def _session_delegation_groups(props: SessionDelegationProps) -> dict[str, Actio
         SESSIONS_GROUP: ActionGroup(
             title="Sessions",
             description=(
-                "Create and control Sessions in an existing same-principal environment. Creating does not start a turn; "
-                "submit input separately."
+                "Create and control Sessions as the calling Identity. Submit input after creation."
+                + (
+                    " Model and effort changes can also use service authority when the Action offers it."
+                    if service_profile
+                    else ""
+                )
             ),
             executor=executor,
             direct_tools=props.direct_tools_by_group.get(SESSIONS_GROUP),
             actions={
                 action: ActionDefinition(allowed_profiles=profiles)
-                for action, profiles in props.profiled_actions_by_group.get(SESSIONS_GROUP, {}).items()
+                for action, profiles in props.session_action_profiles.items()
             },
         ),
     }
 
 
 def _orchestration_group(env: Environment, props: OrchestrationProps) -> ActionGroup:
-    profiled_sessions = (
-        env.actions.session_delegation.profiled_actions_by_group.get(SESSIONS_GROUP, {})
-        if env.actions.session_delegation is not None
-        else {}
-    )
-    hidden_actions = frozenset(_PROFILED_SESSION_ACTIONS & profiled_sessions.keys())
-    operation_scope = (
-        "create them, send input, interrupt, and read their state"
-        if hidden_actions == _PROFILED_SESSION_ACTIONS
-        else "create them, send input, interrupt, change model or effort, and read their state"
-    )
     return ActionGroup(
         title="Orchestration",
         description=(
-            f"Launch Session Sandboxes and drive their Sessions: {operation_scope}. A launch waits for the operator and grants its caller "
+            "Launch Session Sandboxes and drive their Sessions. A launch waits for the operator and grants its caller "
             "what it names on the new Sandbox."
         ),
         executor=OrchestrationExecutorBinding(
@@ -166,7 +164,7 @@ def _orchestration_group(env: Environment, props: OrchestrationProps) -> ActionG
             presets=dict(props.presets),
         ),
         direct_tools=props.direct_tools,
-        hidden_actions=hidden_actions or None,
+        hidden_actions=props.hidden_actions,
     )
 
 
@@ -233,7 +231,11 @@ class Actions(Construct):
             groups[ORCHESTRATION_GROUP] = _orchestration_group(env, props.orchestration_v1)
             dispatcher_peer, history_peer = self._session_peers(_PEER_TIMEOUT_SECONDS)
         if props.session_delegation is not None:
-            groups.update(_session_delegation_groups(props.session_delegation))
+            groups.update(
+                _session_delegation_groups(
+                    props.session_delegation, service_profile=action_service_profile_enabled(env)
+                )
+            )
             delegated_dispatcher_peer, delegated_history_peer = self._session_peers(_DELEGATED_PEER_TIMEOUT_SECONDS)
         workload = self._add_workload()
         serving_tls = workload_tls.service_certificate(

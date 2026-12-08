@@ -769,8 +769,8 @@ code does not make those grants interchangeable.
 
 The first execution-profile slice is implemented: `sessions/change_model` and
 `sessions/change_reasoning_effort` accept either `caller_identity` or `action_service`, with the
-brokered profile requiring an operator decision. Their old `orchestration_v1` Actions are hidden from
-new discovery and submission while already-admitted requests retain their executor route; unique
+brokered profile requiring an operator decision. Enable the staging profiles and hide their old `orchestration_v1` Actions after Actions, MCP Edge,
+the app, and Central Sampler have rolled. Already-admitted requests retain their executor route; unique
 `launch_sandbox` remains. The generic MCP `request_action` tool and CLI carry explicit profile IDs.
 Direct-tool selection and profile lifecycle/scoping remain open in the
 [Action authority review](service_and_storage_boundaries.md#how-should-an-action-choose-its-authority).

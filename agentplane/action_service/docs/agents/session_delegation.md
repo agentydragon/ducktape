@@ -20,12 +20,11 @@ Action idempotency key separate from the Session and command UUIDs. If it return
 or you requested a receipt, follow that same request with `get_action_result`. Do not guess tool names
 or fields.
 
-`sessions/change_model` and `sessions/change_reasoning_effort` accept `caller_identity` and
-`action_service` execution profiles. Use `list_execution_profiles`/`get_execution_profile` to inspect
-them and pass the chosen ID as `request.execution_profile_id`, beside `action` and `arguments`.
-`caller_identity` uses the caller's normal Dispatcher authorization. `action_service` uses the Action
-Service principal and always requires an operator decision; an Action policy cannot auto-approve it.
-These multi-profile Actions have no direct MCP tools yet, so use generic `request_action`.
+`sessions/change_model` and `sessions/change_reasoning_effort` queue changes for future turns.
+Inspect the Action's `allowed_profiles`. An empty list uses the calling Identity. A single ID is
+selected automatically. For multiple IDs, inspect their modes and decision requirements with
+`get_execution_profile`, then pass the chosen ID as `request.execution_profile_id` to
+`request_action`. Service authority requires an operator decision.
 
 For shell clients, use `agentplane --json environments list`, `agentplane environments get` with the
 returned namespace/name/UID, and `agentplane actions show environments/list`. Use

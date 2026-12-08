@@ -168,6 +168,7 @@ class OrchestrationProps:
 
     # The group's Actions external Connections also see as MCP tools of their own; None offers none.
     direct_tools: frozenset[Key] | None = None
+    hidden_actions: frozenset[Key] | None = None
 
 
 @dataclass(frozen=True)
@@ -175,7 +176,7 @@ class SessionDelegationProps:
     """The reviewed existing-environment Session Actions and their optional profile allowlists."""
 
     direct_tools_by_group: Mapping[Key, frozenset[Key]]
-    profiled_actions_by_group: Mapping[Key, Mapping[Key, frozenset[Key]]] = field(default_factory=dict)
+    session_action_profiles: Mapping[Key, frozenset[Key]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

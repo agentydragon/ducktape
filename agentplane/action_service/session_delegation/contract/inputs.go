@@ -206,12 +206,12 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 		return Inputs{}, err
 	}
 	if inputs.ChangeModel, err = newInput[ChangeModelArgs](patternBudget, ActionChangeModel,
-		"Queue a model change for the Session's next turns. Supply the exact target environment, Session UUID, a caller-minted command UUID, and model. Choose an execution profile: the caller Identity uses the Dispatcher's normal caller checks; the Agentplane Actions service profile requires an operator decision and uses the service's authority. The result is a Dispatcher receipt, not proof that the change was applied.",
+		"Queue a model change for the Session's next turns. Supply the exact target environment, Session UUID, a caller-minted command UUID, and model. The result is a Dispatcher receipt, not proof that the change was applied.",
 		"Change session model", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}
 	if inputs.ChangeEffort, err = newInput[ChangeReasoningEffortArgs](patternBudget, ActionChangeEffort,
-		"Queue a reasoning-effort change for the Session's next turns. Supply the exact target environment, Session UUID, a caller-minted command UUID, and effort. Choose an execution profile: the caller Identity uses the Dispatcher's normal caller checks; the Agentplane Actions service profile requires an operator decision and uses the service's authority. The result is a Dispatcher receipt, not proof that the change was applied.",
+		"Queue a reasoning-effort change for the Session's next turns. Supply the exact target environment, Session UUID, a caller-minted command UUID, and effort. The result is a Dispatcher receipt, not proof that the change was applied.",
 		"Change session reasoning effort", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}

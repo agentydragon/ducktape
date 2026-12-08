@@ -123,6 +123,7 @@ class Settings(BaseModel):
     )
     execution_profiles: dict[Key, ExecutionProfile] = Field(
         default_factory=dict,
+        exclude_if=lambda profiles: not profiles,
         description="Service-configured authority contexts, keyed by the stable IDs Actions reference.",
     )
     mcp_servers: dict[Key, McpOAuthServer] = Field(default_factory=dict)
