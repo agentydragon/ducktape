@@ -216,10 +216,8 @@ theorem Local.seq {α β : Type} {m : M W α} {k : M W β} (hm : Local r R m) (h
 
 theorem local_getObj {a : Addr} (ha : a.region = r) : Local r R (getObj a : M W Obj) := by
   refine Local.of_view fun s t o s' hst h => ?_
-  unfold getObj at h ⊢
-  rw [← hst.objAt ha]
-  cases hs : s.objAt a <;> rw [hs] at h <;> cases h
-  exact ⟨rfl, rfl⟩
+  obtain ⟨present, ordinary, rfl⟩ := getObj_ok h
+  exact ⟨rfl, by simp [getObj, ← hst.objAt ha, present, ordinary]⟩
 
 /-- A step that looks at the state: local if what it does depends only on what region `r` sees. -/
 theorem local_getState_bind {α : Type} {g : State W → M W α}
@@ -875,13 +873,9 @@ theorem localWithObjects_getObj (a : Addr) :
   intro s t o s' view run
   have same := view.objectsAgree a rfl
   obtain ⟨H, C, hs, ht⟩ := Local.same view.toSees
-  cases found : s.objAt a with
-  | none => simp [getObj, found] at run
-  | some v =>
-    have other : t.objAt a = some v := same.symm.trans found
-    simp [getObj, found] at run
-    obtain ⟨rfl, rfl⟩ := run
-    exact ⟨H, C, hs, by rw [← ht]; simp [getObj, other]⟩
+  obtain ⟨present, ordinary, rfl⟩ := getObj_ok run
+  have other := same.symm.trans present
+  exact ⟨H, C, hs, by rw [← ht]; simp [getObj, other, ordinary]⟩
 
 /-- Two successful computations commute if neither reads objects or bindings
 in the region the other replaces. Both can inspect the same third object. -/

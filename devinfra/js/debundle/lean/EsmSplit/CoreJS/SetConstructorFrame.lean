@@ -22,7 +22,7 @@ private theorem inert_setEntries (input : Val) : Inert (primitiveSetEntries inpu
     · apply inert_bind ?_ fun _ => inert_pure _
       unfold readDenseArray readDenseArrayWith
       split <;> try exact inert_unknown _
-      apply inert_bind (inert_bind inert_getState fun _ => inert_pure _) fun _ => ?_
+      apply inert_bind (inert_lookupProp _ _) fun _ => ?_
       split <;> try exact inert_unknown _
       apply inert_bind ?_ fun _ => ?_
       · unfold checkArrayIteratorNext

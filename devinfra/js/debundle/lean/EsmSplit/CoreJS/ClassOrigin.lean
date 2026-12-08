@@ -41,13 +41,13 @@ private theorem heritageMembers_noStaticInitializers {ms : List ClassMember}
 
 /-- The parts of a constructor used by the heritage lookup. -/
 def OwnClassPrototype (s : State W) (a p : Addr) (code : Code) : Prop :=
-  ∃ o, s.objAt a = some o ∧ o.code = some code ∧
+  ∃ o, s.objAt a = some o ∧ o.proxy = none ∧ o.code = some code ∧
     o.props.lookup (.str "prototype") = some (.data (.obj p) false false false)
 
 theorem OwnClassPrototype.extend {s t : State W} {a p code}
     (h : OwnClassPrototype s a p code) (ext : Extends s t) : OwnClassPrototype t a p code :=
-  let ⟨o, obj, hc, hp⟩ := h
-  ⟨o, ext.objs a o obj, hc, hp⟩
+  let ⟨o, obj, ordinary, hc, hp⟩ := h
+  ⟨o, ext.objs a o obj, ordinary, hc, hp⟩
 
 theorem alloc_objAt {s t : State W} {o : Obj} {a : Addr} (h : alloc o s = .ok a t) :
     t.objAt a = some o := by
@@ -136,17 +136,19 @@ private theorem OwnClassPrototype.defineAway {s t : State W} {a target p code de
     (h : OwnClassPrototype s a p code) (apart : a ≠ target ∨ key ≠ .str "prototype")
     (run : defineOwn target key desc s = .ok () t) : OwnClassPrototype t a p code := by
   obtain ⟨growth, value, writes⟩ := defineOwn_result run
-  obtain ⟨o, obj, hc, hp⟩ := h
+  obtain ⟨o, obj, ordinary, hc, hp⟩ := h
   by_cases same : a = target
   · subst target
     have ne : PropertyKey.str "prototype" ≠ key :=
       (apart.resolve_left (fun h => h rfl)).symm
-    refine ⟨_, modifyObj_self obj writes, ?_, ?_⟩
+    refine ⟨_, modifyObj_self obj writes, ?_, ?_, ?_⟩
+    · unfold Obj.withWrite
+      split <;> cases growth <;> exact ordinary
     · unfold Obj.withWrite
       split <;> exact hc
     · cases growth <;> simp [defineOwnProps, lookup_setOwn_ne, ne, hp]
   · cases writes
-    exact ⟨o, (objAt_modify _ _ _ _ same).trans obj, hc, hp⟩
+    exact ⟨o, (objAt_modify _ _ _ _ same).trans obj, ordinary, hc, hp⟩
 
 private theorem evalMembers_preserves_heritage (n : Nat) (env : Env) (proto ctor : Addr)
     (hne : ctor ≠ proto) (ms : List ClassMember) (hm : heritageMembers ms = true)
@@ -242,8 +244,8 @@ private theorem evalExpr_class_origin {n : Nat} {env : Env} {name : DisplayName}
     obtain ⟨keys, s4, hmRun, hfinish⟩ := bind_ok hmembers
     let closed := { env' with home := some proto }.capture (ctor.free ++ freeMembers ms)
     have currentCtor : OwnClassPrototype s3 c proto (.closure ctor closed []) :=
-      ⟨_, hsame.trans hcObj, rfl, rfl⟩
-    obtain ⟨o, ho, _, desc⟩ :=
+      ⟨_, hsame.trans hcObj, rfl, rfl, rfl⟩
+    obtain ⟨o, ho, ordinary, _, desc⟩ :=
       evalMembers_preserves_heritage n env' proto c hne ms hm currentCtor hmRun
     let fields := (keys.zip (fieldInits ms)).filterMap fun ((static, k), init) =>
       if static then none else some (k, init)
@@ -261,7 +263,7 @@ private theorem evalExpr_class_origin {n : Nat} {env : Env} {name : DisplayName}
     cases he
     cases hresult
     have region := (alloc_region hc).trans ((alloc_ok hp).2.region.trans scopeExt.region)
-    refine ⟨c, proto, closed, fields, rfl, region, { o with code := some (.closure ctor closed fields) }, ?_, rfl, desc⟩
+    refine ⟨c, proto, closed, fields, rfl, region, { o with code := some (.closure ctor closed fields) }, ?_, ordinary, rfl, desc⟩
     simpa only [State.objAt, heap] using hfound
 
 theorem writeVar_origin {env : Env} {x : Name} {v : Val} {s t : State W}
@@ -304,9 +306,9 @@ theorem ClassBinding.extend {cell : Addr} {s t : State W} (h : ClassBinding cell
 theorem ClassBinding.transfer {cell : Addr} {s t : State W} (h : ClassBinding cell s)
     (heap : t.heap[cell.region]? = s.heap[cell.region]?)
     (cells : t.cells[cell.region]? = s.cells[cell.region]?) : ClassBinding cell t := by
-  obtain ⟨a, p, f, env, fields, m, b, region, kind, o, obj, code, prototype⟩ := h
+  obtain ⟨a, p, f, env, fields, m, b, region, kind, o, obj, ordinary, code, prototype⟩ := h
   exact ⟨a, p, f, env, fields, m, by simpa only [State.cellAt, cells] using b, region, kind,
-    o, by simpa only [State.objAt, region, heap] using obj, code, prototype⟩
+    o, by simpa only [State.objAt, region, heap] using obj, ordinary, code, prototype⟩
 
 /-- A successful `var` declaration writes the constructor to an existing mutable binding. -/
 theorem classVar_origin {n id : Nat} {env : Env} {x : Name} {name : DisplayName}
@@ -323,10 +325,10 @@ theorem classVar_origin {n id : Nat} {env : Env} {x : Name} {name : DisplayName}
     obtain ⟨v, mid, hc, hwrite⟩ := bind_ok hexec
     obtain ⟨_, _, hw, hresult⟩ := bind_ok hwrite
     cases hresult
-    obtain ⟨a, p, closed, fields, rfl, region, o, atObj, code, descriptor⟩ := evalExpr_class_origin hm hc
+    obtain ⟨a, p, closed, fields, rfl, region, o, atObj, ordinary, code, descriptor⟩ := evalExpr_class_origin hm hc
     obtain ⟨cell, hl, binding, heap⟩ := writeVar_origin hw
     exact ⟨cell, hl, home _ hl, a, p, ctor, closed, fields, true, binding, region.trans (home _ hl).symm,
-      kind, o, by simpa only [State.objAt, heap] using atObj, code, descriptor⟩
+      kind, o, by simpa only [State.objAt, heap] using atObj, ordinary, code, descriptor⟩
 
 /-- A successful class initializer certifies the descriptor in the reached heap. -/
 theorem classBinding_origin {n id : Nat} {env : Env} {x : Name} {name : DisplayName}
@@ -344,14 +346,14 @@ theorem classBinding_origin {n id : Nat} {env : Env} {x : Name} {name : DisplayN
     obtain ⟨v, mid, hc, hwrite⟩ := bind_ok hexec
     obtain ⟨_, _, hw, hresult⟩ := bind_ok hwrite
     cases hresult
-    obtain ⟨a, p, closed, fields, rfl, region, o, atObj, code, descriptor⟩ := evalExpr_class_origin hm hc
+    obtain ⟨a, p, closed, fields, rfl, region, o, atObj, ordinary, code, descriptor⟩ := evalExpr_class_origin hm hc
     obtain ⟨binding, hb⟩ := Option.isSome_iff_exists.mp present
     have ext := allocOnly_extends allocates n env { s with region := id + 1 }
     rw [hc] at ext
     have midBound := ext.cells cell binding hb
     simp only [initVar, dest] at hw
     cases hw
-    refine ⟨a, p, ctor, closed, fields, binding.mutable, ?_, region.trans home.symm, kind, o, atObj, code, descriptor⟩
+    refine ⟨a, p, ctor, closed, fields, binding.mutable, ?_, region.trans home.symm, kind, o, atObj, ordinary, code, descriptor⟩
     change (mid.assign cell (.obj a)).cellAt cell = _
     simp [State.cellAt_assign_self, midBound]
 

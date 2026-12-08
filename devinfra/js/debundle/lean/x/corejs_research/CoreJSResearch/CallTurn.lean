@@ -31,7 +31,10 @@ theorem dispatchCall_lift (localBody : Func → Env → Val → List Val → M W
     dispatchCall TurnM.lift (fun f closed r argv => TurnM.lift (localBody f closed r argv))
         (fun code cells told => TurnM.lift (opaqueBody code cells told)) callee this args =
       TurnM.lift (dispatchCall (fun run => run) localBody opaqueBody callee this args) := by
-  cases callee <;> simp only [dispatchCall, dispatchCallWithDeferred, TurnM.lift_bind, hostInvoke_lift]
+  simp only [dispatchCall, dispatchCallWithDeferred, TurnM.lift_bind]
+  congr 1
+  funext resolved
+  cases resolved <;> simp only [TurnM.lift_bind, hostInvoke_lift]
   congr
   funext obj
   cases obj.code with

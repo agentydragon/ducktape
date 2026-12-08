@@ -235,6 +235,12 @@ structure IntegerView where
   kind : IntegerViewKind
   deriving DecidableEq, Repr
 
+structure ProxySlots where
+  target : Addr
+  handler : Addr
+  callable : Bool
+  deriving DecidableEq
+
 structure Obj where
   proto : Option Addr
   props : List (PropertyKey × Property)
@@ -254,6 +260,10 @@ structure Obj where
   forInRevision : Option Nat := none
   /-- Revisions attached to a private `for-in` key table, in prototype-chain order. -/
   forInSnapshot : List Nat := []
+  proxy : Option ProxySlots := none
+
+def Obj.propertySnapshot (o : Obj) : Option ProxySlots × List (PropertyKey × Property) :=
+  (o.proxy, o.props)
 
 def Obj.forInShape (o : Obj) : List (PropertyKey × Bool) :=
   o.props.map fun (key, property) => (key, property.enumerable)
@@ -284,6 +294,11 @@ def Obj.withWrite (f : Obj → Obj) (old : Obj) : Obj :=
 
 @[simp] theorem Obj.withWrite_integerView (f : Obj → Obj) (o : Obj) :
     (o.withWrite f).integerView = (f o).integerView := by
+  unfold Obj.withWrite
+  split <;> rfl
+
+@[simp] theorem Obj.withWrite_proxy (f : Obj → Obj) (o : Obj) :
+    (o.withWrite f).proxy = (f o).proxy := by
   unfold Obj.withWrite
   split <;> rfl
 
@@ -595,13 +610,13 @@ def State.objAt (s : State W) (a : Addr) : Option Obj :=
 
 /-- Ordinary property lookup for this key stops at the root with no own descriptor. -/
 def State.RootOwnAbsent (s : State W) (key : PropertyKey) : Prop :=
-  ∃ root, s.objAt objectProto = some root ∧ root.proto = none ∧ root.integerView = none ∧ root.props.lookup key = none
+  ∃ root, s.objAt objectProto = some root ∧ root.proto = none ∧ root.integerView = none ∧ root.proxy = none ∧ root.props.lookup key = none
 
 def State.rootWriteViolation (s : State W) (a : Addr) (f : Obj → Obj) : Option String :=
   if a = objectProto then
     (s.objAt a).bind fun o =>
       let next := f o
-      (W.absentRootKeys.find? fun slot => next.proto.isSome || next.integerView.isSome || (next.props.lookup slot.1).isSome).map Prod.snd
+      (W.absentRootKeys.find? fun slot => next.proto.isSome || next.integerView.isSome || next.proxy.isSome || (next.props.lookup slot.1).isSome).map Prod.snd
   else none
 
 theorem State.rootWriteViolation_of_region {s : State W} {a : Addr} (h : a.region ≠ 0) (f : Obj → Obj) :
@@ -612,12 +627,12 @@ theorem State.rootWriteViolation_of_region {s : State W} {a : Addr} (h : a.regio
 theorem State.rootWriteViolation_sound {s : State W} {o : Obj} {f : Obj → Obj} {key : PropertyKey}
     {promise : String} (found : s.objAt objectProto = some o) (offered : (key, promise) ∈ W.absentRootKeys)
     (allows : s.rootWriteViolation objectProto f = none) :
-    (f o).proto = none ∧ (f o).integerView = none ∧ (f o).props.lookup key = none := by
+    (f o).proto = none ∧ (f o).integerView = none ∧ (f o).proxy = none ∧ (f o).props.lookup key = none := by
   simp only [rootWriteViolation, ↓reduceIte, found, Option.bind_some, Option.map_eq_none_iff,
     List.find?_eq_none] at allows
   have valid := allows _ offered
-  cases proto : (f o).proto <;> cases view : (f o).integerView <;> cases property : (f o).props.lookup key <;>
-    simp [proto, view, property] at valid ⊢
+  cases proto : (f o).proto <;> cases view : (f o).integerView <;> cases proxy : (f o).proxy <;> cases property : (f o).props.lookup key <;>
+    simp [proto, view, proxy, property] at valid ⊢
 
 def State.cellAt (s : State W) (a : Addr) : Option Binding :=
   (s.cells[a.region]?).bind (·[a.index]?)
@@ -625,8 +640,21 @@ def State.cellAt (s : State W) (a : Addr) : Option Binding :=
 /-- An address that is in use names an object; `model:` marks a state the rules cannot reach. -/
 def getObj (a : Addr) : M W Obj := fun s =>
   match s.objAt a with
-  | some o => .ok o s
+  | some o =>
+    if o.proxy.isSome then unknown "unsupported Proxy internal method" s else .ok o s
   | none => .unknown (.model "model: no object at the address") s
+
+theorem getObj_ok {a : Addr} {s t : State W} {o : Obj}
+    (h : getObj a s = .ok o t) : s.objAt a = some o ∧ o.proxy = none ∧ t = s := by
+  cases hobj : s.objAt a with
+  | none => simp [getObj, hobj] at h
+  | some actual =>
+    cases hproxy : actual.proxy with
+    | none =>
+      simp [getObj, hobj, hproxy] at h
+      obtain ⟨rfl, rfl⟩ := h
+      exact ⟨rfl, hproxy, rfl⟩
+    | some proxy => simp [getObj, hobj, hproxy, unknown] at h
 
 def alloc (o : Obj) : M W Addr := fun s =>
   match s.heap[s.region]? with
@@ -1546,6 +1574,24 @@ def objectFreeze (arg : Val) : M W Val := do
   | .host _ | .error .. => unknown "Object.freeze requires the opaque object's internal methods"
   | _ => pure arg
 
+/-- The object a value is, for a standard function that takes one. -/
+def requireObj (what : String) : Val → M W Addr
+  | .obj a => pure a
+  | .error .. => unknown "an engine error is inspected"
+  | .host name => unknown s!"host value {name} is inspected"
+  | _ => throwErr .type s!"{what} is not an object"
+
+/-- Create a fresh ordinary object with the supplied prototype. -/
+def objectCreate (args : List Val) : M W Val := do
+  let parent ←
+    match args.getD 0 .undef with
+    | .null => pure none
+    | v => some <$> requireObj "object prototype" v
+  if (args.getD 1 .undef) matches .undef then
+    .obj <$> alloc { proto := parent, props := [] }
+  else
+    unknown "Object.create with properties"
+
 /-- Return the symbol suffix of the object's own keys. The property list already
 keeps symbols in insertion order, including on arrays and integer-indexed objects. -/
 def objectGetOwnPropertySymbols : Val → M W Val
@@ -1601,6 +1647,7 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == IntrinsicName.array then constructArray args
   else if name == IntrinsicName.arrayIsArray then arrayIsArray (args.headD .undef)
   else if name == IntrinsicName.regExp then constructRegExp args
+  else if name == IntrinsicName.objectCreate then objectCreate args
   else if name == IntrinsicName.objectFreeze then objectFreeze (args.headD .undef)
   else if name == IntrinsicName.objectGetOwnPropertySymbols then objectGetOwnPropertySymbols (args.headD .undef)
   else hostCallRemaining name this args
@@ -1613,6 +1660,7 @@ def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
     name == IntrinsicName.array ||
     (name == IntrinsicName.arrayIsArray && !(args.headD .undef matches .host _)) ||
     name == IntrinsicName.regExp ||
+    name == IntrinsicName.objectCreate ||
     (name == IntrinsicName.objectFreeze && !(args.headD .undef matches .host _ | .error ..)) ||
     (name == IntrinsicName.objectGetOwnPropertySymbols && !(args.headD .undef matches .host _ | .error ..)) ||
     (name == "Set.prototype.add" && !(this matches .host _) && (args.headD .undef).primitive?.isSome) ||
@@ -1623,7 +1671,7 @@ def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
     (worldArgs name this args).isSome
 
 def isCallable (s : State W) : Val → Bool
-  | .obj a => ((s.objAt a).bind (·.code)).isSome
+  | .obj a => (s.objAt a).any fun o => o.proxy.map (·.callable) |>.getD o.code.isSome
   | _ => false
 
 /-- ECMAScript typeof result spellings. Worlds still exchange JS strings. -/
@@ -1645,8 +1693,8 @@ property produced it. Opaque identities still require a world observation. -/
 def intrinsicType? : String → Option TypeofTag
   | IntrinsicName.symbol | IntrinsicName.symbolFor | IntrinsicName.symbolKeyFor
   | IntrinsicName.array | IntrinsicName.arrayIsArray | IntrinsicName.regExp
-  | IntrinsicName.function | IntrinsicName.object | IntrinsicName.objectFreeze
-  | IntrinsicName.objectDefineProperties
+  | IntrinsicName.function | IntrinsicName.object | IntrinsicName.objectCreate
+  | IntrinsicName.objectDefineProperties | IntrinsicName.objectFreeze
   | IntrinsicName.objectGetOwnPropertySymbols | IntrinsicName.throwTypeError => some .function
   | IntrinsicName.math => some .object
   | id => if staticFunctionIdentities.contains id then some .function
@@ -1855,6 +1903,16 @@ def propertyAt (s : State W) (o : Obj) (key : PropertyKey) : Option (Option Prop
         .data (.num (W.integerElement view.backing i s.world.state)) true true true)
     | _, _ => none
 
+def findOnPrototype (s : State W) (test : Addr → Obj → Option α) : Nat → Addr → Option α
+  | 0, _ => none
+  | steps + 1, a =>
+    match s.objAt a with
+    | none => none
+    | some o =>
+      match test a o with
+      | some result => some result
+      | none => o.proto.bind (findOnPrototype s test steps)
+
 /-- The first property named `k` on `a` and its prototypes. `steps` bounds the walk: a chain has no cycle, so the count of objects is enough. -/
 def findProp (s : State W) : Nat → Addr → PropertyKey → Option Property
   | 0, _, _ => none
@@ -1869,9 +1927,31 @@ def findProp (s : State W) : Nat → Addr → PropertyKey → Option Property
 def State.objectCount (s : State W) : Nat :=
   s.heap.foldl (· + ·.size) 0
 
-def lookupProp (a : Addr) (k : PropertyKey) : M W (Option Property) := do
-  let s ← getState
-  pure (findProp s s.objectCount a k)
+/-- Stop descriptor and presence operations when their lookup encounters a proxy.
+An earlier ordinary descriptor, including an absent integer-indexed slot, ends the walk. -/
+def proxyLookupStep (s : State W) (k : PropertyKey) (_ : Addr) (o : Obj) : Option (Option ProxySlots) :=
+  match o.proxy with
+  | some proxy => some (some proxy)
+  | none => (propertyAt s o k).map (fun _ => none)
+
+def proxyLookup (s : State W) (a : Addr) (k : PropertyKey) : Option ProxySlots :=
+  (findOnPrototype s (proxyLookupStep s k) s.objectCount a).join
+
+def inspectProxyLookup (a : Addr) (key : PropertyKey) : M W (Option ProxySlots) :=
+  fun s => .ok (proxyLookup s a key) s
+
+def State.proxyOf (s : State W) (v : Val) : Option ProxySlots :=
+  match v with
+  | .obj a => (s.objAt a).bind (·.proxy)
+  | _ => none
+
+def inspectProxy (value : Val) : M W (Option ProxySlots) :=
+  fun s => .ok (s.proxyOf value) s
+
+def lookupProp (a : Addr) (k : PropertyKey) : M W (Option Property) := fun s =>
+  match proxyLookup s a k with
+  | some _ => unknown "unsupported Proxy property operation" s
+  | none => .ok (findProp s s.objectCount a k) s
 
 def checkArrayIteratorNext : M W Unit := do
   let proto ← getObj arrayIteratorProto
@@ -1964,6 +2044,21 @@ def constructEmptyWeakMap (iterable : Val) : M W Val := do
   checkEmptyWeakMapInput iterable
   .obj <$> alloc (collectionObject .weakMap)
 
+def proxyObject (target handler : Addr) (callable : Bool) : Obj :=
+  { proto := none, props := [], proxy := some ⟨target, handler, callable⟩ }
+
+/-- Allocate a proxy for two modeled ordinary objects. The handler is not
+consulted until a proxy operation needs one of its methods. -/
+def constructProxy (args : List Val) : M W Val := do
+  match args.headD .undef, args[1]?.getD .undef with
+  | .obj target, .obj handler =>
+    let object ← getObj target
+    let _ ← getObj handler
+    .obj <$> alloc (proxyObject target handler object.code.isSome)
+  | .host _, _ | _, .host _ | .error .., _ | _, .error .. =>
+    unknown "Proxy requires modeled target and handler objects"
+  | _, _ => throwErr .type "Proxy target and handler must be objects"
+
 /-- Construct the intrinsic Array or a supported collection as its own new
 target. `%Array%.prototype` and the collection constructors' `prototype`
 properties are fixed; a different new target goes to the world. -/
@@ -1972,6 +2067,8 @@ def constructHost (other : M W Val) (name : String) (newTarget : Val) (args : Li
     constructArray args
   else if name == IntrinsicName.regExp && newTarget == .host IntrinsicName.regExp then
     constructRegExp args
+  else if name == "Proxy" && newTarget == .host "Proxy" then
+    constructProxy args
   else
     match CollectionKind.ofIdentity? name, newTarget, args with
     | some k, .host target, [] =>
@@ -2157,7 +2254,7 @@ def stringOwn (s : JSString) : PropertyKey → Option (Except Abort Val)
       return .ok (.str (← s.unitAt? i))
 
 /-- Look up the property once; an inherited getter receives the original base. -/
-abbrev getFromWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
+abbrev getOrdinaryFromWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
     (call : Val → Val → List Val → m Val) (a : Addr) (base : Val) (k : PropertyKey) : m Val := do
   match ← sync (lookupProp a k) with
   | none =>
@@ -2170,6 +2267,57 @@ abbrev getFromWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α 
     call getter base []
   | some (.named key ..) =>
     return .str ((← sync getState).display.render key)
+
+def PropertyKey.val : PropertyKey → Val
+  | .str name => .str name
+  | .wellKnownSymbol sym => .wellKnownSymbol sym
+  | .symbol address => .symbol address
+  | .registeredSymbol name => .registeredSymbol name
+
+def checkProxyGetInvariant (found : Option Property) (result : Val) : Except Abort Bool :=
+  match found with
+  | some (.data value false _ false) => sameValue result value
+  | some (.named _ false _ false) => .error (.unknown "unsupported Proxy get trap for a fixed name")
+  | some (.accessor .undef _ _ false) => .ok (result == .undef)
+  | _ => .ok true
+
+/-- A trap cannot misreport a non-configurable property with a fixed value.
+Read the descriptor after the trap has run. -/
+def proxyCheckGet (target : Addr) (key : PropertyKey) (result : Val) : M W Val := do
+  let object ← getObj target
+  if object.integerView.isSome then
+    unknown "unsupported Proxy get trap for an integer-indexed target"
+  else
+    let allowed ← lift (checkProxyGetInvariant (object.props.lookup key) result)
+    if allowed then pure result else throwErr .type "Proxy get violates target property invariants"
+
+/-- At the first proxy in a property walk, use the trap's handler as its
+receiver and keep the original receiver when forwarding the property read. -/
+abbrev getFromWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
+    (call : Val → Val → List Val → m Val) (a : Addr) (receiver : Val) (key : PropertyKey) : m Val := do
+  match ← sync (inspectProxyLookup a key) with
+  | none => getOrdinaryFromWith sync call a receiver key
+  | some proxy =>
+    let trap ← getOrdinaryFromWith sync call proxy.handler (.obj proxy.handler) (.str "get")
+    match trap with
+    | .null | .undef => getOrdinaryFromWith sync call proxy.target receiver key
+    | _ =>
+      let result ← call trap (.obj proxy.handler) [.obj proxy.target, key.val, receiver]
+      sync (proxyCheckGet proxy.target key result)
+
+/-- Forward an ordinary call when the handler has no apply trap. Other apply
+handlers stay outside this model. Descriptor lookup never invokes an accessor
+that the model cannot execute. -/
+def proxyCallTarget (callee : Val) : M W Val := do
+  match ← inspectProxy callee with
+  | none => pure callee
+  | some proxy =>
+    if !proxy.callable then throwErr .type "not a function"
+    else
+      match ← lookupProp proxy.handler (.str "apply") with
+      | none | some (.data .undef ..) | some (.data .null ..) |
+        some (.accessor .undef ..) => pure (.obj proxy.target)
+      | _ => unknown "unsupported Proxy apply trap"
 
 /-- State-only instantiation of the shared read rule. -/
 def getFrom (call : Call W) (a : Addr) (base : Val) (k : PropertyKey) : M W Val :=
@@ -2571,13 +2719,6 @@ def hasProp (key base : Val) : M W Val := do
   | _ =>
     throwErr .type "cannot use 'in' to search in a primitive"
 
-/-- The object a value is, for a standard function that takes one. -/
-def requireObj (what : String) : Val → M W Addr
-  | .obj a => pure a
-  | .error .. => unknown "an engine error is inspected"
-  | .host name => unknown s!"host value {name} is inspected"
-  | _ => throwErr .type s!"{what} is not an object"
-
 /-- `ToPropertyDescriptor`: the fields are read in the specified order, and reading one may run a getter. -/
 def toDesc (call : Call W) (v : Val) : M W Desc := do
   let a ← requireObj "property description" v
@@ -2626,17 +2767,36 @@ def logArg : Val → Except Abort String
     | some text => pure text
     | none => .error (.unknown "console.log writes an isolated UTF-16 surrogate")
 
-/-- Does a prototype chain come to `a`? -/
-def reaches (s : State W) (a : Addr) : Nat → Option Addr → Bool
-  | _, none | 0, _ => false
-  | steps + 1, some b => b == a || reaches s a steps ((s.objAt b).bind (·.proto))
+inductive PrototypeHit where
+  | target | proxy
 
-/-- Test the prototype chain, starting at the instance's parent. Both addresses
-come from modeled objects. Check the target exists before traversing the heap. -/
+def prototypeHit (target current : Addr) (object : Obj) : Option PrototypeHit :=
+  if object.proxy.isSome then some .proxy
+  else if current == target then some .target
+  else none
+
+def walkPrototype (target : Addr) (parent : Option Addr) : M W Bool := fun s =>
+  match parent.bind (findOnPrototype s (prototypeHit target) s.objectCount) with
+  | some .proxy => unknown "unsupported Proxy prototype operation" s
+  | some .target => .ok true s
+  | none => .ok false s
+
+/-- Test the prototype chain, starting at the instance's parent. -/
 def chainContains (target : Addr) (parent : Option Addr) : M W Bool := do
   let _ ← getObj target
-  let s ← getState
-  pure (reaches s target s.objectCount parent)
+  walkPrototype target parent
+
+def setModeledPrototype (target : Addr) (parent : Option Addr) : M W Val := do
+  let object ← getObj target
+  if object.proto == parent then
+    pure (.obj target)
+  else if object.frozen then
+    throwErr .type "cannot change the prototype of a frozen object"
+  else if ← walkPrototype target parent then
+    throwErr .type "cyclic __proto__ value"
+  else
+    writeObj target fun o => { o with proto := parent }
+    pure (.obj target)
 
 /-- OrdinaryHasInstance, after the callable check. A primitive left operand
 returns false before looking up the constructor's prototype. -/
@@ -3105,17 +3265,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     modifyState fun s => { s with out := s.out.push (" ".intercalate line) }
     pure .undef
   | .defineProperties => objectDefineProperties call args
-  | .create =>
-    let parent ←
-      match arg 0 with
-      | .null =>
-        pure none
-      | v =>
-        some <$> requireObj "object prototype" v
-    if (arg 1) matches .undef then
-      .obj <$> alloc { proto := parent, props := [] }
-    else
-      unknown "Object.create with properties"
+  | .create => objectCreate args
   | .getPrototypeOf =>
     match arg 0 with
     | .undef | .null =>
@@ -3143,18 +3293,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
         | v =>
           some <$> requireObj "object prototype" v
       match arg 0 with
-      | .obj a =>
-        let s ← getState
-        let object ← getObj a
-        if object.proto == parent then
-          pure (arg 0)
-        else if object.frozen || reaches s a s.objectCount parent then
-          throwErr .type
-              (if object.frozen then "cannot change the prototype of a frozen object"
-              else "cyclic __proto__ value")
-        else
-          writeObj a fun o => { o with proto := parent }
-          pure (arg 0)
+      | .obj a => setModeledPrototype a parent
       | .host name =>
         unknown s!"host value {name} is inspected"
       | .error .. =>
