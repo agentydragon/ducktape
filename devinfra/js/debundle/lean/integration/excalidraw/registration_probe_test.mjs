@@ -154,3 +154,28 @@ native(views);
 const typedArrays = run(views);
 assert.equal(typedArrays.status, 0, typedArrays.stderr);
 assert.equal(JSON.parse(typedArrays.stdout).ending, "normal", typedArrays.stdout);
+
+// NativeError heritage reads the current binding and follows the live heap
+// prototype. A local binding with the same name can supply a different base.
+const errors =
+  body("", "") +
+  `
+const saved = RangeError;
+function derive(base) { return class extends base {}; }
+const Derived = derive(saved);
+if (typeof RangeError !== "function" || typeof TypeError !== "function") throw 1;
+if (RangeError !== window.RangeError || TypeError !== window.TypeError || RangeError === TypeError) throw 2;
+if (Object.getPrototypeOf(saved) !== Error || Object.getPrototypeOf(saved.prototype) !== Error.prototype) throw 3;
+if (Object.getPrototypeOf(Derived) !== saved || Object.getPrototypeOf(Derived.prototype) !== saved.prototype) throw 4;
+if (saved.prototype.constructor !== saved || saved.name !== "RangeError" || saved.length !== 1) throw 5;
+saved.prototype.message = "changed";
+if (Derived.prototype.message !== "changed" || TypeError.prototype.message !== "") throw 6;
+(function (RangeError) {
+  const Other = derive(RangeError);
+  if (Object.getPrototypeOf(Other) !== TypeError || Other.prototype.name !== "TypeError") throw 7;
+})(TypeError);
+`;
+native(errors);
+const heritage = run(errors);
+assert.equal(heritage.status, 0, heritage.stderr);
+assert.equal(JSON.parse(heritage.stdout).ending, "normal", heritage.stdout);

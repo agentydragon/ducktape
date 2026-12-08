@@ -924,6 +924,20 @@ def regexpGetters : List (String × RegExpGetter) :=
 def arrayIteratorProto : Addr :=
   ⟨0, regexpProto.index + 1 + regexpGetters.length⟩
 
+/-- NativeError constructors observed in the startup realm.
+[NativeError object structure](https://tc39.es/ecma262/#sec-nativeerror-object-structure). -/
+inductive NativeErrorKind where
+  | range | type
+  deriving DecidableEq, BEq, Repr
+
+def NativeErrorKind.all : List NativeErrorKind := [.range, .type]
+
+def NativeErrorKind.name : NativeErrorKind → String
+  | .range => "RangeError"
+  | .type => "TypeError"
+
+def NativeErrorKind.identity (k : NativeErrorKind) : String := "%" ++ k.name ++ "%"
+
 /-- Slots reserved after the existing prototype objects. The global object is host-owned. -/
 inductive RealmSlot where
   | errorPrototype
@@ -939,6 +953,8 @@ inductive RealmSlot where
   | integerViewBaseConstructor
   | integerViewPrototype (kind : IntegerViewKind)
   | integerViewConstructor (kind : IntegerViewKind)
+  | nativeErrorPrototype (kind : NativeErrorKind)
+  | nativeErrorConstructor (kind : NativeErrorKind)
   deriving DecidableEq, BEq, Repr
 
 /-- The same ordered list determines addresses and materializes the corresponding objects. -/
@@ -947,7 +963,8 @@ def realmSlots : List RealmSlot :=
     CollectionKind.all.map .collectionPrototype ++
     [.chromiumErrorPrototype, .chromiumErrorConstructor, .domExceptionPrototype, .domExceptionConstructor,
       .integerViewBase, .integerViewBaseConstructor] ++
-    IntegerViewKind.all.map .integerViewPrototype ++ IntegerViewKind.all.map .integerViewConstructor
+    IntegerViewKind.all.map .integerViewPrototype ++ IntegerViewKind.all.map .integerViewConstructor ++
+    NativeErrorKind.all.map .nativeErrorPrototype ++ NativeErrorKind.all.map .nativeErrorConstructor
 
 def realmSlotAddr (slot : RealmSlot) (_present : realmSlots.contains slot = true) : Addr :=
   ⟨0, arrayIteratorProto.index + 1 + realmSlots.idxOf slot⟩
@@ -983,6 +1000,12 @@ def chromiumErrorProto : Addr :=
 
 def chromiumErrorConstructor : Addr :=
   realmSlotAddr .chromiumErrorConstructor (by decide)
+
+def nativeErrorProto (kind : NativeErrorKind) : Addr :=
+  realmSlotAddr (.nativeErrorPrototype kind) (by cases kind <;> decide)
+
+def nativeErrorConstructor (kind : NativeErrorKind) : Addr :=
+  realmSlotAddr (.nativeErrorConstructor kind) (by cases kind <;> decide)
 
 def domExceptionProto : Addr :=
   realmSlotAddr .domExceptionPrototype (by decide)
@@ -1135,6 +1158,12 @@ def realmSlotObject : RealmSlot → Obj
   | .collectionPrototype k => collectionPrototype k
   | .chromiumErrorPrototype => errorPrototypeFor (.obj chromiumErrorConstructor)
   | .chromiumErrorConstructor => chromiumErrorConstructorObject
+  | .nativeErrorPrototype kind =>
+    { proto := some chromiumErrorProto, props := [constructorLink (nativeErrorConstructor kind),
+      ("name", .data (.str kind.name) true false true), ("message", .data (.str "") true false true)] }
+  | .nativeErrorConstructor kind =>
+    { proto := some chromiumErrorConstructor, code := some (.host kind.identity),
+      props := nativeFunctionProperties kind.name 1 ++ [fixedProperty "prototype" (.obj (nativeErrorProto kind))] }
   | .domExceptionPrototype => domExceptionPrototype
   | .domExceptionConstructor => domExceptionConstructorObject
   | .integerViewBase => integerViewBaseObject
@@ -2390,10 +2419,20 @@ def readHostRef (ref : HostRef) : M W Val := fun s =>
   | none => .unknown (.unansweredHostRef ref) s
 
 /-- Addresses of the modeled realm constructors, keyed by observed identity. -/
-def errorRealmAddr? (value : Val) : Option Addr :=
-  if value = .host "%Error%" then some chromiumErrorConstructor
-  else if value = .host "%DOMException%" then some domExceptionConstructor
-  else none
+def errorRealmConstructor? : String → Option {a : Addr // a.region = 0}
+  | "%Error%" => some ⟨chromiumErrorConstructor, rfl⟩
+  | "%DOMException%" => some ⟨domExceptionConstructor, rfl⟩
+  | name => (NativeErrorKind.all.find? (·.identity == name)).map fun k => ⟨nativeErrorConstructor k, rfl⟩
+
+def errorRealmAddr? : Val → Option Addr
+  | .host name => (errorRealmConstructor? name).map Subtype.val
+  | _ => none
+
+theorem errorRealmAddr?_region {v a} (found : errorRealmAddr? v = some a) : a.region = 0 := by
+  cases v <;> try cases found
+  case host name =>
+    obtain ⟨entry, _, rfl⟩ := Option.map_eq_some_iff.mp found
+    exact entry.property
 
 def IntegerViewKind.ofIntrinsicName? : String → Option IntegerViewKind
   | "%Uint8Array%" => some .uint8
