@@ -1,11 +1,15 @@
-import EsmSplit.CoreJS.Eval
+module
+
+public import EsmSplit.CoreJS.Eval
+
+@[expose] public section
 
 namespace CoreJS.NativeRecord
 
 def slot : Name :=
   ":import.meta"
 
-private def resolver (id : Nat) :=
+def resolver (id : Nat) :=
   Func.opaque (.fixed "resolve") .method false 1 id 0 [] none
 
 /-- The resolver is a fresh nonconstructor. Its code identity is private to
@@ -38,3 +42,5 @@ theorem initial_heap (url : String) (id : Nat) (vars : List (Name × Addr)) (rea
   rfl
 
 end CoreJS.NativeRecord
+
+end

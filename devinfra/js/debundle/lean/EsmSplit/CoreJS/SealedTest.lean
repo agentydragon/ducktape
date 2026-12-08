@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Eval
+module
+
+public import EsmSplit.CoreJS.Eval
+
+public section
 
 open CoreJS
 
@@ -100,3 +104,5 @@ def main : IO Unit := do
       .expr (.prim .defineProperty [.var "receiver", key "entry", .obj [.init (key "set") setter]]),
       .expr (.assign (.member (.var "receiver") (key "entry")) (.num 1))]
     "violated test-root-key" [observeRoot "locked"]
+
+end

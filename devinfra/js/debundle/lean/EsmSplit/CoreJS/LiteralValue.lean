@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Eval
+module
+
+public import EsmSplit.CoreJS.Eval
+
+@[expose] public section
 
 namespace CoreJS
 
@@ -23,3 +27,5 @@ theorem evalExpr_paddedLiteral {W : World} {e : Expr} {x : Val} (h : e.literalVa
     rfl
 
 end CoreJS
+
+end
