@@ -557,6 +557,22 @@ async def smoke(
         )
         assert len(namespace["names"]) == 611
         assert namespace["scroll"] == {"scrollX": 170, "scrollY": 140}
+        if served_files is not None:
+            # Both modules have evaluated through the application entry. The range
+            # functions read toBrandedType across the cycle when called.
+            package = f"{origin}/editor/packages"
+            range_url = f"{package}/math/range.mjs"
+            utils_url = f"{package}/excalidraw/utils.mjs"
+            assert range_url in responses
+            assert utils_url in responses
+            assert await page.evaluate(
+                """async ([rangeUrl, utilsUrl]) => {
+                    const {rangeInclusive, rangeIntersection} = await import(rangeUrl);
+                    const {isRTL} = await import(utilsUrl);
+                    return [rangeIntersection(rangeInclusive(1, 4), [3, 7]), isRTL("א"), isRTL("a")];
+                }""",
+                [range_url, utils_url],
+            ) == [[3, 4], True, False]
         await page.wait_for_load_state("networkidle")
         assert errors == []
         required_files = {name: source.parent / name for name in ["main.js", editor, *providers]}

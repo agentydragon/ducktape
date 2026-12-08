@@ -299,3 +299,14 @@ source_matches:
         PromisePool = AST_CONTAINS_STRING("pool"),
         DECLARATORS_AFTER = null;
     bindings: [PromisePool]
+
+# Range functions call toBrandedType only after startup. Request range here so its
+# arrows are initialized before RE_RTL_CHECK constructs a RegExp, as in the editor chunk.
+imports:
+  - chunk: build_environment
+  - chunk: package_runtime
+  - module: generated/interop/editor_utilities
+  - module: packages/excalidraw/colors
+  - module: packages/excalidraw/constants
+  - module: packages/math/utils
+  - module: packages/math/range
