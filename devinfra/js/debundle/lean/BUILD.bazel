@@ -1555,6 +1555,7 @@ lean_library(
 lean_library(
     name = "module_files",
     srcs = ["EsmSplit/ModuleFiles.lean"],
+    module_system = True,
     deps = [
         ":estree_decode",
         ":estree_encode",
