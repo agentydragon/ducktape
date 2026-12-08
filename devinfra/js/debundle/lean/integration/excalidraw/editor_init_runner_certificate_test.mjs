@@ -56,8 +56,9 @@ import_order:
       ],
       { encoding: "utf8" }
     );
+  const pagePromises = ["ecmascript", "import-meta-absent-env", "window-startup"];
   const certifiedOutput = path.join(certificateFixture, "certified");
-  const certified = certify(certifiedOutput, ["standard-globals", "import-meta-absent-env"]);
+  const certified = certify(certifiedOutput, pagePromises);
   assert.equal(certified.status, 0, certified.stderr || certified.stdout);
   const verdict = JSON.parse(certified.stdout);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
@@ -68,7 +69,10 @@ import_order:
   assert.equal((await import(pathToFileURL(path.join(certifiedOutput, "main.js")))).answer, 42);
 
   const rejectedOutput = path.join(certificateFixture, "incorrect-promises");
-  const rejected = certify(rejectedOutput, ["import-meta-absent-env"]);
+  const rejected = certify(
+    rejectedOutput,
+    pagePromises.filter((id) => id !== "window-startup")
+  );
   assert.equal(rejected.status, 1, rejected.stderr || rejected.stdout);
   assert.match(JSON.parse(rejected.stdout).reason, /requires the exact page host promises/);
   assert.equal(existsSync(rejectedOutput), false);
@@ -77,7 +81,7 @@ import_order:
   // cannot supply. An equal prefix cannot authorize publication.
   writeFileSync(entry, "const answer = 42; Math.random(); export { answer };");
   const stoppedOutput = path.join(certificateFixture, "stopped");
-  const stopped = certify(stoppedOutput, ["standard-globals", "import-meta-absent-env"]);
+  const stopped = certify(stoppedOutput, pagePromises);
   assert.equal(stopped.status, 1, stopped.stderr || stopped.stdout);
   const refusal = JSON.parse(stopped.stdout);
   assert.equal(refusal.status, "rejected");

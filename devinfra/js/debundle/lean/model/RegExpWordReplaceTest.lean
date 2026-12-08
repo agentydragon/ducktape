@@ -42,7 +42,7 @@ private def nonAsciiInput : M World.probe Val := do
   pure value
 
 private def unsupportedConstructor : M World.probe Val :=
-  construct 80 (.host "intrinsic.RegExp") [.str "\\bcat\\b", .str "g"]
+  construct 80 (.host "%RegExp%") [.str "\\bcat\\b", .str "g"]
 
 private def replacementFallbackWorld : World :=
   { World.probe with

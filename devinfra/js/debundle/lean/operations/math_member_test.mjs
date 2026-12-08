@@ -1,5 +1,5 @@
 // A `var` holding a method of the unreplaced global `Math` (`Math.min`) moves ahead
-// of earlier code under `standard-globals`; its other reads and calls do not.
+// of earlier code under `ecmascript`; its other reads and calls do not.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -22,13 +22,13 @@ function run(flags, unit, target, expectedExit) {
   return { verdict: JSON.parse(result.stdout), out };
 }
 
-const standard = ["--host-promise", "standard-globals"];
+const standard = ["--host-promise", "ecmascript"];
 
 test("the fixture logs the prologue, then the Math reads", () => {
   assert.deepEqual(original, { output: "prologue\n1 true 2.718281828459045 2 undefined\n", exports: {} });
 });
 
-test("Math.min moves ahead of the prologue under standard-globals", () => {
+test("Math.min moves ahead of the prologue under ecmascript", () => {
   const { verdict, out } = run(standard, 1, "min.mjs", 0);
   assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "min.mjs"]);
   copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
@@ -45,7 +45,7 @@ for (const [unit, what] of [
   [3, "a call (Math.max(1, 2))"],
   [4, "a key that is not a Math method (Math.tau)"],
 ]) {
-  test(`${what} stays under standard-globals`, () => {
+  test(`${what} stays under ecmascript`, () => {
     const { verdict } = run(standard, unit, "other.mjs", 1);
     assert.match(verdict.reason, new RegExp(`unit ${unit} may throw ahead of units it follows in the source`));
   });

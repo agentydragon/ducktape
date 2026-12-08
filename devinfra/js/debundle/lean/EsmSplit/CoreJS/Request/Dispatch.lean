@@ -392,7 +392,7 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
     apply (reachFrame_readHostRef r R cells A (.binding "Array")).bind
     intro receiver _
     split <;> try exact reachFrame_unknown r R cells A _ _
-    apply (reachFrame_readHostRef r R cells A (.property "intrinsic.Array" "from")).bind
+    apply (reachFrame_readHostRef r R cells A (.property IntrinsicName.array "from")).bind
     intro method _
     split <;>
       first

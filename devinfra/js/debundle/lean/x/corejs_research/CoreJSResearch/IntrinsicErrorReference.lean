@@ -22,7 +22,7 @@ including the observable newTarget prototype lookup and the `[[ErrorData]]` inte
 host's real post-allocation transition, including the own stack descriptor, capture/formatting effects and abrupt
 outcomes; and (4) relate the actual evaluator execution to an allocation witness that survives only appropriate
 mutations. Node's pinned runtime has an own stack accessor and its formatting hook can throw when read. None of these
-facts follows from a prototype, a name, an arbitrary callback, or this reference execution. Phase 1's `intrinsic.Error`
+facts follows from a prototype, a name, an arbitrary callback, or this reference execution. Phase 1's `%Error%`
 identity is a host-observation string with a premise, not a heap address or allocation event; its reached opaque
 constructor remains unknown. Converting that observation into a starting realm binding and proving that the host
 transition supplies the actual receiver and descriptors are separate obligations. Until those bridges exist,

@@ -24,7 +24,7 @@ private def flatWorld : World where
 private def flatWorldWithArrayIsArrayReadFailure : World :=
   { flatWorld with
     hostRef := fun
-      | .property "intrinsic.Array" "isArray", _ => none
+      | .property "%Array%" "isArray", _ => none
       | ref, state => flatWorld.hostRef ref state }
 
 private def eval (expr : Expr) : M flatWorld Val :=
@@ -40,9 +40,9 @@ private def flatten (array : Val) (args : List Val := []) : M flatWorld Val :=
   flattenWith call array args
 
 private def traversalCases : M flatWorld (List Bool) := do
-  let nested ← construct 1000 (.host "intrinsic.Array") [.num 1, .num 2, .num 3]
+  let nested ← construct 1000 (.host "%Array%") [.num 1, .num 2, .num 3]
   discard (deleteProp nested (.str "1"))
-  let source ← construct 1000 (.host "intrinsic.Array") [.num 0, nested, .num 4]
+  let source ← construct 1000 (.host "%Array%") [.num 0, nested, .num 4]
   let flattened ← flatten source
   let flatLength ← getProp call flattened (.str "length")
   let flatZero ← getProp call flattened (.str "0")
@@ -54,8 +54,8 @@ private def traversalCases : M flatWorld (List Bool) := do
     (← hasProp (.str "2") flattened) == .bool true &&
     (← hasProp (.str "3") flattened) == .bool true
 
-  let child ← construct 1000 (.host "intrinsic.Array") [.num 7]
-  let outer ← construct 1000 (.host "intrinsic.Array") [child]
+  let child ← construct 1000 (.host "%Array%") [.num 7]
+  let outer ← construct 1000 (.host "%Array%") [child]
   let zeroDepth ← flatten outer [.num 0]
   let originalChild ← getProp call outer (.str "0")
   let zeroDepthChild ← getProp call zeroDepth (.str "0")
@@ -78,7 +78,7 @@ private def unsupportedSpecies : M flatWorld Val := do
   flatten array
 
 private def unmodeledSpeciesSymbol : M flatWorld Val :=
-  getProp call (.host "intrinsic.Symbol") (.str "species")
+  getProp call (.host "%Symbol%") (.str "species")
 
 private def flatDoesNotReadPublicArrayIsArray : M flatWorldWithArrayIsArrayReadFailure Bool := do
   let eval := evalExpr 1000 ⟨[], .undef, none⟩
@@ -108,7 +108,7 @@ def main : IO Unit := do
 
   checkUnknown (unsupportedSpecies (initialState flatWorld 1 [])) "unsupported Array.flat receiver or species"
   checkUnknown (unmodeledSpeciesSymbol (initialState flatWorld 1 []))
-    "a property of host value intrinsic.Symbol"
+    "a property of host value %Symbol%"
 
   let internalBrand ← match flatDoesNotReadPublicArrayIsArray
       (initialState flatWorldWithArrayIsArrayReadFailure 1 []) with

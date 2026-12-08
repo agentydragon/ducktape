@@ -94,7 +94,7 @@ def run(trial):
         str(options.core),
         "--renames=on",
         "--host-promise",
-        "standard-globals",
+        "ecmascript",
         "--host-promise",
         "import-meta-absent-env",
         "--placements",

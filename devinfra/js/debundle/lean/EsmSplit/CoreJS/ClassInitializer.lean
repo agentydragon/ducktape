@@ -13,7 +13,7 @@ private def iteratorExpr : Expr :=
   .get (.prim (.globalRef "Symbol") []) (.str "iterator")
 
 private abbrev StableSymbol (w : World) :=
-  w.StableRead (.binding "Symbol") (.identity "intrinsic.Symbol")
+  w.StableRead (.binding "Symbol") (.identity IntrinsicName.symbol)
 
 private theorem evalIterator (stable : StableSymbol W) (n : Nat) (env : Env) :
     evalExpr (W := W) (n + 3) env iteratorExpr = pure (.wellKnownSymbol .iterator) := by
@@ -23,13 +23,13 @@ private theorem evalIterator (stable : StableSymbol W) (n : Nat) (env : Env) :
   funext s
   change ((toKey (.str "iterator") >>= fun k =>
     match k with
-    | .str name => hostMember "intrinsic.Symbol" name
-    | _ => unknown s!"a symbol property of host value intrinsic.Symbol") : M W Val) s = _
+    | .str name => hostMember IntrinsicName.symbol name
+    | _ => unknown s!"a symbol property of host value %Symbol%") : M W Val) s = _
   rw [M.bind_apply, toKey_literal (name := "iterator") (by decide)]
-  change hostMember "intrinsic.Symbol" "iterator" s = _
-  have notMethod : ((hostNamespaces.lookup "intrinsic.Symbol").getD []).contains "iterator" = false := by decide
-  have notObserved : observedHostProperty "intrinsic.Symbol" "iterator" = false := by
-    have differentPrefix : "intrinsic.Symbol".startsWith "window." = false :=
+  change hostMember IntrinsicName.symbol "iterator" s = _
+  have notMethod : ((hostNamespaces.lookup IntrinsicName.symbol).getD []).contains "iterator" = false := by decide
+  have notObserved : observedHostProperty IntrinsicName.symbol "iterator" = false := by
+    have differentPrefix : IntrinsicName.symbol.startsWith "window." = false :=
       String.startsWith_string_eq_false_iff.mpr (by decide)
     unfold observedHostProperty
     rw [differentPrefix]

@@ -666,9 +666,11 @@ def build_operations_split(
             "--renames=on",
             "--lower-all",
             "--host-promise",
-            "standard-globals",
+            "ecmascript",
             "--host-promise",
             "import-meta-absent-env",
+            "--host-promise",
+            "window-startup",
             "--spec-config",
             config,
             "--modules-root",
@@ -720,8 +722,9 @@ def build_operations_split(
     assert materialized.keys() == full.keys()
     for name, published in materialized.items():
         assert published.read_bytes() == full[name].read_bytes(), f"runtime deployment changed emitted {name}"
-    assert full[editor_source.name].read_bytes() != editor_source.read_bytes()
-    overlay = operations_overlay(bundle, full, replacement_inputs)
+    assert materialized[editor_source.name].read_bytes() != editor_source.read_bytes()
+    # Serve the materialized CLI artifacts. The runtime certificate above checked the same bytes.
+    overlay = operations_overlay(bundle, materialized, replacement_inputs)
     return overlay, replacement_inputs, Placement(moves=moves, renames=renames), verdict["certificateStartup"]
 
 

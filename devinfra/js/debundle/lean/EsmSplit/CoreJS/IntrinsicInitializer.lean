@@ -30,8 +30,8 @@ theorem evalNew {w : World} {k : CollectionKind}
   rw [h.readObservedRef_eq_pure noRealmAddr, pure_bind]
   change constructHost _ k.identity (.host k.identity) [] = _
   unfold constructHost
-  have notArray : (k.identity == "intrinsic.Array") = false := by cases k <;> decide
-  have notRegExp : (k.identity == "intrinsic.RegExp") = false := by cases k <;> decide
+  have notArray : (k.identity == IntrinsicName.array) = false := by cases k <;> decide
+  have notRegExp : (k.identity == IntrinsicName.regExp) = false := by cases k <;> decide
   simp only [notArray, notRegExp, Bool.false_and]
   rw [ofIdentity?_identity]
   simp
@@ -88,7 +88,7 @@ private def symbolExpr (text : JSString) : Expr :=
   .call (.prim (.globalRef "Symbol") []) [.str text]
 
 private theorem evalSymbol {w : World}
-    (h : w.StableRead (.binding "Symbol") (.identity "intrinsic.Symbol")) (n : Nat) (env : Env) :
+    (h : w.StableRead (.binding "Symbol") (.identity IntrinsicName.symbol)) (n : Nat) (env : Env) :
     evalExpr (W := w) (n + 3) env (symbolExpr text) = allocSymbol := by
   change
     (readObservedRef (.binding "Symbol") >>= fun f => callFn (n + 2) f .undef [.str text] : M w Val)

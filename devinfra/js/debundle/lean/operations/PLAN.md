@@ -40,6 +40,23 @@ Use a checked-in JavaScript input, operation log and Node consumer for each new 
 3. Migrate consumers one by one. Pin each consumer's promised checkpoint and host assumptions; keep a failing fixture for the first uncovered behavior and a native JS comparison. Once a consumer certifies, make any regression fail its build. Track remaining prefix-only consumers explicitly; close the gaps or narrow the stated contract with evidence.
 4. Flip the default once the supported consumers pass the gate. An exploratory run may report the stop and the moves it checked, but must not report ordinary success or publish through the production action. Retire prefix-only publication; retain stop diagnostics for unsupported inputs.
 
+The Excalidraw smoke is migrated when it invokes the stock Operations CLI with
+the authored spec, deployment inputs and checkpoint, and Chromium loads exactly
+the tree that invocation published. Today the smoke also runs
+`editor_init_runner --check-authored`: it installs an application-specific
+observation callback on Operations, then invokes the runner again to trace
+the original, placement-only, and emitted entries. Expose the deployment check
+and these trace diagnostics through the stock CLI before deleting the runner. Keep the refusal test (an
+unanswered host call leaves no published tree) and the comparison of original
+and split observations at synchronous return.
+
+CoreJS owns the reusable ECMAScript assumptions, opt-in browser capabilities,
+and their semantics. The fixture owns the HTML, root identity, assets,
+application globals, measured inputs and expected observations. A consumer
+declares which facts its deployment satisfies. An unselected or unobserved API
+must remain unanswered; the browser name catalog alone is not evidence of its
+availability.
+
 ## Deployment-level evidence
 
 The [initializer call rule](../EsmSplit/CoreJS/InitializerCallBody.lean)
@@ -298,7 +315,7 @@ editor=chunk-PN7KOLDJ.js bundle/main.js OUT`, which is the pilot's single
       [setup-time initializers](plans/setup_time_initializers.md).
       [Fixed data properties](../EsmSplit/CoreJS/RecordInitializer.lean) compose
       literal values and zero-argument collection constructors under
-      `standard-globals`. Iterable arguments, including `[]`, require
+      `ecmascript`. Iterable arguments, including `[]`, require
       additional evidence for the constructor's adder and iterator reads.
 
 - [ ] **Classic-script chunks.** Worker-style chunks are IIFE scripts (one

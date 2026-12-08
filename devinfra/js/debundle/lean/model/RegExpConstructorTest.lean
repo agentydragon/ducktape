@@ -2,7 +2,7 @@ import EsmSplit.CoreJS.Eval
 
 open CoreJS
 
-private def regexpConstructor : Val := .host "intrinsic.RegExp"
+private def regexpConstructor : Val := .host "%RegExp%"
 
 private def observe (regexp : Val) : M World.probe (List Val) := do
   let call := callFn 30

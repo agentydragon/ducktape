@@ -31,13 +31,14 @@ test("the fixture logs the prologue and reads Math.PI and Math.E", () => {
 });
 
 const bundle = [
-  { id: "standard-globals", impliedBy: null },
-  { id: "unreplaced-Math", impliedBy: "standard-globals" },
-  { id: "unreplaced-Symbol", impliedBy: "standard-globals" },
-  { id: "unreplaced-Map", impliedBy: "standard-globals" },
-  { id: "unreplaced-Set", impliedBy: "standard-globals" },
-  { id: "unreplaced-WeakMap", impliedBy: "standard-globals" },
-  { id: "unreplaced-WeakSet", impliedBy: "standard-globals" },
+  { id: "ecmascript", impliedBy: null },
+  { id: "unreplaced-Math", impliedBy: "ecmascript" },
+  { id: "unreplaced-Symbol", impliedBy: "ecmascript" },
+  { id: "Object.defineProperty", impliedBy: "ecmascript" },
+  { id: "unreplaced-Map", impliedBy: "ecmascript" },
+  { id: "unreplaced-Set", impliedBy: "ecmascript" },
+  { id: "unreplaced-WeakMap", impliedBy: "ecmascript" },
+  { id: "unreplaced-WeakSet", impliedBy: "ecmascript" },
 ];
 
 /** `hostPromises` without the promise texts. */
@@ -49,9 +50,7 @@ for (const [kind, unit, target] of [
   ["const", 1, "angle.mjs"],
   ["var", 3, "half.mjs"],
 ]) {
-  for (const [how, flags, expected] of [
-    ["the standard-globals promise", ["--host-promise", "standard-globals"], bundle],
-  ]) {
+  for (const [how, flags, expected] of [["the ecmascript promise", ["--host-promise", "ecmascript"], bundle]]) {
     test(`a ${kind} Math.PI read moves ahead of the prologue only under ${how}`, () => {
       const operations = operationsFile(unit, target);
       // The read may throw where earlier code replaced the global `Math`, suppressing the prologue's output.
@@ -74,8 +73,8 @@ for (const [kind, unit, target] of [
   }
 }
 
-test("standard-globals offers no Math.E read", () => {
-  const { verdict } = run(["--host-promise", "standard-globals"], operationsFile(2, "e.mjs"), 1);
+test("ecmascript offers no Math.E read", () => {
+  const { verdict } = run(["--host-promise", "ecmascript"], operationsFile(2, "e.mjs"), 1);
   assert.match(verdict.reason, /unit 2 may throw ahead of units it follows in the source/);
   assert.deepEqual(promises(verdict), bundle);
 });
@@ -84,10 +83,10 @@ for (const [name, flags, reason] of [
   ["an unknown host promise", ["--host-promise", "Math.E"], /unknown host promise `Math.E`/],
   [
     "a promise given twice",
-    ["--host-promise", "standard-globals", "--host-promise", "standard-globals"],
-    /host promise `standard-globals` is given twice \(already given\)/,
+    ["--host-promise", "ecmascript", "--host-promise", "ecmascript"],
+    /host promise `ecmascript` is given twice \(already given\)/,
   ],
-  // A fact `standard-globals` implies is not a promise of its own.
+  // A fact `ecmascript` implies is not a promise of its own.
   ["an implied fact", ["--host-promise", "unreplaced-Math"], /unknown host promise `unreplaced-Math`/],
 ]) {
   test(`${name} is refused`, () => {

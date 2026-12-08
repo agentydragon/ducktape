@@ -23,17 +23,10 @@ executable_test(
 )
 
 lean_library(
-    name = "editor_init_canvas_image",
-    srcs = ["EditorInit/CanvasImage.lean"],
-    visibility = ["//devinfra/js/debundle/lean/model:__pkg__"],
-    deps = ["//devinfra/js/debundle/lean:corejs_value"],
-)
-
-lean_library(
     name = "editor_init_dom",
     srcs = ["EditorInit/Dom.lean"],
     deps = [
-        ":editor_init_canvas_image",
+        "//devinfra/js/debundle/lean:corejs_detached_canvas_image",
         "//devinfra/js/debundle/lean:corejs_value",
     ],
 )
@@ -240,12 +233,12 @@ js_test(
 js_test(
     name = "operations_resolved",
     size = "large",
-    # `standard-globals`: `constants` initializers such as `Math.PI / 12` complete normally.
+    # `ecmascript`: `constants` initializers such as `Math.PI / 12` complete normally.
     # `import-meta-absent-env`: the esbuild bundle keeps jotai's and zustand's `import.meta.env`
     # reads; a page sees `undefined`.
     args = [
         "--host-promise",
-        "standard-globals",
+        "ecmascript",
         "--host-promise",
         "import-meta-absent-env",
     ],
@@ -272,12 +265,12 @@ js_test(
 js_test(
     name = "operations_resolved_bench",
     size = "large",
-    # `standard-globals`: `constants` initializers such as `Math.PI / 12` complete normally.
+    # `ecmascript`: `constants` initializers such as `Math.PI / 12` complete normally.
     # `import-meta-absent-env`: the esbuild bundle keeps jotai's and zustand's `import.meta.env`
     # reads; a page sees `undefined`.
     args = [
         "--host-promise",
-        "standard-globals",
+        "ecmascript",
         "--host-promise",
         "import-meta-absent-env",
     ],
@@ -306,12 +299,12 @@ js_test(
 js_test(
     name = "operations_resolved_selected",
     size = "large",
-    # `standard-globals`: `constants` initializers such as `Math.PI / 12` complete normally.
+    # `ecmascript`: `constants` initializers such as `Math.PI / 12` complete normally.
     # `import-meta-absent-env`: the esbuild bundle keeps jotai's and zustand's `import.meta.env`
     # reads; a page sees `undefined`.
     args = [
         "--host-promise",
-        "standard-globals",
+        "ecmascript",
         "--host-promise",
         "import-meta-absent-env",
     ],
@@ -684,7 +677,6 @@ lean_library(
     deps = [
         ":editor_init_deployment",
         "//devinfra/js/debundle/lean:corejs_host_promise",
-        "//devinfra/js/debundle/lean:corejs_typed_arrays",
     ],
 )
 

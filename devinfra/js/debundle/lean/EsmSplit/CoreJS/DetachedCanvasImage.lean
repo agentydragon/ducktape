@@ -1,12 +1,13 @@
 import EsmSplit.CoreJS.Value
 
-/-! The canvas and detached-image transitions used by the Excalidraw page model.
+/-! A browser capability for detached canvases and images. A world selecting this
+model provides a 2D context with the filter property and supports SVG data URLs.
 This module owns the identities and state changes for `createElement("canvas")`,
 `getContext("2d")`, `createElement("img")`, and the observed `src` assignment. -/
 
 open CoreJS
 
-namespace EditorInit.CanvasImage
+namespace CoreJS.DetachedCanvasImage
 
 structure State where
   canvases : Nat := 0
@@ -68,4 +69,4 @@ def talk (message : Told) (state : State) : Option (Request × State) :=
     some (.unknown "document.createElement requires a supported tag on the document", state)
   | _ => none
 
-end EditorInit.CanvasImage
+end CoreJS.DetachedCanvasImage

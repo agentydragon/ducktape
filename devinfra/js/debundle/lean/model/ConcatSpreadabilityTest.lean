@@ -13,7 +13,7 @@ private def getter (body : List Stmt) : M World.probe Val := do
       code := some (.closure (.mk (.fixed "get") .method false [] body) ⟨[], .undef, none⟩ []) }
 
 private def scenario : M World.probe (List Bool) := do
-  let array ← construct 30 (.host "intrinsic.Array") [.str "array element"]
+  let array ← construct 30 (.host "%Array%") [.str "array element"]
   let arrayBrand ← spreadable array
 
   let plain ← alloc { proto := some objectProto, props := [] }
@@ -36,7 +36,7 @@ private def scenario : M World.probe (List Bool) := do
     | .error (.str "concat hook") => true
     | _ => false
 
-  let overriddenArray ← construct 30 (.host "intrinsic.Array") [.str "array element"]
+  let overriddenArray ← construct 30 (.host "%Array%") [.str "array element"]
   setProp (callFn 30) overriddenArray (.wellKnownSymbol .isConcatSpreadable) (.bool false)
   let overriddenBrand ← spreadable overriddenArray
 

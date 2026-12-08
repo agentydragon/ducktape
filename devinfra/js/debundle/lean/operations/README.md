@@ -339,7 +339,7 @@ without invoking code. The checker verifies that building the subclass only
 writes its own excluded region.
 For `new Set([o.k])`, the retry checks the own read after the global lookup
 and uses the resulting primitive to check whether construction can reach
-the record. Under `standard-globals`, the intrinsic constructor can also
+the record. Under `ecmascript`, the intrinsic constructor can also
 preserve prefix facts through its iterator and adder checks.
 A getter or a prototype lookup supplies no
 own data descriptor. A lexical declaration also needs an allocated binding cell. Every statement
@@ -578,7 +578,7 @@ its well-known members follow from ECMA-262 without a further premise
 object around a class with a generator `[Symbol.iterator]`, a
 `[Symbol.toStringTag]` getter and a static computed field. Its consumer
 iterates the class. The class itself moves with the constants its keys read,
-never ahead of them. Under `standard-globals`, a base class with methods and
+never ahead of them. Under `ecmascript`, a base class with methods and
 accessors keyed by string literals or the ambient `Symbol.iterator` can also
 run ahead when the linked schedule check succeeds. The
 [iterator class fixture](fixtures/symbol_keys/advance.mjs) moves the class
@@ -1290,11 +1290,10 @@ takes about 10 s), so the run also has a wall-clock budget,
 verdict depends on timing; below it, it does not.
 
 The reference world ([`Reference.lean`](Operations/Reference.lean))
-gives only answers that a browser with unreplaced intrinsics gives too: the
-global bindings `Symbol`, `Array`, `Object`, `Math`, `Number` and `String` as
-CoreJS's identities for those intrinsics, and members of an intrinsic as
-`receiver.key`. It declines every other host binding or property read, host
-function calls, `typeof` of host names and all opaque code, including whole
+answers host binding, property and type reads from the selected promises. For
+example, `--host-promise ecmascript` supplies the binding `Object → %Object%`.
+Without a matching premise the world declines the read. It also declines host
+function calls and all opaque code, including whole
 [stand-ins](#untouched-modules-as-opaque-stand-ins) and the individual opaque
 initializers in a selectively lowered field-helper provider. It is the cheapest honest
 world: it never invents a result, so its run is a prefix of such a browser's run.
@@ -1319,7 +1318,7 @@ on it. The [reference stop test](reference_stop_test.mjs) shows each cause.
 Without promises, every guarantee holds in every modeled host: ambient names
 such as `Math` lower as reads from the world, which may return anything and
 have effects. A host promise is one named assumption about the host, and all
-promises sit in one flat list. A bundle such as `standard-globals` is itself a
+promises sit in one flat list. A bundle such as `ecmascript` is itself a
 promise that implies finer ones. `--host-promise ID` (repeatable, a leading
 flag in every mode) puts a promise and what it implies in force
 ([`HostPromise.lean`](../EsmSplit/CoreJS/HostPromise.lean)). Each accepted
@@ -1330,12 +1329,12 @@ guarantee is weakened. Refused: an unknown id; a promise given twice,
 directly or through an implication; two promises that fix one host read to
 different results.
 
-| Promise            | Statement                                                                                                                                                                                                        | What it admits                                                                                                                                                                      |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `standard-globals` | Implies `unreplaced-Math`: throughout initialization, reading the global binding `Math` returns the unreplaced intrinsic `%Math%` and has no observable effects. It holds in any ECMAScript host.                | A `const`, `let` or `var` declaration initialized with `Math.PI` or `Math.PI / <number literal>` completes normally wherever it runs, so it can run ahead of the units it followed. |
-| `standard-globals` | Implies `unreplaced-Symbol`: throughout initialization, reading the global binding `Symbol` returns `%Symbol%`, and reading its `for` returns the intrinsic `%Symbol.for%`; neither read has observable effects. | Declarations initialized with `Symbol(<string literal>)` or `Symbol.for(<string literal>)` can run ahead when the schedule check succeeds.                                          |
+| Promise                                                    | Statement                                                                                                                                                        | What it admits                                                                                                                           |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| [`ecmascript`](../EsmSplit/CoreJS/ECMAScriptPremises.lean) | The listed ECMAScript global and intrinsic types and data reads stay stable. Includes the unreplaced Symbol, Math and collection bindings.                       | The checker derives facts for initializers such as `Math.PI / 12` and `Symbol.for("key")` from the same reads the reference runner uses. |
+| [`window-startup`](../EsmSplit/CoreJS/WindowPremises.lean) | The listed Window bindings, method identities and types stay stable. Does not supply deployment-dependent observations such as Worker or clipboard availability. | Supplies Window observations to an executable world without callbacks from an application-specific runner.                               |
 
-`--host-promise Object.defineProperty` states that, throughout initialization,
+`--host-promise ecmascript` states that, throughout initialization,
 the global binding `Object` returns the intrinsic and its own data property
 `defineProperty` returns the native method. Both reads have no observable
 effects. The property is writable, so both reads are part of the promise.
@@ -1347,17 +1346,23 @@ non-writable, non-configurable data property holding π, so CoreJS defines that
 read (`intrinsicConstant?` in [`Value.lean`](../EsmSplit/CoreJS/Value.lean)):
 the binary64 value `0x400921fb54442d18`, without effects. The host value `Math`
 is `%Math%`, whose methods the world already answers for (`hostNamespaces`).
-The bundle adds nothing else: lowering is unchanged, and it assumes nothing
-about other globals or other `Math` members.
+Other startup reads are limited to the rows listed in the ECMAScript table.
 
-The promise must hold across all code that runs before or during
-initialization, including the bundle's own opaque units and
-[stand-ins](#untouched-modules-as-opaque-stand-ins), which the world runs. This
-route does not run the effect analysis, so premise P1's detection of bundles
-that patch intrinsics by name (`translate` route) does not narrow it. Lowered
-code cannot replace `Math` within a modeled run: an assignment to a global
-binding does not lower, and a property write to a host value such as
-`globalThis` is `unknown`.
+The current checker assumes these reads stay stable throughout initialization.
+For example, JavaScript allows `Object.defineProperty = replacement`. A host
+where a later read returns the replacement does not satisfy the promise.
+Assignment to a global binding does not lower; an unmodeled host-property
+write stops replay as `unknown`, not as a JavaScript exception. Opaque code
+and [stand-ins](#untouched-modules-as-opaque-stand-ins) must also respect the
+declared reads. An accepted move is conditional on that assumption: the
+checker does not prove that every imported script leaves the realm untouched.
+
+TODO: initialize writable bindings and property descriptors in realm state.
+After a write, subsequent reads (including through aliases) must see the new
+value, while saved references keep their original identity. Before moving a
+read across other code, prove that code preserves the binding and property,
+or refuse the move. Cover both a direct write and a write through an opaque
+call before relaxing today's stable-read premise.
 
 `%Symbol%.for` is writable, so `unreplaced-Symbol` premises both reads. What
 the intrinsic returns is ECMAScript's, not a premise: the GlobalSymbolRegistry
@@ -1375,7 +1380,7 @@ binding and its `freeze` property has no observable effects and returns the
 native constructor and method in every host state during initialization.
 Before selecting it, check preload scripts, opaque units and imported modules
 for replacements or getters. The promise must be selected separately from
-`standard-globals`.
+`ecmascript`.
 
 With this promise the scheduler can advance `const options = Object.freeze({
 enabled: true })` when the fresh object literal completes using only local
@@ -1418,7 +1423,7 @@ into, updates, deletes or leaks its metadata.
 `native-array-iteration` promises that initialization starts with the native
 own data properties on `%Array.prototype%[Symbol.iterator]` and
 `%ArrayIteratorPrototype%.next`, and both prototype objects stay unchanged.
-The promise is independent of `standard-globals`.
+The promise is independent of `ecmascript`.
 
 The scheduler can advance an array literal whose elements are strings or
 spreads of bindings holding dense string arrays. It checks the native
@@ -1446,7 +1451,7 @@ The verdict adds `hostPromises`: every promise in force, each with `id`,
 given one). It lists the promises offered to every move, not which moves
 needed them. The [host promise test](host_profile_test.mjs) moves
 `const ANGLE = Math.PI / 12` and `var HALF = Math.PI / 2` ahead of a logging
-prologue: each is refused without promises, accepted with `standard-globals`,
+prologue: each is refused without promises, accepted with `ecmascript`,
 and the consumer prints the same output. A fact a bundle implies, such as
 `unreplaced-Math`, is listed in the verdict but cannot be given on its own.
 

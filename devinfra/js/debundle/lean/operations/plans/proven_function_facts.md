@@ -8,7 +8,7 @@ Goal: make the checker infer, and prove in Lean, facts about functions anywhere 
 - its read and write footprints;
 - it only allocates, and its result is fresh.
 
-A move that needs a fact the checker can't prove is refused. No new trusted promise. Facts implied by already-approved promises (`standard-globals`, the prototype seal, browser globals) may be used. The first target is React's factories (`createContext`, `forwardRef`, `memo`, `jsx`), called at module top level, which today block moving initializers that call them ("may throw ahead"). Replaces item G of [setup_time_initializers.md](setup_time_initializers.md) and absorbs B, C and F's front end. Implementation status is recorded per stage below.
+A move that needs a fact the checker can't prove is refused. No new trusted promise. Facts implied by already-approved promises (`ecmascript`, the prototype seal, browser globals) may be used. The first target is React's factories (`createContext`, `forwardRef`, `memo`, `jsx`), called at module top level, which today block moving initializers that call them ("may throw ahead"). Replaces item G of [setup_time_initializers.md](setup_time_initializers.md) and absorbs B, C and F's front end. Implementation status is recorded per stage below.
 
 Paths relative to `devinfra/js/debundle/lean/`. Bundle: Excalidraw 0.18.1 with React 19.3.0.
 
@@ -162,26 +162,26 @@ theorem factAgree … : RunsAgree intrinsics ready (pre ++ crossed ++ [pivot] ++
 
 ### 6. Untouched modules split by unit
 
-- A stand-in module is split. Each top-level declarator whose code the fact pass shows never ends `unknown` (closed function expressions; `var x = Ve(<arrow>)` with `x` never reassigned in the module text; intrinsic reads implied by `standard-globals`) becomes a lowered unit at its source position. The rest stay opaque units under the existing delegation premise.
+- A stand-in module is split. Each top-level declarator whose code the fact pass shows never ends `unknown` (closed function expressions; `var x = Ve(<arrow>)` with `x` never reassigned in the module text; intrinsic reads implied by `ecmascript`) becomes a lowered unit at its source position. The rest stay opaque units under the existing delegation premise.
 - Opaque pieces get only the names they reference syntactically, never a lowered binding's name. The `View` after an uncaught throw mid-module must stay equal (`may-throw-design`).
 - This replaces B's byte pinning. The runtime chunk `chunk-BLPUKQJE.js` lowers `g=Object.create` … `k`, `n` (`__commonJS`), `l` (`__copyProps`) and `o` (`__toESM`). The `require` shim `m` (`new Proxy`) stays opaque.
-- **Keeping `W` unhanded (Finding 5)** also needs `__toESM`'s calls `Object.create`, `getPrototypeOf`, `getOwnPropertyNames` and `getOwnPropertyDescriptor`, and `__commonJS`'s helpers, modeled on program objects under `standard-globals`. Otherwise each is a host conversation that hands `W` over.
+- **Keeping `W` unhanded (Finding 5)** also needs `__toESM`'s calls `Object.create`, `getPrototypeOf`, `getOwnPropertyNames` and `getOwnPropertyDescriptor`, and `__commonJS`'s helpers, modeled on program objects under `ecmascript`. Otherwise each is a host conversation that hands `W` over.
 
 ### 7. `__commonJS` first call vs cached call
 
 - Cache cell `b` holds an object: the call returns `b.exports` and reads only `b`. It has `LocalIn`, so it can move.
 - `b` is `undefined`: the call runs the CommonJS body and writes `b`, which is another unit's region. That call stays pinned, with a refusal naming the thunk.
-- `__toESM` of a cached thunk (`X=T(R(),1)`, 320 sites): facts from `o`/`l`'s code, under `standard-globals` (`Object.*`) and `unmodified-Function-prototype` (`k.call`). It reads `W`'s own keys and `__esModule`, which go into `P` (§ 4).
+- `__toESM` of a cached thunk (`X=T(R(),1)`, 320 sites): facts from `o`/`l`'s code, under `ecmascript` (`Object.*`) and `unmodified-Function-prototype` (`k.call`). It reads `W`'s own keys and `__esModule`, which go into `P` (§ 4).
 
 ## Facts used from approved promises
 
-| Fact                                                                  | Source                         | Needed for                                                        |
-| --------------------------------------------------------------------- | ------------------------------ | ----------------------------------------------------------------- |
-| `Object.*` intrinsics, `Object.assign` and friends on program objects | internal to `standard-globals` | `__toESM`; React init `so(nU,ti.prototype)`; keeping `W` unhanded |
-| `Symbol`, `Symbol.for` (#22335/#22342)                                | internal to `standard-globals` | React and jsx-runtime init                                        |
-| `Array.isArray` identity                                              | internal to `standard-globals` | React init, clsx                                                  |
-| `%Object.prototype%`, `%Function.prototype%` sealed (`World.sealed`)  | approved prototype promise     | `jsx` misses, `for…in`; `hasOwnProperty` read; `k.call`           |
-| `typeof reportError` observed                                         | browser-host group             | React init                                                        |
+| Fact                                                                  | Source                     | Needed for                                                        |
+| --------------------------------------------------------------------- | -------------------------- | ----------------------------------------------------------------- |
+| `Object.*` intrinsics, `Object.assign` and friends on program objects | internal to `ecmascript`   | `__toESM`; React init `so(nU,ti.prototype)`; keeping `W` unhanded |
+| `Symbol`, `Symbol.for` (#22335/#22342)                                | internal to `ecmascript`   | React and jsx-runtime init                                        |
+| `Array.isArray` identity                                              | internal to `ecmascript`   | React init, clsx                                                  |
+| `%Object.prototype%`, `%Function.prototype%` sealed (`World.sealed`)  | approved prototype promise | `jsx` misses, `for…in`; `hasOwnProperty` read; `k.call`           |
+| `typeof reportError` observed                                         | browser-host group         | React init                                                        |
 
 ## What refusal costs
 
@@ -222,7 +222,7 @@ Each row is one PR. Sizes are Lean + tests.
 | F1  | Checked in `Move.lean`: `SeesObjects`, `LocalWithObjects`, `localWithObjects_inRegion_commute`                                        |         350 | —                                         | nothing alone                         |
 | F2  | `FunctionFacts.lean`: fragment, `inferCall?`, `NoWorld`/`NeverThrows`/`Writes`, soundness                                             |         900 | F1, C's fragment                          | C's IIFEs/enums through the same path |
 | F3  | Split stand-ins into lowered and opaque units (§ 6)                                                                                   |         500 | F2                                        | `X=Ve(cb)` creation (26 sites)        |
-| F4  | `Object.*`/`Array.isArray` on program objects under `standard-globals`, so `__toESM` and React's init don't hand objects to the world |         600 | F3; may overlap D0/F (`may-throw-design`) | `W` unhanded in Excalidraw            |
+| F4  | `Object.*`/`Array.isArray` on program objects under `ecmascript`, so `__toESM` and React's init don't hand objects to the world       |         600 | F3; may overlap D0/F (`may-throw-design`) | `W` unhanded in Excalidraw            |
 | F5  | `writeOnce_stable`, `nonConfigurable_stable`, `code_stable`; init facts                                                               |         800 | F2                                        | nothing alone                         |
 | F6  | Whole-program write classification + world-capability closure (§ 4), on `originalLink`                                                | 1,500–2,000 | F2, F5                                    | nothing alone                         |
 | F7  | `factCall?` pivot arm + `.default` resolution. **First slice: editor `He.default.memo` (17) and main `X.default.createContext` (12)** |         450 | F1–F6                                     | up to 29 sites, if § 4 holds there    |
@@ -243,5 +243,5 @@ Each row is one PR. Sizes are Lean + tests.
 ## Owner decisions requested
 
 - The approach: proven inference over the whole input, no new promise. Theorem statements unchanged.
-- Use of the `standard-globals` internal facts and the browser-host `typeof reportError` listed above.
+- Use of the `ecmascript` internal facts and the browser-host `typeof reportError` listed above.
 - Splitting stand-ins by unit (§ 6), which narrows what the stand-in premise covers without changing its wording.

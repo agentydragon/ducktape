@@ -21,7 +21,7 @@ namespace StableIntrinsic
 /-- The property read is ECMAScript semantics (`intrinsicConstant?`), which
 `hostMember` defines, rather than a host observation. -/
 def constant (d : StableIntrinsic) : Bool :=
-  !observedHostProperty d.owner d.key && d.owner != "intrinsic.Symbol" &&
+  !observedHostProperty d.owner d.key && d.owner != IntrinsicName.symbol &&
     intrinsicConstant? d.owner d.key == some d.value
 
 /-- Neither observation changes host state. The binding must keep returning the
@@ -142,7 +142,7 @@ def registryExpr (d : StableIntrinsic) (text : JSString) : Expr :=
   .callMethod (.prim (.globalRef d.binding) []) (.str d.key) [.str text]
 
 theorem hostCall_symbolFor {w : World} (this : Val) (text : JSString) :
-    (hostCall "intrinsic.Symbol.for" this [.str text] : M w Val) = pure (.registeredSymbol text) := by
+    (hostCall IntrinsicName.symbolFor this [.str text] : M w Val) = pure (.registeredSymbol text) := by
   simp only [hostCall, symbolFor]
   rfl
 
@@ -151,7 +151,7 @@ effects: the registry is not state (`Val.registeredSymbol`). -/
 private theorem evalRegistry_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
     (route : d.dispatched = true)
     (owner : modeledRealmAddr? (.host d.owner) = none) (value : modeledRealmAddr? d.value.val = none)
-    (registry : d.value = .identity "intrinsic.Symbol.for") (text : JSString)
+    (registry : d.value = .identity IntrinsicName.symbolFor) (text : JSString)
     (env : Env) (n : Nat) :
     evalExpr (W := w) (n + 3) env (d.registryExpr text) = pure (.registeredSymbol text) := by
   have binding := hw.1.readObservedRef_eq_pure owner
@@ -210,7 +210,7 @@ def evalValue? (d : StableIntrinsic) (e : Expr) :
       none
   let ⟨value⟩ ←
     if h : modeledRealmAddr? d.value.val = none then some (PLift.up h) else none
-  if registry : d.value = .identity "intrinsic.Symbol.for" then
+  if registry : d.value = .identity IntrinsicName.symbolFor then
     if let some ⟨text, eq⟩ := d.registryMatch e then
       return ⟨⟨fun w hw fuel env => by
           rw [eq]

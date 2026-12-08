@@ -410,7 +410,7 @@ def hostRefs (j : Json) : Except String (List (HostRef × String)) := do
   let symbolRefs :=
     symbols.flatMap fun sym =>
       (.property "Symbol" sym.member, sym.description) ::
-        (if sym.inEveryRealm then [] else [(.property "intrinsic.Symbol" sym.member, sym.description)])
+        (if sym.inEveryRealm then [] else [(.property IntrinsicName.symbol sym.member, sym.description)])
   -- `"hostMembers": [[receiver, key], …]`: a member of a host value that reads as the host value `receiver.key`.
   let members ←
     match j.getObjVal? "hostMembers" with
@@ -428,8 +428,8 @@ def hostRefs (j : Json) : Except String (List (HostRef × String)) := do
         pure (HostRef.binding name, name)
     | .error _ => pure []
   return symbolRefs ++
-      (if symbolConstructor then [(.binding "Symbol", "intrinsic.Symbol")] else []) ++
-      registry.map (fun key => (.property "intrinsic.Symbol" key, s!"intrinsic.Symbol.{key}")) ++ members ++ bindings
+      (if symbolConstructor then [(.binding "Symbol", IntrinsicName.symbol)] else []) ++
+      registry.map (fun key => (.property IntrinsicName.symbol key, IntrinsicName.ofPath s!"Symbol.{key}")) ++ members ++ bindings
 
 end Decode
 

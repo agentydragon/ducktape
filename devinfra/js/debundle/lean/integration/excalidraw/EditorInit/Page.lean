@@ -159,12 +159,12 @@ private def deploymentCall (deployment : Deployment) (fn : String) (self : Primi
     let result := ((numericCall fn args).orElse fun _ => stringSearch fn self args).orElse fun _ => asciiCase fn self args
     (result.getD (.unknown s!"unimplemented host function {fn}"), s)
 
-def page (origin : String) (deployment : Deployment) : World where
+private def basePage (origin : String) (deployment : Deployment) : World where
   σ := PageState
   init := {}
   errorRealm := some .chromium
   hostRef := fun r s =>
-    ((pageRead deployment r).map (·, s)).orElse fun _ => do
+    ((embeddingRead deployment r).map (·, s)).orElse fun _ => do
       if let .property owner key := r then
         if let some value := TypedArrays.read s.memory owner key then return (value, s)
         if let some value := MessageChannels.portRef s.channels owner key then
@@ -197,28 +197,23 @@ def page (origin : String) (deployment : Deployment) : World where
       ((MessageChannels.getHandler s.channels owner key).orElse fun _ => ReactRoot.getExpando deployment s.reactRoot owner key).orElse
         fun _ => HostErrors.read s.errorMessages owner key).map (·, s)
   globalTypeof := fun n s =>
-    if n == "Worker" then deployment.workerType.map fun t => (.ret (.str t), s)
-    else if ["window","self","globalThis","document","navigator","performance"].contains n then some (.ret (.str "object"), s)
-    else if ["require", "DO_NOT_EXPORT_CRC", "Buffer", "define", "exports", "module", "global", "setImmediate",
-        "__REACT_DEVTOOLS_GLOBAL_HOOK__"].contains n then
-      some (.ret (.str "undefined"), s)
-    else if ["Proxy", "reportError", "setTimeout", "clearTimeout", "queueMicrotask", "MessageChannel", "Error", "DOMException", "AbortController", "requestAnimationFrame", "Promise"].contains n ||
-        CollectionKind.all.any (fun k => k.global == n) ||
-        (IntegerViewKind.ofName? n).isSome then some (.ret (.str "function"), s)
-    else (Dom.globalTypeof n).map fun value => (.ret (.str value), s)
+    let type :=
+      if n == "Worker" then deployment.workerType
+      else if ["require", "DO_NOT_EXPORT_CRC", "Buffer", "define", "exports", "module", "global",
+          "setImmediate", "__REACT_DEVTOOLS_GLOBAL_HOOK__"].contains n then some "undefined"
+      else Dom.globalTypeof n
+    type.map fun t => (.ret (.str t), s)
   hostObject := fun name =>
-    if BoundFunctions.isIdentity name || ["window", "document", "root", "location", "navigator", "performance", "Math.clz32", "intrinsic.Object", "intrinsic.Object.assign",
+    if BoundFunctions.isIdentity name || ["window", "document", "root", "location", "navigator", "performance", "Math.clz32", "%Object%", "%Object.assign%",
         "%Promise%", "AbortController", "requestAnimationFrame", "Array.prototype.at"].contains name ||
         (CollectionKind.ofIdentity? name).isSome then
       some { identity := name }
     else ((MessageChannels.identity? name).orElse fun _ => Dom.hostObject name).orElse fun _ => HostErrors.identity? name
   hostTypeof := fun n =>
-    if BoundFunctions.isIdentity n || n.startsWith "callable proxy " || ["Proxy", "reportError", "setTimeout", "clearTimeout", "queueMicrotask", "MessageChannel",
-        "%Promise%", "AbortController", "requestAnimationFrame", "Array.prototype.at", "Math.clz32", "Performance.prototype.now", "intrinsic.Object.is", "intrinsic.Object.assign", "Error.captureStackTrace", "Error.isError", "Error.prototype.toString",
-        "get DOMException.prototype.code", "get DOMException.prototype.name", "get DOMException.prototype.message"].contains n || (IntegerViewKind.ofName? n).isSome || (CollectionKind.ofIdentity? n).isSome then some "function"
-    else if ["window","document","root","navigator","performance"].contains n || n.startsWith "object proxy " ||
-        ((MessageChannels.identity? n).isSome || (HostErrors.identity? n).isSome) then some "object"
-    else Dom.hostTypeof n
+      if BoundFunctions.isIdentity n || n.startsWith "callable proxy " || n == "Error.captureStackTrace" then some "function"
+      else if n == "root" || n.startsWith "object proxy " ||
+          ((MessageChannels.identity? n).isSome || (HostErrors.identity? n).isSome) then some "object"
+      else Dom.hostTypeof n
   hostInObject := fun n => Dom.canObserveIn n || ["navigator", "clipboard", "HTMLCanvasElement.prototype"].contains n
   hostIn := fun owner key s =>
     if owner == "window" && ["top", "showOpenFilePicker", "ResizeObserver"].contains key then some (true, s)
@@ -254,7 +249,7 @@ def page (origin : String) (deployment : Deployment) : World where
       (.prim .valueTypeof [.handle handle], {s with pending := .enqueueMicrotask handle :: s.pending})
     | .host "%TypedArray%" _ _ _ =>
       (.throw (.error .type "TypedArray is not directly constructible"), s)
-    | .host "intrinsic.Object.is" _ args false =>
+    | .host "%Object.is%" _ args false =>
       match objectIs (args.getD 0 (.prim .undef)) (args.getD 1 (.prim .undef)) with
       | some b => (.done (.prim (.bool b)), s)
       | none => (.unknown "Object.is requires known JavaScript identities", s)
@@ -283,10 +278,10 @@ def page (origin : String) (deployment : Deployment) : World where
         (listenerCall (BoundFunctions.identities s.boundFunctions) true self args s.events)
     | .host "Proxy" _ [target@(.handle _), handler@(.handle _)] true =>
       (.prim .valueTypeof [target], {s with pending := .proxyType target handler :: s.pending})
-    | .host "intrinsic.Object.assign" _ args false =>
+    | .host "%Object.assign%" _ args false =>
       match ObjectAssign.start args with
       | some next => continueWith .objectAssign s next
-      | none => (.unknown "unimplemented host function intrinsic.Object.assign", s)
+      | none => (.unknown "unimplemented host function %Object.assign%", s)
     -- The deployment checks String.prototype has no own Symbol.split before entry.
     -- The evaluator stops on writes it cannot model to the opaque String.prototype.
     | .host "String.prototype.split" receiver args false =>
@@ -301,7 +296,7 @@ def page (origin : String) (deployment : Deployment) : World where
       | none => (.unknown "Array.sort has no deployment observation", s)
     | .host "Function.prototype.apply" target [thisArg, arrayLike] false =>
       let hostCallable := fun name =>
-        ["intrinsic.Object.assign", "String.fromCharCode"].contains name ||
+        ["%Object.assign%", "String.fromCharCode"].contains name ||
           (BoundFunctions.identities s.boundFunctions).contains name
       continueWith .apply s (ApplyArrayLike.start hostCallable target thisArg arrayLike)
     | .host "Function.prototype.call" fn (thisArg :: args) false =>
@@ -310,15 +305,15 @@ def page (origin : String) (deployment : Deployment) : World where
       match k.toString? with
       | some key => (.keys self, {s with pending := .hasOwn key :: s.pending})
       | none => (.unknown "a property key contains an isolated UTF-16 surrogate", s)
-    | .host "intrinsic.Object.keys" _ args false =>
+    | .host "%Object.keys%" _ args false =>
       match OwnEnumeration.start .keys args with
       | some next => continueWith .ownEnumeration s next
-      | none => (.unknown "unimplemented host function intrinsic.Object.keys", s)
-    | .host "intrinsic.Object.values" _ args false =>
+      | none => (.unknown "unimplemented host function %Object.keys%", s)
+    | .host "%Object.values%" _ args false =>
       match OwnEnumeration.start .values args with
       | some next => continueWith .ownEnumeration s next
-      | none => (.unknown "unimplemented host function intrinsic.Object.values", s)
-    | .host "intrinsic.Object.getOwnPropertyNames" _ [v@(.handle _)] false =>
+      | none => (.unknown "unimplemented host function %Object.values%", s)
+    | .host "%Object.getOwnPropertyNames%" _ [v@(.handle _)] false =>
       (.keys v, {s with pending := .ownNames :: s.pending})
     | .host fn self args false =>
       if let some request := BoundFunctions.call? s.boundFunctions fn args then
@@ -333,11 +328,11 @@ def page (origin : String) (deployment : Deployment) : World where
       else if let some next := ArrayConcat.start fn self args then continueWith .arrayConcat s next
       else if let some next := ArrayPush.start fn self args then continueWith .arrayPush s next
       else if let some next := ArrayFlat.start fn self args then continueWith .arrayFlat s next else
-      match ([("intrinsic.Object.create", Prim.create),
-              ("intrinsic.Object.defineProperty", Prim.defineProperty),
-              ("intrinsic.Object.getOwnPropertyDescriptor", Prim.getOwnPropertyDescriptor),
-              ("intrinsic.Object.getPrototypeOf", Prim.getPrototypeOf),
-              ("intrinsic.Object.setPrototypeOf", Prim.setPrototypeOf)] : List _).lookup fn with
+      match ([("%Object.create%", Prim.create),
+              ("%Object.defineProperty%", Prim.defineProperty),
+              ("%Object.getOwnPropertyDescriptor%", Prim.getOwnPropertyDescriptor),
+              ("%Object.getPrototypeOf%", Prim.getPrototypeOf),
+              ("%Object.setPrototypeOf%", Prim.setPrototypeOf)] : List _).lookup fn with
       | some op => (.prim op args, {s with pending := .forward :: s.pending})
       | none => (.unknown s!"unimplemented host function {fn}", s)
     | .value v =>
@@ -434,14 +429,11 @@ def page (origin : String) (deployment : Deployment) : World where
     | .run code part .. => (.unknown s!"opaque unit {code}, part {part}", s)
     | .host fn .. => (.unknown s!"unimplemented host constructor {fn}", s)
 
-private theorem stable {origin deployment ref value} (read : pageRead deployment ref = some value) :
-    (page origin deployment).StableRead ref value := by
-  intro s
-  simp [page, read]
+def page (origin : String) (deployment : Deployment) : World :=
+  startupFacts.specialize (basePage origin deployment)
 
-/-- The evaluated page is among the worlds admitted by the two CLI promises.
-In particular these host reads stay stable across every host continuation. -/
-theorem page_satisfies (origin : String) (deployment : Deployment) : HostPromise.Worlds promises (page origin deployment) :=
-  promises_of_pageReads (fun h => stable h)
+def pageEvidence (origin : String) (deployment : Deployment) :
+    Except String (PLift (HostPromise.Worlds promises (page origin deployment))) :=
+  HostPromise.admitObservations (startupFacts.satisfied_specialize (basePage origin deployment)) promises
 
 end EditorInit

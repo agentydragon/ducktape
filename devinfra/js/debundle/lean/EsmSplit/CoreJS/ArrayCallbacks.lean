@@ -42,7 +42,7 @@ def start (fn : String) (array : WVal) (args : List WVal) : Option Next := do
     | "Array.prototype.forEach" => some (.forEach (rest.headD (.prim .undef)))
     | _ => none
   let traversal : Traversal := { op, array, callback }
-  return (.call (.host "intrinsic.Array.isArray") (.prim .undef) [array], some (.brand traversal))
+  return (.call (.host IntrinsicName.arrayIsArray) (.prim .undef) [array], some (.brand traversal))
 
 private def key (t : Traversal) : WVal := .prim (.str (toString t.index))
 
@@ -69,7 +69,7 @@ def resume (pending : Pending) (value : WVal) : Next :=
     else match t.op with
     | .filter _ | .map _ => (.get t.array (.prim (.str "constructor")), some (.constructor t))
     | _ => next t
-  | .constructor t, .host "Array.prototype.constructor" | .constructor t, .host "intrinsic.Array"
+  | .constructor t, .host "Array.prototype.constructor" | .constructor t, .host IntrinsicName.array
   | .constructor t, .prim .undef => next t
   | .present t, .prim (.bool true) => (.get t.array (key t), some (.item t))
   | .present t, .prim (.bool false) =>

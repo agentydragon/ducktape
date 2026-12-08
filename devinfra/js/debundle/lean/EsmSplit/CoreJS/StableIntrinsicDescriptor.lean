@@ -18,21 +18,21 @@ namespace StableIntrinsic
 ECMAScript semantics (`intrinsicConstant?`); only the binding is a premise. In a
 browser `window.Math` is this global, so no separate browser descriptor exists. -/
 def standardMathPI : StableIntrinsic :=
-  ⟨"unreplaced-Math", "Math", "Math", "PI", .number 0x400921fb54442d18⟩
+  ⟨"unreplaced-Math", "Math", IntrinsicName.math, "PI", .number 0x400921fb54442d18⟩
 
 /-- `Symbol.for` read through the unreplaced global `Symbol`. ECMAScript makes `%Symbol%.for` writable, so both reads
 are premised; what a call of the intrinsic returns is ECMAScript semantics (`symbolFor`). -/
 def unreplacedSymbol : StableIntrinsic :=
-  ⟨"unreplaced-Symbol", "Symbol", "intrinsic.Symbol", "for", .identity "intrinsic.Symbol.for"⟩
+  ⟨"unreplaced-Symbol", "Symbol", IntrinsicName.symbol, "for", .identity IntrinsicName.symbolFor⟩
 
 /-- The writable Object.freeze method and the ambient Object binding both
 retain their intrinsic identities throughout initialization. -/
 def objectFreeze : StableIntrinsic :=
-  ⟨"native-object-freeze", "Object", "intrinsic.Object", "freeze", .identity "intrinsic.Object.freeze"⟩
+  ⟨"native-object-freeze", "Object", IntrinsicName.object, "freeze", .identity IntrinsicName.objectFreeze⟩
 
 def objectDefineProperty : StableIntrinsic :=
-  ⟨"Object.defineProperty", "Object", "intrinsic.Object", "defineProperty",
-    .identity "intrinsic.Object.defineProperty"⟩
+  ⟨"Object.defineProperty", "Object", IntrinsicName.object, "defineProperty",
+    .identity "%Object.defineProperty%"⟩
 
 /-- Parse exactly the production contracts used by certification. The returned
 premises are still enforced by the caller when selecting a proof strategy. -/

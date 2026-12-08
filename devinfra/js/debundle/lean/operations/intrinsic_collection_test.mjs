@@ -1,5 +1,5 @@
 // `new X()` without arguments for the unreplaced intrinsic collection constructors
-// (WeakMap, Map, Set, WeakSet) moves ahead of earlier code under `standard-globals`,
+// (WeakMap, Map, Set, WeakSet) moves ahead of earlier code under `ecmascript`,
 // including in object data properties. An iterable can execute arbitrary code.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -23,7 +23,7 @@ function run(flags, unit, expectedExit) {
   return { verdict: JSON.parse(result.stdout), out };
 }
 
-const standard = ["--host-promise", "standard-globals"];
+const standard = ["--host-promise", "ecmascript"];
 
 test("the fixture logs the prologue, then uses each collection", () => {
   assert.deepEqual(original, {
@@ -41,7 +41,7 @@ for (const [unit, initializer] of [
   [4, "new WeakSet()"],
   [7, "an object containing new Map()"],
 ]) {
-  test(`${initializer} moves ahead of the prologue under standard-globals`, () => {
+  test(`${initializer} moves ahead of the prologue under ecmascript`, () => {
     const { verdict, out } = run(standard, unit, 0);
     assert.deepEqual(verdict.modules.toSorted(), ["early.mjs", "entry.mjs"]);
     for (const file of ["consumer.mjs", "setup.mjs"]) {

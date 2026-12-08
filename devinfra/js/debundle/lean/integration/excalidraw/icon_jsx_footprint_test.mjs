@@ -183,7 +183,7 @@ writeFileSync(
     },
   ])
 );
-const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "standard-globals", entry, operations, out], {
+const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, operations, out], {
   encoding: "utf8",
 });
 assert.ifError(run.error);

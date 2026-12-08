@@ -115,13 +115,13 @@ private theorem eval (env : Env) (ps : List PropDef)
     (readObservedRef (.binding "Object") >>= fun base =>
       getProp (callFn (n + 2)) base (.str "freeze") >>= fun callee =>
         evalArgs (n + 2) env [.obj ps] >>= fun args => callFn (n + 2) callee base args : M w Val) = _
-  have binding : (readObservedRef (.binding "Object") : M w Val) = pure (.host "intrinsic.Object") :=
+  have binding : (readObservedRef (.binding "Object") : M w Val) = pure (.host IntrinsicName.object) :=
     stable.1.readObservedRef_eq_pure (by decide)
   rw [binding, pure_bind]
   change (hostMember StableIntrinsic.objectFreeze.owner StableIntrinsic.objectFreeze.key >>= fun callee =>
-    evalArgs (n + 2) env [.obj ps] >>= fun args => callFn (n + 2) callee (.host "intrinsic.Object") args : M w Val) = _
+    evalArgs (n + 2) env [.obj ps] >>= fun args => callFn (n + 2) callee (.host IntrinsicName.object) args : M w Val) = _
   have route : StableIntrinsic.objectFreeze.dispatched = true := by
-    have prefixNe : "intrinsic.Object".startsWith "window." = false :=
+    have prefixNe : IntrinsicName.object.startsWith "window." = false :=
       String.startsWith_string_eq_false_iff.mpr (by decide)
     simp [StableIntrinsic.dispatched, StableIntrinsic.objectFreeze, observedHostProperty, prefixNe]
     decide

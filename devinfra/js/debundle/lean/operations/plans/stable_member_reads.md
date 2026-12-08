@@ -4,7 +4,7 @@ Goal: move a declaration whose initializer reads `o.k` (`o` bound to an allocati
 
 For a single receiver initialized with a flat, primitive-valued literal, the retry checks a closed region set. It excludes the receiver and all linked regions that can reach it. Hoisted closures outside that set may capture the receiver. Each executing unit must fit inside the set, including its captures and anything already handed to the host.
 
-The retry covers `new` of a global constructor when its arguments can be reduced to allocations and primitive data reads. The global lookup, argument order, and constructor call stay in place. An intrinsic Set constructor can also establish `Extends` under `standard-globals`. [Operations README](../README.md)
+The retry covers `new` of a global constructor when its arguments can be reduced to allocations and primitive data reads. The global lookup, argument order, and constructor call stay in place. An intrinsic Set constructor can also establish `Extends` under `ecmascript`. [Operations README](../README.md)
 
 ## Remaining region checks
 

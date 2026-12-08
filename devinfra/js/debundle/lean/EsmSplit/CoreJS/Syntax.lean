@@ -174,7 +174,7 @@ inductive Prim where
   /-- `import.meta.<key>`, the same host read in every module (`HostRef.importMeta`). -/
   | importMeta (key : String)
   /-- TODO: lower `Symbol.<member>` under `browser-page` as the ordinary read of the `Symbol`
-  binding (identity `intrinsic.Symbol`) and its member (`symbolMember`), as the other profiles do,
+  binding (identity `%Symbol%`) and its member (`symbolMember`), as the other profiles do,
   then retire this separate `.property "Symbol" member` observation and its premise. -/
   | wellKnownSymbol (sym : WellKnownSymbol)
   | freshSymbol

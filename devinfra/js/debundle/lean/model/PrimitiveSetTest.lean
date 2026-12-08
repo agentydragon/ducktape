@@ -14,12 +14,12 @@ private def size (set : Val) (expected : Nat) : M World.probe Bool := do
   return (← getProp (callFn 30) set (.str "size")) == .num (Float.ofNat expected)
 
 private def scenario : M World.probe (List Bool) := do
-  let input ← construct 30 (.host "intrinsic.Array") [.str "iframe", .str "embeddable", .str "image"]
+  let input ← construct 30 (.host "%Array%") [.str "iframe", .str "embeddable", .str "image"]
   let editor ← newSet [input]
   setProp (callFn 30) input (.str "0") (.str "changed")
   let nan := Val.num (0.0 / 0.0)
   let negativeZero := Val.num (Float.ofBits 0x8000000000000000)
-  let items ← construct 30 (.host "intrinsic.Array") [nan, nan, negativeZero, .num 0, .bool false,
+  let items ← construct 30 (.host "%Array%") [nan, nan, negativeZero, .num 0, .bool false,
     .str "0", .undef, .null]
   let mixed ← newSet [items]
   let empty ← newSet []
@@ -135,10 +135,10 @@ def main : IO Unit := do
   | _ => throw (IO.userError "Set scenario did not complete")
   let replacedAdd : M World.probe Val := do
     discard (deleteProp (.obj (collectionProto .set)) (.str "add"))
-    let array ← construct 30 (.host "intrinsic.Array") [.str "a", .str "b"]
+    let array ← construct 30 (.host "%Array%") [.str "a", .str "b"]
     newSet [array]
   let replacedIterator : M World.probe Val := do
-    let array ← construct 30 (.host "intrinsic.Array") [.str "a", .str "b"]
+    let array ← construct 30 (.host "%Array%") [.str "a", .str "b"]
     setProp (callFn 30) array (.wellKnownSymbol .iterator) .undef
     newSet [array]
   match replacedAdd state, replacedIterator state with

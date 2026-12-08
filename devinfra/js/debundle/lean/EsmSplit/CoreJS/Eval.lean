@@ -280,7 +280,7 @@ properties and length are independent of the formal parameter bindings. -/
 def strictArgumentsObject (vs : List Val) : Obj :=
   let indices :=
     vs.zipIdx.map fun (v, i) => (PropertyKey.str (toString i), Property.data v true true true)
-  let poison := Val.host "%ThrowTypeError%"
+  let poison := Val.host IntrinsicName.throwTypeError
   { proto := some objectProto,
     props :=
       indices ++
