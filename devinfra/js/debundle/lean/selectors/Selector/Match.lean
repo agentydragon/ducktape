@@ -15,11 +15,11 @@ namespace Selector.Match
 
 inductive Category where
   | expression | statement | pattern | property | classMember | declarator | other
-  deriving Repr, BEq, Inhabited
+  deriving Repr, BEq, Hashable, Inhabited
 
 inductive IdentifierRole where
   | reference | binding | literal
-  deriving Repr, BEq, Inhabited
+  deriving Repr, BEq, Hashable, Inhabited
 
 /-- Literal values are distinct from property names and other node labels.
 Numbers retain the matching representation chosen by the source adapter. -/
@@ -32,7 +32,7 @@ inductive Literal where
   | bool (value : Bool)
   | null
   | regex (pattern flags : String)
-  deriving Repr, BEq, Inhabited
+  deriving Repr, BEq, Hashable, Inhabited
 
 inductive Subject where
   | literal (value : Literal)
