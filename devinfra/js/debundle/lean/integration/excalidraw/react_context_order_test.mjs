@@ -65,9 +65,10 @@ writeFileSync(
     editor.emitDecl(6),
     `const ${reactLocal} = ${reactIndex};`,
     main.emitDecl(75),
+    main.emitDecl(77),
     main.emitDecl(109),
     main.emitDecl(122),
-    `export { ${app.id.name}, ${primitive.id.name}, ${keys.id.name} };`,
+    `export { ${app.id.name}, ${main.decl(77).id.name}, ${primitive.id.name}, ${keys.id.name} };`,
   ].join("\n")
 );
 
@@ -149,14 +150,16 @@ function factoryBody() {
   );
 }
 
-function split(label, unit) {
+function split(label, unit, input = entry) {
   const operations = path.join(tmp, `${label}.json`);
   const out = path.join(tmp, label);
   writeFileSync(
     operations,
-    JSON.stringify([{ source: "entry.mjs", target: "context.mjs", units: [unit], importOrder: ["namespace.mjs"] }])
+    JSON.stringify([
+      { source: path.basename(input), target: "context.mjs", units: [unit], importOrder: ["namespace.mjs"] },
+    ])
   );
-  const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, operations, out], {
+  const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", input, operations, out], {
     encoding: "utf8",
   });
   assert.ifError(run.error);
@@ -176,6 +179,50 @@ test("the pinned factory installs two own links with the captured React tags", (
   assert.equal(rejected.run.status, 1, rejected.run.stdout + rejected.run.stderr);
   assert.match(rejected.verdict.refusal.scheduleFailure.obligation, /may throw ahead/);
   assert.equal(existsSync(rejected.out), false);
+});
+
+test("moving the text editor's context before ToolButton can change the first exception", () => {
+  const toolReact = main.decl(77).id.name;
+  const tool = main.decl(835);
+  const container = main.decl(1534);
+  assert.equal(tool.init.callee.object.object.name, toolReact);
+  assert.equal(tool.init.callee.property.name, "forwardRef");
+  assert.equal(container.init.callee.object.object.name, app.id.name);
+  assert.equal(container.init.callee.property.name, "createContext");
+  const imports = `import { ${toolReact}, ${app.id.name} } from "./namespace.mjs";`;
+  const inspect = `console.log(${tool.id.name}.$$typeof === Symbol.for("react.forward_ref"),
+    ${container.id.name}._currentValue.container === null, ${container.id.name}._currentValue.id === null);`;
+  const normal = { output: "true true true\n", exports: {} };
+  const original = path.join(tmp, "tool-then-context.mjs");
+  const advanced = path.join(tmp, "context-then-tool.mjs");
+  writeFileSync(original, [imports, main.emitDecl(835), main.emitDecl(1534), inspect].join("\n"));
+  writeFileSync(advanced, [imports, main.emitDecl(1534), main.emitDecl(835), inspect].join("\n"));
+
+  // esbuild reads __esModule on the CommonJS exports object. An inherited
+  // getter can see React before either initializer runs.
+  const preload = path.join(tmp, "observe-react-factories.mjs");
+  writeFileSync(
+    preload,
+    `
+    Object.defineProperty(Object.prototype, "__esModule", {
+      configurable: true,
+      get() {
+        if (Object.hasOwn(this, "forwardRef") && Object.hasOwn(this, "createContext")) {
+          this.forwardRef = () => { throw new TypeError("forwardRef"); };
+          this.createContext = () => { throw new RangeError("createContext"); };
+        }
+        return undefined;
+      }
+    });
+  `
+  );
+  assert.deepEqual(observeModule(original), normal);
+  assert.deepEqual(observeModule(advanced), normal);
+  assert.deepEqual(observeModule(original, preload), { output: "", error: "TypeError" });
+  assert.deepEqual(observeModule(advanced, preload), { output: "", error: "RangeError" });
+  const rejected = split("advance-container", 2, original);
+  assert.equal(rejected.run.status, 1, rejected.run.stdout + rejected.run.stderr);
+  assert.equal(rejected.verdict.refusal.scheduleFailure.obligationCode, "structural_initializer_may_throw_ahead");
 });
 
 test("startup phases extract the original context initializer after the reducer", () => {
