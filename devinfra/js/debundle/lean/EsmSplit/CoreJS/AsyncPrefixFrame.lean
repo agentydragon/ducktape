@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.AsyncPrefix
-import EsmSplit.CoreJS.Frame
-import EsmSplit.CoreJS.Request.Allocation
+module
+
+public import EsmSplit.CoreJS.AsyncPrefix
+public import EsmSplit.CoreJS.Frame
+public import EsmSplit.CoreJS.Request.Allocation
+
+@[expose] public section
 
 namespace CoreJS.AsyncPrefix
 
@@ -125,3 +129,5 @@ theorem invokeBody_reachFrame {r R cells A} (away : Away r R A) (prototype : Add
   cases outcome <;> exact complete_reachFrame (cells := cells) away promise hp _ safe
 
 end CoreJS.AsyncPrefix
+
+end

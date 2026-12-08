@@ -681,12 +681,14 @@ lean_library(
 lean_library(
     name = "corejs_cell_footprint",
     srcs = ["EsmSplit/CoreJS/CellFootprint.lean"],
+    module_system = True,
     deps = [":corejs_reachability"],
 )
 
 lean_library(
     name = "corejs_class_origin",
     srcs = ["EsmSplit/CoreJS/ClassOrigin.lean"],
+    module_system = True,
     deps = [":corejs_reachability"],
 )
 
@@ -910,12 +912,14 @@ lean_library(
 lean_library(
     name = "corejs_binding_frame",
     srcs = ["EsmSplit/CoreJS/BindingFrame.lean"],
+    module_system = True,
     deps = [":corejs_request_frame"],
 )
 
 lean_library(
     name = "corejs_host_frame",
     srcs = ["EsmSplit/CoreJS/HostFrame.lean"],
+    module_system = True,
     deps = [
         ":corejs_binding_frame",
         ":corejs_request_allocation",
@@ -3226,6 +3230,7 @@ lean_library(
 lean_library(
     name = "corejs_async_prefix_frame",
     srcs = ["EsmSplit/CoreJS/AsyncPrefixFrame.lean"],
+    module_system = True,
     deps = [
         ":corejs_async_prefix",
         ":corejs_frame",

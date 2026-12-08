@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.BindingFrame
-import EsmSplit.CoreJS.Request.Allocation
+module
+
+public import EsmSplit.CoreJS.BindingFrame
+public import EsmSplit.CoreJS.Request.Allocation
+
+@[expose] public section
 
 /-!
 # Reachability frames for host calls and global observations
@@ -477,3 +481,5 @@ theorem reachFrame_observeHostIn (r R cells A) (name key : String) :
     exact reachFrame_unknown r R cells A _ _
 
 end CoreJS
+
+end
