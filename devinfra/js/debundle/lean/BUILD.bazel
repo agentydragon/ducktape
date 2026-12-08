@@ -11,7 +11,7 @@ load(":lean_cli_launcher.bzl", "lean_cli_binary")
 # Experiments under x/ build on the shared libraries here.
 package(default_visibility = ["//devinfra/js/debundle/lean:__subpackages__"])
 
-# Templates of the executable_test and lean_cli_binary macros, used from x/ordered_plan too.
+# Templates of the executable_test and lean_cli_binary macros.
 exports_files([
     "checked_split_test.sh",
     "launcher.sh",
@@ -26,7 +26,6 @@ js_library(
     visibility = [
         "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
         "//devinfra/js/debundle/lean/operations:__pkg__",
-        "//devinfra/js/debundle/lean/x/ordered_plan/linked:__pkg__",
     ],
 )
 
@@ -120,7 +119,6 @@ lean_library(
     visibility = [
         "//devinfra/js/debundle/lean/mutants:__subpackages__",
         "//devinfra/js/debundle/lean/x/corejs_research:__pkg__",
-        "//devinfra/js/debundle/lean/x/ordered_plan:__pkg__",
     ],
     deps = [":fast"],
 )
@@ -137,10 +135,7 @@ lean_library(
 lean_library(
     name = "cli",
     srcs = ["EsmSplit/Cli.lean"],
-    visibility = [
-        "//devinfra/js/debundle/lean/mutants:__subpackages__",
-        "//devinfra/js/debundle/lean/x/ordered_plan:__pkg__",
-    ],
+    visibility = ["//devinfra/js/debundle/lean/mutants:__subpackages__"],
     deps = [
         ":module_path",
         ":resolver_export",
@@ -347,10 +342,7 @@ lean_library(
 lean_library(
     name = "effects",
     srcs = ["EsmSplit/Effects.lean"],
-    visibility = [
-        "//devinfra/js/debundle/lean/mutants:__subpackages__",
-        "//devinfra/js/debundle/lean/x/ordered_plan:__pkg__",
-    ],
+    visibility = ["//devinfra/js/debundle/lean/mutants:__subpackages__"],
     deps = [
         ":effects_domain",
         ":intrinsics",
@@ -741,7 +733,6 @@ lean_library(
         "//devinfra/js/debundle/lean/model:__pkg__",
         "//devinfra/js/debundle/lean/operations:__pkg__",
         "//devinfra/js/debundle/lean/x/corejs_research:__pkg__",
-        "//devinfra/js/debundle/lean/x/ordered_plan:__pkg__",
     ],
     deps = [
         ":corejs_deployment_placement",
@@ -1856,18 +1847,6 @@ executable_test(
     ],
 )
 
-test_runner(
-    name = "provider_input_boundary_test_runner",
-    src = "ProviderInputBoundaryTest.lean",
-    visibility = ["//devinfra/js/debundle/lean/x/ordered_plan/linked:__pkg__"],
-    deps = [
-        ":corejs_linked_input",
-        ":corejs_linked_pivot_certificate",
-        ":estree_decode",
-        "//devinfra/js/debundle/lean/x/corejs_research:shared_provider_boundary",
-    ],
-)
-
 lean_library(
     name = "sparse_metadata_axioms_test_modules",
     testonly = True,
@@ -1897,27 +1876,6 @@ lean_proof_test(
         "SparseMetadataExamples.wrong_order_observed",
     ],
     deps = [":sparse_metadata_axioms_test_modules"],
-)
-
-lean_library(
-    name = "provider_input_boundary_axioms_test_modules",
-    testonly = True,
-    srcs = ["ProviderInputBoundaryAudit.lean"],
-    visibility = ["//visibility:private"],
-    deps = [":provider_input_boundary_test_runner_modules"],
-)
-
-lean_proof_test(
-    name = "provider_input_boundary_axioms_test",
-    allow_empty = True,
-    modules = ["ProviderInputBoundaryAudit"],
-    required_theorems = [
-        "ProviderBoundaryFixture.certify",
-        "ProviderBoundaryFixture.commonProviderBehavior",
-        "ProviderBoundaryFixture.sourceFreeLinkedBoundary",
-        "ProviderBoundaryFixture.sourceFreeContext",
-    ],
-    deps = [":provider_input_boundary_axioms_test_modules"],
 )
 
 # The order in which the modules of a plan run. `model/differential.mjs` compares the CoreJS model's with it.
@@ -2099,7 +2057,6 @@ lean_library(
         "//devinfra/js/debundle/lean/model:__pkg__",
         "//devinfra/js/debundle/lean/operations:__pkg__",
         "//devinfra/js/debundle/lean/x/corejs_research:__pkg__",
-        "//devinfra/js/debundle/lean/x/ordered_plan:__pkg__",
     ],
     deps = [
         ":corejs_async_prefix",
@@ -2175,7 +2132,6 @@ lean_binary(
         "//devinfra/js/debundle/lean/integration/library_splits:__pkg__",
         "//devinfra/js/debundle/lean/model:__pkg__",
         "//devinfra/js/debundle/lean/translation:__pkg__",
-        "//devinfra/js/debundle/lean/x/ordered_plan:__pkg__",
     ],
     deps = [":corejs_modules"],
 )
@@ -2194,17 +2150,10 @@ lean_proof_test(
         "EsmSplit.CoreJS.FactoryFrame",
         "EsmSplit.CoreJS.ClassParents",
         "CoreJSResearch.DataProjection",
-        "CoreJSResearch.Declaration.Artifacts",
-        "CoreJSResearch.Declaration.ArtifactsExamples",
-        "OrderedPlan.CoreJS.Declaration.Certificate",
-        "OrderedPlan.CoreJS.Declaration.Input",
-        "OrderedPlan.CoreJS.Declaration.Program",
         "EsmSplit.CoreJS.EvaluatorFrame",
         "EsmSplit.CoreJS.ExpressionFrame",
         "EsmSplit.CoreJS.Frame",
         "EsmSplit.CoreJS.Fuel",
-        "OrderedPlan.CoreJS.HeritageCertificate",
-        "OrderedPlan.CoreJS.HeritageMove",
         "EsmSplit.CoreJS.HostFrame",
         "EsmSplit.CoreJS.IntrinsicInitializer",
         "EsmSplit.CoreJS.InvocationFrame",
@@ -2279,19 +2228,11 @@ lean_proof_test(
         "CoreJS.reachFrame_replayArraySort",
         "CoreJS.reachFrame_observeGlobalTypeof",
         "CoreJS.reachFrame_readHostRef",
-        "CoreJS.DeclarationArtifacts.check_sound",
         "CoreJS.MetadataCell.eval_captured",
         "CoreJS.MetadataCell.checkRead",
         "CoreJS.MetadataCell.missing_linked_root",
         "CoreJS.MetadataLink.no_common_probe",
         "CoreJS.NativeRecord.initial_heap",
-        "CoreJS.DeclarationArtifacts.prepare?",
-        "CoreJS.DeclarationArtifacts.order_kept",
-        "CoreJS.DeclarationArtifacts.moves",
-        "CoreJS.DeclarationInput.matches_sound",
-        "CoreJS.DeclarationCertificate.eval_eq_single",
-        "CoreJS.DeclarationCertificate.order_kept",
-        "CoreJS.DeclarationCertificate.moves",
         "CoreJS.wrapper_var_commutes_at",
         "CoreJS.wrapperVar_origin",
         "CoreJS.WrapperLinked.normal_iff",
@@ -2375,9 +2316,6 @@ lean_proof_test(
         "CoreJS.valid_order_kept_preserves",
         "CoreJS.local_units_commute",
         "CoreJS.not_local_of_foreign_object_change",
-        "CoreJS.ParentAt.after_derived",
-        "CoreJS.derived_var_commutes_at",
-        "CoreJS.moves_preserve_of_heritageMovesOk",
         "CoreJS.MovesSound.or",
         "CoreJS.mayMove_commutes",
         "CoreJS.mayMove_sound",
@@ -2548,9 +2486,7 @@ lean_proof_test(
         ":corejs_throw_equivalent",
         ":corejs_throw_pivot",
         "//devinfra/js/debundle/lean/x/corejs_research:corejs_cell_footprint_examples",
-        "//devinfra/js/debundle/lean/x/corejs_research:corejs_certificate_support",
         "//devinfra/js/debundle/lean/x/corejs_research:corejs_data_projection",
-        "//devinfra/js/debundle/lean/x/corejs_research:corejs_declaration_artifacts_examples",
         "//devinfra/js/debundle/lean/x/corejs_research:corejs_joint_static",
         "//devinfra/js/debundle/lean/x/corejs_research:corejs_metadata_cell",
         "//devinfra/js/debundle/lean/x/corejs_research:corejs_metadata_link",
@@ -2560,11 +2496,6 @@ lean_proof_test(
         "//devinfra/js/debundle/lean/x/corejs_research:corejs_wrapper_linked",
         "//devinfra/js/debundle/lean/x/corejs_research:corejs_wrapper_move",
         "//devinfra/js/debundle/lean/x/corejs_research:static_provider_boundary",
-        "//devinfra/js/debundle/lean/x/ordered_plan:corejs_declaration_certificate",
-        "//devinfra/js/debundle/lean/x/ordered_plan:corejs_declaration_input",
-        "//devinfra/js/debundle/lean/x/ordered_plan:corejs_declaration_program",
-        "//devinfra/js/debundle/lean/x/ordered_plan:corejs_heritage_certificate",
-        "//devinfra/js/debundle/lean/x/ordered_plan:corejs_heritage_move",
     ],
 )
 
@@ -2573,10 +2504,7 @@ lean_library(
     testonly = True,
     srcs = ["CustomMoveExample.lean"],
     visibility = ["//visibility:private"],
-    deps = [
-        ":corejs_move",
-        "//devinfra/js/debundle/lean/x/corejs_research:corejs_certificate_support",
-    ],
+    deps = [":corejs_move"],
 )
 
 lean_proof_test(
@@ -3232,12 +3160,6 @@ lean_proof_test(
         ":corejs_split",
         ":corejs_stable_intrinsic_descriptor",
         ":corejs_structural_refusal",
-        "//devinfra/js/debundle/lean/x/ordered_plan:corejs_declaration_certificate",
-        "//devinfra/js/debundle/lean/x/ordered_plan:corejs_declaration_group",
-        "//devinfra/js/debundle/lean/x/ordered_plan:corejs_declaration_input",
-        "//devinfra/js/debundle/lean/x/ordered_plan:corejs_declaration_program",
-        "//devinfra/js/debundle/lean/x/ordered_plan:corejs_heritage_certificate",
-        "//devinfra/js/debundle/lean/x/ordered_plan:corejs_heritage_move",
     ],
 )
 

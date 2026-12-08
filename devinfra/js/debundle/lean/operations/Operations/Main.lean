@@ -261,7 +261,7 @@ private def publish (parts : List OutputPart) (nodes : CoreJS.LinkedInput.Origin
     | some "node" => pure false
     | some "native" => pure true
     | some value => throw (IO.userError s!"unknown DEBUNDLE_LEAN_OUTPUT_PRINTER '{value}' (expected node or native)")
-  let result ← certifyOutput parts out work false false (preferNative := true) (nativePrinter := nativePrinter)
+  let result ← certifyOutput parts out work (nativePrinter := nativePrinter)
     (collectConstructorOffsets := frameMap.isSome)
     fun readback => do
       let files := readback.files.foldl (init := {}) fun (files : ESTree.Files) name p =>
@@ -273,8 +273,8 @@ private def publish (parts : List OutputPart) (nodes : CoreJS.LinkedInput.Origin
         return ()
       if verified.isOk then
         if let some sink := frameMap then sink.set (some (← FrameMap.build parts nodes pinned program readback files))
-      pure (verified.mapError fun reason => { reason })
-  if let .error refusal := result then throw (IO.userError refusal.reason)
+      pure verified
+  if let .error refusal := result then throw (IO.userError refusal)
 
 /-- Publish a checked graph to `out`. -/
 private def publishGraph (graph : CheckedGraph) (out work : System.FilePath) (maxImportDepth : Option Nat)

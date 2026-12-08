@@ -69,11 +69,11 @@ The fixture runs the original package and manually staged reference in Node.
 bbr test //devinfra/js/debundle/lean/integration/library_splits:zod_v3_static_graph_test --test_output=all
 ```
 
-## What stops after dispatch
+## Historical linked diagnostics
 
-The [linked diagnostic run](https://app.buildbuddy.io/invocation/94c3e09e-ec8a-4ff6-b257-8a7a32cdf00a)
+The historical [linked diagnostic run](https://app.buildbuddy.io/invocation/94c3e09e-ec8a-4ff6-b257-8a7a32cdf00a)
 reuses the fixture's original and reference files and its authored manifest and
-placement. It feeds their annotated ESTree to the existing Lean deployment
+placement. It fed their annotated ESTree to the existing Lean deployment
 decoder and runs a separate module-by-module census with the empty profile.
 The JSON test artifact, `zod-v3-linked.json`, includes source ordinals for
 every unit, static request records, both schedules and the Lean results.
@@ -152,10 +152,6 @@ exports. A fixed barrel can be addressed without assuming anything about
 prove the placement, or make the original graph executable under the
 empty profile by itself.
 
-```sh
-bbr test //devinfra/js/debundle/lean/integration/library_splits:zod_v3_linked_diagnostic --test_output=all
-```
-
 ## Star forwarding and remaining obligations
 
 The [static star adapter](../../x/corejs_research/CoreJSResearch/StaticStarExports.lean) resolves
@@ -194,11 +190,6 @@ Node. It reparses files on disk and does not publish them.
 The deployment and placement guards remain in force. The star diagnostic
 neither changes the manifest nor grants the ordinary CLI a new route. No
 complete Zod program linked or ran in Lean.
-
-```sh
-p=//devinfra/js/debundle/lean/integration/library_splits
-bbr test "$p:static_star_exports_test" "$p:zod_v3_linked_diagnostic" --test_output=all
-```
 
 ## Linking the imported namespace's member cells
 

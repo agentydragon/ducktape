@@ -6,7 +6,6 @@
 /lowering/torture.json
 # Standalone npm manifests copied from package.json.in.
 /integration/library_splits/package.json
-/debundle_cases/package.json
 /translation/package.json
 /model/package.json
 # Scratch directories used by the scripts.

@@ -11,24 +11,6 @@ namespace EsmSplit.ModuleFiles
 
 open Lean
 
-/-- A certification refusal keeps user-facing diagnostics and structured probe details together
-until the CLI emits its verdict. -/
-structure CertificationRefusal where
-  reason : String
-  reasonCode : Option String := none
-  observation : Option Json := none
-
-/-- Optional stderr timing keeps stdout available for the certification verdict. -/
-def timePhase (enabled : Bool) (phase : String) (action : Unit → IO α) : IO α := do
-  unless enabled do
-    return ← action ()
-  let start ← IO.monoMsNow
-  try
-    action ()
-  finally
-    let elapsed := (← IO.monoMsNow) - start
-    IO.eprintln (Json.mkObj [("phase", toJson phase), ("elapsed_ms", toJson elapsed)]).compress
-
 /-- A frontend process in flight. Its stderr is drained concurrently. -/
 structure FrontendRun where
   child : IO.Process.Child ⟨.null, .null, .piped⟩
@@ -126,11 +108,6 @@ def loadProgram (path work : System.FilePath) (validateSnapshot : Bool)
     (sourceHash : Option String := none) : IO ESTree.Program := do
   return (← loadModule path work validateSnapshot sourceHash).program
 
-def writeProgramManifest (programs : ESTree.Files) (work : System.FilePath) : IO System.FilePath := do
-  let manifest := work / "output-programs.json"
-  IO.FS.writeFile manifest (ESTree.Encode.files programs).compress
-  return manifest
-
 /-- A Node frontend request that produces a JSON file. -/
 structure FrontendRead where
   run : FrontendRun
@@ -226,10 +203,6 @@ def SummaryRead.finishSummaries : SummaryRead → IO (Std.TreeMap String (Except
   | .native task => do
     let modules ← IO.ofExcept task.get
     return modules.map fun _ summary => .ok summary
-
-def readModules (root work : System.FilePath) (requests : Array String) : IO ESTree.Files := do
-  let files ← (← startReadModules root work requests []).finish
-  return files.map fun _ parsed => parsed.program
 
 /-- Preserve module headers and use the same ordered declaration units as the linker. -/
 private def unitProgram (program : ESTree.Program) : Except String ESTree.Program := do
@@ -374,13 +347,13 @@ private def compareNativeDirectory
   return readback
 
 /-- The audit compares final verdicts before publication, including certificate and import-write checks. -/
-private def auditOutput {α : Type} (reference candidate : IO (Except CertificationRefusal α)) :
-    IO (Except CertificationRefusal α) := do
+private def auditOutput {α : Type} (reference candidate : IO (Except String α)) :
+    IO (Except String α) := do
   let actual ← candidate.toBaseIO
   let expected ← reference.toBaseIO
-  let refusal : Except IO.Error (Except CertificationRefusal α) → Option String
+  let refusal : Except IO.Error (Except String α) → Option String
     | .error error => some (toString error)
-    | .ok (.error error) => some error.reason
+    | .ok (.error error) => some error
     | .ok (.ok _) => none
   let expectedRefusal := refusal expected
   let actualRefusal := refusal actual
@@ -395,10 +368,9 @@ private def stageModule (stage : System.FilePath) (name text : String) : IO Unit
 
 /-- Verify every staged module before publishing the directory by rename. -/
 def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FilePath)
-    (checkOnly timings : Bool) (check : Readback → IO (Except CertificationRefusal α))
-    (checkPhase : Option String := none) (preferNative := false) (nativePrinter := false)
+    (check : Readback → IO (Except String α)) (nativePrinter : Bool)
     (collectConstructorOffsets := false) :
-    IO (Except CertificationRefusal α) := do
+    IO (Except String α) := do
   let names := parts.flatMap (·.programs.keys)
   IO.ofExcept (EsmSplit.validateModulePaths names)
   unless names.Nodup do
@@ -420,68 +392,56 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
   let audit := (← IO.getEnv "DEBUNDLE_LEAN_OUTPUT_AUDIT") == some "1"
   let native ←
     match ← IO.getEnv "DEBUNDLE_LEAN_OUTPUT_FRONTEND" with
-    | none => if preferNative && !audit then useNativeFrontend else pure false
+    | none => if audit then pure false else useNativeFrontend
     | some "acorn" => pure false
     | some "native" => pure true
     | some value =>
       throw (IO.userError s!"unknown DEBUNDLE_LEAN_OUTPUT_FRONTEND '{value}' (expected acorn or native)")
   -- Only the Node printer or the Acorn verifier needs serialized programs.
-  let needsManifests := !native || (!checkOnly && !nativePrinter)
+  let needsManifests := !native || !nativePrinter
   let manifests ← originals.zipIdx.mapM fun ((part, original), i) => do
     if part.verbatim || !needsManifests then return (part, original, none)
     let file := part.work / s!"output-programs-{i}.json"
     IO.FS.writeFile file (ESTree.Encode.files part.programs).compress
     return (part, original, some file)
-  let checkWithTimings observed :=
-    match checkPhase with
-    | some phase => timePhase timings phase fun _ => check observed
-    | none => check observed
-  let verifyWith (read : IO Readback) := do
-    let observed ← timePhase timings "output_comparison" fun _ => read
-    checkWithTimings observed
   let verify dir := do
     let leanRead := compareNativeDirectory originals dir collectConstructorOffsets
-    if native then return ← verifyWith leanRead
+    if native then return ← leanRead >>= check
     let manifests := manifests.map fun (part, _, file) => (part, file)
-    let reference := verifyWith (compareDirectory manifests dir work)
+    let reference := compareDirectory manifests dir work >>= check
     if audit then auditOutput reference (leanRead >>= check)
     else reference
   let some outputName := out.fileName | throw (IO.userError "expected an output directory name")
   let parent := out.parent.getD "."
-  unless checkOnly do
-    IO.FS.createDirAll parent
+  IO.FS.createDirAll parent
   -- Resolve symlinks before Node joins paths. Its lexical normalization of
   -- '..' can otherwise select a different parent than the filesystem does.
   let parent ← IO.FS.realPath parent
   let out := parent / outputName
-  if checkOnly then
-    return ← verify out
   let stage := parent / (".split-proof-" ++ work.fileName.get!)
   IO.FS.createDir stage
   let promoted ← IO.mkRef false
   try
-    timePhase timings "output_staging" fun _ => do
-        for (part, original, manifest) in manifests do
-          if part.verbatim then
-            let [name] := part.programs.keys |
-              throw (IO.userError "expected one module for a verbatim source")
-            stageModule stage name part.source
-          else if nativePrinter then
-            let original ← IO.ofExcept original.get
-            for (name, program) in part.programs.toList do
-              let text ← IO.ofExcept ((ESTree.Print.program original program).mapError fun why =>
-                s!"printing {name}: {why}")
-              stageModule stage name text
-          else
-            let some manifest := manifest | throw (IO.userError "missing program manifest for Node printing")
-            let renames : System.FilePath := ⟨manifest.toString ++ ".renames.json"⟩
-            IO.FS.writeFile renames (renamesJson part.renames).compress
-            javascript #["--print"] #[manifest, stage, part.input, renames]
+    for (part, original, manifest) in manifests do
+      if part.verbatim then
+        let [name] := part.programs.keys |
+          throw (IO.userError "expected one module for a verbatim source")
+        stageModule stage name part.source
+      else if nativePrinter then
+        let original ← IO.ofExcept original.get
+        for (name, program) in part.programs.toList do
+          let text ← IO.ofExcept ((ESTree.Print.program original program).mapError fun why =>
+            s!"printing {name}: {why}")
+          stageModule stage name text
+      else
+        let some manifest := manifest | throw (IO.userError "missing program manifest for Node printing")
+        let renames : System.FilePath := ⟨manifest.toString ++ ".renames.json"⟩
+        IO.FS.writeFile renames (renamesJson part.renames).compress
+        javascript #["--print"] #[manifest, stage, part.input, renames]
     let result ← verify stage
     if result.isOk then
-      timePhase timings "output_publication" fun _ => do
-        IO.FS.rename stage out
-        promoted.set true
+      IO.FS.rename stage out
+      promoted.set true
     return result
   finally
     unless ← promoted.get do

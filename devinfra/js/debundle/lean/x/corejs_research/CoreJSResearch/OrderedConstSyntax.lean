@@ -83,8 +83,8 @@ def checkEarlierReads :
   | _, _ => none
 
 /-- On a real import-free singleton and the actual authored dense plan,
-checked syntax implies the const-source shape and the existing ordered-plan
-proof supplies equality for all modeled worlds and fuel. Source/plan
+checked syntax implies the const-source shape and the ordered-region proof
+supplies equality for all modeled worlds and fuel. Source/plan
 footprints, validity, and preserved order are independent checked premises. -/
 theorem dense_runs (ss : List Stmt) (B : EsmSplit.Bundle) (S : EsmSplit.Spec)
     (grammar :

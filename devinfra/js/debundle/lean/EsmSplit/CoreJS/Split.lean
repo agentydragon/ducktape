@@ -295,7 +295,7 @@ def FootprintsOfSyntax (ss : List Stmt) (B : EsmSplit.Bundle) : Prop :=
         (∀ x, x ∈ (B.stmt i).defs ↔ x ∈ s.bindings.map (·.1)) ∧
           ∀ x ∈ s.free, x ∈ (B.stmt i).defs ∨ x ∈ (B.stmt i).eager ++ (B.stmt i).lazy
 
-/-- `FootprintsOfSyntax` statement by statement, which Lean can decide: the verdict of `lowersplit` decides it. -/
+/-- A decidable, statement-by-statement characterization of `FootprintsOfSyntax`. -/
 theorem footprintsOfSyntax_iff (ss : List Stmt) (B : EsmSplit.Bundle) :
     FootprintsOfSyntax ss B ↔
       B.length = ss.length ∧

@@ -42,7 +42,6 @@ still reaches the saved function's `.call` getter, but returns the empty
 string and never enters the original receiver. Neither negative catches
 the original thrown object.
 
-The source classifier refuses row #0 at `unsupported global Array`.
 Node checks the exact package manifest and public entry. Syntax checking
 rejects the same entry with an explicit CommonJS manifest.
 

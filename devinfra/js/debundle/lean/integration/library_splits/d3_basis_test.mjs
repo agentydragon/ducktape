@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import * as acorn from "acorn";
 import * as eslintScope from "eslint-scope";
-import { dumpParsed } from "../../translation/annotated_estree.mjs";
 import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
 
 const [sourceArg, callerArg] = process.argv.slice(2);
@@ -97,64 +96,4 @@ console.log(JSON.stringify({
   );
 }
 
-const artifacts = process.env.TEST_UNDECLARED_OUTPUTS_DIR;
-const entry = "basis.js";
-const helper = "spline.mjs";
-const spec = { entry, modules: { [helper]: ["#0"], [entry]: ["#1", "#2", "#3"] }, order: [helper], sequential: true };
-const specFile = path.join(artifacts, "basis-placement.json");
-writeFileSync(specFile, JSON.stringify(spec, null, 2));
-const node = observe(source, caller);
-const original = dumpParsed(parsed, { includeOpaqueCaptures: true });
-const [decoded, inline] = JSON.parse(
-  execFileSync(process.env.LINKED_INPUT_CHECKER, {
-    input:
-      JSON.stringify([
-        { kind: "sourceClassification", input: { source: original, entry } },
-        { kind: "indexedInlinePlan", input: { source: original, sourceText: code, spec } },
-      ]) + "\n",
-    encoding: "utf8",
-  })
-);
-console.log(JSON.stringify({ spec, node, decoded, inline }));
-assert.deepEqual(decoded.output.units, [0, 1, 2, 3]);
-assert.deepEqual(decoded.output.imports, []);
-assert.equal(inline.error, "ordered plan requires rows without link-time hoists");
-function checkPlan(spec) {
-  return JSON.parse(
-    execFileSync(process.env.PLACEMENT_CHECKER, {
-      input: JSON.stringify({ source: original, sourceText: code, spec }) + "\n",
-      encoding: "utf8",
-    })
-  );
-}
-const movedExport = checkPlan(spec);
-const privateSpec = { ...spec, modules: { [helper]: ["#2"], [entry]: ["#0", "#1", "#3"] } };
-const movedPrototype = checkPlan(privateSpec);
-writeFileSync(path.join(artifacts, "basis-prototype-placement.json"), JSON.stringify(privateSpec, null, 2));
-for (const plan of [movedExport, movedPrototype]) {
-  assert.equal(plan.valid, true);
-  assert.deepEqual(plan.sourcePublic, ["point", "Basis", "default"]);
-  const expectedDraw = [
-    { trace: 12332, threw: false, sameContext: true, fields: [3, 6, 12] },
-    { trace: 123, threw: true, sameContext: true, fields: node.partial },
-  ];
-  assert.deepEqual(plan.draw, [expectedDraw, expectedDraw]);
-}
-assert.deepEqual(movedExport.order, [0, 1, 2, 3]);
-assert.deepEqual(movedExport.candidatePublic, ["Basis", "default"]);
-assert.equal(movedExport.sameExports, false);
-assert.deepEqual(movedPrototype.order, [2, 0, 1, 3]);
-assert.deepEqual(movedPrototype.candidatePublic, ["point", "Basis", "default"]);
-assert.equal(movedPrototype.sameExports, true);
-writeFileSync(
-  path.join(artifacts, "basis-results.json"),
-  JSON.stringify(
-    {
-      original: { node, decoded, inline },
-      movedExport,
-      movedPrototype,
-    },
-    null,
-    2
-  )
-);
+console.log(JSON.stringify(observe(source, caller)));

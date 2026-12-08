@@ -1545,7 +1545,7 @@ theorem moves_preserve {W : World} {ss : List Stmt} {B : EsmSplit.Bundle} {S : E
   ⟨fun ⟨n, h, hr⟩ => ⟨n, (moves_preserve_run hvalid hfp hmove n s).1 h, hr⟩, fun ⟨n, h, hr⟩ =>
     ⟨n, (moves_preserve_run hvalid hfp hmove n s).2 h, hr⟩⟩
 
-/-- `moves_preserve` with its last hypothesis decided by `movesOk`, as `lowersplit` decides it. -/
+/-- `moves_preserve` with the move condition checked by `movesOk`. -/
 theorem moves_preserve_of_movesOk {W : World} {ss : List Stmt} {B : EsmSplit.Bundle}
     {S : EsmSplit.Spec} {P : EsmSplit.Plan} (hvalid : EsmSplit.Valid B S P)
     (hfp : FootprintsOfSyntax ss B) (hmove : movesOk ss.toArray P.execOrder = true) (s : State W) :

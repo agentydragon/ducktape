@@ -18,7 +18,7 @@
 - [Schedule-check scaling](plans/schedule_check_scaling.md).
 - [Lean pipeline performance opportunities](plans/lean_pipeline_performance_2026_12_06.md): measured selector migration baseline and ranked experiments.
 - Implement [proven function facts](plans/proven_function_facts.md) over app and vendor code together, without adding a trusted promise.
-- Rust deletion gate: not yet defined concretely. Remaining Lean/skill consumers of `rust_pipeline/` carry `CLEANUP` tombstones at their edges (`debundle_cases`, `integration/library_splits`, `rust_pipeline/skills/shared/{defs.bzl,examples}`); the skill examples need porting to Operations or deleting.
+- Rust deletion gate: not yet defined concretely. Remaining Lean/skill consumers of `rust_pipeline/` carry `CLEANUP` tombstones at their edges (`integration/library_splits`, `rust_pipeline/skills/shared/{defs.bzl,examples}`); the skill examples need porting to Operations or deleting.
 - [Code structure](../plans/code_structure.md): remaining renames and moves from the 2026-12-05 review.
 
 **Open owner decisions.**
@@ -127,7 +127,7 @@ Handling ideas below are untested sketches, not decisions.
     runtime path in a wasm loader.
 
   What the model already has:
-  - Ordered-plan path: `FromESTree.needsOpaqueContext` admits `import()` and
+  - Lowering: `FromESTree.needsOpaqueContext` admits `import()` and
     `import.meta` in opaque units when `moduleLocationChecked`;
     [`ModuleLocation.lean`](../EsmSplit/CoreJS/ModuleLocation.lean) checks
     location-dependent inputs against per-deployment URL/source snapshots;

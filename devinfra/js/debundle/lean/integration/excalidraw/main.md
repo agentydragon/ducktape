@@ -15,7 +15,7 @@ Rust placed unit 1486 of 1,628. Lean checked the original esbuild entry at its p
 and the browser deployment. Before emission it rejected **retained** unit 23: `expected import.meta.url`.
 A function there reads `import.meta.env.MODE`. Selecting a different renderer cannot remove that read from the source.
 
-The [reproducer](../../x/ordered_plan/linked/module_metadata_test.mjs) moves only `render`:
+The historical reproducer moved only `render`:
 
 ```js
 var read = () => import.meta.env.MODE;
@@ -94,7 +94,7 @@ The [neutral resolver replay](https://app.buildbuddy.io/invocation/7f4592ee-b421
 
 [MetadataLink.linkRecord](../../x/corejs_research/CoreJSResearch/MetadataLink.lean) installs an immutable receiver cell in the entry's actual linked scope after imports resolve and before functions capture bindings. The caller supplies an already provisioned record; no stable-read premise is used. This solves capture for a given world. It also makes the limitation of the production [link transport](../../EsmSplit/CoreJS/LinkWorld.lean) observable.
 
-A retained function reads `import.meta.env.MODE` before an exported `var pivot = "ready"` initializes. The two layouts have the same entry URL and public names. One host supplies a data property containing `undefined`. The other installs a getter for `MODE` that reads the entry's live `pivot` export. Moving the initializer to an earlier module changes the getter's answer from `undefined` to `"ready"`; the data property's answer stays `undefined`. The [native ESM control](../../x/ordered_plan/linked/metadata_link_worlds_test.mjs) exercises the same two hosts using the module record passed to the loader's metadata hook.
+A retained function reads `import.meta.env.MODE` before an exported `var pivot = "ready"` initializes. The two layouts have the same entry URL and public names. One host supplies a data property containing `undefined`. The other installs a getter for `MODE` that reads the entry's live `pivot` export. Moving the initializer to an earlier module changes the getter's answer from `undefined` to `"ready"`; the data property's answer stays `undefined`. The native ESM control exercised the same two hosts using the module record passed to the loader's metadata hook.
 
 Lean checks both executions. It also proves `no_common_probe`: the metadata getter captures the cell of `pivot`, so the frame check excluding that region fails in the getter world and passes in the data world. Both hosts allocate at the same addresses. Transporting one probe snapshot copies its heap and cells, giving the same answer in both worlds. Consequently the experimental linker cannot supply the existing structural certificate for arbitrary metadata.
 
@@ -104,6 +104,6 @@ The next step is to parameterize the **ready heap and the frame proof**, not jus
 
 In the [original editor provider](https://app.buildbuddy.io/invocation/4aefef28-161c-4bb7-b15b-a182849456e9), unit 354 conditionally imports either `./file-open-002ab408-75HCAGST.js` or `./file-open-7c801643-M7Y3IQ2R.js`. Both resolve from the URL of `chunk-PN7KOLDJ.js`. Another lazy import in this provider re-enters its linked exports through the image module.
 
-The checker collects these dependency graphs from the actual provider files and assigns their live import cells to the originating provider units. With native metadata enabled, each referring module gets its own metadata object. The [provider fixture](../../x/ordered_plan/linked/provider_location_test.mjs) distinguishes same-named targets in two directories, exercises a lazy cycle, and rejects moving a binding captured by a provider hoist through a lazy dependency.
+The checker collects these dependency graphs from the actual provider files and assigns their live import cells to the originating provider units. With native metadata enabled, each referring module gets its own metadata object. The historical provider fixture distinguished same-named targets in two directories, exercised a lazy cycle, and rejected moving a binding captured by a provider hoist through a lazy dependency.
 
 The [full main replay](https://app.buildbuddy.io/invocation/77fdabaf-e337-45e6-aab3-39a36b7149ae) selected renderer unit 1486 at the original main digest, with generator hoists, native entry metadata and an empty browser import map. Both graphs decoded and passed the scope comparison. The structural schedule checker did not return within the 900-second diagnostic budget. This establishes neither a failed move nor a certified main output.

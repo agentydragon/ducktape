@@ -1,6 +1,6 @@
 @README.md
 
-The operations CLI is the product: extend its checker with reusable, local proof obligations (one rule per move shape, checked against the actual linked schedule), and add a committed fixture plus a near-miss refusal for each. New work goes to [`operations/PLAN.md`](operations/PLAN.md). The ordered-plan route (`lowersplit`, supplied certificates) is legacy: keep its tests green, add no features. Contract: [SPEC.md](SPEC.md).
+The operations CLI is the product: extend its checker with reusable, local proof obligations (one rule per move shape, checked against the actual linked schedule), and add a committed fixture plus a near-miss refusal for each. New work goes to [`operations/PLAN.md`](operations/PLAN.md). Contract: [SPEC.md](SPEC.md).
 
 ## Lean proof output
 

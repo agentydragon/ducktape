@@ -4,17 +4,11 @@
 
 The goal is a runnable, Lean-certified split of the pinned bundle that recovers the files and members of [Excalidraw v0.18.1](https://github.com/excalidraw/excalidraw/tree/v0.18.1/packages). Review each proposed owner against that source. Track the members still in the entry and the reason each group cannot yet move. The certificate establishes the requested CoreJS guarantee for the emitted placement; source evidence establishes whether a module is a faithful recovery.
 
-| Placement                                                                             | What the evidence establishes                                                                                                                                                                                                        |
-| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [Pinned Chromium replay](#browser-deployment-replay)                                  | The mandatory smoke checks certified normal initialization of the authored placement against the pinned browser.                                                                                                                     |
-| [236-unit scroll proposal](proposals/scroll/README.md)                                | Additional upstream groups passed emit, disk and Chromium checks with the recorded Lean order. The same owners were refused with the authored priority. The proposal and its order are separate from the checked-in smoke selection. |
-| [Full authored editor and main replay](#replaying-the-authored-excalidraw-placements) | Compares placement and execution order with the Rust reports and records refusals. It does not establish a certificate for the full split.                                                                                           |
+The [v0.18.1 allocation audit](audits/allocation_v0181/README.md) records historical Rust output counts by input chunk and known original owner, with emitted bytes and historical overlap reported separately.
 
 The [unchanged-artifact baseline](identity_baseline.md) compares the original
-Excalidraw and library files byte for byte, and records what the ordinary
-CLI does with identity requests.
-
-The [v0.18.1 allocation audit](audits/allocation_v0181/README.md) records historical Rust output counts by input chunk and known original owner, with emitted bytes and historical overlap reported separately.
+Excalidraw and library files byte for byte. The [main renderer trial](main.md)
+describes the proof obligations for retained module metadata and bare imports.
 
 ## Timing
 
@@ -114,140 +108,17 @@ value and whether the getter's exact exception escapes. This target exercises
 native ESM with handwritten fixture variants. The Operations emitter and
 checker have their own tests.
 
-## Diagnostic census
+## Scroll source and runtime controls
 
-Run the experimental Lean checker against the public, pinned Excalidraw bundle:
+The active Operations spec places `isOutsideViewPort` (#1336) and
+`centerScrollOn` (#1337) in `packages/excalidraw/scene/scroll.mjs`.
+The [wrapper fixture](scroll_refusal.md) traces the pinned editor's first
+CommonJS wrapper to its provider and tests the loader's cache on reentry.
+The [visible-elements fixture](visible_elements_region.md) isolates the
+filter called by `calculateScrollCenter` (#1338) and exercises its linked
+predicates in Node.
 
-```sh
-bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_certificate_census
-```
-
-This manual investigation target inventories every JS chunk. It probes the main
-entry, shared editor, shared roughjs, and smallest chunk with more than ten
-source statements, plus every chunk for which the frontend reports no module
-correspondence refusals. Each probe uses the actual Effects output, with
-default premises, and the CoreJS frontend with outside imports treated as the
-world. No source code, import.meta expression, or unsupported statement is removed.
-
-For each selected chunk, the harness tries all statements in one module
-(`identity`), a prefix in another module (`prefix`), and alternating statements
-in two modules (`alternating`). Imports and exports stay in the entry module.
-These are diagnostic placements, not recovered upstream module boundaries or a
-translation of the Rust Excalidraw spec. They are not a search over partitions.
-Two editor probes keep the worker factory (unit 872) in the entry. One moves the
-usual prefix except for the factory (`prefix-fixed-factory`), and one stops the
-prefix just before it (`prefix-before-factory`). Both use the original chunk
-filename so the entry can be served at the original URL. The other probes use
-`entry.mjs`. A successful investigation target means the measurements
-completed, not that its splits were certified or executed successfully in a browser.
-The census results below are historical structural and CoreJS model diagnostics. Current `split_diagnostic` verdicts lower source AST directly; unsupported units produce no model verdict. The historical model counts below used a separately generated CoreJS program and do not establish a current splitter verdict.
-Only an artifact-verified success from the normal `lowersplit` command certifies
-emitted JavaScript; diagnostic model proofs do not validate the printer's output.
-
-Each subprocess has a 180-second budget. A killed process is reported separately
-from rejection. Outputs retain the complete AST, model, actual footprints, plans,
-checker stdout/stderr, and `--move-report` JSON. The latter reports individual
-statement categories and up to 64 failing inverted pairs in original source IDs;
-it is diagnostic evidence, not a certificate bypassing the checker's other premises.
-
-For the main entry, the [first renderer placement](main.md) isolates the missing proof for a retained module metadata reader.
-
-## Replaying the authored Excalidraw placements
-
-```sh
-bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_authored_placements
-```
-
-This is an explicit Rust-placement/ordered-plan comparison. It reads
-`excalidraw:spec_placements` (authored ownership alone) for the full view and
-`excalidraw:selected_deployment_placements` for the selected comparison fixture.
-The separate `selector_resolution_oracle_test` compares Rust resolver reports
-with the in-process Lean selector output. Unclaimed units stay in the entry,
-which keeps the original chunk filename. Lean's `split_diagnostic` chooses the
-evaluation order for both views.
-
-Only `editor` and `main` have named module assignments in the Excalidraw spec.
-The shared roughjs chunk stays in its entry. The vendor swap on the roughjs
-entry stub is a separate transformation.
-
-See the [current strict fidelity report](strict_fidelity.md)
-for the executable-row denominators, per-owner artifacts, independent refusals,
-and the nearest host-independent feature region.
-
-### Strict certification of the scroll module
-
-```sh
-bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_scroll_certificate
-bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_scroll_single_certificate
-```
-
-The active Operations spec places `isOutsideViewPort` (1336) and
-`centerScrollOn` (1337) in `packages/excalidraw/scene/scroll.mjs`. The legacy
-proposal adds `calculateScrollCenter` (1338). CI keeps the two exported
-helpers as the ordered-plan namespace-refusal replay. The
-on-demand single trial moves only `#1337`. Each keeps the other units in source
-order in `chunk-PN7KOLDJ.js`. The replay resolves the stable `editor.js` alias
-via the generated JS roster and submits an explicit plan to the splitter
-on the original esbuild file. It checks that all 13 `import()` and
-`import.meta` sites stay in that entry, the 11 relative dynamic imports resolve
-to existing bundle files, and the scroll module uses a new asset path.
-Each target records the source filename, authored placement, and rejected
-certificate verdict. The [first-refusal report](scroll_refusal.md) records
-the separate source classification and dependency-closed reductions.
-
-One target needs the existing editor module record. Unit `#1751` imports
-`image-GAAHSSAO-YDUOJAAS.js`, which statically imports `ok`, `pk` and `qk`
-from `chunk-PN7KOLDJ.js`. This unit follows the moved scroll function in both
-orders. A behavioral proof must preserve the live export cells seen on re-entry
-and account for the promise returned by the loader.
-
-Both targets request two placements through `split_diagnostic --plan`.
-The report-only runs leave their output directories absent and preserve the structural conflict
-counts as sidecars. The report does not certify an output artifact.
-
-| Units moved                         | Inverted conflicts | Failed check |
-| ----------------------------------- | -----------------: | ------------ |
-| Exported scroll pair, 1337 and 1338 |                518 | `OrderOk`    |
-| 1337 only                           |                259 | `OrderOk`    |
-
-Unit 1337 creates the arrow `Jb`. Its body reads no module bindings. The other arrow, `Qb`,
-reads `Jb` and five bindings resident in the entry. The test records the source-level binding
-reads and probes the pinned provider directly in Node; it does not execute an unchecked output tree.
-[Alias replay](https://app.buildbuddy.io/invocation/50a13338-069e-4061-a8b3-d049f7740076)
-
-The first five conflicts for the single-arrow placement are with units 5–9. Unit 5 is the
-first statement after five named-import declarations and initializes `po` with `Ve(callback)`.
-The import resolves to export `b` of `./chunk-BLPUKQJE.js`. The probe calls that exact
-provider export with a counting callback. Creating the wrapper calls the callback zero times.
-Loading it twice calls the callback once and returns the same exports object both times.
-The probe runs the provider in Node. It does not execute the complete editor.
-
-The separate CoreJS theorem covers wrapper creation and the independent arrow declaration from
-a common linked environment. Both orders reach exactly the same successful final states.
-[Linked reproduction](../../x/corejs_research/CoreJSResearch/WrapperLinked.lean)
-
-The single-arrow move plan records 259 structural source-order conflicts. All
-cross `#1337`, including the conflict with the first source unit after imports.
-The test records them in `scroll-move-report.json` alongside
-`import-boundary.json` and `diagnostic-plans.json`. The reduced case in
-[`host_profile_test.mjs`](https://github.com/agentydragon/ducktape/blob/86fdb4774330bc6180bfe09afe107a83893e02ac/devinfra/js/debundle/lean/x/ordered_plan/linked/host_profile_test.mjs) uses a
-small imported wrapper and reproduces the ambient `Symbol.for` refusal. A
-lexical `Symbol` binding passes strict certification and the Node control in
-the existing local host-binding proof.
-[Scroll experiment](https://app.buildbuddy.io/invocation/15221e72-0c85-46fe-8be6-354e108878e3)
-
-### Full scroll owner acceptance
-
-The upstream [`scene/scroll.ts`](https://github.com/excalidraw/excalidraw/blob/a2ec2889babf7d2295469c6d90ebe77fae57df84/packages/excalidraw/scene/scroll.ts)
-has three recovered members in the [authored placement report](strict_fidelity.md).
-A successful replay would publish the exact entry and owner files at
-`all-outcomes`, recheck them from disk, and reject a modified owner. Chromium
-would then load the same routes at the original origin and exercise the
-**Scroll back to content** control on an offscreen rectangle. The upstream
-handler calls `calculateScrollCenter`. The current ordered certificate
-supports one declaration source chunk.
-
-### Browser deployment replay
+## Browser deployment replay
 
 The mandatory smoke runs the authored Operations split against the pinned Excalidraw bundle. It records the original Chromium startup inputs, reruns Operations with full lowering, and checks that the accepted moves, renames, and emitted bytes match the stock CLI's materialized split. Chromium loads the certified output at the original routes. The test checks fetched bytes, editor startup, drawing, namespace, and geometry. [Pinned placements](operations_accepted_placements.json)
 

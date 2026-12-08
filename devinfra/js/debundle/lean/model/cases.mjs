@@ -1375,7 +1375,7 @@ export const cases = [
   },
 ];
 
-// Splits for `differential.mjs`: what `lowersplit` must say of `spec` for the bundle `source`. `refused`: it rejects
+// Splits for `differential.mjs`: the expected outcome for each placement of the bundle `source`. `refused`: it rejects
 // the split. Otherwise it accepts it, and with `differs` the split does not behave like the bundle.
 export const bindingSplitCases = [
   {

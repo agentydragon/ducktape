@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import * as acorn from "acorn";
 import * as eslintScope from "eslint-scope";
-import { dumpParsed } from "../../translation/annotated_estree.mjs";
 import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
 
 const source = process.argv[2];
@@ -113,25 +111,6 @@ assert.deepEqual(expected.positions, [
 assert.deepEqual(Object.keys(await readModule(input)), publicNames);
 assert.deepEqual(observe(await readModule(input)), expected);
 
-// Query source classification independently. The linked test runner uses the
-// empty profile; this request does not run a constructor or publish files.
-const [classification] = JSON.parse(
-  execFileSync(process.env.LINKED_INPUT_CHECKER, {
-    input:
-      JSON.stringify([
-        {
-          kind: "singletonSourceShape",
-          input: {
-            source: dumpParsed(projection, { includeOpaqueCaptures: true }),
-            entry,
-          },
-        },
-      ]) + "\n",
-    encoding: "utf8",
-  })
-);
-assert(classification.output, JSON.stringify(classification));
-
 const newline = "newline.mjs";
 const scanner = "scanner.mjs";
 const ids = [...ordinals, units.length - 1];
@@ -200,7 +179,6 @@ for (const [name, moved] of [
     ids,
     order,
     modules,
-    sourceDecoded: true,
   };
   results.push(row);
   console.log(JSON.stringify(row));

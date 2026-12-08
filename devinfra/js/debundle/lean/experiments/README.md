@@ -1,6 +1,6 @@
 # Experiments: what it costs to go further
 
-Start with the [Bazel commands](../README.md). The sections below record proof and workload experiments at the time they were run. For current commands and certificate coverage, see the [splitter contract](../x/ordered_plan/README.md#request-a-corejs-guarantee).
+Start with the [Bazel commands](../README.md). The sections below record proof and workload experiments at the time they were run. The whole-plan checker and its numbers are historical. For current commands and certificate coverage, see the [Operations contract](../SPEC.md).
 Line counts are Lean code lines (no comments, no blank lines).
 
 ## 1. Sound plans without a spec
@@ -33,25 +33,7 @@ Tactics finish leaf goals. The ideas (the frame fact, "slide the maximum to the 
 
 ## 5. How far does the check scale?
 
-Raw output: [`records/`](records). The currently supported checker contract is [Request a CoreJS guarantee](../x/ordered_plan/README.md#request-a-corejs-guarantee).
-
-### Reproduce the timing workload
-
-[Stage the public bundle dumps](#public-bundle-inputs) and keep their absolute
-directory in `out`. From the repository root, use Lake from the Lean release
-pinned in [`lean-toolchain`](../lean-toolchain).
-
-```sh
-p=devinfra/js/debundle/lean
-(cd "$p/translation" && cp package.json.in package.json && npm ci --no-audit --no-fund)
-(cd "$p" && lake build split_diagnostic)
-BUNDLES_DIR="$out" "$p/lowering/scale.sh"
-```
-
-[`scale.sh`](../lowering/scale.sh) measures diagnostic checks on contiguous
-blocks. It derives unit counts from the staged ASTs and caps each run at 240 s.
-The workload includes lodash prefixes. The table distinguishes checker
-refusals, timeouts and execution errors. Override `SPLIT_DIAGNOSTIC` to select a different binary.
+Raw output: [`records/`](records).
 
 ### Historical results
 
@@ -169,7 +151,7 @@ The bundles also contain statements that assign to a top-level name (lodash 1, a
 - A proof about the analysis. `Lower.lean` is `partial` over untyped JSON, so the kernel cannot run it and Lean cannot prove things about it.
   The principled endpoint is a typed ESTree with structural recursion: then `decide` can run the analysis inside the kernel and the certificate covers parse output → footprints → plan.
 - A semantics. The frame assumption is unchanged. Only its _footprint side_ moved into Lean.
-- Imports from outside modules, top-level reassignment, and `import.meta`: rejected or guarded, not modeled. `lowersplit` keeps a bundle's `import` statements in the entry and writes them first; that this keeps the order of evaluation is argued in the [README](../x/ordered_plan/README.md#what-is-not-proved), not proved.
+- Imports from outside modules, top-level reassignment, and `import.meta`: rejected or guarded, not modeled. `lowersplit` keeps a bundle's `import` statements in the entry and writes them first; that this keeps the order of evaluation is argued in the [README](https://github.com/agentydragon/ducktape/blob/606c71be8a/devinfra/js/debundle/lean/x/ordered_plan/README.md#what-is-not-proved), not proved.
 
 ### Public bundle inputs
 
@@ -186,8 +168,6 @@ To run the same builder outside Bazel, copy `package.json.in` to `package.json` 
 Compare their footprints with `bb run "$p/lowering:compare_footprints" -- "$out/"*.json`.
 
 ## 7. Library placement experiments
-
-Current end-to-end certificate tests use committed plans and check both publication and disk verification. [Fixture certificates and commands](../x/ordered_plan/README.md#request-a-corejs-guarantee)
 
 The scheduled diagnostic sweep and its preview runner have been retired. The counts below are historical results from 2,892 placements of six bundles; the result files remain archived under [split results](../integration/library_splits/results), but there are no runnable sweep targets.
 
@@ -263,11 +243,10 @@ bbr test //devinfra/js/debundle/lean/es_order:es_order_test
 bbr test //devinfra/js/debundle/lean/es_order:es_order_sweep_test  # 500 graphs
 ```
 
-## 11. debundle's e2e cases
+## 11. Historical debundle e2e cases
 
 debundle does the same job without Lean. Its corpus ([`cases`](../../cases)) pairs a bundle and a spec with the verdict debundle must give.
-The original experiment compared diagnostic previews with Node. The current corpus adapter can check an authored certificate or report that one is missing. [Corpus commands](../debundle_cases/README.md)
-Run it with the [Bazel corpus commands](../debundle_cases/README.md#run-it). Details, causes and the plan: [`debundle_cases/README.md`](../debundle_cases/README.md), [historical `PLAN.md`](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md).
+The original experiment compared diagnostic previews with Node. [Archived corpus adapter](https://github.com/agentydragon/ducktape/blob/606c71be8a/devinfra/js/debundle/lean/debundle_cases/README.md)
 
 | Outcome                                                                                    | Entries |
 | ------------------------------------------------------------------------------------------ | ------- |
@@ -480,15 +459,6 @@ theorem moves_preserve (hvalid : EsmSplit.Valid B S P) (hfp : FootprintsOfSyntax
 - _Class boundary:_ fixed-string-key classes may have deferred instance fields and allocation-only static initializers. The proof tracks static initializers' eager binding reads; static blocks, effectful initializers and heritage remain outside `Expr.allocOnly`.
 
 `corejs --lowering-census bundle.json [--host-contract contract.json]` reports every executable unit refused by concrete linked lowering, including units that structural mode can retain as opaque. The annotated ESTree is produced by `translation:dump_ast`. The default profile is `empty`; select `ecmascript` or `browser-page` with a contract such as `{"profile":"ecmascript"}`. Refusals include the unit ordinal and its first reason. The census does not link providers or certify a split; callable bodies may be deferred opaque code. [Public corpus results](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md#one-lowering-in-lean).
-
-The ordered-plan move census (`ordered_plan_move_census`, which counts candidates for `MayMove`) reads an annotated AST through the same per-unit lowering as the refusal census, with an opaque fallback when that lowering refuses. Include callable capture annotations so deferred bodies lower as they do in the compiled checker:
-
-```sh
-bb run //devinfra/js/debundle/lean/translation:dump_ast -- /path/to/bundle.mjs --opaque-captures > bundle.json
-bb run //devinfra/js/debundle/lean/x/ordered_plan:ordered_plan_move_census -- --moves-ast bundle.json
-```
-
-The JSON report counts executable source units, excluding static imports, export lists, empty statements and `debugger`. It defaults to the production `empty` host profile and does not link providers. For library splits or Excalidraw, pass `--host-contract` with a JSON file containing `{ "profile": "ecmascript" }` or `{ "profile": "browser-page" }` respectively. The stable-intrinsic contracts accepted by `lowersplit` select the same profiles here; their additional premises do not change this syntactic census. For Node comparison programs only, `--node-recording` explicitly selects the recorded host. The report includes `hostProfile`. `inert` and `allocate` are disjoint, `opaque` overlaps them, and `other` means neither rule applies, not that an effect was observed. `refused` counts units neither lowering accepts and remains in the denominator; `problems` contains the first 20 reasons. `may_move` over `may_move_denominator` is the individual candidate share, not the share of pairs that pass `MayMove`: allocation-only units also need disjoint binding reads to commute. This diagnostic is not a split certificate. Its linked lowering and refusal policy differ from the historical census, so compare changes with a baseline from the same tool.
 
 `ordered_plan_move_census --moves program.json [footprints.jsonl]` counts, per statement, what `MayMove` can move. On the large bundle (9,707 units) 3,136 are inert (764 in the model's syntax, 2,372 opaque function declarations: async, generator, or destructuring parameters) and 3,606 only allocate (2,921 declarations in the model's syntax, 685 opaque declarations of a function or an arrow): 6,742, 69% of the units. The other 2,579 opaque units run code: 1,333 declarations that call a function or construct, 607 expression statements, 421 classes and 218 other declarations. Against the footprints of `lower` without P3 (one line per identity), the analysis calls none of the 6,742 an effect and lists every name the allocating ones read; it describes all 3,606 as writing their names, which is more than is proved, not wrong.
 

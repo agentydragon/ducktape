@@ -7,24 +7,6 @@ load("//devinfra/python:defs.bzl", "py_test")
 # Browser targets select different cases from the shared test source.
 # gazelle:exclude browser_smoke_test.py
 
-_SPLIT_DIAGNOSTIC = "//devinfra/js/debundle/lean/x/ordered_plan:split_diagnostic"
-
-_SPLIT_DIAGNOSTIC_ENV = {"SPLIT_DIAGNOSTIC": "$(rootpath " + _SPLIT_DIAGNOSTIC + ")"}
-
-_DUMP_DATA = [
-    _SPLIT_DIAGNOSTIC,
-    "//devinfra/js/debundle/lean/translation:split_dump",
-]
-
-_SOURCE_AST_DATA = [
-    "//devinfra/js/debundle/lean/x/ordered_plan:lowersplit",
-    "//devinfra/js/debundle/lean/translation:annotated_estree",
-    "//devinfra/js/debundle/lean/translation:parser",
-    "//devinfra/js/debundle/lean/translation:scope_metadata",
-]
-
-_LOWERSPLIT_ENV = {"LOWERSPLIT": "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:lowersplit)"}
-
 lean_library(
     name = "editor_init_certificate",
     srcs = ["EditorInit/Certificate.lean"],
@@ -361,12 +343,9 @@ js_test(
         "//devinfra/js/debundle/lean/integration/library_splits:zod_package",
         "//devinfra/js/debundle/lean/translation:parser",
         "//devinfra/js/debundle/lean/translation:scope_metadata",
-        "//devinfra/js/debundle/lean/x/ordered_plan:lowersplit",
-        "//devinfra/js/debundle/lean/x/ordered_plan/testing:split",
     ],
     entry_point = "identity_baseline.mjs",
     env = dict(
-        _LOWERSPLIT_ENV,
         EXCALIDRAW_OUTPUTS = "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
         LIBRARY_PREPARE = "$(rootpath //devinfra/js/debundle/lean/integration/library_splits:prepare)",
         ZOD_PACKAGE = "$(rootpath //devinfra/js/debundle/lean/integration/library_splits:zod_package)",
@@ -382,7 +361,6 @@ js_test(
         "//devinfra/js/debundle/lean/integration/library_splits:prepare",
         "//devinfra/js/debundle/lean/translation:parser",
         "//devinfra/js/debundle/lean/translation:scope_metadata",
-        "//devinfra/js/debundle/lean/x/ordered_plan:ordered_plan_move_census",
     ],
     entry_point = "lowering_census.mjs",
     env = {
@@ -390,32 +368,12 @@ js_test(
         "CORPUS_MANIFEST": "$(rootpath //devinfra/js/debundle/cases:corpus_files)",
         "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
         "LIBRARY_PREPARE": "$(rootpath //devinfra/js/debundle/lean/integration/library_splits:prepare)",
-        "MOVE_CENSUS": "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:ordered_plan_move_census)",
     },
     shard_count = 4,
     tags = [
         "bench",
         "manual",
     ],
-)
-
-# Bounded public-workload investigation; reports refusals without treating them as proof failures.
-js_test(
-    name = "excalidraw_certificate_census",
-    size = "large",
-    timeout = "long",
-    data = _DUMP_DATA + [
-        "//devinfra/js/debundle/excalidraw:bundle",
-        "//devinfra/js/debundle/lean:lower",
-        "//devinfra/js/debundle/lean/x/ordered_plan/testing:deployment_manifest",
-    ],
-    entry_point = "run.mjs",
-    env = dict(
-        _SPLIT_DIAGNOSTIC_ENV,
-        EXCALIDRAW_OUTPUTS = "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
-        LOWER = "$(rootpath //devinfra/js/debundle/lean:lower)",
-    ),
-    tags = ["manual"],
 )
 
 js_test(
@@ -452,117 +410,17 @@ js_test(
     ),
 )
 
-_AUTHORED_PLACEMENTS = "//devinfra/js/debundle/excalidraw:spec_placements"
-
-js_test(
-    name = "excalidraw_authored_placements",
-    size = "large",
-    data = _SOURCE_AST_DATA + [
-        "chunk_paths.mjs",
-        _AUTHORED_PLACEMENTS,
-        _SPLIT_DIAGNOSTIC,
-        "//devinfra/js/debundle/excalidraw:bundle",
-        "//devinfra/js/debundle/excalidraw:canonical_deployment_placements",
-        "//devinfra/js/debundle/excalidraw:inputs",
-        "//devinfra/js/debundle/excalidraw:selected_deployment_placements",
-        "//devinfra/js/debundle/lean:corejs",
-        "//devinfra/js/debundle/lean/translation:syntax_inventory",
-        "//devinfra/js/debundle/lean/x/ordered_plan:linked_input_test_runner",
-        "//devinfra/js/debundle/lean/x/ordered_plan:ordered_plan_move_census",
-        "//devinfra/js/debundle/lean/x/ordered_plan/testing:deployment_manifest",
-        "//devinfra/js/debundle/lean/x/ordered_plan/testing:split",
-    ],
-    entry_point = "authored.mjs",
-    env = dict(
-        _SPLIT_DIAGNOSTIC_ENV,
-        AUTHORED_PLACEMENTS = "$(rootpath " + _AUTHORED_PLACEMENTS + ")",
-        CANONICAL_PLACEMENTS = "$(rootpath //devinfra/js/debundle/excalidraw:canonical_deployment_placements)",
-        COREJS = "$(rootpath //devinfra/js/debundle/lean:corejs)",
-        EXCALIDRAW_INPUTS = "$(rootpaths //devinfra/js/debundle/excalidraw:inputs)",
-        EXCALIDRAW_OUTPUTS = "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
-        LINKED_INPUT_CHECKER = "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:linked_input_test_runner)",
-        LOWERSPLIT = _LOWERSPLIT_ENV["LOWERSPLIT"],
-        MOVE_CENSUS = "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:ordered_plan_move_census)",
-        SELECTED_PLACEMENTS = "$(rootpath //devinfra/js/debundle/excalidraw:selected_deployment_placements)",
-    ),
-    tags = ["manual"],
-)
-
-_EXCALIDRAW_SCROLL_DATA = [
-    _SPLIT_DIAGNOSTIC,
-    "//devinfra/js/debundle/lean/x/ordered_plan/testing:split",
-    "//devinfra/js/debundle/lean/x/ordered_plan/testing:deployment_manifest",
-    "//devinfra/js/debundle/excalidraw:scroll_proposal_placement",
-    "//devinfra/js/debundle/lean/translation:parser",
-    "//devinfra/js/debundle/lean/translation:scope_metadata",
-    "//devinfra/js/debundle/lean/translation:syntax_inventory",
-    "//devinfra/js/debundle/excalidraw:bundle",
-    "//devinfra/js/debundle/excalidraw:inputs",
-    "//devinfra/js/debundle/lean/translation:annotated_estree",
-    "//devinfra/js/debundle/lean/x/ordered_plan:lowersplit",
-]
-
-_EXCALIDRAW_SCROLL_ENV = dict(
-    _SPLIT_DIAGNOSTIC_ENV,
-    EXCALIDRAW_INPUTS = "$(rootpaths //devinfra/js/debundle/excalidraw:inputs)",
-    EXCALIDRAW_OUTPUTS = "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
-    LOWERSPLIT = "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:lowersplit)",
-    SCROLL_PROPOSAL_PLACEMENT = "$(rootpath //devinfra/js/debundle/excalidraw:scroll_proposal_placement)",
-)
-
-js_test(
-    name = "local_export_decode_test",
-    data = [
-        "//devinfra/js/debundle/lean/translation:parser",
-        "//devinfra/js/debundle/lean/x/ordered_plan:local_export_decode_test_runner",
-        "//devinfra/js/debundle/lean/x/ordered_plan/linked:module_graph_fixture",
-    ],
-    entry_point = "local_export_decode_test.mjs",
-    env = {"LOCAL_EXPORT_DECODE_TEST": "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:local_export_decode_test_runner)"},
-)
-
-js_test(
-    name = "excalidraw_scroll_certificate",
-    size = "medium",
-    timeout = "long",
-    data = _EXCALIDRAW_SCROLL_DATA,
-    entry_point = "scroll.mjs",
-    env = _EXCALIDRAW_SCROLL_ENV,
-)
-
-js_test(
-    name = "excalidraw_scroll_single_certificate",
-    size = "medium",
-    args = ["--strict-single"],
-    data = _EXCALIDRAW_SCROLL_DATA,
-    entry_point = "scroll.mjs",
-    env = _EXCALIDRAW_SCROLL_ENV,
-    tags = ["manual"],
-)
-
 js_test(
     name = "scroll_slice",
     size = "medium",
     data = [
-        _SPLIT_DIAGNOSTIC,
         "main_static_sha256.json",
         "//devinfra/js/debundle/excalidraw:bundle",
-        "//devinfra/js/debundle/lean:corejs",
-        "//devinfra/js/debundle/lean/translation:module_io",
         "//devinfra/js/debundle/lean/translation:parser",
         "//devinfra/js/debundle/lean/translation:scope_metadata",
-        "//devinfra/js/debundle/lean/translation:syntax_inventory",
-        "//devinfra/js/debundle/lean/x/ordered_plan:linked_input_test_runner",
-        "//devinfra/js/debundle/lean/x/ordered_plan/testing:deployment_manifest",
     ],
     entry_point = "scroll_slice.mjs",
-    env = dict(
-        _SPLIT_DIAGNOSTIC_ENV,
-        COREJS = "$(rootpath //devinfra/js/debundle/lean:corejs)",
-        EXCALIDRAW_OUTPUTS = "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
-        LINKED_INPUT_CHECKER = "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:linked_input_test_runner)",
-        MODULE_IO = "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
-    ),
+    env = {"EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)"},
     tags = ["manual"],
 )
 
@@ -570,26 +428,14 @@ js_test(
     name = "visible_elements_region",
     size = "medium",
     data = [
-        _SPLIT_DIAGNOSTIC,
         "main_static_sha256.json",
         "//devinfra/js/debundle/excalidraw:bundle",
-        "//devinfra/js/debundle/lean/translation:module_io",
         "//devinfra/js/debundle/lean/translation:parser",
         "//devinfra/js/debundle/lean/translation:scope_metadata",
         "//devinfra/js/debundle/lean/translation:syntax_inventory",
-        "//devinfra/js/debundle/lean/x/ordered_plan:linked_input_test_runner",
-        "//devinfra/js/debundle/lean/x/ordered_plan:visible_elements_model_test_runner",
-        "//devinfra/js/debundle/lean/x/ordered_plan/testing:deployment_manifest",
     ],
     entry_point = "visible_elements_region.mjs",
-    env = dict(
-        _SPLIT_DIAGNOSTIC_ENV,
-        DEBUNDLE_LEAN_MODULE_IO = "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
-        EXCALIDRAW_OUTPUTS = "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
-        LINKED_INPUT_CHECKER = "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:linked_input_test_runner)",
-        MODULE_IO = "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
-        VISIBLE_ELEMENTS_MODEL = "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:visible_elements_model_test_runner)",
-    ),
+    env = {"EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)"},
     tags = ["manual"],
 )
 

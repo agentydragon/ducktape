@@ -1622,8 +1622,7 @@ requested import order changes which initializer runs first.
 Later operations may cover reordering, re-exports, moving dynamic imports, lazy
 boundaries, loaders, and caches. This approach owns its operation syntax,
 state machine, diagnostics, and future operation-log serialization. It should
-share CoreJS semantics and genuinely generic graph or proof rules with other
-approaches without importing the ordered-plan certificate format.
+reuse CoreJS semantics and shared graph and proof rules.
 
 ### Diagnostic frames after a split
 
