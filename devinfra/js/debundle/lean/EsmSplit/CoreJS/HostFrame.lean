@@ -64,7 +64,8 @@ private theorem reachFrame_hostObservation (r R cells A) {γ : Type}
     split
     · rename_i value state _
       let t := { s with world := { s.world with state } }
-      have hupdate : Preserves r R s t := ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl, fun _ _ _ _ h => h⟩
+      have hupdate : Preserves r R s t := ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl, fun _ _ _ _ h => h,
+      fun _ h => h, ⟨rfl, rfl⟩⟩
       exact Res.Preserves.trans hupdate ((hdecode value).preserves t (hs.world _ hs.handed) hr)
     · exact Preserves.refl r R s
   · intro s hs hr

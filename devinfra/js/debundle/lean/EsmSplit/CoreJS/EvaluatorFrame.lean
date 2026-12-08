@@ -313,6 +313,34 @@ theorem execStmt_preservesLiveAndSealed (n : Nat) (env : Env) (st : Stmt) (s : S
   cases run : execStmt n env st s <;> rw [run] at post
   all_goals first | exact ⟨post.live, post.sealedProps⟩ | trivial
 
+private theorem runUnits_preservesStores {n : Nat} {s t : State W} {units : List LinkedUnit}
+    (run : runUnits n units s = .ok () t) :
+    (∀ a, Writable s a → Writable t a) ∧
+      t.heap.size = s.heap.size ∧ t.cells.size = s.cells.size := by
+  induction units generalizing s with
+  | nil =>
+    cases run
+    exact ⟨fun _ h => h, rfl, rfl⟩
+  | cons unit units ih =>
+    obtain ⟨id, stmt, env⟩ := unit
+    obtain ⟨_, next, step, rest⟩ := bind_ok run
+    obtain ⟨middle, ran, rfl⟩ := runUnit_ok step
+    obtain ⟨_, frame⟩ := execStmt_preservesOutside n env stmt { s with region := id + 1 }
+    rw [ran] at frame
+    obtain ⟨writable, heap, cells⟩ := ih rest
+    exact ⟨fun a ha => writable a (frame.writable a ha),
+      heap.trans frame.regions.1, cells.trans frame.regions.2⟩
+
+/-- Completing any linked prefix keeps each already writable binding writable. -/
+theorem runUnits_preservesWritable {n : Nat} {s t : State W} {units : List LinkedUnit} {a : Addr}
+    (run : runUnits n units s = .ok () t) (writable : Writable s a) : Writable t a :=
+  (runUnits_preservesStores run).1 a writable
+
+/-- A linked prefix can allocate inside existing rows. The region counts come from linking. -/
+theorem runUnits_preservesRegionCounts {n : Nat} {s t : State W} {units : List LinkedUnit}
+    (run : runUnits n units s = .ok () t) : t.heap.size = s.heap.size ∧ t.cells.size = s.cells.size :=
+  (runUnits_preservesStores run).2
+
 /-- Once checked at the linked state, a promised root key stays absent in
 every stateful statement outcome, including across opaque callback requests. -/
 theorem execStmt_preservesRootOwnAbsent (n : Nat) (env : Env) (st : Stmt) (s : State W)

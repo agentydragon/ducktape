@@ -375,7 +375,8 @@ private theorem modifyObj_preserves {r R} (a : Addr) (ha : a.region ≠ r) (f : 
       s.objAt a = some o → o.proto = none → o.integerView = none → o.props.lookup key = none →
       (f o).proto = none ∧ (f o).integerView = none ∧ (f o).props.lookup key = none) :
     (modifyObj a f s).Preserves r R s := by
-  refine ⟨by simp [Array.getElem?_modify, ha], rfl, (fun _ _ => rfl), rfl, (fun _ h => h), ?_, ?_⟩
+  refine ⟨by simp [Array.getElem?_modify, ha], rfl, (fun _ _ => rfl), rfl, (fun _ h => h), ?_, ?_,
+    fun _ h => h, ⟨by simp, rfl⟩⟩
   · intro b outside isSealed
     by_cases same : b = a
     · subst b

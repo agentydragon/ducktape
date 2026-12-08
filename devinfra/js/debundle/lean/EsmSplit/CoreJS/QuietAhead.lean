@@ -21,10 +21,6 @@ theorem neverThrows_makeOpaque (code part : Nat) (cells : List (Option Addr)) (n
   · exact neverThrows_addPrototype _ _
   · exact neverThrows_pure _
 
-/-- An initialized, mutable binding: a `var` write to it succeeds. -/
-def Writable (s : State W) (a : Addr) : Prop :=
-  ∃ old, s.cellAt a = some { value := some old, mutable := true }
-
 theorem setCell_writable {s t : State W} {a c : Addr} {v : Val} (h : Writable s a)
     (run : setCell c v s = .ok () t) : Writable t a := by
   obtain ⟨old, hc⟩ := h
