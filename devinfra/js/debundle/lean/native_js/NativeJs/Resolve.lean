@@ -10,7 +10,7 @@ reference has the same identity before and after its declaration. A function's p
 initializers see its parameters and the enclosing scopes. Its body also sees the declarations
 in the function body, including `var` hoisted out of nested statements.
 
-The output follows the all-imports-external mode of `translation/scope_metadata.mjs`.
+The output follows the all-imports-external mode of `frontend/scope_metadata.mjs`.
 -/
 
 namespace NativeJs

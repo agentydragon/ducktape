@@ -6,6 +6,7 @@
 
 ```bash
 cd .. && lake build lower translate
+(cd frontend && cp package.json.in package.json && npm ci --no-audit --no-fund)
 cd translation && cp package.json.in package.json && npm ci --no-audit --no-fund
 node ../effects/run.mjs [--show]                      # golden cases
 node ../effects/run.mjs --permutations 20 --seed 1    # and random permutations of every case's units

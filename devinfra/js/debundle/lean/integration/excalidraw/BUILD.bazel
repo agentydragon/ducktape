@@ -120,8 +120,8 @@ js_test(
         "//devinfra/js/debundle/excalidraw:bundle",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/translation:parser",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/frontend:parser",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "icon_jsx_footprint_test.mjs",
     env = {
@@ -136,8 +136,8 @@ js_test(
         "//devinfra/js/debundle/excalidraw:bundle",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/translation:parser",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/frontend:parser",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "react_context_order_test.mjs",
     env = {
@@ -153,14 +153,14 @@ js_test(
         "//devinfra/js/debundle/excalidraw:bundle",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/translation:module_io",
-        "//devinfra/js/debundle/lean/translation:parser",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/frontend:module_io",
+        "//devinfra/js/debundle/lean/frontend:parser",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "bounds_cache_write_test.mjs",
     env = {
         "FIELD_HELPER_TEST": "$(rootpath :field_helper_test_runner)",
-        "MODULE_IO": "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
+        "MODULE_IO": "$(rootpath //devinfra/js/debundle/lean/frontend:module_io)",
         "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
         "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
     },
@@ -172,8 +172,8 @@ js_test(
         "//devinfra/js/debundle/excalidraw:bundle",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/translation:parser",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/frontend:parser",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "icon_exception_order_test.mjs",
     env = {
@@ -187,8 +187,8 @@ js_test(
     data = [
         "//devinfra/js/debundle/excalidraw:bundle",
         "//devinfra/js/debundle/lean:observe_module",
-        "//devinfra/js/debundle/lean/translation:parser",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/frontend:parser",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "icon_same_site_initializer_test.mjs",
     env = {"EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)"},
@@ -200,8 +200,8 @@ js_test(
     data = [
         "//devinfra/js/debundle/excalidraw:bundle",
         "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/translation:parser",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/frontend:parser",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "operations_browser_entry_test.mjs",
     env = {
@@ -300,10 +300,10 @@ js_test(
     size = "medium",
     data = [
         "//devinfra/js/debundle/excalidraw:bundle",
+        "//devinfra/js/debundle/lean/frontend:parser",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
         "//devinfra/js/debundle/lean/integration/library_splits:prepare",
         "//devinfra/js/debundle/lean/integration/library_splits:zod_package",
-        "//devinfra/js/debundle/lean/translation:parser",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
     ],
     entry_point = "identity_baseline.mjs",
     env = dict(
@@ -319,9 +319,9 @@ js_test(
         "//devinfra/js/debundle/cases:corpus_files",
         "//devinfra/js/debundle/excalidraw:bundle",
         "//devinfra/js/debundle/lean:corejs",
+        "//devinfra/js/debundle/lean/frontend:parser",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
         "//devinfra/js/debundle/lean/integration/library_splits:prepare",
-        "//devinfra/js/debundle/lean/translation:parser",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
     ],
     entry_point = "lowering_census.mjs",
     env = {
@@ -344,9 +344,9 @@ js_test(
         "//devinfra/js/debundle/excalidraw:bundle",
         "//devinfra/js/debundle/lean:corejs",
         "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/translation:annotated_estree",
-        "//devinfra/js/debundle/lean/translation:parser",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/frontend:annotated_estree",
+        "//devinfra/js/debundle/lean/frontend:parser",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "roughjs_heritage_test.mjs",
     env = dict(
@@ -361,8 +361,8 @@ js_test(
     size = "medium",
     data = [
         "//devinfra/js/debundle/excalidraw:bundle",
-        "//devinfra/js/debundle/lean/translation:parser",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/frontend:parser",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "roughjs_terminal_exports_test.mjs",
     env = dict(
@@ -377,8 +377,8 @@ js_test(
     data = [
         "main_static_sha256.json",
         "//devinfra/js/debundle/excalidraw:bundle",
-        "//devinfra/js/debundle/lean/translation:parser",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/frontend:parser",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "scroll_slice.mjs",
     env = {"EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)"},
@@ -391,8 +391,8 @@ js_test(
     data = [
         "main_static_sha256.json",
         "//devinfra/js/debundle/excalidraw:bundle",
-        "//devinfra/js/debundle/lean/translation:parser",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/frontend:parser",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
         "//devinfra/js/debundle/lean/translation:syntax_inventory",
     ],
     entry_point = "visible_elements_region.mjs",
@@ -534,7 +534,7 @@ eslint_test(
 
 js_binary(
     name = "mapped_bindings",
-    data = ["//devinfra/js/debundle/lean/translation:parser"],
+    data = ["//devinfra/js/debundle/lean/frontend:parser"],
     entry_point = "mapped_bindings.mjs",
 )
 
@@ -543,7 +543,7 @@ js_test(
     data = [
         "mapped_bindings.mjs",
         "//devinfra/js/debundle/excalidraw:node_modules/@excalidraw/excalidraw/dir",
-        "//devinfra/js/debundle/lean/translation:parser",
+        "//devinfra/js/debundle/lean/frontend:parser",
     ],
     entry_point = "mapped_bindings_test.mjs",
     env = {"EXCALIDRAW_PACKAGE": "$(rootpath //devinfra/js/debundle/excalidraw:node_modules/@excalidraw/excalidraw/dir)"},
@@ -555,8 +555,8 @@ _FONT_SUBSET_DATA = [
     "mapped_bindings.mjs",
     "//devinfra/js/debundle/excalidraw:node_modules/@excalidraw/excalidraw/dir",
     "//devinfra/js/debundle/lean:operations",
-    "//devinfra/js/debundle/lean/translation:parser",
-    "//devinfra/js/debundle/lean/translation:scope_metadata",
+    "//devinfra/js/debundle/lean/frontend:parser",
+    "//devinfra/js/debundle/lean/frontend:scope_metadata",
 ]
 
 _FONT_SUBSET_ENV = {

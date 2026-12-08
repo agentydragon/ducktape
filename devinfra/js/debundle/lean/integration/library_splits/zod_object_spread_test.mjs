@@ -4,7 +4,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import * as acorn from "acorn";
 import * as eslintScope from "eslint-scope";
-import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
+import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
 import { sha256 } from "./source_ownership.mjs";
 
 const [sourceArg] = process.argv.slice(2);

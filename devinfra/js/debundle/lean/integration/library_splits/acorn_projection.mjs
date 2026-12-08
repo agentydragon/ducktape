@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import * as acorn from "acorn";
-import { topLevelStatements } from "../../translation/scope_metadata.mjs";
+import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
 
 const source = readFileSync(process.argv[2], "utf8");
 const digest = (code) => createHash("sha256").update(code).digest("hex");

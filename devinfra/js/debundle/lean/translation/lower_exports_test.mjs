@@ -4,7 +4,7 @@ import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { dump } from "./parser.mjs";
+import { dump } from "../frontend/parser.mjs";
 
 const temp = process.env.TEST_TMPDIR;
 assert(temp);

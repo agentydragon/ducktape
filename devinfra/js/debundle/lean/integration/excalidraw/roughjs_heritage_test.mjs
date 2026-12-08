@@ -5,9 +5,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { runInNewContext } from "node:vm";
-import { dumpParsed } from "../../translation/annotated_estree.mjs";
-import { acorn, eslintScope } from "../../translation/parser.mjs";
-import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
+import { dumpParsed } from "../../frontend/annotated_estree.mjs";
+import { acorn, eslintScope } from "../../frontend/parser.mjs";
+import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
 
 const chunk = "chunk-X4ON7R5K.js";
 const bundle = process.env.EXCALIDRAW_OUTPUTS.split(" ").find((file) => file.endsWith("/bundle"));

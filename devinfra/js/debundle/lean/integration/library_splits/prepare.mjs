@@ -6,8 +6,8 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import * as acorn from "acorn";
 import * as eslintScope from "eslint-scope";
-import { dumpParsed } from "../../translation/annotated_estree.mjs";
-import { parseModule } from "../../translation/scope_metadata.mjs";
+import { dumpParsed } from "../../frontend/annotated_estree.mjs";
+import { parseModule } from "../../frontend/scope_metadata.mjs";
 
 const [output, ...args] = process.argv.slice(2);
 const provenance = args[0] === "--provenance";

@@ -6,7 +6,7 @@ package(default_visibility = ["//visibility:private"])
 
 js_binary(
     name = "update_unicode_tables",
-    data = ["//devinfra/js/debundle/lean/translation:parser"],
+    data = ["//devinfra/js/debundle/lean/frontend:parser"],
     entry_point = "unicode_tables.mjs",
 )
 
@@ -15,7 +15,7 @@ js_test(
     data = [
         "NativeJs/RegExp.lean",
         "NativeJs/Unicode.lean",
-        "//devinfra/js/debundle/lean/translation:parser",
+        "//devinfra/js/debundle/lean/frontend:parser",
     ],
     entry_point = "unicode_tables.mjs",
     env = {
@@ -152,10 +152,10 @@ js_test(
         ":native_js",
         ":typed_differential",
         "//devinfra/js/debundle/excalidraw:bundle",
+        "//devinfra/js/debundle/lean/frontend:parser",
         "//devinfra/js/debundle/lean/integration/library_splits:native_js_fixtures",
         "//devinfra/js/debundle/lean/operations:native_js_fixtures",
         "//devinfra/js/debundle/lean/translation:native_js_fixtures",
-        "//devinfra/js/debundle/lean/translation:parser",
     ] + glob(["testdata/*.mjs.txt"]),
     entry_point = "differential_test.mjs",
     env = {
