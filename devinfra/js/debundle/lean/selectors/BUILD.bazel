@@ -12,6 +12,7 @@ lean_library(
 lean_library(
     name = "diagnostics",
     srcs = ["Selector/Diagnostics.lean"],
+    module_system = True,
     deps = [
         ":project",
         "//devinfra/js/debundle/lean:estree_syntax",
@@ -98,6 +99,7 @@ lean_library(
 lean_library(
     name = "project",
     srcs = ["Selector/Project.lean"],
+    module_system = True,
     deps = [
         ":match",
         "//devinfra/js/debundle/lean:estree_syntax",
