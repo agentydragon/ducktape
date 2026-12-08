@@ -80,6 +80,12 @@ def PropertyKey.string? : PropertyKey → Option String
   | .str name => some name
   | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => none
 
+def PropertyKey.symbolValue? : PropertyKey → Option Val
+  | .str _ => none
+  | .wellKnownSymbol sym => some (.wellKnownSymbol sym)
+  | .symbol identity => some (.symbol identity)
+  | .registeredSymbol key => some (.registeredSymbol key)
+
 instance : ToString PropertyKey where
   toString
     | .str name => name
@@ -1539,6 +1545,16 @@ def objectFreeze (arg : Val) : M W Val := do
   | .host _ | .error .. => unknown "Object.freeze requires the opaque object's internal methods"
   | _ => pure arg
 
+/-- Return the symbol suffix of the object's own keys. The property list already
+keeps symbols in insertion order, including on arrays and integer-indexed objects. -/
+def objectGetOwnPropertySymbols : Val → M W Val
+  | .obj a => do
+    let o ← getObj a
+    constructArray (o.props.filterMap fun (key, _) => key.symbolValue?)
+  | .undef | .null => throwErr .type "cannot convert undefined or null to object"
+  | .host _ | .error .. => unknown "Object.getOwnPropertySymbols requires the opaque object's internal methods"
+  | _ => constructArray []
+
 /-- Dispatch collection methods, RegExp replacement, and calls to a primitive world step. -/
 def integerViewBrand : Val → M W (Option IntegerView)
   | .obj a => (·.integerView) <$> getObj a
@@ -1585,6 +1601,7 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == IntrinsicName.arrayIsArray then arrayIsArray (args.headD .undef)
   else if name == IntrinsicName.regExp then constructRegExp args
   else if name == IntrinsicName.objectFreeze then objectFreeze (args.headD .undef)
+  else if name == IntrinsicName.objectGetOwnPropertySymbols then objectGetOwnPropertySymbols (args.headD .undef)
   else hostCallRemaining name this args
 
 /-- Does `hostCall` answer this call itself? A call of any other host value is a conversation with the world
@@ -1596,6 +1613,7 @@ def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
     (name == IntrinsicName.arrayIsArray && !(args.headD .undef matches .host _)) ||
     name == IntrinsicName.regExp ||
     (name == IntrinsicName.objectFreeze && !(args.headD .undef matches .host _ | .error ..)) ||
+    (name == IntrinsicName.objectGetOwnPropertySymbols && !(args.headD .undef matches .host _ | .error ..)) ||
     (name == "Set.prototype.add" && !(this matches .host _) && (args.headD .undef).primitive?.isSome) ||
     (["Set.prototype.has", "get Set.prototype.size", "Map.prototype.get", "Map.prototype.set"].contains name &&
       !(this matches .host _)) ||
@@ -1626,7 +1644,8 @@ property produced it. Opaque identities still require a world observation. -/
 def intrinsicType? : String → Option TypeofTag
   | IntrinsicName.symbol | IntrinsicName.symbolFor | IntrinsicName.symbolKeyFor
   | IntrinsicName.array | IntrinsicName.arrayIsArray | IntrinsicName.regExp
-  | IntrinsicName.function | IntrinsicName.object | IntrinsicName.objectFreeze | IntrinsicName.throwTypeError => some .function
+  | IntrinsicName.function | IntrinsicName.object | IntrinsicName.objectFreeze
+  | IntrinsicName.objectGetOwnPropertySymbols | IntrinsicName.throwTypeError => some .function
   | IntrinsicName.math => some .object
   | id => if staticFunctionIdentities.contains id then some .function
     else (CollectionKind.ofIdentity? id).map fun _ => .function
