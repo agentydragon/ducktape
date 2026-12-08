@@ -3303,6 +3303,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_export_rows_order",
     srcs = ["EsmSplit/CoreJS/ExportRowsOrder.lean"],
+    module_system = True,
     deps = [
         ":corejs_export_rows_link",
         ":split",
