@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.ECMAScriptPremises
+module
+
+public import EsmSplit.CoreJS.ECMAScriptPremises
+
+@[expose] public section
 
 namespace CoreJS.HostPremises
 
@@ -27,3 +31,5 @@ def windowStartup : HostPremises := Id.run do
         (.property owner k, .identity s!"EventTarget.prototype.{k}")) }
 
 end CoreJS.HostPremises
+
+end
