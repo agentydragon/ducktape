@@ -434,7 +434,7 @@ private def basePage (origin : String) (deployment : Deployment) : World where
     | .run code part .. => (.unknown s!"opaque unit {code}, part {part}", s)
     | .host fn .. => (.unknown s!"unimplemented host constructor {fn}", s)
 
-def page (origin : String) (deployment : Deployment) : World :=
+@[expose] def page (origin : String) (deployment : Deployment) : World :=
   startupFacts.specialize (basePage origin deployment)
 
 /-- Discharge a single lookup in this deployment model. This uses the page's
