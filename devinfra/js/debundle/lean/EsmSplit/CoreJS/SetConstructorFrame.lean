@@ -13,7 +13,7 @@ private theorem inert_mapM {f : α → M w β} (hf : ∀ x, Inert (f x)) (xs : L
     exact inert_bind (hf x) (fun y => ih (y :: acc))
 
 private theorem inert_setEntries (input : Val) : Inert (primitiveSetEntries input : M w _) := by
-  unfold primitiveSetEntries
+  unfold primitiveSetEntries guardCollectionInput
   split
   · exact inert_pure _
   · apply inert_bind (inert_getObj _) fun prototype => ?_
