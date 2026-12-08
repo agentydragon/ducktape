@@ -23,7 +23,7 @@ private theorem stepKeepsRows {w : World} {s t : State w} {u : LinkedUnit}
   have framed := frames.stmt [] e u.stmt safe.2
   rw [capture_faithful n u.env u.stmt u.stmt.free (fun _ h => h)] at framed
   have keeps := framed.preserves { s with region := u.id + 1 }
-    (LinkedBehavior.Access.withRegion access _) ⟨safe.1, trivial⟩
+    (Access.withRegion access _) ⟨safe.1, trivial⟩
   rw [evaluated] at keeps
   exact ⟨keeps.heap, keeps.cells⟩
 

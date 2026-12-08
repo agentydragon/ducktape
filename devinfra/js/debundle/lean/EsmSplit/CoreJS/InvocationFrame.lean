@@ -17,10 +17,6 @@ namespace CoreJS
 
 variable {W : World} {α β : Type}
 
-private theorem Access.withCells {cells other A} {s : State W} (h : Access cells A s)
-    (roots : ∀ a, some a ∈ other → A (.cell a)) : Access other A s :=
-  ⟨h.handed, roots, h.closed⟩
-
 /-- The graph envelope does not change when a nested call substitutes its lexical capabilities. -/
 theorem ReachFrame.withCells {r R inside outside A P} {m : M W α} (hf : ReachFrame G r R inside A P m)
     (roots : ∀ a, some a ∈ inside → A (.cell a)) : ReachFrame G r R outside A P m := by

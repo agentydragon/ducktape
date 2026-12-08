@@ -13,19 +13,11 @@ variable {W : World}
 
 theorem Access.linkState {w cells A} {s : State World.probe} (access : Access cells A s) :
     Access cells A (linkState w display s) := by
-  refine ⟨access.handed, access.supplied, ?_⟩
+  apply access.transport (t := CoreJS.LinkedBehavior.linkState w display s) access.handed
   intro src dst hsrc edge
   cases edge with
-  | obj ho hm => exact access.closed _ _ hsrc (.obj ho hm)
-  | cell hc hm => exact access.closed _ _ hsrc (.cell hc hm)
-
-theorem Access.withRegion {w cells A} {s : State w} (access : Access cells A s) (k : Nat) :
-    Access cells A { s with region := k } := by
-  refine ⟨access.handed, access.supplied, ?_⟩
-  intro src dst hsrc edge
-  cases edge with
-  | obj ho hm => exact access.closed _ _ hsrc (.obj ho hm)
-  | cell hc hm => exact access.closed _ _ hsrc (.cell hc hm)
+  | obj ho hn => exact .obj (by simpa [CoreJS.LinkedBehavior.linkState, State.objAt] using ho) hn
+  | cell hc hn => exact .cell (by simpa [CoreJS.LinkedBehavior.linkState, State.cellAt] using hc) hn
 
 /-- Every record of region `g` lies in `A`, so a unit running there allocates inside it. -/
 def Admits (A : HeapNode → Prop) (g : Nat) : Prop :=

@@ -33,24 +33,15 @@ structure ReachFrame (G : Nat → Prop) (r : Nat) (R : Addr → Prop) (cells : L
   preserves : ∀ s, Access cells A s → Runs G r s.region → (m s).Preserves r R s
   accessible : ∀ s, Access cells A s → Runs G r s.region → (m s).Accessible cells A P
 
-/-- Selecting a unit's allocation region leaves the stored graph and its roots intact. -/
-private theorem Access.with_region {cells A} {s : State W} (hs : Access cells A s) (region : Nat) :
-    Access cells A { s with region } := by
-  refine ⟨hs.handed, hs.supplied, ?_⟩
-  intro src dst hsrc edge
-  cases edge with
-  | obj ho hm => exact hs.closed _ _ hsrc (.obj ho hm)
-  | cell hc hm => exact hs.closed _ _ hsrc (.cell hc hm)
-
 /-- A successful crossed unit preserves the condition needed at the next swap. -/
 theorem ReachFrame.runUnit_access {r R cells A Q n j env st}
     (hf : ReachFrame G r R cells A Q (execStmt n env st : M W Flow)) (hj : Runs G r (j + 1)) {s t : State W}
     {f : Flow} (hs : Access cells A s) (run : runUnit n env j st s = .ok f t) :
     Access cells A t := by
   obtain ⟨u, hu, rfl⟩ := runUnit_ok run
-  have hp := hf.accessible _ (hs.with_region _) hj
+  have hp := hf.accessible _ (hs.withRegion _) hj
   rw [hu] at hp
-  exact hp.2.with_region 0
+  exact hp.2.withRegion 0
 
 /-- Both orders have the same successful outcomes from states with the required capability envelope. -/
 theorem ReachFrame.local_commuteOn {n i j : Nat} {e1 e2 : Env} {st1 st2 : Stmt} {R cells A Q}
@@ -61,7 +52,7 @@ theorem ReachFrame.local_commuteOn {n i j : Nat} {e1 e2 : Env} {st1 st2 : Stmt} 
   have hj : Runs G (i + 1) (j + 1) := ⟨by omega, hg⟩
   have frame (s : State W) (hs : Access cells A s) :
     FramesAt (i + 1) R (execStmt n e2 st2) { s with region := j + 1 } :=
-    ⟨fun H C => hf.replace _ H C (hs.with_region _) hj, hf.preserves _ (hs.with_region _) hj⟩
+    ⟨fun H C => hf.replace _ H C (hs.withRegion _) hj, hf.preserves _ (hs.withRegion _) hj⟩
   exact ⟨local_frame_units_commuteOn hl frame, frame_local_units_commuteOn hl frame⟩
 
 /-- Move a local unit across a block with one closed heap envelope. Each crossed
@@ -82,14 +73,14 @@ theorem runUnits_reachFrame_pivot (n i : Nat) (env : Env) (st : Stmt) (R : Addr 
   · intro u hu t t' f ht run
     obtain ⟨hij, hg, cells, roots, hf⟩ := framed u hu
     have next :=
-      hf.runUnit_access ⟨show u.1 + 1 ≠ i + 1 by omega, hg⟩ (s := t) ⟨ht.handed, roots, ht.closed⟩ run
-    exact ⟨next.handed, by simp, next.closed⟩
+      hf.runUnit_access ⟨show u.1 + 1 ≠ i + 1 by omega, hg⟩ (s := t) (ht.withCells roots) run
+    exact next.withCells (by simp)
   · intro u hu
     obtain ⟨hij, hg, cells, roots, hf⟩ := framed u hu
     obtain ⟨forward, backward⟩ := hf.local_commuteOn hij hg localUnit
     exact
-      ⟨fun t ht => forward t ⟨ht.handed, roots, ht.closed⟩, fun t ht =>
-        backward t ⟨ht.handed, roots, ht.closed⟩⟩
+      ⟨fun t ht => forward t (ht.withCells roots), fun t ht =>
+        backward t (ht.withCells roots)⟩
 
 theorem ReachFrame.of_frames {r R cells A P} {m : M W α} (h : Frames r R m)
     (hs : ∀ s, Access cells A s → Runs G r s.region → (m s).Accessible cells A P) :

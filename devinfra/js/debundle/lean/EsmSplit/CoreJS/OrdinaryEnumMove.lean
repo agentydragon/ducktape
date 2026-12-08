@@ -191,7 +191,7 @@ private theorem window (p : Site) {A : HeapNode → Prop} {ready : State w} {pre
     have runs := checks.runs mem
     have atState : FramesAt (p.id + 1) (fun _ => False) (execStmt n u.env u.stmt)
         {t with region := u.id + 1} :=
-      ⟨fun _ _ => frame.replace _ _ _ (LinkedBehavior.Access.withRegion ht.1 _) runs, frame.preserves _ (LinkedBehavior.Access.withRegion ht.1 _) runs⟩
+      ⟨fun _ _ => frame.replace _ _ _ (Access.withRegion ht.1 _) runs, frame.preserves _ (Access.withRegion ht.1 _) runs⟩
     exact atState.runUnit_replace H C
 
 private theorem fixedComm {r : Nat} {A B : M w Flow} {P : State w → Prop} (H : Array Obj)
