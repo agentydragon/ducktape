@@ -15,7 +15,7 @@ structure WrapperAt (s : State W) (env : Env) (alias : Name) (cell factory : Add
   binding : ∃ mutable, s.cellAt cell = some ⟨some (.obj factory), mutable⟩
   object :
     ∃ o,
-      s.objAt factory = some o ∧
+      s.objAt factory = some o ∧ o.proxy = none ∧
         o.code = some (.closure (wrapperFactory name params returned) closed [])
 
 theorem WrapperAt.in_region {s : State W}
@@ -31,8 +31,8 @@ theorem WrapperAt.after_local {s t : State W}
   obtain ⟨u, hu, rfl⟩ := inRegion_ok_state run
   obtain ⟨H, C, rfl, _⟩ := hl _ _ _ _ (Sees.refl rfl) hu
   obtain ⟨mutable, hb⟩ := h.binding
-  obtain ⟨o, hob, hcode⟩ := h.object
-  refine ⟨h.lookup, ⟨mutable, ?_⟩, ⟨o, ?_, hcode⟩⟩
+  obtain ⟨o, hob, ordinary, hcode⟩ := h.object
+  refine ⟨h.lookup, ⟨mutable, ?_⟩, ⟨o, ?_, ordinary, hcode⟩⟩
   · change (s.put (i + 1) H C).cellAt cell = _
     simpa [State.cellAt_put, hc] using hb
   · change (s.put (i + 1) H C).objAt factory = _
@@ -77,7 +77,7 @@ theorem wrapperVar_origin {fuel id : Nat} {s t : State W} {flow : Flow}
       obtain ⟨cell, hl, hb, hh⟩ := writeVar_origin hwrite
       have ho := alloc_objAt ha
       exact
-        ⟨cell, a, alloc_region ha, hl, ⟨true, hb⟩, ⟨_, by simpa [State.objAt, hh] using ho, rfl⟩⟩
+        ⟨cell, a, alloc_region ha, hl, ⟨true, hb⟩, ⟨_, by simpa [State.objAt, hh] using ho, rfl, rfl⟩⟩
 
 private def resolvedCall (n : Nat) (closed : Env) (name : DisplayName) (params : List Name)
     (returned : Func) (args : List Val) : M W Val := do
@@ -158,7 +158,7 @@ private theorem eval_withWrapper
     | zero => rfl
     | succ n =>
       obtain ⟨mutable, hb⟩ := h.binding
-      obtain ⟨o, ho, hcode⟩ := h.object
+      obtain ⟨o, ho, ordinary, hcode⟩ := h.object
       have hr : evalExpr (n + 1) env (.var alias) s = .ok (.obj factory) s := by
         simp only [evalExpr, readVar, h.lookup, M.bind_apply, getState, hb]; rfl
       change
@@ -174,8 +174,9 @@ private theorem eval_withWrapper
         t =>
         have he := (allocOnly_keeps (n + 1)).2.1 env [.func callback] s s rfl (Extends.refl s)
         rw [ha] at he
-        have hg : getObj factory t = .ok o t := by simp [getObj, he.objs _ _ ho]
-        simp only [callFn, dispatchCall, dispatchCallWithDeferred, runLocalCall, M.bind_apply, hg,
+        have hg : getObj factory t = .ok o t := by simp [getObj, he.objs _ _ ho, ordinary]
+        simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf,
+          M.bind_apply, pure, he.objs _ _ ho, Option.bind_some, ordinary, runLocalCall, hg,
           hcode]
         rfl
       | _ => rfl

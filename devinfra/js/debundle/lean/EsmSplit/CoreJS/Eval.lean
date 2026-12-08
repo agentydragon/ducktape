@@ -592,7 +592,8 @@ def dispatchCallWithDeferred {m : Type → Type} [Monad m] (sync : {α : Type} �
     (localBody : Func → Env → Val → List Val → m Val)
     (deferred : Func → Env → Val → List Val → String → m Val)
     (opaqueBody : Nat → List (Option Addr) → Told → m Val) (callee this : Val) (args : List Val) :
-    m Val :=
+    m Val := do
+  let callee ← sync (proxyCallTarget callee)
   match callee with
   | .obj a => do
     match (← sync (getObj a)).code with

@@ -82,14 +82,14 @@ theorem reachFrame_getRef {r R cells A} (away : Away r R A) (call : Call W)
   cases ref with
   | name x
   | frozen x => exact reachFrame_readVar away env x safe
-  | prop o k => exact reachFrame_getProp away call framed.getter root arrayRoot intrinsic o k hr.1
+  | prop o k => exact reachFrame_getProp away call framed root arrayRoot intrinsic o k hr.1
   | superProp home parent receiver k =>
     cases parent with
     | none => exact reachFrame_typeError "cannot read properties of null super base"
     | some parent =>
       exact
         (reachFrame_toKey r R cells A k).bind fun key _ =>
-          reachFrame_getFrom away call framed.getter (hr.2.1 parent rfl) receiver hr.2.2.1 key
+          reachFrame_getFrom away call framed (hr.2.1 parent rfl) receiver hr.2.2.1 key
 
 theorem reachFrame_putRef {r R cells A} (away : Away r R A) (call : Call W)
     (framed : CallFramed G r R cells A call) (env : Env) (safe : Env.Safe A env)
@@ -190,7 +190,7 @@ private theorem reachFrame_getSuperProp {r R cells A} (away : Away r R A) (call 
     cases hparent : obj.proto with
     | some parent =>
       have hp : A (.obj parent) := safeObj _ (by simp [Obj.nodes, hparent])
-      exact reachFrame_getFrom away call framed.getter hp env.this safe.this k
+      exact reachFrame_getFrom away call framed hp env.this safe.this k
     | none => exact reachFrame_typeError "cannot read properties of null super base"
   · exact reachFrame_unknown r R cells A _ _
 
@@ -229,7 +229,7 @@ theorem evalExpr_reachFrame_step {r R cells A n} (away : Away r R A) (env : Env)
         ReachFrame G r R cells A (SafeVal A)
           (evalExpr (n + 1) env (.derived name self base members ctor) : M W Val))
     (e : Expr) : ReachFrame G r R cells A (SafeVal A) (evalExpr (n + 1) env e : M W Val) := by
-  have get := reachFrame_getProp away (callFn n) call.getter root arrayRoot intrinsic
+  have get := reachFrame_getProp away (callFn n) call root arrayRoot intrinsic
   have getRef' := reachFrame_getRef away (callFn n) call root arrayRoot intrinsic env safe
   have putRef' := reachFrame_putRef away (callFn n) call env safe
   have undef : ReachFrame G r R cells A (SafeVal A) (pure Val.undef : M W Val) :=
