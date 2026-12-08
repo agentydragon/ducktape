@@ -140,8 +140,9 @@ executable_test(
     name = "detached_canvas_image_startup_test",
     src = "DetachedCanvasImageStartupTest.lean",
     deps = [
+        "//devinfra/js/debundle/lean:corejs_browser_window_realm",
+        "//devinfra/js/debundle/lean:corejs_detached_canvas_image",
         "//devinfra/js/debundle/lean:corejs_eval",
-        "//devinfra/js/debundle/lean/integration/excalidraw:editor_init_canvas_image",
     ],
 )
 

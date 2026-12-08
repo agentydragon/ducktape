@@ -1,24 +1,24 @@
-import EditorInit.CanvasImage
+import EsmSplit.CoreJS.BrowserWindowRealm
+import EsmSplit.CoreJS.DetachedCanvasImage
 import EsmSplit.CoreJS.Eval
 
 open CoreJS
 
 private def startupWorld : World where
-  σ := EditorInit.CanvasImage.State
+  σ := DetachedCanvasImage.State
   init := {}
   step := fun _ _ _ state => (.unknown "unexpected primitive world step", state)
   hostRef := fun ref state =>
-    if ref == .binding "document" then some (.identity "document", state)
-    else (EditorInit.CanvasImage.read state ref).map (·, state)
-  hostObject := EditorInit.CanvasImage.hostObject
+    ((BrowserWindowRealm.observations.read ref).orElse fun _ => DetachedCanvasImage.read state ref).map (·, state)
+  hostObject := DetachedCanvasImage.hostObject
   hostSet := fun owner key value state =>
-    EditorInit.CanvasImage.write state owner key value
-  hostTypeof := EditorInit.CanvasImage.hostTypeof
-  hostInObject := EditorInit.CanvasImage.canObserveIn
+    DetachedCanvasImage.write state owner key value
+  hostTypeof := DetachedCanvasImage.hostTypeof
+  hostInObject := DetachedCanvasImage.canObserveIn
   hostIn := fun owner key state =>
-    (EditorInit.CanvasImage.inProperty state owner key).map (·, state)
+    (DetachedCanvasImage.inProperty state owner key).map (·, state)
   talk := fun message state =>
-    (EditorInit.CanvasImage.talk message state).getD
+    (DetachedCanvasImage.talk message state).getD
       (.unknown "unmodeled page operation", state)
 
 private def createElement (call : Call startupWorld) (document : Val) (tag : String) :
@@ -80,7 +80,7 @@ private def unmodeledImageWrite : M startupWorld Val := do
   pure .undef
 
 private def expectUnknownWithState (label : String) (operation : M startupWorld Val)
-    (expected : EditorInit.CanvasImage.State) : IO Unit := do
+    (expected : DetachedCanvasImage.State) : IO Unit := do
   let initial : State startupWorld := initialState startupWorld 1 []
   match operation initial with
   | .unknown _ final =>

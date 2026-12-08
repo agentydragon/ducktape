@@ -1,4 +1,4 @@
-import EditorInit.CanvasImage
+import EsmSplit.CoreJS.DetachedCanvasImage
 import EsmSplit.CoreJS.Value
 
 /-! The DOM observations used by the pinned editor's synchronous startup.
@@ -12,7 +12,7 @@ namespace EditorInit.Dom
 structure State where
   /-- Each div and its style share an allocation index. -/
   divCount : Nat := 0
-  canvasImage : CanvasImage.State := {}
+  canvasImage : DetachedCanvasImage.State := {}
   abortControllers : Nat := 0
 
 def elementName (id : Nat) : String := s!"dom.element.{id}"
@@ -25,18 +25,18 @@ private def hostFunction (name : String) : Bool :=
 def hostObject (name : String) : Option HostObjectIdentity :=
   if hostFunction name || name == "Element.prototype" || name.startsWith "dom.abortController." || name.startsWith "dom.element." || name.startsWith "dom.style." then
     some { identity := name }
-  else CanvasImage.hostObject name
+  else DetachedCanvasImage.hostObject name
 
 def hostTypeof (name : String) : Option String :=
   if hostFunction name then some "function"
-  else (CanvasImage.hostTypeof name).orElse fun _ =>
+  else (DetachedCanvasImage.hostTypeof name).orElse fun _ =>
     if (hostObject name).isSome then some "object" else none
 
 def globalTypeof (name : String) : Option String :=
   if ["Element", "AnimationEvent", "TransitionEvent"].contains name then some "function" else none
 
 def read (state : State) (ref : HostRef) : Option HostValue :=
-  (CanvasImage.read state.canvasImage ref).orElse fun _ =>
+  (DetachedCanvasImage.read state.canvasImage ref).orElse fun _ =>
     match ref with
     | .binding "Element" | .property "window" "Element" => some (.identity "Element")
     | .property "Element" "prototype" => some (.identity "Element.prototype")
@@ -66,18 +66,18 @@ def inProperty (state : State) (owner key : String) : Option Bool :=
     | "animation" | "WebkitAnimation" | "transition" | "WebkitTransition" => some true
     | "MozAnimation" | "MozTransition" => some false
     | _ => none
-  else CanvasImage.inProperty state.canvasImage owner key
+  else DetachedCanvasImage.inProperty state.canvasImage owner key
 
 /-- Classification can name an allocated style before its ID is known to CoreJS;
 `inProperty` still rejects unallocated identities. -/
 def canObserveIn (owner : String) : Bool :=
   owner == "window" || owner == "document" || owner.startsWith "dom.style." ||
-    CanvasImage.canObserveIn owner
+    DetachedCanvasImage.canObserveIn owner
 
 /-- The pinned detached images receive data URLs before returning from the entry.
 The stored string is the content attribute as observed by getAttribute. -/
 def write (state : State) (owner key : String) (value : Primitive) : Option (HostResult × State) :=
-  (CanvasImage.write state.canvasImage owner key value).map fun (result, canvasImage) =>
+  (DetachedCanvasImage.write state.canvasImage owner key value).map fun (result, canvasImage) =>
     (result, {state with canvasImage})
 
 def talk (message : Told) (state : State) : Option (Request × State) :=
@@ -91,7 +91,7 @@ def talk (message : Told) (state : State) : Option (Request × State) :=
     else canvasImage
   | _ => canvasImage
 where
-  canvasImage := (CanvasImage.talk message state.canvasImage).map fun (request, next) =>
+  canvasImage := (DetachedCanvasImage.talk message state.canvasImage).map fun (request, next) =>
     (request, {state with canvasImage := next})
 
 end EditorInit.Dom

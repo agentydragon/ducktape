@@ -41,17 +41,10 @@ executable_test(
 )
 
 lean_library(
-    name = "editor_init_canvas_image",
-    srcs = ["EditorInit/CanvasImage.lean"],
-    visibility = ["//devinfra/js/debundle/lean/model:__pkg__"],
-    deps = ["//devinfra/js/debundle/lean:corejs_value"],
-)
-
-lean_library(
     name = "editor_init_dom",
     srcs = ["EditorInit/Dom.lean"],
     deps = [
-        ":editor_init_canvas_image",
+        "//devinfra/js/debundle/lean:corejs_detached_canvas_image",
         "//devinfra/js/debundle/lean:corejs_value",
     ],
 )
@@ -841,8 +834,9 @@ lean_library(
     srcs = ["EditorInit/PageReads.lean"],
     deps = [
         ":editor_init_deployment",
+        "//devinfra/js/debundle/lean:corejs_browser_window_realm",
+        "//devinfra/js/debundle/lean:corejs_ecmascript_realm",
         "//devinfra/js/debundle/lean:corejs_host_promise",
-        "//devinfra/js/debundle/lean:corejs_typed_arrays",
     ],
 )
 

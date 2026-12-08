@@ -196,15 +196,12 @@ def page (origin : String) (deployment : Deployment) : World where
       ((MessageChannels.getHandler s.channels owner key).orElse fun _ => ReactRoot.getExpando deployment s.reactRoot owner key).orElse
         fun _ => HostErrors.read s.errorMessages owner key).map (·, s)
   globalTypeof := fun n s =>
-    if n == "Worker" then deployment.workerType.map fun t => (.ret (.str t), s)
-    else if ["window","self","globalThis","document","navigator","performance"].contains n then some (.ret (.str "object"), s)
-    else if ["require", "DO_NOT_EXPORT_CRC", "Buffer", "define", "exports", "module", "global", "setImmediate",
-        "__REACT_DEVTOOLS_GLOBAL_HOOK__"].contains n then
-      some (.ret (.str "undefined"), s)
-    else if ["Symbol", "Proxy", "reportError", "setTimeout", "clearTimeout", "queueMicrotask", "MessageChannel", "Error", "DOMException", "AbortController", "requestAnimationFrame", "Promise"].contains n ||
-        CollectionKind.all.any (fun k => k.global == n) ||
-        (TypedArrays.Kind.ofName? n).isSome then some (.ret (.str "function"), s)
-    else (Dom.globalTypeof n).map fun value => (.ret (.str value), s)
+    let type := (startupRealm.globalTypeof n).orElse fun _ =>
+      if n == "Worker" then deployment.workerType
+      else if ["require", "DO_NOT_EXPORT_CRC", "Buffer", "define", "exports", "module", "global",
+          "setImmediate", "__REACT_DEVTOOLS_GLOBAL_HOOK__"].contains n then some "undefined"
+      else Dom.globalTypeof n
+    type.map fun t => (.ret (.str t), s)
   hostObject := fun name =>
     if BoundFunctions.isIdentity name || ["window", "document", "root", "location", "navigator", "performance", "Math.clz32", "intrinsic.Object", "intrinsic.Object.assign",
         "%Promise%", "AbortController", "requestAnimationFrame", "Array.prototype.at"].contains name ||
@@ -212,12 +209,11 @@ def page (origin : String) (deployment : Deployment) : World where
       some { identity := name }
     else ((MessageChannels.identity? name).orElse fun _ => Dom.hostObject name).orElse fun _ => HostErrors.identity? name
   hostTypeof := fun n =>
-    if BoundFunctions.isIdentity n || n.startsWith "callable proxy " || ["intrinsic.Symbol", "intrinsic.Symbol.for", "Proxy", "reportError", "setTimeout", "clearTimeout", "queueMicrotask", "MessageChannel",
-        "%Promise%", "AbortController", "requestAnimationFrame", "Array.prototype.at", "Math.clz32", "Performance.prototype.now", "intrinsic.Object.is", "intrinsic.Object.assign", "Error.captureStackTrace", "Error.isError", "Error.prototype.toString",
-        "get DOMException.prototype.code", "get DOMException.prototype.name", "get DOMException.prototype.message"].contains n || (TypedArrays.Kind.ofName? n).isSome || (CollectionKind.ofIdentity? n).isSome then some "function"
-    else if ["window","document","root","navigator","performance"].contains n || n.startsWith "object proxy " ||
-        ((MessageChannels.identity? n).isSome || (HostErrors.identity? n).isSome) then some "object"
-    else Dom.hostTypeof n
+    (startupRealm.hostTypeof n).orElse fun _ =>
+      if BoundFunctions.isIdentity n || n.startsWith "callable proxy " || n == "Error.captureStackTrace" then some "function"
+      else if n == "root" || n.startsWith "object proxy " ||
+          ((MessageChannels.identity? n).isSome || (HostErrors.identity? n).isSome) then some "object"
+      else Dom.hostTypeof n
   hostInObject := fun n => Dom.canObserveIn n || ["navigator", "clipboard", "HTMLCanvasElement.prototype"].contains n
   hostIn := fun owner key s =>
     if owner == "window" && ["top", "showOpenFilePicker", "ResizeObserver"].contains key then some (true, s)
@@ -429,6 +425,16 @@ private theorem stable {origin deployment ref value} (read : pageRead deployment
     (page origin deployment).StableRead ref value := by
   intro s
   simp [page, read]
+
+theorem page_satisfies_realm (origin : String) (deployment : Deployment) :
+    startupRealm.Satisfied (page origin deployment) := by
+  constructor
+  · intro ref value h
+    exact stable (by simp [pageRead, h])
+  · intro n t h s
+    simp [page, h]
+  · intro n t h
+    simp [page, h]
 
 /-- The evaluated page is among the worlds admitted by the two CLI promises.
 In particular these host reads stay stable across every host continuation. -/

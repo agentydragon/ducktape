@@ -2051,6 +2051,34 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_realm_observations",
+    srcs = ["EsmSplit/CoreJS/RealmObservations.lean"],
+    deps = [":corejs_host_profile"],
+)
+
+lean_library(
+    name = "corejs_ecmascript_realm",
+    srcs = ["EsmSplit/CoreJS/ECMAScriptRealm.lean"],
+    deps = [
+        ":corejs_host_promise",
+        ":corejs_realm_observations",
+        ":corejs_typed_arrays",
+    ],
+)
+
+lean_library(
+    name = "corejs_detached_canvas_image",
+    srcs = ["EsmSplit/CoreJS/DetachedCanvasImage.lean"],
+    deps = [":corejs_value"],
+)
+
+lean_library(
+    name = "corejs_browser_window_realm",
+    srcs = ["EsmSplit/CoreJS/BrowserWindowRealm.lean"],
+    deps = [":corejs_ecmascript_realm"],
+)
+
+lean_library(
     name = "corejs_host_profile",
     srcs = ["EsmSplit/CoreJS/HostProfile.lean"],
     deps = [
