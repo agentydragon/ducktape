@@ -397,6 +397,7 @@ lean_library(
     name = "corejs_cell_footprint_examples",
     testonly = True,
     srcs = ["CoreJSResearch/CellFootprintExamples.lean"],
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_cell_footprint"],
 )
 
@@ -850,6 +851,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_terminal_footprints",
     srcs = ["CoreJSResearch/TerminalFootprints.lean"],
+    module_system = True,
     deps = [
         ":corejs_metadata_cells",
         "//devinfra/js/debundle/lean:local_export_unit",
