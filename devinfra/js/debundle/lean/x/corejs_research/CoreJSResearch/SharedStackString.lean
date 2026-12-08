@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Value
+module
+
+public import EsmSplit.CoreJS.Value
+
+@[expose] public section
 
 /-!
 # A conditional shared-stack-string comparison
@@ -163,3 +167,5 @@ theorem overrideThrows (stack : String) :
     cases impossible
 
 end CoreJS.SharedStackString
+
+end

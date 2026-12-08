@@ -515,6 +515,7 @@ lean_library(
     name = "shared_stack_string_axioms_test_modules",
     testonly = True,
     srcs = ["CoreJSResearch/SharedStackString.lean"],
+    module_system = True,
     visibility = ["//visibility:private"],
     deps = ["//devinfra/js/debundle/lean:corejs_value"],
 )
@@ -565,6 +566,7 @@ lean_library(
     name = "stack_read_boundary_axioms_test_modules",
     testonly = True,
     srcs = ["CoreJSResearch/StackReadBoundary.lean"],
+    module_system = True,
     visibility = ["//visibility:private"],
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],
 )
@@ -1110,6 +1112,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_turn",
     srcs = ["CoreJSResearch/Turn.lean"],
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_value"],
 )
 
