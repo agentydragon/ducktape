@@ -1,3 +1,4 @@
+# OpenAI Platform API key for my account, funded by monthly credits from my ChatGPT subscriptions.
 apiVersion: v1
 kind: Secret
 metadata:
