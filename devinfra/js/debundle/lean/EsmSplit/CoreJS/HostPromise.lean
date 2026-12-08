@@ -315,7 +315,7 @@ private def insert (a : HostPromises) (p : HostPromise) (impliedBy : Option Stri
     for (ref,v) in q.reads do
       if let .binding n := ref then
         if let some t := globals.lookup n then
-          if (v.typeof? identities.lookup).any (· != t) then
+          if (v.typeof? (fun id => identities.lookup id)).any (· != t) then
             throw s!"host promise `{p.id}` contradicts the type of the value read from {n}"
   return { entries }
 
