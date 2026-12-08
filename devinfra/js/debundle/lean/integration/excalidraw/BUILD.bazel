@@ -706,6 +706,7 @@ lean_library(
 executable_test(
     name = "editor_init_page_reads_test",
     src = "EditorInit/PageReadsTest.lean",
+    module_system = True,
     deps = [":editor_init_page_reads"],
 )
 
