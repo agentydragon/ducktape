@@ -91,6 +91,31 @@ source_matches:
     bindings: [getContainingFrame]
 
   - match: |
+      var filterElementsEligibleAsFrameChildren = (elements, frame) => {
+        let otherFrames = new Set, elementsMap = arrayToMap(elements);
+        elements = omitGroupsContainingFrameLikes(elements);
+        for (let element of elements) isFrameLikeElement(element) && element.id !== frame.id && otherFrames.add(element.id);
+        STMT_LIST;
+      };
+    bindings: [filterElementsEligibleAsFrameChildren]
+
+  - match: |
+      var addElementsToFrame = (allElements, elementsToAdd, frame, appState) => {
+        let elementsMap = arrayToMap(allElements), currentFrameChildren = new Map;
+        for (let element of allElements.values()) element.frameId === frame.id && currentFrameChildren.set(element.id, !0);
+        STMT_LIST;
+      };
+    bindings: [addElementsToFrame]
+
+  - match: |
+      var isElementInFrame = (element, elementsMap, appState, options) => {
+        let frame = options?.targetFrame ?? getTargetFrame(element, elementsMap, appState);
+        if (!frame) return !1;
+        STMT_LIST;
+      };
+    bindings: [isElementInFrame]
+
+  - match: |
       var DECLARATORS_BEFORE,
         omitGroupsContainingFrameLikes = (elements, elementsMap) => { let groupIds = new Set(), allElements = elementsMap || elements; STMT_LIST; },
         getTargetFrame = (element, elementsMap, appState) => { STMT_LIST; },
