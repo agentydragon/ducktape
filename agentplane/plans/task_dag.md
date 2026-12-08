@@ -1829,6 +1829,31 @@ or a BuildBuddy route through the box's egress (the Go egress for boxes exists).
 egress proxy as a header substitution, as the staging `claude-ai` Sandboxes' `BUILDBUDDY_POLICY` already does for
 `bazel --config=rbe`; whether boxes get that binding is the operator's call.
 
+### `ACTION_BUILD_BOX_LIFECYCLE` — recover and clean up command boxes
+
+**Unscheduled; operator, 2026-12-07.** Investigate how agents use Action-service command
+boxes for builds and make their lifecycle manageable when commands finish, hang, or the box is
+unschedulable or evicted. Staging had completed and evicted boxes left behind: five exceeded the
+20 GiB `home` emptyDir limit, and two others were pending on scheduler capacity. Command boxes
+are separate from Session Sandboxes and currently live until explicitly disposed; deleting the
+session does not collect them. The operator suspects agents use these boxes for Bazel; verify the
+actual workflow rather than assuming it.
+
+Define and implement appropriate cleanup and recovery, including how agents detect failure, stop
+or dispose wedged boxes, and avoid abandoned boxes after interruption. Disposal must revoke the
+box credential and remove the Pod without touching another incarnation; account for useful work
+and ephemeral data before automatic cleanup. Cover normal completion, eviction, pending and stuck
+work, interrupted callers, and credential cleanup. Coordinate with `BUILD_BOX_BAZEL`, but do not
+make lifecycle cleanup wait for a new Bazel execution route.
+
+### `ACTION_BUILD_BOX_STORAGE` — size storage for build boxes
+
+**Unscheduled; operator, 2026-12-07.** Assess build-box storage needs and whether to raise or
+make configurable the current 20 GiB `home` emptyDir limit. Measure representative build and
+checkout usage, consider node ephemeral-storage capacity and scheduling, and make exhaustion
+visible and recoverable. Choose limits and validate them against the actual agent build workflow;
+coordinate with `ACTION_BUILD_BOX_LIFECYCLE` without treating a larger limit as a cleanup fix.
+
 ## 6. Existing access and lifecycle follow-ups
 
 ### Egress implementation follow-ups
