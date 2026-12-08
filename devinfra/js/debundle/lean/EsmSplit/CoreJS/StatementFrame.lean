@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.IteratorFrame
-import EsmSplit.CoreJS.ObjectFrame
+module
+
+public import EsmSplit.CoreJS.IteratorFrame
+public import EsmSplit.CoreJS.ObjectFrame
+
+@[expose] public section
 
 /-! # Statement reachability frames
 
@@ -485,3 +489,5 @@ theorem execStmt_reachFrame_step {r R cells A n} (away : Away r R A)
     cases execStmt n env body s <;> rfl
 
 end CoreJS
+
+end

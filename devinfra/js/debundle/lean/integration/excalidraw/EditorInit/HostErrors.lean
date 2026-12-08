@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Value
+module
+
+public import EsmSplit.CoreJS.Value
+
+public section
 
 /-! The editor startup replay models ordinary calls to the page's intrinsic
 Error with a single string. Each call supplies a fresh identity and an own
@@ -29,3 +33,5 @@ def read (messages : Array JSString) (owner key : String) : Option WVal := do
   return .prim (.str (← messages[(← index? owner)]?))
 
 end EditorInit.HostErrors
+
+end

@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.DetachedCanvasImage
-import EsmSplit.CoreJS.Value
+module
+
+public import EsmSplit.CoreJS.DetachedCanvasImage
+public import EsmSplit.CoreJS.Value
+
+public section
 
 /-! The DOM observations used by the pinned editor's synchronous startup.
 Each `createElement("div")` allocates a distinct element and style identity.
@@ -95,3 +99,5 @@ where
     (request, {state with canvasImage := next})
 
 end EditorInit.Dom
+
+end

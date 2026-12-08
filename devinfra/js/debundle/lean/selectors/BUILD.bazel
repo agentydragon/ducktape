@@ -34,6 +34,7 @@ lean_library(
 executable_test(
     name = "export_test",
     src = "Selector/ExportTest.lean",
+    module_system = True,
     deps = [
         ":export",
         ":resolution",
@@ -45,6 +46,7 @@ executable_test(
 executable_test(
     name = "resolution_test",
     src = "Selector/ResolutionTest.lean",
+    module_system = True,
     deps = [
         ":globals",
         ":resolution",
@@ -61,6 +63,7 @@ lean_library(
 executable_test(
     name = "deferred_test",
     src = "Selector/DeferredTest.lean",
+    module_system = True,
     deps = [":deferred"],
 )
 
@@ -73,6 +76,7 @@ lean_library(
 executable_test(
     name = "alpha_test",
     src = "Selector/AlphaTest.lean",
+    module_system = True,
     deps = [":alpha"],
 )
 
@@ -85,6 +89,7 @@ lean_library(
 executable_test(
     name = "align_test",
     src = "Selector/AlignTest.lean",
+    module_system = True,
     deps = [":align"],
 )
 
@@ -113,6 +118,7 @@ lean_library(
 executable_test(
     name = "project_test",
     src = "Selector/ProjectTest.lean",
+    module_system = True,
     deps = [
         ":match",
         ":project",
@@ -123,6 +129,7 @@ executable_test(
 executable_test(
     name = "match_test",
     src = "Selector/MatchTest.lean",
+    module_system = True,
     deps = [":match"],
 )
 
@@ -145,6 +152,7 @@ lean_library(
 executable_test(
     name = "source_test",
     src = "Selector/SourceTest.lean",
+    module_system = True,
     deps = [
         ":source",
         "//devinfra/js/debundle/lean/native_js:parser",

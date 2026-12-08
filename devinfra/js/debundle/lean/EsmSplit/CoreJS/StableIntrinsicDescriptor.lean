@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.HostProfile
-import EsmSplit.CoreJS.Move
+module
+
+public import EsmSplit.CoreJS.HostProfile
+public import EsmSplit.CoreJS.Move
+
+@[expose] public section
 
 namespace CoreJS
 
@@ -69,3 +73,5 @@ def readContract (j : Lean.Json) : Except String (HostProfile × List StableIntr
 end StableIntrinsic
 
 end CoreJS
+
+end

@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.InvocationFrame
-import EsmSplit.CoreJS.Iterator
+module
+
+public import EsmSplit.CoreJS.InvocationFrame
+public import EsmSplit.CoreJS.Iterator
+
+@[expose] public section
 
 /-! A suspended synchronous iterator retains its source or its cached next
 method and receiver. All retained values stay in the call's heap envelope. -/
@@ -210,3 +214,5 @@ theorem iteratorValues_reachFrame {r R cells A} (away : Away r R A) (call : Call
     (collectIterator_reachFrame away call framed objectRoot arrayRoot intrinsic fuel)
 
 end CoreJS
+
+end

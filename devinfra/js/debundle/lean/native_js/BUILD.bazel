@@ -6,7 +6,7 @@ package(default_visibility = ["//visibility:private"])
 
 js_binary(
     name = "update_unicode_tables",
-    data = ["//devinfra/js/debundle/lean/translation:parser"],
+    data = ["//devinfra/js/debundle/lean/frontend:parser"],
     entry_point = "unicode_tables.mjs",
 )
 
@@ -15,7 +15,7 @@ js_test(
     data = [
         "NativeJs/RegExp.lean",
         "NativeJs/Unicode.lean",
-        "//devinfra/js/debundle/lean/translation:parser",
+        "//devinfra/js/debundle/lean/frontend:parser",
     ],
     entry_point = "unicode_tables.mjs",
     env = {
@@ -72,6 +72,7 @@ lean_library(
 lean_library(
     name = "resolve",
     srcs = ["NativeJs/Resolve.lean"],
+    module_system = True,
     visibility = ["//devinfra/js/debundle/lean/operations:__pkg__"],
     deps = ["//devinfra/js/debundle/lean:estree_syntax"],
 )
@@ -88,6 +89,7 @@ executable_test(
 lean_library(
     name = "input",
     srcs = ["NativeJs/Input.lean"],
+    module_system = True,
     visibility = [
         "//devinfra/js/debundle/lean:__pkg__",
         "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
@@ -104,6 +106,7 @@ lean_library(
 lean_library(
     name = "constructor_sites",
     srcs = ["NativeJs/ConstructorSites.lean"],
+    module_system = True,
     visibility = [
         "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
         "//devinfra/js/debundle/lean/operations:__pkg__",
@@ -118,6 +121,7 @@ lean_library(
 lean_library(
     name = "main",
     srcs = ["NativeJs/Main.lean"],
+    module_system = True,
     deps = [
         ":constructor_sites",
         ":input",
@@ -152,10 +156,10 @@ js_test(
         ":native_js",
         ":typed_differential",
         "//devinfra/js/debundle/excalidraw:bundle",
+        "//devinfra/js/debundle/lean/frontend:parser",
         "//devinfra/js/debundle/lean/integration/library_splits:native_js_fixtures",
         "//devinfra/js/debundle/lean/operations:native_js_fixtures",
         "//devinfra/js/debundle/lean/translation:native_js_fixtures",
-        "//devinfra/js/debundle/lean/translation:parser",
     ] + glob(["testdata/*.mjs.txt"]),
     entry_point = "differential_test.mjs",
     env = {

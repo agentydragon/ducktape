@@ -45,14 +45,14 @@ The idea: acorn's ESTree goes into Lean as data, and Lean computes the footprint
 same nodes, and the analysis that was my weakest trusted part (including the callback soundness hole in § 1) becomes Lean code that can be tested,
 and later proved.
 
-[`dump_ast.mjs`](../translation/dump_ast.mjs) writes ESTree as JSON, with an independent oracle (`eslint-scope`) for each statement's free variables.
+[`dump_ast.mjs`](../frontend/dump_ast.mjs) writes ESTree as JSON, with an independent oracle (`eslint-scope`) for each statement's free variables.
 Lean treats each declarator in a top-level `var`, `let` or `const` list as a separate unit, so a spec can place them apart.
 
-Run the dumper through Bazel from the repository root, or use Node after the [standalone translation setup](../translation/README.md#run-it).
+Run the dumper through Bazel from the repository root, or use Node after the [standalone frontend setup](../frontend/README.md).
 
 ```sh
-bb run //devinfra/js/debundle/lean/translation:dump_ast -- /path/to/bundle.mjs > bundle.json
-node devinfra/js/debundle/lean/translation/dump_ast.mjs /path/to/bundle.mjs > bundle.json
+bb run //devinfra/js/debundle/lean/frontend:dump_ast -- /path/to/bundle.mjs > bundle.json
+node devinfra/js/debundle/lean/frontend/dump_ast.mjs /path/to/bundle.mjs > bundle.json
 ```
 
 [`Lower.lean`](../EsmSplit/Lower.lean) (306 lines) reads it as `Lean.Json`, which is untyped, so **every** node type of JavaScript is representable.
@@ -290,7 +290,7 @@ structure World where
 
 - Every top-level statement of a program carries an _identity_, a number no other statement of the program has. The statement with identity `i` owns region `i + 1`. Its bindings and, for a function declaration, its function are made there when the program is linked, and what it allocates when it runs goes there too.
 - So where a statement allocates depends on its identity and on nothing else: not on its module, and not on what ran before it. Two statements that only allocate end in equal states in either order, with no renaming of addresses.
-- A program that is split into modules keeps the identities of its statements. The front end numbers the top-level statements of a file as [`translation/annotated_estree.mjs`](../translation/annotated_estree.mjs) numbers a bundle's (a declaration list counts once for each name), and takes other numbers for a file when told: `split_diagnostic … --plan` writes, for each module, the bundle statements it holds.
+- A program that is split into modules keeps the identities of its statements. The front end numbers the top-level statements of a file as [`frontend/annotated_estree.mjs`](../frontend/annotated_estree.mjs) numbers a bundle's (a declaration list counts once for each name), and takes other numbers for a file when told: `split_diagnostic … --plan` writes, for each module, the bundle statements it holds.
 - A closure keeps only the bindings of the names its code can mean (`Env.capture` of `Func.closes`, the free names of the function). So two scopes that give those names the same bindings give the same closure, and a function made in a module of a split is the object it is in the bundle.
 - Linking visits the statements of all modules in the order of their identities, not module by module. No program code runs while a program is linked, so that order cannot be observed, and it makes the state after linking independent of how the statements are divided into modules.
 
@@ -387,7 +387,7 @@ theorem moves_preserve (hvalid : EsmSplit.Valid B S P) (hfp : FootprintsOfSyntax
 - _Only normal endings._ The theorem says nothing about a run that throws or reaches unknown code. That is why it needs no invariant that an allocating expression never ends `unknown`: a run that ends normally ran every statement to its end.
 - _Class boundary:_ fixed-string-key classes may have deferred instance fields and allocation-only static initializers. The proof tracks static initializers' eager binding reads; static blocks, effectful initializers and heritage remain outside `Expr.allocOnly`.
 
-`corejs --lowering-census bundle.json [--host-contract contract.json]` reports every executable unit refused by concrete linked lowering, including units that structural mode can retain as opaque. The annotated ESTree is produced by `translation:dump_ast`. The default profile is `empty`; select `ecmascript` or `browser-page` with a contract such as `{"profile":"ecmascript"}`. Refusals include the unit ordinal and its first reason. The census does not link providers or certify a split; callable bodies may be deferred opaque code. [Public corpus results](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md#one-lowering-in-lean).
+`corejs --lowering-census bundle.json [--host-contract contract.json]` reports every executable unit refused by concrete linked lowering, including units that structural mode can retain as opaque. The annotated ESTree is produced by `frontend:dump_ast`. The default profile is `empty`; select `ecmascript` or `browser-page` with a contract such as `{"profile":"ecmascript"}`. Refusals include the unit ordinal and its first reason. The census does not link providers or certify a split; callable bodies may be deferred opaque code. [Public corpus results](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md#one-lowering-in-lean).
 
 `ordered_plan_move_census --moves program.json [footprints.jsonl]` counts, per statement, what `MayMove` can move. On the large bundle (9,707 units) 3,136 are inert (764 in the model's syntax, 2,372 opaque function declarations: async, generator, or destructuring parameters) and 3,606 only allocate (2,921 declarations in the model's syntax, 685 opaque declarations of a function or an arrow): 6,742, 69% of the units. The other 2,579 opaque units run code: 1,333 declarations that call a function or construct, 607 expression statements, 421 classes and 218 other declarations. Against the footprints of `lower` without P3 (one line per identity), the analysis calls none of the 6,742 an effect and lists every name the allocating ones read; it describes all 3,606 as writing their names, which is more than is proved, not wrong.
 

@@ -237,7 +237,7 @@ private theorem enterFactory (closed : Env) (display : DisplayName) (param : Nam
       (newCell ⟨some (.obj a), true⟩ >>= fun c => pure { closed with vars := (param, c) :: closed.vars }) := by
   simp [factory, enterFunction, enterBlock, strictArgumentsBindings, newTargetBindings,
     parameterBindings, fixedParameterBindings, declare, varNamesOf, Stmt.varNames, lexDecls,
-    funDecls, newCells, pure_bind, bind_assoc, Func.kind, Func.params, Func.body, FuncKind.isArrow]
+    funDecls, newCells, pure_bind, Func.kind, Func.params, Func.body, FuncKind.isArrow]
 
 /-- The actual empty ordinary literal and self-read call reduce to the exact
 local replay once the linked self cell and the named prototype descriptors

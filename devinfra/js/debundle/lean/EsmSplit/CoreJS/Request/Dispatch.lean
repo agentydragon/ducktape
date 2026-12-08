@@ -1,7 +1,11 @@
-import EsmSplit.CoreJS.ExpressionFrame
-import EsmSplit.CoreJS.InvocationFrame
-import EsmSplit.CoreJS.IteratorFrame
-import EsmSplit.CoreJS.Request.Allocation
+module
+
+public import EsmSplit.CoreJS.ExpressionFrame
+public import EsmSplit.CoreJS.InvocationFrame
+public import EsmSplit.CoreJS.IteratorFrame
+public import EsmSplit.CoreJS.Request.Allocation
+
+@[expose] public section
 
 /-! Frame the CoreJS primitive operations and every request the opaque world can issue. -/
 
@@ -536,3 +540,5 @@ theorem perform_reachFrame {r R cells A} (away : Away r R A)
   | unknown why => exact reachFrame_unknown r R cells _ _ _
 
 end CoreJS
+
+end

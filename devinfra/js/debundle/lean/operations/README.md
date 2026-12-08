@@ -1561,8 +1561,7 @@ CoreJS reads such a `name` from the display table (`State.display`), and every
 certificate holds under every table. A rename therefore changes the `name`
 in the model as in JavaScript: the guarantee compares the output with the
 input under the output's display table. It equals the input as spelled only
-if the input does not depend on those names (`DisplayIndependent`,
-`PresentationDesign.lean`). The
+if the input does not depend on those names. The
 [named rename fixture](fixtures/rename_named/) renames a function, a class, an
 arrow and an assigned function; its consumer sees the new `name`s. A
 function's source text shows the new spelling, like a rewritten `import()`

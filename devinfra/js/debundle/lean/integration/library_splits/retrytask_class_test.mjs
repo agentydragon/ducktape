@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { acorn } from "../../translation/parser.mjs";
+import { acorn } from "../../frontend/parser.mjs";
 
 const input = path.resolve(process.argv[2], "dist/retrier.js");
 const inputBytes = readFileSync(input);

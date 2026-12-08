@@ -1,5 +1,9 @@
+module
+
 import EsmSplit.MetadataImports
 import EsmSplit.Split
+
+public section
 
 open EsmSplit EsmSplit.MetadataImports
 set_option maxRecDepth 16000
@@ -66,3 +70,5 @@ def main : IO Unit := do
         throw (IO.userError s!"{name} was not imported from {owner}")
     unless decide (plan.declaredIn bundle "reader0" ≠ .declared "consumer1.mjs") do
       throw (IO.userError "wrong source owner was accepted")
+
+end

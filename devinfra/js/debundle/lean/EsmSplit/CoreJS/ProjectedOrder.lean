@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.LinkedBehavior
-import EsmSplit.CoreJS.Split
-import EsmSplit.Split
+module
+
+public import EsmSplit.CoreJS.LinkedBehavior
+public import EsmSplit.CoreJS.Split
+public import EsmSplit.Split
+
+@[expose] public section
 
 /-! A plan can retain terminal non-executable source units while the actual
 CoreJS construction omits them from module bodies. The projection here keeps
@@ -260,3 +264,5 @@ theorem run_same {ss : List Stmt} {B : EsmSplit.Bundle} {P : EsmSplit.Plan}
   CoreJS.run_same (holds_statements coverage).1 (holds_statements coverage).2 scopes fuel
 
 end CoreJS.ProjectedOrder
+
+end

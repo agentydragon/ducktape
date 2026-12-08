@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.Value
-import Lean.Data.Json
+module
+
+public import EsmSplit.CoreJS.Value
+public import Lean.Data.Json
+
+public section
 
 open CoreJS
 
@@ -115,3 +119,5 @@ def listenerCall (boundIdentities : List String) (remove : Bool) (receiver : WVa
     return finish remove {listener with capture := b} events
 
 end EditorInit
+
+end

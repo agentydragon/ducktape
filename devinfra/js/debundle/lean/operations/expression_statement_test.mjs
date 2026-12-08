@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { dump } from "../translation/parser.mjs";
+import { dump } from "../frontend/parser.mjs";
 
 function split(source, operations, out, expectedExit) {
   const run = spawnSync(process.env.OPERATIONS, [source, operations, out], { encoding: "utf8" });

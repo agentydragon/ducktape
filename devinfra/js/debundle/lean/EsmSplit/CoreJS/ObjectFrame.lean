@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.InvocationFrame
-import EsmSplit.CoreJS.Request.Allocation
+module
+
+public import EsmSplit.CoreJS.InvocationFrame
+public import EsmSplit.CoreJS.Request.Allocation
+
+@[expose] public section
 
 /-! Reachability frames for object, array and class literals. -/
 
@@ -527,3 +531,5 @@ theorem evalDerived_reachFrame_step {r R cells A n} (away : Away r R A)
   exact reachFrame_staticInitializers away _ (fun e => eval _ e staticEnv) c hc _
 
 end CoreJS
+
+end

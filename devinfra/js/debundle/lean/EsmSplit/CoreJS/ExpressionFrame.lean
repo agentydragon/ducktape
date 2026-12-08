@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.InvocationFrame
+module
+
+public import EsmSplit.CoreJS.InvocationFrame
+
+@[expose] public section
 
 /-! Frame the expression evaluator's cases, given frames for its smaller evaluations and calls. -/
 
@@ -379,3 +383,5 @@ theorem evalExpr_reachFrame_step {r R cells A n} (away : Away r R A) (env : Env)
   | seq a b => exact (eval a).bind fun _ _ => eval b
 
 end CoreJS
+
+end

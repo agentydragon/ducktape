@@ -51,7 +51,7 @@ theorem settle_frame {s t : State W} {promise : Addr} {result : PromiseSlot} {v 
       | some
         current =>
         cases current <;> cases result <;>
-          simp [settle, getObj, found, M.bind_apply, ordinary, slot, modifyObj, unknown, pureResult] at done
+          simp [settle, getObj, found, M.bind_apply, ordinary, slot, unknown] at done
         all_goals
           rcases done with ⟨rfl, rfl⟩
           exact ⟨rfl, fun a ha => objAt_modify s promise _ a ha, rfl, rfl, rfl, rfl⟩

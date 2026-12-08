@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.QuietAhead
+module
+
+public import EsmSplit.CoreJS.QuietAhead
+
+@[expose] public section
 
 /-! A moved unit must complete normally where it now runs, not merely avoid a
 throw: otherwise a crossed unit's exception would be lost. Completion rules
@@ -1237,3 +1241,5 @@ theorem initClosures_completes (code : Nat) (cells : List (Option Addr)) (env : 
   | [], _ :: _, _, _, hlen, _, _ | _ :: _, [], _, _, hlen, _, _ => by simp at hlen
 
 end CoreJS
+
+end

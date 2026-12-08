@@ -1,9 +1,13 @@
-import EsmSplit.CoreJS.DeploymentPlacement
-import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.CoreJS.PrimitiveRhs
-import EsmSplit.CoreJS.SingleModule
-import EsmSplit.CoreJS.SyntaxMatch
-import EsmSplit.Split
+module
+
+public import EsmSplit.CoreJS.DeploymentPlacement
+public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.PrimitiveRhs
+public import EsmSplit.CoreJS.SingleModule
+public import EsmSplit.CoreJS.SyntaxMatch
+public import EsmSplit.Split
+
+@[expose] public section
 
 /-! Construct a CoreJS split for an order-preserving placement of simple
 declarations. The caller supplies the original program and authored spec. -/
@@ -12,15 +16,15 @@ namespace CoreJS.OrderPreservingSplit
 
 open LinkedBehavior
 
-private def simpleValue : Expr → Bool
+def simpleValue : Expr → Bool
   | .undef | .null | .bool _ | .num _ | .str _ | .var _ => true
   | _ => false
 
-private def initializedValue : Expr → Bool
+def initializedValue : Expr → Bool
   | .undef => false
   | _ => true
 
-private def supportedUnit : Stmt → Bool
+def supportedUnit : Stmt → Bool
   | .funDecl (.mk _ .normal false [] [.ret value]) => simpleValue value
   | .decl .const _ (.call (.var _) []) => true
   | .decl .const _ value => (PrimitiveRhs.check (fun _ => true) value).isSome
@@ -43,7 +47,7 @@ def summarize (source : Program) : EsmSplit.Bundle :=
   | [m] => m.body.map fun (_, stmt) => summarizeStmt m.exports stmt
   | _ => []
 
-private def placementOf (bundle : EsmSplit.Bundle) (spec : EsmSplit.Spec) : List UnitPlacement :=
+def placementOf (bundle : EsmSplit.Bundle) (spec : EsmSplit.Spec) : List UnitPlacement :=
   (spec.picked bundle).flatMap fun (owner, units) => units.map (·, owner)
 
 /-- Resolve selectors against source units to obtain the requested owners. -/
@@ -74,7 +78,7 @@ structure Construction (source : Program) (spec : EsmSplit.Spec) (requested : Gu
   planned : plan = makePlan bundle
   constructed : program = splitProgram (sourceStatements source) bundle plan
 
-private theorem forRequest {source output : Program} (requested : Guarantee)
+theorem forRequest {source output : Program} (requested : Guarantee)
     (runs : ∀ w display n, runProgram w display n source = runProgram w display n output) :
     ScheduleEquivalent requested (fun _ => True) source output := by
   cases requested with
@@ -178,3 +182,5 @@ theorem checkOutput_sound {source spec requested decoded}
   same ▸ checked.sound
 
 end CoreJS.OrderPreservingSplit
+
+end

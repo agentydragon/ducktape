@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import { acorn } from "../translation/parser.mjs";
+import { acorn } from "../frontend/parser.mjs";
 
 // Acorn owns the Unicode version; keep ECMAScript's ZWNJ/ZWJ handling in Lean.
 function ranges(predicate) {
