@@ -10,20 +10,20 @@ const config = path.join(import.meta.dirname, "fixtures/resolved/config.yaml");
 const modules = path.join(import.meta.dirname, "fixtures/resolved/modules");
 const tmp = process.env.TEST_TMPDIR;
 
-function run(name, flags = [], entry = source, spec = config, moduleRoot = modules, selectorFlags = []) {
+function run(name, { flags = [], selectorFlags = [] } = {}) {
   const out = path.join(tmp, name);
   const result = spawnSync(
     process.env.OPERATIONS,
     [
       ...flags,
       "--spec-config",
-      spec,
+      config,
       "--modules-root",
-      moduleRoot,
+      modules,
       "--chunk",
       "main=main.js",
       ...selectorFlags,
-      entry,
+      source,
       out,
     ],
     { encoding: "utf8" }
@@ -82,7 +82,7 @@ test("authored selectors resolve in Lean and preserve the input module's behavio
 });
 
 test("authored keep-going publishes accepted moves and reports a refused rename", () => {
-  const { out, status, verdict } = run("keep-going", ["--keep-going"]);
+  const { out, status, verdict } = run("keep-going", { flags: ["--keep-going"] });
   assert.equal(status, 2, JSON.stringify(verdict));
   assert.equal(verdict.status, "partial");
   assert.deepEqual(
@@ -96,22 +96,22 @@ test("authored keep-going publishes accepted moves and reports a refused rename"
 
 test("sequential authored steps publish the same modules as one batch", () => {
   const batch = run("batch");
-  const sequential = run("sequential", [], source, config, modules, ["--sequential"]);
+  const sequential = run("sequential", { selectorFlags: ["--sequential"] });
   assert.equal(batch.status, 0, JSON.stringify(batch.verdict));
   assert.equal(sequential.status, 0, JSON.stringify(sequential.verdict));
   assert.deepEqual(tree(sequential.out), tree(batch.out));
 });
 
-test("an excluded authored owner stays in the chunk", () => {
-  const { status, verdict } = run("excluded", [], source, config, modules, ["--exclude", "main::geometry/area"]);
-  assert.equal(status, 0, JSON.stringify(verdict));
+test("a move that needs an excluded authored owner is refused", () => {
+  const { out, status, verdict } = run("excluded", { selectorFlags: ["--exclude", "main::geometry/area"] });
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.equal(verdict.status, "rejected");
+  assert.equal(verdict.refusal.primaryCause, "excluded-dependency");
   assert.deepEqual(
-    verdict.moves.map(({ owner, importOrder }) => [owner, importOrder]),
-    [
-      ["geometry/size", []],
-      ["text/describe", ["main.js"]],
-    ]
+    verdict.refusal.missingDependencies.map(({ owner, readerOwner, status }) => [owner, readerOwner, status]),
+    [["geometry/area", "text/describe", "excluded"]]
   );
+  assert.equal(existsSync(out), false);
 });
 
 test("authored chunk imports preserve provider order and refuse missing or reordered providers", async () => {
