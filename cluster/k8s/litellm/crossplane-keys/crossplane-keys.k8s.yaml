@@ -457,6 +457,10 @@ spec:
       - chatgpt-sub/oai-responses/gpt-6-luna
       - chatgpt-sub/oai-responses/gpt-6.2-sol
       - chatgpt-sub/oai-responses/gpt-6.1-terra
+      - openai/oai-responses/gpt-6.2-astra
+      - openai/oai-responses/gpt-6.2-sol
+      - openai/oai-responses/gpt-6.1-terra
+      - openai/oai-responses/gpt-6-luna
       - anthropic-max20/ant-messages/claude-opus-5-5
       - anthropic-max20/ant-messages/claude-sonnet-5-5
       - anthropic-max20/ant-messages/claude-fable-5-2

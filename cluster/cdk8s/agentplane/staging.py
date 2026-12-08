@@ -103,7 +103,7 @@ from cluster.cdk8s.agentplane.actions_staging_policies import (
 from cluster.cdk8s.agentplane.app_settings import runtime_catalog
 from cluster.cdk8s.agentplane.chart import environment_chart
 from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
-from cluster.cdk8s.agentplane.codex_models import codex_auto_compact_tokens
+from cluster.cdk8s.agentplane.codex_models import OPENAI_API_AUTO_COMPACT_TOKENS, codex_auto_compact_tokens
 from cluster.cdk8s.agentplane.database import DbProps
 from cluster.cdk8s.agentplane.egress_credentials import (
     EXTERNAL_CREDS_STORE,
@@ -193,8 +193,10 @@ _GOOGLE_MCP_ORIGIN = f"http://{google_mcp.SERVICE.authority}"
 _MCP_CLIENT_METADATA_URL = f"https://{_ACTIONS_HOSTNAME}/oauth/client-metadata.json"
 
 
-# Official OpenAI routes use Responses Lite and freeform Code mode.
-# New third-party coding routes use standard Responses with JSON exec.
+# ChatGPT-subscription Codex routes use Responses Lite and freeform Code mode.
+# Direct OpenAI API routes use Responses Lite for remote compaction, while preserving
+# the OpenAI API's JSON exec and reasoning-effort contract. Other third-party routes
+# use standard Responses with JSON exec.
 _LITE_RESPONSES = ResponsesConfig(dialect="lite")
 _STANDARD_RESPONSES = ResponsesConfig(dialect="standard")
 _ANTHROPIC_MESSAGES = AnthropicMessagesConfig(
@@ -488,8 +490,10 @@ def _anthropic_auto_compact_tokens(route: Route) -> int:
 
 def environment(*, identity_catalog: bool) -> Environment:
     """Build staging with the selected policy catalog for both app and orchestration presets."""
-    openai_compaction_tokens = codex_auto_compact_tokens(
-        [route for route in STAGING_APP_MODELS.central_sampler if route.upstream.provider is Provider.CHATGPT]
+    # Subscription routes follow Codex's pinned route metadata. Direct API routes
+    # use OpenAI's published input budget in _OPENAI_API_AUTO_COMPACT_TOKENS above.
+    subscription_compaction_tokens = codex_auto_compact_tokens(
+        [route for route in STAGING_APP_MODELS.central_sampler if route.upstream.provider == Provider.CHATGPT]
     )
     app_origin = f"https://{_HOSTNAME}"
     oidc_issuer = f"{_AUTHENTIK}/application/o/agentplane-staging/"
@@ -571,11 +575,18 @@ def environment(*, identity_catalog: bool) -> Environment:
                         provider_model=route.id,
                         response_header_timeout_seconds=360 if route == TABBYAPI_QWEN_STOCK else None,
                         api="responses",
-                        auto_compact_tokens=openai_compaction_tokens.get(route),
+                        auto_compact_tokens=(
+                            OPENAI_API_AUTO_COMPACT_TOKENS
+                            if route.upstream.provider == Provider.OPENAI
+                            else subscription_compaction_tokens.get(route)
+                        ),
                         responses=(
-                            _LITE_RESPONSES if route.upstream.provider == Provider.CHATGPT else _STANDARD_RESPONSES
+                            _LITE_RESPONSES
+                            if route.upstream.provider in (Provider.CHATGPT, Provider.OPENAI)
+                            else _STANDARD_RESPONSES
                         ),
                         exec_encoding="freeform" if route.upstream.provider == Provider.CHATGPT else "json",
+                        # Keep direct API `none` only where route metadata declares it; empty means no effort.
                         reasoning_efforts={"", *route.reasoning_efforts},
                     )
                 )
@@ -618,6 +629,8 @@ def environment(*, identity_catalog: bool) -> Environment:
                 "anthropic-api-claude5": [route.id for route in ANTHROPIC_API_ROUTES],
                 # Flash and Flash Lite recalled the assistant's call sign in both directions on the Responses bridge.
                 "antigravity-gemini-flash": [ANTIGRAVITY_GEMINI_FLASH.id, ANTIGRAVITY_GEMINI_FLASH_LITE.id],
+                # Direct OpenAI routes were individually probed across Lite compaction, but not
+                # against each other. Keep their account-backed histories out of this subscription group.
                 # Sol recalled a marker from Terra's opaque Responses Lite compaction item on the subscription endpoint.
                 "chatgpt-sub-gpt6": [route.id for route in GPT6_RESPONSES_ROUTES],
                 # The three Flash Next variants share the Qwen chat template and the sampler's text-summary format.

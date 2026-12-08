@@ -33,9 +33,10 @@ from cluster.cdk8s.agentplane import (
     staging,
     workload_tls,
 )
+from cluster.cdk8s.agentplane.codex_models import codex_auto_compact_tokens
 from cluster.cdk8s.agentplane.model_selections import STAGING_APP_MODELS, chat_completions_id
 from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
-from model_catalog.catalog import Provider, TokenLimits
+from model_catalog.catalog import OPENAI_API_ROUTES, Provider, TokenLimits
 
 
 def _admits(policy: dict[str, Any], *, source: str, port: int) -> bool:
@@ -258,6 +259,10 @@ def test_staging_picker_and_presets_offer_models_the_harness_can_run() -> None:
 def test_staging_sampler_routes_use_the_provider_protocol() -> None:
     assert staging.ENV.central_sampler is not None
     models = staging.ENV.central_sampler.models
+    compact_routes = [
+        route for route in STAGING_APP_MODELS.central_sampler if route.upstream.provider == Provider.CHATGPT
+    ]
+    compact_thresholds = codex_auto_compact_tokens(compact_routes)
     for route in STAGING_APP_MODELS.central_sampler_chat:
         model = models[chat_completions_id(route, STAGING_APP_MODELS.central_sampler)]
         assert (model.api, model.provider_model, model.connection) == ("chat_completions", route.id, "llm-ingress")
@@ -277,10 +282,20 @@ def test_staging_sampler_routes_use_the_provider_protocol() -> None:
             assert model.responses is not None
             if route.upstream.provider == Provider.CHATGPT:
                 assert (model.responses.dialect, model.exec_encoding) == ("lite", "freeform")
-                assert model.auto_compact_tokens is not None
+                assert model.auto_compact_tokens == compact_thresholds[route]
+            elif route.upstream.provider == Provider.OPENAI:
+                assert (model.responses.dialect, model.exec_encoding) == ("lite", "json")
+                assert model.auto_compact_tokens == 829_800
+                assert model.reasoning_efforts == {"", *route.reasoning_efforts}
             else:
                 assert (model.responses.dialect, model.exec_encoding) == ("standard", "json")
                 assert model.auto_compact_tokens is None
+    assert {route for route in STAGING_APP_MODELS.central_sampler if route.upstream.provider is Provider.OPENAI} == set(
+        OPENAI_API_ROUTES
+    )
+    openai_ids = {route.id for route in OPENAI_API_ROUTES}
+    compatibility_groups = staging.ENV.central_sampler.context_compatibility_groups
+    assert all(openai_ids.isdisjoint(members) for members in compatibility_groups.values())
 
 
 if __name__ == "__main__":

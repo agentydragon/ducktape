@@ -19,6 +19,7 @@ resources:
   - github-agentydragon.sops.yaml
   - groq.sops.yaml
   - mistral.sops.yaml
+  - openai.sops.yaml
   - openclaw-telegram-bot-token.sops.yaml
   - sfpl-credentials.sops.yaml
   - tana-agentydragon-gmail-com-account-pat.sops.yaml

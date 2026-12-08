@@ -52,6 +52,7 @@ class Provider(StrEnum):
     # Avoid LiteLLM's built-in `chatgpt` provider: alias preprocessing can start
     # interactive login and block the event loop before configured route resolution.
     CHATGPT = "chatgpt-sub"
+    OPENAI = "openai"
     ANTHROPIC_API = "anthropic-api"
     ANTHROPIC_MAX20 = "anthropic-max20"
     ANTIGRAVITY = "antigravity"
@@ -227,6 +228,7 @@ _ANTHROPIC_5_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 # 5 efforts returned HTTP 200, completed, the requested model, and "OK" to a tiny
 # prompt. A bogus effort sent first returned HTTP 400 with invalid_value.
 _CODEX_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+_OPENAI_API_EFFORTS = ("none", *_CODEX_EFFORTS)
 _ANTIGRAVITY_GEMINI_EFFORTS = ("minimal", "low", "medium", "high")
 
 # ChatGPT/Codex-subscription models behind CLIProxyAPI, exposed on both wire surfaces
@@ -612,6 +614,37 @@ GPT6_2_SOL_RESPONSES = Route(GPT_6_2_SOL, CHATGPT_RESPONSES, publish_limits=True
 GPT6_1_TERRA_RESPONSES = Route(GPT_6_1_TERRA, CHATGPT_RESPONSES, publish_limits=True, reasoning_efforts=_CODEX_EFFORTS)
 GPT6_RESPONSES_ROUTES = (GPT6_2_ASTRA_RESPONSES, GPT6_LUNA_RESPONSES, GPT6_2_SOL_RESPONSES, GPT6_1_TERRA_RESPONSES)
 CHATGPT_RESPONSES_ROUTES = (GPT6_2_ASTRA_RESPONSES, GPT6_2_SOL_RESPONSES, GPT6_LUNA_RESPONSES, GPT6_1_TERRA_RESPONSES)
+OPENAI_RESPONSES = Upstream(Provider.OPENAI, "openai", "responses", supports_function_calling=True)
+
+# Direct OpenAI API routes are separate served identities from the matching
+# ChatGPT-subscription routes above. The API model pages publish 922K max input and
+# 128K max output for GPT-6.2 Astra and Sol. They list only the 1.05M overall context
+# window and 128K output ceiling for Terra and Luna, so their input limits remain
+# unset rather than inheriting the subscription gateway's different declarations.
+# Sources checked 2026-12-08:
+# https://developers.openai.com/api/docs/models/gpt-6.2-astra
+# https://developers.openai.com/api/docs/models/gpt-6.2-sol
+# https://developers.openai.com/api/docs/models/gpt-6.1-terra
+# https://developers.openai.com/api/docs/models/gpt-6-luna
+_OPENAI_GPT62_LIMITS = TokenLimits(max_input_tokens=922_000, max_output_tokens=128_000)
+_OPENAI_GPT62_ASTRA = Model("gpt-6.2-astra", "GPT-6.2 Astra", limits=_OPENAI_GPT62_LIMITS, reasoning=True)
+_OPENAI_GPT62_SOL = Model("gpt-6.2-sol", "GPT-6.2 Sol", limits=_OPENAI_GPT62_LIMITS, reasoning=True)
+_OPENAI_GPT61_TERRA = Model("gpt-6.1-terra", "GPT-6.1 Terra", reasoning=True)
+_OPENAI_GPT6_LUNA = Model("gpt-6-luna", "GPT-6 Luna", reasoning=True)
+GPT6_2_ASTRA_OPENAI_RESPONSES = Route(
+    _OPENAI_GPT62_ASTRA, OPENAI_RESPONSES, publish_limits=True, reasoning_efforts=_CODEX_EFFORTS
+)
+GPT6_2_SOL_OPENAI_RESPONSES = Route(
+    _OPENAI_GPT62_SOL, OPENAI_RESPONSES, publish_limits=True, reasoning_efforts=_CODEX_EFFORTS
+)
+GPT6_1_TERRA_OPENAI_RESPONSES = Route(_OPENAI_GPT61_TERRA, OPENAI_RESPONSES, reasoning_efforts=_OPENAI_API_EFFORTS)
+GPT6_LUNA_OPENAI_RESPONSES = Route(_OPENAI_GPT6_LUNA, OPENAI_RESPONSES, reasoning_efforts=_OPENAI_API_EFFORTS)
+OPENAI_API_ROUTES = (
+    GPT6_2_ASTRA_OPENAI_RESPONSES,
+    GPT6_2_SOL_OPENAI_RESPONSES,
+    GPT6_1_TERRA_OPENAI_RESPONSES,
+    GPT6_LUNA_OPENAI_RESPONSES,
+)
 ANTHROPIC_SUBSCRIPTION = Upstream(Provider.ANTHROPIC_MAX20, "anthropic", "messages", supports_function_calling=True)
 OPUS_SUBSCRIPTION = Route(
     _SUBSCRIPTION_OPUS, ANTHROPIC_SUBSCRIPTION, publish_limits=True, reasoning_efforts=_ANTHROPIC_EFFORTS
@@ -771,6 +804,7 @@ SERVED_ROUTES: tuple[Route | RouteAlias, ...] = (
     # *TANA_ROUTES,
     *CHATGPT_MESSAGES_ROUTES,
     *CHATGPT_RESPONSES_ROUTES,
+    *OPENAI_API_ROUTES,
     *ANTHROPIC_SUBSCRIPTION_ROUTES,
     *ANTHROPIC_API_ROUTES,
     *ANTIGRAVITY_ROUTES,
