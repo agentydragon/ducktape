@@ -44,9 +44,13 @@ def callFnTurn (fuel : Nat) (callee this : Val) (args : List Val) : TurnM W Val 
   match fuel with
   | 0 => TurnM.lift outOfFuel
   | n + 1 =>
-    dispatchCall TurnM.lift
-      (fun f closed r argv => TurnM.lift (runLocalCall (execStmts n) f closed r argv))
-      (fun code cells told => TurnM.lift (converse n code cells told)) callee this args
+    match callee with
+    | .host IntrinsicName.objectDefineProperties =>
+      TurnM.lift (prim (callFn n) .defineProperties args)
+    | _ =>
+      dispatchCall TurnM.lift
+        (fun f closed r argv => TurnM.lift (runLocalCall (execStmts n) f closed r argv))
+        (fun code cells told => TurnM.lift (converse n code cells told)) callee this args
 
 /-- Full same-fuel overlap, including any changes to the heap, cells, host,
 output and handed-out identities. Existing jobs survive every stateful outcome. -/
@@ -57,7 +61,16 @@ theorem callFnTurn_overlap (fuel : Nat) (callee this : Val) (args : List Val) :
   | zero =>
     rw [callFn]; rfl
   | succ n =>
-    rw [callFn]; exact dispatchCall_lift _ _ _ _ _
+    cases callee with
+    | host name =>
+      by_cases special : name = IntrinsicName.objectDefineProperties
+      · subst name
+        simp [callFnTurn, callFn]
+      · simp [callFnTurn, callFn, special]
+        exact dispatchCall_lift _ _ _ _ _
+    | _ =>
+      simp only [callFnTurn, callFn]
+      exact dispatchCall_lift _ _ _ _ _
 
 /-- Ordinary callee and argument evaluation hand their current turn to the
 resolved call. In particular, callee expressions, aliases and nested

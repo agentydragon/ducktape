@@ -196,6 +196,7 @@ def main : IO Unit := do
       [("ecmascript", none), (StableIntrinsic.standardMathPI.id, some "ecmascript"),
         (StableIntrinsic.unreplacedSymbol.id, some "ecmascript"),
         ("Object.defineProperty", some "ecmascript"),
+        ("Object.defineProperties", some "ecmascript"),
         ("unreplaced-Map", some "ecmascript"), ("unreplaced-Set", some "ecmascript"),
         ("unreplaced-WeakMap", some "ecmascript"),
         ("unreplaced-WeakSet", some "ecmascript")])
@@ -210,7 +211,9 @@ def main : IO Unit := do
   let some both := (base.add (.importMetaAbsent "env")).toOption | throw (IO.userError "independent promise refused")
   require (both.given == [.ecmascript, .importMetaAbsent "env"]) "independent promises compose"
   require (HostPromise.importMetaAbsentKeys both.given == ["env"]) "absent keys"
-  require (HostPromise.intrinsics both.given == [.standardMathPI, .unreplacedSymbol, .objectDefineProperty]) "implied intrinsics"
+  require (HostPromise.intrinsics both.given ==
+      [.standardMathPI, .unreplacedSymbol, .objectDefineProperty, .objectDefineProperties])
+    "implied intrinsics"
   require ((HostPromise.ofId "Math.E").toOption.isNone) "unknown promise"
   require ((HostPromise.ofId StableIntrinsic.standardMathPI.id).toOption.isNone) "an implied fact is not a promise"
   require ((HostPromise.ofId StableIntrinsic.unreplacedSymbol.id).toOption.isNone) "unreplaced-Symbol is not a promise"
@@ -219,6 +222,8 @@ def main : IO Unit := do
   require ((HostPromise.ofId rootKey.id).toOption == some rootKey) "an absence promise preserves its exact key"
   require ((HostPromise.ofId StableIntrinsic.objectDefineProperty.id).toOption.isNone)
     "the native defineProperty read is derived from ecmascript"
+  require ((HostPromise.ofId StableIntrinsic.objectDefineProperties.id).toOption.isNone)
+    "the native defineProperties read is derived from ecmascript"
   -- A test-only descriptor reading the binding `WeakMap` as another host value.
   let otherWeakMap : StableIntrinsic := ⟨"test-other-WeakMap", "WeakMap", "test.otherWeakMap", "size", .undef⟩
   refuses (base.add (.intrinsic otherWeakMap)) "contradicts `ecmascript`" "a binding fact contradiction"

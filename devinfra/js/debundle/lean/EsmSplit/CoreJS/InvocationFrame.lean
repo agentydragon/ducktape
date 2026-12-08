@@ -236,6 +236,10 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
       ∀ code inner told,
         (∀ a, some a ∈ inner → A (.cell a)) →
           ReachFrame G r R inner A (SafeVal A) (converse n code inner told : M W Val))
+    (defineProperties :
+      ∀ args, (∀ value ∈ args, SafeVal A value) →
+        ReachFrame G r R cells A (SafeVal A)
+          (prim (W := W) (callFn (W := W) n) .defineProperties args))
     (run :
       ∀ f closed this args,
         Env.Safe A closed →
@@ -248,7 +252,14 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
     CallFramed G r R cells A (callFn (n + 1) : Call W) := by
   intro callee this args hc ht ha
   cases callee
-  case host name => exact reachFrame_hostInvoke away outside arrayRoot regexpRoot conversation name this args ht ha
+  case host name =>
+    by_cases special : name = IntrinsicName.objectDefineProperties
+    · subst name
+      change ReachFrame G r R cells A (SafeVal A)
+        (prim (W := W) (callFn (W := W) n) .defineProperties args)
+      exact defineProperties args ha
+    · simpa [callFn, special, dispatchCall, dispatchCallWithDeferred] using
+        reachFrame_hostInvoke away outside arrayRoot regexpRoot conversation name this args ht ha
   case obj a =>
     simp only [callFn, dispatchCall, dispatchCallWithDeferred, runLocalCall]
     apply (reachFrame_getObj away (safeVal_obj.1 hc)).bind

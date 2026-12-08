@@ -165,6 +165,28 @@ theorem toDesc_le {call call' : Call W} (h : Call.le call call') (v : Val) :
     | exact getProp_le h _ _
     | mono_step
 
+private theorem collectDefineProperties_le {call call' : Call W} (h : Call.le call call')
+    (source : Val) (keys : List PropertyKey) :
+    collectDefineProperties call source keys ⊑ collectDefineProperties call' source keys := by
+  induction keys with
+  | nil => exact M.le_refl _
+  | cons key rest ih =>
+    unfold collectDefineProperties
+    repeat'
+      first
+      | exact ih
+      | exact getProp_le h _ _
+      | exact toDesc_le h _
+      | mono_step
+
+private theorem objectDefineProperties_le {call call' : Call W} (h : Call.le call call')
+    (args : List Val) : objectDefineProperties call args ⊑ objectDefineProperties call' args := by
+  unfold objectDefineProperties
+  repeat'
+    first
+    | exact collectDefineProperties_le h _ _
+    | mono_step
+
 theorem regexpFlags_le {call call' : Call W} (h : Call.le call call') (v : Val)
     (keys : List (String × String)) : regexpFlags call v keys ⊑ regexpFlags call' v keys := by
   induction keys with
@@ -232,6 +254,7 @@ theorem prim_le {call call' : Call W} (h : Call.le call call') (p : Prim) (args 
     | exact stringSplit_le h _ _ _
     | exact instanceOf_le h _ _
     | exact concatSpreadable_le h _
+    | exact objectDefineProperties_le h args
     | exact h _ _ _
     | exact toDesc_le h _
     | exact regexpFlags_le h _ _
@@ -529,10 +552,23 @@ theorem Mono.fields_succ (env : Env) (a : Addr) (fs : List (PropertyKey × Expr)
 
 theorem Mono.call_succ (callee this : Val) (args : List Val) :
     (callFn (n + 1) callee this args : M W _) ⊑ callFn (m + 1) callee this args := by
-  unfold callFn dispatchCall dispatchCallWithDeferred runLocalCall hostInvoke
-  mono ih
-  apply AsyncPrefix.invokeBody_le
-  mono ih
+  cases callee with
+  | host name =>
+    by_cases special : name = IntrinsicName.objectDefineProperties
+    · subst name
+      change prim (callFn n) .defineProperties args ⊑ prim (callFn m) .defineProperties args
+      exact prim_le ih.callLe .defineProperties args
+    · simp [callFn, special]
+      unfold dispatchCall dispatchCallWithDeferred runLocalCall hostInvoke
+      mono ih
+  | obj address =>
+    unfold callFn dispatchCall dispatchCallWithDeferred runLocalCall hostInvoke
+    mono ih
+    apply AsyncPrefix.invokeBody_le
+    mono ih
+  | _ =>
+    unfold callFn dispatchCall dispatchCallWithDeferred runLocalCall hostInvoke
+    mono ih
 
 theorem Mono.construct_succ (target callee : Val) (args : List Val) :
     (constructTarget (n + 1) target callee args : M W _) ⊑

@@ -53,6 +53,8 @@ def recordedPrim (p : HostProfile) (owner key : String) : Option Prim := do
   match owner, key with
   | "console", "log" =>
     some .log
+  | "Object", "defineProperties" =>
+    some .defineProperties
   | "Object", "defineProperty" =>
     some .defineProperty
   | "Object", "getOwnPropertyDescriptor" =>

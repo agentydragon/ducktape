@@ -200,6 +200,7 @@ inductive Prim where
   | forInKeys
   | checkForInKeys
   | log
+  | defineProperties
   | defineProperty
   | getOwnPropertyDescriptor
   | create

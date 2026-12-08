@@ -182,6 +182,15 @@ js_test(
 )
 
 executable_test(
+    name = "object_define_properties_test",
+    src = "ObjectDefinePropertiesTest.lean",
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_ecmascript_premises",
+        "//devinfra/js/debundle/lean:corejs_eval",
+    ],
+)
+
+executable_test(
     name = "host_property_assignment_test",
     src = "HostPropertyAssignmentTest.lean",
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],

@@ -83,7 +83,8 @@ private def observationEvidence (facts : HostPremises) :
   | .importMetaAbsent k => readEvidence facts (.importMeta k) .undef
   | .nativeArrayIteration | .objectPrototypeOwnAbsent _ => none
 
-private def methodPromises : List HostPromise := [.intrinsic .objectFreeze, .intrinsic .objectDefineProperty]
+private def methodPromises : List HostPromise :=
+  [.intrinsic .objectFreeze, .intrinsic .objectDefineProperty, .intrinsic .objectDefineProperties]
 
 /-- The named facts consumed by existing initializer rules. Project them
 only when the selected observations actually establish them. -/
