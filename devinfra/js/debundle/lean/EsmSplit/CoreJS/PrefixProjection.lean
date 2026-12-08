@@ -1718,7 +1718,7 @@ private theorem linkedRootFacts (hw : HostPromise.Worlds promises w) :
       exact ⟨⟨_, atRoot, parent, noView, own⟩, hw _ offered⟩
     · rw [atRoot] at found
       change (if root.proto = none ∧ root.integerView = none ∧ root.props.lookup (.str key) = none then some key else none) = some k at found
-      rw [if_neg valid] at found
+      rw [ite_eq_right valid] at found
       contradiction
 
 /-- This proof concerns the actual linked units. It starts with the linked

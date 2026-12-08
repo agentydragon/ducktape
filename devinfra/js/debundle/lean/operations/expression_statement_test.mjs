@@ -7,8 +7,8 @@ import { pathToFileURL } from "node:url";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 import { dump } from "../frontend/parser.mjs";
 
-function split(source, operations, out, expectedExit) {
-  const run = spawnSync(process.env.OPERATIONS, [source, operations, out], { encoding: "utf8" });
+function split(source, operations, out, expectedExit, flags = []) {
+  const run = spawnSync(process.env.OPERATIONS, [...flags, source, operations, out], { encoding: "utf8" });
   assert.ifError(run.error);
   assert.equal(run.status, expectedExit, run.stdout + run.stderr);
   return JSON.parse(run.stdout);
@@ -106,7 +106,7 @@ for (const [file, exportName] of [
     const source = path.join(expressions, file);
     const host = path.join(expressions, "host.mjs");
     const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "expressions-")), "out");
-    split(source, path.join(expressions, "operations.json"), out, 0);
+    split(source, path.join(expressions, "operations.json"), out, 0, ["--placement-only"]);
     const effects = dump(readFileSync(path.join(out, "effects.mjs"), "utf8"))
       .body.filter((node) => node.type === "ExpressionStatement")
       .map((node) => node.expression);
@@ -129,7 +129,7 @@ test("keep a worker containing only a bare call reachable through a side-effect 
   const out = path.join(root, "out");
   writeFileSync(source, "record(7); export const answer = 7;");
   writeFileSync(request, JSON.stringify([{ source: "entry.mjs", target: "record.mjs", units: [0] }]));
-  split(source, request, out, 0);
+  split(source, request, out, 0, ["--placement-only"]);
   const entry = path.join(out, "entry.mjs");
   const imports = dump(readFileSync(entry, "utf8")).body.filter((node) => node.type === "ImportDeclaration");
   assert.deepEqual(

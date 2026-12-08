@@ -1,8 +1,14 @@
-import EsmSplit.CoreJS.ModuleInput
-import EsmSplit.ESTree.ClassSelf
-import EsmSplit.ESTree.Map
-import EsmSplit.ESTree.Node
-import EsmSplit.ESTreeEmit
+module
+
+public import EsmSplit.CoreJS.ModuleInput
+public import EsmSplit.ESTree.ClassSelf
+public import EsmSplit.ESTree.Map
+public import EsmSplit.ESTree.Node
+public import EsmSplit.ESTreeEmit
+public import Std.Data.HashMap
+public import Std.Data.HashSet
+
+@[expose] public section
 
 /-!
 # Renaming module-scope bindings
@@ -81,23 +87,23 @@ structure RenameFacts where
   /-- Bindings an inline `export` declaration publishes under their own spelling. -/
   inlineExported : Std.HashSet String := {}
 
-private def anonymousDefinition : Expr → Bool
+def anonymousDefinition : Expr → Bool
   | .arrow _ => true
   | .function_ f => f.id.isNone
   | .class_ c => c.id.isNone
   | _ => false
 
-private def patternName : Pattern → Option String
+def patternName : Pattern → Option String
   | .identifier id => some id.name
   | _ => none
 
 /-- A function or class: its children are inside its body. -/
-private def opensBody : Node → Bool
+def opensBody : Node → Bool
   | .expr (.function_ _) | .expr (.arrow _) | .expr (.class_ _)
   | .stmt (.declaration (.function_ _)) | .stmt (.declaration (.class_ _)) => true
   | _ => false
 
-private partial def scan (unit : Nat) (exported inBody : Bool) (facts : RenameFacts) (node : Node) : RenameFacts :=
+partial def scan (unit : Nat) (exported inBody : Bool) (facts : RenameFacts) (node : Node) : RenameFacts :=
   let name (facts : RenameFacts) (x : String) : RenameFacts :=
     if inBody then facts else { facts with named := facts.named.insert x }
   let assigned (facts : RenameFacts) (left : Pattern) : RenameFacts :=
@@ -226,7 +232,7 @@ def RenameOperation.check (op : RenameOperation) (facts : RenameFacts) (renames 
 
 /-! ## Printing and reading back -/
 
-private def restoreName (restore : String → String) : ModuleExportName → ModuleExportName
+def restoreName (restore : String → String) : ModuleExportName → ModuleExportName
   | .identifier id => .identifier { id with name := restore id.name }
   | name => name
 
@@ -269,3 +275,5 @@ def restoreProgram (restore : String → String) (worker : String → Bool) (nam
       { node with item := restoreItem restore worker name (worker name) node.item } }
 
 end EsmSplit.Approaches.Operations
+
+end

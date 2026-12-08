@@ -88,7 +88,9 @@ function move(name, sourcePath, units) {
   const request = path.join(cases, name + ".json");
   const out = path.join(cases, name);
   writeFileSync(request, JSON.stringify([{ source: path.basename(sourcePath), target: worker, units }]));
-  const result = spawnSync(process.env.OPERATIONS, [sourcePath, request, out], { encoding: "utf8" });
+  const result = spawnSync(process.env.OPERATIONS, ["--placement-only", sourcePath, request, out], {
+    encoding: "utf8",
+  });
   assert.ifError(result.error);
   assert.equal(result.signal, null, result.stderr);
   return { out, status: result.status, verdict: JSON.parse(result.stdout) };

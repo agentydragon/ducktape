@@ -28,7 +28,7 @@ private theorem enter (closed : Env) (name : DisplayName) (param : Name) (k v : 
         pure { closed with vars := (param, c) :: closed.vars }) := by
   simp [arrow, enterFunction, enterBlock, strictArgumentsBindings, newTargetBindings,
     parameterBindings, fixedParameterBindings, declare, varNamesOf, Stmt.varNames,
-    lexDecls, funDecls, newCells, pure_bind, bind_assoc, Func.kind, Func.params, Func.body, FuncKind.isArrow]
+    lexDecls, funDecls, newCells, pure_bind, Func.kind, Func.params, Func.body, FuncKind.isArrow]
 
 private theorem body_runs {s : State w} {o : Obj} {a c : Addr} (n : Nat)
     (env : Env) (param : Name) {key value : JSString} {name : String} (decodes : key.toString? = some name)

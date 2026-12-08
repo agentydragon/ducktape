@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+
+function run(source, { flags = [], units = [0], status }) {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "startup-"));
+  const entry = path.join(root, "entry.mjs");
+  const log = path.join(root, "move.json");
+  const out = path.join(root, "out");
+  writeFileSync(entry, source);
+  writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
+  const child = spawnSync(process.env.OPERATIONS, [...flags, entry, log, out], { encoding: "utf8" });
+  assert.ifError(child.error);
+  assert.equal(child.status, status, child.stdout + child.stderr);
+  assert.equal(existsSync(out), status === 0);
+  return JSON.parse(child.stdout);
+}
+
+const exact = "const x = 42; export { x };";
+
+test("certify normal startup in the reference world", () => {
+  const verdict = run(exact, { status: 0 });
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.deepEqual(verdict.certificateStartup, { end: "normal", world: "reference", candidateCertifiedNormal: true });
+});
+
+for (const [body, end] of [
+  ["typeof missingHost;", "stopped"],
+  ["throw 1;", "threw"],
+  ["while (true) {}", "stopped"],
+]) {
+  test(`an exact layout must finish entry execution: ${body}`, () => {
+    const verdict = run(exact + body, { status: 1 });
+    assert.equal(verdict.status, "rejected");
+    assert.equal(verdict.guarantee, "all-outcomes");
+    assert.equal(verdict.reference.end, end);
+    assert.equal(verdict.certificateStartup, undefined);
+  });
+}
+
+test("a weaker layout refuses even when the source finishes", () => {
+  const source = "const a = [1]; const b = { k: 2 }; export const result = [a, b];";
+  const verdict = run(source, { units: [1], status: 1 });
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.guarantee, "up-to-stop");
+  const preview = run(source, { units: [1], flags: ["--placement-only"], status: 0 });
+  assert.equal(preview.mode, "placement-only");
+  assert.equal(preview.certificateStartup, undefined);
+});
+
+test("a normal run must establish the selected host premises", () => {
+  const verdict = run(exact, { flags: ["--host-promise", "native-array-iteration"], status: 1 });
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.reference.end, "normal");
+  assert.match(verdict.reason, /do not establish native-array-iteration/);
+});
+
+test("keep-going cannot publish an exact layout that stops", () => {
+  const verdict = run(exact + "typeof missingHost;", { flags: ["--keep-going"], status: 1 });
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.reference.end, "stopped");
+});

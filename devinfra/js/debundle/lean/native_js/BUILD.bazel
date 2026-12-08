@@ -80,6 +80,7 @@ lean_library(
 executable_test(
     name = "sha256_test",
     src = "NativeJs/Sha256Test.lean",
+    module_system = True,
     deps = [
         "@lean4_hash//:fast",
         "@lean4_hash//:hex",
@@ -89,6 +90,7 @@ executable_test(
 lean_library(
     name = "input",
     srcs = ["NativeJs/Input.lean"],
+    module_system = True,
     visibility = [
         "//devinfra/js/debundle/lean:__pkg__",
         "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
@@ -105,6 +107,7 @@ lean_library(
 lean_library(
     name = "constructor_sites",
     srcs = ["NativeJs/ConstructorSites.lean"],
+    module_system = True,
     visibility = [
         "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
         "//devinfra/js/debundle/lean/operations:__pkg__",
@@ -119,6 +122,7 @@ lean_library(
 lean_library(
     name = "main",
     srcs = ["NativeJs/Main.lean"],
+    module_system = True,
     deps = [
         ":constructor_sites",
         ":input",
@@ -135,6 +139,7 @@ lean_library(
     name = "typed_differential_main",
     testonly = True,
     srcs = ["NativeJs/TypedDifferentialTest.lean"],
+    module_system = True,
     deps = [
         ":input",
         "//devinfra/js/debundle/lean:estree_decode",

@@ -39,7 +39,9 @@ function observe(tree) {
 }
 
 function split(operations, out) {
-  return spawnSync(process.env.OPERATIONS, [path.join(fixture, "entry.mjs"), operations, out], { encoding: "utf8" });
+  return spawnSync(process.env.OPERATIONS, ["--placement-only", path.join(fixture, "entry.mjs"), operations, out], {
+    encoding: "utf8",
+  });
 }
 
 test("move units around pinned import() and import.meta units; the lazy module sees the same live bindings", () => {

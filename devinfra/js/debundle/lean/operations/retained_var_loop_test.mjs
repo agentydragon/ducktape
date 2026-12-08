@@ -19,7 +19,7 @@ for (const [name, operations, modules] of [
     const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "loop-")), "split");
     const run = spawnSync(
       process.env.OPERATIONS,
-      [path.join(fixture, "entry.mjs"), path.join(fixture, operations), out],
+      ["--placement-only", path.join(fixture, "entry.mjs"), path.join(fixture, operations), out],
       { encoding: "utf8" }
     );
     assert.ifError(run.error);

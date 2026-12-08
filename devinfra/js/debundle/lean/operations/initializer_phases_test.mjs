@@ -19,7 +19,7 @@ function split(name, moves, { source = entry, imports } = {}) {
   const log = path.join(root, `${name}.json`);
   const out = path.join(root, name);
   writeFileSync(log, JSON.stringify([{ op: "batch", moves, imports }]));
-  const result = spawnSync(process.env.OPERATIONS, [source, log, out], { encoding: "utf8" });
+  const result = spawnSync(process.env.OPERATIONS, ["--placement-only", source, log, out], { encoding: "utf8" });
   assert.ifError(result.error);
   return { out, status: result.status, stderr: result.stderr, verdict: JSON.parse(result.stdout) };
 }

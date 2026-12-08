@@ -1,4 +1,8 @@
+module
+
 import EditorInit.Dom
+
+public section
 
 open CoreJS EditorInit
 
@@ -24,3 +28,5 @@ def main : IO Unit := do
         ("transition", true), ("WebkitTransition", true), ("MozTransition", false)] do
       unless Dom.inProperty two style key == some expected do throw (IO.userError s!"unexpected {key}")
     unless (Dom.inProperty two style "other").isNone do throw (IO.userError "unmeasured style property")
+
+end

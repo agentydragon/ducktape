@@ -214,6 +214,7 @@ executable_test(
 executable_test(
     name = "own_property_symbols_test",
     src = "OwnPropertySymbolsTest.lean",
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_ecmascript_premises",
         "//devinfra/js/debundle/lean:corejs_eval",
@@ -390,7 +391,10 @@ test_runner(
     name = "error_realm_test_runner",
     src = "ErrorRealmTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_ecmascript_premises",
+        "//devinfra/js/debundle/lean:corejs_eval",
+    ],
 )
 
 test_runner(

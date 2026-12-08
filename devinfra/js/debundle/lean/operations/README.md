@@ -15,6 +15,14 @@ the current bundle, constructs the target module, infers its imports and
 exports, and checks whether the requested boundary preserves the modeled
 behavior.
 
+## Certified startup
+
+By default the CLI lowers the static dependency graph, checks the final layout against the original at every fuel bound and simulates the original entry through normal return. The proof transfers that execution to the candidate in the same world with the same complete state. Ordinary success requires an `all-outcomes` proof and a startup witness for a world satisfying the selected host promises. A declined host request, unsupported operation, uncaught exception, exhausted fuel or timeout returns `rejected` before publishing.
+
+The verdict reports `mode: "certified-startup"`. The stock CLI uses the reference world. Deployment runners can supply a witness in their own modeled world. On success, `certificateStartup` identifies the completed execution. The checkpoint covers synchronous module initialization, including calls made during it. Later client calls and queued jobs need their own checkpoints.
+
+For placement development, pass `--placement-only` before the input arguments. This mode can emit a preview of checked moves with incomplete startup or a weaker proof. Its verdict reports `mode: "placement-only"`. The same mode is available to an explicitly configured preview materialization. [CLI regressions](certified_startup_test.mjs)
+
 ## Checked state transitions
 
 The fundamental object is a CoreJS state that is already known to preserve the
@@ -156,7 +164,7 @@ move fails to plan and 19 s when the linked schedule is refused.
 
 `--keep-going` (before the other arguments, with a request file or
 `--placements`, and an output directory) checks every operation and skips each
-refused one. The output holds the accepted operations. The verdict adds
+refused one. The retained layout must pass the same publication gate to emit an output. The verdict adds
 `accepted` (operation numbers) and `refused`, one
 `{"operation", "request", "reason"}` per refusal, with `implicated` for a
 [batch](#batches). `request` echoes the request
@@ -694,7 +702,7 @@ name and cell comparison for every original module.
 For a dependency that no operation names as its source, the frontend reports its imports, export
 table, top-level bindings with their `var`/`let`/`const` kinds, hoisted
 function declarations, the imports it reads, and its `import()` and
-`import.meta` uses. By default Lean builds the module as one opaque unit
+`import.meta` uses. In placement-only mode Lean defaults to building the module as one opaque unit
 ([`StandIn.lean`](../EsmSplit/CoreJS/StandIn.lean)): linking gives it cells
 for its bindings and opaque function objects for its declarations, and the
 world interprets the whole module body when the unit runs and every call of
@@ -1309,11 +1317,10 @@ faithful world's first stop. The reported prefix is therefore a lower bound on
 the prefix a faithful world covers: `before-stop` is covered in every faithful
 world, while `after-stop` may be covered in one that runs further.
 
-Each `guarantees` entry gets a `coverage`: `covered` when the run does not stop,
+Each `guarantees` entry gets a `coverage`: `covered` when the run returns normally,
 `before-stop` when every moved unit completes before it, `after-stop` when none
 does, `unknown` when the run exceeded its budget, else `straddles-stop`. A move `after-stop` has no modeled behavior in this
-world after the stop, whatever its level. The run is a report: no proof depends
-on it. The [reference stop test](reference_stop_test.mjs) shows each cause.
+world after the stop, whatever its level. A completed run supplies the stock startup witness only when its world also establishes the selected premises. The [reference stop test](reference_stop_test.mjs) shows each cause.
 
 ## Host promises
 
@@ -1561,8 +1568,7 @@ CoreJS reads such a `name` from the display table (`State.display`), and every
 certificate holds under every table. A rename therefore changes the `name`
 in the model as in JavaScript: the guarantee compares the output with the
 input under the output's display table. It equals the input as spelled only
-if the input does not depend on those names (`DisplayIndependent`,
-`PresentationDesign.lean`). The
+if the input does not depend on those names. The
 [named rename fixture](fixtures/rename_named/) renames a function, a class, an
 arrow and an assigned function; its consumer sees the new `name`s. A
 function's source text shows the new spelling, like a rewritten `import()`

@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.OrderedRegion
-import EsmSplit.CoreJS.PrimitiveRhs
+module
+
+public import EsmSplit.CoreJS.OrderedRegion
+public import EsmSplit.CoreJS.PrimitiveRhs
+
+@[expose] public section
 
 /-! Source-defined primitive const initializers for ordered CoreJS plans.
 The source check does not establish parser, printer, or JavaScript observation
@@ -123,3 +127,5 @@ example :
 example : (checkBody [(0, .decl .const "a" (.host "console"))]).isSome = false := by decide
 
 end CoreJS.OrderedConstSyntax
+
+end

@@ -1,6 +1,6 @@
 # Binding renames: remaining work
 
-Design (owner-picked): bindings carry identities. A presentation `d` maps them to display names and is consulted only where JavaScript exposes a spelling. A rename changes only `d`. Statements: [`PresentationDesign.lean`](../../x/corejs_research/CoreJSResearch/PresentationDesign.lean).
+Design (owner-picked): bindings carry identities. A presentation `d` maps them to display names and is consulted only where JavaScript exposes a spelling. A rename changes only `d`. The statements were drafted in `x/corejs_research/CoreJSResearch/PresentationDesign.lean`, which no target compiled; that draft is removed, and the obligations below stand.
 
 Current behavior: [README](../README.md#renaming-bindings), [`Rename.lean`](../Operations/Rename.lean). Below: what it still refuses.
 

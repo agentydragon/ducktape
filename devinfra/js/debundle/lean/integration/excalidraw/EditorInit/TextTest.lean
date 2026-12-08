@@ -1,4 +1,8 @@
+module
+
 import EditorInit.Text
+
+public section
 
 open CoreJS EditorInit
 open Lean (Json)
@@ -73,3 +77,5 @@ def main : IO Unit := do
   checkRefusals
   IO.println (Json.mkObj [("search", ← searchResults), ("case", ← caseResults),
     ("regexp", ← regexpResults), ("uri", ← uriResults)]).compress
+
+end

@@ -1,5 +1,16 @@
-import EsmSplit.CoreJS.ClassOrigin
-import CoreJSResearch.StackReadBoundary
+module
+
+public import EsmSplit.CoreJS.ClassOrigin
+public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.JSString
+public import EsmSplit.CoreJS.Value
+public import CoreJSResearch.StackReadBoundary
+
+public meta import EsmSplit.CoreJS.Eval
+public meta import EsmSplit.CoreJS.JSString
+public meta import EsmSplit.CoreJS.Value
+
+@[expose] public section
 
 /-!
 # Reference allocation for ordinary zero-argument intrinsic Error construction
@@ -275,3 +286,5 @@ theorem prototypeThrowRetained :
   rfl
 
 end CoreJS.IntrinsicErrorReference
+
+end

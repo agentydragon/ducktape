@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.LinkedBehavior
-import EsmSplit.CoreJS.Split
+module
+
+public import EsmSplit.CoreJS.LinkedBehavior
+public import EsmSplit.CoreJS.Split
+
+@[expose] public section
 
 /-! An order-preserving boundary for two top-level lexical initializers.
 The first initializer cannot reference the later binding. This is a CoreJS
@@ -21,33 +25,111 @@ def introduce (first second : Expr) : Program :=
     [⟨"part", [], [(0, .decl .const "x" first)], [("x", "x")]⟩,
       ⟨"main", [⟨"part", [("x", "x")]⟩], [(1, .decl .const "y" second)], [("x", "x"), ("y", "y")]⟩]⟩
 
-private def sourceEnv : Env :=
+def sourceEnv : Env :=
   ⟨[("x", ⟨1, 0⟩), ("y", ⟨2, 0⟩)], .undef, none⟩
 
-private def partEnv : Env :=
+def partEnv : Env :=
   ⟨[("x", ⟨1, 0⟩)], .undef, none⟩
 
-private def entryEnv : Env :=
+def entryEnv : Env :=
   ⟨[("y", ⟨2, 0⟩), ("x", ⟨1, 0⟩)], .undef, none⟩
 
-private def ready (w : World) (display : Display) : State w :=
+def ready (w : World) (display : Display) : State w :=
   let frame : Array Binding := #[⟨none, false⟩]
   { initialState w 2 display with cells := #[#[], frame, frame] }
 
-private def sourceLinked (a b : Expr) : List (Module × Env) :=
+def sourceLinked (a b : Expr) : List (Module × Env) :=
   [(⟨"main", [], [(0, .decl .const "x" a), (1, .decl .const "y" b)], [("x", "x"), ("y", "y")]⟩,
       sourceEnv)]
 
-private def splitLinked (a b : Expr) : List (Module × Env) :=
+def splitLinked (a b : Expr) : List (Module × Env) :=
   [(⟨"part", [], [(0, .decl .const "x" a)], [("x", "x")]⟩, partEnv),
     (⟨"main", [⟨"part", [("x", "x")]⟩], [(1, .decl .const "y" b)], [("x", "x"), ("y", "y")]⟩,
       entryEnv)]
 
-private def sourceLink (w : World) (display : Display) (a b : Expr) : LinkedBehavior.CheckedLink (source a b) w display :=
-  ⟨sourceLinked a b, ready w display, by cbv⟩
+def sourceLink (w : World) (display : Display) (a b : Expr) : LinkedBehavior.CheckedLink (source a b) w display :=
+  let body : List (Nat × Stmt) :=
+    [(0, .decl .const "x" a), (1, .decl .const "y" b)]
+  let module : Module := ⟨"main", [], body, [("x", "x"), ("y", "y")]⟩
+  let program := source a b
+  let frames : List (Nat × List (Name × Addr)) :=
+    [(0, [("x", ⟨1, 0⟩)]), (1, [("y", ⟨2, 0⟩)])]
+  have loaded : program.loaded = [module] := by
+    simp [program, source, Program.loaded, Program.evalOrder, Program.visit,
+      EsmSplit.visitImports, Program.find, module, body]
+  have tops : program.tops = body := by
+    unfold Program.tops
+    rw [loaded]
+    change body.mergeSort (fun x y => decide (x.1 ≤ y.1)) = body
+    exact List.mergeSort_of_pairwise ((by simp [body] : body.Pairwise (fun x y => x.1 ≤ y.1)).imp
+      fun h => by simpa using h)
+  have regions : program.regions = 2 := by simp [program, source, Program.regions]
+  have allocated :
+      declareTops body (initialState w 2 display) = .ok frames (ready w display) := by rfl
+  have scopes : program.scopes frames program.loaded = .ok (sourceLinked a b) := by
+    rw [loaded]
+    rfl
+  have identities : (checkIdentities body : M w Unit) = pure () := by
+    simp [checkIdentities, body]
+  have unitsSorted : (unitsOf (sourceLinked a b)).Pairwise (fun x y => x.1 ≤ y.1) := by
+    simp [unitsOf, sourceLinked]
+  have hoists : (initFunctions (unitsOf (sourceLinked a b)) : M w Unit) = pure () := by
+    simp [initFunctions, initFunction, unitsOf, sourceLinked]
+  have equation : link program (initialState w program.regions display) =
+      .ok (sourceLinked a b) (ready w display) := by
+    rw [regions]
+    unfold link linkUsingScopes
+    rw [tops, identities, pure_bind, M.bind_apply, allocated]
+    change
+      ((lift (program.scopes frames program.loaded) >>= fun linked => do
+            initFunctions ((unitsOf linked).mergeSort fun x y => decide (x.1 ≤ y.1))
+            pure linked) : M w (List (Module × Env))) (ready w display) = _
+    rw [scopes, lift, pure_bind, sorted_units unitsSorted, hoists, pure_bind]
+    rfl
+  ⟨sourceLinked a b, ready w display, by simpa [program, source] using equation⟩
 
-private def splitLink (w : World) (display : Display) (a b : Expr) : LinkedBehavior.CheckedLink (introduce a b) w display :=
-  ⟨splitLinked a b, ready w display, by cbv⟩
+def splitLink (w : World) (display : Display) (a b : Expr) : LinkedBehavior.CheckedLink (introduce a b) w display :=
+  let body : List (Nat × Stmt) :=
+    [(0, .decl .const "x" a), (1, .decl .const "y" b)]
+  let part : Module := ⟨"part", [], [(0, .decl .const "x" a)], [("x", "x")]⟩
+  let main : Module := ⟨"main", [⟨"part", [("x", "x")]⟩], [(1, .decl .const "y" b)],
+      [("x", "x"), ("y", "y")]⟩
+  let program := introduce a b
+  let frames : List (Nat × List (Name × Addr)) :=
+    [(0, [("x", ⟨1, 0⟩)]), (1, [("y", ⟨2, 0⟩)])]
+  have loaded : program.loaded = [part, main] := by
+    simp [program, introduce, Program.loaded, Program.evalOrder, Program.visit,
+      EsmSplit.visitImports, Program.find, part, main]
+  have tops : program.tops = body := by
+    unfold Program.tops
+    rw [loaded]
+    change body.mergeSort (fun x y => decide (x.1 ≤ y.1)) = body
+    exact List.mergeSort_of_pairwise ((by simp [body] : body.Pairwise (fun x y => x.1 ≤ y.1)).imp
+      fun h => by simpa using h)
+  have regions : program.regions = 2 := by simp [program, introduce, Program.regions]
+  have allocated :
+      declareTops body (initialState w 2 display) = .ok frames (ready w display) := by rfl
+  have scopes : program.scopes frames program.loaded = .ok (splitLinked a b) := by
+    rw [loaded]
+    rfl
+  have identities : (checkIdentities body : M w Unit) = pure () := by
+    simp [checkIdentities, body]
+  have unitsSorted : (unitsOf (splitLinked a b)).Pairwise (fun x y => x.1 ≤ y.1) := by
+    simp [unitsOf, splitLinked]
+  have hoists : (initFunctions (unitsOf (splitLinked a b)) : M w Unit) = pure () := by
+    simp [initFunctions, initFunction, unitsOf, splitLinked]
+  have equation : link program (initialState w program.regions display) =
+      .ok (splitLinked a b) (ready w display) := by
+    rw [regions]
+    unfold link linkUsingScopes
+    rw [tops, identities, pure_bind, M.bind_apply, allocated]
+    change
+      ((lift (program.scopes frames program.loaded) >>= fun linked => do
+            initFunctions ((unitsOf linked).mergeSort fun x y => decide (x.1 ≤ y.1))
+            pure linked) : M w (List (Module × Env))) (ready w display) = _
+    rw [scopes, lift, pure_bind, sorted_units unitsSorted, hoists, pure_bind]
+    rfl
+  ⟨splitLinked a b, ready w display, by simpa [program, introduce] using equation⟩
 
 private theorem firstAgree (a : Expr) (noLater : "y" ∉ a.free) :
     Agree (Stmt.decl .const "x" a).free sourceEnv partEnv := by
@@ -99,7 +181,7 @@ theorem sameExports (a b : Expr) : LinkedBehavior.SameExports (source a b) (intr
     rfl
 
 /-- Read the two actual cells after normal initialization. -/
-private def initialized (r : Res World.probe Unit) : Option (Val × Val) :=
+def initialized (r : Res World.probe Unit) : Option (Val × Val) :=
   match r with
   | .ok _ state => do
     let x ← (state.cellAt ⟨1, 0⟩).bind (·.value)
@@ -113,10 +195,14 @@ theorem initializedRead :
         some (.bool true, .bool true) ∧
       initialized (runProgram World.probe [] 32 (introduce (.bool true) (.var "x"))) =
         some (.bool true, .bool true) := by
-  constructor <;> cbv
+  constructor
+  · rw [LinkedBehavior.run_after_link 32 (sourceLink World.probe [] (.bool true) (.var "x"))]
+    cbv
+  · rw [LinkedBehavior.run_after_link 32 (splitLink World.probe [] (.bool true) (.var "x"))]
+    cbv
 
 /-- Extract a thrown error and its already-produced output for concrete controls. -/
-private def thrown (r : Res World.probe Unit) : Option (Val × Array String) :=
+def thrown (r : Res World.probe Unit) : Option (Val × Array String) :=
   match r with
   | .throw value state => some (value, state.out)
   | _ => none
@@ -128,7 +214,11 @@ theorem forwardReference_changes_throw :
         some (.error .reference "cannot access 'y' before initialization", #[]) ∧
       thrown (runProgram World.probe [] 32 (introduce (.var "y") (.bool true))) =
         some (.error .reference "y is not defined", #[]) := by
-  constructor <;> cbv
+  constructor
+  · rw [LinkedBehavior.run_after_link 32 (sourceLink World.probe [] (.var "y") (.bool true))]
+    cbv
+  · rw [LinkedBehavior.run_after_link 32 (splitLink World.probe [] (.var "y") (.bool true))]
+    cbv
 
 /-- A throw following an effect keeps both the thrown value and output. -/
 theorem effectThenThrow :
@@ -140,6 +230,16 @@ theorem effectThenThrow :
           (runProgram World.probe [] 32
             (introduce (.seq (.prim .log [.str "before"]) (.var "x")) (.bool true))) =
         some (.error .reference "cannot access 'x' before initialization", #["before"]) := by
-  constructor <;> cbv
+  constructor
+  · rw [LinkedBehavior.run_after_link 32
+      (sourceLink World.probe [] (.seq (.prim .log [.str "before"]) (.var "x")) (.bool true))]
+    cbv
+    simp [List.intercalate]
+  · rw [LinkedBehavior.run_after_link 32
+      (splitLink World.probe [] (.seq (.prim .log [.str "before"]) (.var "x")) (.bool true))]
+    cbv
+    simp [List.intercalate]
 
 end CoreJS.TwoConstBoundary
+
+end

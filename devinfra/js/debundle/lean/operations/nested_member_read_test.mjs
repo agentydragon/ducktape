@@ -9,8 +9,8 @@ const fixture = path.join(import.meta.dirname, "fixtures", "nested_member_read")
 const twoHop = path.join(import.meta.dirname, "fixtures", "two_hop_member_read");
 const host = path.join(import.meta.dirname, "fixtures", "computed_initializer", "host.mjs");
 
-function run(args, expectedExit) {
-  const result = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8" });
+function run(args, expectedExit, flags = ["--placement-only"]) {
+  const result = spawnSync(process.env.OPERATIONS, [...flags, ...args], { encoding: "utf8" });
   assert.ifError(result.error);
   assert.equal(result.status, expectedExit, result.stdout + result.stderr);
   return JSON.parse(result.stdout);
@@ -79,7 +79,7 @@ test("exchange a deep primitive read with a literal at every evaluator fuel", ()
   const source = `const catalog = { ui: { button: { size: 8 } } };
     const first = 1; const size = catalog.ui.button.size; export { first, size };`;
   const { entry, operation, out } = stageMove(source, [0, 2]);
-  const verdict = run([entry, operation, out], 0);
+  const verdict = run([entry, operation, out], 0, []);
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
 });

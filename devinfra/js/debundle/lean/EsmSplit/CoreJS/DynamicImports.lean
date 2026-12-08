@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.ModuleLocation
+module
+
+public import EsmSplit.CoreJS.ModuleLocation
+
+@[expose] public section
 
 /-! Locate the live module bindings a dynamic import can obtain through its static dependency graph.
 The caller supplies the module names on the CoreJS side of the boundary and parsed JavaScript files
@@ -79,3 +83,5 @@ def check (target : String) (linked : List String) (files : ESTree.Files)
   return ⟨b.scripts.reverse, b.requests.reverse⟩
 
 end CoreJS.DynamicImports
+
+end

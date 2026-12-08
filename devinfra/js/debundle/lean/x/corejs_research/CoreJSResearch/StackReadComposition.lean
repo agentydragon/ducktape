@@ -1,5 +1,9 @@
-import CoreJSResearch.SharedStackString
-import CoreJSResearch.StackReadBoundary
+module
+
+public import CoreJSResearch.SharedStackString
+public import CoreJSResearch.StackReadBoundary
+
+@[expose] public section
 
 /-!
 # A registry write with reached-state stack evidence
@@ -251,3 +255,5 @@ theorem ordinaryPrototypeLookalike :
   exact ⟨rfl, rfl⟩
 
 end CoreJS.StackReadComposition
+
+end

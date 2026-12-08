@@ -1,4 +1,8 @@
+module
+
 import EditorInit.ReactRoot
+
+public section
 
 open CoreJS EditorInit ReactRoot
 
@@ -36,3 +40,5 @@ def main : IO Unit := do
       (setExpandoHandle {} {} "root" container 17 false).isNone &&
       (setExpandoPrimitive { random := #[half] } {} "root" listening (.bool true)).isNone do
     throw (IO.userError "accepted a marker without its random sample")
+
+end

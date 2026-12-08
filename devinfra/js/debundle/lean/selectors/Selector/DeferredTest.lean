@@ -1,4 +1,8 @@
+module
+
 import Selector.Deferred
+
+public section
 
 open Selector.Deferred
 open Selector.Resolution
@@ -54,3 +58,5 @@ def main : IO Unit := do
   match Selector.Deferred.settle placeholders #[{ entityIndex := 0, anchors := #[] }] resolveAnchor replay with
   | .error _ => pure ()
   | .ok _ => throw (IO.userError "accepted deferred entry with no anchors")
+
+end
