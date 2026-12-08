@@ -1000,7 +1000,9 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
     app.router.routes[0] = serve_file("", wrapper, headers={"Permissions-Policy": "unload=(self)"})
 
 
-def save_browser_deployment(original_startup: dict) -> tuple[StartupInputs, dict, Path]:
+def save_browser_deployment(
+    original_startup: dict, filename: str = "deployment.json"
+) -> tuple[StartupInputs, dict, Path]:
     startup_inputs = original_startup["inputs"]
     assert isinstance(startup_inputs, dict)
     assert isinstance(startup_inputs.get("random"), list)
@@ -1025,12 +1027,19 @@ def save_browser_deployment(original_startup: dict) -> tuple[StartupInputs, dict
         "clipboard": features["clipboard"],
         "arraySorts": original_startup["arraySorts"],
     }
-    inputs = undeclared_outputs_dir() / "deployment.json"
+    inputs = undeclared_outputs_dir() / filename
     inputs.write_text(json.dumps(deployment, indent=2) + "\n")
     return startup_inputs, features, inputs
 
 
+@pytest.mark.parametrize(
+    ("last_editor_unit", "owner_count", "moved_units", "rename_count"), [(540, 80, 678, 663), (606, 81, 744, 729)]
+)
 async def test_certified_startup_prefix(
+    last_editor_unit: int,
+    owner_count: int,
+    moved_units: int,
+    rename_count: int,
     playwright_driver: Playwright,
     editor_app: Starlette,
     editor_source: Path,
@@ -1041,14 +1050,14 @@ async def test_certified_startup_prefix(
     spec, module_roots, source_paths = operations_inputs(runfiles)
     config = yaml.safe_load(bundled_file(runfiles, "EXCALIDRAW_INPUTS", "config.yaml").read_text())
     pin = resolve(runfiles, os.environ["EXCALIDRAW_ACCEPTED_PLACEMENTS"])
-    limits = {"editor": 540, "main": 19}
+    limits = {"editor": last_editor_unit, "main": 19}
     expected = {
         (row["chunk"], row["owner"]): row["units"]
         for row in json.loads(pin.read_text())
         if row["chunk"] not in limits or max(row["units"]) <= limits[row["chunk"]]
     }
-    assert len(expected) == 80
-    assert sum(map(len, expected.values())) == 678
+    assert len(expected) == owner_count
+    assert sum(map(len, expected.values())) == moved_units
 
     # Use the original chunk requests and retain complete owners in source order.
     del config["chunk_imports"]
@@ -1072,7 +1081,7 @@ async def test_certified_startup_prefix(
         original = await smoke(playwright_driver, origin, editor_source, editor_providers, trace_startup=True)
         startup = original["startup"]
         assert isinstance(startup, dict)
-        _, _, deployment = save_browser_deployment(startup)
+        _, _, deployment = save_browser_deployment(startup, f"deployment-{owner_count}.json")
         verdict = await asyncio.to_thread(
             run_authored_page,
             [
@@ -1087,12 +1096,12 @@ async def test_certified_startup_prefix(
             modules,
             source_paths,
             editor_source.parent / "main.js",
-            tmp_path / "certified",
+            tmp_path / f"certified-{owner_count}",
         )
     assert verdict["guarantee"] == "all-outcomes"
     assert len(verdict["moves"]) == len(expected)
     assert {(m["chunk"], m["owner"]): m["units"] for m in verdict["moves"]} == expected
-    assert len(verdict["renames"]) == 663
+    assert len(verdict["renames"]) == rename_count
     certificate = verdict["certificateStartup"]
     assert certificate["end"] == "normal"
     assert certificate["units"] == 3531

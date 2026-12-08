@@ -130,9 +130,16 @@ The browser comparison covers the recorded effects through synchronous module re
 bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_operations_split_browser_smoke
 ```
 
-### Certified source-order prefix
+### Certified source-order prefixes
 
-`certified_startup_prefix_test` reads the existing owner/ordinal pin and selects complete main owners through ordinal 19, editor owners through 540 and all seven supporting chunks. It runs their original selectors in source order with the original chunk requests. The placement must reproduce all 80 owners, 678 source units and 663 renames. The test captures startup inputs from Chromium, requires `all-outcomes` for the emitted layout and checks normal execution of all 3,531 source units and a matching candidate replay in that page world. The run saves its deployment inputs and verdict as test outputs.
+`certified_startup_prefix_test` reads the owner/ordinal pin and selects complete main owners through ordinal 19, complete editor owners through the indicated ordinal, and all seven supporting chunks. It uses the production selectors and original chunk requests.
+
+| Last editor ordinal | Owners | Moved source units | Renames |
+| ------------------: | -----: | -----------------: | ------: |
+|                 540 |     80 |                678 |     663 |
+|                 606 |     81 |                744 |     729 |
+
+For each layout the test captures startup inputs from Chromium, requires `all-outcomes` for the emitted layout, and checks normal execution of all 3,531 source units and a matching candidate replay in that page world. It saves both deployment captures and verdicts as test outputs.
 
 ### Empty collection constructors
 
