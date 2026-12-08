@@ -16,30 +16,31 @@ abbrev arrayIteratorKey : PropertyKey := .wellKnownSymbol .iterator
 
 /-- The two own data descriptors needed to acquire a native Array cursor. -/
 def NativeArrayIteration (s : State W) : Prop :=
-  (∃ o, s.objAt arrayProto = some o ∧
+  (∃ o, s.objAt arrayProto = some o ∧ o.proxy = none ∧
     o.props.lookup arrayIteratorKey = some (.data (.host "Array.prototype.values") true false true)) ∧
-  (∃ o, s.objAt arrayIteratorProto = some o ∧
+  (∃ o, s.objAt arrayIteratorProto = some o ∧ o.proxy = none ∧
     o.props.lookup (.str "next") = some (.data (.host "ArrayIterator.prototype.next") true false true))
 
 theorem NativeArrayIteration.extend {s t : State W} (h : NativeArrayIteration s)
     (keep : ∀ a o, s.objAt a = some o → t.objAt a = some o) : NativeArrayIteration t := by
-  obtain ⟨⟨p, hp, hm⟩, ⟨q, hq, hn⟩⟩ := h
-  exact ⟨⟨p, keep _ _ hp, hm⟩, ⟨q, keep _ _ hq, hn⟩⟩
+  obtain ⟨⟨p, hp, ordinaryP, hm⟩, ⟨q, hq, ordinaryQ, hn⟩⟩ := h
+  exact ⟨⟨p, keep _ _ hp, ordinaryP, hm⟩, ⟨q, keep _ _ hq, ordinaryQ, hn⟩⟩
 
 /-- Prototype access can update internal bookkeeping. Only the own
 descriptors determine whether array iteration is native. -/
 theorem NativeArrayIteration.ofProps {s t : State W} (h : NativeArrayIteration s)
-    (iterator : (t.objAt arrayProto).map Obj.props = (s.objAt arrayProto).map Obj.props)
-    (next : (t.objAt arrayIteratorProto).map Obj.props = (s.objAt arrayIteratorProto).map Obj.props) :
+    (iterator : (t.objAt arrayProto).map Obj.propertySnapshot = (s.objAt arrayProto).map Obj.propertySnapshot)
+    (next : (t.objAt arrayIteratorProto).map Obj.propertySnapshot = (s.objAt arrayIteratorProto).map Obj.propertySnapshot) :
     NativeArrayIteration t := by
   have transport (a : Addr) (key : PropertyKey) (p : Property)
-      (equal : (t.objAt a).map Obj.props = (s.objAt a).map Obj.props)
-      (source : ∃ o, s.objAt a = some o ∧ o.props.lookup key = some p) :
-      ∃ o, t.objAt a = some o ∧ o.props.lookup key = some p := by
-    obtain ⟨o, record, found⟩ := source
+      (equal : (t.objAt a).map Obj.propertySnapshot = (s.objAt a).map Obj.propertySnapshot)
+      (source : ∃ o, s.objAt a = some o ∧ o.proxy = none ∧ o.props.lookup key = some p) :
+      ∃ o, t.objAt a = some o ∧ o.proxy = none ∧ o.props.lookup key = some p := by
+    obtain ⟨o, record, ordinary, found⟩ := source
     rw [record] at equal
     obtain ⟨target, atObj, props⟩ := Option.map_eq_some_iff.mp equal
-    exact ⟨target, atObj, by rw [props, found]⟩
+    have views := Prod.mk.inj props
+    exact ⟨target, atObj, views.1.trans ordinary, by rw [views.2, found]⟩
   exact ⟨transport _ _ _ iterator h.1, transport _ _ _ next h.2⟩
 
 def nativeArrayIteration? (s : State W) : Option (PLift (NativeArrayIteration s)) :=
@@ -48,7 +49,9 @@ def nativeArrayIteration? (s : State W) : Option (PLift (NativeArrayIteration s)
     match hm : p.props.lookup arrayIteratorKey, hn : q.props.lookup (.str "next") with
     | some (.data (.host "Array.prototype.values") true false true),
         some (.data (.host "ArrayIterator.prototype.next") true false true) =>
-      some ⟨⟨⟨p, hp, hm⟩, ⟨q, hq, hn⟩⟩⟩
+      if ordinary : p.proxy = none ∧ q.proxy = none then
+        some ⟨⟨⟨p, hp, ordinary.1, hm⟩, ⟨q, hq, ordinary.2, hn⟩⟩⟩
+      else none
     | _, _ => none
   | _, _ => none
 
@@ -73,23 +76,30 @@ private theorem index_lt_objectCount {s : State W} {a : Addr} {o : Obj}
     (Array.mem_toList_iff.mpr (Array.mem_of_getElem? hRegion))))
 
 private theorem getIterator_native {s : State W} {a : Addr} {o : Obj}
-    (source : s.objAt a = some o) (parent : o.proto = some arrayProto)
+    (source : s.objAt a = some o) (ordinary : o.proxy = none) (parent : o.proto = some arrayProto)
     (own : o.props.lookup arrayIteratorKey = none) (native : NativeArrayIteration s)
     (call : Call W) : getIterator call (.obj a) s = .ok (.array a 0) s := by
-  obtain ⟨⟨p, hp, hm⟩, ⟨q, hq, hn⟩⟩ := native
+  obtain ⟨⟨p, hp, ordinaryP, hm⟩, ⟨q, hq, ordinaryQ, hn⟩⟩ := native
   have found : lookupProp a arrayIteratorKey s =
       .ok (some (.data (.host "Array.prototype.values") true false true)) s := by
-    change Res.ok (findProp s s.objectCount a arrayIteratorKey) s = _
+    unfold lookupProp
     have counted := index_lt_objectCount hq
     have index : 1 ≤ arrayIteratorProto.index := by decide
     obtain ⟨n, count⟩ : ∃ n, s.objectCount = n + 2 := ⟨s.objectCount - 2, by omega⟩
-    cases h : o.integerView <;> simp [count, findProp, propertyAt, source, own, parent, hp, hm, h, integerIndex, arrayIteratorKey, PropertyKey.string?]
+    cases h : o.integerView <;>
+      simp [count, findProp, proxyLookup, proxyLookupStep, findOnPrototype, ordinary, ordinaryP,
+        propertyAt, source, own, parent, hp, hm, h, integerIndex, arrayIteratorKey, PropertyKey.string?]
   have method : getProp call (.obj a) (.wellKnownSymbol .iterator) s =
       .ok (.host "Array.prototype.values") s := by
     change getFrom call a (.obj a) arrayIteratorKey s = _
-    simp only [getFrom, getFromWith, M.bind_apply, found] <;> rfl
+    have noProxy : proxyLookup s a arrayIteratorKey = none := by
+      cases hit : proxyLookup s a arrayIteratorKey with
+      | none => rfl
+      | some proxy => simp [lookupProp, hit, unknown] at found
+    simp only [getFrom, getFromWith, inspectProxyLookup, getOrdinaryFromWith, M.bind_apply, noProxy, found]
+    rfl
   have next : checkArrayIteratorNext s = .ok () s := by
-    simp only [checkArrayIteratorNext, M.bind_apply, getObj, hq, hn]
+    simp only [checkArrayIteratorNext, M.bind_apply, getObj, hq, ordinaryQ, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, hn]
     rfl
   simp only [getIterator, M.bind_apply, method, requireIteratorObject]
   have addrResult : (pure a : M W Addr) s = .ok a s := rfl
@@ -123,6 +133,7 @@ def steps? (o : Obj) (length : Float) : (index left : Nat) →
 /-- The values obtained by iterating an exact array record, in index order. -/
 structure DenseStringSnapshot (o : Obj) where
   texts : List JSString
+  ordinary : o.proxy = none
   parent : o.proto = some arrayProto
   absent : o.props.lookup arrayIteratorKey = none
   length : Float
@@ -131,16 +142,16 @@ structure DenseStringSnapshot (o : Obj) where
 
 def denseStringSnapshot? (o : Obj) : Option (DenseStringSnapshot o) := do
   let indices ← (denseArrayIndices 4096 "expected a small dense array of strings" o).toOption
-  if parent : o.proto = some arrayProto then
+  if witness : o.proxy = none ∧ o.proto = some arrayProto then
     match absent : o.props.lookup arrayIteratorKey, size : o.props.lookup (.str "length") with
     | none, some (.data (.num length) true false false) =>
       let ⟨texts, checked⟩ ← steps? o length 0 indices.length
-      some ⟨texts, parent, absent, length, size, checked⟩
+      some ⟨texts, witness.1, witness.2, absent, length, size, checked⟩
     | _, _ => none
   else none
 
 private theorem collect_dense {s : State W} {a : Addr} {o : Obj} {length : Float}
-    (source : s.objAt a = some o) (size : o.props.lookup (.str "length") = some (.data (.num length) true false false))
+    (source : s.objAt a = some o) (ordinary : o.proxy = none) (size : o.props.lookup (.str "length") = some (.data (.num length) true false false))
     (call : Call W) (i : Nat) (values : List Val) (dense : DenseSteps o length i values) (fuel : Nat) :
     collectIterator call fuel (.array a i) s =
       if values.length < fuel then .ok values s else .fuel := by
@@ -154,7 +165,7 @@ private theorem collect_dense {s : State W} {a : Addr} {o : Obj} {length : Float
           (!(decide (i < 9007199254740991) && decide (Float.ofNat (i + 1) ≤ length))) = true := by
         rw [Bool.not_eq_true']
         exact Bool.eq_false_iff.mpr (fun h => exhausted (by simpa only [Bool.and_eq_true, decide_eq_true_eq] using h))
-      simp only [collectIterator, iteratorStep, M.bind_apply, getProp_ownData call source size, done,
+      simp only [collectIterator, iteratorStep, M.bind_apply, getProp_ownData call source ordinary size, done,
         ↓reduceIte, List.length_nil, Nat.zero_lt_succ]
       rfl
   | cons v rest ih =>
@@ -165,8 +176,8 @@ private theorem collect_dense {s : State W} {a : Addr} {o : Obj} {length : Float
       have inside :
           (!(decide (i < 9007199254740991) && decide (Float.ofNat (i + 1) ≤ length))) = false := by
         simpa only [Bool.not_eq_false', Bool.and_eq_true, decide_eq_true_eq, inRange] using valid
-      simp only [collectIterator, iteratorStep, M.bind_apply, getProp_ownData call source size,
-        inside, Bool.false_eq_true, ↓reduceIte, getProp_ownData call source item]
+      simp only [collectIterator, iteratorStep, M.bind_apply, getProp_ownData call source ordinary size,
+        inside, Bool.false_eq_true, ↓reduceIte, getProp_ownData call source ordinary item]
       change ((collectIterator call fuel (.array a (i + 1))) >>= fun vs => pure (v :: vs)) s = _
       rw [M.bind_apply, ih (i + 1) tail fuel]
       simp only [List.length_cons, Nat.add_lt_add_iff_right]
@@ -176,8 +187,8 @@ theorem DenseStringSnapshot.iterate {s : State W} {a : Addr} {o : Obj} (checked 
     (atObj : s.objAt a = some o) (native : NativeArrayIteration s) (call : Call W) (fuel : Nat) :
     iteratorValues fuel call (.obj a) s =
       if checked.texts.length < fuel then .ok (checked.texts.map Val.str) s else .fuel := by
-  simp only [iteratorValues, M.bind_apply, getIterator_native atObj checked.parent checked.absent native call]
-  simpa only [List.length_map] using collect_dense atObj checked.size call 0 _ checked.dense fuel
+  simp only [iteratorValues, M.bind_apply, getIterator_native atObj checked.ordinary checked.parent checked.absent native call]
+  simpa only [List.length_map] using collect_dense atObj checked.ordinary checked.size call 0 _ checked.dense fuel
 
 end CoreJS
 

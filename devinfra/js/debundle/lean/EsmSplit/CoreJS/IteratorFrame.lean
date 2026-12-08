@@ -43,7 +43,7 @@ theorem getIterator_reachFrame {r R cells A} (away : Away r R A) (call : Call W)
     ReachFrame G r R cells A (IteratorCursor.Safe A) (getIterator call value) := by
   unfold getIterator
   refine
-    (reachFrame_getProp away call framed.getter objectRoot arrayRoot intrinsic value (.wellKnownSymbol .iterator)
+    (reachFrame_getProp away call framed objectRoot arrayRoot intrinsic value (.wellKnownSymbol .iterator)
           safe).bind
       fun method hm => ?_
   split
@@ -54,7 +54,7 @@ theorem getIterator_reachFrame {r R cells A} (away : Away r R A) (call : Call W)
   · refine (framed method value [] hm safe (by simp)).bind fun result hr => ?_
     refine (reachFrame_requireIteratorObject _ result hr).bind fun receiver hReceiver => ?_
     refine
-      (reachFrame_getProp away call framed.getter objectRoot arrayRoot intrinsic (.obj receiver) (.str "next")
+      (reachFrame_getProp away call framed objectRoot arrayRoot intrinsic (.obj receiver) (.str "next")
             (safeVal_obj.2 hReceiver)).bind
         fun next hNext => ?_
     exact
@@ -66,7 +66,7 @@ theorem iteratorStep_reachFrame {r R cells A} (away : Away r R A) (call : Call W
     (arrayRoot : A (.obj arrayProto)) (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) (cursor : IteratorCursor)
     (readValue : Bool) (safe : cursor.Safe A) :
     ReachFrame G r R cells A (IteratorStepSafe A) (iteratorStep call cursor readValue) := by
-  let get := reachFrame_getProp away call framed.getter root arrayRoot intrinsic
+  let get := reachFrame_getProp away call framed root arrayRoot intrinsic
   have done : ReachFrame G r R cells A (IteratorStepSafe A) (pure none : M W _) :=
     reachFrame_pure r R cells A none trivial
   cases cursor with
@@ -142,7 +142,7 @@ private theorem callIteratorReturn_reachFrame {r R cells A} (away : Away r R A) 
     simp only [callIteratorReturn]
     have hReceiver : SafeVal A (.obj receiver) := safeVal_obj.2 safe.1
     refine
-      (reachFrame_getProp away call framed.getter objectRoot arrayRoot intrinsic (.obj receiver) (.str "return")
+      (reachFrame_getProp away call framed objectRoot arrayRoot intrinsic (.obj receiver) (.str "return")
             hReceiver).bind
         fun ret hr => ?_
     split

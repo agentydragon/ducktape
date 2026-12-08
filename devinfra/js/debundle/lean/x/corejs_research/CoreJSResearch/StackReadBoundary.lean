@@ -29,6 +29,7 @@ properties and states may have arbitrary overrides. -/
 theorem getPropAt (call : Call W) (genuine : Val → Prop) (receiver : Addr) (state : State W)
     (getter setter : Val) (enumerable configurable : Bool) (stack : String)
     (identity : genuine getter) (defined : getter ≠ .undef)
+    (ordinary : proxyLookup state receiver (.str "stack") = none)
     (descriptor :
       findProp state state.objectCount receiver (.str "stack") =
         some (.accessor getter setter enumerable configurable))
@@ -36,13 +37,14 @@ theorem getPropAt (call : Call W) (genuine : Val → Prop) (receiver : Addr) (st
     getProp call (.obj receiver) (.str "stack") state = .ok (.str stack) state := by
   have returns := profile identity
   cases getter <;>
-    simp_all [getProp, getPropWith, getFromWith, stringKey, lookupProp, getState, bind,
+    simp_all [getProp, getPropWith, getFromWith, inspectProxyLookup, getOrdinaryFromWith, stringKey, lookupProp, getState, bind,
       pure]
 
 /-- Both reads are checked at this one state, not assumed for every state. -/
 theorem twoReadsAt (call : Call W) (genuine : Val → Prop) (receiver : Addr) (state : State W)
     (getter setter : Val) (enumerable configurable : Bool) (stack : String)
     (identity : genuine getter) (defined : getter ≠ .undef)
+    (ordinary : proxyLookup state receiver (.str "stack") = none)
     (descriptor :
       findProp state state.objectCount receiver (.str "stack") =
         some (.accessor getter setter enumerable configurable))
@@ -55,7 +57,7 @@ theorem twoReadsAt (call : Call W) (genuine : Val → Prop) (receiver : Addr) (s
       .ok (.str stack, .str stack) state := by
   have read :=
     getPropAt call genuine receiver state getter setter enumerable configurable stack identity
-      defined descriptor profile
+      defined ordinary descriptor profile
   simp [bind, pure, read]
 
 /-- This is the existing evaluator's property-read case. The receiver has
@@ -67,6 +69,7 @@ theorem evalReadAt (fuel : Nat) (env : Env) (receiverExpr : Expr) (start reached
     (stack : String)
     (receiverRun : evalExpr (fuel + 1) env receiverExpr start = .ok (.obj receiver) reached)
     (identity : genuine getter) (defined : getter ≠ .undef)
+    (ordinary : proxyLookup reached receiver (.str "stack") = none)
     (descriptor :
       findProp reached reached.objectCount receiver (.str "stack") =
         some (.accessor getter setter enumerable configurable))
@@ -77,7 +80,7 @@ theorem evalReadAt (fuel : Nat) (env : Env) (receiverExpr : Expr) (start reached
       .ok (.str stack) reached := by
   have read :=
     getPropAt (callFn (fuel + 1)) genuine receiver reached getter setter enumerable configurable
-      stack identity defined descriptor profile
+      stack identity defined ordinary descriptor profile
   change
     (do
           let base ← evalExpr (fuel + 1) env receiverExpr
@@ -176,7 +179,7 @@ theorem sampleReached (stack : String) :
     rfl
   have read :=
     getPropAt (sampleCall stack) (fun v => v = .obj getter) receiver (reached W) (.obj getter)
-      .undef true true stack rfl (by simp) descriptor
+      .undef true true stack rfl (by simp) (by rfl) descriptor
       (by
         intro _; rfl)
   refine ⟨before, ?_, rfl⟩

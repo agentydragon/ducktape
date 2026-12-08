@@ -69,7 +69,7 @@ private theorem reachFrame_concatSpreadable {r R cells A} (away : Away r R A) (c
     | exact reachFrame_unknown r R cells A _ _
     | skip
   case obj a =>
-    apply (reachFrame_getProp away call hf.getter root arrayRoot intrinsic _ _ safe).bind
+    apply (reachFrame_getProp away call hf root arrayRoot intrinsic _ _ safe).bind
     intro hook _
     split
     · apply (reachFrame_getObj away (safe _ (by simp [Val.nodes]))).bind
@@ -111,7 +111,7 @@ private theorem reachFrame_readRegExp {r R cells A} (away : Away r R A) (call : 
       | nil => exact reachFrame_pure r R cells A _ trivial
       | cons pair rest ih =>
         rcases pair with ⟨key, letter⟩
-        apply (reachFrame_getProp away call hf.getter root arrayRoot intrinsic v (.str key) safe).bind
+        apply (reachFrame_getProp away call hf root arrayRoot intrinsic v (.str key) safe).bind
         intro value _
         apply (reachFrame_lift (P := fun _ => True) (toBoolean value W.hostObject) (fun _ _ => trivial)).bind
         intro enabled _
@@ -134,7 +134,7 @@ private theorem reachFrame_instanceOf {r R cells A} (away : Away r R A) (call : 
     case obj
       a =>
       refine
-        (reachFrame_getProp away call hf.getter root arrayRoot intrinsic ctor (.str "prototype") hc).bind fun proto h =>
+        (reachFrame_getProp away call hf root arrayRoot intrinsic ctor (.str "prototype") hc).bind fun proto h =>
           ?_
       refine (reachFrame_requireObj _ proto h).bind fun target ht => ?_
       refine (reachFrame_getObj away (safeVal_obj.1 hv)).bind fun o ho => ?_
@@ -145,7 +145,7 @@ private theorem reachFrame_instanceOf {r R cells A} (away : Away r R A) (call : 
   unfold instanceOf
   refine (reachFrame_requireObj _ ctor hc).bind fun _ _ => ?_
   refine
-    (reachFrame_getProp away call hf.getter root arrayRoot intrinsic ctor (.wellKnownSymbol .hasInstance) hc).bind
+    (reachFrame_getProp away call hf root arrayRoot intrinsic ctor (.wellKnownSymbol .hasInstance) hc).bind
       fun method hm => ?_
   split
   · apply (reachFrame_isCallable away ctor hc).bind
@@ -171,7 +171,7 @@ private theorem reachFrame_startForInWatch {r R cells A} (away : Away r R A) (wa
     ReachFrame G r R cells A (fun _ => True) (startForInWatch watch a o : M W Unit) := by
   unfold startForInWatch
   split
-  · refine reachFrame_modifyObj away a address (fun o => { o with forInRevision := some 0 }) ?_ (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl, rfl⟩)
+  · refine reachFrame_modifyObj away a address (fun o => { o with forInRevision := some 0 }) ?_ (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl, rfl, rfl⟩)
     intro object node member
     exact Or.inl (by simpa [Obj.nodes] using member)
   · exact reachFrame_pure r R cells A _ trivial
@@ -327,7 +327,7 @@ private theorem reachFrame_stringSplit {r R cells A} (away : Away r R A) (call :
   cases receiver <;> cases separator <;> simp only [stringSplit] <;>
     try exact reachFrame_unknown r R cells A _ _
   case str.str text delimiter =>
-    apply (reachFrame_getProp away call framed.getter objectRoot arrayRoot intrinsic _ _ separatorSafe).bind
+    apply (reachFrame_getProp away call framed objectRoot arrayRoot intrinsic _ _ separatorSafe).bind
     intro method methodSafe
     split
     · have limitFrame :
@@ -460,7 +460,7 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
   | getPrototypeOf => exact reachFrame_prim_getPrototypeOf away call args safe
   | getOwnPropertyDescriptor => exact reachFrame_getOwnPropertyDescriptor away objects root _ _ (safe_arg safe 0)
   | setPrototypeOf => exact reachFrame_prim_setPrototypeOf away call args safe
-  | defineProperty => exact reachFrame_prim_defineProperty away call hf.getter root arrayRoot intrinsic args safe
+  | defineProperty => exact reachFrame_prim_defineProperty away call hf root arrayRoot intrinsic args safe
 
 theorem perform_prim {r R cells A} (away : Away r R A) (call : Call W)
     (construct : Val → List Val → M W Val) (code) (hf : CallFramed G r R cells A call)
@@ -499,7 +499,7 @@ theorem perform_reachFrame {r R cells A} (away : Away r R A)
   | keys i => exact perform_bindingOrKeys away call construct code _ rfl
   | writeVar i v
   | initVar i v => exact perform_bindingOrKeys away call construct code _ rfl
-  | get o k => exact perform_get away call construct code hf.getter root (intrinsic _) intrinsic o k
+  | get o k => exact perform_get away call construct code hf root (intrinsic _) intrinsic o k
   | numericArray o =>
     exact (reachFrame_fromW r R cells A o).bind fun v safe =>
       (reachFrame_readNumericArray away (intrinsic _) v safe).bind fun numbers _ =>

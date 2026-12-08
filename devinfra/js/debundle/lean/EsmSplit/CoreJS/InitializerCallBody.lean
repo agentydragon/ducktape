@@ -29,12 +29,13 @@ private theorem arrowRun {w : World} (display : DisplayName) (closed : Env) (bod
   simp only [execStmts, execStmt, continueBody, ret, M.bind_apply, Flow.functionResult]
   cases evalExpr (W := w) n closed body s <;> rfl
 
-private theorem callArrowAt {w : World} {s : State w} {a : Addr} {o : Obj} (atObj : s.objAt a = some o)
+private theorem callArrowAt {w : World} {s : State w} {a : Addr} {o : Obj} (atObj : s.objAt a = some o) (ordinary : o.proxy = none)
     {display : DisplayName} {closed : Env} {body : Expr} {fields}
     (code : o.code = some (.closure (returnArrow display body) closed fields)) (n : Nat) :
     callFn (n + 3) (.obj a) .undef [] s = evalExpr n closed body s := by
-  have get : getObj a s = .ok o s := by simp [getObj, atObj]
-  simp only [callFn, dispatchCall, dispatchCallWithDeferred, M.bind_apply, get, code, returnArrow]
+  have get : getObj a s = .ok o s := by simp [getObj, atObj, ordinary]
+  simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, pure, M.bind_apply, atObj,
+    Option.bind_some, ordinary, get, code, returnArrow]
   exact congrFun (arrowRun display closed body n) s
 
 private theorem agree_of_capture {env closed : Env} {names : List Name}
@@ -51,13 +52,13 @@ not evaluate a callee, argument or method receiver before the original site. -/
 theorem evalAt {w : World} {s : State w} {env caller closed : Env} {body : Expr}
     {name : Name} {display : DisplayName} {a : Addr} {o : Obj} {fields}
     (bound : readVar caller name s = .ok (.obj a) s)
-    (atObj : s.objAt a = some o)
+    (atObj : s.objAt a = some o) (ordinary : o.proxy = none)
     (code : o.code = some (.closure (returnArrow display body) closed fields))
     (captures : Agree body.free env closed) (n : Nat) :
     evalExpr (n + 4) caller (.call (.var name) []) s = evalExpr n env body s := by
   rw [(same n).expr env closed body captures]
   simp only [evalExpr, evalArgs, directExprCall, M.bind_apply, bound]
-  exact callArrowAt atObj code n
+  exact callArrowAt atObj ordinary code n
 
 /-- Check the actual wrapper call and its live cell, closure body, and captures
 at a reached state. This rule does not establish how the wrapper was linked or
@@ -76,14 +77,14 @@ def checkExprAt? {w : World} (s : State w) (env : Env) (body : Expr) (caller : E
           match code : o.code with
           | some (.closure (.mk display .arrow false [] [.ret returned]) closed fields) => do
             let ⟨sameBody⟩ ← SyntaxMatch.exprEq body returned
-            if captures : env.capture body.free = closed.capture body.free then
+            if available : env.capture body.free = closed.capture body.free ∧ o.proxy = none then
               return ⟨fun n => by
                 have bound : readVar caller name s = .ok (.obj a) s := by
                   simp only [readVar, binding, M.bind_apply, getState, live]
                   rfl
                 have original : o.code = some (.closure (returnArrow display body) closed fields) := by
                   rw [sameBody]; exact code
-                exact evalAt bound atObj original (agree_of_capture captures) n⟩
+                exact evalAt bound atObj available.2 original (agree_of_capture available.1) n⟩
             else none
           | _ => none
         | none => none
@@ -137,7 +138,7 @@ private def checkExprInRows? (q : Nat) (heap : Array Obj) (cells : Array Binding
               match code : object.code with
               | some (.closure (.mk display .arrow false [] [.ret returned]) closed fields) => do
                 let ⟨sameBody⟩ ← SyntaxMatch.exprEq body returned
-                if captures : env.capture body.free = closed.capture body.free then
+                if available : env.capture body.free = closed.capture body.free ∧ object.proxy = none then
                   return ⟨fun w s heapBounds cellBounds n => by
                     have atCell : (s.put q heap cells).cellAt cell =
                         some ⟨some (.obj addr), false⟩ := by
@@ -152,7 +153,7 @@ private def checkExprInRows? (q : Nat) (heap : Array Obj) (cells : Array Binding
                         some (.closure (returnArrow display body) closed fields) := by
                       rw [sameBody]
                       exact code
-                    exact evalAt bound atObj exactCode (agree_of_capture captures) n⟩
+                    exact evalAt bound atObj available.2 exactCode (agree_of_capture available.1) n⟩
                 else none
               | _ => none
             | none => none

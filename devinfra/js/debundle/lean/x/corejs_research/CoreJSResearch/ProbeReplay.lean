@@ -627,7 +627,10 @@ private theorem replay_getObj {source target : World} (addr : Addr) :
   unfold getObj
   have sameObj : (replaceWorld target display s).objAt addr = s.objAt addr := rfl
   rw [sameObj]
-  cases s.objAt addr <;> simp [transportResult, replaceWorld]
+  cases s.objAt addr with
+  | none => simp [transportResult, replaceWorld]
+  | some obj =>
+    cases h : obj.proxy <;> simp [h, unknown, transportResult, replaceWorld]
 
 private theorem replay_newCells {source target : World} :
     ∀ bindings : List (Name × Binding),
@@ -1354,18 +1357,20 @@ private def replaySuccessOwnData {source : World} (fuel : Nat) (base key : Val) 
     match object : s.objAt addr with
     | none => none
     | some obj =>
-      match property : obj.props.lookup (.str name) with
-      | some (.data value writable enumerable configurable) =>
-        some
-          { value := value
-            next := s
-            run := getProp_ownData (callFn fuel) object property
-            replay := by
-              intro target display
-              exact
-                getProp_ownData (callFn fuel)
-                  (show (replaceWorld target display s).objAt addr = some obj from object) property }
-      | _ => none
+      if ordinary : obj.proxy = none then
+        match property : obj.props.lookup (.str name) with
+        | some (.data value writable enumerable configurable) =>
+          some
+            { value := value
+              next := s
+              run := getProp_ownData (callFn fuel) object ordinary property
+              replay := by
+                intro target display
+                exact
+                  getProp_ownData (callFn fuel)
+                    (show (replaceWorld target display s).objAt addr = some obj from object) ordinary property }
+        | _ => none
+      else none
   | _, _ => none
 
 /-- Keep function and host identities on the existing fallback path. -/
