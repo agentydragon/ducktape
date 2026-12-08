@@ -847,18 +847,21 @@ lean_library(
 lean_library(
     name = "corejs_array_push",
     srcs = ["EsmSplit/CoreJS/ArrayPush.lean"],
+    module_system = True,
     deps = [":corejs_value"],
 )
 
 lean_library(
     name = "corejs_array_flat",
     srcs = ["EsmSplit/CoreJS/ArrayFlat.lean"],
+    module_system = True,
     deps = [":corejs_value"],
 )
 
 lean_library(
     name = "corejs_array_concat",
     srcs = ["EsmSplit/CoreJS/ArrayConcat.lean"],
+    module_system = True,
     deps = [":corejs_value"],
 )
 
@@ -2031,12 +2034,14 @@ lean_library(
 lean_library(
     name = "corejs_array_callbacks",
     srcs = ["EsmSplit/CoreJS/ArrayCallbacks.lean"],
+    module_system = True,
     deps = [":corejs_value"],
 )
 
 lean_library(
     name = "corejs_array_includes",
     srcs = ["EsmSplit/CoreJS/ArrayIncludes.lean"],
+    module_system = True,
     deps = [":corejs_value"],
 )
 
@@ -2064,6 +2069,7 @@ lean_library(
 lean_library(
     name = "corejs_apply_array_like",
     srcs = ["EsmSplit/CoreJS/ApplyArrayLike.lean"],
+    module_system = True,
     deps = [":corejs_value"],
 )
 
