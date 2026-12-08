@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.HostFrame
+module
+
+public import EsmSplit.CoreJS.HostFrame
+
+@[expose] public section
 
 /-!
 # Reachability of property requests
@@ -1426,3 +1430,5 @@ theorem reachFrame_prim_setPrototypeOf {r R cells A} (away : Away r R A) (call :
   all_goals cases p <;> exact update
 
 end CoreJS
+
+end
