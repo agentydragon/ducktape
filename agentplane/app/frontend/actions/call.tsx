@@ -180,10 +180,7 @@ export function ActionCall({
               Execution profile · {request.executionProfile.title} <Code>{request.executionProfile.id}</Code>
             </Text>
             <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
-              Principal: {request.executionProfile.principalDescription}
-            </Text>
-            <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
-              Authorization: {request.executionProfile.authorizationBasis}
+              {request.executionProfile.description}
             </Text>
             {request.executionProfile.requiresOperatorDecision && (
               <Alert color="orange" p="xs" title="Operator decision required">

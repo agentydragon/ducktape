@@ -111,7 +111,6 @@ func requestView(request store.ActionRequest) (*action_servicepb.ActionRequest, 
 		}
 		view.ExecutionProfile = &action_servicepb.ExecutionProfile{
 			Id: profile.ID, Title: profile.Title, Description: profile.Description, Mode: mode,
-			PrincipalDescription: profile.PrincipalDescription, AuthorizationBasis: profile.AuthorizationBasis,
 			RequiresOperatorDecision: profile.RequiresOperatorDecision,
 		}
 	}

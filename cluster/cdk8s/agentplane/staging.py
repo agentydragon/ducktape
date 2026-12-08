@@ -183,16 +183,18 @@ _ACTION_EXECUTION_PROFILES = {
     _CALLER_IDENTITY_PROFILE: ExecutionProfile(
         mode="caller_identity",
         title="Calling identity",
-        description="Use the identity that submitted this Action request.",
-        principal_description="The Identity that submitted the Action request.",
-        authorization_basis="The Session Dispatcher checks the caller's Session and Environment access; normal Action policy applies.",
+        description=(
+            "Use the Identity that submitted this Action request. "
+            "The Session Dispatcher checks the caller's Session and Environment access; normal Action policy applies."
+        ),
     ),
     _ACTION_SERVICE_PROFILE: ExecutionProfile(
         mode="action_service",
         title="Action Service",
-        description="Use the Agentplane Action Service identity for this Session change.",
-        principal_description="The Agentplane Action Service workload SVID.",
-        authorization_basis="Requires an operator decision; Actions confirms the exact Environment UID before dispatch.",
+        description=(
+            "Use the Agentplane Action Service workload SVID for this Session change. "
+            "Requires an operator decision; Actions confirms the exact Environment UID before dispatch."
+        ),
         requires_operator_decision=True,
     ),
 }

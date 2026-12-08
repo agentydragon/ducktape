@@ -39,7 +39,7 @@ func actionView(group, name string, action catalog.ActionDefinition) (*action_se
 	view := &action_servicepb.Action{
 		Group: group, Name: name, Description: action.Description, InputSchema: schema, Title: action.Title,
 	}
-	view.ProfileMode = action_servicepb.ActionProfileMode_ACTION_PROFILE_MODE_LEGACY
+	view.ProfileMode = action_servicepb.ActionProfileMode_ACTION_PROFILE_MODE_UNPROFILED
 	if action.AllowedProfiles != nil {
 		view.ProfileMode = action_servicepb.ActionProfileMode_ACTION_PROFILE_MODE_PROFILED
 		view.AllowedProfileIds = slices.Clone(action.AllowedProfiles)
@@ -142,7 +142,6 @@ func executionProfileView(profile catalog.ExecutionProfile) *action_servicepb.Ex
 	}
 	return &action_servicepb.ExecutionProfile{
 		Id: profile.ID, Title: profile.Title, Description: profile.Description, Mode: mode,
-		PrincipalDescription: profile.PrincipalDescription, AuthorizationBasis: profile.AuthorizationBasis,
 		RequiresOperatorDecision: profile.RequiresOperatorDecision,
 	}
 }

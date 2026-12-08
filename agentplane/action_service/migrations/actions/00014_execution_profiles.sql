@@ -6,4 +6,4 @@ ALTER TABLE action_request
     );
 
 COMMENT ON COLUMN action_request.execution_profile IS
-    'Non-secret snapshot of the authority context admitted for this request; NULL means legacy executor behavior.';
+    'Non-secret snapshot of the authority context admitted for this request; NULL means the Action was unprofiled.';

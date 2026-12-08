@@ -120,15 +120,16 @@ from these optional votes.
 
 An execution profile is a service-configured authority context referenced by stable ID. Set a
 nonempty `allowed_profiles` list on an Action that accepts profiles; omit it to preserve the Action's
-legacy executor behavior with no profile. A one-profile Action selects that profile implicitly. An
+existing executor behavior when it is unprofiled. A one-profile Action selects that profile implicitly. An
 Action with multiple profiles requires the caller to send `execution_profile_id` in the request
 envelope, outside its arguments. The Action Service rejects unknown or disallowed IDs and never
 falls back to another profile. It stores the resolved profile snapshot with the request so a pending
 approval and its eventual execution retain the selected context.
 
-`ListExecutionProfiles` and `GetExecutionProfile` expose profile descriptions, principal and
-authorization basis without credentials. `GetAction` and group discovery expose each Action's
-accepted profile IDs. `caller_identity` forwards the authenticated caller to the owning backend.
+`ListExecutionProfiles` and `GetExecutionProfile` expose each profile's description and decision
+requirement without credentials. Put the principal and authorization basis in the description.
+`GetAction` and group discovery expose each Action's accepted profile IDs. `caller_identity` forwards
+the authenticated caller to the owning backend.
 `action_service` uses the Action Service SVID and always waits for an operator decision; an Action
 auto-approval policy cannot approve it. In the first implementation, `sessions/change_model` and
 `sessions/change_reasoning_effort` accept both profiles. Their multi-profile calls use MCP Edge's
@@ -142,15 +143,13 @@ execution_profiles:
   caller_identity:
     mode: caller_identity
     title: Calling identity
-    description: Use the identity that submitted this Action request.
-    principal_description: The Identity that submitted the Action request.
-    authorization_basis: The owning backend checks the caller's current permissions.
+    description: >-
+      Use the Identity that submitted this Action request. The owning backend checks the caller's current permissions.
   action_service:
     mode: action_service
     title: Action Service
-    description: Use the Agentplane Action Service identity.
-    principal_description: The Agentplane Action Service workload SVID.
-    authorization_basis: Requires an operator decision and a scoped backend check.
+    description: >-
+      Use the Agentplane Action Service workload SVID. Requires an operator decision and a scoped backend check.
     requires_operator_decision: true
 action_groups:
   sessions:
@@ -261,7 +260,7 @@ settings. See the edge's [Go OAuth configuration](../mcp_edge/cmd/config.go), th
 | `get_action_policy`          | The effective policy of a `target`: `"self"` (default) or a named Sandbox or ServiceAccount; its bindings, the sets that resolved, and the auto-approval list.        |
 | `get_action`                 | One definition by group/name, including accepted profile IDs and schema-validation status. `include_fields` selects `input_schema` and `description`.                 |
 | `list_execution_profiles`    | Configured profile IDs and non-secret descriptions.                                                                                                                   |
-| `get_execution_profile`      | One configured profile's principal, authorization basis and operator-decision requirement.                                                                            |
+| `get_execution_profile`      | One configured profile's description and operator-decision requirement.                                                                                               |
 | `request_action`             | The request envelope under `request`, including optional `execution_profile_id`; a used key is refused. Answers like `get_action_result`, or `respond_with: receipt`. |
 | `get_action_request`         | One own-caller receipt by exactly one of `request_id` or `idempotency_key`; the key lookup recovers a submission whose response was lost.                             |
 | `get_action_result`          | The outcome as the tool that ran answered, named and waited on like `get_action_request`; see below.                                                                  |

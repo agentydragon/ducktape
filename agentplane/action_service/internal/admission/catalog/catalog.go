@@ -45,7 +45,7 @@ type ActionDefinition struct {
 	// Annotations are the MCP tool's behavior hints; nil when it gives none. They shape how a client presents the
 	// Action as a direct tool, never what the service allows.
 	Annotations *ToolAnnotations
-	// AllowedProfiles is nil for a legacy Action. A non-nil list is explicit and non-empty.
+	// AllowedProfiles is nil for an unprofiled Action. A non-nil list is explicit and non-empty.
 	AllowedProfiles []string
 }
 
@@ -152,8 +152,6 @@ type ExecutionProfile struct {
 	Mode                     ProfileMode
 	Title                    string
 	Description              string
-	PrincipalDescription     string
-	AuthorizationBasis       string
 	RequiresOperatorDecision bool
 }
 
@@ -164,8 +162,6 @@ type executionProfileSettings struct {
 	Mode                     string `yaml:"mode"`
 	Title                    string `yaml:"title"`
 	Description              string `yaml:"description"`
-	PrincipalDescription     string `yaml:"principal_description"`
-	AuthorizationBasis       string `yaml:"authorization_basis"`
 	RequiresOperatorDecision bool   `yaml:"requires_operator_decision"`
 }
 
@@ -426,13 +422,10 @@ func New(settings Settings, profiles ExecutionProfiles, patternBudget time.Durat
 		}
 		for field, value := range map[string]string{
 			"title": setting.Title, "description": setting.Description,
-			"principal_description": setting.PrincipalDescription, "authorization_basis": setting.AuthorizationBasis,
 		} {
 			maximum := 2000
 			if field == "title" {
 				maximum = 200
-			} else if field == "principal_description" || field == "authorization_basis" {
-				maximum = 500
 			}
 			if err := checkLength(field, value, 1, maximum); err != nil {
 				return nil, fmt.Errorf("execution_profiles.%s: %w", id, err)
@@ -440,7 +433,6 @@ func New(settings Settings, profiles ExecutionProfiles, patternBudget time.Durat
 		}
 		c.profiles[id] = ExecutionProfile{
 			ID: id, Mode: mode, Title: setting.Title, Description: setting.Description,
-			PrincipalDescription: setting.PrincipalDescription, AuthorizationBasis: setting.AuthorizationBasis,
 			RequiresOperatorDecision: setting.RequiresOperatorDecision,
 		}
 	}

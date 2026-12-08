@@ -73,8 +73,6 @@ type executionProfileView struct {
 	Title                    string `json:"title"`
 	Description              string `json:"description"`
 	Mode                     string `json:"mode"`
-	PrincipalDescription     string `json:"principal_description"`
-	AuthorizationBasis       string `json:"authorization_basis"`
 	RequiresOperatorDecision bool   `json:"requires_operator_decision"`
 }
 
@@ -82,8 +80,6 @@ func profileView(profile *pb.ExecutionProfile) executionProfileView {
 	return executionProfileView{
 		ID: profile.GetId(), Title: profile.GetTitle(), Description: profile.GetDescription(),
 		Mode:                     strings.ToLower(strings.TrimPrefix(profile.GetMode().String(), "EXECUTION_PROFILE_MODE_")),
-		PrincipalDescription:     profile.GetPrincipalDescription(),
-		AuthorizationBasis:       profile.GetAuthorizationBasis(),
 		RequiresOperatorDecision: profile.GetRequiresOperatorDecision(),
 	}
 }

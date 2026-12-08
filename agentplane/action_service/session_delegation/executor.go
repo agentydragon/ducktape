@@ -136,7 +136,7 @@ func (e *Executor) attempt(ctx context.Context, request store.ExecutionRequest) 
 	}
 }
 
-// executionContext chooses the one admitted authority. Legacy Actions retain caller delegation. Profile-aware
+// executionContext chooses the one admitted authority. Unprofiled Actions retain caller delegation. Profile-aware
 // Actions fail closed when their request omitted a profile or names a mode this executor does not apply.
 func (e *Executor) executionContext(ctx context.Context, request store.ExecutionRequest) (context.Context, error) {
 	profileAction := e.group == contract.GroupSessions &&

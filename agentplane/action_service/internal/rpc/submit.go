@@ -149,7 +149,6 @@ func (s *Service) executionProfile(definition catalog.ActionDefinition, requeste
 	mode := store.ExecutionProfileMode(profile.Mode)
 	return &store.ExecutionProfile{
 		ID: profile.ID, Mode: mode, Title: profile.Title, Description: profile.Description,
-		PrincipalDescription: profile.PrincipalDescription, AuthorizationBasis: profile.AuthorizationBasis,
 		RequiresOperatorDecision: profile.RequiresOperatorDecision,
 	}, nil
 }

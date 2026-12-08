@@ -197,7 +197,7 @@ type MatchedRepository struct {
 type ActionRequestInput struct {
 	IdempotencyKey string
 	Action         ActionIdentity
-	// ExecutionProfile is nil for legacy Actions and a non-secret snapshot for profiled Actions.
+	// ExecutionProfile is nil for unprofiled Actions and a non-secret snapshot for profiled Actions.
 	ExecutionProfile *ExecutionProfile
 	// Arguments is a JSON object.
 	Arguments   json.RawMessage
@@ -220,8 +220,6 @@ type ExecutionProfile struct {
 	Mode                     ExecutionProfileMode `json:"mode"`
 	Title                    string               `json:"title"`
 	Description              string               `json:"description"`
-	PrincipalDescription     string               `json:"principal_description"`
-	AuthorizationBasis       string               `json:"authorization_basis"`
 	RequiresOperatorDecision bool                 `json:"requires_operator_decision"`
 }
 
@@ -234,7 +232,6 @@ func (p ExecutionProfile) validate() error {
 	}
 	for field, value := range map[string]string{
 		"profile title": p.Title, "profile description": p.Description,
-		"profile principal description": p.PrincipalDescription, "profile authorization basis": p.AuthorizationBasis,
 	} {
 		if value == "" {
 			return invalid("%s is required", field)
@@ -298,7 +295,7 @@ type ActionRequest struct {
 	ID             uuid.UUID
 	IdempotencyKey string
 	Action         ActionIdentity
-	// ExecutionProfile is nil for legacy Actions and otherwise pins the selected authority context.
+	// ExecutionProfile is nil for unprofiled Actions and otherwise pins the selected authority context.
 	ExecutionProfile *ExecutionProfile
 	// Arguments is a JSON object, as submitted.
 	Arguments   json.RawMessage

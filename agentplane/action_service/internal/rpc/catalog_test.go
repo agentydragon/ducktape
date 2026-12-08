@@ -63,7 +63,7 @@ func testReadAction(t *testing.T) *action_servicepb.Action {
 		InputSchemaValidation: &action_servicepb.InputSchemaValidation{Status: action_servicepb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_ENFORCED},
 		Title:                 proto.String("Test read"),
 		Annotations:           &action_servicepb.ToolAnnotations{ReadOnlyHint: proto.Bool(true), OpenWorldHint: proto.Bool(false)},
-		ProfileMode:           action_servicepb.ActionProfileMode_ACTION_PROFILE_MODE_LEGACY,
+		ProfileMode:           action_servicepb.ActionProfileMode_ACTION_PROFILE_MODE_UNPROFILED,
 	}
 }
 
@@ -79,12 +79,12 @@ func testCatalogViews(t *testing.T, health *action_servicepb.McpHealth) []*actio
 				{
 					Group: "test-mcp", Name: "test-delete", Description: "test delete description", InputSchema: &structpb.Struct{},
 					InputSchemaValidation: &action_servicepb.InputSchemaValidation{Status: action_servicepb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_ENFORCED},
-					ProfileMode:           action_servicepb.ActionProfileMode_ACTION_PROFILE_MODE_LEGACY,
+					ProfileMode:           action_servicepb.ActionProfileMode_ACTION_PROFILE_MODE_UNPROFILED,
 				},
 				{
 					Group: "test-mcp", Name: "test-list", Description: "test list description", InputSchema: &structpb.Struct{},
 					InputSchemaValidation: &action_servicepb.InputSchemaValidation{Status: action_servicepb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_ENFORCED},
-					ProfileMode:           action_servicepb.ActionProfileMode_ACTION_PROFILE_MODE_LEGACY,
+					ProfileMode:           action_servicepb.ActionProfileMode_ACTION_PROFILE_MODE_UNPROFILED,
 				},
 				testReadAction(t),
 			},

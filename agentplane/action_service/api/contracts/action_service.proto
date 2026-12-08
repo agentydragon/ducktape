@@ -372,16 +372,14 @@ message GetExecutionProfileResponse {
   ExecutionProfile execution_profile = 1;
 }
 
-// One server-configured authority context. Descriptions identify the effective principal and authorization basis;
+// One server-configured authority context. The description explains the authority and authorization basis;
 // credentials are never returned.
 message ExecutionProfile {
   string id = 1;
   string title = 2;
   string description = 3;
   ExecutionProfileMode mode = 4;
-  string principal_description = 5;
-  string authorization_basis = 6;
-  bool requires_operator_decision = 7;
+  bool requires_operator_decision = 5;
 }
 
 enum ExecutionProfileMode {
@@ -441,7 +439,7 @@ message ActionRequest {
     agentplane.proto.ConnectionProvenance connection_provenance = 19;
   }
   // The effective profile selected at admission, including a non-secret snapshot used to explain the request and
-  // preserve its execution context if configuration changes while it is pending. Absent for legacy Actions.
+  // preserve its execution context if configuration changes while it is pending. Absent for unprofiled Actions.
   ExecutionProfile execution_profile = 20;
 }
 
@@ -824,16 +822,16 @@ message Action {
   ToolAnnotations annotations = 6;
   // Status of Agentplane's tool-schema check. Missing or UNKNOWN never implies enforcement.
   InputSchemaValidation input_schema_validation = 7;
-  // LEGACY means no profile declaration and preserves the Action's existing executor behavior. PROFILED means the
-  // caller must select one of allowed_profile_ids, except a sole option is selected implicitly.
+  // UNPROFILED means no profile declaration and preserves the Action's existing executor behavior. PROFILED means
+  // the caller must select one of allowed_profile_ids, except a sole option is selected implicitly.
   ActionProfileMode profile_mode = 8;
-  // Sorted IDs returned by ListExecutionProfiles. Empty only for LEGACY Actions.
+  // Sorted IDs returned by ListExecutionProfiles. Empty only for UNPROFILED Actions.
   repeated string allowed_profile_ids = 9;
 }
 
 enum ActionProfileMode {
   ACTION_PROFILE_MODE_UNSPECIFIED = 0;
-  ACTION_PROFILE_MODE_LEGACY = 1;
+  ACTION_PROFILE_MODE_UNPROFILED = 1;
   ACTION_PROFILE_MODE_PROFILED = 2;
 }
 

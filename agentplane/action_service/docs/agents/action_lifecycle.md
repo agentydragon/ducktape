@@ -8,7 +8,8 @@ For MCP clients, use tool discovery and `get_action` to read the live argument s
 1. Find the operation with `agentplane actions list`. Fetch its current argument schema and validation status with
    `agentplane actions show GROUP/ACTION`; do not guess arguments. The show output also lists the Action's
    accepted execution profile IDs. Use `agentplane actions profiles` and `agentplane actions profile ID` to
-   inspect their principals and authorization basis. `agentplane actions groups --json` includes
+   inspect their profile descriptions, which explain the authority and authorization basis.
+   `agentplane actions groups --json` includes
    group health and tool validation status.
 2. Inspect `agentplane actions policy`: if `synced` is true, match the exact Action group/name and
    intended arguments against `auto_approve_if`. Check argument-schema constraints,

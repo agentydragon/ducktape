@@ -42,7 +42,7 @@ class ActionDefinition(BaseModel):
     allowed_profiles: frozenset[Key] | None = Field(
         default=None,
         min_length=1,
-        description="Execution profiles this Action accepts. Omit to retain its legacy executor behavior; an empty "
+        description="Execution profiles this Action accepts. Omit to retain its existing executor behavior; an empty "
         "set is invalid.",
     )
 
@@ -70,16 +70,6 @@ class ExecutionProfile(BaseModel):
     mode: Literal["caller_identity", "action_service"]
     title: str = Field(min_length=1, max_length=200)
     description: str = Field(min_length=1, max_length=2000)
-    principal_description: str = Field(
-        min_length=1,
-        max_length=500,
-        description="Agent-visible description of the principal used by this profile; never credential material.",
-    )
-    authorization_basis: str = Field(
-        min_length=1,
-        max_length=500,
-        description="Agent- and operator-visible summary of the authorization check for this profile.",
-    )
     requires_operator_decision: bool = Field(
         default=False, description="When true, existing auto-approval rules cannot decide a request using this profile."
     )
