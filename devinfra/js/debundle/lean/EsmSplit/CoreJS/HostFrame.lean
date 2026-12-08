@@ -359,12 +359,12 @@ theorem reachFrame_writeHostHandle (r R cells A) (owner key : String) (handle : 
 theorem reachFrame_observeGlobalTypeof (r R cells A) (name : String) :
     ReachFrame G r R cells A (SafeVal A) (observeGlobalTypeof name : M W Val) := by
   apply
-    reachFrame_hostObservation r R cells A (W.globalTypeof name)
+    reachFrame_hostObservation r R cells A (W.observeBindingType name)
       (fun result s => fromWorld s result) (reachFrame_fromWorld r R cells A)
       (.model s!"unsupported host typeof {name}")
   intro s
   unfold observeGlobalTypeof
-  cases W.globalTypeof name s.world.state with
+  cases W.observeBindingType name s.world.state with
   | none => rfl
   | some result =>
     cases result; rfl

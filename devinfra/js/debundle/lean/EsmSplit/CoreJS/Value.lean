@@ -1461,6 +1461,20 @@ def isCallable (s : State W) : Val → Bool
   | .obj a => ((s.objAt a).bind (·.code)).isSome
   | _ => false
 
+/-- Type of a known intrinsic identity, independent of which binding or
+property produced it. Opaque identities still require a world observation. -/
+def intrinsicType? : String → Option String
+  | "intrinsic.Symbol" | "intrinsic.Symbol.for" | "intrinsic.Symbol.keyFor"
+  | "intrinsic.Array" | "intrinsic.Array.isArray" | "intrinsic.RegExp"
+  | "intrinsic.Object" | "intrinsic.Object.freeze" | "%ThrowTypeError%" => some "function"
+  | "Math" => some "object"
+  | id => (CollectionKind.ofIdentity? id).map fun _ => "function"
+
+def HostValue.typeof? (hostTypeof : String → Option String) : HostValue → Option String
+  | .identity id => (intrinsicType? id).orElse fun _ => hostTypeof id
+  | .number _ => some "number"
+  | .undef => some "undefined"
+
 def typeOf (s : State W) : Val → Except Abort String
   | .undef => pure "undefined"
   | .null => pure "object"
@@ -1471,7 +1485,7 @@ def typeOf (s : State W) : Val → Except Abort String
   | .obj a => pure (if isCallable s (.obj a) then "function" else "object")
   | .error .. => pure "object"
   | .host name =>
-    match W.hostTypeof name with
+    match (HostValue.identity name).typeof? W.hostTypeof with
     | some t => pure t
     | none => inspectsHost name
 
@@ -2431,8 +2445,17 @@ def instanceOf (call : Call W) (value ctor : Val) : M W Val := do
     let result ← call method ctor [value]
     return .bool (← lift (toBoolean result W.hostObject))
 
+/-- A binding read may already settle `typeof`. Commit the state of that
+read when it does; otherwise use the world's direct observation on the
+original state. The two alternatives never execute two getter effects. -/
+def World.observeBindingType (w : World) (name : String) (s : w.σ) : Option (HostResult × w.σ) :=
+  (do
+    let (value, next) ← w.hostRef (.binding name) s
+    let t ← value.typeof? w.hostTypeof
+    return (HostResult.ret (.str t), next)).orElse fun _ => w.globalTypeof name s
+
 def observeGlobalTypeof (name : String) : M W Val := fun s =>
-  match W.globalTypeof name s.world.state with
+  match W.observeBindingType name s.world.state with
   | some (result, state) => fromWorld { s with world := { s.world with state } } result
   | none => unknown s!"unsupported host typeof {name}" s
 

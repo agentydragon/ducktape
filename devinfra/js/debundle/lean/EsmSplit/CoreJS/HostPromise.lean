@@ -219,10 +219,9 @@ def ecmascriptStartup : HostPromise := Id.run do
   let arrays := ["Uint8Array", "Uint16Array", "Int32Array", "Uint32Array"]
   let types := fun (names : List String) => names.map fun n => (n, "function")
   return .observations "ecmascript-startup" {
-    typeofBindings := types (["Symbol", "Proxy", "Error", "Promise"] ++ arrays ++ CollectionKind.all.map (·.global))
-    typeofIdentities := types (["intrinsic.Symbol", "intrinsic.Symbol.for", "Proxy", "%Error%", "%Promise%",
+    typeofIdentities := types (["Proxy", "%Error%", "%Promise%",
       "Array.prototype.at", "Math.clz32", "intrinsic.Object.is", "intrinsic.Object.assign",
-      "Error.isError", "Error.prototype.toString"] ++ arrays ++ CollectionKind.all.map (·.identity))
+      "Error.isError", "Error.prototype.toString"] ++ arrays)
     refs := bindings ([("Object", "intrinsic.Object"), ("Array", "intrinsic.Array"), ("RegExp", "intrinsic.RegExp"),
       ("Error", "%Error%"), ("Promise", "%Promise%")] ++ sameNames
       (["Date", "String", "Number", "Proxy", "parseInt", "encodeURIComponent"] ++ arrays)) ++
@@ -248,7 +247,6 @@ def windowStartup : HostPromise := Id.run do
     ("Error", "%Error%"), ("Promise", "%Promise%")]
   let typed := fun (t : String) (names : List String) => names.map fun n => (n,t)
   return .observations "window-startup" {
-    typeofBindings := typed "object" (HostProfile.aliases ++ objects) ++ typed "function" ("DOMException" :: functions)
     typeofIdentities := typed "object" ("window" :: objects) ++ typed "function" (functions ++ ["%DOMException%",
       "Performance.prototype.now", "get DOMException.prototype.code", "get DOMException.prototype.name",
       "get DOMException.prototype.message"])
@@ -306,7 +304,20 @@ private def insert (a : HostPromises) (p : HostPromise) (impliedBy : Option Stri
       if let .observations _ y := q then
         if conflicts x.typeofBindings y.typeofBindings || conflicts x.typeofIdentities y.typeofIdentities then
           throw s!"host promise `{p.id}` contradicts `{q.id}` ({source by_}) on the same typeof observation"
-  return { entries := a.entries ++ [(p, impliedBy)] }
+  let entries := a.entries ++ [(p, impliedBy)]
+  let tables := entries.filterMap fun | (.observations _ facts, _) => some facts | _ => none
+  let identities := tables.flatMap (·.typeofIdentities)
+  for (id,t) in identities do
+    if (intrinsicType? id).any (· != t) then
+      throw s!"host promise `{p.id}` contradicts the intrinsic type of {id}"
+  let globals := tables.flatMap (·.typeofBindings)
+  for (q,_) in entries do
+    for (ref,v) in q.reads do
+      if let .binding n := ref then
+        if let some t := globals.lookup n then
+          if (v.typeof? identities.lookup).any (· != t) then
+            throw s!"host promise `{p.id}` contradicts the type of the value read from {n}"
+  return { entries }
 
 /-- Give one more promise, with what it implies. A promise already in force, or
 one fixing a host read that a promise in force fixes to another result, is refused. -/

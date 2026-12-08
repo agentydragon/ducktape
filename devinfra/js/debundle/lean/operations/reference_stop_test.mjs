@@ -125,8 +125,6 @@ test("the stock CLI uses only the selected startup type observations", () => {
       export { marker };`,
   };
   const language = ["--host-promise", "standard-globals"];
-  const typed = [...language, "--host-promise", "ecmascript-startup"];
-  assert.match(split(files, [0], language).reference.reason, /typeof Symbol/);
-  assert.match(split(files, [0], typed).reference.reason, /typeof document/);
-  assert.equal(split(files, [0], [...typed, "--host-promise", "window-startup"]).reference.end, "normal");
+  assert.match(split(files, [0], language).reference.reason, /typeof document/);
+  assert.equal(split(files, [0], [...language, "--host-promise", "window-startup"]).reference.end, "normal");
 });
