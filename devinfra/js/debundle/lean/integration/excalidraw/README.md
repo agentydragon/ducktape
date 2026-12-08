@@ -95,6 +95,25 @@ thunks stay in the editor chunk and execute their vendor bodies there.
 reads its alias eagerly. These two cases remain subject to the
 [no-back-edge rule](../../operations/README.md#no-back-edges).
 
+## Same-site icon initialization in native ESM
+
+The [same-site initializer test](icon_same_site_initializer_test.mjs) builds a
+slice from the pinned production editor. It uses the real JSX runtime, clsx,
+Rough.js, ShapeCache field initializer, and complete `PlusPromoIcon`
+expression. The three fixture variants use the original editor chunk route
+and the recovered `editor/packages/excalidraw/components/icons.mjs` path.
+They compare the source initializer, a call to an imported arrow at the same
+site, and a control that evaluates the expression in the icons module.
+
+A hoisted test reader observes the private editor binding through a cycle.
+The test checks its initial `undefined` value, the linked reader and element
+identity after initialization, and the editor fixture's export names. A host
+hook records the order of ShapeCache installation and icon option reads.
+A competing Rough.js failure and JSX getter failure check the first thrown
+value and whether the getter's exact exception escapes. This target exercises
+native ESM with handwritten fixture variants. The Operations emitter and
+checker have their own tests.
+
 ## Diagnostic census
 
 Run the experimental Lean checker against the public, pinned Excalidraw bundle:
