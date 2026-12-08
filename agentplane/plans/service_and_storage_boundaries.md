@@ -38,7 +38,7 @@ For completed work, see the [Identity and policy migrations](#boundaries-discuss
 - After the Sandbox record moves to the database, which Environment, attachment and provisioning facts need independent records? Should Action boxes share this inventory, and which API admits commands? [Environment model](#what-is-an-environment-across-backends) · [Command authorization](#who-can-run-commands-in-an-environment)
 - What survives Session deletion or loss of its Environment? Which central Sessions can run with zero Environments? [Session deletion](#delete-one-session-by-id) · [Simplifications to review](#simplifications-to-review-next)
 - Where should the MCP listener, Action admission and Kubernetes grant workers run? Which components may act for an Identity, including the sampler? [MCP and Actions](#who-owns-an-action-submitted-through-an-mcp-connection) · [Grant reconciliation](#who-owns-requests-for-kubernetes-accounts-and-access) · [Delegation](#who-can-act-for-an-agentplane-identity-today)
-- Should an Action run with its caller's Identity, relying on the owning backend's authorization, or request brokered privilege that requires user approval? Should this be a per-call choice, separate Action definitions, or another contract? [Action authority](#how-should-an-action-choose-its-authority)
+- Which execution profiles may each Action use (caller Identity, linked external account, service role), how can callers choose among several credentials, and which authorization basis applies? [Action authority](#how-should-an-action-choose-its-authority)
 - Should Agentplane provision grants into an egress-owned store? How long may a disconnected enforcer rely on its last policy, and who terminates existing streams? [External access provisioning](#should-agentplane-provision-egress-access-the-way-it-provisions-access-to-kubernetes) · [Revocation policy](#how-should-capability-revocation-work-across-services)
 - Where should first-party routes terminate? Who may spend through the inference gateway? [Sidecar routing](#how-should-a-sandbox-sidecar-reach-agentplane-services) · [Inference grants](#should-llm-ingress-run-in-the-central-egress-proxy)
 - Should receivers trust facts carried in the workload certificate and a pushed revocation list instead of asking PolicyService on every request? [Certificate verification](#can-certificates-and-revocation-replace-the-per-request-lookup)
@@ -714,29 +714,45 @@ had to be consumed when accepting an Action would change that analysis.
 
 ### How should an Action choose its authority?
 
-The Action Service is an agent-facing path into Agentplane. It must support externally hosted MCP
-agents that cannot call Agentplane services directly, and it can also broker work that needs more
-authority than the calling Identity has. Those uses now share an Action surface, even though they
-have different authorization contracts.
+The Action Service is an agent-facing path into Agentplane. Some Actions forward the caller's
+Identity so an owning backend can check its permissions. Other Actions may use a linked external
+account or an Agentplane service role. An Action may also have multiple linked accounts or credentials
+that a caller needs to choose between. A binary “caller or brokered” label does not describe that
+choice or the authority that permits it.
 
-One candidate split is:
+Keep these facts distinct:
 
-| Mode               | Execution and authorization                                                                                                                                                                                               |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Caller Identity    | Actions carries the authenticated caller Identity to the owning backend. That backend checks the caller's current authority. This path is a candidate for routine auto-approval when the backend grants it.               |
-| Brokered privilege | Actions uses its own service authority, or another explicitly reviewed principal, for the requested operation. This path requires a user Decision in this candidate model and must be bounded to the approved capability. |
+| Fact                | Example                                                                                                                                                                |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Requester           | The authenticated workload Identity or the Identity bound to an MCP Connection.                                                                                        |
+| Execution profile   | The caller Identity, a linked external account, or a configured Agentplane service role. A profile identifies the server-side principal, credential and allowed scope. |
+| Authorization basis | The owning backend's caller check, a typed grant such as a launcher grant, or an explicit user Decision.                                                               |
 
-The choice could be a per-call flag such as “act as my Identity” or “request brokered privilege,”
-separate Action definitions, or another contract. Decide whether callers may choose between modes
-for a given Action, which modes each Action supports, how an approval rule treats each mode, and how
-the effective authority appears in receipts and audit records. A caller must not name an arbitrary
-Identity. Action approval must not silently replace authorization at the backend that owns the
-operation.
+Declare the allowed execution profiles and authorization rules on each Action. An Action Group may
+supply defaults for its executor or provider, but should not be the security boundary: different
+Actions in one group can need different principals or approval rules. If an Action has one permitted
+profile, the caller need not choose it. If it has several, offer discoverable, caller-authorized
+profile handles and require an explicit selection. Resolve each handle server-side to the configured
+principal and credential; callers must not supply arbitrary Identity names, account names or secret
+material.
+
+For MCP, one option is to list the profiles for an Action through its catalog or a dedicated read
+tool, then pass the selected profile ID in the `request_action` envelope, outside the operation's
+arguments. The approval request and receipt should show the selected profile, resolved principal,
+target and authorization basis. Never return credentials. A direct MCP tool can pin one profile and
+should be offered only when the current policy permits that exact Action/profile/target to run
+without a user Decision.
+
+A service-role profile that grants authority beyond the caller should require a user Decision unless
+a separate, reviewed typed grant covers that exact Action, profile and target. Approval policy must
+not make an otherwise unavailable profile selectable, and denial in one profile must never trigger a
+retry under a more privileged profile.
 
 The `orchestration_v1` and `sessions` model and effort operations illustrate the distinction: both
 request the same Dispatcher changes, but `sessions` forwards the caller's Identity while
 `orchestration_v1` uses broker and launcher authority to reach a worker Session. Consolidating the
-tool names alone would not resolve which authority should apply. The [Session tool surface review](task_dag.md#session_tool_surface_convergence_design--review-a-common-agentplane-tool-surface)
+tool names alone would not resolve which profile and authorization basis should apply. The [Session
+tool surface review](task_dag.md#session_tool_surface_convergence_design--review-a-common-agentplane-tool-surface)
 tracks the related operation-by-operation migration.
 
 ### What does an Identity reference mean after deletion and recreation?
