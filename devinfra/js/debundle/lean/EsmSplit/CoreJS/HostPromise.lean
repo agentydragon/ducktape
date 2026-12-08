@@ -74,9 +74,9 @@ private def observationEvidence (facts : HostPremises) :
   | .observations _ required =>
     if included : facts.covers required then some ⟨fun _ h => h.of_covers included⟩ else none
   | .intrinsic d => do
-    let ⟨binding⟩ ← readEvidence facts (.binding d.binding) (.identity d.owner)
+    let ⟨binding⟩ ← readEvidence facts (.binding d.binding.name) (.identity d.binding.identity.handle)
     if constant : d.constant = false then
-      let ⟨member⟩ ← readEvidence facts (.property d.owner d.key) d.value
+      let ⟨member⟩ ← readEvidence facts (.property d.binding.identity.handle d.property.key) d.property.value
       return ⟨fun w h => ⟨binding w h, fun _ => member w h⟩⟩
     else return ⟨fun w h => ⟨binding w h, fun bad => False.elim (constant bad)⟩⟩
   | .unreplacedBinding n id => readEvidence facts (.binding n) (.identity id)
@@ -166,11 +166,36 @@ def importMetaAbsentKeys (ps : List HostPromise) : List String :=
 def reads : HostPromise → List (HostRef × HostValue)
   | .observations _ facts => facts.refs
   | .intrinsic d =>
-    (.binding d.binding, .identity d.owner) ::
-      (if d.constant then [] else [(.property d.owner d.key, d.value)])
+    (.binding d.binding.name, .identity d.binding.identity.handle) ::
+      (if d.constant then [] else [(.property d.binding.identity.handle d.property.key, d.property.value)])
   | .importMetaAbsent key => [(.importMeta key, .undef)]
   | .unreplacedBinding name identity => [(.binding name, .identity identity)]
   | .nativeArrayIteration | .objectPrototypeOwnAbsent _ => []
+
+private def omitReads (written : List HostRef) (p : HostPromise) :
+    Option ((q : HostPromise) ×' (∀ w, p.Satisfied w → q.Satisfied w)) :=
+  if !p.reads.any (fun (r, _) => written.contains r) then some ⟨p, fun _ h => h⟩
+  else match p with
+  | .observations name facts =>
+    let kept := {facts with refs := facts.refs.filter fun (r, _) => !written.contains r}
+    if covered : facts.covers kept then
+      some ⟨.observations name kept, fun _ h => HostPremises.Satisfied.of_covers h covered⟩
+    else none
+  | _ => none
+
+/-- Remove observations contradicted by writes in the supplied source. The returned
+proof lets the checker use the remaining premises under the original deployment contract. -/
+def withoutReads (written : List HostRef) : (ps : List HostPromise) →
+    (qs : List HostPromise) ×' (∀ w, Worlds ps w → Worlds qs w)
+  | [] => ⟨[], fun _ h => h⟩
+  | p :: ps =>
+    let ⟨rest, valid⟩ := withoutReads written ps
+    match omitReads written p with
+    | none => ⟨rest, fun w h => valid w (fun r hr => h r (List.mem_cons_of_mem _ hr))⟩
+    | some ⟨q, established⟩ => ⟨q :: rest, fun w h r hr => by
+        rcases List.mem_cons.mp hr with rfl | member
+        · exact established w (h p (by simp))
+        · exact valid w (fun r hr => h r (List.mem_cons_of_mem _ hr)) r member⟩
 
 /-- Gather just the observable facts justified by the selected promises. In
 particular, a stable read does not itself establish the type of its result. -/
@@ -197,7 +222,7 @@ def windowStartup := HostPromise.observations "window-startup" HostPremises.wind
 
 /-- The CLI's fixed promise names. Key-specific promises are parsed by `ofId`. -/
 def catalog : List HostPromise :=
-  [ecmascript, windowStartup, .importMetaAbsent "env", .nativeArrayIteration, .intrinsic .objectFreeze]
+  [ecmascript, windowStartup, .importMetaAbsent "env", .nativeArrayIteration, .intrinsic .objectFreeze, .intrinsic .mathMin]
 
 def ofId (name : String) : Except String HostPromise :=
   let keyPrefix := "object-prototype-own-absent:"

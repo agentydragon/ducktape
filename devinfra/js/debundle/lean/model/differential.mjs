@@ -260,7 +260,7 @@ const wrapped = [...host.methods.map((name) => [name, true]), ...host.functions.
         }
       },
     });
-    return { owner, key, descriptor, proxy };
+    return { owner, key, descriptor, proxy, namespace: !method && keys.length === 1 ? keys[0] : undefined };
   }
 );
 
@@ -289,6 +289,9 @@ async function runFileInNode(file) {
   } catch (e) {
     ending = { end: "throw", detail: null, thrown: e };
   }
+  const nativeMembers = wrapped
+    .filter((w) => w.namespace && Object.getOwnPropertyDescriptor(w.owner, w.key)?.value === w.proxy)
+    .map((w) => [w.namespace, w.key]);
   for (const w of wrapped) Object.defineProperty(w.owner, w.key, w.descriptor);
   recording = null;
   console.log = log;
@@ -299,6 +302,7 @@ async function runFileInNode(file) {
     end: ending.end,
     detail: ending.detail,
     world: activeRecording.calls,
+    nativeMembers,
     symbols: Object.fromEntries(
       Object.keys(initialSymbols).map((key) => [key, initialSymbols[key] && finalSymbols[key]])
     ),
@@ -350,8 +354,9 @@ function runCorejs(args, lines, label) {
  * through the linked rules (`corejs --ast`); one with `program` is already CoreJS.
  */
 function runModel(jobs) {
-  const recorded = (input, { world, symbols }) => ({
+  const recorded = (input, { world, symbols, nativeMembers }) => ({
     ...input,
+    hostMembers: [...(input.hostMembers ?? []), ...nativeMembers],
     world,
     ...symbols,
   });

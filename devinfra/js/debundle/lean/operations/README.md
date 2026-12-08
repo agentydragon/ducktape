@@ -1350,14 +1350,16 @@ calls of the method as effect-free.
 The value of `%Math%.PI` is not a premise. ECMAScript defines it as a
 non-writable, non-configurable data property holding π, so CoreJS defines that
 read (`intrinsicConstant?` in [`Value.lean`](../EsmSplit/CoreJS/Value.lean)):
-the binary64 value `0x400921fb54442d18`, without effects. The host value `Math`
-is `%Math%`, whose methods the world already answers for (`hostNamespaces`).
+the binary64 value `0x400921fb54442d18`, without effects. The binding promise identifies the receiver as `%Math%`. Reading a writable method observes the actual receiver and key.
+For example, moving a snapshot of `Math.min` requires `--host-promise native-math-min`,
+which promises both the binding and an effect-free read of that property.
+The native call catalog (`hostNamespaces`) supplies behavior once a lookup returns a known function.
 Other startup reads are limited to the rows listed in the ECMAScript table.
 
 The current checker assumes these reads stay stable throughout initialization.
 For example, JavaScript allows `Object.defineProperty = replacement`. A host
 where a later read returns the replacement does not satisfy the promise.
-Assignment to a global binding does not lower; an unmodeled host-property
+The schedule checker drops the observation for a property when the linked source has a top-level assignment or deletion through its global or a copied lexical alias. A computed key can invalidate every observed property on that receiver. Assignment to a global binding does not lower; an unmodeled host-property
 write stops replay as `unknown`, not as a JavaScript exception. Opaque code
 and [stand-ins](#untouched-modules-as-opaque-stand-ins) must also respect the
 declared reads. An accepted move is conditional on that assumption: the

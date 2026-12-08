@@ -73,7 +73,7 @@ def resume (pending : Pending) (value : WVal) : Next :=
     else match t.op with
     | .filter _ | .map _ => (.get t.array (.prim (.str "constructor")), some (.constructor t))
     | _ => next t
-  | .constructor t, .host "Array.prototype.constructor" | .constructor t, .host IntrinsicName.array
+  | .constructor t, .host IntrinsicName.array
   | .constructor t, .prim .undef => next t
   | .present t, .prim (.bool true) => (.get t.array (key t), some (.item t))
   | .present t, .prim (.bool false) =>

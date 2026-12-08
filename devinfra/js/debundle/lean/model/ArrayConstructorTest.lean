@@ -120,6 +120,27 @@ private def observedPrototypeScenario : M (prototypeWorld "%Array.prototype%") (
     methodDescriptor matches some (.data _ true false true),
     named == .num 1, protoLength == .num 0, xsLength == .num 2, deleted == .undef]
 
+/-- Inherited and saved constructor reads survive rebinding of the global. An own
+property installed on the shared prototype is visible to existing arrays. -/
+private def replacedArrayWorld : World :=
+  { World.probe with hostRef := fun
+      | .binding "Array", s => some (.number 0, s)
+      | _, _ => none }
+
+private def constructorScenario : M replacedArrayWorld (List Bool) := do
+  let call := callFn 30
+  let eval := evalExpr 30 ⟨[], .undef, none⟩
+  let array ← eval (.arr [])
+  let saved ← getProp call array (.str "constructor")
+  let result ← eval (.callMethod (.arr []) (.str "constructor") [.num 2])
+  let originalLength ← getProp call result (.str "length")
+  let global ← eval (.prim (.globalRef "Array") [])
+  setProp call (.obj arrayProto) (.str "constructor") (.num 7)
+  let current ← getProp call array (.str "constructor")
+  let savedResult ← call saved .undef [.num 3]
+  return [saved == ctor, global == .num 0, originalLength == .num 2, current == .num 7,
+    (← getProp call savedResult (.str "length")) == .num 3]
+
 private def checkPrototypeRefusals : IO Unit := do
   let ref := HostRef.property "%Array%" "prototype"
   let wrongWorld := prototypeWorld "another.prototype"
@@ -190,7 +211,13 @@ def main : IO Unit := do
   checkPrototypeRefusals
   checkObjectPrototypeRefusals
   checkUnresolvedArrayBrand
+  let world := prototypeWorld "%Array.prototype%"
+  let same := Expr.binary .strictEq (.get (.arr []) (.str "constructor")) (.prim (.globalRef "Array") [])
+  match evalExpr 30 ⟨[], .undef, none⟩ same (initialState world 1 []) with
+  | .ok (.bool true) _ => pure ()
+  | _ => throw (IO.userError "the global and inherited Array did not compare as the same constructor")
   printScenario scenario
   printScenario observedPrototypeScenario
   printScenario arrayBrandScenario
   printScenario observedObjectPrototypeScenario
+  printScenario constructorScenario

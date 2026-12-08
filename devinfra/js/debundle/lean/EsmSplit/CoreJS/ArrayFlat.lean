@@ -79,7 +79,7 @@ def resumeFlat (flat : Flat) (stage : Stage) (value : WVal) : Next :=
       let flat := {flat with cursors := {array, length, depth} :: flat.cursors}
       if root then (.get array (.prim (.str "constructor")), some (.flat flat .constructor))
       else next flat flat.cursors
-  | .constructor, .host "Array.prototype.constructor" | .constructor, .host IntrinsicName.array
+  | .constructor, .host IntrinsicName.array
   | .constructor, .prim .undef => next flat flat.cursors
   | .present cursor, .prim (.bool true) =>
     (.get cursor.array (.prim (.str (toString cursor.index))), some (.flat flat (.item cursor.depth)))

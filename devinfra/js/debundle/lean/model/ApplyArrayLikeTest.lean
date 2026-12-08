@@ -18,7 +18,7 @@ private def assignStep (rest : List Pending) (next : ObjectAssign.Next) : Reques
   (next.1, next.2.toList.map .assign ++ rest)
 
 private def hostCallable (name : String) : Bool :=
-  ["%Object.assign%", "String.fromCharCode"].contains name
+  ["%Object.assign%", "%String.fromCharCode%"].contains name
 
 private def codeUnit : Primitive → Option UInt16
   | .num n => some (Num.toUint32 n).toUInt16
@@ -28,15 +28,16 @@ private def world : World where
   σ := List Pending
   init := []
   step := fun
-    | "String.fromCharCode", _, args, pending =>
+    | "%String.fromCharCode%", _, args, pending =>
       match args.mapM codeUnit with
       | some units => (.ret (.str (JSString.ofUnits units)), pending)
       | none => (.unknown "fromCharCode fixture requires numeric arguments", pending)
     | name, _, _, pending => (.unknown s!"unexpected fixture host call {name}", pending)
   hostRef := fun
+    | .property "String" "fromCharCode", pending => some (.identity "%String.fromCharCode%", pending)
     | .property "Object" "assign", pending => some (.identity "%Object.assign%", pending)
     | .property "%Object.assign%" "apply", pending
-    | .property "String.fromCharCode" "apply", pending => some (.identity "Function.prototype.apply", pending)
+    | .property "%String.fromCharCode%" "apply", pending => some (.identity "Function.prototype.apply", pending)
     | _, _ => none
   talk := fun
     | .host "Function.prototype.apply" target [thisArg, arrayLike] false, pending =>

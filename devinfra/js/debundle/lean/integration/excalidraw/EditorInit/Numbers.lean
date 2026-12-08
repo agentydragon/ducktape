@@ -20,9 +20,9 @@ private def mathExtremum (maximum : Bool) (args : List Primitive) : HostResult :
 /-- Numeric calls observed in editor startup, on primitive inputs. -/
 def numericCall (fn : String) (args : List Primitive) : Option HostResult := do
   match fn with
-  | "Math.max" => return mathExtremum true args
-  | "Math.min" => return mathExtremum false args
-  | "Number" | "Math.clz32" =>
+  | "%Math.max%" => return mathExtremum true args
+  | "%Math.min%" => return mathExtremum false args
+  | "Number" | "%Math.clz32%" =>
     let first := args.headD (.num 0)
     match toNumber first.val with
     | .ok n =>
