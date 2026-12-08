@@ -10,11 +10,22 @@ const config = path.join(import.meta.dirname, "fixtures/resolved/config.yaml");
 const modules = path.join(import.meta.dirname, "fixtures/resolved/modules");
 const tmp = process.env.TEST_TMPDIR;
 
-function run(name, flags = [], entry = source, spec = config, moduleRoot = modules) {
+function run(name, flags = [], entry = source, spec = config, moduleRoot = modules, selectorFlags = []) {
   const out = path.join(tmp, name);
   const result = spawnSync(
     process.env.OPERATIONS,
-    [...flags, "--spec-config", spec, "--modules-root", moduleRoot, "--chunk", "main=main.js", entry, out],
+    [
+      ...flags,
+      "--spec-config",
+      spec,
+      "--modules-root",
+      moduleRoot,
+      "--chunk",
+      "main=main.js",
+      ...selectorFlags,
+      entry,
+      out,
+    ],
     { encoding: "utf8" }
   );
   assert.ifError(result.error);
@@ -85,14 +96,14 @@ test("authored keep-going publishes accepted moves and reports a refused rename"
 
 test("sequential authored steps publish the same modules as one batch", () => {
   const batch = run("batch");
-  const sequential = run("sequential", ["--sequential"]);
+  const sequential = run("sequential", [], source, config, modules, ["--sequential"]);
   assert.equal(batch.status, 0, JSON.stringify(batch.verdict));
   assert.equal(sequential.status, 0, JSON.stringify(sequential.verdict));
   assert.deepEqual(tree(sequential.out), tree(batch.out));
 });
 
 test("an excluded authored owner stays in the chunk", () => {
-  const { status, verdict } = run("excluded", ["--exclude", "main::geometry/area"]);
+  const { status, verdict } = run("excluded", [], source, config, modules, ["--exclude", "main::geometry/area"]);
   assert.equal(status, 0, JSON.stringify(verdict));
   assert.deepEqual(
     verdict.moves.map(({ owner, importOrder }) => [owner, importOrder]),
