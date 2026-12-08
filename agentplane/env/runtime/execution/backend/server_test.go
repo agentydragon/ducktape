@@ -205,7 +205,7 @@ func TestClaimHandshakeContextDoesNotEndEstablishedLease(t *testing.T) {
 	go func() { _ = server.Serve(listener) }()
 	defer server.Stop()
 	handshake, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	instance, err := claimContainer(handshake, socket, map[string]string{"PATH": "/usr/bin"}, "", "")
+	instance, err := claimContainer(handshake, socket, map[string]string{"PATH": "/usr/bin"}, "", "", nil)
 	if err != nil {
 		cancel()
 		t.Fatal(err)
@@ -280,5 +280,16 @@ func TestOnlyACompanionMayAskForAnEphemeralPort(t *testing.T) {
 		if got := ValidateCompanionURL(tc.url) == nil; got != tc.validCompany {
 			t.Errorf("ValidateCompanionURL(%q) accepted = %v, want %v", tc.url, got, tc.validCompany)
 		}
+	}
+}
+
+func TestCommandPassesConfiguredShell(t *testing.T) {
+	got, err := Command(ImplementationNative, "/bin/executor", "ws://127.0.0.1:4501", "", &Shell{Name: "bash", Path: "/run/current-system/sw/bin/bash"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"/bin/executor", "serve", "--listen", "ws://127.0.0.1:4501", "--shell-name", "bash", "--shell-path", "/run/current-system/sw/bin/bash"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("command = %q, want %q", got, want)
 	}
 }

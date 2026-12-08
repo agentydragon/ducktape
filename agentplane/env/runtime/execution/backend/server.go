@@ -84,8 +84,15 @@ const (
 	OwnerSystemd   Owner = "systemd"
 )
 
+// Shell identifies the command interpreter advertised to executor clients.
+type Shell struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
 // Config describes the executor's process owner separately from command placement.
 type Config struct {
+	Shell            *Shell
 	Owner            Owner
 	URL              string
 	Implementation   string
@@ -98,6 +105,9 @@ type Config struct {
 }
 
 func (c Config) Validate(harnessLauncher *supervision.SystemdLauncher) error {
+	if c.Shell != nil && (!filepath.IsAbs(c.Shell.Path) || (c.Shell.Name != "bash" && c.Shell.Name != "sh" && c.Shell.Name != "zsh")) {
+		return errors.New("executor shell requires a supported name and absolute path")
+	}
 	if c.Placement != PlacementDirect && c.Placement != PlacementSystemd {
 		return errors.New("unknown command placement")
 	}
@@ -160,7 +170,7 @@ func ResolveImplementation(value string) (string, error) {
 }
 
 // Command builds the supervised process command for the selected execution implementation.
-func Command(implementation, binary, endpoint, limitsJSON string) ([]string, error) {
+func Command(implementation, binary, endpoint, limitsJSON string, shell *Shell) ([]string, error) {
 	implementation, err := ResolveImplementation(implementation)
 	if err != nil {
 		return nil, err
@@ -172,6 +182,9 @@ func Command(implementation, binary, endpoint, limitsJSON string) ([]string, err
 		return []string{binary, "exec-server", "--listen", endpoint}, nil
 	}
 	command := []string{binary, "serve", "--listen", endpoint}
+	if shell != nil {
+		command = append(command, "--shell-name", shell.Name, "--shell-path", shell.Path)
+	}
 	if limitsJSON != "" {
 		command = append(command, "--limits-json", limitsJSON)
 	}
@@ -211,7 +224,7 @@ func StartOwned(config StartConfig) Start {
 		}
 		switch config.Config.Owner {
 		case OwnerCompanion:
-			return claimContainer(ctx, config.Config.ContainerSocket, env, config.Config.Implementation, config.Config.LimitsJSON)
+			return claimContainer(ctx, config.Config.ContainerSocket, env, config.Config.Implementation, config.Config.LimitsJSON, config.Config.Shell)
 		case OwnerSystemd:
 		default:
 			return nil, errors.New("execution backend requires an explicit owner")
@@ -219,7 +232,7 @@ func StartOwned(config StartConfig) Start {
 		if config.Supervisor == nil && config.LaunchProcess == nil {
 			return nil, errors.New("execution backend supervisor is not configured")
 		}
-		command, err := Command(config.Config.Implementation, config.Binary, config.Config.URL, config.Config.LimitsJSON)
+		command, err := Command(config.Config.Implementation, config.Binary, config.Config.URL, config.Config.LimitsJSON, config.Config.Shell)
 		if err != nil {
 			return nil, err
 		}
@@ -431,7 +444,7 @@ func FenceContainer(ctx context.Context, socket, previous string) error {
 	})
 }
 
-func claimContainer(ctx context.Context, socket string, env map[string]string, implementation, limitsJSON string) (*supervision.Instance, error) {
+func claimContainer(ctx context.Context, socket string, env map[string]string, implementation, limitsJSON string, shell *Shell) (*supervision.Instance, error) {
 	connection, err := executorcontrol.Dial(socket)
 	if err != nil {
 		return nil, err
@@ -439,7 +452,11 @@ func claimContainer(ctx context.Context, socket string, env map[string]string, i
 	// The handshake is bounded by ctx; the established stream lives until Stop.
 	leaseCtx, cancelLease := context.WithCancel(context.Background())
 	stopHandshake := context.AfterFunc(ctx, cancelLease)
-	stream, err := controlpb.NewCompanionControlClient(connection).Claim(leaseCtx, &controlpb.ClaimRequest{Environment: env, Implementation: implementation, LimitsJson: limitsJSON})
+	request := &controlpb.ClaimRequest{Environment: env, Implementation: implementation, LimitsJson: limitsJSON}
+	if shell != nil {
+		request.ShellName, request.ShellPath = shell.Name, shell.Path
+	}
+	stream, err := controlpb.NewCompanionControlClient(connection).Claim(leaseCtx, request)
 	var claim *controlpb.ClaimResponse
 	if err == nil {
 		claim, err = stream.Recv()

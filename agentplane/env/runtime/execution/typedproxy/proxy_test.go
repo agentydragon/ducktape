@@ -55,7 +55,7 @@ func active(p *Proxy) bool {
 
 func TestProxyRetainsScopedSessionAndRunsProcess(t *testing.T) {
 	core := nativeBackend(t)
-	backend := connect(t, typedbackend.New(core))
+	backend := connect(t, typedbackend.New(core, &pb.ExecutionShell{Name: "sh", Path: "/bin/sh"}))
 	p, err := New(context.Background(), backend, func(ctx context.Context, scope *pb.ExecutionScope, _ bool, fn func(context.Context) error) error {
 		if scope.GetSessionId() == "" {
 			return status.Error(codes.PermissionDenied, "missing scope")
@@ -78,6 +78,9 @@ func TestProxyRetainsScopedSessionAndRunsProcess(t *testing.T) {
 	if err != nil || first.GetStatus().GetOutcome() != pb.ExecutionStatus_OUTCOME_COMPLETED {
 		t.Fatalf("open = %v, %v", first, err)
 	}
+	if first.GetShell().GetName() != "sh" || first.GetShell().GetPath() != "/bin/sh" {
+		t.Fatalf("unexpected shell: %v", first.GetShell())
+	}
 	id := first.GetExecutionSessionId()
 	if !active(p) {
 		t.Fatal("open session not active")
@@ -86,7 +89,7 @@ func TestProxyRetainsScopedSessionAndRunsProcess(t *testing.T) {
 	if status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("wrong scope: %v", err)
 	}
-	started, err := client.StartProcess(context.Background(), &pb.StartProcessRequest{Scope: scope, RequestId: "start", ExecutionSessionId: id, ProcessId: "p", Argv: []string{"/bin/echo", "hello"}, Cwd: "file:///tmp"})
+	started, err := client.StartProcess(context.Background(), &pb.StartProcessRequest{Scope: scope, RequestId: "start", ExecutionSessionId: id, ProcessId: "p", Argv: []string{first.GetShell().GetPath(), "-c", "printf hello"}, Cwd: "file:///tmp"})
 	if err != nil || started.GetStatus().GetOutcome() != pb.ExecutionStatus_OUTCOME_COMPLETED {
 		t.Fatalf("start = %v, %v", started, err)
 	}
@@ -197,7 +200,7 @@ func TestCloseCancelsOpeningSession(t *testing.T) {
 }
 
 func TestResumeClosesPreviousConnectionFiles(t *testing.T) {
-	p := testProxy(t, typedbackend.New(nativeBackend(t)))
+	p := testProxy(t, typedbackend.New(nativeBackend(t), &pb.ExecutionShell{Name: "bash", Path: "/bin/bash"}))
 	client := connect(t, p)
 	scope := &pb.ExecutionScope{SessionId: "one"}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -235,7 +238,7 @@ func TestResumeClosesPreviousConnectionFiles(t *testing.T) {
 // A handle the backend already released is closed, not a cleanup failure: resume still succeeds.
 func TestResumeAfterBackendReleasedHandle(t *testing.T) {
 	core := nativeBackend(t)
-	p := testProxy(t, typedbackend.New(core))
+	p := testProxy(t, typedbackend.New(core, &pb.ExecutionShell{Name: "bash", Path: "/bin/bash"}))
 	client := connect(t, p)
 	scope := &pb.ExecutionScope{SessionId: "one"}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -344,7 +347,7 @@ func TestResumeWaitsForPreviousHandleCleanup(t *testing.T) {
 }
 
 func TestProcessChangeForwardedOnHeldSession(t *testing.T) {
-	p := testProxy(t, typedbackend.New(nativeBackend(t)))
+	p := testProxy(t, typedbackend.New(nativeBackend(t), &pb.ExecutionShell{Name: "bash", Path: "/bin/bash"}))
 	c := connect(t, p)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -385,7 +388,7 @@ func (s *blockingStream) Context() context.Context     { return s.ctx }
 func (s *blockingStream) SendMsg(any) error            { return nil }
 func (s *blockingStream) RecvMsg(any) error            { return nil }
 func TestCloseDoesNotWaitForBlockedResponseSend(t *testing.T) {
-	p := testProxy(t, typedbackend.New(nativeBackend(t)))
+	p := testProxy(t, typedbackend.New(nativeBackend(t), &pb.ExecutionShell{Name: "bash", Path: "/bin/bash"}))
 	stream := &blockingStream{ctx: t.Context(), started: make(chan struct{}), release: make(chan struct{})}
 	done := make(chan error, 1)
 	go func() {
@@ -417,7 +420,7 @@ func TestCloseDoesNotWaitForBlockedResponseSend(t *testing.T) {
 }
 
 func TestClosedHandlesDoNotAccumulate(t *testing.T) {
-	p := testProxy(t, typedbackend.New(nativeBackend(t)))
+	p := testProxy(t, typedbackend.New(nativeBackend(t), &pb.ExecutionShell{Name: "bash", Path: "/bin/bash"}))
 	c := connect(t, p)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

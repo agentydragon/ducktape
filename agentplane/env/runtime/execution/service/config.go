@@ -13,6 +13,7 @@ import (
 // Config is immutable for a service lifetime. The environment owner supplies it;
 // a different incarnation requires stopping and fencing this service first.
 type Config struct {
+	Shell             *backend.Shell
 	Namespace         string
 	SandboxName       string
 	SandboxUID        string

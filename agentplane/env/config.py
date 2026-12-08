@@ -265,7 +265,20 @@ class SystemdExecutorOwner(_RuntimeConfigModel):
     kind: Literal["systemd"] = "systemd"
 
 
+class ExecutorShell(_RuntimeConfigModel):
+    name: Literal["bash", "sh", "zsh"]
+    path: str
+
+    @field_validator("path")
+    @classmethod
+    def absolute_path(cls, value: str) -> str:
+        if not Path(value).is_absolute():
+            raise ValueError("executor shell path must be absolute")
+        return value
+
+
 class Executor(_RuntimeConfigModel):
+    shell: ExecutorShell | None = None
     url: str
     owner: Annotated[CompanionExecutorOwner | SystemdExecutorOwner, Field(discriminator="kind")]
     placement: Literal["direct", "systemd"]

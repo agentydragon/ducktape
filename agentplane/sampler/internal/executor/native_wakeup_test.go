@@ -17,7 +17,7 @@ func TestSilentSetupCompletesAfterLongReadTimeout(t *testing.T) {
 	core := native.New()
 	t.Cleanup(func() { _ = core.Close() })
 	server := grpc.NewServer()
-	pb.RegisterExecutorServer(server, typedbackend.New(core))
+	pb.RegisterExecutorServer(server, typedbackend.New(core, &pb.ExecutionShell{Name: "bash", Path: "/bin/bash"}))
 	client := pb.NewExecutorClient(grpcserver.ConnectInMemory(t, server))
 	fake := &execfake.Client{
 		OnOpenSession: func(ctx context.Context, r *pb.OpenSessionRequest) (grpc.ServerStreamingClient[pb.OpenSessionResponse], error) {
