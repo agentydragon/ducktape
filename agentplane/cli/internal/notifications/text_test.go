@@ -3,7 +3,6 @@ package notifications
 import (
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -19,7 +18,7 @@ func TestMergeabilityEventFilterHasNoActions(t *testing.T) {
 	}
 }
 
-func TestSubscriptionSummarySerializesGitHubStatus(t *testing.T) {
+func TestSubscriptionSummaryNamesEachFailedGitHubRefresh(t *testing.T) {
 	raw := []byte(`{
 		"id":"subscription",
 		"source":{"github":{"repository":"owner/repo","subject":{"pullRequest":{"number":7}}}},
@@ -38,23 +37,9 @@ func TestSubscriptionSummarySerializesGitHubStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, encoded, found := strings.Cut(line, "github status ")
-	if !found {
-		t.Fatalf("summary %q does not include GitHub status", line)
-	}
-	var status notificationspb.GitHubStatus
-	if err := protojson.Unmarshal([]byte(encoded), &status); err != nil {
-		t.Fatal(err)
-	}
-	if status.GetCheckRuns().GetError() != "check runs rate limited" || status.GetCheckRuns().GetErrorKind() != notificationspb.SourceFailureKind_SOURCE_FAILURE_KIND_RATE_LIMITED || status.GetCheckRuns().GetRetryAt().AsTime().UTC().Format(time.RFC3339) != "2026-10-27T10:02:00Z" {
-		t.Fatalf("summary did not preserve check-run status: %v", &status)
-	}
-	if status.GetCommitStatuses().GetError() != "statuses denied" || status.GetCommitStatuses().GetErrorKind() != notificationspb.SourceFailureKind_SOURCE_FAILURE_KIND_ACCESS_DENIED || status.GetCommitStatuses().GetRetryAt().AsTime().UTC().Format(time.RFC3339) != "2026-10-27T11:02:00Z" {
-		t.Fatalf("summary did not preserve GitHub status: %v", &status)
-	}
-	if status.GetReviews() == nil || status.GetReviews().GetError() != "reviews unavailable" || status.GetReviews().GetErrorKind() != notificationspb.SourceFailureKind_SOURCE_FAILURE_KIND_UNAVAILABLE ||
-		status.GetReviews().GetRetryAt().AsTime().UTC().Format(time.RFC3339) != "2026-10-27T12:02:00Z" ||
-		status.GetReviews().GetRefreshingUntil().AsTime().UTC().Format(time.RFC3339) != "2026-10-27T12:03:00Z" {
-		t.Fatalf("summary did not preserve review status: %v", &status)
+	for _, want := range []string{"checks: rate_limited: check runs rate limited; retry 2026-10-27T10:02:00Z", "statuses: access_denied: statuses denied; retry 2026-10-27T11:02:00Z", "reviews: unavailable: reviews unavailable; retry 2026-10-27T12:02:00Z"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("subscription line %q lacks %q", line, want)
+		}
 	}
 }

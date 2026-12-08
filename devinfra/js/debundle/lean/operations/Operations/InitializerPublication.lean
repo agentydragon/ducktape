@@ -26,9 +26,9 @@ private def sourceIndex (state : GraphState) (request : InitializerPlan.Request)
 
 /-- The published guarantee names the row erased by the composed theorem. -/
 private def evidence (state : GraphState) (request : InitializerPlan.Request)
-    (out : InitializerOutput.CheckedOutput state)
+    (out : InitializerOutput.CheckedOutput (InitializerOutput.ReadbackContext.ofGraph state))
     (_ : CoreJS.InitializerCallBody.TerminalGuarantee state.layout.strength
-      (CoreJS.HostPromise.Worlds state.promises) state.installed out.candidate (out.helperId.toNat + 1)) : Lean.Json :=
+      (CoreJS.HostPromise.Worlds state.promises) state.installed out.next.installed (out.helperId.toNat + 1)) : Lean.Json :=
   Lean.Json.mkObj [("source", .str request.source), ("unit", Lean.toJson request.ordinal.toNat),
     ("target", .str request.target), ("binding", .str request.binding), ("helper", .str request.helper),
     ("privateRow", Lean.toJson (out.helperId.toNat + 1)),
@@ -54,7 +54,8 @@ def apply (state : GraphState) (stage : System.FilePath) (request : InitializerP
   IO.ofExcept do
     ESTree.InitializerSource.checkModules callerText newProvider specifier request.helper index
       caller provider callerRead providerRead
-    let out ← InitializerOutput.check state request.source request.target request.ordinal request.helper callerRead providerRead
+    let prior := InitializerOutput.ReadbackContext.ofGraph state
+    let out ← InitializerOutput.check prior request.source request.target request.ordinal request.helper callerRead providerRead
     return evidence state request out (out.proof.compose state.layout.holds)
 
 end EsmSplit.Approaches.Operations.InitializerPublication

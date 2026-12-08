@@ -302,7 +302,7 @@ private theorem reachFrame_staticInitializers {r R cells A} (away : Away r R A)
 theorem classAfterScope_frame {r R cells A n} (away : Away r R A)
     (objects : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (objectRoot : A (.obj objectProto))
-    (functionRoot : A (.obj functionProto)) (localEnv : Env) (hlocal : ∀ node ∈ localEnv.nodes, A node)
+    (functionRoot : A (.obj functionProto)) (localEnv : Env) (hlocal : Env.Safe A localEnv)
     (name : DisplayName) (self : Bool) (ctor : Func) (members : List ClassMember)
     (evalMemberList :
       ∀ proto c, A (.obj proto) → A (.obj c) →
@@ -316,8 +316,8 @@ theorem classAfterScope_frame {r R cells A n} (away : Away r R A)
   apply (reachFrame_alloc { proto := some objectProto, props := [] } ?_ objects).bind
   · intro proto hp
     let closed := { localEnv with home := some proto }.capture (ctor.free ++ freeMembers members)
-    have safeClosed : ∀ node ∈ closed.nodes, A node :=
-      Env.nodes_capture (Env.nodes_setHome hlocal (some proto) (by simpa)) _
+    have safeClosed : Env.Safe A closed :=
+      Env.Safe.capture (Env.Safe.setHome hlocal (some proto) (by simpa)) _
     have ctorObj :=
       reachFrame_alloc (W := W) (G := G) (cells := cells) (R := R)
         { proto := some functionProto, code := some (.closure ctor closed []),
@@ -348,7 +348,7 @@ theorem classAfterScope_frame {r R cells A n} (away : Away r R A)
     apply (reachFrame_initSelf away localEnv self name.spelling (.obj c) hlocal (safeVal_obj.2 hc)).bind
     intro _ _
     have staticEnv :=
-      Env.nodes_setHome (Env.nodes_setThis hlocal (safeVal_obj.2 hc)) (some c) (by simpa)
+      Env.Safe.setHome (Env.Safe.setThis hlocal (safeVal_obj.2 hc)) (some c) (by simpa)
     apply (static c keys _ staticEnv hc).bind
     intro _ _
     exact reachFrame_pure r R cells A (Val.obj c) (safeVal_obj.2 hc)
@@ -357,7 +357,7 @@ theorem classAfterScope_frame {r R cells A n} (away : Away r R A)
 theorem evalClass_reachFrame_step {r R cells A n} (away : Away r R A)
     (objects : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (bindings : ∀ a : Addr, Runs G r a.region → A (.cell a)) (objectRoot : A (.obj objectProto))
-    (functionRoot : A (.obj functionProto)) (env : Env) (safe : ∀ node ∈ env.nodes, A node)
+    (functionRoot : A (.obj functionProto)) (env : Env) (safe : Env.Safe A env)
     (evalMemberList :
       ∀ e proto c ms,
         (∀ node ∈ Env.nodes e, A node) →
@@ -431,21 +431,21 @@ private theorem reachFrame_classParents {r R cells A} (away : Away r R A) (call 
   all_goals exact nonNull
 
 private theorem derivedCtorCode_safe {A : HeapNode → Prop} {env : Env}
-    (safe : ∀ node ∈ env.nodes, A node) (ctor : Option (List Stmt × SuperCall × Func))
+    (safe : Env.Safe A env) (ctor : Option (List Stmt × SuperCall × Func))
     (fields : List (PropertyKey × Expr)) :
     ∀ node ∈ (derivedCtorCode env ctor fields).1.nodes, A node := by
   cases ctor with
   | none =>
     cases fields with
     | nil => simp [derivedCtorCode, Code.nodes]
-    | cons f fs => exact Env.nodes_capture safe _
+    | cons f fs => exact safe.capture _
   | some parts =>
     rcases parts with ⟨before, args, body⟩
-    exact Env.nodes_capture safe _
+    exact safe.capture _
 
 private theorem reachFrame_finishDerived {r R cells A} (away : Away r R A)
     (objects : ∀ a : Addr, Runs G r a.region → A (.obj a)) (env : Env)
-    (safe : ∀ node ∈ env.nodes, A node) (name : DisplayName) (self : Bool) (members : List ClassMember)
+    (safe : Env.Safe A env) (name : DisplayName) (self : Bool) (members : List ClassMember)
     (parents : Addr × Option Addr) (ctor : Option (List Stmt × SuperCall × Func))
     (guard : A (.obj parents.1) ∧ ∀ a ∈ parents.2, A (.obj a))
     (runMembers : Env → Addr → Addr → List ClassMember → M W (List (Bool × PropertyKey)))
@@ -461,7 +461,7 @@ private theorem reachFrame_finishDerived {r R cells A} (away : Away r R A)
   unfold finishDerived
   apply (reachFrame_alloc _ ?_ objects).bind
   · intro proto hp
-    have ctorSafe := Env.nodes_setHome safe (some proto) (by simpa)
+    have ctorSafe := safe.setHome (some proto) (by simpa)
     apply (reachFrame_alloc _ ?_ objects).bind
     · intro c hc
       apply (reachFrame_constructorLink away proto c hp hc).bind
@@ -496,7 +496,7 @@ theorem evalDerived_reachFrame_step {r R cells A n} (away : Away r R A)
     (bindings : ∀ a : Addr, Runs G r a.region → A (.cell a)) (objectRoot : A (.obj objectProto))
     (arrayRoot : A (.obj arrayProto))
     (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) (functionRoot : A (.obj functionProto))
-    (env : Env) (safe : ∀ node ∈ env.nodes, A node)
+    (env : Env) (safe : Env.Safe A env)
     (call : CallFramed G r R cells A (callFn n : Call W))
     (eval :
       ∀ e exp,
@@ -523,7 +523,7 @@ theorem evalDerived_reachFrame_step {r R cells A n} (away : Away r R A)
       (evalMembers n) (fun a b ha hb => evalMemberList localEnv a b members hlocal ha hb) _ ?_
   intro c keys hc
   have staticEnv :=
-    Env.nodes_setHome (Env.nodes_setThis hlocal (safeVal_obj.2 hc)) (some c) (by simpa)
+    Env.Safe.setHome (Env.Safe.setThis hlocal (safeVal_obj.2 hc)) (some c) (by simpa)
   exact reachFrame_staticInitializers away _ (fun e => eval _ e staticEnv) c hc _
 
 end CoreJS

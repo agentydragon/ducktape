@@ -1364,6 +1364,13 @@ different results.
 | `standard-globals` | Implies `unreplaced-Math`: throughout initialization, reading the global binding `Math` returns the unreplaced intrinsic `%Math%` and has no observable effects. It holds in any ECMAScript host.                | A `const`, `let` or `var` declaration initialized with `Math.PI` or `Math.PI / <number literal>` completes normally wherever it runs, so it can run ahead of the units it followed. |
 | `standard-globals` | Implies `unreplaced-Symbol`: throughout initialization, reading the global binding `Symbol` returns `%Symbol%`, and reading its `for` returns the intrinsic `%Symbol.for%`; neither read has observable effects. | Declarations initialized with `Symbol(<string literal>)` or `Symbol.for(<string literal>)` can run ahead when the schedule check succeeds.                                          |
 
+`--host-promise Object.defineProperty` states that, throughout initialization,
+the global binding `Object` returns the intrinsic and its own data property
+`defineProperty` returns the native method. Both reads have no observable
+effects. The property is writable, so both reads are part of the promise.
+This admits snapshotting the method into a local binding. It does not classify
+calls of the method as effect-free.
+
 The value of `%Math%.PI` is not a premise. ECMAScript defines it as a
 non-writable, non-configurable data property holding π, so CoreJS defines that
 read (`intrinsicConstant?` in [`Value.lean`](../EsmSplit/CoreJS/Value.lean)):
@@ -1406,6 +1413,10 @@ returns that same object, prevents extensions and makes every own property
 non-configurable and every own data property non-writable. The
 [Object.freeze test](object_freeze_test.mjs) also exercises a locally bound
 `Object` and freezing an existing object that an earlier statement writes.
+
+Before selecting either Object promise, check that prior code, preload scripts,
+imported modules and opaque units leave the relevant binding and own property
+intact throughout initialization.
 
 Each call to `Symbol(<string literal>)` allocates a fresh identity in the running
 unit's region. The schedule check requires every crossed unit to be isolated

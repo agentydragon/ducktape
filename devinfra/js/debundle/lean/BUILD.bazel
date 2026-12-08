@@ -2087,6 +2087,7 @@ lean_library(
     visibility = [
         "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
         "//devinfra/js/debundle/lean/model:__pkg__",
+        "//devinfra/js/debundle/lean/operations:__pkg__",
         "//devinfra/js/debundle/lean/x/corejs_research:__pkg__",
         "//devinfra/js/debundle/lean/x/ordered_plan:__pkg__",
     ],
@@ -2411,7 +2412,7 @@ lean_proof_test(
         "CoreJS.perform_bindingOrKeys",
         "CoreJS.reachFrame_newCell",
         "CoreJS.reachFrame_declare",
-        "CoreJS.Env.nodes_capture",
+        "CoreJS.Env.Safe.capture",
         "CoreJS.reachFrame_initSelf",
         "CoreJS.reachFrame_readVar",
         "CoreJS.reachFrame_writeVar",

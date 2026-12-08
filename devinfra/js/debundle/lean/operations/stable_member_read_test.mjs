@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { runInNewContext } from "node:vm";
 import { copyFileSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -40,6 +41,52 @@ function checkMove(source, units, expectedExit, args = []) {
   writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
   return run([...args, ast, operation], expectedExit);
 }
+
+test("move the Object.defineProperty snapshot only with its stable intrinsic promise", () => {
+  const source = "report(0); var defineProperty = Object.defineProperty;";
+  const promise = ["--host-promise", "Object.defineProperty"];
+  assert.equal(checkMove(source, [1], 0, promise).status, "accepted");
+
+  const withoutPromise = checkMove(source, [1], 1);
+  assert.equal(withoutPromise.status, "rejected");
+  assert.match(withoutPromise.reason, /unit 1 may throw ahead/);
+
+  const unrelatedPromise = checkMove(source, [1], 1, ["--host-promise", "object-prototype-own-absent:defineProperty"]);
+  assert.equal(unrelatedPromise.status, "rejected");
+});
+
+test("the stable Object.defineProperty read promise does not make calls pure", () => {
+  const source = 'const target = {}; report(target); Object.defineProperty(target, "key", { value: 1 });';
+  const verdict = checkMove(source, [0, 2], 1, ["--host-promise", "Object.defineProperty"]);
+  assert.equal(verdict.status, "rejected");
+});
+
+test("without the promise, an accessor makes the property read observably reorderable", () => {
+  const events = (source) => {
+    const result = [];
+    runInNewContext(
+      `
+        const nativeDefineProperty = Object.defineProperty;
+        nativeDefineProperty(Object, "defineProperty", {
+          configurable: true,
+          get() {
+            events.push("lookup");
+            return nativeDefineProperty;
+          },
+        });
+        function report() {
+          events.push("report");
+        }
+        ${source}
+      `,
+      { events: result }
+    );
+    return result;
+  };
+
+  assert.deepEqual(events("report(); const defineProperty = Object.defineProperty;"), ["report", "lookup"]);
+  assert.deepEqual(events("const defineProperty = Object.defineProperty; report();"), ["lookup", "report"]);
+});
 
 // Each case moves the record and the read `chosen` past `report`. The record
 // is allocation-only, so the read is what the check judges.
