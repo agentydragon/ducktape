@@ -74,6 +74,11 @@ test("a literal initializer can cross the capture", () => {
   assert.equal(checkMove(source, [1], 0, ["--host-promise", "ecmascript"]).status, "accepted");
 });
 
+test("a fresh record can move without assuming the method is stable", () => {
+  const source = "var saved = Object.defineProperty; const record = { size: 1 }; export { record, saved };";
+  assert.equal(checkMove(source, [1], 0).status, "accepted");
+});
+
 test("the stable Object.defineProperty read promise does not make calls pure", () => {
   const source = 'const target = {}; report(target); Object.defineProperty(target, "key", { value: 1 });';
   const verdict = checkMove(source, [0, 2], 1, ["--host-promise", "ecmascript"]);

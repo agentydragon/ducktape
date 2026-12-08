@@ -18,4 +18,4 @@ bbr test //devinfra/js/debundle/lean/operations:writable_intrinsic_direct_test -
 bbr test //devinfra/js/debundle/lean/operations:writable_intrinsic_snapshot_test --test_output=all
 ```
 
-Both tests require either a refusal with no published tree or an emitted export matching the original. The checker recognizes top-level stores and deletions through a resolved ambient binding or a copied lexical binding. An intervening call still has to honor explicitly promised reads. General mutable host-object replay remains in the [publication-gate milestone](../../PLAN.md#publication-gates).
+Both tests require either a refusal with no published tree or an emitted export matching the original. The checker recognizes top-level stores and deletions through a resolved ambient binding or a copied lexical binding. A direct capture of `Object.defineProperty` crossing a potentially effectful unit also requires an independent proof; an opaque call can replace the method without a visible assignment in the module. General mutable host-object replay remains in the [publication-gate milestone](../../PLAN.md#publication-gates).

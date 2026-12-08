@@ -366,15 +366,13 @@ their stable intrinsics, to show that an initializer reading one completes
 normally wherever it runs. Exact exchanges give equal runs (`.runs`); the
 pivot rule gives equal endings and equal effects up to a stop (`.stops`),
 or equal endings only (`.endings`) when the schedule rotates a local group. -/
-def checkLinkedMoveNaming (promises : List HostPromise) {source candidate : Program}
+private def checkUnder (promises : List HostPromise) {source candidate : Program}
     (pair : CheckedProbePair source candidate) (allowInitializerSwap := false)
     (incoming : Thunk (Option (IncomingRegions pair.before.ready)) :=
       Thunk.mk fun _ => IncomingRegions.prepare? pair.before.ready) :
     Except MoveRefusal (Checked promises source candidate) := do
   let before := unitsOf pair.before.linked
   let after := unitsOf pair.after.linked
-  if let some id := captureConflict? before after then
-    throw { reason := s!"unit {id} changes order across an Object.defineProperty capture and a potentially effectful unit ({describeUnits source candidate before after [id]})", units := [id] }
   -- Both checks compare the two linked heaps, whose closures carry their whole
   -- function bodies: compare them once.
   let initial := Thunk.mk fun _ => StateMatch.probe pair.before.ready pair.after.ready
@@ -412,6 +410,24 @@ def checkLinkedMoveNaming (promises : List HostPromise) {source candidate : Prog
     | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}" pivot.reason exact
         (StructuralRefusal.reasonCode pivot) (StructuralRefusal.regionWitness? pivot)
         (StructuralRefusal.linkedScheduleDifference? pivot))
+
+/-- A capture crossing a possible write cannot use the startup identity as
+evidence. Other proofs of the same schedules remain available, e.g. when the
+crossed unit only initializes a fresh object. Keep independent deployment
+contracts (such as absence of an own prototype key). -/
+def checkLinkedMoveNaming (promises : List HostPromise) {source candidate : Program}
+    (pair : CheckedProbePair source candidate) (allowInitializerSwap := false)
+    (incoming : Thunk (Option (IncomingRegions pair.before.ready)) :=
+      Thunk.mk fun _ => IncomingRegions.prepare? pair.before.ready) :
+    Except MoveRefusal (Checked promises source candidate) := do
+  let before := unitsOf pair.before.linked
+  let after := unitsOf pair.after.linked
+  let some id := captureConflict? before after |
+    return ← checkUnder promises pair allowInitializerSwap incoming
+  let keep := fun (p : HostPromise) => !(p matches .observations .. | .intrinsic .. | .unreplacedBinding ..)
+  let ⟨level, ⟨exports, holds⟩⟩ ← (checkUnder (promises.filter keep) pair allowInitializerSwap incoming).mapError fun refusal =>
+    { refusal with reason := s!"cannot justify the Object.defineProperty capture across unit {id} without stable host reads: {refusal.reason}" }
+  return ⟨level, exports, holds.mono (fun _ hw p hp => hw p (List.mem_filter.mp hp).1)⟩
 
 def checkLinkedMove (promises : List HostPromise) {source candidate : Program}
     (pair : CheckedProbePair source candidate) (allowInitializerSwap := false) :
