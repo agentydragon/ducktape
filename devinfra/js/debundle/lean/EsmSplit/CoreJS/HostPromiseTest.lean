@@ -179,6 +179,21 @@ def main : IO Unit := do
       (initialState (replaced.specialize World.probe) 0 []) with
   | .ok (.str t) _ => require (t == "number") "typeof ignored the replacement value"
   | _ => throw (IO.userError "typeof did not inspect the actual property value")
+  -- Saved aliases and rebound globals consult different receivers. Both
+  -- ambient bindings here come from the deployment, separately from the
+  -- optional ECMA-262 static data property observations.
+  let observed := HostPremises.nativeStaticMethods
+  require ((language.refs.lookup (.property "%Math%" "min")).isNone &&
+      (observed.refs.lookup (.binding "Math")).isNone) "static method and binding assumptions are independent"
+  let bindings : HostPremises := { refs := [(.binding "saved", .identity "%Math%"), (.binding "Math", .identity "other")] }
+  let aliasWorld := bindings.specialize (observed.specialize World.probe)
+  let member := fun name => Expr.get (.prim (.globalRef name) []) (.str "min")
+  match evalExpr 10 ⟨[], .undef, none⟩ (member "saved") (initialState aliasWorld 0 []) with
+  | .ok (.host "%Math.min%") _ => pure ()
+  | _ => throw (IO.userError "saved realm receiver lost its static method")
+  match evalExpr 10 ⟨[], .undef, none⟩ (member "Math") (initialState aliasWorld 0 []) with
+  | .unknown (.unansweredHostRef (.property "other" "min")) _ => pure ()
+  | _ => throw (IO.userError "a rebound global inherited the native static method")
   let window := HostPromise.premisesFor [HostPromise.windowStartup]
   require (window.refs.lookup (.binding "document") == some (.identity "document") &&
     window.refs.lookup (.property "document" "nodeType") == some (.number 0x4022000000000000) &&

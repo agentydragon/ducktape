@@ -6,8 +6,11 @@ public import EsmSplit.CoreJS.HostProfile
 
 namespace CoreJS.HostPremises
 
-def intrinsicMethods (path : String) (keys : List String) : List (HostRef × HostValue) :=
-  keys.map fun k => (.property (IntrinsicName.ofPath path) k, .identity (IntrinsicName.ofPath s!"{path}.{k}"))
+/-- Observe a built-in's members by receiver identity. Some host handles, such
+as the existing String constructor handle, use an unbracketed encoding. -/
+def intrinsicMembers (path : String) (keys : List String) (receiver : IntrinsicIdentity := .ofPath path) :
+    List (HostRef × HostValue) :=
+  keys.map fun key => (.property receiver.handle key, .identity (IntrinsicIdentity.staticMethod path key).handle)
 
 def methods (owner : String) (keys : List String) : List (HostRef × HostValue) :=
   keys.map fun k => (.property owner k, .identity s!"{owner}.{k}")
@@ -23,6 +26,17 @@ def ecmascriptBindings : List (String × String) :=
   sameNames ["Date", "String", "Number", "Proxy", "parseInt", "encodeURIComponent"] ++
   typedArrays.map (fun name => (name, IntrinsicName.ofPath name))
 
+/-- Additional static methods observed in a deployment with the original data
+properties. ECMA-262 makes these properties writable and configurable. The
+deployment opts into their values independently of the global binding reads.
+[Properties of the Object constructor](https://tc39.es/ecma262/#sec-properties-of-the-object-constructor),
+[Math](https://tc39.es/ecma262/#sec-function-properties-of-the-math-object),
+[String](https://tc39.es/ecma262/#sec-properties-of-the-string-constructor). -/
+def nativeStaticMethods : HostPremises where
+  refs := intrinsicMembers "Object" ["setPrototypeOf"] ++
+    intrinsicMembers "Math" ["floor", "log", "max", "min", "random", "round"] ++
+    intrinsicMembers "String" ["fromCharCode"] ⟨"String"⟩
+
 def ecmascript : HostPremises := Id.run do
   let types := fun (names : List String) => names.map fun n => (n, TypeofTag.function.text)
   return {
@@ -30,12 +44,12 @@ def ecmascript : HostPremises := Id.run do
     typeofIdentities := types (["Proxy", "%Error%", "%Promise%",
       "Array.prototype.at", "%Math.clz32%", "%Object.is%", "%Object.assign%",
       "Error.isError", "Error.prototype.toString"] ++ typedArrays.map IntrinsicName.ofPath)
-    refs := bindings ecmascriptBindings ++ intrinsicMethods "Symbol" ["for"] ++
-      intrinsicMethods "Object" ["assign", "create", "defineProperty", "is", "getOwnPropertyDescriptor",
+    refs := bindings ecmascriptBindings ++ intrinsicMembers "Symbol" ["for"] ++
+      intrinsicMembers "Object" ["assign", "create", "defineProperty", "is", "getOwnPropertyDescriptor",
         "getOwnPropertyNames", "getOwnPropertySymbols", "getPrototypeOf", "keys", "values", "prototype"] ++
-      intrinsicMethods "Array" ["isArray", "prototype"] ++
-      intrinsicMethods "Error" ["prototype"] ++
-      methods "Symbol" ["replace", "split", "isConcatSpreadable"] ++ methods "Date" ["now"] ++ intrinsicMethods "Math" ["clz32"] ++
+      intrinsicMembers "Array" ["isArray", "prototype"] ++
+      intrinsicMembers "Error" ["prototype"] ++
+      methods "Symbol" ["replace", "split", "isConcatSpreadable"] ++ methods "Date" ["now"] ++ intrinsicMembers "Math" ["clz32"] ++
       [(.property IntrinsicName.math "LN2", .number 0x3fe62e42fefa39ef),
        (.property "%String.fromCharCode%" "apply", .identity "Function.prototype.apply"),
        (.property "%Object.assign%" "apply", .identity "Function.prototype.apply"),

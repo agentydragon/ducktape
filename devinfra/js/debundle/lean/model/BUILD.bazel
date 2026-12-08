@@ -198,7 +198,10 @@ executable_test(
     name = "inherited_native_apply_test",
     src = "InheritedNativeApplyTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_ecmascript_premises",
+        "//devinfra/js/debundle/lean:corejs_eval",
+    ],
 )
 
 executable_test(

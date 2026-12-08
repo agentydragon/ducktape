@@ -1,4 +1,5 @@
 import EditorInit.Deployment
+import EsmSplit.CoreJS.ECMAScriptPremises
 import EsmSplit.CoreJS.HostPromise
 
 /-! Stable bindings and property reads in the pinned editor's startup realm.
@@ -22,15 +23,10 @@ def embeddingRead (deployment : Deployment) : HostRef → Option HostValue
     return .identity "clipboard"
   | .property "root" "nodeType" => some (.number 0x3ff0000000000000)
   | .property "root" "ownerDocument" => some (.identity "document")
-  | .property "%Object%" "setPrototypeOf" => some (.identity "%Object.setPrototypeOf%")
-  | .property IntrinsicName.math key => do
-    guard (["floor", "log", "max", "min", "random", "round"].contains key)
-    return .identity (IntrinsicIdentity.staticMethod "Math" key).handle
-  | .property "String" "fromCharCode" => some (.identity "%String.fromCharCode%")
   | .property "root" key => do
     guard (["addEventListener", "removeEventListener"].contains key)
     return .identity s!"EventTarget.prototype.{key}"
-  | _ => none
+  | ref => HostPremises.nativeStaticMethods.refs.lookup ref
 
 def pageRead (deployment : Deployment) (ref : HostRef) : Option HostValue :=
   (startupFacts.refs.lookup ref).orElse fun _ => embeddingRead deployment ref

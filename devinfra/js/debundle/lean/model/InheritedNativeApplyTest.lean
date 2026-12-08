@@ -1,5 +1,6 @@
 module
 
+import EsmSplit.CoreJS.ECMAScriptPremises
 import EsmSplit.CoreJS.Eval
 
 public section
@@ -9,13 +10,10 @@ open CoreJS
 private def host (observedApply : Option HostValue) : World :=
   { World.probe with
     hostRef := fun
-      | .binding "Object", state => some (.identity "%Object%", state)
-      | .binding "String", state => some (.identity "String", state)
-      | .property "String" "fromCharCode", state => some (.identity "%String.fromCharCode%", state)
-      | .property "%Object%" "assign", state => some (.identity "%Object.assign%", state)
       | .property "%Object.assign%" "apply", state
       | .property "%String.fromCharCode%" "apply", state => observedApply.map (·, state)
-      | _, _ => none }
+      | ref, state => ((HostPremises.nativeStaticMethods.refs.lookup ref).orElse fun _ =>
+          HostPremises.ecmascript.refs.lookup ref).map (·, state) }
 
 private def read (binding member : String) : Expr :=
   .get (.get (.prim (.globalRef binding) []) (.str member)) (.str "apply")
