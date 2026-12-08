@@ -32,7 +32,7 @@ def isConst : Stmt → Bool
   | .decl .const _ _ => true
   | _ => false
 
-private theorem isConst_sound {stmt : Stmt} (accepted : isConst stmt = true) :
+theorem isConst_sound {stmt : Stmt} (accepted : isConst stmt = true) :
     ∃ name init, stmt = .decl .const name init := by
   cases stmt <;> simp [isConst] at accepted ⊢
   case decl kind name init => cases kind <;> simp at accepted ⊢
@@ -148,7 +148,7 @@ structure Construction (source : Program) (B : EsmSplit.Bundle) (S : EsmSplit.Sp
   allOutcomes : ∀ w display fuel, runProgram w display fuel source = runProgram w display fuel program
   behavior : ScheduleEquivalent requested (fun _ => True) source program
 
-private theorem forRequest {source output : Program} (requested : Guarantee)
+theorem forRequest {source output : Program} (requested : Guarantee)
     (runs : ∀ w display n, runProgram w display n source = runProgram w display n output) :
     ScheduleEquivalent requested (fun _ => True) source output := by
   cases requested with
