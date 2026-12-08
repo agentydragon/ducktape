@@ -1044,6 +1044,7 @@ lean_library(
 lean_library(
     name = "corejs_class_initializer",
     srcs = ["EsmSplit/CoreJS/ClassInitializer.lean"],
+    module_system = True,
     deps = [
         ":corejs_host_promise",
         ":corejs_ready_completion",
