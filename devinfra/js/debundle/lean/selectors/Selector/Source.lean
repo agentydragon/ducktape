@@ -1,5 +1,10 @@
-import EsmSplit.ESTreeUnits
-import EsmSplit.Lower
+module
+
+public import Std
+public import EsmSplit.ESTreeUnits
+public import EsmSplit.Lower
+
+@[expose] public section
 
 /-!
 # Source-unit index for selector resolution
@@ -69,3 +74,5 @@ def index (program : ESTree.Program) : Except String Index := do
   return { units, declarations, shadowed }
 
 end Selector.Source
+
+end

@@ -6,6 +6,7 @@ package(default_visibility = ["//devinfra/js/debundle/lean:__subpackages__"])
 lean_library(
     name = "resolution",
     srcs = ["Selector/Resolution.lean"],
+    module_system = True,
     deps = [":source"],
 )
 
@@ -22,6 +23,7 @@ lean_library(
 lean_library(
     name = "export",
     srcs = ["Selector/Export.lean"],
+    module_system = True,
     deps = [
         ":diagnostics",
         ":resolution",
@@ -52,6 +54,7 @@ executable_test(
 lean_library(
     name = "deferred",
     srcs = ["Selector/Deferred.lean"],
+    module_system = True,
     deps = [":resolution"],
 )
 
@@ -132,6 +135,7 @@ lean_library(
 lean_library(
     name = "source",
     srcs = ["Selector/Source.lean"],
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:estree_units",
         "//devinfra/js/debundle/lean:lower_module",
