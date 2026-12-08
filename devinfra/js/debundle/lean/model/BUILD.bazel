@@ -236,6 +236,7 @@ test_runner(
 test_runner(
     name = "array_callbacks_test_runner",
     src = "ArrayCallbacksTest.lean",
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_array_callbacks",
         "//devinfra/js/debundle/lean:corejs_eval",
@@ -252,6 +253,7 @@ js_test(
 test_runner(
     name = "array_includes_test_runner",
     src = "ArrayIncludesTest.lean",
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_array_includes",
         "//devinfra/js/debundle/lean:corejs_eval",
@@ -268,6 +270,7 @@ js_test(
 test_runner(
     name = "array_push_test_runner",
     src = "ArrayPushTest.lean",
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_array_push",
         "//devinfra/js/debundle/lean:corejs_eval",
@@ -284,6 +287,7 @@ js_test(
 test_runner(
     name = "array_flat_test_runner",
     src = "ArrayFlatTest.lean",
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_array_flat",
         "//devinfra/js/debundle/lean:corejs_eval",
@@ -300,6 +304,7 @@ js_test(
 test_runner(
     name = "array_concat_test_runner",
     src = "ArrayConcatTest.lean",
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_array_concat",
         "//devinfra/js/debundle/lean:corejs_eval",

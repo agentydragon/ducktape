@@ -1,5 +1,9 @@
+module
+
 import EsmSplit.CoreJS.ArrayFlat
 import EsmSplit.CoreJS.Eval
+
+public section
 
 open CoreJS
 
@@ -123,3 +127,5 @@ def main : IO Unit := do
   for result in results do
     IO.println (toString result)
   IO.println (toString internalBrand)
+
+end
