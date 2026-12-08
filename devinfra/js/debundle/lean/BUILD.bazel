@@ -997,6 +997,7 @@ lean_library(
 lean_library(
     name = "corejs_set_constructor_frame",
     srcs = ["EsmSplit/CoreJS/SetConstructorFrame.lean"],
+    module_system = True,
     deps = [
         ":corejs_frame",
         ":corejs_host_promise",
@@ -1052,6 +1053,7 @@ lean_library(
 lean_library(
     name = "corejs_allocating_initializer",
     srcs = ["EsmSplit/CoreJS/AllocatingInitializer.lean"],
+    module_system = True,
     deps = [
         ":corejs_host_promise",
         ":corejs_ready_completion",
