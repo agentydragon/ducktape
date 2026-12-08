@@ -49,7 +49,7 @@ func TestOperatorStreamsAndProxyRoutesRejectWorkloadTokens(t *testing.T) {
 		})
 	}
 	for _, route := range []struct{ method, path string }{
-		{http.MethodPost, "/upstream/policy/v1/sandboxes/tools/demo/policy-bindings"},
+		{http.MethodPost, "/upstream/policy/v1/identities/demo/policy-bindings"},
 		{http.MethodDelete, "/upstream/policy/v1/sandboxes/tools/demo/policy-bindings/grant?sandboxUid=sandbox-uid&bindingUid=binding-uid"},
 	} {
 		t.Run(route.method+" "+route.path, func(t *testing.T) {

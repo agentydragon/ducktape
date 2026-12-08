@@ -165,7 +165,6 @@ var (
 		policypb.PolicyService_GetIdentity_FullMethodName,
 	}
 	writerServiceMethods = []string{
-		policypb.PolicyService_GrantSandboxPolicyBinding_FullMethodName,
 		policypb.PolicyService_RevokeSandboxPolicyBinding_FullMethodName,
 		policypb.PolicyService_DeleteIdentity_FullMethodName,
 		policypb.PolicyService_CreateIdentity_FullMethodName,

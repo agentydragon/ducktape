@@ -312,10 +312,6 @@ When Agentplane needs accurate item history for Codex workspace viewing. Model t
 
 On requested native compaction controls. Preserve durable transcript history and distinguish request/admission/completion for supported harnesses.
 
-### `CLAUDE_REMOTE_IO_EVAL` — compare with stream-json
-
-On a concrete benefit over stream-json. [RemoteIO plan](claude_remote_io.md); do not promote research into a mandatory transport rewrite.
-
 ### `HARNESS_INTERACTIVE_CONTROLS` — durable park, answer, recovery
 
 When selecting questions/permissions UI. Config isolation first; explicit durable

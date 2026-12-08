@@ -188,7 +188,10 @@ async def test_policy_mutations_require_the_generated_operator_facade(
             assert response.status_code == 404, response.text
 
         target = f"/upstream/policy/v1/sandboxes/{sandbox.namespace}/{sandbox.name}/policy-bindings"
-        grant = await operator_client.post(target, json={"sandboxUid": sandbox.uid, "policySets": ["example"]})
+        grant = await operator_client.post(
+            "/upstream/policy/v1/identities/example/policy-bindings",
+            json={"identityUid": "identity-uid", "policySets": ["example"]},
+        )
         assert grant.status_code == 403, grant.text
 
         revoke = await operator_client.delete(

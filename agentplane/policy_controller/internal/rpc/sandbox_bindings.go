@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
@@ -22,62 +21,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
 )
-
-func (s *Service) GrantSandboxPolicyBinding(ctx context.Context, request *policypb.GrantSandboxPolicyBindingRequest) (*policypb.GrantSandboxPolicyBindingResponse, error) {
-	target, err := s.requestTarget(request.GetSandboxNamespace(), request.GetSandboxName(), request.GetSandboxUid())
-	if err != nil {
-		return nil, err
-	}
-	if len(request.GetPolicySets()) == 0 {
-		return nil, status.Error(codes.InvalidArgument, "at least one PolicySet is required")
-	}
-	if err := validSandboxName(target.Name); err != nil {
-		return nil, err
-	}
-	identity, err := s.sandboxIdentity(ctx, target)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.requireKnownPolicySets(ctx, request.GetPolicySets()); err != nil {
-		return nil, err
-	}
-	controller, blockOwnerDeletion := false, false
-	binding := &policyapi.PolicyBinding{
-		TypeMeta: metav1.TypeMeta{APIVersion: policyapi.SchemeGroupVersion.String(), Kind: "PolicyBinding"},
-		ObjectMeta: metav1.ObjectMeta{
-			Namespace: s.namespace, GenerateName: target.Name + "-",
-			OwnerReferences: []metav1.OwnerReference{{
-				APIVersion: sandboxapi.GroupVersion.String(), Kind: sandboxapi.SandboxKind,
-				Name: target.Name, UID: types.UID(target.Uid),
-				Controller: &controller, BlockOwnerDeletion: &blockOwnerDeletion,
-			}},
-		},
-		Spec: policyapi.PolicyBindingSpec{
-			Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identity.Name}},
-			PolicySets: slices.Clone(request.GetPolicySets()),
-		},
-	}
-	if err := s.createPolicyBinding(ctx, binding, request.GetExpiresAt(), identity); err != nil {
-		return nil, err
-	}
-	// The owner reference carries the Sandbox UID, but the subject names the Identity by name only.
-	// Recheck after create to catch a Sandbox replacement, a rebind or an Identity replacement
-	// between the first read and the write. This is detection and cleanup, not an atomic fence.
-	current, err := s.sandboxIdentity(ctx, target)
-	if err != nil || current.UID != identity.UID {
-		s.cleanupCreatedBinding(ctx, binding)
-		if err != nil && status.Code(err) == codes.Unavailable {
-			return nil, err
-		}
-		return nil, status.Error(codes.NotFound, "Sandbox not found")
-	}
-	message, err := bindingMessage(binding)
-	if err != nil {
-		slog.ErrorContext(ctx, "PolicyService created an invalid PolicyBinding", "error", err)
-		return nil, status.Error(codes.Internal, "PolicyBinding response is invalid")
-	}
-	return &policypb.GrantSandboxPolicyBindingResponse{Binding: message}, nil
-}
 
 // errBindingNameTaken is a PolicyBinding create that met an object of its name: a generated name's collision, which
 // a retry resolves, or for a keyed grant, the binding an earlier call may have created.
@@ -145,30 +88,18 @@ func (s *Service) getBinding(ctx context.Context, name string) (*policyapi.Polic
 	return binding, policyError(ctx, record.Decode(binding))
 }
 
-func (s *Service) removeBinding(ctx context.Context, binding *policyapi.PolicyBinding, compareRevision bool) error {
+func (s *Service) removeBinding(ctx context.Context, binding *policyapi.PolicyBinding) error {
 	err := s.policies.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
 		record, err := tx.Policy(identitystore.Binding, binding.Name)
 		if err != nil {
 			return err
 		}
-		if record.UID.String() != string(binding.UID) || (compareRevision && binding.ResourceVersion != fmt.Sprint(record.Revision)) {
+		if record.UID.String() != string(binding.UID) || binding.ResourceVersion != fmt.Sprint(record.Revision) {
 			return identitystore.ErrPolicyChanged
 		}
 		return tx.Delete(record)
 	})
 	return policyError(ctx, err)
-}
-
-func (s *Service) cleanupCreatedBinding(ctx context.Context, binding *policyapi.PolicyBinding) {
-	if binding.GetName() == "" || binding.GetUID() == "" || binding.GetResourceVersion() == "" {
-		slog.ErrorContext(ctx, "PolicyService cannot safely clean up a grant after Sandbox identity changed", "binding", binding.GetName())
-		return
-	}
-	cleanupContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
-	defer cancel()
-	if err := s.removeBinding(cleanupContext, binding, s.policies == nil); err != nil && status.Code(err) != codes.NotFound {
-		slog.ErrorContext(ctx, "PolicyService stale PolicyBinding cleanup failed", "binding", binding.Name, "error", err)
-	}
 }
 
 func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *policypb.RevokeSandboxPolicyBindingRequest) (*policypb.RevokeSandboxPolicyBindingResponse, error) {
@@ -196,7 +127,7 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 	if _, fromFlux := binding.Labels[policyapi.FluxKustomizationNameLabel]; fromFlux {
 		return nil, status.Error(codes.Aborted, "PolicyBinding is managed by Flux")
 	}
-	// Only the grant Grant wrote for this Sandbox incarnation: its one non-controller Sandbox owner reference.
+	// Only the legacy operator grant for this Sandbox incarnation: its one non-controller Sandbox owner reference.
 	ownedBySandbox := false
 	for _, owner := range binding.OwnerReferences {
 		if owner.Kind != sandboxapi.SandboxKind {
@@ -219,7 +150,7 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 	if binding.UID == "" || binding.ResourceVersion == "" {
 		return nil, status.Error(codes.Aborted, "PolicyBinding identity is unavailable; refresh the Sandbox policy view")
 	}
-	if err := s.removeBinding(ctx, binding, true); err != nil {
+	if err := s.removeBinding(ctx, binding); err != nil {
 		return nil, err
 	}
 	return &policypb.RevokeSandboxPolicyBindingResponse{}, nil
