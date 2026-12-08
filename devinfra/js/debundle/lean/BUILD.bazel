@@ -3114,6 +3114,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_indexed_const_link",
     srcs = ["EsmSplit/CoreJS/IndexedConstLink.lean"],
+    module_system = True,
     deps = [
         ":corejs_export_rows_link",
         ":corejs_indexed_units_agree",
