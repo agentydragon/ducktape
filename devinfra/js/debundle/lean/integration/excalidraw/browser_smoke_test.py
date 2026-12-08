@@ -29,6 +29,10 @@ pytest_plugins = ("testing.frontend_visual.fixtures",)
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 SCROLL = "packages/excalidraw/scene/scroll.mjs"
+PLUS_PROMO_ICON_MODULE = "editor/packages/excalidraw/components/icons.mjs"
+PLUS_PROMO_ICON_UNIT = 682
+PLUS_PROMO_ICON_BINDING = "ry"
+PLUS_PROMO_ICON_HELPER = "initializePlusPromoIcon"
 FILE_SYSTEM_FAMILIES = ("file-open-", "directory-open-", "file-save-")
 
 
@@ -648,6 +652,24 @@ def operations_overlay(bundle: Path, files: dict[str, Path], replacement_inputs:
     return overlay
 
 
+def check_initializer_report(report: dict[str, object], editor_name: str) -> None:
+    initializer = report["initializer"]
+    assert isinstance(initializer, dict)
+    guarantees = report["guarantees"]
+    assert isinstance(guarantees, list)
+    assert guarantees
+    expected = {
+        "source": editor_name,
+        "unit": PLUS_PROMO_ICON_UNIT,
+        "target": PLUS_PROMO_ICON_MODULE,
+        "binding": PLUS_PROMO_ICON_BINDING,
+        "helper": PLUS_PROMO_ICON_HELPER,
+        "guarantee": f"private-row-projected/{guarantees[-1]['level']}",
+    }
+    assert {key: initializer[key] for key in expected} == expected
+    assert "guarantee" not in report
+
+
 def build_operations_split(
     editor_source: Path, runfiles: Runfiles, tmp_path: Path, runner: Path, origin: str, deployment: Path
 ) -> tuple[dict[str, Path], set[str], Placement, object]:
@@ -657,6 +679,7 @@ def build_operations_split(
     config = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "config.yaml")
     spec, module_roots, source_paths = operations_inputs(runfiles)
     replacement_inputs = set(source_paths.values())
+    factor_initializer = resolve(runfiles, os.environ["EXCALIDRAW_FACTOR_INITIALIZER"])
     result = subprocess.run(
         [
             runner,
@@ -673,6 +696,8 @@ def build_operations_split(
             config,
             "--modules-root",
             spec / "modules",
+            "--factor-initializer",
+            factor_initializer,
             *(arg for chunk, filename in source_paths.items() for arg in ("--chunk", f"{chunk}={filename}")),
             bundle / "main.js",
             output,
@@ -687,13 +712,18 @@ def build_operations_split(
     verdict = json.loads(result.stdout)
     assert verdict["status"] == "accepted", verdict
 
-    report = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_REPORT"])
-    stock = json.loads(report.read_text())
+    materialized_report = json.loads(resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_REPORT"]).read_text())
+    assert materialized_report["status"] == "accepted", materialized_report
+    check_initializer_report(verdict, editor_source.name)
+    check_initializer_report(materialized_report, editor_source.name)
+    stock = json.loads(resolve(runfiles, os.environ["EXCALIDRAW_STOCK_OPERATIONS_REPORT"]).read_text())
     assert stock["status"] == "accepted", stock
+    assert "initializer" not in stock
     moves: list[ResolvedMove] = stock["moves"]
-    assert moves == verdict["moves"], "runtime deployment changed the materialized placement"
+    assert moves == materialized_report["moves"] == verdict["moves"], "terminal factoring changed declaration ownership"
+    assert all(move["source"] != editor_source.name or PLUS_PROMO_ICON_UNIT not in move["units"] for move in moves)
+    assert stock["renames"] == materialized_report["renames"] == verdict["renames"]
     renames = {(row["module"], row["binding"]): row["to"] for row in stock["renames"]}
-    assert renames == {(row["module"], row["binding"]): row["to"] for row in verdict["renames"]}
     requested_renames = {
         (move["target"], binding): readable
         for move in moves
@@ -722,7 +752,7 @@ def build_operations_split(
         assert published.read_bytes() == full[name].read_bytes(), f"runtime deployment changed emitted {name}"
     assert full[editor_source.name].read_bytes() != editor_source.read_bytes()
     overlay = operations_overlay(bundle, full, replacement_inputs)
-    return overlay, replacement_inputs, Placement(moves=moves, renames=renames), verdict["certificateStartup"]
+    return overlay, replacement_inputs, Placement(moves=moves, renames=renames), verdict["placementCertificateStartup"]
 
 
 def save_startup_observations(original: object, split: object) -> None:
@@ -1050,17 +1080,34 @@ async def test_operations_split_editor(
     # This comparison is evidence about the emitted files, not only a CLI verdict.
     fetched = split["fetched"]
     assert isinstance(fetched, list)
-    assert any(f"{origin}/{name}" in fetched for name in overlay if name.endswith(".mjs"))
+    assert f"{origin}/{PLUS_PROMO_ICON_MODULE}" in fetched
 
     original_run = run_corejs_startup(runner, editor_source.parent / "main.js", origin, inputs, "original")
+    placement_tree = resolve(runfiles, os.environ["EXCALIDRAW_STOCK_OPERATIONS_TREE"])
+    placement_run = run_corejs_startup(runner, placement_tree / "main.js", origin, inputs, "placement")
     emitted_run = run_corejs_startup(runner, overlay["main.js"], origin, inputs, "emitted")
-    assert isinstance(certificate, dict), "missing the fully lowered CLI's certificate startup"
+    assert isinstance(certificate, dict), "missing the fully lowered CLI's placement certificate startup"
     source_model = check_corejs_startup(original_run, original_startup, "original", certificate=certificate)
+    placement_model = check_corejs_startup(placement_run, split["startup"], "placement")
     emitted_model = check_corejs_startup(emitted_run, split["startup"], "emitted")
-    assert source_model["units"] == 3531
-    assert emitted_model["units"] == source_model["units"]
-    assert source_model["output"] == emitted_model["output"]
-    assert source_model["imports"] == emitted_model["imports"]
+    assert source_model["units"] == placement_model["units"] == 3531
+    assert emitted_model["units"] == 3532
+    assert source_model["output"] == placement_model["output"] == emitted_model["output"]
+    assert source_model["imports"] == placement_model["imports"] == emitted_model["imports"]
+
+    (helper_unit,) = (
+        int(unit)
+        for unit, names in emitted_model["declarations"][PLUS_PROMO_ICON_MODULE].items()
+        if names == [PLUS_PROMO_ICON_HELPER]
+    )
+    assert helper_unit in emitted_model["evaluated"][PLUS_PROMO_ICON_MODULE]
+    assert source_model["declarations"][editor_source.name][str(PLUS_PROMO_ICON_UNIT)] == [PLUS_PROMO_ICON_BINDING]
+    assert [PLUS_PROMO_ICON_BINDING] in emitted_model["declarations"][editor_source.name].values()
+    editor_lines = overlay[editor_source.name].read_text().splitlines()
+    caller = f"var {PLUS_PROMO_ICON_BINDING} = {PLUS_PROMO_ICON_HELPER}();"
+    (site,) = (i for i, line in enumerate(editor_lines) if line == caller)
+    stock_editor_lines = (placement_tree / editor_source.name).read_text().splitlines()
+    assert stock_editor_lines[site].startswith(f"var {PLUS_PROMO_ICON_BINDING}=createIcon(")
     selected = [name for name in source_model["imports"] if name.startswith(FILE_SYSTEM_FAMILIES)]
     # The model observes import() calls; Playwright observes later network dispatch.
     # Each pinned file-system route is imported once, so route multiplicity is comparable.
@@ -1069,13 +1116,16 @@ async def test_operations_split_editor(
         source, target = move["source"], move["target"]
         missing = set(move["units"]) - set(source_model["evaluated"].get(source, []))
         assert not missing, f"{move['owner']} did not execute {source} ordinals {sorted(missing)}"
-        # Publication keeps the moved units in source order. Imports can shift their target ordinals.
-        target_units = emitted_model["evaluated"][target]
-        for source_unit, target_unit in zip(sorted(move["units"]), sorted(target_units), strict=True):
-            names = source_model["declarations"][source][str(source_unit)]
-            assert move["members"].get(str(source_unit), {}).keys() <= set(names)
-            expected_names = [placement["renames"].get((target, name), name) for name in names]
-            assert emitted_model["declarations"][target][str(target_unit)] == expected_names, (target, source_unit)
+        # The terminal helper is the sole added declaration. Check the rest against the whole-declaration pin.
+        for model in (placement_model, emitted_model):
+            target_units = sorted(model["evaluated"][target])
+            if model is emitted_model and target == PLUS_PROMO_ICON_MODULE:
+                target_units.remove(helper_unit)
+            for source_unit, target_unit in zip(sorted(move["units"]), target_units, strict=True):
+                names = source_model["declarations"][source][str(source_unit)]
+                assert move["members"].get(str(source_unit), {}).keys() <= set(names)
+                expected_names = [placement["renames"].get((target, name), name) for name in names]
+                assert model["declarations"][target][str(target_unit)] == expected_names, (target, source_unit)
 
 
 async def test_icon_same_site_initializer_browser(
@@ -1089,10 +1139,10 @@ async def test_icon_same_site_initializer_browser(
     """Replay stock split startup on the source-rendered candidate."""
     _, _, source_paths = operations_inputs(runfiles)
     replacements = set(source_paths.values())
-    stock = output_files(resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_TREE"]))
+    stock = output_files(resolve(runfiles, os.environ["EXCALIDRAW_STOCK_OPERATIONS_TREE"]))
     baseline_overlay = operations_overlay(editor_source.parent, stock, replacements)
     editor_name = editor_source.name
-    icons_name = "editor/packages/excalidraw/components/icons.mjs"
+    icons_name = PLUS_PROMO_ICON_MODULE
     candidate_editor = tmp_path / "candidate" / editor_name
     candidate_icons = tmp_path / "candidate" / icons_name
     candidate_icons.parent.mkdir(parents=True)
