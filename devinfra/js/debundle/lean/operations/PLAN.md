@@ -43,11 +43,14 @@ Use a checked-in JavaScript input, operation log and Node consumer for each new 
 ## Deployment-level evidence
 
 The [initializer call rule](../EsmSplit/CoreJS/InitializerCallBody.lean)
-checks a live zero-parameter arrow with the same body and captured cells. It
-preserves the declaration's region and outcomes, with four extra fuel steps
-and a private wrapper row in the resulting heap. Linking must reserve the row,
-preserve its privacy through the schedule, and authenticate the emitted code
-before publication.
+checks a live zero-parameter arrow with the same body and captured cells. The
+[linked initializer checker](../EsmSplit/CoreJS/LinkedInitializer.lean) checks
+the real links, the private arrow's declaration, the original initializer site,
+and every other statement in schedule order. Erasing the helper's private row
+from each non-fuel candidate outcome gives the full source outcome. The row
+must be reserved in both linked states and empty in the source. To publish this extraction, carry the projected guarantee through
+the graph operation and authenticate the emitted wrapper and call. An appended
+region also needs a padding proof for the source evaluation.
 
 Goal from the [contract](../SPEC.md#target), not met yet: evidence that ties a split to the deployment, not just to equal initialization runs. Evidence (supplied by the caller or derived by the CLI) should describe:
 
