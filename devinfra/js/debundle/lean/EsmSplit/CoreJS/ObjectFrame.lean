@@ -79,12 +79,12 @@ private theorem reachFrame_directProto {r R cells A} (away : Away r R A) {a : Ad
   refine reachFrame_initializeObj away a ha (fun o => { o with proto := p }) ?_
   intro o node h
   simp only [Obj.nodes, List.mem_append] at h
-  rcases h with ((proto | props) | code) | promise
+  rcases h with ((proto | props) | code) | slots
   · obtain ⟨b, hb, rfl⟩ := List.mem_map.mp proto
     exact Or.inr (hp b (Option.mem_toList.mp hb))
   · exact Or.inl (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ props)))
   · exact Or.inl (List.mem_append_left _ (List.mem_append_right _ code))
-  · exact Or.inl (List.mem_append_right _ promise)
+  · exact Or.inl (List.mem_append_right _ (List.mem_append.mpr slots))
 
 theorem evalFields_reachFrame_step {r R cells A n} (away : Away r R A) (env : Env) {a : Addr}
     (ha : A (.obj a)) (eval : ∀ e, ReachFrame G r R cells A (SafeVal A) (evalExpr n env e : M W Val))
