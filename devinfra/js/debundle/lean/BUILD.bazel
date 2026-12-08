@@ -1668,6 +1668,12 @@ lean_proof_test(
 executable_test(
     name = "corejs_sparse_projected_order_test",
     src = "SparseProjectedOrderTest.lean",
+    meta_deps = [
+        ":corejs_indexed_checked_split",
+        ":corejs_sparse_projected_order",
+        ":split",
+    ],
+    module_system = True,
     deps = [
         ":corejs_indexed_checked_split",
         ":corejs_sparse_projected_order",
