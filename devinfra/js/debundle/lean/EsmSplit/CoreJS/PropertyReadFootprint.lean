@@ -9,8 +9,8 @@ variable {W : World}
 has neither the name nor a further prototype. These facts concern the actual
 two heap records at the point of evaluation. -/
 structure AbsentProperty (s : State W) (receiver parent : Addr) (key : String) : Prop where
-  receiverRecord : ∃ o, s.objAt receiver = some o ∧ o.proto = some parent ∧ o.props.lookup (.str key) = none
-  parentRecord : ∃ p, s.objAt parent = some p ∧ p.proto = none ∧ p.props.lookup (.str key) = none
+  receiverRecord : ∃ o, s.objAt receiver = some o ∧ o.proto = some parent ∧ o.integerView = none ∧ o.props.lookup (.str key) = none
+  parentRecord : ∃ p, s.objAt parent = some p ∧ p.proto = none ∧ p.integerView = none ∧ p.props.lookup (.str key) = none
 
 theorem AbsentProperty.transport {s t : State W} (h : AbsentProperty s a p k)
     (receiver : s.objAt a = t.objAt a) (parent : s.objAt p = t.objAt p) : AbsentProperty t a p k := by
@@ -18,11 +18,11 @@ theorem AbsentProperty.transport {s t : State W} (h : AbsentProperty s a p k)
 
 private theorem AbsentProperty.find {s : State W} (h : AbsentProperty s a p k) (n : Nat) :
     findProp s n a (.str k) = none := by
-  obtain ⟨⟨_, obj, proto, field⟩, ⟨_, parent, last, absent⟩⟩ := h
+  obtain ⟨⟨_, obj, proto, view, field⟩, ⟨_, parent, last, rootView, absent⟩⟩ := h
   match n with
   | 0 => rfl
-  | 1 => simp [findProp, obj, field, proto]
-  | n + 2 => simp [findProp, obj, field, proto, parent, absent, last]
+  | 1 => simp [findProp, propertyAt, obj, field, proto, view]
+  | n + 2 => simp [findProp, propertyAt, obj, field, proto, view, parent, absent, last, rootView]
 
 /-- Both tests in a keyless factory call inspect the same two records.
 No getter or host code runs, and neither observation changes the state. -/

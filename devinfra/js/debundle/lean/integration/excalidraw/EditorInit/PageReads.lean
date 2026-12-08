@@ -13,7 +13,7 @@ def promises : List HostPromise := [.standardGlobals, .importMetaAbsent "env"]
 
 private def memberReads : List (String × List String) :=
   [("intrinsic.Object", ["assign", "create", "defineProperty", "is", "getOwnPropertyDescriptor",
-      "getOwnPropertyNames", "getPrototypeOf", "keys", "values", "prototype"]),
+      "getOwnPropertyNames", "getPrototypeOf", "setPrototypeOf", "keys", "values", "prototype"]),
    ("intrinsic.Array", ["isArray", "prototype"])]
 
 private def pageBinding : String → Option String
@@ -34,8 +34,8 @@ private def pageBinding : String → Option String
   | "Promise" => some "%Promise%"
   | "AbortController" => some "AbortController"
   | "requestAnimationFrame" => some "requestAnimationFrame"
-  | name => if ["String", "Number", "Proxy", "reportError", "parseInt", "encodeURIComponent", "setTimeout", "clearTimeout", "queueMicrotask", "MessageChannel"].contains name ||
-      (TypedArrays.Kind.ofName? name).isSome then some name
+  | name => if (IntegerViewKind.ofName? name).isSome then some s!"intrinsic.{name}"
+    else if ["String", "Number", "Proxy", "reportError", "parseInt", "encodeURIComponent", "setTimeout", "clearTimeout", "queueMicrotask", "MessageChannel"].contains name then some name
     else (CollectionKind.all.find? (fun k => k.global == name)).map CollectionKind.identity
 
 def pageRead (deployment : Deployment) (r : HostRef) : Option HostValue := do
@@ -67,7 +67,7 @@ def pageRead (deployment : Deployment) (r : HostRef) : Option HostValue := do
     | .property "root" "ownerDocument" => return .identity "document"
     | .binding n => return .identity (← pageBinding n)
     | .property owner key =>
-      if owner == "window" && ["window","self","globalThis","document","location","navigator","Object","queueMicrotask","Promise","Error","DOMException","AbortController","requestAnimationFrame"].contains key then
+      if owner == "window" && ((IntegerViewKind.ofName? key).isSome || ["window","self","globalThis","document","location","navigator","Object","queueMicrotask","Promise","Error","DOMException","AbortController","requestAnimationFrame"].contains key) then
         return .identity (← pageBinding key)
       if ["window","root","document"].contains owner && ["addEventListener","removeEventListener"].contains key then
         return .identity s!"EventTarget.prototype.{key}"

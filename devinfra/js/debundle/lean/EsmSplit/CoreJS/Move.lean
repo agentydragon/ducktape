@@ -139,9 +139,9 @@ theorem Local.rootOwnAbsent_of_ok {α : Type} {m : M W α} {s t : State W} {v : 
     (run : m s = .ok v t) (absent : s.RootOwnAbsent key) : t.RootOwnAbsent key := by
   have sees : Sees r R s s := ⟨region, region, rfl, rfl, fun _ _ => rfl⟩
   obtain ⟨H, C, rfl, _⟩ := frame s s v t sees run
-  obtain ⟨root, atRoot, rootProto, missing⟩ := absent
+  obtain ⟨root, atRoot, rootProto, noView, missing⟩ := absent
   have outside : objectProto.region ≠ r := Ne.symm nonzero
-  exact ⟨root, by simp only [State.objAt_put, outside, ↓reduceIte, atRoot], rootProto, missing⟩
+  exact ⟨root, by simp only [State.objAt_put, outside, ↓reduceIte, atRoot], rootProto, noView, missing⟩
 
 /-- A successful write that changes an object outside the running region rules
 out locality, even if the computation may read arbitrary binding cells. -/

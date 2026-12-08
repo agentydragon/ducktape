@@ -170,6 +170,7 @@ def page (origin : String) (deployment : Deployment) : World where
         if let some value := MessageChannels.portRef s.channels owner key then
           return (value, {s with calls := s.calls.push key})
       (Dom.read s.dom r).map (·, s)
+  integerElement := fun backing index s => TypedArrays.element s.memory backing index
   hostSet := fun owner key value s =>
     match TypedArrays.write owner key value s.memory with
     | some (result, memory) => some (result, {s with memory})
@@ -203,7 +204,7 @@ def page (origin : String) (deployment : Deployment) : World where
       some (.ret (.str "undefined"), s)
     else if ["Proxy", "reportError", "setTimeout", "clearTimeout", "queueMicrotask", "MessageChannel", "Error", "DOMException", "AbortController", "requestAnimationFrame", "Promise"].contains n ||
         CollectionKind.all.any (fun k => k.global == n) ||
-        (TypedArrays.Kind.ofName? n).isSome then some (.ret (.str "function"), s)
+        (IntegerViewKind.ofName? n).isSome then some (.ret (.str "function"), s)
     else (Dom.globalTypeof n).map fun value => (.ret (.str value), s)
   hostObject := fun name =>
     if BoundFunctions.isIdentity name || ["window", "document", "root", "location", "navigator", "performance", "Math.clz32", "intrinsic.Object", "intrinsic.Object.assign",
@@ -214,7 +215,7 @@ def page (origin : String) (deployment : Deployment) : World where
   hostTypeof := fun n =>
     if BoundFunctions.isIdentity n || n.startsWith "callable proxy " || ["Proxy", "reportError", "setTimeout", "clearTimeout", "queueMicrotask", "MessageChannel",
         "%Promise%", "AbortController", "requestAnimationFrame", "Array.prototype.at", "Math.clz32", "Performance.prototype.now", "intrinsic.Object.is", "intrinsic.Object.assign", "Error.captureStackTrace", "Error.isError", "Error.prototype.toString",
-        "get DOMException.prototype.code", "get DOMException.prototype.name", "get DOMException.prototype.message"].contains n || (TypedArrays.Kind.ofName? n).isSome || (CollectionKind.ofIdentity? n).isSome then some "function"
+        "get DOMException.prototype.code", "get DOMException.prototype.name", "get DOMException.prototype.message"].contains n || (IntegerViewKind.ofName? n).isSome || (CollectionKind.ofIdentity? n).isSome then some "function"
     else if ["window","document","root","navigator","performance"].contains n || n.startsWith "object proxy " ||
         ((MessageChannels.identity? n).isSome || (HostErrors.identity? n).isSome) then some "object"
     else Dom.hostTypeof n
@@ -224,7 +225,12 @@ def page (origin : String) (deployment : Deployment) : World where
     else ((deployment.clipboard.bind (·.has owner key)).orElse fun _ => Dom.inProperty s.dom owner key).map (·, s)
   step := deploymentCall deployment
   talk := fun msg s =>
-    if let some (request, memory) := TypedArrays.talk msg s.memory then (request, {s with memory}) else
+    if let some (request, memory) := TypedArrays.talk msg s.memory then
+      let s := {s with memory}
+      match request with
+      | .newIntegerView .. => (request, {s with pending := .forward :: s.pending})
+      | _ => (request, s)
+    else
     if let some (request, dom) := Dom.talk msg s.dom then
       let calls := if dom.canvasImage.contexts.size != s.dom.canvasImage.contexts.size then
         s.calls.push "getContext" else s.calls
@@ -246,6 +252,8 @@ def page (origin : String) (deployment : Deployment) : World where
     | .host "queueMicrotask" (.prim .undef) [.handle handle] false
     | .host "queueMicrotask" (.host "window") [.handle handle] false =>
       (.prim .valueTypeof [.handle handle], {s with pending := .enqueueMicrotask handle :: s.pending})
+    | .host "%TypedArray%" _ _ _ =>
+      (.throw (.error .type "TypedArray is not directly constructible"), s)
     | .host "intrinsic.Object.is" _ args false =>
       match objectIs (args.getD 0 (.prim .undef)) (args.getD 1 (.prim .undef)) with
       | some b => (.done (.prim (.bool b)), s)
@@ -328,7 +336,8 @@ def page (origin : String) (deployment : Deployment) : World where
       match ([("intrinsic.Object.create", Prim.create),
               ("intrinsic.Object.defineProperty", Prim.defineProperty),
               ("intrinsic.Object.getOwnPropertyDescriptor", Prim.getOwnPropertyDescriptor),
-              ("intrinsic.Object.getPrototypeOf", Prim.getPrototypeOf)] : List _).lookup fn with
+              ("intrinsic.Object.getPrototypeOf", Prim.getPrototypeOf),
+              ("intrinsic.Object.setPrototypeOf", Prim.setPrototypeOf)] : List _).lookup fn with
       | some op => (.prim op args, {s with pending := .forward :: s.pending})
       | none => (.unknown s!"unimplemented host function {fn}", s)
     | .value v =>

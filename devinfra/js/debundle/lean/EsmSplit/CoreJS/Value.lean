@@ -200,12 +200,41 @@ inductive Primitive where
   | str (s : JSString)
   deriving DecidableEq
 
+inductive IntegerViewKind where
+  | uint8 | uint16 | int32 | uint32
+  deriving DecidableEq, BEq, Repr
+
+def IntegerViewKind.all : List IntegerViewKind := [.uint8, .uint16, .int32, .uint32]
+
+def IntegerViewKind.name : IntegerViewKind → String
+  | .uint8 => "Uint8Array"
+  | .uint16 => "Uint16Array"
+  | .int32 => "Int32Array"
+  | .uint32 => "Uint32Array"
+
+def IntegerViewKind.ofName? (name : String) : Option IntegerViewKind :=
+  all.find? (·.name == name)
+
+def IntegerViewKind.width : IntegerViewKind → Nat
+  | .uint8 => 1
+  | .uint16 => 2
+  | .int32 | .uint32 => 4
+
+/-- Integer storage stays in the world. The heap object owns its ordinary
+properties and prototype independently of this backing store. -/
+structure IntegerView where
+  backing : String
+  length : Nat
+  kind : IntegerViewKind
+  deriving DecidableEq, Repr
+
 structure Obj where
   proto : Option Addr
   props : List (PropertyKey × Property)
   code : Option Code := none
   /-- An array with its indexed properties and length stored in `props`. -/
   array : Bool := false
+  integerView : Option IntegerView := none
   regexp : Option RegExpData := none
   frozen : Bool := false
   /-- Internal Promise state, independent of ordinary properties. -/
@@ -243,6 +272,11 @@ def Obj.withWrite (f : Obj → Obj) (old : Obj) : Obj :=
   split <;> rfl
 
 @[simp] theorem Obj.withWrite_frozen (f : Obj → Obj) (o : Obj) : (o.withWrite f).frozen = (f o).frozen := by
+  unfold Obj.withWrite
+  split <;> rfl
+
+@[simp] theorem Obj.withWrite_integerView (f : Obj → Obj) (o : Obj) :
+    (o.withWrite f).integerView = (f o).integerView := by
   unfold Obj.withWrite
   split <;> rfl
 
@@ -315,6 +349,8 @@ inductive Request where
   | construct (f : WVal) (args : List WVal)
   /-- A new object whose prototype is `proto`, or `Object.prototype`. -/
   | newObject (proto : Option WVal)
+  /-- A view with the fixed prototype of the observed native constructor. -/
+  | newIntegerView (kind backing : String) (length : Nat) (target : WVal)
   /-- A function whose body is part `part` of the code that runs; it keeps the bindings that code was handed. -/
   | newFunction (part : Nat) (name : String) (length : Nat) (constructor : Bool)
   | prim (p : Prim) (args : List WVal)
@@ -380,6 +416,9 @@ structure World where
   /-- Classify a host object handle without running JavaScript or changing state.
   Return `none` when the handle's value is unknown or is not a host-owned object. -/
   hostObject : String → Option HostObjectIdentity := fun _ => none
+  /-- Snapshot a previously allocated view's in-bounds integer element.
+  This reads private bytes, without invoking JavaScript. -/
+  integerElement : String → Nat → σ → Float := fun _ _ _ => 0
   /-- Assign a primitive to a string property of a host-owned identity. -/
   hostSet : String → String → Primitive → σ → Option (HostResult × σ) := fun _ _ _ _ => none
   /-- **Stage two**: opaque code, a conversation. Told what to run, or how its last request ended, the world makes its
@@ -549,13 +588,13 @@ def State.objAt (s : State W) (a : Addr) : Option Obj :=
 
 /-- Ordinary property lookup for this key stops at the root with no own descriptor. -/
 def State.RootOwnAbsent (s : State W) (key : PropertyKey) : Prop :=
-  ∃ root, s.objAt objectProto = some root ∧ root.proto = none ∧ root.props.lookup key = none
+  ∃ root, s.objAt objectProto = some root ∧ root.proto = none ∧ root.integerView = none ∧ root.props.lookup key = none
 
 def State.rootWriteViolation (s : State W) (a : Addr) (f : Obj → Obj) : Option String :=
   if a = objectProto then
     (s.objAt a).bind fun o =>
       let next := f o
-      (W.absentRootKeys.find? fun slot => next.proto.isSome || (next.props.lookup slot.1).isSome).map Prod.snd
+      (W.absentRootKeys.find? fun slot => next.proto.isSome || next.integerView.isSome || (next.props.lookup slot.1).isSome).map Prod.snd
   else none
 
 theorem State.rootWriteViolation_of_region {s : State W} {a : Addr} (h : a.region ≠ 0) (f : Obj → Obj) :
@@ -566,12 +605,12 @@ theorem State.rootWriteViolation_of_region {s : State W} {a : Addr} (h : a.regio
 theorem State.rootWriteViolation_sound {s : State W} {o : Obj} {f : Obj → Obj} {key : PropertyKey}
     {promise : String} (found : s.objAt objectProto = some o) (offered : (key, promise) ∈ W.absentRootKeys)
     (allows : s.rootWriteViolation objectProto f = none) :
-    (f o).proto = none ∧ (f o).props.lookup key = none := by
+    (f o).proto = none ∧ (f o).integerView = none ∧ (f o).props.lookup key = none := by
   simp only [rootWriteViolation, ↓reduceIte, found, Option.bind_some, Option.map_eq_none_iff,
     List.find?_eq_none] at allows
   have valid := allows _ offered
-  cases proto : (f o).proto <;> cases property : (f o).props.lookup key <;>
-    simp [proto, property] at valid ⊢
+  cases proto : (f o).proto <;> cases view : (f o).integerView <;> cases property : (f o).props.lookup key <;>
+    simp [proto, view, property] at valid ⊢
 
 def State.cellAt (s : State W) (a : Addr) : Option Binding :=
   (s.cells[a.region]?).bind (·[a.index]?)
@@ -859,16 +898,32 @@ inductive RealmSlot where
   | chromiumErrorConstructor
   | domExceptionPrototype
   | domExceptionConstructor
+  | integerViewBase
+  | integerViewBaseConstructor
+  | integerViewPrototype (kind : IntegerViewKind)
+  | integerViewConstructor (kind : IntegerViewKind)
   deriving DecidableEq, BEq, Repr
 
 /-- The same ordered list determines addresses and materializes the corresponding objects. -/
 def realmSlots : List RealmSlot :=
   [.errorPrototype, .errorConstructor, .globalObject, .promisePrototype] ++
     CollectionKind.all.map .collectionPrototype ++
-    [.chromiumErrorPrototype, .chromiumErrorConstructor, .domExceptionPrototype, .domExceptionConstructor]
+    [.chromiumErrorPrototype, .chromiumErrorConstructor, .domExceptionPrototype, .domExceptionConstructor,
+      .integerViewBase, .integerViewBaseConstructor] ++
+    IntegerViewKind.all.map .integerViewPrototype ++ IntegerViewKind.all.map .integerViewConstructor
 
 def realmSlotAddr (slot : RealmSlot) (_present : realmSlots.contains slot = true) : Addr :=
   ⟨0, arrayIteratorProto.index + 1 + realmSlots.idxOf slot⟩
+
+def integerViewBase : Addr := realmSlotAddr .integerViewBase (by decide)
+
+def integerViewBaseConstructor : Addr := realmSlotAddr .integerViewBaseConstructor (by decide)
+
+def integerViewProto (kind : IntegerViewKind) : Addr :=
+  realmSlotAddr (.integerViewPrototype kind) (by cases kind <;> decide)
+
+def integerViewConstructor (kind : IntegerViewKind) : Addr :=
+  realmSlotAddr (.integerViewConstructor kind) (by cases kind <;> decide)
 
 def errorProto : Addr :=
   realmSlotAddr .errorPrototype (by decide)
@@ -1010,6 +1065,29 @@ def collectionPrototype (k : CollectionKind) : Obj :=
       (PropertyKey.str "constructor", Property.data (.host k.identity) true false true) ::
         (members ++ [stringTag k.global]) }
 
+def fixedProperty (key : PropertyKey) (value : Val) : PropertyKey × Property :=
+  (key, .data value false false false)
+
+def constructorLink (addr : Addr) : PropertyKey × Property :=
+  ("constructor", .data (.obj addr) true false true)
+
+def nativeFunctionProperties (name : String) (length : Nat) : List (PropertyKey × Property) :=
+  [("length", .data (.num (Float.ofNat length)) false false true),
+   ("name", .data (.str name) false false true)]
+
+def integerViewBaseObject : Obj :=
+  { proto := some objectProto,
+    props := [constructorLink integerViewBaseConstructor] ++
+      ["buffer", "byteLength", "byteOffset", "length"].map (hostAccessor "TypedArray.prototype") ++
+      hostMembers "TypedArray.prototype"
+        ["at", "copyWithin", "entries", "every", "fill", "filter", "find", "findIndex",
+         "findLast", "findLastIndex", "forEach", "includes", "indexOf", "join", "keys",
+         "lastIndexOf", "map", "reduce", "reduceRight", "reverse", "set", "slice", "some",
+         "sort", "subarray", "toLocaleString", "toReversed", "toSorted", "values", "with"] ++
+      [((PropertyKey.str "toString"), .data (.host "Array.prototype.toString") true false true),
+       hostIterator "TypedArray.prototype.values",
+       (.wellKnownSymbol .toStringTag, .accessor (.host "get TypedArray.prototype.[Symbol.toStringTag]") .undef false true)] }
+
 /-- Materialize the reserved slots in the same order used by `realmSlotAddr`. -/
 def realmSlotObject : RealmSlot → Obj
   | .errorPrototype => errorPrototype
@@ -1021,6 +1099,21 @@ def realmSlotObject : RealmSlot → Obj
   | .chromiumErrorConstructor => chromiumErrorConstructorObject
   | .domExceptionPrototype => domExceptionPrototype
   | .domExceptionConstructor => domExceptionConstructorObject
+  | .integerViewBase => integerViewBaseObject
+  | .integerViewBaseConstructor =>
+    { proto := some functionProto, code := some (.host "%TypedArray%"),
+      props := nativeFunctionProperties "TypedArray" 0 ++
+        [fixedProperty "prototype" (.obj integerViewBase)] ++
+        hostMembers "TypedArray" ["from", "of"] }
+  | .integerViewPrototype kind =>
+    { proto := some integerViewBase,
+      props := [constructorLink (integerViewConstructor kind),
+        fixedProperty "BYTES_PER_ELEMENT" (.num (Float.ofNat kind.width))] }
+  | .integerViewConstructor kind =>
+    { proto := some integerViewBaseConstructor, code := some (.host kind.name),
+      props := nativeFunctionProperties kind.name 3 ++
+        [fixedProperty "prototype" (.obj (integerViewProto kind)),
+         fixedProperty "BYTES_PER_ELEMENT" (.num (Float.ofNat kind.width))] }
 
 /-- The intrinsic prototypes, with every member a value of the host. `Function.prototype` is itself callable. -/
 def builtins : Array Obj :=
@@ -1430,14 +1523,33 @@ frozen. Opaque objects may be proxies and stay on the host-call route. -/
 def objectFreeze (arg : Val) : M W Val := do
   match arg with
   | .obj a =>
+    if ((← getObj a).integerView.any (·.length != 0)) then
+      unknown "freezing a nonempty typed array"
     writeObj a Obj.freeze
     pure arg
   | .host _ | .error .. => unknown "Object.freeze requires the opaque object's internal methods"
   | _ => pure arg
 
 /-- Dispatch collection methods, RegExp replacement, and calls to a primitive world step. -/
+def integerViewBrand : Val → M W (Option IntegerView)
+  | .obj a => (·.integerView) <$> getObj a
+  | .host name => unknown s!"cannot determine the typed array brand of {name}"
+  | _ => pure none
+
+def integerViewGetter (key : String) (receiver : Val) : M W Val := do
+  let view ← integerViewBrand receiver
+  if key == "[Symbol.toStringTag]" then
+    return view.map (fun v => .str v.kind.name) |>.getD .undef
+  let some view := view | throwErr .type "typed array getter requires a typed array"
+  fun s =>
+    match W.hostRef (.property view.backing key) s.world.state with
+    | some (value, state) => .ok value.val { s with world := { s.world with state } }
+    | none => unknown s!"unsupported typed array metadata {key}" s
+
 def hostCallRemaining (name : String) (this : Val) (args : List Val) : M W Val :=
-  if name == "Set.prototype.add" then setAdd this (args.headD .undef)
+  if let some key := name.dropPrefix? "get TypedArray.prototype." then
+    integerViewGetter key.toString this
+  else if name == "Set.prototype.add" then setAdd this (args.headD .undef)
   else if name == "Set.prototype.has" then setHas this (args.headD .undef)
   else if name == "get Set.prototype.size" then setSize this
   else if name == "Map.prototype.get" then mapGet this (args.headD .undef)
@@ -1478,6 +1590,7 @@ def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
     (name == "Set.prototype.add" && !(this matches .host _) && (args.headD .undef).primitive?.isSome) ||
     (["Set.prototype.has", "get Set.prototype.size", "Map.prototype.get", "Map.prototype.set"].contains name &&
       !(this matches .host _)) ||
+    name.startsWith "get TypedArray.prototype." ||
     regexpWordReplaceEligible state name this args ||
     (worldArgs name this args).isSome
 
@@ -1660,6 +1773,28 @@ def setOwn (props : List (PropertyKey × Property)) (k : PropertyKey) (p : Prope
   if props.any (·.1 == k) then props.map fun (k', p') => if k' == k then (k', p) else (k', p')
   else props ++ [(k, p)]
 
+/-- CanonicalNumericIndexString, with `some none` for an invalid integer
+index. Such a key never falls through a view to its prototype. -/
+def integerIndex (key : PropertyKey) : Option (Option Nat) := do
+  let name ← key.string?
+  if name == "-0" then return none
+  let n := Num.ofString name
+  guard (Num.toString n == name)
+  if n.isNaN || n.isInf || n < 0 || n > 9007199254740991 then return none
+  let i := n.toUInt64.toNat
+  return if Float.ofNat i == n then some i else none
+
+/-- A terminal lookup result, including a missing integer-indexed property. -/
+def propertyAt (s : State W) (o : Obj) (key : PropertyKey) : Option (Option Property) :=
+  match o.props.lookup key with
+  | some p => some (some p)
+  | none =>
+    match o.integerView, integerIndex key with
+    | some view, some index =>
+      some (index.filter (· < view.length) |>.map fun i =>
+        .data (.num (W.integerElement view.backing i s.world.state)) true true true)
+    | _, _ => none
+
 /-- The first property named `k` on `a` and its prototypes. `steps` bounds the walk: a chain has no cycle, so the count of objects is enough. -/
 def findProp (s : State W) : Nat → Addr → PropertyKey → Option Property
   | 0, _, _ => none
@@ -1667,8 +1802,8 @@ def findProp (s : State W) : Nat → Addr → PropertyKey → Option Property
     match s.objAt a with
     | none => none
     | some o =>
-      match o.props.lookup k with
-      | some p => some p
+      match propertyAt s o k with
+      | some p => p
       | none => o.proto.bind fun parent => findProp s steps parent k
 
 def State.objectCount (s : State W) : Nat :=
@@ -1920,7 +2055,8 @@ def defineOwnProps (growth : Option Nat) (o : Obj) (k : PropertyKey) (p : Proper
 /-- Only an array-index write can grow the length. Ordinary named and symbol
 properties use the same descriptor rules as other objects. -/
 def ownIndexWrite (o : Obj) (k : PropertyKey) : Option (Option Nat) :=
-  if o.array && !o.frozen && (k.string?.bind arrayIndex?).isSome then arrayIndexWrite o k
+  if o.integerView.isSome && (integerIndex k).isSome then none
+  else if o.array && !o.frozen && (k.string?.bind arrayIndex?).isSome then arrayIndexWrite o k
   else some none
 
 /-- `DefinePropertyOrThrow` on the object at `a`. -/
@@ -1932,7 +2068,7 @@ def defineOwn (a : Addr) (k : PropertyKey) (d : Desc) : M W Unit := do
     unknown "array length value is changed"
   else
     if (ownIndexWrite original k).isNone then
-      unknown "a property is defined on an array"
+      unknown "unsupported array or typed-array property definition"
     else
       match ← lift (applyDesc (original.props.lookup k) d) with
       | some p =>
@@ -2050,11 +2186,26 @@ def errorRealmAddr? (value : Val) : Option Addr :=
   else if value = .host "%DOMException%" then some domExceptionConstructor
   else none
 
+def IntegerViewKind.ofIntrinsicName? : String → Option IntegerViewKind
+  | "intrinsic.Uint8Array" => some .uint8
+  | "intrinsic.Uint16Array" => some .uint16
+  | "intrinsic.Int32Array" => some .int32
+  | "intrinsic.Uint32Array" => some .uint32
+  | _ => none
+
+def integerViewRealmAddr? : Val → Option Addr
+  | .host name => (IntegerViewKind.ofIntrinsicName? name).map integerViewConstructor
+  | _ => none
+
+def modeledRealmAddr? (value : Val) : Option Addr :=
+  (integerViewRealmAddr? value).orElse fun _ => errorRealmAddr? value
+
 /-- Global bindings and host properties can both name the same realm object.
 Raw observations are also used to check host premises and keep their original form. -/
 def readObservedRef (ref : HostRef) : M W Val := do
   let value ← readHostRef ref
-  return if W.errorRealm.isSome then (errorRealmAddr? value).elim value .obj else value
+  return (integerViewRealmAddr? value).elim
+    (if W.errorRealm.isSome then (errorRealmAddr? value).elim value .obj else value) .obj
 
 /-- A world observation for `key in host`, available only for explicitly classified identities.
 `in` tests presence through the prototype chain without reading a property value. -/
@@ -2290,7 +2441,14 @@ def setProp (call : Call W) (base key v : Val) : M W Unit := do
   | .undef | .null =>
     throwErr .type "cannot set properties of undefined or null"
   | .obj a =>
-    setFrom call a base (← toKey key) v
+    let k ← toKey key
+    let o ← getObj a
+    match o.integerView, integerIndex k with
+    | some view, some index =>
+      let n ← lift (toNumber v)
+      if let some i := index.filter (· < view.length) then
+        discard (writeHostProperty view.backing (toString i) (.num n))
+    | _, _ => setFrom call a base k v
   | .str s =>
     let k ← toKey key
     if (stringOwn s k).isSome then
@@ -2313,7 +2471,10 @@ def deleteProp (base key : Val) : M W Val := do
     throwErr .type "cannot convert undefined or null to object"
   | .obj a =>
     let k ← toKey key
-    match (← getObj a).props.lookup k with
+    let o ← getObj a
+    if o.integerView.isSome && (integerIndex k).isSome then
+      unknown "deleting an integer-indexed property of a typed array"
+    else match o.props.lookup k with
     | none =>
       pure (.bool true)
     | some p =>
@@ -2502,7 +2663,7 @@ def ownPropertyKeys (props : List (PropertyKey × Property)) : List PropertyKey 
     props.filterMap fun (key, _) => if key.string?.isNone then some key else none
 
 def ordinaryForIn (o : Obj) : Bool :=
-  !o.array && o.code.isNone && o.regexp.isNone
+  !o.array && o.code.isNone && o.regexp.isNone && o.integerView.isNone
 
 /-- The own string keys in order, with enumerability retained for inherited shadowing. -/
 structure ForInLevel where
@@ -2655,6 +2816,10 @@ def fromPropertyDescriptor : Option Property → M W Val
     let addr ← alloc (p.descriptorObject shown)
     pure (.obj addr)
 
+def readOwnProperty (a : Addr) (k : PropertyKey) : M W (Option Property) := do
+  let o ← getObj a
+  return (propertyAt (← getState) o k).join
+
 /-- An own descriptor read consults no prototype and calls no getter. Host objects and
 engine errors have no modeled property records. -/
 def getOwnPropertyDescriptor (receiver key : Val) : M W Val := do
@@ -2662,7 +2827,7 @@ def getOwnPropertyDescriptor (receiver key : Val) : M W Val := do
   | .undef | .null => throwErr .type "cannot convert undefined or null to object"
   | .obj a =>
     let k ← toKey key
-    fromPropertyDescriptor ((← getObj a).props.lookup k)
+    fromPropertyDescriptor (← readOwnProperty a k)
   | .str s =>
     let k ← toKey key
     match stringOwn s k with
@@ -2910,7 +3075,11 @@ def writeCell (a : Addr) (v : Val) : M W Unit := do
 def ownKeys (v : Val) : M W (List PropertyKey) :=
   match v with
   | .obj a => do
-    pure (ownPropertyKeys (← getObj a).props)
+    let o ← getObj a
+    let ordinary := ownPropertyKeys o.props
+    if let some view := o.integerView then
+      return (List.range view.length).map (fun i => .str (toString i)) ++ ordinary
+    return ordinary
   | _ => unknown "the own keys of a value that is not an object of the program"
 
 /-- Copy enumerable own properties in key order. A getter can delete or redefine later keys,
@@ -2918,7 +3087,7 @@ so each own descriptor is read when its turn arrives. -/
 def copySpreadKeys (call : Call W) (target source : Addr) : List PropertyKey → M W Unit
   | [] => pure ()
   | key :: rest => do
-    if ((← getObj source).props.lookup key).any Property.enumerable then
+    if (← readOwnProperty source key).any Property.enumerable then
       createData target key (← getFrom call source (.obj source) key)
     copySpreadKeys call target source rest
 

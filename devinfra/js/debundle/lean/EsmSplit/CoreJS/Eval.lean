@@ -202,6 +202,15 @@ def perform (call : Call W) (construct : Val → List Val → M W Val) (code : N
       | some p =>
         some <$> requireObj "object prototype" (← fromW p)
     pure (.value (← toW (.obj (← alloc { proto := parent, props := [] }))))
+  | .newIntegerView name backing length target => do
+    let some kind := IntegerViewKind.ofName? name
+      | unknown "unknown typed array constructor"
+    if (← fromW target) != .obj (integerViewConstructor kind) then
+      unknown "unsupported typed array new target"
+    let addr ← alloc {
+      proto := some (integerViewProto kind), props := [],
+      integerView := some { backing, length, kind } }
+    pure (.value (← toW (.obj addr)))
   | .newFunction part name length constructor => do
     pure (.value (← toW (← makeOpaque code part cells (.fixed name) length constructor)))
   | .prim (.privateSlot _) _ => unknown "private element operations require lexical access"

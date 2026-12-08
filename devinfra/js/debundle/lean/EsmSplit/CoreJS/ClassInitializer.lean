@@ -254,8 +254,8 @@ private theorem classInitializer_completes (stable : StableSymbol W) {name self 
   have cRegion : c.region ≠ 0 := alloc_region run3 ▸ hs2.1.2.2
   have inv : ClassInv proto c [] s4 := by
     refine ⟨hs4.1, distinct,
-      ⟨_, modifyObj_self ((alloc_ok run3).2.objs _ _ protoAt) run4, rfl, rfl, protoRegion, ?_⟩,
-      ⟨_, cAt', rfl, rfl, cRegion, ?_⟩, ⟨_, cAt', rfl, rfl, cRegion, by simp⟩⟩
+      ⟨_, modifyObj_self ((alloc_ok run3).2.objs _ _ protoAt) run4, rfl, rfl, rfl, protoRegion, ?_⟩,
+      ⟨_, cAt', rfl, rfl, rfl, cRegion, ?_⟩, ⟨_, cAt', rfl, rfl, rfl, cRegion, by simp⟩⟩
     · simp [Property.configurable, Property.plain, Val.plain]
     · cases name <;> simp [DisplayName.property, Property.configurable, Property.plain, Val.plain]
   have keep4 : Extends s s4 := by

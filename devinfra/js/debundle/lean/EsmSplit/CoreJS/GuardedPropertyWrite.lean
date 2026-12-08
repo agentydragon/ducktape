@@ -16,7 +16,7 @@ has returned false. The receiver can belong to an earlier unit. The result
 names its exact heap update, including the enumeration revision, and preserves
 every other component of the state. No setter or host function runs. -/
 theorem setProp_after_absent {s : State W} {receiver : Addr} {o : Obj} {key : String}
-    (present : s.objAt receiver = some o) (ordinary : o.array = false) (extensible : o.frozen = false)
+    (present : s.objAt receiver = some o) (ordinary : o.array = false) (noView : o.integerView = none) (extensible : o.frozen = false)
     (unsealed : W.sealedBy receiver = none)
     (absent : hasProp (.str key) (.obj receiver) s = .ok (.bool false) s)
     (call : Call W) (v : Val) (allows : s.rootAllowsOwnData receiver key v) :
@@ -36,14 +36,14 @@ theorem setProp_after_absent {s : State W} {receiver : Addr} {o : Obj} {key : St
       rw [count] at missing
       cases field : o.props.lookup (.str key) with
       | none => rfl
-      | some p => simp [findProp, present, field] at missing
+      | some p => simp [findProp, propertyAt, present, field] at missing
   have lookup : lookupProp receiver (.str key) s = .ok none s := by
     change Res.ok (findProp s s.objectCount receiver (.str key)) s = _
     rw [missing]
   have get : getObj receiver s = .ok o s := by simp [getObj, present]
-  change setFrom call receiver (.obj receiver) (.str key) v s = _
+  simp only [setProp, M.bind_apply, show toKey (.str key) s = .ok (.str key) s from rfl, get, noView]
   simp only [setFrom, setOnReceiver, M.bind_apply, lookup, get, own, defineOwn, extensible,
-    ordinary, Bool.false_and, Bool.false_eq_true, ↓reduceIte, ownIndexWrite, Option.isNone_some,
+    ordinary, noView, Option.isSome_none, Bool.false_and, Bool.false_eq_true, ↓reduceIte, ownIndexWrite, Option.isNone_some,
     Option.getD_some]
   change writeObj receiver (fun obj => { obj with props := setOwn obj.props (.str key) (.data v true true true) }) s = _
   simp only [State.rootAllowsOwnData] at allows
@@ -57,7 +57,7 @@ theorem eval_guardedPropertyWrite {s : State W} {env : Env} {receiver : Addr} {o
     (base : readVar env baseName s = .ok (.obj receiver) s)
     (name : readVar env keyName s = .ok (.str key) s)
     (value : readVar env valueName s = .ok v s)
-    (present : s.objAt receiver = some o) (ordinary : o.array = false) (extensible : o.frozen = false)
+    (present : s.objAt receiver = some o) (ordinary : o.array = false) (noView : o.integerView = none) (extensible : o.frozen = false)
     (unsealed : W.sealedBy receiver = none)
     (allows : s.rootAllowsOwnData receiver key v)
     (absent : hasProp (.str key) (.obj receiver) s = .ok (.bool false) s)
@@ -78,7 +78,7 @@ theorem eval_guardedPropertyWrite {s : State W} {env : Env} {receiver : Addr} {o
   have rhs : evalExpr (n + 2) env (.var valueName) s = .ok v s := value
   rw [evalExpr]
   simp only [M.bind_apply, target, rhs, putRef,
-    setProp_after_absent present ordinary extensible unsealed absent _ _ allows]
+    setProp_after_absent present ordinary noView extensible unsealed absent _ _ allows]
   rfl
 
 end CoreJS
