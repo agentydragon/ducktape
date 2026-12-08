@@ -1,3 +1,4 @@
+import EsmSplit.CoreJS.LiteralValue
 import EsmSplit.CoreJS.Scope
 
 namespace CoreJS
@@ -65,24 +66,12 @@ def stringInitializer? (known : Name → Option JSString) :
   | _ => none
 
 /-- The proof-only literal consumes the same fuel as the expression it replaces. -/
-def paddedString : Nat → JSString → Expr
-  | 0, s => .str s
-  | n + 1, s => .seq .undef (paddedString n s)
+def paddedString (depth : Nat) (s : JSString) : Expr := paddedValue depth (.str s)
 
 theorem evalExpr_paddedString (depth : Nat) (text : JSString) (fuel : Nat) (env : Env) (s : State w) :
     evalExpr fuel env (paddedString depth text) s =
-      if depth + 1 ≤ fuel then .ok (.str text) s else .fuel := by
-  induction depth generalizing fuel with
-  | zero => cases fuel <;> rfl
-  | succ depth ih =>
-    cases fuel with
-    | zero => rfl
-    | succ fuel =>
-      cases fuel with
-      | zero => rfl
-      | succ fuel =>
-        change evalExpr (fuel + 1) env (paddedString depth text) s = _
-        simpa only [Nat.succ_le_succ_iff] using ih (fuel + 1)
+      if depth + 1 ≤ fuel then .ok (.str text) s else .fuel :=
+  evalExpr_paddedValue (e := .str text) rfl depth fuel env s
 
 theorem StringInitializer.closed {e : Expr} (a : StringInitializer (fun _ => none) e) (w : World)
     (fuel : Nat) (env : Env) :

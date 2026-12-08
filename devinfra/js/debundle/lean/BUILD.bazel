@@ -844,7 +844,10 @@ lean_library(
 lean_library(
     name = "corejs_string_initializer",
     srcs = ["EsmSplit/CoreJS/StringInitializer.lean"],
-    deps = [":corejs_scope"],
+    deps = [
+        ":corejs_literal_value",
+        ":corejs_scope",
+    ],
 )
 
 lean_library(
@@ -2313,6 +2316,7 @@ lean_proof_test(
         "CoreJS.factoryInitializerLocal",
         "CoreJS.RecordOrigin.literalVar_origin",
         "CoreJS.RecordOrigin.literalRecord_origin",
+        "CoreJS.RecordOrigin.ValueOrigin.recordFields",
         "CoreJS.CellFootprint.preserves",
         "CoreJS.CellFootprintExamples.copy_footprint",
         "CoreJS.CellFootprintExamples.independent_writes",
