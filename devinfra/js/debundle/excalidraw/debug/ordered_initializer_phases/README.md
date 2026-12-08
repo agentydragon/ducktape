@@ -34,6 +34,20 @@ The late-provider variants make main request `renderElement`, or a chain through
 
 A native synchronous ESM evaluation can place a dependency's body before or after an entered editor body by choosing where to enter a cycle. The retained editor statements still execute consecutively as one module body. Here the late-provider cycle puts the renderer allocations after retained bounds setup, while the eager placement puts them ahead of the icons. The larger trials show where particular real source partitions hit the next obligation. Their exception-order and capture diagnostics are bounded checker refusals. The existing runtime slice exhibits a concrete change when the icon advances over ShapeCache. A host that installs an inherited `mirror` during ShapeCache setup gets the `rtl-mirror` class in the original order and an empty class in the advanced order. [Pinned runtime control](../../../lean/integration/excalidraw/icon_jsx_footprint_test.mjs)
 
+### Order in Excalidraw’s published package
+
+Excalidraw v0.18.1 declares both icons as complete `export const … = createIcon(…)` statements. Its published development and production builds both initialize ShapeCache before the icons. The corpus rebundles the published production build. [Upstream declarations](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/excalidraw/components/icons.tsx#L74-L97) · [Pinned npm archive](https://registry.npmjs.org/@excalidraw/excalidraw/-/excalidraw-0.18.1.tgz)
+
+| Statement in evaluation order | Published development chunk, line | Published production chunk, zero-based byte offset |
+| ----------------------------- | --------------------------------: | -------------------------------------------------: |
+| ShapeCache field installation |     2326 (`new RoughGenerator()`) |                             31,931 (`"rg",new G6`) |
+| `PlusPromoIcon` declaration   |                              2412 |        33,274 (gift SVG path beginning `M19 12v7`) |
+| `LibraryIcon` declaration     |                              2422 |         33,537 (book SVG path beginning `M3 19a9`) |
+
+The files in the package are `dist/dev/chunk-4FTI6OG3.js` and `dist/prod/chunk-K2UTITRG.js`. The production offsets identify the field key and the full SVG path strings inside their statements.
+
+The native ESM fixture exchanges the ShapeCache field installation and the icon initializers taken from the production bundle. In an ordinary realm, both orders give the same sampled icon values. With a hook that installs an inherited `mirror` property during ShapeCache setup, the original order gives `PlusPromoIcon` the CSS class `rtl-mirror`. Evaluating the icons early gives it the empty class. This is a counterexample for that exchange under the current host assumptions. The upstream order above preserves the boundary. A partial reconstruction must recover the import traversal that preserves it, or prove that the specific effects commute under its deployment assumptions. [Executable comparison](../../../lean/integration/excalidraw/icon_jsx_footprint_test.mjs)
+
 ### Same-site initializer
 
 The full-graph Chromium experiment leaves `var ry` in the original editor module and replaces only its initializer with a call to a fresh exported arrow in `icons.mjs`. The arrow contains the original JSX expression. The existing browser smoke check compared the factored tree with the checked baseline for startup, drawing, undo, namespace, and served resources. This is evidence for the same-site source transformation in the measured browser. The test overlay is applied after stock Operations emits the baseline tree. [Full-graph Chromium](https://app.buildbuddy.io/invocation/175cc86e-85d5-4fdc-8c6f-51f3d4eee69f)
