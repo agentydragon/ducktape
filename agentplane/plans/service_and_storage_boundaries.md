@@ -13,6 +13,7 @@ in this document. The following parts still need a data or process decision.
 - **Notifications, History and the central sampler.** The Dispatcher owns Session mailboxes, notices and acknowledgements. Notifications owns provider subscriptions and checkpoints. The retention and transaction boundaries for subscriptions, mailboxes, raw History, projections and sampler continuation still need a review together. [Delete one Session by ID](#delete-one-session-by-id)
 - **Runtime, executors and relays.** Review which workspace and harness state survives losing its Environment, where Pod and VM process isolation belongs, and which relay duties must stay beside a workload. [Environment execution, networking and provisioning](#environment-execution-networking-and-provisioning)
 - **Integration app, frontend, CLI and Electric.** Review ownership of app-only records, frontend hosting, CLI operation with the app absent and the lifetime of Electric's shape cache. The launch form already has a narrower [Identity grant UI question](../app/frontend/TODO.md#identity-grants-in-the-sandbox-launch-form).
+- **Agent delegation.** Trace a worker launch, assignment and reply across Identities, Sandboxes and Sessions. [Who may delegate work to another agent?](#who-may-delegate-work-to-another-agent)
 - **Deletion of linked records.** Each delete chose its own rule. Choose one rule per kind of link: ownership, live use, configuration reference and attribution. [Deletion rules](#how-should-deleting-a-record-treat-the-records-linked-to-it)
 - **Deferred topics.** The Git index is parked. Authored conversations are a proposal. Revisit their ownership if either becomes an active feature. [UI, replication and optional components](#ui-replication-and-optional-components)
 
@@ -657,6 +658,36 @@ Today command-box Actions use Action auto-approval policy. The shared design cou
 through Actions or directly through Environments. Either route must implement the same binding
 check without a per-script prompt.
 [Environment authority](../docs/adr_environment_rules.md#decisions) · [Launch and delegation policy](task_dag.md#agent_launch_policy_design--sandbox-launch-and-delegation-policy)
+
+### Who may delegate work to another agent?
+
+Walk through this case: a coordinator launches a worker to review a patch. The worker needs to
+read the repository and send its finding back. A second worker shares the coordinator's project
+but was given a different task. Which operations should succeed for each Identity, and who can
+explain a refusal? Repeat the walkthrough using an existing Session instead of a new Sandbox.
+
+- **Launch and assignment.** Who may spend the resources to start a Sandbox, choose its template
+  and select the worker's Identity and policy? Which permissions can a coordinator pass on, which
+  require an operator, and can the worker delegate again? Distinguish what the worker may do from
+  what the coordinator may do to that worker. Policy grants have an Identity as their subject;
+  a Sandbox UID can identify the target without deciding the lifetime of either Identity.
+- **Message and control.** Can the coordinator send an assignment and the worker reply without
+  either gaining access to the other's history, interrupting a turn or submitting commands to a
+  sibling? Decide how each recipient is addressed, whose Identity the recipient sees, and whether
+  delivery to a suspended worker also authorizes waking it. A service forwarding a request for a
+  caller is a separate trust decision from that caller granting authority to another agent.
+- **Revocation and recovery.** Revoke the grant after a message is accepted but before it is
+  delivered. What does the recipient get, what outcome can the sender see, and whose authority is
+  checked on retry? Repeat after the worker Sandbox is replaced under the same name. Account for
+  queued work and historical attribution without transferring permissions to the replacement.
+
+The review should produce an allow/deny table for these cases: acting Identity, operation, exact
+target, who can grant it, where it is checked, and when it ends. Use it to compare explicit grants
+for each direction with defaults attached to a delegation relationship. Include one unrelated
+Session and one worker with a different privilege level; a same-Identity example alone cannot
+distinguish the designs.
+
+[Delegation workflows](session_delegation_workflows.md) · [Launch policy decision](task_dag.md#agent_launch_policy_design--sandbox-launch-and-delegation-policy) · [Session send authority](session_send_authority.md) · [Launcher grant proposal](https://github.com/agentydragon/ducktape/pull/22902)
 
 ### Who owns an Action submitted through an MCP Connection?
 

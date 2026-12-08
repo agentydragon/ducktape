@@ -868,6 +868,8 @@ not a Session or readiness promise. Other lifecycle and different-privilege laun
 
 ### `AGENT_LAUNCH_POLICY_DESIGN` — Sandbox launch and delegation policy
 
+Review launch together with assignment, reply and revocation in the [agent delegation walkthrough](service_and_storage_boundaries.md#who-may-delegate-work-to-another-agent).
+
 **Later decision for broader/different-privilege launch.** Review which callers can use which templates and resource budgets, mounts, images,
 secrets, egress and Kubernetes/Action grants; presets are defaults, not authority. A new Sandbox is
 required for an independent isolation boundary; adding a Session within one is not. Define manager,
