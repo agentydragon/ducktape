@@ -522,6 +522,7 @@ lean_library(
 lean_library(
     name = "corejs_entry_exports",
     srcs = ["EsmSplit/CoreJS/EntryExports.lean"],
+    module_system = True,
     deps = [":corejs_value"],
 )
 
@@ -591,6 +592,7 @@ lean_library(
 lean_library(
     name = "corejs_linked_behavior",
     srcs = ["EsmSplit/CoreJS/LinkedBehavior.lean"],
+    module_system = True,
     deps = [
         ":corejs_entry_exports",
         ":corejs_fuel",
@@ -1368,6 +1370,7 @@ lean_library(
 lean_library(
     name = "corejs_throw_equivalent",
     srcs = ["EsmSplit/CoreJS/ThrowEquivalent.lean"],
+    module_system = True,
     deps = [
         ":corejs_linked_behavior",
         ":corejs_opaque_frame",
