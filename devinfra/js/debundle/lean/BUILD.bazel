@@ -720,6 +720,7 @@ lean_library(
 lean_library(
     name = "corejs_native_record",
     srcs = ["EsmSplit/CoreJS/NativeRecord.lean"],
+    module_system = True,
     deps = [":corejs_eval"],
 )
 
@@ -880,6 +881,7 @@ lean_library(
 lean_library(
     name = "corejs_literal_value",
     srcs = ["EsmSplit/CoreJS/LiteralValue.lean"],
+    module_system = True,
     deps = [":corejs_eval"],
 )
 
@@ -2139,6 +2141,7 @@ lean_library(
 executable_test(
     name = "corejs_sealed_test",
     src = "EsmSplit/CoreJS/SealedTest.lean",
+    module_system = True,
     deps = [":corejs_eval"],
 )
 

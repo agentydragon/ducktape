@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Eval
+module
+
+public import EsmSplit.CoreJS.Eval
+
+@[expose] public section
 
 namespace CoreJS
 
@@ -43,3 +47,5 @@ theorem evalExpr_paddedValue (literal : e.literalValue? = some v) (hops fuel : N
       simpa only [Nat.succ_le_succ_iff] using ih (n + 1)
 
 end CoreJS
+
+end
