@@ -1,5 +1,9 @@
+module
+
 import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.MessageChannels
+
+public section
 
 open CoreJS
 
@@ -100,3 +104,5 @@ def main : IO Unit := do
   checkInitialPorts
   checkCallbacks
   checkUnsupportedWrites
+
+end

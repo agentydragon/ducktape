@@ -1,4 +1,8 @@
+module
+
 import EsmSplit.CoreJS.StringCodeUnits
+
+public section
 
 open CoreJS
 
@@ -15,3 +19,5 @@ def main : IO Unit := do
   for args in [[], [.num 0xd83d, .num 0xde00], [.num 0xdfff], [.num (-1), .num 65537.9],
       [.num Num.nan, .num Num.inf, .num (-Num.inf)], [.str "0x41", .bool true, .null, .undef]] do
     printUnits (stringFromCharCode args)
+
+end
