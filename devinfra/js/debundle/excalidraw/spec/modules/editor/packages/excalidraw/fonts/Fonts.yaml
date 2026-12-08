@@ -8,5 +8,6 @@ source_matches:
             leading = (lineHeightPx - scale * ascender + scale * descender) / 2;
           return scale * ascender + leading;
         },
+        getLineHeight = (fontFamily) => { let { lineHeight: lineHeight } = EXPR; return lineHeight; },
         DECLARATORS_AFTER;
-    bindings: [getVerticalOffset]
+    bindings: [getVerticalOffset, getLineHeight]

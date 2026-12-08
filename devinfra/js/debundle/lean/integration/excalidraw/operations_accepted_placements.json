@@ -444,7 +444,7 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/fonts/fonts",
-    "units": [1127]
+    "units": [1127, 1128]
   },
   {
     "chunk": "editor",
