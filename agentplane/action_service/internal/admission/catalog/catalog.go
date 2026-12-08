@@ -516,6 +516,14 @@ func newGroup(key string, s groupSettings, profiles map[string]ExecutionProfile,
 		if !IsKey(tool) {
 			return nil, errors.New("direct_tools must be a list of Action keys")
 		}
+		if _, hidden := g.HiddenActions[tool]; hidden {
+			return nil, fmt.Errorf("direct_tools names hidden Action %s", tool)
+		}
+		// A direct MCP tool has no profile selector and only submits decided-only requests.
+		allowed := g.ActionProfileOverrides[tool]
+		if len(allowed) > 1 || len(allowed) == 1 && profiles[allowed[0]].RequiresOperatorDecision {
+			return nil, fmt.Errorf("direct_tools cannot offer %s: use request_action to select a profile or request operator approval", tool)
+		}
 		g.DirectTools[tool] = struct{}{}
 	}
 	return g, nil
