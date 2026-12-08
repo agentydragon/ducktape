@@ -86,16 +86,23 @@ def useNativeFrontend : IO Bool := do
 structure ParsedModule where
   program : ESTree.Program
   writtenImports : Option (List String) := none
+  constructorOffsets : Option (Array Nat) := none
 
-private def readNativeModule (path : System.FilePath) (sourceHash : Option String) : IO ParsedModule := do
+private def readNativeModule (path : System.FilePath) (sourceHash : Option String)
+    (collectConstructorOffsets : Bool) : IO ParsedModule := do
+  if collectConstructorOffsets then
+    let parsed ← NativeJs.readModuleWithConstructorOffsets path sourceHash
+    return { program := parsed.resolved.program
+             writtenImports := some parsed.resolved.writtenImports.toList
+             constructorOffsets := some parsed.constructorOffsets }
   let resolved ← NativeJs.readModule path sourceHash
   return { program := resolved.program, writtenImports := some resolved.writtenImports.toList }
 
 def loadModule (path work : System.FilePath) (validateSnapshot : Bool)
-    (sourceHash : Option String := none) : IO ParsedModule := do
+    (sourceHash : Option String := none) (collectConstructorOffsets := false) : IO ParsedModule := do
   if path.extension == some "js" || path.extension == some "mjs" then
     if ← useNativeFrontend then
-      return ← readNativeModule path sourceHash
+      return ← readNativeModule path sourceHash collectConstructorOffsets
     let parsed := work / "source.json"
     let flags := sourceHash.elim #["--parse"] fun digest => #["--parse-sha256", digest]
     javascript flags #[path, parsed]
@@ -162,9 +169,9 @@ private def readNativeProviders (root : System.FilePath) (requests : Array Strin
 
 /-- Start parsing requests. Check any supplied digest against the bytes being parsed. -/
 def startReadModules (root work : System.FilePath) (requests : Array String)
-    (digests : List (String × String)) : IO ModuleRead := do
+    (digests : List (String × String)) (collectConstructorOffsets := false) : IO ModuleRead := do
   if ← useNativeFrontend then
-    let read name path := readNativeModule path (digests.lookup name)
+    let read name path := readNativeModule path (digests.lookup name) collectConstructorOffsets
     return .native (← IO.asTask (readNativeProviders root requests read) Task.Priority.dedicated)
   let names := work / "requests.json"
   let output := work / "providers.json"
@@ -242,6 +249,8 @@ structure OutputPart where
   source : String
   input : System.FilePath
   work : System.FilePath
+  sourceNodes : Array ESTree.TopLevel := #[]
+  constructorOffsets : Option (Array Nat) := none
   /-- An unchanged input module is staged and compared byte for byte. Its
 `programs` entry is the annotated ESTree parsed from `source`, which stands for
 the reread file: the frontend parses equal bytes to equal trees. -/
@@ -265,6 +274,7 @@ structure Readback where
   files : ESTree.Files
   /-- Imported bindings each module assigns, which `module_io.mjs` records apart from the ESTree. -/
   writtenImports : Std.TreeMap String (List String)
+  constructorOffsets : Std.TreeMap String (Array Nat) := {}
 
 private def renamesJson (renames : List (String × String)) : Json :=
   Json.mkObj (renames.map fun (identity, display) => (identity, Json.str display))
@@ -320,7 +330,7 @@ private partial def modulePaths (dir : System.FilePath) (parentPath : String) : 
 
 private def compareNativeDirectory
     (parts : List (OutputPart × Thunk (Except String ESTree.OutputCheck.Original)))
-    (dir : System.FilePath) : IO Readback := do
+    (dir : System.FilePath) (collectConstructorOffsets : Bool := false) : IO Readback := do
   unless (← dir.symlinkMetadata).type == .dir do
     throw (IO.userError s!"expected a module directory at {dir}")
   let wanted := (parts.flatMap (·.1.programs.keys)).mergeSort (· ≤ ·)
@@ -339,18 +349,27 @@ private def compareNativeDirectory
       if part.verbatim then
         unless (← IO.FS.readBinFile path) == part.source.toUTF8 do
           throw (IO.userError s!"unchanged module {name} differs from its input")
-      let parsed : NativeJs.ResolvedProgram ←
+      let (parsed, siteOffsets) : NativeJs.ResolvedProgram × Option (Array Nat) ←
         match part.verbatim, part.standIn, part.writtenImports with
-        | true, true, _ => pure { program := planned, writtenImports := #[] }
-        | true, false, some written => pure { program := planned, writtenImports := written.toArray }
-        | true, false, none => IO.ofExcept (NativeJs.resolveSource part.source)
-        | false, _, _ => NativeJs.readModule path
+        | true, true, _ => pure ({ program := planned, writtenImports := #[] }, none)
+        | true, false, some written => pure ({ program := planned, writtenImports := written.toArray }, none)
+        | true, false, none => pure (← IO.ofExcept (NativeJs.resolveSource part.source), none)
+        | false, _, _ =>
+          if collectConstructorOffsets then
+            let parsed ← NativeJs.readModuleWithConstructorOffsets path
+            pure (parsed.resolved, some parsed.constructorOffsets)
+          else
+            pure (← NativeJs.readModule path, none)
       if let some original := original then
         IO.ofExcept <| (ESTree.OutputCheck.compare original planned parsed.program).mapError fun why =>
           s!"output module {name} differs from its generated ESTree: {why}"
       let program ← IO.ofExcept (unitProgram parsed.program)
+      let constructorOffsets := match siteOffsets with
+        | some offsets => readback.constructorOffsets.insert name offsets
+        | none => readback.constructorOffsets
       readback := { readback with
                     files := readback.files.insert name program
+                    constructorOffsets
                     writtenImports := readback.writtenImports.insert name parsed.writtenImports.toList }
   return readback
 
@@ -377,7 +396,8 @@ private def stageModule (stage : System.FilePath) (name text : String) : IO Unit
 /-- Verify every staged module before publishing the directory by rename. -/
 def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FilePath)
     (checkOnly timings : Bool) (check : Readback → IO (Except CertificationRefusal α))
-    (checkPhase : Option String := none) (preferNative := false) (nativePrinter := false) :
+    (checkPhase : Option String := none) (preferNative := false) (nativePrinter := false)
+    (collectConstructorOffsets := false) :
     IO (Except CertificationRefusal α) := do
   let names := parts.flatMap (·.programs.keys)
   IO.ofExcept (EsmSplit.validateModulePaths names)
@@ -420,7 +440,7 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
     let observed ← timePhase timings "output_comparison" fun _ => read
     checkWithTimings observed
   let verify dir := do
-    let leanRead := compareNativeDirectory originals dir
+    let leanRead := compareNativeDirectory originals dir collectConstructorOffsets
     if native then return ← verifyWith leanRead
     let manifests := manifests.map fun (part, _, file) => (part, file)
     let reference := verifyWith (compareDirectory manifests dir work)
