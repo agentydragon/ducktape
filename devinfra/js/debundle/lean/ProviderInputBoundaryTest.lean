@@ -164,7 +164,7 @@ private theorem injectedStmt_eq {w : World} (fuel : Nat) (env : Env) (setter : V
     | zero => rfl
     | succ n =>
       simp only [injectedStmt, fixtureCall, execStmt, evalExpr,
-        dispatchSetter_eq setter _ call corresponds, M.bind_assoc]
+        dispatchSetter_eq setter _ call corresponds, bind_assoc]
 
 /-- The same interpreter schedule, replacing only the fixture's reached call
 unit. All other units retain their actual CoreJS semantics. -/

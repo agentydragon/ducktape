@@ -94,7 +94,7 @@ private theorem resolvedCall_local (n : Nat) (closed : Env) (name : DisplayName)
   unfold resolvedCall
   apply Local.bind'
   · simp only [enterFunction, strictArgumentsBindings, parameterBindings, wrapperFactory, Func.kind,
-      M.pure_bind]
+      pure_bind]
     refine (local_declare _ _).bind' fun env => ?_
     unfold enterBlock
     refine (local_declare _ _).bind' fun env => ?_
@@ -252,7 +252,7 @@ private theorem make_arrow_ok {s : State W} (env : Env) (f : Func)
   · have notNormal : (FuncKind.arrow == FuncKind.normal) = false := rfl
     have p : (pure env : M W Env) s = .ok env s := rfl
     simp only [makeFunc, selfScope, initSelf, noSelf, Bool.false_eq_true, ↓reduceIte,
-      kind, notNormal, FuncKind.hasOwnPrototype, M.pure_bind, alloc, M.bind_apply, p, hh]
+      kind, notNormal, FuncKind.hasOwnPrototype, pure_bind, alloc, M.bind_apply, p, hh]
     rfl
   · change (s.heap.set! s.region (h.push _))[s.region]?.isSome = true
     have within := (Array.getElem?_eq_some_iff.mp hh).1
@@ -289,11 +289,11 @@ private theorem enter_wrapper_ok {s : State W} (closed : Env) (name : DisplayNam
   have vars : varNamesOf [.ret (.func returned)] = [] := rfl
   have nt : newTargetBindings (.mk name .arrow false params [.ret (.func returned)]) .undef = [] := rfl
   simp only [enterFunction, strictArgumentsBindings, parameterBindings, nt, wrapperFactory,
-    Func.kind, Func.params, Func.body, FuncKind.isArrow, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte, M.pure_bind, vars,
+    Func.kind, Func.params, Func.body, FuncKind.isArrow, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte, pure_bind, vars,
     List.eraseDups_nil, List.filter_nil, List.map_nil, List.append_nil]
   unfold declare
-  rw [M.bind_assoc, bind_of_ok run]
-  simp only [M.pure_bind]
+  rw [bind_assoc, bind_of_ok run]
+  simp only [pure_bind]
   rfl
 
 private theorem var_write_ok {s : State W} (env : Env) (x : Name) (c : Addr) (old v : Val)
@@ -333,7 +333,7 @@ private theorem withWrapper_run {s : State W} (env closed : Env) (name : Display
     obtain ⟨activation, t, entered, th, tr, kept⟩ :=
       enter_wrapper_ok closed name params returned [.obj a] available
     have args : evalArgs (n + 2) env [.func callback] s = .ok [.obj a] u := by
-      simp only [evalArgs, Expr.argument, evalExpr, Bool.false_eq_true, ↓reduceIte, M.pure_bind]
+      simp only [evalArgs, Expr.argument, evalExpr, Bool.false_eq_true, ↓reduceIte, pure_bind]
       rw [bind_of_ok made]
       rfl
     have run : withWrapper (n + 3) env closed name params returned callback s =
@@ -354,9 +354,9 @@ private theorem withWrapper_run {s : State W} (env closed : Env) (name : Display
       obtain ⟨b, v, loader, _, _, _⟩ := make_arrow_ok activation returned retKind retSelf availableHeap
       refine Or.inr ⟨by omega, b, v, ?_, ?_⟩
       · rw [run]
-        simp only [execStmts, execStmt, evalExpr, continueBody, M.bind_assoc]
+        simp only [execStmts, execStmt, evalExpr, continueBody, bind_assoc]
         change ((makeFunc activation returned >>= fun value => pure (Flow.ret value)) >>= _) t = _
-        rw [M.bind_assoc, bind_of_ok loader]
+        rw [bind_assoc, bind_of_ok loader]
         rfl
       · have hc := makeFunc_keeps env callback (Extends.refl s) callback.display
         rw [made] at hc

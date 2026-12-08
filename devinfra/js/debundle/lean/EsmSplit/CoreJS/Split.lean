@@ -47,7 +47,7 @@ theorem runUnits_append (fuel : Nat) (pre suffix : List LinkedUnit) :
   | nil => rfl
   | cons unit rest ih =>
     obtain ⟨id, stmt, env⟩ := unit
-    simp only [List.cons_append, runUnits, ih, M.bind_assoc]
+    simp only [List.cons_append, runUnits, ih, bind_assoc]
 
 theorem runUnits_same (n : Nat) {us us' : List LinkedUnit} (h : SameUnits us us') :
     (runUnits n us : M W Unit) = runUnits n us' := by
@@ -165,7 +165,7 @@ theorem link_bind (P : Program) (k : List (Module × Env) → M W β) :
             initFunctions ((unitsOf linked).mergeSort fun a b => decide (a.1 ≤ b.1)) >>= fun _ =>
               k linked := by
   unfold link linkUsingScopes
-  simp only [M.bind_assoc]
+  simp only [bind_assoc]
   rfl
 
 theorem sorted_units {us : List LinkedUnit} (h : us.Pairwise fun a b => a.1 ≤ b.1) :

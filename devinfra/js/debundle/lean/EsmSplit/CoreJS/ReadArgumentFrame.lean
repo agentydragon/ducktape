@@ -25,7 +25,7 @@ private theorem readArgumentCall_eq {s : State W} (env : Env) (fn x : Name) (tai
       finishArgumentCall n (env.capture (freeExprs tail)) tail f v s := by
   unfold finishArgumentCall
   rw [capturedArgs]
-  simp only [execStmt, evalExpr, directExprCall, evalArgs, Expr.argument, M.bind_assoc, M.pure_bind,
+  simp only [execStmt, evalExpr, directExprCall, evalArgs, Expr.argument, bind_assoc, pure_bind,
     M.bind_apply, callee, receiver, List.cons_append, List.nil_append]
   simp only [Bool.false_eq_true, ↓reduceIte, M.bind_apply]
   cases evalArgs (W := W) (n + 1) env tail s <;> rfl

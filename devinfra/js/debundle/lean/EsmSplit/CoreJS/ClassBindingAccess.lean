@@ -83,7 +83,7 @@ private theorem selfScope_access {r source} {env localEnv : Env} {name : Name} {
   cases self with
   | false => cases run; exact ⟨safe, access, rfl⟩
   | true =>
-    simp only [selfScope, ↓reduceIte, declare, newCells, M.bind_assoc, M.pure_bind] at run
+    simp only [selfScope, ↓reduceIte, declare, newCells, bind_assoc, pure_bind] at run
     obtain ⟨a, mid, ha, last⟩ := bind_ok run
     cases last
     have fresh := (newCell_ok ha).1

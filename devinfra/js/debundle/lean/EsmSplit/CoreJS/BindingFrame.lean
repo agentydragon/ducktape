@@ -186,7 +186,7 @@ private theorem ReachFrame.bind_stateRead {β : Type} {r R cells A} {P : β → 
     ReachFrame G r R cells A Q
       (do
         next (read (← getState))) := by
-  simpa only [M.bind_assoc, M.pure_bind] using before.bind after
+  simpa only [bind_assoc, pure_bind] using before.bind after
 
 theorem reachFrame_cellAt {r R cells A} (away : Away r R A) (a : Addr) (accessible : A (.cell a)) :
     ReachFrame G r R cells A (fun value => ∀ b ∈ value, ∀ n ∈ b.nodes, A n)

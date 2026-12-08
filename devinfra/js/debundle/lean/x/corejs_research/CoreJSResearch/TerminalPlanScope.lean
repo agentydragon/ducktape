@@ -181,7 +181,7 @@ theorem scopes_from_link {p : Program} {w : World} (after : LinkedBehavior.Check
     p.scopes frames p.loaded = .ok after.linked := by
   have linked := after.equation
   unfold link linkUsingScopes at linked
-  rw [identities, M.pure_bind, M.bind_apply, allocated] at linked
+  rw [identities, pure_bind, M.bind_apply, allocated] at linked
   change
     (lift (p.scopes frames p.loaded) >>= fun linked => do
           initFunctions ((unitsOf linked).mergeSort fun a b => decide (a.1 ≤ b.1))

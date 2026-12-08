@@ -21,7 +21,7 @@ private theorem arrowRun {w : World} (display : DisplayName) (closed : Env) (bod
   have enter : enterFunction (W := w) (returnArrow display body) closed .undef [] = pure closed := by
     cases closed
     rfl
-  simp only [runLocalCall, ordinaryCallBody, enter, M.pure_bind]
+  simp only [runLocalCall, ordinaryCallBody, enter, pure_bind]
   change (execStmts (n + 2) closed [.ret body] >>= Flow.functionResult : M w Val) = _
   have ret : (Flow.ret <$> evalExpr n closed body : M w Flow) =
       (evalExpr n closed body >>= fun v => pure (.ret v)) := rfl

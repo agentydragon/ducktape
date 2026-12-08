@@ -21,25 +21,6 @@ variable {W : World} {α β γ : Type}
 
 /-! ## Sequences -/
 
-theorem M.bind_apply (m : M W α) (f : α → M W β) (s : State W) :
-    (m >>= f) s =
-      match m s with
-      | .ok a s' => f a s'
-      | .throw v s' => .throw v s'
-      | .unknown why s' => .unknown why s'
-      | .fuel => .fuel
-      | .violated promise => .violated promise :=
-  rfl
-
-theorem M.pure_bind (a : α) (f : α → M W β) : (pure a >>= f) = f a :=
-  rfl
-
-theorem M.bind_assoc (m : M W α) (f : α → M W β) (g : β → M W γ) :
-    m >>= f >>= g = m >>= fun a => f a >>= g := by
-  funext s
-  simp only [M.bind_apply]
-  cases m s <;> rfl
-
 theorem M.bind_congr {m m' : M W α} {f f' : α → M W β} (hm : m = m') (hf : ∀ a, f a = f' a) :
     m >>= f = m' >>= f' := by
   subst hm
@@ -199,7 +180,7 @@ theorem declare_bind (env : Env) (bs : List (Name × Binding)) (k : Env → M W 
     declare env bs >>= k =
       newCells bs >>= fun frame => k { env with vars := frame ++ env.vars } := by
   unfold declare
-  rw [M.bind_assoc]
+  rw [bind_assoc]
   rfl
 
 /-- A scope entered from two scopes that agree on `N`: what follows may assume they agree on `N'`, the names of `N`
@@ -268,7 +249,7 @@ theorem copyBindings_congr {N : List Name} {env env' : Env} (names : List Name) 
     (hk : ∀ env1 env1', Agree N env1 env1' → k env1 = k' env1') :
     copyBindings env names >>= k = copyBindings env' names >>= k' := by
   unfold copyBindings
-  rw [M.bind_assoc, M.bind_assoc]
+  rw [bind_assoc, bind_assoc]
   refine M.bind_congr rfl fun s => ?_
   rw [boundCells_agree s fun x hx => h.vars x (hnames x hx)]
   exact declare_congr _ h (fun x hx => Or.inl hx) hk
@@ -307,13 +288,13 @@ theorem enterBlock_congr {N N' : List Name} {env env' : Env} (ss : List Stmt) {k
     (hk : ∀ env1 env1', Agree N' env1 env1' → k env1 = k' env1') :
     enterBlock env ss >>= k = enterBlock env' ss >>= k' := by
   unfold enterBlock
-  rw [M.bind_assoc, M.bind_assoc]
+  rw [bind_assoc, bind_assoc]
   refine declare_congr (N' := N' ++ lexNames ss) _ h (fun x hx => ?_) fun env1 env1' h1 => ?_
   · rw [lexBindings_names]
     rcases List.mem_append.1 hx with h' | h'
     · exact sub x h'
     · exact Or.inr h'
-  · rw [M.bind_assoc, M.bind_assoc]
+  · rw [bind_assoc, bind_assoc]
     refine M.bind_congr (forM_congr _ fun f hf => ?_) fun _ => ?_
     · exact
         M.bind_congr (makeFunc_agree (h1.mono fun x hx => List.mem_append_left _ (hfuns f hf x hx)))

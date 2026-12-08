@@ -17,7 +17,7 @@ private theorem readKey {w : World} {text : JSString} {name : String}
     (decoded : text.toString? = some name) (env : Env) (fuel : Nat) :
     (evalExpr (W := w) (fuel + 1) env (.str text) >>= toKey) = pure (.str name) := by
   change (pure (Val.str text) >>= toKey : M w PropertyKey) = _
-  rw [M.pure_bind]
+  rw [pure_bind]
   funext s
   exact toKey_literal decoded s
 
@@ -31,7 +31,7 @@ private theorem evalCons {w : World} {text : JSString} {name : String}
     lhs
     unfold evalProps
     dsimp only
-  rw [← M.bind_assoc (evalExpr (fuel + 1) env (.str text)) toKey, readKey decoded, M.pure_bind]
+  rw [← bind_assoc (evalExpr (fuel + 1) env (.str text)) toKey, readKey decoded, pure_bind]
 
 private theorem Fields.frames {w : World} {promises : List HostPromise} {props names}
     (fields : Fields promises props names) (hw : HostPromise.Worlds promises w)

@@ -133,7 +133,7 @@ theorem evalBody (b : Body) (env : Env) (param : Name) {c a : Addr}
         .ok (.prop (.obj a) (.num value)) (s.withOwnData a key (.num value)) := by
       rw [evalTarget]; simp only [M.bind_apply, base, inner]; rfl
     rw [Body.expr, evalExpr]
-    simp only [M.bind_apply, target, evalExpr, M.pure_bind, putRef]
+    simp only [M.bind_apply, target, evalExpr, pure_bind, putRef]
     change ((setProp (callFn (k + 4)) (.obj a) (.str (Num.toString value)) (.str key) >>= fun _ =>
       pure (Val.str key)) (s.withOwnData a key (.num value))) = _
     simp only [M.bind_apply, reverse]; rfl
@@ -234,7 +234,7 @@ private theorem enterFactory (closed : Env) (display : DisplayName) (param : Nam
       (newCell ⟨some (.obj a), true⟩ >>= fun c => pure { closed with vars := (param, c) :: closed.vars }) := by
   simp [factory, enterFunction, enterBlock, strictArgumentsBindings, newTargetBindings,
     parameterBindings, fixedParameterBindings, declare, varNamesOf, Stmt.varNames, lexDecls,
-    funDecls, newCells, M.pure_bind, M.bind_assoc, Func.kind, Func.params, Func.body, FuncKind.isArrow]
+    funDecls, newCells, pure_bind, bind_assoc, Func.kind, Func.params, Func.body, FuncKind.isArrow]
 
 /-- The actual empty ordinary literal and self-read call reduce to the exact
 local replay once the linked self cell and the named prototype descriptors
@@ -252,11 +252,11 @@ theorem evalFactory (env : Env) (display : DisplayName) (self param : Name) (b :
   have makes : makeFunc (W := w) env f = (alloc (closure env f) >>= fun a => pure (.obj a)) := rfl
   have args : evalArgs (W := w) (n + 4) env [.seq .undef (.obj [])] =
       (alloc ordinary >>= fun a => pure [.obj a]) := by
-    simp only [evalArgs, Expr.argument, evalExpr, evalProps, M.pure_bind, M.bind_assoc,
+    simp only [evalArgs, Expr.argument, evalExpr, evalProps, pure_bind, bind_assoc,
       Bool.false_eq_true, ↓reduceIte]
     rfl
   change evalExpr (n + 5) env (.call (.func f) [_]) s = _
-  simp only [evalExpr, directExprCall, makes, args, M.bind_assoc, M.pure_bind, replay]
+  simp only [evalExpr, directExprCall, makes, args, bind_assoc, pure_bind, replay]
   simp only [M.bind_apply]
   cases fnAlloc : alloc (closure env f) s with
   | ok fn s1 =>

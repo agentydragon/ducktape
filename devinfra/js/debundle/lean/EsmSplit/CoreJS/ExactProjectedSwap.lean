@@ -36,10 +36,10 @@ private def checkClosed : (expr : Expr) → Option (Closed expr)
           rw [evalExpr]
           rcases a.result w fuel env with exhausted | value
           · rw [exhausted]; exact .inl rfl
-          rw [value, M.pure_bind]
+          rw [value, pure_bind]
           rcases b.result w fuel env with exhausted | value
           · rw [exhausted]; exact .inl rfl
-          rw [value, M.pure_bind, binop_numericResult opResult w.hostObject]; exact .inr rfl⟩
+          rw [value, pure_bind, binop_numericResult opResult w.hostObject]; exact .inr rfl⟩
     | _ => none
   -- A projected own read `.seq .undef literal`.
   | .seq x y => do
@@ -53,7 +53,7 @@ private def checkClosed : (expr : Expr) → Option (Closed expr)
         rw [evalExpr]
         rcases a.result w fuel env with exhausted | value
         · rw [exhausted]; exact .inl rfl
-        rw [value, M.pure_bind]
+        rw [value, pure_bind]
         exact b.result w fuel env⟩
   | _ => none
 
@@ -73,7 +73,7 @@ private theorem runDecl {w : World} {expr : Expr} (closed : Closed expr)
       rfl
     · right
       intro s
-      simp only [runUnit, inRegion, execStmt, value, M.pure_bind, initVar, linked]
+      simp only [runUnit, inRegion, execStmt, value, pure_bind, initVar, linked]
       rfl
 
 /-- The common prefix can end abruptly. When the swap is reached, each

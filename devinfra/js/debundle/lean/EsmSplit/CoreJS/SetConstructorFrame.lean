@@ -50,7 +50,7 @@ theorem intrinsicSet_extends {w : World} {n : Nat} {env : Env} {args : List Expr
     change ((readObservedRef (.binding "Set") >>= fun ctor => evalArgs (n + 2) env args >>=
       fun vs => constructTarget (n + 2) ctor ctor vs) s) = _ at run
     change w.StableRead (.binding "Set") (.identity "%Set%") at stable
-    rw [stable.readObservedRef_eq_pure (by decide), M.pure_bind] at run
+    rw [stable.readObservedRef_eq_pure (by decide), pure_bind] at run
     obtain ⟨vs, mid, arguments, made⟩ := bind_ok run
     have before := inputs _ _ _ arguments
     have allocated (o : Obj) (made : ((Val.obj <$> alloc o) : M w Val) mid = .ok v t) :

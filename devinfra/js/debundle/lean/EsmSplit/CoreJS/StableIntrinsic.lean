@@ -8,7 +8,7 @@ theorem World.StableRead.readObservedRef_eq_pure {w : World} {ref value} (h : w.
     funext s
     simp only [readHostRef, World.observeRef, h]
     rfl
-  simp only [readObservedRef, raw, M.pure_bind, plain, Option.elim, ite_self]
+  simp only [readObservedRef, raw, pure_bind, plain, Option.elim, ite_self]
 
 namespace StableIntrinsic
 
@@ -73,7 +73,7 @@ private theorem evalRead_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied 
       (readObservedRef (.binding d.binding) >>= fun base => getProp (callFn _) base (.str d.key) :
           M w Val) =
         _
-    rw [binding, M.pure_bind]
+    rw [binding, pure_bind]
     change hostMember d.owner d.key = _
     exact member_ok hw route value
 
@@ -110,7 +110,7 @@ private theorem evalMember_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfie
     (readObservedRef (.binding d.binding) >>= fun base => getProp (callFn _) base (.str key) :
         M w Val) =
       _
-  rw [binding, M.pure_bind]
+  rw [binding, pure_bind]
   change hostMember d.owner key = _
   simp only [hostMember, method, ↓reduceIte]
 
@@ -155,12 +155,12 @@ private theorem evalRegistry_ok {d : StableIntrinsic} {w : World} (hw : d.Satisf
           callFn (n + 2) callee base [.str text] :
         M w Val) =
       _
-  rw [binding, M.pure_bind]
+  rw [binding, pure_bind]
   change
     (hostMember d.owner d.key >>= fun callee => callFn (n + 2) callee (.host d.owner) [.str text] :
         M w Val) =
       _
-  rw [member_ok hw route value, M.pure_bind, registry]
+  rw [member_ok hw route value, pure_bind, registry]
   exact hostCall_symbolFor (.host d.owner) text
 
 private def registryMatch (d : StableIntrinsic) :

@@ -189,7 +189,7 @@ private theorem read_absent_padded {s : State w} (h : Holds p s) (lk : env.vars.
 
 private theorem evalExpr_doublePadded {e : Expr} (lit : e.literalValue? = some v) :
     (evalExpr (n + 3) env (.seq .undef (.seq .undef e)) : M w Val) = pure v := by
-  rw [evalExpr, evalExpr, M.pure_bind, evalExpr_paddedLiteral lit]
+  rw [evalExpr, evalExpr, pure_bind, evalExpr_paddedLiteral lit]
 
 /-- Both lookups resolve to own data, and the second returns a primitive.
 The original and the doubly padded literal both need three evaluator steps. -/
@@ -643,10 +643,10 @@ private def numeric? (p : Facts) (env : Env) : (e : Expr) → Option (Numeric p 
             rw [evalExpr]
             rcases a.evaluates (w := w) n with hf | ha
             · rw [hf]; exact Or.inl rfl
-            rw [ha, M.pure_bind]
+            rw [ha, pure_bind]
             rcases b.evaluates (w := w) n with hf | hy
             · rw [hf]; exact Or.inl rfl
-            rw [hy, M.pure_bind, binop_numericResult hb w.hostObject]; exact Or.inr rfl⟩
+            rw [hy, pure_bind, binop_numericResult hb w.hostObject]; exact Or.inr rfl⟩
     | _ =>
       none
   | _ => none
@@ -738,7 +738,7 @@ private def StringArguments.cons {p : Facts} {env : Env} {e : Expr} {es : List E
     | succ n =>
       have eq : evalArgs (n + 1) env (e :: es) =
           (stringArgument n env e >>= fun values => (values ++ ·) <$> evalArgs n env es : M w (List Val)) := by
-        simp only [evalArgs, stringArgument, M.bind_assoc]
+        simp only [evalArgs, stringArgument, bind_assoc]
         apply M.bind_congr rfl
         intro v
         by_cases spread : e.argument.1 = true <;> simp only [spread, ↓reduceIte] <;> rfl
