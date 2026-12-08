@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Value
+module
+
+public import EsmSplit.CoreJS.Value
+
+@[expose] public section
 
 /-! Set.forEach for worlds that delegate the call back to the CoreJS evaluator.
 Each callback can append entries before the next slot is read. -/
@@ -23,7 +27,7 @@ def start (receiver : WVal) (args : List WVal) : Next :=
   let iteration : Iteration := ⟨receiver, args.headD (.prim .undef), args[1]?.getD (.prim .undef), 0⟩
   (.setEntry receiver 0, some (.firstEntry iteration))
 
-private def visit (iteration : Iteration) : Option Primitive → Next
+def visit (iteration : Iteration) : Option Primitive → Next
   | none => (.done (.prim .undef), none)
   | some key =>
     let value := WVal.prim key
@@ -48,3 +52,5 @@ def resume (pending : Pending) (result : Told) : Next :=
   | _, _ => (.unknown "unexpected Set.forEach observation", none)
 
 end CoreJS.SetMethods
+
+end
