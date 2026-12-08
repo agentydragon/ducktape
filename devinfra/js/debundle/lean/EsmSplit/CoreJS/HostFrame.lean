@@ -362,6 +362,13 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
     · exact (reachFrame_readPrimitiveSet away this safeThis).bind fun _ _ =>
         reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
     split
+    · unfold mapHas
+      apply (reachFrame_readPrimitiveMap away this safeThis).bind
+      intro entries _
+      split
+      · exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+      · exact reachFrame_unknown r R cells A _ _
+    split
     · unfold mapGet
       apply (reachFrame_readPrimitiveMap away this safeThis).bind
       intro entries _

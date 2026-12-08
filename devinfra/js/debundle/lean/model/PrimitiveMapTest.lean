@@ -16,6 +16,10 @@ private def lookupMap (map key : Val) : M World.probe Val := do
   let method ← getProp (callFn 30) map (.str "get")
   callFn 30 method map [key]
 
+private def hasMap (map : Val) (args : List Val) : M World.probe Val := do
+  let method ← getProp (callFn 30) map (.str "has")
+  callFn 30 method map args
+
 private def setMap (map key value : Val) : M World.probe Val := do
   let method ← getProp (callFn 30) map (.str "set")
   callFn 30 method map [key, value]
@@ -39,12 +43,18 @@ private def scenario : M World.probe (List Bool) := do
   let badSetReceiver := match badSet with
     | .error (.error .type _) => true
     | _ => false
+  let badHas ← attempt (hasMap lookalike [.str "z"])
+  let badHasReceiver := match badHas with
+    | .error (.error .type _) => true
+    | _ => false
   let mutation ← newMap []
   let firstSet ← setMap mutation (.str "a") (.num 1)
   let firstNanSet ← setMap mutation nan (.str "first NaN")
   let duplicateNanSet ← setMap mutation (Val.num (0.0 / 0.0)) (.str "last NaN")
   let firstZeroSet ← setMap mutation negativeZero (.str "first zero")
   let duplicateZeroSet ← setMap mutation (.num 0) (.str "last zero")
+  let undefinedKey ← newMap []
+  discard (setMap undefinedKey .undef .undef)
   let mutationEntries ← readPrimitiveMap mutation
   let mutationOrderAndCanonicalZero := match mutationEntries with
     | [(.str "a", .num firstValue), (.num nanKey, .str "last NaN"), (.num zeroKey, .str "last zero")] =>
@@ -65,7 +75,13 @@ private def scenario : M World.probe (List Bool) := do
     (← lookupMap mutation nan) == .str "last NaN",
     (← lookupMap mutation negativeZero) == .str "last zero",
     (← lookupMap mutation (.num 0)) == .str "last zero",
-    mutationEntries.length == 3, mutationOrderAndCanonicalZero]
+    mutationEntries.length == 3, mutationOrderAndCanonicalZero,
+    (← hasMap shortcut [.str "z"]) == .bool true,
+    (← hasMap shortcut [.str "x"]) == .bool false,
+    (← hasMap shortcut [nan]) == .bool true,
+    (← hasMap shortcut [.num 0]) == .bool true,
+    (← hasMap undefinedKey []) == .bool true,
+    (← hasMap empty []) == .bool false, badHasReceiver]
 
 private def unrepresentedMapKey : M World.probe Val := do
   let map ← newMap []
@@ -90,6 +106,9 @@ def main : IO Unit := do
     newMap [← newArray [← newArray [.str "z"]]]
   let keyResult := unrepresentedMapKey state
   let valueResult := unrepresentedMapValue state
+  let hasObjectKey : M World.probe Val := do
+    let map ← newMap []
+    hasMap map [← newArray []]
   match replacedAdder state, absentValue state with
   | .unknown (.model "Map constructor requires the intrinsic Map.prototype.set") _,
     .unknown (.model "Map entry is not a pair") _ => pure ()
@@ -98,5 +117,8 @@ def main : IO Unit := do
   | .unknown (.model "Map.set requires represented primitive keys and values") _,
     .unknown (.model "Map.set requires represented primitive keys and values") _ => pure ()
   | _, _ => throw (IO.userError "Map.set must refuse unrepresented object keys and values")
+  match hasObjectKey state with
+  | .unknown (.model "Map.has requires a represented primitive key") _ => pure ()
+  | _ => throw (IO.userError "Map.has must refuse unrepresented object keys")
 
 end
