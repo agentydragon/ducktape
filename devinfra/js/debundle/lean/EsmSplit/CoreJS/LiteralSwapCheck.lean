@@ -162,7 +162,7 @@ theorem refuses_throw :
     | .ok _ => False) := by
   cbv
 
-private def thrown {w : World} (result : Res w Unit) : Option Val :=
+def thrown {w : World} (result : Res w Unit) : Option Val :=
   match result with
   | .throw value _ => some value
   | _ => none
