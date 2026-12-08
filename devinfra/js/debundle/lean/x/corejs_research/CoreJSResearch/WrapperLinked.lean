@@ -1,4 +1,5 @@
 import CoreJSResearch.WrapperMove
+import EsmSplit.CoreJS.Move
 
 namespace CoreJS.WrapperLinked
 

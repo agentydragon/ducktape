@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Move
+public import EsmSplit.CoreJS.MoveLocal
 
 @[expose] public section
 
