@@ -30,7 +30,13 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 SCROLL = "packages/excalidraw/scene/scroll.mjs"
 ICON_MODULE = "editor/packages/excalidraw/components/icons.mjs"
-ICON_INITIALIZERS = [(682, "ry", "initializePlusPromoIcon"), (683, "Uy", "initializeLibraryIcon")]
+ICON_INITIALIZERS = [
+    (682, "ry", "initializePlusPromoIcon"),
+    (683, "Uy", "initializeLibraryIcon"),
+    (684, "ly", "initializePlusIcon"),
+    (685, "oy", "initializeDotsIcon"),
+    (686, "dy", "initializePinIcon"),
+]
 FILE_SYSTEM_FAMILIES = ("file-open-", "directory-open-", "file-save-")
 
 
@@ -1103,7 +1109,7 @@ async def test_operations_split_editor(
     placement_model = check_corejs_startup(placement_run, split["startup"], "placement")
     emitted_model = check_corejs_startup(emitted_run, split["startup"], "emitted")
     assert source_model["units"] == placement_model["units"] == 3531
-    assert emitted_model["units"] == 3533
+    assert emitted_model["units"] == 3536
     assert source_model["output"] == placement_model["output"] == emitted_model["output"]
     assert source_model["imports"] == placement_model["imports"] == emitted_model["imports"]
 
@@ -1130,7 +1136,7 @@ async def test_operations_split_editor(
         source, target = move["source"], move["target"]
         missing = set(move["units"]) - set(source_model["evaluated"].get(source, []))
         assert not missing, f"{move['owner']} did not execute {source} ordinals {sorted(missing)}"
-        # The terminal helper is the sole added declaration. Check the rest against the whole-declaration pin.
+        # Remove each selected initializer helper before comparing with the whole-declaration pin.
         for model in (placement_model, emitted_model):
             target_units = sorted(model["evaluated"][target])
             if model is emitted_model and target == ICON_MODULE:

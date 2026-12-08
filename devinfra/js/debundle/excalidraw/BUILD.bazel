@@ -153,7 +153,10 @@ _OPERATIONS_HOST_PROMISES = [
 
 exports_files(
     [
+        "fixtures/dots_icon_initializer.yaml",
         "fixtures/library_icon_initializer.yaml",
+        "fixtures/pin_icon_initializer.yaml",
+        "fixtures/plus_icon_initializer.yaml",
         "fixtures/plus_promo_initializer.yaml",
     ],
     visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
@@ -166,6 +169,9 @@ lean_debundle(
     factor_initializers = [
         "fixtures/plus_promo_initializer.yaml",
         "fixtures/library_icon_initializer.yaml",
+        "fixtures/plus_icon_initializer.yaml",
+        "fixtures/dots_icon_initializer.yaml",
+        "fixtures/pin_icon_initializer.yaml",
     ],
     host_promises = _OPERATIONS_HOST_PROMISES,
     modules = _OPERATIONS_MODULES,

@@ -1,0 +1,7 @@
+# Upstream owner: packages/excalidraw/components/icons.tsx (Excalidraw v0.18.1).
+chunk: editor
+owner: packages/excalidraw/components/icons
+helper: initializePinIcon
+match: |
+  var PinIcon = AST_CONTAINS_STRING("M9 4v6l-2 4v2h10v-2l-2 -4v-6");
+binding: PinIcon

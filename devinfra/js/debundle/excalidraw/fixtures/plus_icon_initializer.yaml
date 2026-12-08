@@ -1,0 +1,14 @@
+# Upstream owner: packages/excalidraw/components/icons.tsx (Excalidraw v0.18.1).
+chunk: editor
+owner: packages/excalidraw/components/icons
+helper: initializePlusIcon
+match: |
+  var PlusIcon = EXPR(
+    EXPR("svg", { strokeWidth: "1.5", children: [
+      EXPR,
+      EXPR("line", { x1: "12", y1: "5", x2: "12", y2: "19" }),
+      EXPR("line", { x1: "5", y1: "12", x2: "19", y2: "12" })
+    ] }),
+    EXPR,
+  );
+binding: PlusIcon

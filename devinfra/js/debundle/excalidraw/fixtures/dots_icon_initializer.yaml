@@ -1,0 +1,15 @@
+# Upstream owner: packages/excalidraw/components/icons.tsx (Excalidraw v0.18.1).
+chunk: editor
+owner: packages/excalidraw/components/icons
+helper: initializeDotsIcon
+match: |
+  var DotsIcon = EXPR(
+    EXPR("g", { strokeWidth: "1.5", children: [
+      EXPR,
+      EXPR("circle", { cx: "12", cy: "12", r: "1" }),
+      EXPR("circle", { cx: "12", cy: "19", r: "1" }),
+      EXPR("circle", { cx: "12", cy: "5", r: "1" })
+    ] }),
+    EXPR,
+  );
+binding: DotsIcon
