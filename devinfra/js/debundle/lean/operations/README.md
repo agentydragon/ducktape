@@ -211,8 +211,8 @@ expression statements from an import-free input. A `let` moves
 with its writers.
 
 Top-level `var` declarations use the module's mutable binding, initialized to
-`undefined` at link time. The initializer executes at the declaration's
-original point in the checked schedule. A bare `var x;` leaves any previous
+`undefined` at link time. The initializer writes to that binding when its
+declaration runs. A bare `var x;` leaves any previous
 write to `x` intact. A move can include a supported initializer such as an
 array, a property read, or a call, and must keep writers with their binding.
 For an import-free input, the planner still requires one declaring unit per name.
@@ -230,13 +230,23 @@ See [Uncaught exceptions](#uncaught-exceptions).
 When the source contains a computed or opaque initializer, a closure, or
 a retained expression, `if`, block, or `try` statement, each move checks
 the linked evaluation order. Lean brings each requested unit forward across
-its intervening neighbors. It can exchange two `const` initializers when both
-write distinct linked cells and each is a primitive literal or numeric
-arithmetic on proved numbers. Each exchange checks the reads in the prefix
+its intervening neighbors. It can exchange `const`, `let` and `var`
+initializers that write distinct linked cells when each is a primitive literal
+or numeric arithmetic on proved numbers. A `var` initializer needs a writable
+cell from linking. Each exchange checks the reads in the prefix
 where they would execute, then passes the same state to the remaining units.
 The [initializer exchange fixture](fixtures/initializer_exchange/) reaches the
 same order in one move and in two successive moves. Its Node consumer observes
-the same startup call and exported result in both layouts.
+the same startup call and exported result in both layouts. The
+[var exchange fixture](fixtures/var_exchange/) exercises mixed declaration
+kinds and a refused early read of a `var` cell.
+
+A function expression can cross a closed primitive initializer in either direction
+when each declaration writes its own region. Creating the function captures live
+cell addresses, so even a function that will read the other binding can move.
+Its object, prototype and any self-binding get the same addresses under its original
+unit identity. Calling the function during initialization can read the binding
+immediately, as the [eager-call refusal](fixtures/initializer_exchange/eager.mjs) shows.
 
 When no such exchange applies, Lean can still run an allocation-only
 declaration (see below) ahead of any units, including effectful or opaque ones.

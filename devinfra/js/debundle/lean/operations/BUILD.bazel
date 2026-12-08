@@ -339,10 +339,18 @@ js_test(
         "fixtures/computed_initializer/operation.json",
         "fixtures/initializer_exchange/calls.json",
         "fixtures/initializer_exchange/calls.mjs",
+        "fixtures/initializer_exchange/capture.json",
+        "fixtures/initializer_exchange/capture.mjs",
+        "fixtures/initializer_exchange/closure.json",
+        "fixtures/initializer_exchange/closure.mjs",
         "fixtures/initializer_exchange/coercion.json",
         "fixtures/initializer_exchange/coercion.mjs",
         "fixtures/initializer_exchange/consumer.mjs",
+        "fixtures/initializer_exchange/eager.json",
+        "fixtures/initializer_exchange/eager.mjs",
         "fixtures/initializer_exchange/entry.mjs",
+        "fixtures/initializer_exchange/functions.json",
+        "fixtures/initializer_exchange/functions.mjs",
         "fixtures/initializer_exchange/operations.json",
         "fixtures/initializer_exchange/successive.json",
         "fixtures/initializer_exchange/tdz.json",
@@ -827,6 +835,23 @@ js_test(
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "var_binding_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
+    name = "var_exchange_test",
+    data = [
+        "fixtures/var_exchange/consumer.mjs",
+        "fixtures/var_exchange/dependent.mjs",
+        "fixtures/var_exchange/dependent_operations.json",
+        "fixtures/var_exchange/dependent_swapped.mjs",
+        "fixtures/var_exchange/operations.json",
+        "fixtures/var_exchange/startup.mjs",
+        "fixtures/var_exchange/values.mjs",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "var_exchange_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 

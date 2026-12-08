@@ -1415,9 +1415,22 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/ExactProjectedSwap.lean"],
     deps = [
         ":corejs_cell_footprint",
+        ":corejs_evaluator_frame",
         ":corejs_linked_pivot_check",
         ":corejs_prefix_projection",
+        ":corejs_ready_completion",
     ],
+)
+
+lean_proof_test(
+    name = "corejs_exact_projected_swap_axioms_test",
+    allow_empty = True,
+    modules = ["EsmSplit.CoreJS.ExactProjectedSwap"],
+    required_theorems = [
+        "CoreJS.ExactProjectedSwap.check",
+        "CoreJS.ExactProjectedSwap.checkSchedule",
+    ],
+    deps = [":corejs_exact_projected_swap"],
 )
 
 lean_library(

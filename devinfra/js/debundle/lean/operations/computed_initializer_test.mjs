@@ -110,7 +110,25 @@ for (const log of ["operations", "successive"]) {
   });
 }
 
+for (const [name, first, expected] of [
+  ["closure", "mockDateTime", true],
+  ["capture", "getDateTime", true],
+  ["functions", "second", [true, true, true, true, true]],
+]) {
+  test(`exchange closure creation in ${name} at every fuel`, () => {
+    const out = path.join(process.env.TEST_TMPDIR, name);
+    const verdict = runExchange(name + ".mjs", name + ".json", out, 0);
+    assert.equal(verdict.guarantee, "all-outcomes");
+    const emitted = path.join(out, name + ".mjs");
+    assert.equal(declarationsInEvaluationOrder(emitted)[0], first);
+    const original = observeModule(path.join(exchange, name + ".mjs"), host);
+    assert.deepEqual(original.exports.result, expected);
+    assert.deepEqual(observeModule(emitted, host), original);
+  });
+}
+
 for (const [name, refusedPair] of [
+  ["eager", /units 0 and 1/],
   ["tdz", /units 0 and 2/],
   ["calls", /units 0 and 1/],
 ]) {

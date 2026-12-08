@@ -138,23 +138,8 @@ theorem checkedReads_stop {ready : State W} {pre crossed suffix : List LinkedUni
   exact runUnits_pivot_stop n (pivot.id + 1) pre crossed suffix pivot _ ready window.start
     window.keep window.comm window.completes window.replace hidden out world view
 
-/-- The binding at `a` is initialized and mutable in `s`. -/
-def writableAt {w : World} (s : State w) (a : Addr) : Bool :=
-  (s.cellAt a).any fun b => b.value.isSome && b.mutable
-
 def initializedAt {w : World} (s : State w) (a : Addr) : Bool :=
   (s.cellAt a).any (·.value.isSome)
-
-theorem writable_of_writableAt {w : World} {s : State w} {a : Addr} (h : writableAt s a = true) :
-    Writable s a := by
-  unfold writableAt at h
-  cases hc : s.cellAt a with
-  | none => simp [hc] at h
-  | some b =>
-    obtain ⟨value, mutable⟩ := b
-    simp only [hc, Option.any_some, Bool.and_eq_true] at h
-    obtain ⟨⟨old, rfl⟩, rfl⟩ := And.intro (Option.isSome_iff_exists.mp h.1) h.2
-    exact ⟨old, hc⟩
 
 theorem cellAt_of_rows {w w' : World} {s : State w} {t : State w'} {a : Addr}
     (rows : t.cells[a.region]? = s.cells[a.region]?) : t.cellAt a = s.cellAt a := by

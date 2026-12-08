@@ -30,7 +30,8 @@ theorem reachFrame_newCell {r R cells A} (away : Away r R A)
     unfold newCell
     split
     · rename_i bs hb
-      refine ⟨rfl, by simp [hr.1], ?_, rfl, ?_, fun _ _ _ => rfl, fun _ _ _ _ h => h⟩
+      refine ⟨rfl, by simp [hr.1], ?_, rfl, ?_, fun _ _ _ => rfl, fun _ _ _ _ h => h, ?_,
+        ⟨rfl, by simp⟩⟩
       · intro a ha
         rw [cellAt_push hb]
         split
@@ -46,6 +47,14 @@ theorem reachFrame_newCell {r R cells A} (away : Away r R A)
       · intro a ha
         rw [cellAt_push hb]
         split <;> simp_all
+      · intro a ⟨old, found⟩
+        refine ⟨old, ?_⟩
+        rw [cellAt_push hb]
+        split
+        · rename_i fresh
+          subst a
+          simp [State.cellAt, hb] at found
+        · exact found
     · exact Preserves.refl r R s
   · intro s hs hr
     unfold newCell
