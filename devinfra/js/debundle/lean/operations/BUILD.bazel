@@ -1232,6 +1232,25 @@ executable_test(
     ],
 )
 
+lean_library(
+    name = "operations_initializer_plan",
+    testonly = False,
+    srcs = ["Operations/InitializerPlan.lean"],
+    deps = [
+        ":operations_selector_output",
+        "//devinfra/js/debundle/lean/native_js:parser",
+    ],
+)
+
+executable_test(
+    name = "operations_initializer_plan_test",
+    src = "Operations/InitializerPlanTest.lean",
+    deps = [
+        ":operations_initializer_plan",
+        "//devinfra/js/debundle/lean:estree_output_check",
+    ],
+)
+
 js_test(
     name = "stack_presentation_test",
     data = [

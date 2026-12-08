@@ -1,0 +1,7 @@
+# Factor the initializer body while retaining the editor's PlusPromoIcon binding.
+chunk: editor
+owner: packages/excalidraw/components/icons
+helper: initializePlusPromoIcon
+match: |
+  var PlusPromoIcon = AST_CONTAINS_STRING("M19 12v7a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-7");
+binding: PlusPromoIcon
