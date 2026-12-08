@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.IndexedEntryLink
+module
+
+public import EsmSplit.CoreJS.IndexedEntryLink
+
+@[expose] public section
 
 /-! Original-ID statement scope agreement for the actual indexed constructor.
 The source-side free-name footprint is stated over CoreJS ASTs. -/
@@ -294,3 +298,5 @@ theorem row_link_outcomes_of_order_kept {body : List (Nat × Stmt)} {B : EsmSpli
     IndexedEntryLink.singleton_source_regions singleton, sourceBody]
 
 end CoreJS.IndexedUnitsAgree
+
+end
