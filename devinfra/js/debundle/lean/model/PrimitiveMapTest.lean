@@ -45,11 +45,20 @@ private def scenario : M World.probe (List Bool) := do
   let duplicateNanSet ← setMap mutation (Val.num (0.0 / 0.0)) (.str "last NaN")
   let firstZeroSet ← setMap mutation negativeZero (.str "first zero")
   let duplicateZeroSet ← setMap mutation (.num 0) (.str "last zero")
-  let mutationEntries ← readPrimitiveMap mutation
+  let mutationEntries ← readMap mutation
   let mutationOrderAndCanonicalZero := match mutationEntries with
     | [(.str "a", .num firstValue), (.num nanKey, .str "last NaN"), (.num zeroKey, .str "last zero")] =>
       firstValue == 1 && nanKey.isNaN && zeroKey.toBits == 0
     | _ => false
+  let original ← newArray [.num 1]
+  let pair ← newArray [.str "object", original]
+  let objectMap ← newMap [← newArray [pair]]
+  setProp (callFn 30) pair (.str "1") .null
+  let initialIdentity := (← lookupMap objectMap (.str "object")) == original
+  let replacement ← newArray [.num 2]
+  let updated ← setMap objectMap (.str "object") replacement
+  let retrieved ← lookupMap objectMap (.str "object")
+  setProp (callFn 30) replacement (.str "0") (.num 3)
   pure [shortcut != empty,
     (← prim (callFn 30) .getPrototypeOf [shortcut]) == prototype,
     (← getProp (callFn 30) prototype (.str "constructor")) == .host "%Map%",
@@ -65,17 +74,14 @@ private def scenario : M World.probe (List Bool) := do
     (← lookupMap mutation nan) == .str "last NaN",
     (← lookupMap mutation negativeZero) == .str "last zero",
     (← lookupMap mutation (.num 0)) == .str "last zero",
-    mutationEntries.length == 3, mutationOrderAndCanonicalZero]
+    mutationEntries.length == 3, mutationOrderAndCanonicalZero,
+    initialIdentity, updated == objectMap, retrieved == replacement,
+    (← getProp (callFn 30) retrieved (.str "0")) == .num 3]
 
 private def unrepresentedMapKey : M World.probe Val := do
   let map ← newMap []
   let key ← newArray []
   setMap map key (.str "value")
-
-private def unrepresentedMapValue : M World.probe Val := do
-  let map ← newMap []
-  let value ← newArray []
-  setMap map (.str "key") value
 
 def main : IO Unit := do
   let state := { initialState World.probe 1 [] with region := 1 }
@@ -89,14 +95,16 @@ def main : IO Unit := do
   let absentValue : M World.probe Val := do
     newMap [← newArray [← newArray [.str "z"]]]
   let keyResult := unrepresentedMapKey state
-  let valueResult := unrepresentedMapValue state
+  let constructorObjectKey : M World.probe Val := do
+    let key ← newArray []
+    newMap [← newArray [← newArray [key, .str "value"]]]
   match replacedAdder state, absentValue state with
   | .unknown (.model "Map constructor requires the intrinsic Map.prototype.set") _,
     .unknown (.model "Map entry is not a pair") _ => pure ()
   | _, _ => throw (IO.userError "out-of-scope Map inputs must stop the constructor")
-  match keyResult, valueResult with
-  | .unknown (.model "Map.set requires represented primitive keys and values") _,
-    .unknown (.model "Map.set requires represented primitive keys and values") _ => pure ()
-  | _, _ => throw (IO.userError "Map.set must refuse unrepresented object keys and values")
+  match keyResult, constructorObjectKey state with
+  | .unknown (.model "Map.set requires a represented primitive key") _,
+    .unknown (.model "Map entries require primitive keys") _ => pure ()
+  | _, _ => throw (IO.userError "Map.set and Map construction must refuse unrepresented object keys")
 
 end

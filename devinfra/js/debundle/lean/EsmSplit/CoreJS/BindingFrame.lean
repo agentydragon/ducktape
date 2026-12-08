@@ -435,7 +435,7 @@ theorem reachFrame_enterBlock {r R cells A} (away : Away r R A)
 theorem literalArray_nodes {A : HeapNode → Prop} (root : A (.obj arrayProto)) (vs : List Val)
     (h : ∀ v ∈ vs, SafeVal A v) : ∀ node ∈ (arrayObject vs).nodes, A node := by
   intro node hn
-  simp only [arrayObject, Obj.nodes, List.mem_append, List.mem_flatMap, List.mem_map,
+  simp only [arrayObject, Obj.nodes, Obj.internalNodes, List.nil_append, List.mem_append, List.mem_flatMap, List.mem_map,
     Option.toList_some, List.mem_singleton, Option.toList_none, List.flatMap_nil, List.mem_nil_iff,
     or_false] at hn
   rcases hn with hroot | ⟨p, hmem, hnode⟩
@@ -483,7 +483,7 @@ private theorem strictArguments_nodes {A : HeapNode → Prop} (root : A (.obj ob
     (vs : List Val) (h : ∀ v ∈ vs, SafeVal A v) :
     ∀ node ∈ (strictArgumentsObject vs).nodes, A node := by
   intro node hn
-  simp only [strictArgumentsObject, Obj.nodes, List.mem_append, List.mem_flatMap, List.mem_map,
+  simp only [strictArgumentsObject, Obj.nodes, Obj.internalNodes, List.nil_append, List.mem_append, List.mem_flatMap, List.mem_map,
     Option.toList_some, List.mem_singleton, Option.toList_none, List.flatMap_nil, List.mem_nil_iff,
     or_false] at hn
   rcases hn with hroot | ⟨p, hmem, hnode⟩

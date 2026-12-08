@@ -509,7 +509,7 @@ theorem reachFrame_writeObj {r R cells A} (away : Away r R A) (a : Addr) (ha : A
     unfold Obj.withWrite at h
     split at h
     · exact h
-    · simpa only [Obj.nodes] using h
+    · simpa only [Obj.nodes, Obj.internalNodes] using h
 
 theorem reachFrame_ownKeys {r R cells A} (away : Away r R A) (v : Val) (hv : SafeVal A v) :
     ReachFrame G r R cells A (fun _ => True) (ownKeys v : M W (List PropertyKey)) := by
