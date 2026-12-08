@@ -2746,6 +2746,7 @@ executable_test(
 lean_library(
     name = "exact_literal_move",
     srcs = ["EsmSplit/CoreJS/ExactLiteralMove.lean"],
+    module_system = True,
     deps = [
         ":corejs_binding_moves",
         ":corejs_linked_behavior",
@@ -2753,10 +2754,20 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "exact_literal_move_fixture",
+    testonly = True,
+    srcs = ["EsmSplit/CoreJS/ExactLiteralMoveFixture.lean"],
+    deps = [":exact_literal_move"],
+)
+
 lean_proof_test(
     name = "exact_literal_move_axioms_test",
     allow_empty = True,
-    modules = ["EsmSplit.CoreJS.ExactLiteralMove"],
+    modules = [
+        "EsmSplit.CoreJS.ExactLiteralMove",
+        "EsmSplit.CoreJS.ExactLiteralMoveFixture",
+    ],
     required_theorems = [
         "CoreJS.ExactLiteralMove.literal_closed",
         "CoreJS.ExactLiteralMove.eval_logical_literal",
@@ -2788,7 +2799,10 @@ lean_proof_test(
         "CoreJS.ExactLiteralMove.AuthoredFixture.authoredAllOutcomes",
         "CoreJS.ExactLiteralMove.AuthoredFixture.sameExports",
     ],
-    deps = [":exact_literal_move"],
+    deps = [
+        ":exact_literal_move",
+        ":exact_literal_move_fixture",
+    ],
 )
 
 lean_library(
