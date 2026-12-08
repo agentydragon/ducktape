@@ -723,6 +723,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_terminal_entry_table",
     srcs = ["CoreJSResearch/TerminalEntryTable.lean"],
+    module_system = True,
     deps = [
         ":corejs_terminal_entry_names",
         "//devinfra/js/debundle/lean:corejs_export_rows",
@@ -742,6 +743,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_terminal_entry_cells",
     srcs = ["CoreJSResearch/TerminalEntryCells.lean"],
+    module_system = True,
     deps = [
         ":corejs_metadata_cells",
         ":corejs_terminal_entry_names",
@@ -1139,6 +1141,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_turn_units",
     srcs = ["CoreJSResearch/TurnUnits.lean"],
+    module_system = True,
     deps = [
         ":corejs_call_turn",
         ":corejs_primitive_await",
@@ -1261,6 +1264,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_primitive_await_correspondence",
     srcs = ["CoreJSResearch/PrimitiveAwaitCorrespondence.lean"],
+    module_system = True,
     deps = [
         ":corejs_primitive_await",
         "//devinfra/js/debundle/lean:corejs_scope",

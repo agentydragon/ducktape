@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.StableIntrinsicDescriptor
+module
+
+public import EsmSplit.CoreJS.StableIntrinsicDescriptor
+
+@[expose] public section
 
 namespace CoreJS
 
@@ -69,7 +73,7 @@ theorem member_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
     simp only [hostMember, notObserved, beq_iff_eq, notSymbol, found,
       Bool.false_eq_true, ↓reduceIte]
 
-private theorem evalRead_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
+theorem evalRead_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
     (route : d.dispatched = true)
     (owner : modeledRealmAddr? (.host d.binding.identity.handle) = none) (value : modeledRealmAddr? d.property.value.val = none) (env : Env) (n : Nat) :
     evalExpr (W := w) (n + 3) env d.readExpr = pure d.property.value.val := by
@@ -82,7 +86,7 @@ private theorem evalRead_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied 
     change hostMember d.binding.identity.handle d.property.key = _
     exact member_ok hw route value
 
-private theorem evalRead {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
+theorem evalRead {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
     (route : d.dispatched = true)
     (owner : modeledRealmAddr? (.host d.binding.identity.handle) = none) (value : modeledRealmAddr? d.property.value.val = none) (env : Env) (fuel : Nat) :
     (evalExpr fuel env d.readExpr : M w Val) = outOfFuel ∨
@@ -91,7 +95,7 @@ private theorem evalRead {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
   | 0 | 1 | 2 => exact Or.inl rfl
   | n + 3 => exact Or.inr (evalRead_ok hw route owner value env n)
 
-private def readMatch (d : StableIntrinsic) : (e : Expr) → Option (PLift (e = d.readExpr))
+def readMatch (d : StableIntrinsic) : (e : Expr) → Option (PLift (e = d.readExpr))
   | .get (.prim (.globalRef name) []) (.str key) =>
     if h : name = d.binding.name ∧ key = d.property.key then
       some
@@ -111,7 +115,7 @@ theorem hostCall_symbolFor {w : World} (this : Val) (text : JSString) :
 
 /-- Through a premised `Symbol.for`, a call with a string literal is the registered symbol for that string, with no
 effects: the registry is not state (`Val.registeredSymbol`). -/
-private theorem evalRegistry_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
+theorem evalRegistry_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
     (route : d.dispatched = true)
     (owner : modeledRealmAddr? (.host d.binding.identity.handle) = none) (value : modeledRealmAddr? d.property.value.val = none)
     (registry : d.property.value = .identity IntrinsicName.symbolFor) (text : JSString)
@@ -132,7 +136,7 @@ private theorem evalRegistry_ok {d : StableIntrinsic} {w : World} (hw : d.Satisf
   rw [member_ok hw route value, pure_bind, registry]
   exact hostCall_symbolFor (.host d.binding.identity.handle) text
 
-private def registryMatch (d : StableIntrinsic) :
+def registryMatch (d : StableIntrinsic) :
     (e : Expr) → Option ((text : JSString) ×' e = d.registryExpr text)
   | .callMethod (.prim (.globalRef name) []) (.str key) [.str text] =>
     if h : name = d.binding.name ∧ key = d.property.key then
@@ -211,3 +215,5 @@ def evalValue? (d : StableIntrinsic) (e : Expr) :
 end StableIntrinsic
 
 end CoreJS
+
+end

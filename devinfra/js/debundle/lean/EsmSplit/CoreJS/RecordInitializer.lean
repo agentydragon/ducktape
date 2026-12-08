@@ -119,7 +119,7 @@ def check {promises : List HostPromise}
         obtain ⟨a, s1, allocated, sized1, _⟩ :=
           total_alloc (W := w) { proto := some objectProto, props := [] } s sized
         have fresh : Fresh s1 a names :=
-          ⟨_, alloc_objAt allocated, rfl, rfl, rfl, alloc_region allocated ▸ sized.2.2, fun _ _ => rfl⟩
+          ⟨_, alloc_objAt allocated, rfl, rfl, rfl, rfl, alloc_region allocated ▸ sized.2.2, fun _ _ => rfl⟩
         obtain ⟨t, run, sizedT, kept⟩ := complete w hw env a n (by omega) s s1 sized1
           (alloc_ok allocated).1 (alloc_ok allocated).2 fresh
         refine ⟨Val.obj a, t, ?_, sizedT, kept⟩

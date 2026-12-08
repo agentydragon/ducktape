@@ -1,6 +1,10 @@
+module
+
 import EsmSplit.ESTree.Decode
 import EsmSplit.ESTreeUnits
 import EsmSplit.Effects
+
+public section
 
 open Lean
 
@@ -26,3 +30,5 @@ def main : IO Unit := do
           [("tableKeys", toJson (Effects.table.toList.map (·.1)).mergeSort),
             ("memberPaths", toJson Effects.memberPaths),
             ("witnesses", Json.mkObj observations)]).compress
+
+end

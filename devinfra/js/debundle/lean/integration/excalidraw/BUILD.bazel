@@ -65,6 +65,7 @@ lean_library(
 executable_test(
     name = "editor_init_react_root_test",
     src = "EditorInit/ReactRootTest.lean",
+    module_system = True,
     deps = [":editor_init_react_root"],
 )
 
@@ -720,6 +721,7 @@ executable_test(
 lean_library(
     name = "editor_init_page_reads",
     srcs = ["EditorInit/PageReads.lean"],
+    module_system = True,
     deps = [
         ":editor_init_deployment",
         "//devinfra/js/debundle/lean:corejs_host_promise",

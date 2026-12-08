@@ -28,12 +28,14 @@ test("the fixture logs the prologue, then the Math reads", () => {
   assert.deepEqual(original, { output: "prologue\n1 true 2.718281828459045 2 undefined\n", exports: {} });
 });
 
-test("Math.min moves ahead of the prologue with binding and property evidence", () => {
-  const { verdict, out } = run([...standard, "--host-promise", "native-math-min"], 1, "min.mjs", 0);
-  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "min.mjs"]);
-  copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
-  assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
-});
+for (const promise of ["ecmascript", "native-math-min"]) {
+  test(`Math.min moves ahead of the prologue under ${promise}`, () => {
+    const { verdict, out } = run(["--host-promise", promise], 1, "min.mjs", 0);
+    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "min.mjs"]);
+    copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
+    assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
+  });
+}
 
 test("Math.min stays without a premise on the global Math", () => {
   const { verdict } = run([], 1, "min.mjs", 1);
@@ -51,7 +53,7 @@ for (const [unit, what] of [
   });
 }
 
-test("an unreplaced Math can have writable method getters with observable ordering", () => {
+test("without a method promise, Math getters keep their observable order", () => {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "math-getters-"));
   const source = path.join(dir, "entry.mjs");
   const host = path.join(dir, "preload.mjs");
@@ -65,7 +67,7 @@ test("an unreplaced Math can have writable method getters with observable orderi
     }`
   );
   assert.equal(observeModule(source, host).output, "max min ");
-  const { verdict, out } = run(standard, 1, "worker.mjs", 1, source);
+  const { verdict, out } = run([], 1, "worker.mjs", 1, source);
   assert.equal(verdict.status, "rejected");
   assert.equal(existsSync(out), false);
 });
@@ -74,7 +76,16 @@ test("a shadowed Math binding cannot use evidence about the global Math", () => 
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "shadowed-math-"));
   const source = path.join(dir, "entry.mjs");
   writeFileSync(source, "const Math = {get min() { console.log('get'); }}; var x = Math.min; export {x};");
-  const { verdict, out } = run(["--host-promise", "native-math-min"], 1, "worker.mjs", 1, source);
+  const { verdict, out } = run(standard, 1, "worker.mjs", 1, source);
+  assert.equal(verdict.status, "rejected");
+  assert.equal(existsSync(out), false);
+});
+
+test("ecmascript refuses to hoist a Math.min read across a write through an alias", () => {
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "math-alias-write-"));
+  const source = path.join(dir, "entry.mjs");
+  writeFileSync(source, "const alias = Math; alias.min = () => 7; var saved = Math.min; export {saved};");
+  const { verdict, out } = run(standard, 2, "saved.mjs", 1, source);
   assert.equal(verdict.status, "rejected");
   assert.equal(existsSync(out), false);
 });

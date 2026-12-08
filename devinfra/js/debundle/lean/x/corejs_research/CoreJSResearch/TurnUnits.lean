@@ -1,8 +1,12 @@
-import CoreJSResearch.CallTurn
-import EsmSplit.CoreJS.Eval
-import CoreJSResearch.PrimitiveAwait
-import EsmSplit.CoreJS.Scope
-import EsmSplit.CoreJS.Schedule
+module
+
+public import CoreJSResearch.CallTurn
+public import EsmSplit.CoreJS.Eval
+public import CoreJSResearch.PrimitiveAwait
+public import EsmSplit.CoreJS.Scope
+public import EsmSplit.CoreJS.Schedule
+
+@[expose] public section
 
 namespace CoreJS
 
@@ -51,7 +55,7 @@ structure Cut where
   closed : Env
   lowered : DeferredAwait
 
-private def bindClosure (id : Nat) (lowered : DeferredAwait) (addr : Addr) : M W (Name × Cut) := do
+def bindClosure (id : Nat) (lowered : DeferredAwait) (addr : Addr) : M W (Name × Cut) := do
   unless addr.region == id + 1 do
     unknown "model: async closure allocated outside its original region"
   let some (.closure actual closed _) :=
@@ -60,7 +64,7 @@ private def bindClosure (id : Nat) (lowered : DeferredAwait) (addr : Addr) : M W
     unknown "model: the linked closure differs from the lowered await"
   return (lowered.parts.scope.name, ⟨addr, closed, lowered⟩)
 
-private def bindCut (id : Nat) (lowered : DeferredAwait) (units : List LinkedUnit) :
+def bindCut (id : Nat) (lowered : DeferredAwait) (units : List LinkedUnit) :
     M W (Name × Cut) := do
   let name := lowered.parts.scope.name
   let some unit := units.find? (·.id == id) | unknown "model: missing async declaration ordinal"
@@ -80,13 +84,13 @@ def bindCuts (units : List LinkedUnit) (parts : List (Nat × DeferredAwait)) :
 /-- The staged operand supports a member read through the shared turn
 rule. The callback sees the getter's complete returned turn; only ordinary
 callees are admitted here, so a deferred nested suspension still refuses. -/
-private def operandTurn (env : Env) : Nat → Expr → TurnM W Val
+def operandTurn (env : Env) : Nat → Expr → TurnM W Val
   | n + 1, .get receiver key =>
     readProperty (getPropWith TurnM.lift (callFnTurn n)) (TurnM.lift (evalExpr n env receiver))
       (TurnM.lift (evalExpr n env key))
   | fuel, expr => TurnM.lift (evalExpr fuel env expr)
 
-private def prefixOf (parts : AwaitBody) (closed : Env) (receiver : Val) (args : List Val)
+def prefixOf (parts : AwaitBody) (closed : Env) (receiver : Val) (args : List Val)
     (resultBinding : Option Name) (fuel : Nat) : TurnM W Prefix := do
   let env ← TurnM.lift (enterFunction parts.scope closed receiver args)
   match ← TurnM.lift (execStmts fuel env parts.before) with
@@ -116,7 +120,7 @@ def invokeAwait (parts : AwaitBody) (closed : Env) (receiver : Val) (args : List
 /-- At the staged boundary the verified ordinal and address choose a cut.
 Ordinary call dispatch still reads the actual closure; only that deferred
 async body may run the authenticated suspension rule. -/
-private def invokeCut (fuel : Nat) (cut : Cut) (args : List Val) : TurnM W Val :=
+def invokeCut (fuel : Nat) (cut : Cut) (args : List Val) : TurnM W Val :=
   dispatchCallWithDeferred TurnM.lift
     (fun f closed receiver argv =>
       TurnM.lift (runLocalCall (execStmts (fuel - 1)) f closed receiver argv))
@@ -127,15 +131,15 @@ private def invokeCut (fuel : Nat) (cut : Cut) (args : List Val) : TurnM W Val :
     (fun code cells told => TurnM.lift (converse (fuel - 1) code cells told)) (.obj cut.callee)
     .undef args
 
-private def ordinary (fuel : Nat) (unit : LinkedUnit) (turn : Turn W) : TurnResult W Unit :=
+def ordinary (fuel : Nat) (unit : LinkedUnit) (turn : Turn W) : TurnResult W Unit :=
   TurnResult.andThen (runUnit fuel unit.env unit.id unit.stmt) turn (fun _ next => .ok () next)
 
-private def directCall? : Stmt → Option (Option Name × Name × List Expr)
+def directCall? : Stmt → Option (Option Name × Name × List Expr)
   | .decl .const name (.call (.var callee) args) => some (some name, callee, args)
   | .expr (.call (.var callee) args) => some (none, callee, args)
   | _ => none
 
-private def finishDirect (env : Env) (target : Option Name) (promise : Val) : M W Unit := do
+def finishDirect (env : Env) (target : Option Name) (promise : Val) : M W Unit := do
   if let some dest := target then
     initVar env dest promise
   modifyState fun s => { s with region := 0 }
@@ -169,7 +173,7 @@ def runUnitsWithCuts (cuts : List (Name × Cut)) (fuel : Nat) : List LinkedUnit 
     | .fuel => .fuel
     | .violated promise => .violated promise
 
-private theorem find_same {us vs : List LinkedUnit} (units : SameUnits us vs) (id : Nat) :
+theorem find_same {us vs : List LinkedUnit} (units : SameUnits us vs) (id : Nat) :
     match us.find? (·.id == id), vs.find? (·.id == id) with
     | none, none => True
     | some u, some v => SameUnit u v
@@ -182,7 +186,7 @@ private theorem find_same {us vs : List LinkedUnit} (units : SameUnits us vs) (i
     · simp only [selected]; exact same
     · simp only [selected]; exact ih
 
-private theorem bindCut_same {us vs : List LinkedUnit} (units : SameUnits us vs) (id : Nat)
+theorem bindCut_same {us vs : List LinkedUnit} (units : SameUnits us vs) (id : Nat)
     (part : DeferredAwait) : (bindCut id part us : M W (Name × Cut)) = bindCut id part vs := by
   have h := find_same units id
   unfold bindCut
@@ -207,7 +211,7 @@ private theorem bindCut_same {us vs : List LinkedUnit} (units : SameUnits us vs)
       · funext s
         simp [ok, M.bind_apply, unknown]
 
-private theorem bindCuts_same {us vs : List LinkedUnit} (units : SameUnits us vs)
+theorem bindCuts_same {us vs : List LinkedUnit} (units : SameUnits us vs)
     (parts : List (Nat × DeferredAwait)) :
     (bindCuts us parts : M W (List (Name × Cut))) = bindCuts vs parts := by
   have eq :
@@ -218,7 +222,7 @@ private theorem bindCuts_same {us vs : List LinkedUnit} (units : SameUnits us vs
   unfold bindCuts
   exact congrArg (fun f => parts.mapM f) eq
 
-private theorem directCall_uses {stmt : Stmt} {target : Option Name} {name : Name}
+theorem directCall_uses {stmt : Stmt} {target : Option Name} {name : Name}
     {args : List Expr} (call : directCall? stmt = some (target, name, args)) :
     name ∈ stmt.free ∧
       (∀ x ∈ freeExprs args, x ∈ stmt.free) ∧ (∀ dest ∈ target, dest ∈ stmt.free) := by
@@ -226,7 +230,7 @@ private theorem directCall_uses {stmt : Stmt} {target : Option Name} {name : Nam
   split at call <;> try contradiction
   all_goals cases call <;> simp [Stmt.free, Expr.free] <;> grind
 
-private theorem runUnitWithCuts_same (cuts : List (Name × Cut)) (fuel : Nat) {u v : LinkedUnit}
+theorem runUnitWithCuts_same (cuts : List (Name × Cut)) (fuel : Nat) {u v : LinkedUnit}
     (unit : SameUnit u v) (turn : Turn W) :
     runUnitWithCuts cuts fuel u turn = runUnitWithCuts cuts fuel v turn := by
   obtain ⟨id, stmt, env⟩ := u
@@ -267,7 +271,7 @@ private theorem runUnitWithCuts_same (cuts : List (Name × Cut)) (fuel : Nat) {u
             rw [initVar_agree (bindings.vars _ (usesDest dest (by simp))) promise]
         simp only [cut, read, argv, base, write]
 
-private theorem runUnitsWithCuts_same (cuts : List (Name × Cut)) (fuel : Nat)
+theorem runUnitsWithCuts_same (cuts : List (Name × Cut)) (fuel : Nat)
     {us vs : List LinkedUnit} (units : SameUnits us vs) (turn : Turn W) :
     runUnitsWithCuts cuts fuel us turn = runUnitsWithCuts cuts fuel vs turn := by
   induction units generalizing turn with

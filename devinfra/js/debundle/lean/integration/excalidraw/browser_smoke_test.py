@@ -202,7 +202,7 @@ async def smoke(
                         toBlob: 'toBlob' in HTMLCanvasElement.prototype,
                     },
                 };
-                const nativeStatics = [[Math, ['clz32', 'floor', 'log', 'max', 'min', 'random', 'round']],
+                const nativeStatics = [[Object, ['setPrototypeOf']], [Math, ['clz32', 'floor', 'log', 'max', 'min', 'random', 'round']],
                     [String, ['fromCharCode']]].flatMap(([owner, keys]) => keys.map(key => {
                         const descriptor = Object.getOwnPropertyDescriptor(owner, key);
                         if (typeof descriptor?.value !== 'function' || !descriptor.writable ||

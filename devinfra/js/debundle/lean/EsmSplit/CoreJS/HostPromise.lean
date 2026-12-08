@@ -1,7 +1,11 @@
-import EsmSplit.CoreJS.ECMAScriptPremises
-import EsmSplit.CoreJS.WindowPremises
-import EsmSplit.CoreJS.StableIntrinsic
-import EsmSplit.CoreJS.ThrowEquivalent
+module
+
+public import EsmSplit.CoreJS.ECMAScriptPremises
+public import EsmSplit.CoreJS.WindowPremises
+public import EsmSplit.CoreJS.StableIntrinsic
+public import EsmSplit.CoreJS.ThrowEquivalent
+
+@[expose] public section
 
 /-!
 # Host promises
@@ -62,14 +66,14 @@ def Satisfied : HostPromise → World → Prop
     (.str key, (.objectPrototypeOwnAbsent key : HostPromise).id) ∈ w.absentRootKeys
 /-- Evidence is a projection from one table of observations; checker rules
 and the executable replay therefore agree on each stable binding read. -/
-private abbrev Evidence (facts : HostPremises) (P : World → Prop) :=
+abbrev Evidence (facts : HostPremises) (P : World → Prop) :=
   PLift (∀ w, facts.Satisfied w → P w)
 
-private def readEvidence (facts : HostPremises) (r : HostRef) (v : HostValue) :
+def readEvidence (facts : HostPremises) (r : HostRef) (v : HostValue) :
     Option (Evidence facts (fun w => w.StableRead r v)) :=
   if found : facts.refs.lookup r = some v then some ⟨fun _ h => h.2.1 r v found⟩ else none
 
-private def observationEvidence (facts : HostPremises) :
+def observationEvidence (facts : HostPremises) :
     (p : HostPromise) → Option (Evidence facts p.Satisfied)
   | .observations _ required =>
     if included : facts.covers required then some ⟨fun _ h => h.of_covers included⟩ else none
@@ -83,7 +87,8 @@ private def observationEvidence (facts : HostPremises) :
   | .importMetaAbsent k => readEvidence facts (.importMeta k) .undef
   | .nativeArrayIteration | .objectPrototypeOwnAbsent _ => none
 
-private def methodPromises : List HostPromise := [.intrinsic .objectFreeze, .intrinsic .objectDefineProperty]
+def methodPromises : List HostPromise :=
+  [.intrinsic .objectFreeze, .intrinsic .objectDefineProperty, .intrinsic .objectDefineProperties, .intrinsic .mathMin]
 
 /-- The named facts consumed by existing initializer rules. Project them
 only when the selected observations actually establish them. -/
@@ -172,7 +177,7 @@ def reads : HostPromise → List (HostRef × HostValue)
   | .unreplacedBinding name identity => [(.binding name, .identity identity)]
   | .nativeArrayIteration | .objectPrototypeOwnAbsent _ => []
 
-private def omitReads (written : List HostRef) (p : HostPromise) :
+def omitReads (written : List HostRef) (p : HostPromise) :
     Option ((q : HostPromise) ×' (∀ w, p.Satisfied w → q.Satisfied w)) :=
   if !p.reads.any (fun (r, _) => written.contains r) then some ⟨p, fun _ h => h⟩
   else match p with
@@ -246,11 +251,11 @@ namespace HostPromises
 def given (a : HostPromises) : List HostPromise :=
   a.entries.filterMap fun (p, by_) => if by_.isNone then some p else none
 
-private def source : Option String → String
+def source : Option String → String
   | none => "given"
   | some by_ => s!"implied by `{by_}`"
 
-private def insert (a : HostPromises) (p : HostPromise) (impliedBy : Option String) :
+def insert (a : HostPromises) (p : HostPromise) (impliedBy : Option String) :
     Except String HostPromises := do
   if let some (_, by_) := a.entries.find? (·.1.id == p.id) then
     throw s!"host promise `{p.id}` is given twice (already {source by_})"
@@ -302,3 +307,5 @@ theorem ScheduleEquivalent.mono {level : Guarantee} {worlds worlds' : World → 
 end LinkedBehavior
 
 end CoreJS
+
+end

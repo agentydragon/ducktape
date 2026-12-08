@@ -762,6 +762,7 @@ js_test(
     data = [
         "fixtures/host_profile/consumer.mjs",
         "fixtures/host_profile/entry.mjs",
+        "host_promise_expectations.mjs",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
     ],
@@ -808,6 +809,7 @@ js_test(
     data = [
         "fixtures/import_meta_env/consumer.mjs",
         "fixtures/import_meta_env/entry.mjs",
+        "host_promise_expectations.mjs",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
     ],
@@ -939,18 +941,16 @@ filegroup(
 )
 
 js_test(
-    name = "placement_input_test",
+    name = "authored_spec_test",
     data = [
-        "fixtures/resolved/placement.json",
         "fixtures/resolved/source/main.js",
         ":operations_resolved_test",
         ":resolved_spec",
         "//devinfra/js/debundle/lean:operations_with_node",
     ],
-    entry_point = "placement_input_test.mjs",
+    entry_point = "authored_spec_test.mjs",
     env = {
         "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations_with_node)",
-        "PLACEMENT": "$(rootpath fixtures/resolved/placement.json)",
     },
 )
 
@@ -1107,11 +1107,13 @@ lean_library(
     name = "operations_selector_spec",
     testonly = False,
     srcs = ["Operations/SelectorSpec.lean"],
+    module_system = True,
 )
 
 executable_test(
     name = "operations_selector_spec_test",
     src = "Operations/SelectorSpecTest.lean",
+    module_system = True,
     deps = [":operations_selector_spec"],
 )
 
@@ -1203,6 +1205,7 @@ lean_library(
     name = "operations_reference",
     testonly = False,
     srcs = ["Operations/Reference.lean"],
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_link_world",

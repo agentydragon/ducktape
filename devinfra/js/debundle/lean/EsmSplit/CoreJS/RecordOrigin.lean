@@ -59,7 +59,7 @@ private theorem add_fresh {s t : State W} (ho : s.objAt a = some (record xs))
     (fresh : k ∉ xs.map Prod.fst) (h : createData a k v s = .ok () t) :
     t.objAt a = some (record (xs ++ [(k, v)])) ∧ KeepsOtherObjects a s t := by
   obtain ⟨hl, ha⟩ := fresh_key fresh
-  have hg : getObj a s = .ok (record xs) s := by simp [getObj, ho]
+  have hg : getObj a s = .ok (record xs) s := by simp [getObj, ho, record]
   unfold createData defineOwn at h
   rw [bind_of_ok hg] at h
   simp [record, hl, ownIndexWrite, defineOwnProps, applyDesc] at h
@@ -208,7 +208,7 @@ theorem literalRecord_origin (fs : List (String × Expr)) (fresh : (fs.map Prod.
     ∃ a o,
       v = .obj a ∧ a.region = s.region ∧
       s.objAt a = none ∧
-      t.objAt a = some o ∧ o.proto = some objectProto ∧ o.integerView = none ∧
+      t.objAt a = some o ∧ o.proto = some objectProto ∧ o.integerView = none ∧ o.proxy = none ∧
       (∀ k, k ∉ fs.map Prod.fst → o.props.lookup (.str k) = none) ∧
         ∀ k e, (k, e) ∈ fs → ∃ value,
           o.props.lookup (.str k) = some (.data value true true true) ∧ FieldEvaluation env e a s t value := by
@@ -221,7 +221,7 @@ theorem literalRecord_origin (fs : List (String × Expr)) (fresh : (fs.map Prod.
     cases result
     obtain ⟨ys, keys, complete, _, evaluated⟩ :=
       fields_origin n env fs [] (alloc_ok allocates).2 (alloc_ok allocates).1 (alloc_objAt allocates) fresh (by simp) allocs fields
-    refine ⟨a, record ys, rfl, alloc_region allocates, (alloc_ok allocates).1, by simpa using complete, rfl, rfl, ?_, ?_⟩
+    refine ⟨a, record ys, rfl, alloc_region allocates, (alloc_ok allocates).1, by simpa using complete, rfl, rfl, rfl, ?_, ?_⟩
     · intro k missing
       exact (fresh_key (keys.symm ▸ missing)).1
     intro k e mem
@@ -280,13 +280,13 @@ theorem FieldEvaluation.origin {base t s : State W} (h : FieldEvaluation env e a
 so the next own-data lookup can apply this theorem again. -/
 theorem ValueOrigin.recordFields {s : State W} (fs : List (String × Expr))
     (distinct : (fs.map Prod.fst).Nodup) (origin : ValueOrigin s (.obj (fs.map property)) v) :
-    ∃ a o, v = .obj a ∧ s.objAt a = some o ∧
+    ∃ a o, v = .obj a ∧ s.objAt a = some o ∧ o.proxy = none ∧
       ∀ k e, (k, e) ∈ fs → ∃ x, o.props.lookup (.str k) = some (.data x true true true) ∧
         ValueOrigin s e x := by
   obtain ⟨allocs, n, env, start, mid, run, keeps⟩ := origin
   have localValues := property_allocs allocs
-  obtain ⟨a, o, rfl, _, fresh, atObj, _, _, _, fields⟩ := literalRecord_origin fs distinct localValues run
-  refine ⟨a, o, rfl, keeps a o fresh atObj, ?_⟩
+  obtain ⟨a, o, rfl, _, fresh, atObj, _, _, ordinary, _, fields⟩ := literalRecord_origin fs distinct localValues run
+  refine ⟨a, o, rfl, keeps a o fresh atObj, ordinary, ?_⟩
   intro k e member
   obtain ⟨x, descriptor, history⟩ := fields k e member
   exact ⟨x, descriptor, history.origin (localValues _ member) keeps⟩
