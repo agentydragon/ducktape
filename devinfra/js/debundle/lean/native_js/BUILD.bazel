@@ -34,6 +34,7 @@ lean_library(
 lean_library(
     name = "lexer",
     srcs = ["NativeJs/Lexer.lean"],
+    visibility = ["//devinfra/js/debundle/lean:__pkg__"],
     deps = [
         ":regexp",
         ":unicode",
