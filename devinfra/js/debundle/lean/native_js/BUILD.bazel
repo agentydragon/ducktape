@@ -89,6 +89,7 @@ executable_test(
 lean_library(
     name = "input",
     srcs = ["NativeJs/Input.lean"],
+    module_system = True,
     visibility = [
         "//devinfra/js/debundle/lean:__pkg__",
         "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
@@ -105,6 +106,7 @@ lean_library(
 lean_library(
     name = "constructor_sites",
     srcs = ["NativeJs/ConstructorSites.lean"],
+    module_system = True,
     visibility = [
         "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
         "//devinfra/js/debundle/lean/operations:__pkg__",
@@ -119,6 +121,7 @@ lean_library(
 lean_library(
     name = "main",
     srcs = ["NativeJs/Main.lean"],
+    module_system = True,
     deps = [
         ":constructor_sites",
         ":input",
