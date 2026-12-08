@@ -892,7 +892,10 @@ canonical `module` paths, plus optional `bindings` and
 `anonymous_statements` arrays. Omitting either array keeps every claim of that
 kind for the module. The CLI resolves and validates the complete authored
 placement before filtering to the selected claims; unknown modules or claim
-names refuse the run. A `placements` field is accepted only when it is empty.
+names refuse the run. The selected view drops import requests for generated
+modules that have no selected units. It preserves original chunk requests and
+the relative order of surviving imports. A `placements` field is accepted
+only when it is empty.
 
 Alternatively, the CLI can take the Rust selector resolver's ownership export
 ([format](../../docs/selector_resolution.md#exporting-resolved-ownership)):
