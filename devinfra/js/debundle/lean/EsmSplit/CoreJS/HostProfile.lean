@@ -92,16 +92,16 @@ def opaqueBinding (profile : HostProfile) (name : String) : Bool :=
 def bindingIdentity (profile : HostProfile) (name : String) : Option String := do
   if profile == .ecmascript then
     if name == "Symbol" then
-      return "intrinsic.Symbol"
+      return IntrinsicName.symbol
     guard (name == "Object")
-    return "intrinsic.Object"
+    return IntrinsicName.object
   guard (profile == .browserPage)
   if aliases.contains name then
     return "window"
   if name == "Array" then
-    return "intrinsic.Array"
+    return IntrinsicName.array
   if name == "Symbol" then
-    return "intrinsic.Symbol"
+    return IntrinsicName.symbol
   guard (BrowserGlobals.functions.contains name || BrowserGlobals.objects.contains name)
   return "window." ++ name
 
@@ -123,7 +123,7 @@ def identity (profile : HostProfile) : HostRef → Option String
   | .property "window" name => do
     guard (profile == .browserPage)
     profile.bindingIdentity name
-  | .property "intrinsic.Array" key => do
+  | .property IntrinsicName.array key => do
     guard (profile == .browserPage)
     if key == "from" then
       return "intrinsic.Array.from"
@@ -161,6 +161,11 @@ structure HostPremises where
 
 namespace HostPremises
 
+def bindings (rows : List (String × String)) : List (HostRef × HostValue) :=
+  rows.map fun (n,id) => (.binding n, .identity id)
+
+def sameNames (names : List String) := names.map fun n => (n,n)
+
 def assumptions (p : HostPremises) : List String :=
   (p.typeofBindings.map fun (name, value) =>
       s!"typeof {name} is {value} without observable effects throughout initialization") ++
@@ -179,9 +184,9 @@ def assumptions (p : HostPremises) : List String :=
             if (WellKnownSymbol.ofMember? k).any (fun (sym : WellKnownSymbol) => sym.description == id) then s!"the well-known {k} symbol"
             else s!"the stable host reference {id}"
           | _ => match id with
-            | "intrinsic.Array" => "the intrinsic Array constructor"
+            | IntrinsicName.array => "the intrinsic Array constructor"
             | "intrinsic.Array.from" => "the intrinsic Array.from function"
-            | "intrinsic.Symbol" => "the intrinsic Symbol function"
+            | IntrinsicName.symbol => "the intrinsic Symbol function"
             | "window" => "the same page object"
             | _ => s!"the stable host reference {id}"
       s!"{read} returns {result} without observable effects throughout initialization")

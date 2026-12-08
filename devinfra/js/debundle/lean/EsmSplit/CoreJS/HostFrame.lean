@@ -251,7 +251,7 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
     (safe : ∀ v ∈ args, SafeVal A v) :
     ReachFrame G r R cells A (SafeVal A) (hostCall name this args : M W Val) := by
   unfold hostCall
-  by_cases isThrowTypeError : name == "%ThrowTypeError%"
+  by_cases isThrowTypeError : name == IntrinsicName.throwTypeError
   · rw [ite_eq_left isThrowTypeError]
     exact
       ⟨fun _ _ _ _ _ => rfl, fun s _ _ => Preserves.refl r R s, fun _ hs _ =>

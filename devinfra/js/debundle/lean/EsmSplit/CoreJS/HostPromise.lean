@@ -1,3 +1,5 @@
+import EsmSplit.CoreJS.ECMAScriptPremises
+import EsmSplit.CoreJS.WindowPremises
 import EsmSplit.CoreJS.StableIntrinsic
 import EsmSplit.CoreJS.ThrowEquivalent
 
@@ -205,58 +207,9 @@ def admitObservations {facts : HostPremises} {w : World} (h : facts.Satisfied w)
       · exact first
       · exact rest q member⟩
 
-private def bindings (rows : List (String × String)) : List (HostRef × HostValue) :=
-  rows.map fun (n,id) => (.binding n, .identity id)
+def ecmascriptStartup := HostPromise.observations "ecmascript-startup" HostPremises.ecmascriptStartup
 
-private def sameNames (names : List String) := names.map fun n => (n,n)
-
-private def methods (owner : String) (keys : List String) : List (HostRef × HostValue) :=
-  keys.map fun k => (.property owner k, .identity s!"{owner}.{k}")
-
-/-- Additional observations in an unreplaced ECMAScript realm. The Symbol,
-Math and collection binding reads already come from `standard-globals`. -/
-def ecmascriptStartup : HostPromise := Id.run do
-  let arrays := ["Uint8Array", "Uint16Array", "Int32Array", "Uint32Array"]
-  let types := fun (names : List String) => names.map fun n => (n, "function")
-  return .observations "ecmascript-startup" {
-    typeofIdentities := types (["Proxy", "%Error%", "%Promise%",
-      "Array.prototype.at", "Math.clz32", "intrinsic.Object.is", "intrinsic.Object.assign",
-      "Error.isError", "Error.prototype.toString"] ++ arrays)
-    refs := bindings ([("Object", "intrinsic.Object"), ("Array", "intrinsic.Array"), ("RegExp", "intrinsic.RegExp"),
-      ("Error", "%Error%"), ("Promise", "%Promise%")] ++ sameNames
-      (["Date", "String", "Number", "Proxy", "parseInt", "encodeURIComponent"] ++ arrays)) ++
-      methods "intrinsic.Object" ["assign", "create", "defineProperty", "is", "getOwnPropertyDescriptor",
-        "getOwnPropertyNames", "getPrototypeOf", "keys", "values", "prototype"] ++
-      methods "intrinsic.Array" ["isArray", "prototype"] ++
-      methods "Symbol" ["replace", "split", "isConcatSpreadable"] ++ methods "Date" ["now"] ++ methods "Math" ["clz32"] ++
-      [(.property "Math" "LN2", .number 0x3fe62e42fefa39ef),
-       (.property "String.fromCharCode" "apply", .identity "Function.prototype.apply"),
-       (.property "intrinsic.Object.assign" "apply", .identity "Function.prototype.apply"),
-       (.property "Object.prototype.hasOwnProperty" "call", .identity "Function.prototype.call")] }
-
-/-- Selected Web APIs in a Window deployment. Optional capabilities such as
-Worker and clipboard availability still require separate deployment evidence. -/
-def windowStartup : HostPromise := Id.run do
-  let functions := ["reportError", "setTimeout", "clearTimeout", "queueMicrotask", "MessageChannel",
-    "AbortController", "requestAnimationFrame", "HTMLCanvasElement"]
-  let objects := ["document", "location", "navigator", "performance"]
-  let aliases := HostProfile.aliases.map fun n => (n, "window")
-  let globals := aliases ++ sameNames (objects ++ functions) ++ [("DOMException", "%DOMException%")]
-  let windowMembers := aliases ++ sameNames ["document", "location", "navigator", "queueMicrotask",
-    "AbortController", "requestAnimationFrame"] ++ [("DOMException", "%DOMException%"), ("Object", "intrinsic.Object"),
-    ("Error", "%Error%"), ("Promise", "%Promise%")]
-  let typed := fun (t : String) (names : List String) => names.map fun n => (n,t)
-  return .observations "window-startup" {
-    typeofIdentities := typed "object" ("window" :: objects) ++ typed "function" (functions ++ ["%DOMException%",
-      "Performance.prototype.now", "get DOMException.prototype.code", "get DOMException.prototype.name",
-      "get DOMException.prototype.message"])
-    refs := bindings globals ++ (windowMembers.map fun (k,id) => (.property "window" k, .identity id)) ++
-      [(.property "document" "getElementById", .identity "Document.prototype.getElementById"),
-       (.property "document" "nodeType", .number 0x4022000000000000),
-       (.property "performance" "now", .identity "Performance.prototype.now"),
-       (.property "HTMLCanvasElement" "prototype", .identity "HTMLCanvasElement.prototype")] ++
-      (["window", "document"].flatMap fun owner => ["addEventListener", "removeEventListener"].map fun k =>
-        (.property owner k, .identity s!"EventTarget.prototype.{k}")) }
+def windowStartup := HostPromise.observations "window-startup" HostPremises.windowStartup
 
 /-- The CLI's fixed promise names. Key-specific promises are parsed by `ofId`. -/
 def catalog : List HostPromise :=
@@ -308,7 +261,7 @@ private def insert (a : HostPromises) (p : HostPromise) (impliedBy : Option Stri
   let tables := entries.filterMap fun | (.observations _ facts, _) => some facts | _ => none
   let identities := tables.flatMap (·.typeofIdentities)
   for (id,t) in identities do
-    if (intrinsicType? id).any (· != t) then
+    if (intrinsicType? id).any (·.text != t) then
       throw s!"host promise `{p.id}` contradicts the intrinsic type of {id}"
   let globals := tables.flatMap (·.typeofBindings)
   for (q,_) in entries do

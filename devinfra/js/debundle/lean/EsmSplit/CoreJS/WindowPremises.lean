@@ -1,0 +1,29 @@
+import EsmSplit.CoreJS.HostProfile
+
+namespace CoreJS.HostPremises
+
+/-- Selected Web APIs in a Window deployment. Optional capabilities such as
+Worker and clipboard availability still require separate deployment evidence. -/
+def windowStartup : HostPremises := Id.run do
+  let functions := ["reportError", "setTimeout", "clearTimeout", "queueMicrotask", "MessageChannel",
+    "AbortController", "requestAnimationFrame", "HTMLCanvasElement"]
+  let objects := ["document", "location", "navigator", "performance"]
+  let aliases := HostProfile.aliases.map fun n => (n, "window")
+  let globals := aliases ++ sameNames (objects ++ functions) ++ [("DOMException", "%DOMException%")]
+  let windowMembers := aliases ++ sameNames ["document", "location", "navigator", "queueMicrotask",
+    "AbortController", "requestAnimationFrame"] ++ [("DOMException", "%DOMException%"), ("Object", IntrinsicName.object),
+    ("Error", "%Error%"), ("Promise", "%Promise%")]
+  let typed := fun (t : TypeofTag) (names : List String) => names.map fun n => (n,t.text)
+  return {
+    typeofIdentities := typed .object ("window" :: objects) ++ typed .function (functions ++ ["%DOMException%",
+      "Performance.prototype.now", "get DOMException.prototype.code", "get DOMException.prototype.name",
+      "get DOMException.prototype.message"])
+    refs := bindings globals ++ (windowMembers.map fun (k,id) => (.property "window" k, .identity id)) ++
+      [(.property "document" "getElementById", .identity "Document.prototype.getElementById"),
+       (.property "document" "nodeType", .number 0x4022000000000000),
+       (.property "performance" "now", .identity "Performance.prototype.now"),
+       (.property "HTMLCanvasElement" "prototype", .identity "HTMLCanvasElement.prototype")] ++
+      (["window", "document"].flatMap fun owner => ["addEventListener", "removeEventListener"].map fun k =>
+        (.property owner k, .identity s!"EventTarget.prototype.{k}")) }
+
+end CoreJS.HostPremises

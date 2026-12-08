@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.IntrinsicName
 public import EsmSplit.CoreJS.Number
 public import EsmSplit.CoreJS.RegExp
 
@@ -1456,25 +1457,25 @@ def hostCallRemaining (name : String) (this : Val) (args : List Val) : M W Val :
 /-- A call of the host function `name`: CoreJS handles the modeled intrinsics and dispatches other supported
 functions to the world's step. -/
 def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
-  if name == "%ThrowTypeError%" then throwErr .type "strict arguments callee"
-  else if name == "intrinsic.Symbol" then symbolCreate (args.headD .undef)
-  else if name == "intrinsic.Symbol.for" then symbolFor (args.headD .undef)
-  else if name == "intrinsic.Symbol.keyFor" then symbolKeyFor (args.headD .undef)
-  else if name == "intrinsic.Array" then constructArray args
-  else if name == "intrinsic.Array.isArray" then arrayIsArray (args.headD .undef)
-  else if name == "intrinsic.RegExp" then constructRegExp args
-  else if name == "intrinsic.Object.freeze" then objectFreeze (args.headD .undef)
+  if name == IntrinsicName.throwTypeError then throwErr .type "strict arguments callee"
+  else if name == IntrinsicName.symbol then symbolCreate (args.headD .undef)
+  else if name == IntrinsicName.symbolFor then symbolFor (args.headD .undef)
+  else if name == IntrinsicName.symbolKeyFor then symbolKeyFor (args.headD .undef)
+  else if name == IntrinsicName.array then constructArray args
+  else if name == IntrinsicName.arrayIsArray then arrayIsArray (args.headD .undef)
+  else if name == IntrinsicName.regExp then constructRegExp args
+  else if name == IntrinsicName.objectFreeze then objectFreeze (args.headD .undef)
   else hostCallRemaining name this args
 
 /-- Does `hostCall` answer this call itself? A call of any other host value is a conversation with the world
 (`Told.host`). -/
 def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val) : Bool :=
-  name == "%ThrowTypeError%" || name == "intrinsic.Symbol" ||
-    name == "intrinsic.Symbol.for" || name == "intrinsic.Symbol.keyFor" ||
-    name == "intrinsic.Array" ||
-    (name == "intrinsic.Array.isArray" && !(args.headD .undef matches .host _)) ||
-    name == "intrinsic.RegExp" ||
-    (name == "intrinsic.Object.freeze" && !(args.headD .undef matches .host _ | .error ..)) ||
+  name == IntrinsicName.throwTypeError || name == IntrinsicName.symbol ||
+    name == IntrinsicName.symbolFor || name == IntrinsicName.symbolKeyFor ||
+    name == IntrinsicName.array ||
+    (name == IntrinsicName.arrayIsArray && !(args.headD .undef matches .host _)) ||
+    name == IntrinsicName.regExp ||
+    (name == IntrinsicName.objectFreeze && !(args.headD .undef matches .host _ | .error ..)) ||
     (name == "Set.prototype.add" && !(this matches .host _) && (args.headD .undef).primitive?.isSome) ||
     (["Set.prototype.has", "get Set.prototype.size", "Map.prototype.get", "Map.prototype.set"].contains name &&
       !(this matches .host _)) ||
@@ -1485,29 +1486,43 @@ def isCallable (s : State W) : Val → Bool
   | .obj a => ((s.objAt a).bind (·.code)).isSome
   | _ => false
 
+/-- ECMAScript typeof result spellings. Worlds still exchange JS strings. -/
+inductive TypeofTag where
+  | undefined | object | boolean | number | string | symbol | function | bigint
+
+def TypeofTag.text : TypeofTag → String
+  | .undefined => "undefined"
+  | .object => "object"
+  | .boolean => "boolean"
+  | .number => "number"
+  | .string => "string"
+  | .symbol => "symbol"
+  | .function => "function"
+  | .bigint => "bigint"
+
 /-- Type of a known intrinsic identity, independent of which binding or
 property produced it. Opaque identities still require a world observation. -/
-def intrinsicType? : String → Option String
-  | "intrinsic.Symbol" | "intrinsic.Symbol.for" | "intrinsic.Symbol.keyFor"
-  | "intrinsic.Array" | "intrinsic.Array.isArray" | "intrinsic.RegExp"
-  | "intrinsic.Object" | "intrinsic.Object.freeze" | "%ThrowTypeError%" => some "function"
-  | "Math" => some "object"
-  | id => (CollectionKind.ofIdentity? id).map fun _ => "function"
+def intrinsicType? : String → Option TypeofTag
+  | IntrinsicName.symbol | IntrinsicName.symbolFor | IntrinsicName.symbolKeyFor
+  | IntrinsicName.array | IntrinsicName.arrayIsArray | IntrinsicName.regExp
+  | IntrinsicName.object | IntrinsicName.objectFreeze | IntrinsicName.throwTypeError => some .function
+  | IntrinsicName.math => some .object
+  | id => (CollectionKind.ofIdentity? id).map fun _ => .function
 
 def HostValue.typeof? (hostTypeof : String → Option String) : HostValue → Option String
-  | .identity id => (intrinsicType? id).orElse fun _ => hostTypeof id
-  | .number _ => some "number"
-  | .undef => some "undefined"
+  | .identity id => ((intrinsicType? id).map TypeofTag.text).orElse fun _ => hostTypeof id
+  | .number _ => some TypeofTag.number.text
+  | .undef => some TypeofTag.undefined.text
 
 def typeOf (s : State W) : Val → Except Abort String
-  | .undef => pure "undefined"
-  | .null => pure "object"
-  | .bool _ => pure "boolean"
-  | .num _ => pure "number"
-  | .str _ => pure "string"
-  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => pure "symbol"
-  | .obj a => pure (if isCallable s (.obj a) then "function" else "object")
-  | .error .. => pure "object"
+  | .undef => pure TypeofTag.undefined.text
+  | .null => pure TypeofTag.object.text
+  | .bool _ => pure TypeofTag.boolean.text
+  | .num _ => pure TypeofTag.number.text
+  | .str _ => pure TypeofTag.string.text
+  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => pure TypeofTag.symbol.text
+  | .obj a => pure (if isCallable s (.obj a) then TypeofTag.function.text else TypeofTag.object.text)
+  | .error .. => pure TypeofTag.object.text
   | .host name =>
     match (HostValue.identity name).typeof? W.hostTypeof with
     | some t => pure t
@@ -1787,9 +1802,9 @@ def constructEmptyWeakMap (iterable : Val) : M W Val := do
 target. `%Array%.prototype` and the collection constructors' `prototype`
 properties are fixed; a different new target goes to the world. -/
 def constructHost (other : M W Val) (name : String) (newTarget : Val) (args : List Val) : M W Val :=
-  if name == "intrinsic.Array" && newTarget == .host "intrinsic.Array" then
+  if name == IntrinsicName.array && newTarget == .host IntrinsicName.array then
     constructArray args
-  else if name == "intrinsic.RegExp" && newTarget == .host "intrinsic.RegExp" then
+  else if name == IntrinsicName.regExp && newTarget == .host IntrinsicName.regExp then
     constructRegExp args
   else
     match CollectionKind.ofIdentity? name, newTarget, args with
@@ -2083,9 +2098,9 @@ def observeHostIn (name key : String) : M W Val := fun s =>
 /-- Properties whose observation returns a host value directly. Reads of
 modeled intrinsic prototypes validate the handle and return a heap object. -/
 def observedHostProperty (owner key : String) : Bool :=
-  owner == "window" || owner.startsWith "window." || (owner == "intrinsic.Array" && key != "prototype") ||
-    (owner == "intrinsic.Object" && (key == "defineProperty" || key == "freeze")) ||
-    (owner == "intrinsic.Symbol" && (key == "for" || key == "keyFor"))
+  owner == "window" || owner.startsWith "window." || (owner == IntrinsicName.array && key != "prototype") ||
+    (owner == IntrinsicName.object && (key == "defineProperty" || key == "freeze")) ||
+    (owner == IntrinsicName.symbol && (key == "for" || key == "keyFor"))
 
 /-- A well-known symbol read from the intrinsic `Symbol`. One in every realm needs no host
 observation. The host answers whether its intrinsic has a newer one. -/
@@ -2094,7 +2109,7 @@ def symbolMember (k : String) : M W Val :=
   | some sym =>
     if sym.inEveryRealm then pure (.wellKnownSymbol sym)
     else do
-      if (← readHostRef (.property "intrinsic.Symbol" k)) == .host sym.description then
+      if (← readHostRef (.property IntrinsicName.symbol k)) == .host sym.description then
         pure (.wellKnownSymbol sym)
       else unknown s!"ambient {sym.description} has an unsupported identity"
   | none => unknown "a property of host value intrinsic.Symbol"
@@ -2104,7 +2119,7 @@ non-configurable, so every conforming engine reads the same value without
 effects: `%Math%.PI` is the Number value for π (ECMA-262 § Math.PI). The host
 value `Math` is `%Math%`, the receiver of the `hostNamespaces` functions. -/
 def intrinsicConstant? (owner key : String) : Option HostValue :=
-  if owner == "Math" && key == "PI" then some (.number 0x400921fb54442d18) else none
+  if owner == IntrinsicName.math && key == "PI" then some (.number 0x400921fb54442d18) else none
 
 /-- An observation of the original native apply function can use the modeled
 Function.prototype only while its own data property holds that function. -/
@@ -2135,14 +2150,14 @@ def hostMember (name k : String) : M W Val :=
   else
     if observedHostProperty name k then readObservedRef (.property name k)
     else
-      if name == "intrinsic.Symbol" then symbolMember k
+      if name == IntrinsicName.symbol then symbolMember k
       else
         match intrinsicConstant? name k with
         | some value => pure value.val
         | none =>
-          if name == "intrinsic.Object" && k == "prototype" then
+          if name == IntrinsicName.object && k == "prototype" then
             readIntrinsicPrototype "Object" objectProto
-          else if name == "intrinsic.Array" && k == "prototype" then
+          else if name == IntrinsicName.array && k == "prototype" then
             readIntrinsicPrototype "Array" arrayProto
           else if k == "apply" && (name == "intrinsic.Object.assign" || name == "String.fromCharCode") then
             readHostApply name
@@ -2749,7 +2764,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
       unknown s!"ambient {sym.description} has an unsupported identity"
   | .freshSymbol =>
     match ← readHostRef (.binding "Symbol") with
-    | .host "intrinsic.Symbol" =>
+    | .host IntrinsicName.symbol =>
       match args with
       | [] | [.str _] => allocSymbol
       | _ =>
@@ -2770,11 +2785,11 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     call (arg 0) (arg 1) (args.drop 2)
   | .stringSplit => stringSplit call (arg 0) (arg 1) (arg 2)
   | .checkArrayFrom =>
-    let .host "intrinsic.Array" ←
+    let .host IntrinsicName.array ←
       readHostRef (.binding "Array") | unknown "Array.from requires the intrinsic Array constructor"
     let .host "intrinsic.Array.from" ←
       readHostRef
-          (.property "intrinsic.Array" "from") | unknown "Array.from requires the intrinsic method"
+          (.property IntrinsicName.array "from") | unknown "Array.from requires the intrinsic method"
     pure .undef
   | .templateIterable =>
     let v := arg 0

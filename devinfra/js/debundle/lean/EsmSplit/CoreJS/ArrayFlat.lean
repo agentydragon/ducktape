@@ -48,7 +48,7 @@ def start (fn : String) (array : WVal) (args : List WVal) : Option Next := do
     | .prim (.num n) =>
       if n == Float.ofNat n.toUInt64.toNat then some n.toUInt64.toNat else none
     | _ => none
-  return (.call (.host "intrinsic.Array.isArray") (.prim .undef) [array], some (.flat {} (.receiver array depth)))
+  return (.call (.host IntrinsicName.arrayIsArray) (.prim .undef) [array], some (.flat {} (.receiver array depth)))
 
 private def next (flat : Flat) : List Cursor → Next
   | [] => (.prim (.sparseArray []) flat.values.reverse, some .result)
@@ -75,14 +75,14 @@ private def resumeFlat (flat : Flat) (stage : Stage) (value : WVal) : Next :=
       let flat := {flat with cursors := {array, length, depth} :: flat.cursors}
       if root then (.get array (.prim (.str "constructor")), some (.flat flat .constructor))
       else next flat flat.cursors
-  | .constructor, .host "Array.prototype.constructor" | .constructor, .host "intrinsic.Array"
+  | .constructor, .host "Array.prototype.constructor" | .constructor, .host IntrinsicName.array
   | .constructor, .prim .undef => next flat flat.cursors
   | .present cursor, .prim (.bool true) =>
     (.get cursor.array (.prim (.str (toString cursor.index))), some (.flat flat (.item cursor.depth)))
   | .present _, .prim (.bool false) => next flat flat.cursors
   | .item 0, value => append flat value
   | .item (depth + 1), value =>
-    (.call (.host "intrinsic.Array.isArray") (.prim .undef) [value], some (.flat flat (.brand value depth)))
+    (.call (.host IntrinsicName.arrayIsArray) (.prim .undef) [value], some (.flat flat (.brand value depth)))
   | .brand item depth, .prim (.bool true) =>
     (.get item (.prim (.str "length")), some (.flat flat (.length item depth false)))
   | .brand item _, .prim (.bool false) => append flat item

@@ -861,11 +861,25 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_ecmascript_premises",
+    srcs = ["EsmSplit/CoreJS/ECMAScriptPremises.lean"],
+    deps = [":corejs_host_profile"],
+)
+
+lean_library(
+    name = "corejs_window_premises",
+    srcs = ["EsmSplit/CoreJS/WindowPremises.lean"],
+    deps = [":corejs_host_profile"],
+)
+
+lean_library(
     name = "corejs_host_promise",
     srcs = ["EsmSplit/CoreJS/HostPromise.lean"],
     deps = [
+        ":corejs_ecmascript_premises",
         ":corejs_stable_intrinsic",
         ":corejs_throw_equivalent",
+        ":corejs_window_premises",
     ],
 )
 
@@ -2003,10 +2017,17 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_intrinsic_name",
+    srcs = ["EsmSplit/CoreJS/IntrinsicName.lean"],
+    module_system = True,
+)
+
+lean_library(
     name = "corejs_value",
     srcs = ["EsmSplit/CoreJS/Value.lean"],
     module_system = True,
     deps = [
+        ":corejs_intrinsic_name",
         ":corejs_number",
         ":corejs_regexp",
     ],

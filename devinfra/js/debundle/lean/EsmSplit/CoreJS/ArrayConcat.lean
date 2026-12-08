@@ -37,7 +37,7 @@ abbrev Next := Request × Option Pending
 def start (fn : String) (receiver : WVal) (args : List WVal) : Option Next := do
   if fn != "Array.prototype.concat" then none
   let concat : Concat := { remaining := receiver :: args }
-  return (.call (.host "intrinsic.Array.isArray") (.prim .undef) [receiver],
+  return (.call (.host IntrinsicName.arrayIsArray) (.prim .undef) [receiver],
     some (.concat concat (.brand receiver)))
 
 private def nextSource (concat : Concat) : Next :=
@@ -63,7 +63,7 @@ private def resumeConcat (concat : Concat) (stage : Stage) (value : WVal) : Next
   | .brand receiver, .prim (.bool true) =>
     (.get receiver (.prim (.str "constructor")), some (.concat concat .constructor))
   | .brand _, _ => (.unknown "Array.concat requires an ordinary array receiver", none)
-  | .constructor, .host "Array.prototype.constructor" | .constructor, .host "intrinsic.Array"
+  | .constructor, .host "Array.prototype.constructor" | .constructor, .host IntrinsicName.array
   | .constructor, .prim .undef => nextSource concat
   | .constructor, _ => (.unknown "Array.concat requires the intrinsic array species", none)
   | .spreadable source, .prim (.bool true) =>
