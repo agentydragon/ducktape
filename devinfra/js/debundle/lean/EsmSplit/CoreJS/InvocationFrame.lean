@@ -378,6 +378,7 @@ private theorem reachFrame_guardCollectionInput {r R cells A α} (away : Away r 
   · exact reachFrame_pure r R cells A _ trivial
   · apply (reachFrame_getObj away root).bind
     intro prototype _
+    split <;> dsimp only <;> try exact reachFrame_unknown r R cells A _ _
     split <;> first | exact framed | exact reachFrame_unknown r R cells A _ _
 
 private theorem reachFrame_constructPrimitiveSet {r R cells A} (away : Away r R A)

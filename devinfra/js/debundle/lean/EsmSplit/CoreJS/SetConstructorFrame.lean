@@ -17,6 +17,7 @@ private theorem inert_setEntries (input : Val) : Inert (primitiveSetEntries inpu
   split
   · exact inert_pure _
   · apply inert_bind (inert_getObj _) fun prototype => ?_
+    split <;> dsimp only <;> try exact inert_unknown _
     split
     · apply inert_bind ?_ fun _ => inert_pure _
       unfold readDenseArray readDenseArrayWith
