@@ -25,8 +25,8 @@ func TestJournalBaselineCreatesFinalSchema(t *testing.T) {
 	if err := db.QueryRowContext(t.Context(), "SELECT max(version_id) FROM "+journalMigrationTableName).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 4 {
-		t.Fatalf("journal version = %d, want 4", version)
+	if version != 5 {
+		t.Fatalf("journal version = %d, want 5", version)
 	}
 	for _, table := range []string{"event_entry", "command", "native_request", "native_request_command", "checkpoint", "seal"} {
 		var found int
@@ -91,7 +91,7 @@ func TestJournalBaselineAdoptsVersionThreeAndKeepsEvidence(t *testing.T) {
 	if err := adopted.conn.QueryRowContext(t.Context(), "SELECT max(version_id) FROM "+journalMigrationTableName).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 4 {
+	if version != 5 {
 		t.Fatalf("adopted version = %d", version)
 	}
 	for version := 1; version <= 3; version++ {
@@ -188,18 +188,44 @@ func openJournalFile(t *testing.T, path string) *sql.DB {
 
 func setVersionThreeHistory(t *testing.T, db *sql.DB) {
 	t.Helper()
+	setVersionFourSchema(t, db)
 	tx, err := db.BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(t.Context(), "DELETE FROM "+journalMigrationTableName+" WHERE version_id=4"); err != nil {
+	if _, err := tx.ExecContext(t.Context(), "DELETE FROM "+journalMigrationTableName+" WHERE version_id = 4"); err != nil {
 		t.Fatal(err)
 	}
 	for version := 1; version <= 3; version++ {
 		if _, err := tx.ExecContext(t.Context(), "INSERT INTO "+journalMigrationTableName+" (version_id,is_applied) VALUES(?,1)", version); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func setVersionFourSchema(t *testing.T, db *sql.DB) {
+	t.Helper()
+	tx, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	// Reconstruct the pre-checkpoint schema before exercising its migration.
+	for _, statement := range []string{
+		"DROP TABLE harness_failure_backfill",
+		"ALTER TABLE checkpoint DROP COLUMN harness_failure_cursor",
+		"ALTER TABLE checkpoint DROP COLUMN harness_failure_through_cursor",
+	} {
+		if _, err := tx.ExecContext(t.Context(), statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := tx.ExecContext(t.Context(), "DELETE FROM "+journalMigrationTableName+" WHERE version_id = 5"); err != nil {
+		t.Fatal(err)
 	}
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)

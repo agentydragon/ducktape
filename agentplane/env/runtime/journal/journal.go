@@ -156,7 +156,7 @@ func Open(ctx context.Context, path, sourceID string) (*Journal, error) {
 		}
 		if _, err := conn.ExecContext(
 			ctx,
-			"INSERT INTO checkpoint (id, source_id, through_cursor, harness_running, active_turn_id) VALUES (1, ?, 0, 0, '')",
+			"INSERT INTO checkpoint (id, source_id, through_cursor, harness_running, active_turn_id, harness_failure_through_cursor) VALUES (1, ?, 0, 0, '', 0)",
 			sourceID,
 		); err != nil {
 			return rollback(fmt.Errorf("create journal recovery checkpoint: %w", err))
@@ -607,10 +607,11 @@ func (j *Journal) appendEntry(ctx context.Context, batch *journalBatch, event *e
 	var through int64
 	var harnessRunning bool
 	var model, effort *string
+	var failureCursor, failureThrough sql.NullInt64
 	if err := j.conn.QueryRowContext(
 		ctx,
-		"SELECT source_id, through_cursor, harness_running, active_turn_id, model, reasoning_effort FROM checkpoint WHERE id = 1",
-	).Scan(&checkpointSource, &through, &harnessRunning, &activeTurn, &model, &effort); err != nil {
+		"SELECT source_id, through_cursor, harness_running, active_turn_id, model, reasoning_effort, harness_failure_cursor, harness_failure_through_cursor FROM checkpoint WHERE id = 1",
+	).Scan(&checkpointSource, &through, &harnessRunning, &activeTurn, &model, &effort, &failureCursor, &failureThrough); err != nil {
 		return nil, storageError("read journal checkpoint", err)
 	}
 	if checkpointSource != j.sourceID || through != last {
@@ -687,10 +688,23 @@ func (j *Journal) appendEntry(ctx context.Context, batch *journalBatch, event *e
 	}
 	nextState := RecoveryState{ThroughCursor: uint64(through), HarnessRunning: harnessRunning, ActiveTurnID: activeTurn, Model: model, ReasoningEffort: effort}
 	applyCheckpoint(&nextState, entry)
+	// A relevant observation establishes the answer even when an old journal has
+	// not been backfilled. Other events can only advance a valid checkpoint.
+	if copyEvent.GetHarnessStarted() != nil {
+		failureCursor = sql.NullInt64{}
+		failureThrough = sql.NullInt64{Int64: int64(cursor), Valid: true}
+	} else if copyEvent.GetHarnessLaunchFailed() != nil || copyEvent.GetHarnessExited() != nil && !copyEvent.GetHarnessExited().GetStoppedByRunner() {
+		failureCursor = sql.NullInt64{Int64: int64(cursor), Valid: true}
+		failureThrough = sql.NullInt64{Int64: int64(cursor), Valid: true}
+	} else if failureThrough.Valid && failureThrough.Int64 == through {
+		failureThrough.Int64 = int64(cursor)
+	} else {
+		failureThrough = sql.NullInt64{}
+	}
 	if _, err := j.conn.ExecContext(
 		ctx,
-		"UPDATE checkpoint SET through_cursor = ?, harness_running = ?, active_turn_id = ?, model = ?, reasoning_effort = ? WHERE id = 1",
-		nextState.ThroughCursor, nextState.HarnessRunning, nextState.ActiveTurnID, nextState.Model, nextState.ReasoningEffort,
+		"UPDATE checkpoint SET through_cursor = ?, harness_running = ?, active_turn_id = ?, model = ?, reasoning_effort = ?, harness_failure_cursor = ?, harness_failure_through_cursor = ? WHERE id = 1",
+		nextState.ThroughCursor, nextState.HarnessRunning, nextState.ActiveTurnID, nextState.Model, nextState.ReasoningEffort, failureCursor, failureThrough,
 	); err != nil {
 		return nil, storageError("update journal checkpoint", err)
 	}
