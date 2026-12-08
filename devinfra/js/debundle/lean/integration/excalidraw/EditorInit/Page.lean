@@ -79,7 +79,7 @@ structure PageState where
   /-- Outstanding primitive requests, including reentry through getters. -/
   pending : List Continuation := []
 
-private def tracePortAssignment (s : PageState) (assignment : HostResult × MessageChannels.State) :
+def tracePortAssignment (s : PageState) (assignment : HostResult × MessageChannels.State) :
     HostResult × PageState :=
   let (result, channels) := assignment
   let calls := match result with
@@ -87,32 +87,32 @@ private def tracePortAssignment (s : PageState) (assignment : HostResult × Mess
     | _ => s.calls
   (result, { s with channels, calls })
 
-private def propertyName (key : String) : WVal := .prim (.str key)
+def propertyName (key : String) : WVal := .prim (.str key)
 
-private def bindStep (s : PageState) (next : BoundFunctions.Next) : Request × PageState :=
+def bindStep (s : PageState) (next : BoundFunctions.Next) : Request × PageState :=
   let (request, pending, boundFunctions) := next
   (request, {s with boundFunctions, pending := pending.toList.map .bind ++ s.pending})
 
-private def continueWith {α : Type} (wrap : α → Continuation) (s : PageState)
+def continueWith {α : Type} (wrap : α → Continuation) (s : PageState)
     (next : Request × Option α) : Request × PageState :=
   match next.2 with
   | none => (next.1, s)
   | some pending => (next.1, {s with pending := wrap pending :: s.pending})
 
-private def eventRequest (s : PageState) (result : EventStep × Events) : Request × PageState :=
+def eventRequest (s : PageState) (result : EventStep × Events) : Request × PageState :=
   let s := {s with events := result.2}
   match result.1 with
   | .finish request => (request, s)
   | .read r => (.get r.options (propertyName r.member), {s with pending := .eventOptions r :: s.pending})
 
-private def addListener (s : PageState) (receiver : WVal) (args : List WVal) (kind : String)
+def addListener (s : PageState) (receiver : WVal) (args : List WVal) (kind : String)
     (option : Lean.Json) : Request × PageState :=
   let (step, events) := listenerCall (BoundFunctions.identities s.boundFunctions) false receiver args s.events
   let events := if events.calls.size == s.events.calls.size then events
     else {events with arguments := events.arguments.push ⟨kind, option⟩}
   eventRequest s (step, events)
 
-private def regexFlags (read : RegexRead) (s : PageState) : List Char → Request × PageState
+def regexFlags (read : RegexRead) (s : PageState) : List Char → Request × PageState
   | flag :: rest =>
     (.prim (.regExpGet (.flag flag)) [read.receiver], {s with pending := .regexFlag read flag rest :: s.pending})
   | [] =>
@@ -122,13 +122,13 @@ private def regexFlags (read : RegexRead) (s : PageState) : List Char → Reques
 
 /-- Object.is compares primitive payloads using SameValue and preserves identity
 for objects handed to the host. Opaque host values require a separate identity witness. -/
-private def objectIs : WVal → WVal → Option Bool
+def objectIs : WVal → WVal → Option Bool
   | .prim x, .prim y => (CoreJS.sameValue x.val y.val).toOption
   | .handle x, .handle y => some (x == y)
   | .handle _, .prim _ | .prim _, .handle _ => some false
   | _, _ => none
 
-private def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
+def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
     (args : List Primitive) (s : PageState) : HostResult × PageState :=
   let stringResult (result : Except Abort JSString) : HostResult := match result with
     | .ok value => .ret (.str value)
@@ -163,7 +163,7 @@ private def deploymentCall (deployment : Deployment) (fn : String) (self : Primi
     let result := ((numericCall fn args).orElse fun _ => stringSearch fn self args).orElse fun _ => asciiCase fn self args
     (result.getD (.unknown s!"unimplemented host function {fn}"), s)
 
-def basePage (origin : String) (deployment : Deployment) : World where
+@[expose] def basePage (origin : String) (deployment : Deployment) : World where
   σ := PageState
   init := {}
   errorRealm := some .chromium
