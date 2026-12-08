@@ -22,6 +22,7 @@ def ecmascriptBindings : List (String × String) :=
 def ecmascript : HostPremises := Id.run do
   let types := fun (names : List String) => names.map fun n => (n, TypeofTag.function.text)
   return {
+    typeofBindings := types ["BigInt"]
     typeofIdentities := types (["Proxy", "%Error%", "%Promise%",
       "Array.prototype.at", "Math.clz32", "%Object.is%", "%Object.assign%",
       "Error.isError", "Error.prototype.toString"] ++ typedArrays.map IntrinsicName.ofPath)
