@@ -151,7 +151,8 @@ def reads : HostPromise → List (HostRef × HostValue)
 
 /-- The CLI's fixed promise names. Key-specific promises are parsed by `ofId`. -/
 def catalog : List HostPromise :=
-  [.standardGlobals, .importMetaAbsent "env", .nativeArrayIteration, .intrinsic .objectFreeze]
+  [.standardGlobals, .importMetaAbsent "env", .nativeArrayIteration, .intrinsic .objectFreeze,
+    .intrinsic .objectDefineProperty]
 
 def ofId (name : String) : Except String HostPromise :=
   let keyPrefix := "object-prototype-own-absent:"
