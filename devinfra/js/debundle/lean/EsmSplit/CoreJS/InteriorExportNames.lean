@@ -1,7 +1,11 @@
-import EsmSplit.CoreJS.DeclaringOwner
-import EsmSplit.CoreJS.ExportRows
-import EsmSplit.LocalExportUnit
-import EsmSplit.MetadataImports
+module
+
+public import EsmSplit.CoreJS.DeclaringOwner
+public import EsmSplit.CoreJS.ExportRows
+public import EsmSplit.LocalExportUnit
+public import EsmSplit.MetadataImports
+
+@[expose] public section
 
 /-! Source/plan facts for one non-executable local export list at its original
 ordinal, independent of its position among executable units. -/
@@ -85,3 +89,5 @@ theorem row_pair_binding {B : EsmSplit.Bundle} {S : EsmSplit.Spec} {P : EsmSplit
         (row.matched_local_use_and_public footprint pair).1 binding notLocal
 
 end CoreJS.InteriorExportNames
+
+end
