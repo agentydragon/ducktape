@@ -11,6 +11,21 @@ unknown. See [the mixed-pool investigation](mixed_kvm_teardown_2026_11_17.md),
 [the later qualification](https://github.com/agentydragon/ducktape/blob/b3b90e445a785bbde3c2ddb78b201b932d5abc5d/latency/evidence.md#post-fix-qualification-evidence)
 and [the historical census](historical_census.md).
 
+## Routine CI and when to reproduce
+
+Keep the guest storage proof and host stop reason in ordinary lifecycle tests: proof of an
+unmount alone does not prove orderly powerdown. The direct KubeVirt target
+`//agentplane/system_tests/vm:test_tcg_vmi_shutdown` is manual. The smaller Bazel targets
+built from the same Python file select parser, policy, or fixture tests; running those targets
+does not boot six guests or repeat host collection.
+
+Use the [delayed SysRq worker](standalone_kubevirt/sysrq_default_ci.md) only for a
+post-ACPI stall. It samples blocked tasks if the guest still schedules the worker. The early
+12-second sample also fired on a guest that shut down normally, and the 18-second delay can
+miss the host's grace period. Neither result diagnoses a deadlock. A guest that never became
+Ready calls for the boot evidence below, not a shutdown stack dump. The KVM trials and the
+managed TCG failures exercised different boundaries; no single runner-pool diagnosis explains both.
+
 ## Identify the failing boundary
 
 - **Post-ACPI guest shutdown.** Join the exact guest's
