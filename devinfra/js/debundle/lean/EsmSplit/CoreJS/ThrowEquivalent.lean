@@ -149,6 +149,9 @@ def Strength.meet : Strength → Strength → Strength
   | .stops, _ | _, .stops => .stops
   | .runs, .runs => .runs
 
+theorem Strength.meet_comm (s t : Strength) : s.meet t = t.meet s := by
+  cases s <;> cases t <;> rfl
+
 def Strength.Holds : Strength → (World → Prop) → Program → Program → Prop
   | .runs, worlds, a, b => ∀ w, worlds w → ∀ display n, runProgram w display n a = runProgram w display n b
   | .stops, worlds, a, b => Preserves worlds a b ∧ StopEquivalent worlds a b
@@ -185,18 +188,18 @@ theorem Strength.Holds.symm {s : Strength} {worlds : World → Prop} {a b : Prog
   · exact ⟨h.1.symm, h.2.symm⟩
   · exact Preserves.symm h
 
+theorem Strength.Holds.trans_same {s : Strength} {worlds : World → Prop} {a b c : Program}
+    (ab : s.Holds worlds a b) (bc : s.Holds worlds b c) : s.Holds worlds a c := by
+  cases s with
+  | runs => exact fun w hw d n => (ab w hw d n).trans (bc w hw d n)
+  | stops => exact ⟨ab.1.trans bc.1, ab.2.trans bc.2⟩
+  | endings => exact ab.trans bc
+
 theorem Strength.Holds.trans {s t : Strength} {worlds : World → Prop} {a b c : Program}
     (ab : s.Holds worlds a b) (bc : t.Holds worlds b c) : (s.meet t).Holds worlds a c := by
-  cases s <;> cases t <;> simp only [Strength.meet, Strength.Holds] at ab bc ⊢
-  · exact fun w hw d n => (ab w hw d n).trans (bc w hw d n)
-  · exact ⟨(preserves_of_runs ab).trans bc.1, (stopEquivalent_of_runs ab).trans bc.2⟩
-  · exact (preserves_of_runs ab).trans bc
-  · exact ⟨ab.1.trans (preserves_of_runs bc), ab.2.trans (stopEquivalent_of_runs bc)⟩
-  · exact ⟨ab.1.trans bc.1, ab.2.trans bc.2⟩
-  · exact ab.1.trans bc
-  · exact ab.trans (preserves_of_runs bc)
-  · exact ab.trans bc.1
-  · exact ab.trans bc
+  apply Strength.Holds.trans_same (ab.weaken t)
+  rw [Strength.meet_comm]
+  exact bc.weaken s
 
 theorem Strength.Holds.mono {s : Strength} {worlds worlds' : World → Prop} {a b : Program}
     (h : s.Holds worlds a b) (sub : ∀ w, worlds' w → worlds w) : s.Holds worlds' a b := by
