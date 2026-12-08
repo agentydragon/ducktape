@@ -1220,6 +1220,7 @@ lean_library(
 lean_library(
     name = "corejs_opaque_closure_frame",
     srcs = ["EsmSplit/CoreJS/OpaqueClosureFrame.lean"],
+    module_system = True,
     deps = [
         ":corejs_invocation_frame",
         ":corejs_request_allocation",
@@ -1230,6 +1231,7 @@ lean_library(
 lean_library(
     name = "corejs_evaluator_frame",
     srcs = ["EsmSplit/CoreJS/EvaluatorFrame.lean"],
+    module_system = True,
     deps = [
         ":corejs_expression_frame",
         ":corejs_iterator_frame",
@@ -1242,6 +1244,7 @@ lean_library(
 lean_library(
     name = "corejs_read_argument_frame",
     srcs = ["EsmSplit/CoreJS/ReadArgumentFrame.lean"],
+    module_system = True,
     deps = [
         ":corejs_evaluator_frame",
         ":corejs_opaque_frame",
