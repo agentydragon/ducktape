@@ -74,7 +74,10 @@ executable_test(
 lean_library(
     name = "input",
     srcs = ["NativeJs/Input.lean"],
-    visibility = ["//devinfra/js/debundle/lean:__pkg__"],
+    visibility = [
+        "//devinfra/js/debundle/lean:__pkg__",
+        "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
+    ],
     deps = [
         ":parser",
         ":resolve",

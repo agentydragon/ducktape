@@ -622,6 +622,17 @@ py_test(
     deps = _EXCALIDRAW_BROWSER_DEPS,
 )
 
+_EXCALIDRAW_OPERATIONS_DATA = [
+    "//devinfra/js/debundle/excalidraw:operations_split",
+    "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
+]
+
+_EXCALIDRAW_OPERATIONS_ENV = dict(
+    _EXCALIDRAW_BROWSER_ENV,
+    EXCALIDRAW_OPERATIONS_TREE = "$(rlocationpath //devinfra/js/debundle/excalidraw:operations_split)",
+    EXCALIDRAW_SPEC_FILES = "$(rlocationpaths //devinfra/js/debundle/excalidraw:selector_spec_inputs)",
+)
+
 py_test(
     name = "excalidraw_operations_split_browser_smoke",
     size = "medium",
@@ -634,16 +645,40 @@ py_test(
         "operations_accepted_placements.json",
         ":editor_init_runner",
         "//devinfra/js/debundle/excalidraw:operations_report.json",
-        "//devinfra/js/debundle/excalidraw:operations_split",
-        "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
-    ],
+    ] + _EXCALIDRAW_OPERATIONS_DATA,
     env = dict(
-        _EXCALIDRAW_BROWSER_ENV,
+        _EXCALIDRAW_OPERATIONS_ENV,
         EDITOR_INIT_RUNNER = "$(rlocationpath :editor_init_runner)",
         EXCALIDRAW_ACCEPTED_PLACEMENTS = "$(rlocationpath operations_accepted_placements.json)",
         EXCALIDRAW_OPERATIONS_REPORT = "$(rlocationpath //devinfra/js/debundle/excalidraw:operations_report.json)",
-        EXCALIDRAW_OPERATIONS_TREE = "$(rlocationpath //devinfra/js/debundle/excalidraw:operations_split)",
-        EXCALIDRAW_SPEC_FILES = "$(rlocationpaths //devinfra/js/debundle/excalidraw:selector_spec_inputs)",
+    ),
+    main = _EXCALIDRAW_BROWSER_PY,
+    deps = _EXCALIDRAW_BROWSER_DEPS,
+)
+
+test_runner(
+    name = "icon_initializer_source_runner",
+    src = "IconInitializerSource.lean",
+    deps = [
+        "//devinfra/js/debundle/lean:estree_initializer_source",
+        "//devinfra/js/debundle/lean:estree_output_check",
+        "//devinfra/js/debundle/lean:estree_source",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+py_test(
+    name = "excalidraw_icon_same_site_initializer_browser_test",
+    size = "medium",
+    srcs = [_EXCALIDRAW_BROWSER_PY],
+    args = [
+        "-k",
+        "test_icon_same_site_initializer_browser",
+    ],
+    data = _EXCALIDRAW_BROWSER_DATA + _EXCALIDRAW_OPERATIONS_DATA + [":icon_initializer_source_runner"],
+    env = dict(
+        _EXCALIDRAW_OPERATIONS_ENV,
+        ICON_INITIALIZER_SOURCE_RUNNER = "$(rlocationpath :icon_initializer_source_runner)",
     ),
     main = _EXCALIDRAW_BROWSER_PY,
     deps = _EXCALIDRAW_BROWSER_DEPS,
