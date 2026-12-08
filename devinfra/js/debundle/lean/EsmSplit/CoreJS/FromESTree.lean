@@ -1148,6 +1148,13 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
       | other =>
         throw s!"unsupported unary operator {other.toString}"
     if op == .typeof then
+      -- Evaluating a BigInt literal has no effects. Its type is known even
+      -- when CoreJS cannot represent the value or perform BigInt operations.
+      if let .literal l := argument then
+        if let some digits := l.bigint then
+          unless l.regex.isNone && l.key == some ("bi:" ++ digits) do
+            throw "BigInt literal differs from its annotation"
+          return .str "bigint"
       if let .identifier id := argument then
         if id.binding == some .global then
           let name ← liftStringError (ESTreeName.identifier id)
