@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.ClassParents
-import EsmSplit.CoreJS.Move
+module
+
+public import EsmSplit.CoreJS.ClassParents
+public import EsmSplit.CoreJS.Move
+
+@[expose] public section
 
 namespace CoreJS
 
@@ -56,3 +60,5 @@ theorem SeesObjects.readOwnData {s t : State W} (view : SeesObjects r cells obje
   getProp_ownData call ((view.objectsAgree a receiver).symm.trans present) field
 
 end CoreJS
+
+end
