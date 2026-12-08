@@ -111,7 +111,7 @@ def main : IO Unit := do
     "resolveChunk changed authored order or imports"
 
   check (placement.ownership.chunk == "main") "typed placement lost the source chunk"
-  check (placement.sourceSha256 == digest) "typed placement did not retain the supplied digest"
+  check (output.placement.sourceSha256 == digest) "the selector export did not retain the supplied digest"
   check (placement.ownership.owners == ["logic"]) "typed placement lost the retained module import order"
   check (placement.ownership.units.size == 5) "typed placement changed the source-unit census"
   check (placement.ownership.units[0]?.map (·.owner) == some (some "logic")) "import-specifier pin did not claim its import unit"

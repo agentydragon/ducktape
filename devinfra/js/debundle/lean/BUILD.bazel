@@ -330,6 +330,7 @@ lean_library(
 lean_library(
     name = "intrinsic_members",
     srcs = ["EsmSplit/IntrinsicMembers.lean"],
+    module_system = True,
     visibility = ["//devinfra/js/debundle/lean/mutants:__subpackages__"],
 )
 
@@ -1046,6 +1047,7 @@ lean_library(
 lean_library(
     name = "corejs_class_initializer",
     srcs = ["EsmSplit/CoreJS/ClassInitializer.lean"],
+    module_system = True,
     deps = [
         ":corejs_host_promise",
         ":corejs_ready_completion",
@@ -3017,6 +3019,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_indexed_entry_link",
     srcs = ["EsmSplit/CoreJS/IndexedEntryLink.lean"],
+    module_system = True,
     deps = [
         ":corejs_entry_exports",
         ":corejs_indexed_allocated_cells",

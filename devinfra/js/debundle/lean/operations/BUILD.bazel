@@ -939,18 +939,16 @@ filegroup(
 )
 
 js_test(
-    name = "placement_input_test",
+    name = "authored_spec_test",
     data = [
-        "fixtures/resolved/placement.json",
         "fixtures/resolved/source/main.js",
         ":operations_resolved_test",
         ":resolved_spec",
         "//devinfra/js/debundle/lean:operations_with_node",
     ],
-    entry_point = "placement_input_test.mjs",
+    entry_point = "authored_spec_test.mjs",
     env = {
         "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations_with_node)",
-        "PLACEMENT": "$(rootpath fixtures/resolved/placement.json)",
     },
 )
 

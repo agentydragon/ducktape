@@ -15,7 +15,6 @@ def Placement.fromSelector (placement : Selector.Export.Placement) : Placement :
     owners := placement.importOrder.toList
     units := placement.units.map fun unit => { ordinal := unit.ordinal, owner := unit.owner }
   }
-  sourceSha256 := placement.sourceSha256
   members := placement.units.map fun unit => unit.members.toList
   imports := placement.moduleImports.toList.map fun (owner, entries) =>
     (owner, entries.toList.map resolvedImport)
