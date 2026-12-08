@@ -306,7 +306,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"id\":\"00000000-0000-0000-0000-000000000001\",\"state\":\"decision_pending\",\"version\":1,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"input\":{\"idempotency_key\":\"test-key-1\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{\"message\":\"line one\\nline two\\ttabbed \\\"quoted\\\" back\\\\slash </script> & é 名 🚀    \\u0001\",\"int\":42,\"negative\":-7,\"zero\":0,\"fraction\":1.5,\"negative fraction\":-0.25,\"small\":1.5e-07,\"tiny\":0.0001,\"large\":1e+20,\"precise\":123.456789012345,\"true\":true,\"false\":false,\"null\":null,\"empty object\":{},\"empty list\":[],\"list\":[1,\"two\",null,{\"three\":[3.5]}],\"nested\":{\"b\":{\"aa\":[{\"c\":\"d\"}],\"a\":1}},\"\":\"empty key\"},\"title\":\"test title 1\",\"description\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":null,\"execution\":null}"
+      "text": "{\"id\":\"00000000-0000-0000-0000-000000000001\",\"state\":\"decision_pending\",\"version\":1,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"input\":{\"idempotency_key\":\"test-key-1\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{\"message\":\"line one\\nline two\\ttabbed \\\"quoted\\\" back\\\\slash </script> & é 名 🚀    \\u0001\",\"int\":42,\"negative\":-7,\"zero\":0,\"fraction\":1.5,\"negative fraction\":-0.25,\"small\":1.5e-07,\"tiny\":0.0001,\"large\":1e+20,\"precise\":123.456789012345,\"true\":true,\"false\":false,\"null\":null,\"empty object\":{},\"empty list\":[],\"list\":[1,\"two\",null,{\"three\":[3.5]}],\"nested\":{\"b\":{\"aa\":[{\"c\":\"d\"}],\"a\":1}},\"\":\"empty key\"},\"title\":\"test title 1\",\"description\":null,\"execution_profile_id\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":null,\"execution\":null}"
      }
     ],
     "structuredContent": {
@@ -360,7 +360,8 @@
        "": "empty key"
       },
       "title": "test title 1",
-      "description": null
+      "description": null,
+      "execution_profile_id": null
      },
      "caller": {
       "namespace": "test-namespace",
@@ -531,7 +532,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"id\":\"00000000-0000-0000-0000-000000000002\",\"state\":\"allowed\",\"version\":2,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"input\":{\"idempotency_key\":\"test-key-2\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{\"message\":\"test\"},\"title\":\"test title 2\",\"description\":\"test description 🚀\"},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":{\"id\":\"00000000-0000-0000-0000-0000000000d1\",\"verdict\":\"allow\",\"operator\":{\"operator\":{\"issuer\":\"https://test-issuer.example\",\"subject\":\"test-operator\"},\"decision_note\":\"test note é\"},\"policy\":null,\"idempotency_key\":\"test-decision-key\",\"decided_at\":\"2026-01-02T03:04:06.12Z\"},\"execution\":{\"id\":\"00000000-0000-0000-0000-0000000000e1\",\"state\":\"pending_dispatch\",\"error\":null,\"created_at\":\"2026-01-02T03:04:06.12Z\",\"started_at\":null,\"completed_at\":null,\"reconciled_at\":null}}"
+      "text": "{\"id\":\"00000000-0000-0000-0000-000000000002\",\"state\":\"allowed\",\"version\":2,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"input\":{\"idempotency_key\":\"test-key-2\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{\"message\":\"test\"},\"title\":\"test title 2\",\"description\":\"test description 🚀\",\"execution_profile_id\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":{\"id\":\"00000000-0000-0000-0000-0000000000d1\",\"verdict\":\"allow\",\"operator\":{\"operator\":{\"issuer\":\"https://test-issuer.example\",\"subject\":\"test-operator\"},\"decision_note\":\"test note é\"},\"policy\":null,\"idempotency_key\":\"test-decision-key\",\"decided_at\":\"2026-01-02T03:04:06.12Z\"},\"execution\":{\"id\":\"00000000-0000-0000-0000-0000000000e1\",\"state\":\"pending_dispatch\",\"error\":null,\"created_at\":\"2026-01-02T03:04:06.12Z\",\"started_at\":null,\"completed_at\":null,\"reconciled_at\":null}}"
      }
     ],
     "structuredContent": {
@@ -550,7 +551,8 @@
        "message": "test"
       },
       "title": "test title 2",
-      "description": "test description 🚀"
+      "description": "test description 🚀",
+      "execution_profile_id": null
      },
      "caller": {
       "namespace": "test-namespace",
@@ -723,7 +725,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"id\":\"00000000-0000-0000-0000-000000000003\",\"state\":\"dispatching\",\"version\":3,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"input\":{\"idempotency_key\":\"test-key-3\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{},\"title\":\"test title 3\",\"description\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":{\"id\":\"00000000-0000-0000-0000-0000000000d1\",\"verdict\":\"allow\",\"operator\":{\"operator\":{\"issuer\":\"https://test-issuer.example\",\"subject\":\"test-operator\"},\"decision_note\":\"test note é\"},\"policy\":null,\"idempotency_key\":\"test-decision-key\",\"decided_at\":\"2026-01-02T03:04:06.12Z\"},\"execution\":{\"id\":\"00000000-0000-0000-0000-0000000000e1\",\"state\":\"dispatching\",\"error\":null,\"created_at\":\"2026-01-02T03:04:06.12Z\",\"started_at\":null,\"completed_at\":null,\"reconciled_at\":null}}"
+      "text": "{\"id\":\"00000000-0000-0000-0000-000000000003\",\"state\":\"dispatching\",\"version\":3,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"input\":{\"idempotency_key\":\"test-key-3\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{},\"title\":\"test title 3\",\"description\":null,\"execution_profile_id\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":{\"id\":\"00000000-0000-0000-0000-0000000000d1\",\"verdict\":\"allow\",\"operator\":{\"operator\":{\"issuer\":\"https://test-issuer.example\",\"subject\":\"test-operator\"},\"decision_note\":\"test note é\"},\"policy\":null,\"idempotency_key\":\"test-decision-key\",\"decided_at\":\"2026-01-02T03:04:06.12Z\"},\"execution\":{\"id\":\"00000000-0000-0000-0000-0000000000e1\",\"state\":\"dispatching\",\"error\":null,\"created_at\":\"2026-01-02T03:04:06.12Z\",\"started_at\":null,\"completed_at\":null,\"reconciled_at\":null}}"
      }
     ],
     "structuredContent": {
@@ -740,7 +742,8 @@
       },
       "arguments": {},
       "title": "test title 3",
-      "description": null
+      "description": null,
+      "execution_profile_id": null
      },
      "caller": {
       "namespace": "test-namespace",
@@ -931,7 +934,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"id\":\"00000000-0000-0000-0000-000000000004\",\"state\":\"running\",\"version\":4,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"input\":{\"idempotency_key\":\"test-key-4\",\"action\":{\"group\":\"test-sandbox\",\"name\":\"exec\"},\"arguments\":{},\"title\":\"test title 4\",\"description\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":{\"id\":\"00000000-0000-0000-0000-0000000000d2\",\"verdict\":\"allow\",\"operator\":null,\"policy\":{\"reason_code\":\"auto_approve\",\"reason_description\":\"test allowed\",\"evidence\":{\"bindings\":[{\"namespace\":\"test-namespace\",\"name\":\"test-binding\",\"resource_version\":\"7\"}],\"policy_sets\":[{\"namespace\":\"test-namespace\",\"name\":\"test-set\",\"generation\":4}],\"matched\":{\"namespace\":\"test-namespace\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":2,\"type\":\"exact_actions\",\"repository\":null}}},\"idempotency_key\":\"test-policy-decision-key\",\"decided_at\":\"2026-01-02T03:04:06.12Z\"},\"execution\":{\"id\":\"00000000-0000-0000-0000-0000000000e1\",\"state\":\"running\",\"error\":null,\"created_at\":\"2026-01-02T03:04:06.12Z\",\"started_at\":\"2026-01-02T03:04:07.000005Z\",\"completed_at\":null,\"reconciled_at\":null}}"
+      "text": "{\"id\":\"00000000-0000-0000-0000-000000000004\",\"state\":\"running\",\"version\":4,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"input\":{\"idempotency_key\":\"test-key-4\",\"action\":{\"group\":\"test-sandbox\",\"name\":\"exec\"},\"arguments\":{},\"title\":\"test title 4\",\"description\":null,\"execution_profile_id\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":{\"id\":\"00000000-0000-0000-0000-0000000000d2\",\"verdict\":\"allow\",\"operator\":null,\"policy\":{\"reason_code\":\"auto_approve\",\"reason_description\":\"test allowed\",\"evidence\":{\"bindings\":[{\"namespace\":\"test-namespace\",\"name\":\"test-binding\",\"resource_version\":\"7\"}],\"policy_sets\":[{\"namespace\":\"test-namespace\",\"name\":\"test-set\",\"generation\":4}],\"matched\":{\"namespace\":\"test-namespace\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":2,\"type\":\"exact_actions\",\"repository\":null}}},\"idempotency_key\":\"test-policy-decision-key\",\"decided_at\":\"2026-01-02T03:04:06.12Z\"},\"execution\":{\"id\":\"00000000-0000-0000-0000-0000000000e1\",\"state\":\"running\",\"error\":null,\"created_at\":\"2026-01-02T03:04:06.12Z\",\"started_at\":\"2026-01-02T03:04:07.000005Z\",\"completed_at\":null,\"reconciled_at\":null}}"
      }
     ],
     "structuredContent": {
@@ -948,7 +951,8 @@
       },
       "arguments": {},
       "title": "test title 4",
-      "description": null
+      "description": null,
+      "execution_profile_id": null
      },
      "caller": {
       "namespace": "test-namespace",
@@ -1206,7 +1210,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"id\":\"00000000-0000-0000-0000-000000000005\",\"state\":\"succeeded\",\"version\":5,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:05:00.999999Z\",\"input\":{\"idempotency_key\":\"test-key-5\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{},\"title\":\"test title 5\",\"description\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":{\"id\":\"00000000-0000-0000-0000-0000000000d2\",\"verdict\":\"allow\",\"operator\":null,\"policy\":{\"reason_code\":\"auto_approve\",\"reason_description\":\"test allowed\",\"evidence\":{\"bindings\":[{\"namespace\":\"test-namespace\",\"name\":\"test-binding\",\"resource_version\":\"7\"}],\"policy_sets\":[{\"namespace\":\"test-namespace\",\"name\":\"test-set\",\"generation\":4}],\"matched\":{\"namespace\":\"test-namespace\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":2,\"type\":\"github_repository\",\"repository\":{\"owner\":\"test-owner\",\"repository\":\"test-repo\",\"confirmed_public\":false}}}},\"idempotency_key\":\"test-policy-decision-key\",\"decided_at\":\"2026-01-02T03:04:06.12Z\"},\"execution\":{\"id\":\"00000000-0000-0000-0000-0000000000e1\",\"state\":\"succeeded\",\"error\":null,\"created_at\":\"2026-01-02T03:04:06.12Z\",\"started_at\":\"2026-01-02T03:04:07.000005Z\",\"completed_at\":\"2026-01-02T03:05:00.999999Z\",\"reconciled_at\":null}}"
+      "text": "{\"id\":\"00000000-0000-0000-0000-000000000005\",\"state\":\"succeeded\",\"version\":5,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:05:00.999999Z\",\"input\":{\"idempotency_key\":\"test-key-5\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{},\"title\":\"test title 5\",\"description\":null,\"execution_profile_id\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":{\"id\":\"00000000-0000-0000-0000-0000000000d2\",\"verdict\":\"allow\",\"operator\":null,\"policy\":{\"reason_code\":\"auto_approve\",\"reason_description\":\"test allowed\",\"evidence\":{\"bindings\":[{\"namespace\":\"test-namespace\",\"name\":\"test-binding\",\"resource_version\":\"7\"}],\"policy_sets\":[{\"namespace\":\"test-namespace\",\"name\":\"test-set\",\"generation\":4}],\"matched\":{\"namespace\":\"test-namespace\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":2,\"type\":\"github_repository\",\"repository\":{\"owner\":\"test-owner\",\"repository\":\"test-repo\",\"confirmed_public\":false}}}},\"idempotency_key\":\"test-policy-decision-key\",\"decided_at\":\"2026-01-02T03:04:06.12Z\"},\"execution\":{\"id\":\"00000000-0000-0000-0000-0000000000e1\",\"state\":\"succeeded\",\"error\":null,\"created_at\":\"2026-01-02T03:04:06.12Z\",\"started_at\":\"2026-01-02T03:04:07.000005Z\",\"completed_at\":\"2026-01-02T03:05:00.999999Z\",\"reconciled_at\":null}}"
      }
     ],
     "structuredContent": {
@@ -1223,7 +1227,8 @@
       },
       "arguments": {},
       "title": "test title 5",
-      "description": null
+      "description": null,
+      "execution_profile_id": null
      },
      "caller": {
       "namespace": "test-namespace",
@@ -1480,7 +1485,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"id\":\"00000000-0000-0000-0000-000000000006\",\"state\":\"succeeded\",\"version\":6,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:05:00.999999Z\",\"input\":{\"idempotency_key\":\"test-key-6\",\"action\":{\"group\":\"test-sandbox\",\"name\":\"exec\"},\"arguments\":{},\"title\":\"test title 6\",\"description\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":{\"id\":\"00000000-0000-0000-0000-0000000000d1\",\"verdict\":\"allow\",\"operator\":{\"operator\":{\"issuer\":\"https://test-issuer.example\",\"subject\":\"test-operator\"},\"decision_note\":\"test note é\"},\"policy\":null,\"idempotency_key\":\"test-decision-key\",\"decided_at\":\"2026-01-02T03:04:06.12Z\"},\"execution\":{\"id\":\"00000000-0000-0000-0000-0000000000e1\",\"state\":\"succeeded\",\"error\":null,\"created_at\":\"2026-01-02T03:04:06.12Z\",\"started_at\":\"2026-01-02T03:04:07.000005Z\",\"completed_at\":\"2026-01-02T03:05:00.999999Z\",\"reconciled_at\":null}}"
+      "text": "{\"id\":\"00000000-0000-0000-0000-000000000006\",\"state\":\"succeeded\",\"version\":6,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:05:00.999999Z\",\"input\":{\"idempotency_key\":\"test-key-6\",\"action\":{\"group\":\"test-sandbox\",\"name\":\"exec\"},\"arguments\":{},\"title\":\"test title 6\",\"description\":null,\"execution_profile_id\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":{\"id\":\"00000000-0000-0000-0000-0000000000d1\",\"verdict\":\"allow\",\"operator\":{\"operator\":{\"issuer\":\"https://test-issuer.example\",\"subject\":\"test-operator\"},\"decision_note\":\"test note é\"},\"policy\":null,\"idempotency_key\":\"test-decision-key\",\"decided_at\":\"2026-01-02T03:04:06.12Z\"},\"execution\":{\"id\":\"00000000-0000-0000-0000-0000000000e1\",\"state\":\"succeeded\",\"error\":null,\"created_at\":\"2026-01-02T03:04:06.12Z\",\"started_at\":\"2026-01-02T03:04:07.000005Z\",\"completed_at\":\"2026-01-02T03:05:00.999999Z\",\"reconciled_at\":null}}"
      }
     ],
     "structuredContent": {
@@ -1497,7 +1502,8 @@
       },
       "arguments": {},
       "title": "test title 6",
-      "description": null
+      "description": null,
+      "execution_profile_id": null
      },
      "caller": {
       "namespace": "test-namespace",
@@ -1689,7 +1695,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"id\":\"00000000-0000-0000-0000-000000000007\",\"state\":\"failed\",\"version\":7,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:05:00.999999Z\",\"input\":{\"idempotency_key\":\"test-key-7\",\"action\":{\"group\":\"test-sandbox\",\"name\":\"exec\"},\"arguments\":{},\"title\":\"test title 7\",\"description\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":{\"id\":\"00000000-0000-0000-0000-0000000000d1\",\"verdict\":\"allow\",\"operator\":{\"operator\":{\"issuer\":\"https://test-issuer.example\",\"subject\":\"test-operator\"},\"decision_note\":\"test note é\"},\"policy\":null,\"idempotency_key\":\"test-decision-key\",\"decided_at\":\"2026-01-02T03:04:06.12Z\"},\"execution\":{\"id\":\"00000000-0000-0000-0000-0000000000e1\",\"state\":\"failed\",\"error\":{\"kind\":\"EXECUTION_ERROR_KIND_SANDBOX_UNAVAILABLE\",\"message\":\"test box é 🚀 \\\"not\\\" ready\\n\"},\"created_at\":\"2026-01-02T03:04:06.12Z\",\"started_at\":\"2026-01-02T03:04:07.000005Z\",\"completed_at\":\"2026-01-02T03:05:00.999999Z\",\"reconciled_at\":null}}"
+      "text": "{\"id\":\"00000000-0000-0000-0000-000000000007\",\"state\":\"failed\",\"version\":7,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:05:00.999999Z\",\"input\":{\"idempotency_key\":\"test-key-7\",\"action\":{\"group\":\"test-sandbox\",\"name\":\"exec\"},\"arguments\":{},\"title\":\"test title 7\",\"description\":null,\"execution_profile_id\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":{\"id\":\"00000000-0000-0000-0000-0000000000d1\",\"verdict\":\"allow\",\"operator\":{\"operator\":{\"issuer\":\"https://test-issuer.example\",\"subject\":\"test-operator\"},\"decision_note\":\"test note é\"},\"policy\":null,\"idempotency_key\":\"test-decision-key\",\"decided_at\":\"2026-01-02T03:04:06.12Z\"},\"execution\":{\"id\":\"00000000-0000-0000-0000-0000000000e1\",\"state\":\"failed\",\"error\":{\"kind\":\"EXECUTION_ERROR_KIND_SANDBOX_UNAVAILABLE\",\"message\":\"test box é 🚀 \\\"not\\\" ready\\n\"},\"created_at\":\"2026-01-02T03:04:06.12Z\",\"started_at\":\"2026-01-02T03:04:07.000005Z\",\"completed_at\":\"2026-01-02T03:05:00.999999Z\",\"reconciled_at\":null}}"
      }
     ],
     "structuredContent": {
@@ -1706,7 +1712,8 @@
       },
       "arguments": {},
       "title": "test title 7",
-      "description": null
+      "description": null,
+      "execution_profile_id": null
      },
      "caller": {
       "namespace": "test-namespace",
@@ -1896,7 +1903,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"id\":\"00000000-0000-0000-0000-000000000008\",\"state\":\"execution_unknown\",\"version\":8,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:05:00.999999Z\",\"input\":{\"idempotency_key\":\"test-key-8\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{},\"title\":\"test title 8\",\"description\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":{\"id\":\"00000000-0000-0000-0000-0000000000d1\",\"verdict\":\"allow\",\"operator\":{\"operator\":{\"issuer\":\"https://test-issuer.example\",\"subject\":\"test-operator\"},\"decision_note\":\"test note é\"},\"policy\":null,\"idempotency_key\":\"test-decision-key\",\"decided_at\":\"2026-01-02T03:04:06.12Z\"},\"execution\":{\"id\":\"00000000-0000-0000-0000-0000000000e1\",\"state\":\"execution_unknown\",\"error\":{\"kind\":\"EXECUTION_ERROR_KIND_EXECUTION_OUTCOME_UNKNOWN\",\"message\":\"test lost\"},\"created_at\":\"2026-01-02T03:04:06.12Z\",\"started_at\":\"2026-01-02T03:04:07.000005Z\",\"completed_at\":\"2026-01-02T03:05:00.999999Z\",\"reconciled_at\":\"2026-01-02T03:05:00.999999Z\"}}"
+      "text": "{\"id\":\"00000000-0000-0000-0000-000000000008\",\"state\":\"execution_unknown\",\"version\":8,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:05:00.999999Z\",\"input\":{\"idempotency_key\":\"test-key-8\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{},\"title\":\"test title 8\",\"description\":null,\"execution_profile_id\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":{\"id\":\"00000000-0000-0000-0000-0000000000d1\",\"verdict\":\"allow\",\"operator\":{\"operator\":{\"issuer\":\"https://test-issuer.example\",\"subject\":\"test-operator\"},\"decision_note\":\"test note é\"},\"policy\":null,\"idempotency_key\":\"test-decision-key\",\"decided_at\":\"2026-01-02T03:04:06.12Z\"},\"execution\":{\"id\":\"00000000-0000-0000-0000-0000000000e1\",\"state\":\"execution_unknown\",\"error\":{\"kind\":\"EXECUTION_ERROR_KIND_EXECUTION_OUTCOME_UNKNOWN\",\"message\":\"test lost\"},\"created_at\":\"2026-01-02T03:04:06.12Z\",\"started_at\":\"2026-01-02T03:04:07.000005Z\",\"completed_at\":\"2026-01-02T03:05:00.999999Z\",\"reconciled_at\":\"2026-01-02T03:05:00.999999Z\"}}"
      }
     ],
     "structuredContent": {
@@ -1913,7 +1920,8 @@
       },
       "arguments": {},
       "title": "test title 8",
-      "description": null
+      "description": null,
+      "execution_profile_id": null
      },
      "caller": {
       "namespace": "test-namespace",
@@ -2092,7 +2100,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"id\":\"00000000-0000-0000-0000-000000000009\",\"state\":\"denied\",\"version\":9,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"input\":{\"idempotency_key\":\"test-key-9\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{},\"title\":\"test title 9\",\"description\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":{\"id\":\"00000000-0000-0000-0000-0000000000d1\",\"verdict\":\"deny\",\"operator\":{\"operator\":{\"issuer\":\"https://test-issuer.example\",\"subject\":\"test-operator\"},\"decision_note\":\"test denial note é\"},\"policy\":null,\"idempotency_key\":\"test-decision-key\",\"decided_at\":\"2026-01-02T03:04:06.12Z\"},\"execution\":null}"
+      "text": "{\"id\":\"00000000-0000-0000-0000-000000000009\",\"state\":\"denied\",\"version\":9,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"input\":{\"idempotency_key\":\"test-key-9\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{},\"title\":\"test title 9\",\"description\":null,\"execution_profile_id\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":{\"id\":\"00000000-0000-0000-0000-0000000000d1\",\"verdict\":\"deny\",\"operator\":{\"operator\":{\"issuer\":\"https://test-issuer.example\",\"subject\":\"test-operator\"},\"decision_note\":\"test denial note é\"},\"policy\":null,\"idempotency_key\":\"test-decision-key\",\"decided_at\":\"2026-01-02T03:04:06.12Z\"},\"execution\":null}"
      }
     ],
     "structuredContent": {
@@ -2109,7 +2117,8 @@
       },
       "arguments": {},
       "title": "test title 9",
-      "description": null
+      "description": null,
+      "execution_profile_id": null
      },
      "caller": {
       "namespace": "test-namespace",
@@ -2281,7 +2290,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"id\":\"00000000-0000-0000-0000-00000000000a\",\"state\":\"denied\",\"version\":10,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"input\":{\"idempotency_key\":\"test-key-10\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{},\"title\":\"test title 10\",\"description\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":{\"id\":\"00000000-0000-0000-0000-0000000000d2\",\"verdict\":\"deny\",\"operator\":null,\"policy\":{\"reason_code\":\"auto_approve\",\"reason_description\":\"test policy reason\",\"evidence\":{\"bindings\":[{\"namespace\":\"test-namespace\",\"name\":\"test-binding\",\"resource_version\":\"7\"}],\"policy_sets\":[{\"namespace\":\"test-namespace\",\"name\":\"test-set\",\"generation\":4}],\"matched\":{\"namespace\":\"test-namespace\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":2,\"type\":\"exact_actions\",\"repository\":null}}},\"idempotency_key\":\"test-policy-decision-key\",\"decided_at\":\"2026-01-02T03:04:06.12Z\"},\"execution\":null}"
+      "text": "{\"id\":\"00000000-0000-0000-0000-00000000000a\",\"state\":\"denied\",\"version\":10,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"input\":{\"idempotency_key\":\"test-key-10\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{},\"title\":\"test title 10\",\"description\":null,\"execution_profile_id\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":{\"id\":\"00000000-0000-0000-0000-0000000000d2\",\"verdict\":\"deny\",\"operator\":null,\"policy\":{\"reason_code\":\"auto_approve\",\"reason_description\":\"test policy reason\",\"evidence\":{\"bindings\":[{\"namespace\":\"test-namespace\",\"name\":\"test-binding\",\"resource_version\":\"7\"}],\"policy_sets\":[{\"namespace\":\"test-namespace\",\"name\":\"test-set\",\"generation\":4}],\"matched\":{\"namespace\":\"test-namespace\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":2,\"type\":\"exact_actions\",\"repository\":null}}},\"idempotency_key\":\"test-policy-decision-key\",\"decided_at\":\"2026-01-02T03:04:06.12Z\"},\"execution\":null}"
      }
     ],
     "structuredContent": {
@@ -2298,7 +2307,8 @@
       },
       "arguments": {},
       "title": "test title 10",
-      "description": null
+      "description": null,
+      "execution_profile_id": null
      },
      "caller": {
       "namespace": "test-namespace",
@@ -2490,7 +2500,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"id\":\"00000000-0000-0000-0000-00000000000b\",\"state\":\"denied\",\"version\":11,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"input\":{\"idempotency_key\":\"test-key-11\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{},\"title\":\"test title 11\",\"description\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":{\"id\":\"00000000-0000-0000-0000-0000000000d1\",\"verdict\":\"deny\",\"operator\":{\"operator\":{\"issuer\":\"https://test-issuer.example\",\"subject\":\"test-operator\"},\"decision_note\":null},\"policy\":null,\"idempotency_key\":\"test-decision-key\",\"decided_at\":\"2026-01-02T03:04:06.12Z\"},\"execution\":null}"
+      "text": "{\"id\":\"00000000-0000-0000-0000-00000000000b\",\"state\":\"denied\",\"version\":11,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"input\":{\"idempotency_key\":\"test-key-11\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{},\"title\":\"test title 11\",\"description\":null,\"execution_profile_id\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":{\"id\":\"00000000-0000-0000-0000-0000000000d1\",\"verdict\":\"deny\",\"operator\":{\"operator\":{\"issuer\":\"https://test-issuer.example\",\"subject\":\"test-operator\"},\"decision_note\":null},\"policy\":null,\"idempotency_key\":\"test-decision-key\",\"decided_at\":\"2026-01-02T03:04:06.12Z\"},\"execution\":null}"
      }
     ],
     "structuredContent": {
@@ -2507,7 +2517,8 @@
       },
       "arguments": {},
       "title": "test title 11",
-      "description": null
+      "description": null,
+      "execution_profile_id": null
      },
      "caller": {
       "namespace": "test-namespace",
@@ -2645,7 +2656,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"id\":\"00000000-0000-0000-0000-00000000000c\",\"state\":\"cancelled\",\"version\":12,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"input\":{\"idempotency_key\":\"test-key-12\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{},\"title\":\"test title 12\",\"description\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":null,\"execution\":null}"
+      "text": "{\"id\":\"00000000-0000-0000-0000-00000000000c\",\"state\":\"cancelled\",\"version\":12,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"input\":{\"idempotency_key\":\"test-key-12\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{},\"title\":\"test title 12\",\"description\":null,\"execution_profile_id\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":null,\"execution\":null}"
      }
     ],
     "structuredContent": {
@@ -2662,7 +2673,8 @@
       },
       "arguments": {},
       "title": "test title 12",
-      "description": null
+      "description": null,
+      "execution_profile_id": null
      },
      "caller": {
       "namespace": "test-namespace",
@@ -2801,7 +2813,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"id\":\"00000000-0000-0000-0000-000000000001\",\"state\":\"decision_pending\",\"version\":1,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\"}"
+      "text": "{\"id\":\"00000000-0000-0000-0000-000000000001\",\"state\":\"decision_pending\",\"version\":1,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"execution_profile\":null}"
      }
     ],
     "structuredContent": {
@@ -2809,7 +2821,8 @@
      "state": "decision_pending",
      "version": 1,
      "created_at": "2026-01-02T03:04:05Z",
-     "updated_at": "2026-01-02T03:04:06.12Z"
+     "updated_at": "2026-01-02T03:04:06.12Z",
+     "execution_profile": null
     },
     "isError": false
    }
@@ -2879,7 +2892,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"input\":{\"idempotency_key\":\"test-key-2\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{\"message\":\"test\"},\"title\":\"test title 2\",\"description\":\"test description 🚀\"},\"execution\":{\"id\":\"00000000-0000-0000-0000-0000000000e1\",\"state\":\"pending_dispatch\",\"error\":null,\"created_at\":\"2026-01-02T03:04:06.12Z\",\"started_at\":null,\"completed_at\":null,\"reconciled_at\":null}}"
+      "text": "{\"input\":{\"idempotency_key\":\"test-key-2\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{\"message\":\"test\"},\"title\":\"test title 2\",\"description\":\"test description 🚀\",\"execution_profile_id\":null},\"execution\":{\"id\":\"00000000-0000-0000-0000-0000000000e1\",\"state\":\"pending_dispatch\",\"error\":null,\"created_at\":\"2026-01-02T03:04:06.12Z\",\"started_at\":null,\"completed_at\":null,\"reconciled_at\":null}}"
      }
     ],
     "structuredContent": {
@@ -2893,7 +2906,8 @@
        "message": "test"
       },
       "title": "test title 2",
-      "description": "test description 🚀"
+      "description": "test description 🚀",
+      "execution_profile_id": null
      },
      "execution": {
       "id": "00000000-0000-0000-0000-0000000000e1",
@@ -3285,7 +3299,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"id\":\"00000000-0000-0000-0000-000000000004\",\"state\":\"running\",\"version\":4,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\"}"
+      "text": "{\"id\":\"00000000-0000-0000-0000-000000000004\",\"state\":\"running\",\"version\":4,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"execution_profile\":null}"
      }
     ],
     "structuredContent": {
@@ -3293,7 +3307,8 @@
      "state": "running",
      "version": 4,
      "created_at": "2026-01-02T03:04:05Z",
-     "updated_at": "2026-01-02T03:04:06.12Z"
+     "updated_at": "2026-01-02T03:04:06.12Z",
+     "execution_profile": null
     },
     "isError": false
    }
@@ -3764,7 +3779,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"outcome\":\"cancelled\",\"request\":{\"id\":\"00000000-0000-0000-0000-00000000000c\",\"state\":\"cancelled\",\"version\":12,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"input\":{\"idempotency_key\":\"test-key-12\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{},\"title\":\"test title 12\",\"description\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":null,\"execution\":null}}"
+      "text": "{\"outcome\":\"cancelled\",\"request\":{\"id\":\"00000000-0000-0000-0000-00000000000c\",\"state\":\"cancelled\",\"version\":12,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"input\":{\"idempotency_key\":\"test-key-12\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{},\"title\":\"test title 12\",\"description\":null,\"execution_profile_id\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":null,\"execution\":null}}"
      }
     ],
     "structuredContent": {
@@ -3783,7 +3798,8 @@
        },
        "arguments": {},
        "title": "test title 12",
-       "description": null
+       "description": null,
+       "execution_profile_id": null
       },
       "caller": {
        "namespace": "test-namespace",
@@ -3848,7 +3864,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"outcome\":\"already_cancelled\",\"request\":{\"id\":\"00000000-0000-0000-0000-00000000000c\",\"state\":\"cancelled\",\"version\":12,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"input\":{\"idempotency_key\":\"test-key-12\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{},\"title\":\"test title 12\",\"description\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":null,\"execution\":null}}"
+      "text": "{\"outcome\":\"already_cancelled\",\"request\":{\"id\":\"00000000-0000-0000-0000-00000000000c\",\"state\":\"cancelled\",\"version\":12,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"input\":{\"idempotency_key\":\"test-key-12\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{},\"title\":\"test title 12\",\"description\":null,\"execution_profile_id\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":null,\"execution\":null}}"
      }
     ],
     "structuredContent": {
@@ -3867,7 +3883,8 @@
        },
        "arguments": {},
        "title": "test title 12",
-       "description": null
+       "description": null,
+       "execution_profile_id": null
       },
       "caller": {
        "namespace": "test-namespace",
@@ -3965,7 +3982,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"outcome\":\"already_finished\",\"request\":{\"id\":\"00000000-0000-0000-0000-00000000000a\",\"state\":\"denied\",\"version\":10,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"input\":{\"idempotency_key\":\"test-key-10\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{},\"title\":\"test title 10\",\"description\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":{\"id\":\"00000000-0000-0000-0000-0000000000d2\",\"verdict\":\"deny\",\"operator\":null,\"policy\":{\"reason_code\":\"auto_approve\",\"reason_description\":\"test policy reason\",\"evidence\":{\"bindings\":[{\"namespace\":\"test-namespace\",\"name\":\"test-binding\",\"resource_version\":\"7\"}],\"policy_sets\":[{\"namespace\":\"test-namespace\",\"name\":\"test-set\",\"generation\":4}],\"matched\":{\"namespace\":\"test-namespace\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":2,\"type\":\"exact_actions\",\"repository\":null}}},\"idempotency_key\":\"test-policy-decision-key\",\"decided_at\":\"2026-01-02T03:04:06.12Z\"},\"execution\":null}}"
+      "text": "{\"outcome\":\"already_finished\",\"request\":{\"id\":\"00000000-0000-0000-0000-00000000000a\",\"state\":\"denied\",\"version\":10,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"input\":{\"idempotency_key\":\"test-key-10\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{},\"title\":\"test title 10\",\"description\":null,\"execution_profile_id\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":{\"id\":\"00000000-0000-0000-0000-0000000000d2\",\"verdict\":\"deny\",\"operator\":null,\"policy\":{\"reason_code\":\"auto_approve\",\"reason_description\":\"test policy reason\",\"evidence\":{\"bindings\":[{\"namespace\":\"test-namespace\",\"name\":\"test-binding\",\"resource_version\":\"7\"}],\"policy_sets\":[{\"namespace\":\"test-namespace\",\"name\":\"test-set\",\"generation\":4}],\"matched\":{\"namespace\":\"test-namespace\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":2,\"type\":\"exact_actions\",\"repository\":null}}},\"idempotency_key\":\"test-policy-decision-key\",\"decided_at\":\"2026-01-02T03:04:06.12Z\"},\"execution\":null}}"
      }
     ],
     "structuredContent": {
@@ -3984,7 +4001,8 @@
        },
        "arguments": {},
        "title": "test title 10",
-       "description": null
+       "description": null,
+       "execution_profile_id": null
       },
       "caller": {
        "namespace": "test-namespace",
@@ -4101,7 +4119,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"outcome\":\"too_late\",\"request\":{\"id\":\"00000000-0000-0000-0000-000000000003\",\"state\":\"dispatching\",\"version\":3,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"input\":{\"idempotency_key\":\"test-key-3\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{},\"title\":\"test title 3\",\"description\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":{\"id\":\"00000000-0000-0000-0000-0000000000d1\",\"verdict\":\"allow\",\"operator\":{\"operator\":{\"issuer\":\"https://test-issuer.example\",\"subject\":\"test-operator\"},\"decision_note\":\"test note é\"},\"policy\":null,\"idempotency_key\":\"test-decision-key\",\"decided_at\":\"2026-01-02T03:04:06.12Z\"},\"execution\":{\"id\":\"00000000-0000-0000-0000-0000000000e1\",\"state\":\"dispatching\",\"error\":null,\"created_at\":\"2026-01-02T03:04:06.12Z\",\"started_at\":null,\"completed_at\":null,\"reconciled_at\":null}}}"
+      "text": "{\"outcome\":\"too_late\",\"request\":{\"id\":\"00000000-0000-0000-0000-000000000003\",\"state\":\"dispatching\",\"version\":3,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"input\":{\"idempotency_key\":\"test-key-3\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{},\"title\":\"test title 3\",\"description\":null,\"execution_profile_id\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":{\"id\":\"00000000-0000-0000-0000-0000000000d1\",\"verdict\":\"allow\",\"operator\":{\"operator\":{\"issuer\":\"https://test-issuer.example\",\"subject\":\"test-operator\"},\"decision_note\":\"test note é\"},\"policy\":null,\"idempotency_key\":\"test-decision-key\",\"decided_at\":\"2026-01-02T03:04:06.12Z\"},\"execution\":{\"id\":\"00000000-0000-0000-0000-0000000000e1\",\"state\":\"dispatching\",\"error\":null,\"created_at\":\"2026-01-02T03:04:06.12Z\",\"started_at\":null,\"completed_at\":null,\"reconciled_at\":null}}}"
      }
     ],
     "structuredContent": {
@@ -4120,7 +4138,8 @@
        },
        "arguments": {},
        "title": "test title 3",
-       "description": null
+       "description": null,
+       "execution_profile_id": null
       },
       "caller": {
        "namespace": "test-namespace",
@@ -4195,7 +4214,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"outcome\":\"cancelled\",\"request\":{\"id\":\"00000000-0000-0000-0000-00000000000c\",\"state\":\"cancelled\",\"version\":12,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\"}}"
+      "text": "{\"outcome\":\"cancelled\",\"request\":{\"id\":\"00000000-0000-0000-0000-00000000000c\",\"state\":\"cancelled\",\"version\":12,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"execution_profile\":null}}"
      }
     ],
     "structuredContent": {
@@ -4205,7 +4224,8 @@
       "state": "cancelled",
       "version": 12,
       "created_at": "2026-01-02T03:04:05Z",
-      "updated_at": "2026-01-02T03:04:06.12Z"
+      "updated_at": "2026-01-02T03:04:06.12Z",
+      "execution_profile": null
      }
     },
     "isError": false
@@ -5026,7 +5046,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"id\":\"00000000-0000-0000-0000-000000000001\",\"state\":\"decision_pending\",\"version\":1,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\"}"
+      "text": "{\"id\":\"00000000-0000-0000-0000-000000000001\",\"state\":\"decision_pending\",\"version\":1,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"execution_profile\":null}"
      }
     ],
     "structuredContent": {
@@ -5034,7 +5054,8 @@
      "state": "decision_pending",
      "version": 1,
      "created_at": "2026-01-02T03:04:05Z",
-     "updated_at": "2026-01-02T03:04:06.12Z"
+     "updated_at": "2026-01-02T03:04:06.12Z",
+     "execution_profile": null
     },
     "isError": false
    }
@@ -5200,7 +5221,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"id\":\"00000000-0000-0000-0000-000000000002\",\"state\":\"allowed\",\"version\":2,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"input\":{\"idempotency_key\":\"test-key-2\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{\"message\":\"test\"},\"title\":\"test title 2\",\"description\":\"test description 🚀\"},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":{\"id\":\"00000000-0000-0000-0000-0000000000d1\",\"verdict\":\"allow\",\"operator\":{\"operator\":{\"issuer\":\"https://test-issuer.example\",\"subject\":\"test-operator\"},\"decision_note\":\"test note é\"},\"policy\":null,\"idempotency_key\":\"test-decision-key\",\"decided_at\":\"2026-01-02T03:04:06.12Z\"},\"execution\":{\"id\":\"00000000-0000-0000-0000-0000000000e1\",\"state\":\"pending_dispatch\",\"error\":null,\"created_at\":\"2026-01-02T03:04:06.12Z\",\"started_at\":null,\"completed_at\":null,\"reconciled_at\":null}}"
+      "text": "{\"id\":\"00000000-0000-0000-0000-000000000002\",\"state\":\"allowed\",\"version\":2,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"input\":{\"idempotency_key\":\"test-key-2\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{\"message\":\"test\"},\"title\":\"test title 2\",\"description\":\"test description 🚀\",\"execution_profile_id\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":{\"id\":\"00000000-0000-0000-0000-0000000000d1\",\"verdict\":\"allow\",\"operator\":{\"operator\":{\"issuer\":\"https://test-issuer.example\",\"subject\":\"test-operator\"},\"decision_note\":\"test note é\"},\"policy\":null,\"idempotency_key\":\"test-decision-key\",\"decided_at\":\"2026-01-02T03:04:06.12Z\"},\"execution\":{\"id\":\"00000000-0000-0000-0000-0000000000e1\",\"state\":\"pending_dispatch\",\"error\":null,\"created_at\":\"2026-01-02T03:04:06.12Z\",\"started_at\":null,\"completed_at\":null,\"reconciled_at\":null}}"
      }
     ],
     "structuredContent": {
@@ -5219,7 +5240,8 @@
        "message": "test"
       },
       "title": "test title 2",
-      "description": "test description 🚀"
+      "description": "test description 🚀",
+      "execution_profile_id": null
      },
      "caller": {
       "namespace": "test-namespace",
@@ -6692,7 +6714,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"actions\":[{\"group\":\"test-mcp\",\"name\":\"alpha\",\"available\":true,\"input_schema_validation\":{\"status\":\"unknown\"}},{\"group\":\"test-mcp\",\"name\":\"beta\",\"available\":true,\"input_schema_validation\":{\"status\":\"unknown\"}},{\"group\":\"test-sandbox\",\"name\":\"exec\",\"available\":true,\"input_schema_validation\":{\"status\":\"unknown\"}}]}"
+      "text": "{\"actions\":[{\"group\":\"test-mcp\",\"name\":\"alpha\",\"available\":true,\"input_schema_validation\":{\"status\":\"unknown\"},\"allowed_profiles\":[]},{\"group\":\"test-mcp\",\"name\":\"beta\",\"available\":true,\"input_schema_validation\":{\"status\":\"unknown\"},\"allowed_profiles\":[]},{\"group\":\"test-sandbox\",\"name\":\"exec\",\"available\":true,\"input_schema_validation\":{\"status\":\"unknown\"},\"allowed_profiles\":[]}]}"
      }
     ],
     "structuredContent": {
@@ -6703,7 +6725,8 @@
        "available": true,
        "input_schema_validation": {
         "status": "unknown"
-       }
+       },
+       "allowed_profiles": []
       },
       {
        "group": "test-mcp",
@@ -6711,7 +6734,8 @@
        "available": true,
        "input_schema_validation": {
         "status": "unknown"
-       }
+       },
+       "allowed_profiles": []
       },
       {
        "group": "test-sandbox",
@@ -6719,7 +6743,8 @@
        "available": true,
        "input_schema_validation": {
         "status": "unknown"
-       }
+       },
+       "allowed_profiles": []
       }
      ]
     },
@@ -6739,7 +6764,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"actions\":[{\"group\":\"test-mcp\",\"name\":\"alpha\",\"available\":true,\"input_schema_validation\":{\"status\":\"unknown\"}}],\"next_after\":{\"group\":\"test-mcp\",\"name\":\"alpha\"}}"
+      "text": "{\"actions\":[{\"group\":\"test-mcp\",\"name\":\"alpha\",\"available\":true,\"input_schema_validation\":{\"status\":\"unknown\"},\"allowed_profiles\":[]}],\"next_after\":{\"group\":\"test-mcp\",\"name\":\"alpha\"}}"
      }
     ],
     "structuredContent": {
@@ -6750,7 +6775,8 @@
        "available": true,
        "input_schema_validation": {
         "status": "unknown"
-       }
+       },
+       "allowed_profiles": []
       }
      ],
      "next_after": {
@@ -6778,7 +6804,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"actions\":[{\"group\":\"test-mcp\",\"name\":\"beta\",\"available\":true,\"input_schema_validation\":{\"status\":\"unknown\"}}],\"next_after\":{\"group\":\"test-mcp\",\"name\":\"beta\"}}"
+      "text": "{\"actions\":[{\"group\":\"test-mcp\",\"name\":\"beta\",\"available\":true,\"input_schema_validation\":{\"status\":\"unknown\"},\"allowed_profiles\":[]}],\"next_after\":{\"group\":\"test-mcp\",\"name\":\"beta\"}}"
      }
     ],
     "structuredContent": {
@@ -6789,7 +6815,8 @@
        "available": true,
        "input_schema_validation": {
         "status": "unknown"
-       }
+       },
+       "allowed_profiles": []
       }
      ],
      "next_after": {
@@ -6813,7 +6840,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"actions\":[{\"group\":\"test-sandbox\",\"name\":\"exec\",\"available\":true,\"input_schema_validation\":{\"status\":\"unknown\"}}]}"
+      "text": "{\"actions\":[{\"group\":\"test-sandbox\",\"name\":\"exec\",\"available\":true,\"input_schema_validation\":{\"status\":\"unknown\"},\"allowed_profiles\":[]}]}"
      }
     ],
     "structuredContent": {
@@ -6824,7 +6851,8 @@
        "available": true,
        "input_schema_validation": {
         "status": "unknown"
-       }
+       },
+       "allowed_profiles": []
       }
      ]
     },
@@ -6869,7 +6897,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"actions\":[{\"group\":\"test-mcp\",\"name\":\"alpha\",\"available\":true,\"input_schema\":{\"type\":\"object\",\"properties\":{\"message\":{\"type\":\"string\",\"description\":\"test message\",\"default\":null},\"count\":{\"type\":\"number\",\"minimum\":0.5,\"maximum\":10}},\"required\":[\"message\"],\"additionalProperties\":false},\"description\":\"test-alpha-description é 🚀\",\"input_schema_validation\":{\"status\":\"unknown\"}},{\"group\":\"test-mcp\",\"name\":\"beta\",\"available\":true,\"input_schema\":{},\"description\":\"test-beta-description\",\"input_schema_validation\":{\"status\":\"unknown\"}},{\"group\":\"test-sandbox\",\"name\":\"exec\",\"available\":true,\"input_schema\":{\"type\":\"object\"},\"description\":\"test-exec\",\"input_schema_validation\":{\"status\":\"unknown\"}}]}"
+      "text": "{\"actions\":[{\"group\":\"test-mcp\",\"name\":\"alpha\",\"available\":true,\"input_schema\":{\"type\":\"object\",\"properties\":{\"message\":{\"type\":\"string\",\"description\":\"test message\",\"default\":null},\"count\":{\"type\":\"number\",\"minimum\":0.5,\"maximum\":10}},\"required\":[\"message\"],\"additionalProperties\":false},\"description\":\"test-alpha-description é 🚀\",\"input_schema_validation\":{\"status\":\"unknown\"},\"allowed_profiles\":[]},{\"group\":\"test-mcp\",\"name\":\"beta\",\"available\":true,\"input_schema\":{},\"description\":\"test-beta-description\",\"input_schema_validation\":{\"status\":\"unknown\"},\"allowed_profiles\":[]},{\"group\":\"test-sandbox\",\"name\":\"exec\",\"available\":true,\"input_schema\":{\"type\":\"object\"},\"description\":\"test-exec\",\"input_schema_validation\":{\"status\":\"unknown\"},\"allowed_profiles\":[]}]}"
      }
     ],
     "structuredContent": {
@@ -6900,7 +6928,8 @@
        "description": "test-alpha-description é 🚀",
        "input_schema_validation": {
         "status": "unknown"
-       }
+       },
+       "allowed_profiles": []
       },
       {
        "group": "test-mcp",
@@ -6910,7 +6939,8 @@
        "description": "test-beta-description",
        "input_schema_validation": {
         "status": "unknown"
-       }
+       },
+       "allowed_profiles": []
       },
       {
        "group": "test-sandbox",
@@ -6922,7 +6952,8 @@
        "description": "test-exec",
        "input_schema_validation": {
         "status": "unknown"
-       }
+       },
+       "allowed_profiles": []
       }
      ]
     },
@@ -6985,7 +7016,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"group\":\"test-mcp\",\"name\":\"alpha\",\"available\":true,\"input_schema_validation\":{\"status\":\"unknown\"}}"
+      "text": "{\"group\":\"test-mcp\",\"name\":\"alpha\",\"available\":true,\"input_schema_validation\":{\"status\":\"unknown\"},\"allowed_profiles\":[]}"
      }
     ],
     "structuredContent": {
@@ -6994,7 +7025,8 @@
      "available": true,
      "input_schema_validation": {
       "status": "unknown"
-     }
+     },
+     "allowed_profiles": []
     },
     "isError": false
    }
@@ -7017,7 +7049,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"group\":\"test-mcp\",\"name\":\"alpha\",\"available\":true,\"input_schema\":{\"type\":\"object\",\"properties\":{\"message\":{\"type\":\"string\",\"description\":\"test message\",\"default\":null},\"count\":{\"type\":\"number\",\"minimum\":0.5,\"maximum\":10}},\"required\":[\"message\"],\"additionalProperties\":false},\"description\":\"test-alpha-description é 🚀\",\"input_schema_validation\":{\"status\":\"unknown\"}}"
+      "text": "{\"group\":\"test-mcp\",\"name\":\"alpha\",\"available\":true,\"input_schema\":{\"type\":\"object\",\"properties\":{\"message\":{\"type\":\"string\",\"description\":\"test message\",\"default\":null},\"count\":{\"type\":\"number\",\"minimum\":0.5,\"maximum\":10}},\"required\":[\"message\"],\"additionalProperties\":false},\"description\":\"test-alpha-description é 🚀\",\"input_schema_validation\":{\"status\":\"unknown\"},\"allowed_profiles\":[]}"
      }
     ],
     "structuredContent": {
@@ -7046,7 +7078,8 @@
      "description": "test-alpha-description é 🚀",
      "input_schema_validation": {
       "status": "unknown"
-     }
+     },
+     "allowed_profiles": []
     },
     "isError": false
    }
@@ -7068,7 +7101,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"group\":\"test-mcp\",\"name\":\"beta\",\"available\":true,\"input_schema\":{},\"input_schema_validation\":{\"status\":\"unknown\"}}"
+      "text": "{\"group\":\"test-mcp\",\"name\":\"beta\",\"available\":true,\"input_schema\":{},\"input_schema_validation\":{\"status\":\"unknown\"},\"allowed_profiles\":[]}"
      }
     ],
     "structuredContent": {
@@ -7078,7 +7111,8 @@
      "input_schema": {},
      "input_schema_validation": {
       "status": "unknown"
-     }
+     },
+     "allowed_profiles": []
     },
     "isError": false
    }
