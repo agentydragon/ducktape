@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.ClassParents
-import EsmSplit.CoreJS.LinkedCells
-import EsmSplit.CoreJS.Reachability
+module
+
+public import EsmSplit.CoreJS.ClassParents
+public import EsmSplit.CoreJS.LinkedCells
+public import EsmSplit.CoreJS.Reachability
+
+@[expose] public section
 
 /-! # Named property reads from a captured receiver
 
@@ -295,3 +299,5 @@ theorem declaration_commutes_at {s : State W} (fs : List Field) (n : Nat)
 end DataProjection
 
 end CoreJS
+
+end
