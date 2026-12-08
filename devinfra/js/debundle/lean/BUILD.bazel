@@ -681,6 +681,7 @@ lean_library(
 lean_library(
     name = "corejs_stable_intrinsic_descriptor",
     srcs = ["EsmSplit/CoreJS/StableIntrinsicDescriptor.lean"],
+    module_system = True,
     deps = [
         ":corejs_host_profile",
         ":corejs_move",
@@ -905,6 +906,7 @@ lean_library(
 lean_library(
     name = "corejs_ecmascript_premises",
     srcs = ["EsmSplit/CoreJS/ECMAScriptPremises.lean"],
+    module_system = True,
     deps = [":corejs_host_profile"],
 )
 
@@ -1442,6 +1444,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_ready_completion",
     srcs = ["EsmSplit/CoreJS/ReadyCompletion.lean"],
+    module_system = True,
     deps = [":corejs_quiet_ahead"],
 )
 
@@ -3182,6 +3185,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_export_rows",
     srcs = ["EsmSplit/CoreJS/ExportRows.lean"],
+    module_system = True,
     deps = [
         ":corejs_split",
         ":local_export_unit",
