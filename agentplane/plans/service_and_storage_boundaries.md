@@ -38,7 +38,7 @@ For completed work, see the [Identity and policy migrations](#boundaries-discuss
 - After the Sandbox record moves to the database, which Environment, attachment and provisioning facts need independent records? Should Action boxes share this inventory, and which API admits commands? [Environment model](#what-is-an-environment-across-backends) · [Command authorization](#who-can-run-commands-in-an-environment)
 - What survives Session deletion or loss of its Environment? Which central Sessions can run with zero Environments? [Session deletion](#delete-one-session-by-id) · [Simplifications to review](#simplifications-to-review-next)
 - Where should the MCP listener, Action admission and Kubernetes grant workers run? Which components may act for an Identity, including the sampler? [MCP and Actions](#who-owns-an-action-submitted-through-an-mcp-connection) · [Grant reconciliation](#who-owns-requests-for-kubernetes-accounts-and-access) · [Delegation](#who-can-act-for-an-agentplane-identity-today)
-- Should execution profiles be a first-class authority context, orthogonal to Actions and Action Groups? Define how Actions constrain compatible profiles, how callers select among credentials, who owns profile lifecycle, how direct MCP tools participate, how Actions without profile declarations behave during migration, and which authorization basis applies. [Action authority](#how-should-an-action-choose-its-authority)
+- Should execution profiles be a first-class authority context, orthogonal to Actions and Action Groups? Define how Actions constrain compatible profiles, how callers select among credentials, who owns profile lifecycle, how direct MCP tools participate, and which authorization basis applies. Preserve unprofiled Actions during migration; settle the rollout and pending-request details. [Action authority](#how-should-an-action-choose-its-authority)
 - Should Agentplane provision grants into an egress-owned store? How long may a disconnected enforcer rely on its last policy, and who terminates existing streams? [External access provisioning](#should-agentplane-provision-egress-access-the-way-it-provisions-access-to-kubernetes) · [Revocation policy](#how-should-capability-revocation-work-across-services)
 - Where should first-party routes terminate? Who may spend through the inference gateway? [Sidecar routing](#how-should-a-sandbox-sidecar-reach-agentplane-services) · [Inference grants](#should-llm-ingress-run-in-the-central-egress-proxy)
 - Should receivers trust facts carried in the workload certificate and a pushed revocation list instead of asking PolicyService on every request? [Certificate verification](#can-certificates-and-revocation-replace-the-per-request-lookup)
@@ -744,6 +744,17 @@ caller selects a profile or a credential within it, and when selection can be in
 target. Any caller-visible reference should resolve server-side; callers should not submit arbitrary
 Identity names or secret material.
 
+A useful compatibility rule is to leave `allowed_profiles` unset on an unprofiled Action. It keeps
+its current executor and authorization behavior and receives no execution profile. An empty declared
+list should be invalid, so unset has one meaning. Action introspection should identify the legacy
+profile mode explicitly; an explicit profile selection on an unprofiled Action should be refused.
+Do not route an old request through a newly introduced profile implicitly; pending requests need to
+retain the authority behavior under which they were admitted.
+
+For a profile-aware Action, a single allowed profile can be selected implicitly. If the Action allows
+several profiles, require the caller to select one from the caller-authorized options. If no allowed
+profile is available to that caller, refuse the request rather than falling back to legacy behavior.
+
 The current discovery preference is to have Action introspection return the profile IDs that Action
 accepts, and to provide `list_execution_profiles` and `get_execution_profile` for profile discovery
 and detail. Callers would pass a selected profile reference in the `request_action` envelope. The
@@ -756,11 +767,9 @@ tool, binding a tool to one profile, limiting direct tools to an implicit caller
 profile selection through `request_action`. Decide how those choices interact with approval and the
 current direct-tool behavior.
 
-Actions or Action Groups without profile declarations also need a migration rule. Options include
-preserving their current executor behavior behind a legacy path, assigning an explicit profile before
-migration, or requiring declarations before they can use profile selection. Decide whether an omitted
-profile remains valid and how that authority appears in approval and receipt records. An absent
-profile must not select broader authority accidentally.
+The migration question is how to keep that legacy path safe through deployment and configuration
+changes, including how approvals and receipts represent it. An absent profile must not select broader
+authority accidentally.
 
 The authorization model should keep profile availability separate from approval: approval policy
 must not make an otherwise unavailable profile selectable, and denial under one profile must not

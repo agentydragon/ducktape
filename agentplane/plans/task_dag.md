@@ -710,7 +710,8 @@ observation, control and recovery, along with workload/CLI/external-MCP usabilit
 operator-broker authority and approval semantics with caller-privilege enforcement; make no
 implicit authority translation. The current discovery preference is for Action introspection to show
 accepted profile IDs, with `list_execution_profiles` and `get_execution_profile` for profile detail.
-Leave direct-tool behavior and migration semantics for Actions without profile declarations open.
+Preserve Actions without profile declarations as unprofiled legacy Actions; settle pending-request
+and rollout details. Leave direct-tool behavior open.
 Resolve the shared Action authority contract in the [service and storage boundary
 review](service_and_storage_boundaries.md#how-should-an-action-choose-its-authority).
 The review also links the [approved delegation contract](session_delegation_workflows.md) and
