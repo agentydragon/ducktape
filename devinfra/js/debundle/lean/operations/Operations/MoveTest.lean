@@ -96,6 +96,13 @@ private def opaqueWorld (shouldThrow : Bool) : World where
       (if shouldThrow then .throw (.prim (.str "opaque failure")) else .done (.prim .undef), 2)
     | _, _ => (.unknown "unexpected opaque conversation", state)
 
+private def mapRead (getter : Bool) (ref : HostRef) (s : Nat) : Option (HostValue × Nat) :=
+    if ref == .binding "Map" then
+      if s == 0 then some (.identity "%Map%", s)
+      else if getter then some (.identity "%Map%", s + 1)
+      else some (.identity "replacement", s)
+    else none
+
 /-- The crossed statement either replaces Map or installs an effectful getter
 which still returns Map. The binding is native on entry in both cases. -/
 private def mutableMap (getter : Bool) : World where
@@ -105,21 +112,17 @@ private def mutableMap (getter : Bool) : World where
   talk := fun
     | .run .., _ => (.done (.prim .undef), 1)
     | _, s => (.unknown "unexpected conversation", s)
-  hostRef := fun ref s =>
-    if ref == .binding "Map" then
-      if s == 0 then some (.identity "%Map%", s)
-      else if getter then some (.identity "%Map%", s + 1)
-      else some (.identity "replacement", s)
-    else none
+  hostRef := mapRead getter
 
 private def testCollectionSites : IO Unit := do
   let p := source [.decl .const "result" CollectionKind.map.newExpr, .opaque 1 [] [] [] .world]
   for getter in [false, true] do
     let w := mutableMap getter
-    letI : DecidableEq w.σ := inferInstanceAs (DecidableEq Nat)
-    let native? := fun (k : CollectionKind) (s : w.σ) =>
-      if h : w.hostRef (.binding k.global) s = some (.identity k.identity, s) then some (PLift.up h) else none
-    let .ok linked ready := link p (initialState w p.regions []) | throw (IO.userError "link failed")
+    let native? := fun (k : CollectionKind) (s : Nat) =>
+      if h : mapRead getter (.binding k.global) s = some (.identity k.identity, s) then
+        some (PLift.up h) else none
+    let .ok linked ready := CoreJS.link p (initialState w p.regions [])
+      | throw (IO.userError "link failed")
     let units := unitsOf linked
     let replay := fun us => replayUnits 32 (CollectionKind.replayStep 28 native?) 0 us ready #[]
     match replay units with
