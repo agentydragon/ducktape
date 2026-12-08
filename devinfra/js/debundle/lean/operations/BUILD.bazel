@@ -1107,6 +1107,7 @@ lean_library(
     name = "operations_selector_spec",
     testonly = False,
     srcs = ["Operations/SelectorSpec.lean"],
+    module_system = True,
 )
 
 executable_test(
