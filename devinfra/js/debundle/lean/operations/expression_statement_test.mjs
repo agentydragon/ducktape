@@ -59,7 +59,7 @@ test("refuse an installation whose callback would write through a worker import"
   assert.equal(existsSync(out), false);
 });
 
-test("refuse a callback registration that would run with the previous receiver", async () => {
+test("move a chained callback registration after its receiver is selected", async () => {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "registration-receiver-"));
   const source = path.join(root, "entry.mjs");
   const request = path.join(root, "operations.json");
@@ -71,13 +71,20 @@ test("refuse a callback registration that would run with the previous receiver",
     const second = { register(cb) { this.callback = cb; } };
     first.current = first;
     first.current = second;
-    first.current.register(function () { return this; });
+    first?.current.register?.(function () { return this; });
     export { first, second };
   `
   );
   const { first, second } = await import(pathToFileURL(source).href);
   assert.equal(first.callback, undefined);
   assert.equal(second.callback(), second);
+  const inOrder = path.join(root, "in-order");
+  writeFileSync(request, JSON.stringify([{ source: "entry.mjs", target: "registration.mjs", units: [0, 1, 2, 3, 4] }]));
+  assert.equal(split(source, request, inOrder, 0).status, "accepted");
+  const moved = await import(pathToFileURL(path.join(inOrder, "entry.mjs")).href);
+  assert.equal(moved.first.callback, undefined);
+  assert.equal(moved.second.callback(), moved.second);
+  // Moving only the registration across the preceding write would install the callback on first.
   writeFileSync(
     request,
     JSON.stringify([

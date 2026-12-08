@@ -100,9 +100,9 @@ private def replayExprShapeDecidable : (expr : Expr) → Decidable (replayExprSh
     andDecidable ((op != .not || expr.isLiteral) = true) (replayExprShape expr)
       inferInstance (replayExprShapeDecidable expr)
   | .undef | .null | .bool _ | .num _ | .str _ | .regexp _ | .var _ | .host _ | .this | .func _ |
-    .spreadArg _ | .derived .. | .get .. | .getSuper _ | .getOptional .. | .getOptionalThen .. |
+    .spreadArg _ | .derived .. | .get .. | .getSuper _ | .chain .. |
     .hasProp .. | .delete .. | .assign .. | .assignOp .. | .assignLogical .. | .update .. |
-    .call .. | .callMethod .. | .callSuper .. | .callOptionalReceiver .. | .callOptionalCallee .. |
+    .call .. | .callMethod .. | .callSuper .. |
     .new .. | .prim .. | .binary .. | .logical .. | .cond .. | .seq .. => isTrue trivial
 private def replayAllShapeDecidable : (exprs : List Expr) → Decidable (replayAllShape exprs)
   | [] => isTrue trivial
@@ -214,12 +214,7 @@ private def replayExprBlockers : Expr → List ReplayBlocker
       | some (prelude, _, f) => replayStmtListBlockers prelude ++ replayFuncBlockers f)
   | .get object key => .propertyRead :: replayExprBlockers object ++ replayExprBlockers key
   | .getSuper key => .other "super-property-read" :: replayExprBlockers key
-  | .getOptional object key =>
-    .other "optional-property-read" :: replayExprBlockers object ++ replayExprBlockers key
-  | .getOptionalThen object key property =>
-    .other "optional-property-continuation" :: replayExprBlockers object ++
-      replayExprBlockers key ++
-      replayExprBlockers property
+  | .chain base steps _ => replayExprBlockers base ++ replayChainBlockers steps
   | .hasProp key object =>
     .other "property-test" :: replayExprBlockers key ++ replayExprBlockers object
   | .delete object key =>
@@ -237,17 +232,8 @@ private def replayExprBlockers : Expr → List ReplayBlocker
   | .callMethod object key args =>
     .other "method-call" :: replayExprBlockers object ++ replayExprBlockers key ++
       replayExprListBlockers args
-  | .callSuper key args _ =>
+  | .callSuper key args =>
     .other "super-call" :: replayExprBlockers key ++ replayExprListBlockers args
-  | .callOptionalReceiver object key args =>
-    .other "optional-method-call" :: replayExprBlockers object ++ replayExprBlockers key ++
-      replayExprListBlockers args
-  | .callOptionalCallee object key args property =>
-    .other "optional-call" :: replayExprBlockers object ++ replayExprBlockers key ++
-      replayExprListBlockers args ++
-      (match property with
-      | none => []
-      | some expr => replayExprBlockers expr)
   | .new fn args => .other "construct" :: replayExprBlockers fn ++ replayExprListBlockers args
   | .prim (.globalTypeof _) args => .other "global-typeof" :: replayExprListBlockers args
   | .prim (.globalRef _) args | .prim (.importMeta _) args | .prim (.opaqueAmbientRef _) args |
@@ -264,6 +250,11 @@ private def replayExprBlockers : Expr → List ReplayBlocker
       replayExprBlockers no
   | .seq left right =>
     .other "sequence-expression" :: replayExprBlockers left ++ replayExprBlockers right
+private def replayChainBlockers : List (ChainStep Expr) → List ReplayBlocker
+  | [] => []
+  | .guard :: tail | .boundary :: tail => replayChainBlockers tail
+  | .get key :: tail => .propertyRead :: replayExprBlockers key ++ replayChainBlockers tail
+  | .call args :: tail => .other "call" :: replayExprListBlockers args ++ replayChainBlockers tail
 private def replayExprListBlockers : List Expr → List ReplayBlocker
   | [] => []
   | expr :: rest => replayExprBlockers expr ++ replayExprListBlockers rest

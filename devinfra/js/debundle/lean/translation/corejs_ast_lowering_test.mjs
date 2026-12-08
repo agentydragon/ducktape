@@ -405,6 +405,30 @@ for (const [i, source] of continuationSources.entries()) {
 }
 
 const optionalTailSources = [
+  `let trace = "";
+   function mark(x) { trace += x; return x; }
+   const obj = { get m() { mark("g"); return function (x) {
+     mark(this === obj ? "m" : "x"); return { next() { return this.result; }, result: x }; }; } };
+   console.log(obj?.[mark("m")]?.(mark("a")).next().length, trace);
+   console.log((obj?.m)(mark("b")).result, trace);
+   console.log((obj?.m)?.(mark("c")).result, trace);
+   console.log((0, obj?.m)?.(mark("d")).result, trace);`,
+  `let trace = "";
+   function mark(x) { trace += x; return x; }
+   const root = null;
+   console.log(root?.[mark("k")]?.(mark("a")).x.y, trace);
+   try { (root?.[mark("k")])(mark("b")); } catch { trace += "t"; }
+   console.log((root?.m)?.(mark("c")).x, trace);
+   try { (root?.m)[mark("d")]; } catch { trace += "t"; }
+   console.log(trace);`,
+  `let trace = "";
+   const root = { get m() { trace += "g"; return null; } };
+   function key() { trace += "k"; return "x"; }
+   console.log(root?.m?.(key())[key()], trace);
+   try { root?.m(key())[key()]; } catch { trace += "t"; }
+   console.log(trace);`,
+  `const f = null;
+   console.log((() => 1)?.(), f?.().x, null?.x.y.z);`,
   `function debug(root) { return root?.process?.env.DEBUG; }
    console.log(debug(null), debug({ process: null }), debug({ process: { env: { DEBUG: 7 } } }));
    try { debug({ process: {} }); } catch { console.log("missing env throws"); }`,
@@ -477,13 +501,6 @@ assert.deepEqual(ambientTail.lowering_refusals, [
   },
 ]);
 
-// The rule does not lower longer ordinary tails or a call whose target is a chain.
-for (const unsupported of ["null?.x.y.z;", "(null?.x.y)();"]) {
-  const [result] = run([dumpSource(unsupported)], true);
-  assert.equal(result.end, "malformed", unsupported);
-  assert.match(result.detail, /unsupported optional chain/, unsupported);
-}
-
 const optionalCallback = `
   let trace = "";
   function argument() { trace += "a"; return 3; }
@@ -512,13 +529,6 @@ for (const [source, error, out] of [
   assert.match(node.stderr, new RegExp(error + ":"));
   assert.deepEqual(node.stdout.split("\n").slice(0, -1), out);
   assert.deepEqual([result.end, result.detail, result.out], ["throw", error, out]);
-}
-
-// Arbitrary callee expressions, ambient bindings and tails still refuse.
-for (const source of ["(() => 1)?.();", "console?.();", "const f = null; f?.().x;"]) {
-  const [refused] = run([dumpSource(source)], true);
-  assert.equal(refused.end, "malformed", source);
-  assert.match(refused.detail, /unsupported optional call/, source);
 }
 
 // Object rest excludes selected string keys and copies only enumerable own

@@ -28,9 +28,9 @@ def primitiveConstValue_decidable : (value : Expr) → Decidable (primitiveConst
   | .num _ => isTrue trivial
   | .str _ => isTrue trivial
   | .regexp _ | .var _ | .host _ | .this | .func _ | .obj _ | .arr _ | .spreadArg _ | .cls .. |
-    .derived .. | .get .. | .getSuper _ | .getOptional .. | .getOptionalThen .. | .hasProp .. |
+    .derived .. | .get .. | .getSuper _ | .chain .. | .hasProp .. |
     .delete .. | .assign .. | .assignOp .. | .assignLogical .. | .update .. | .call .. |
-    .callMethod .. | .callSuper .. | .callOptionalReceiver .. | .callOptionalCallee .. | .new .. |
+    .callMethod .. | .callSuper .. | .new .. |
     .prim .. | .unary .. | .binary .. | .logical .. | .cond .. | .seq .. =>
     isFalse (by simp [primitiveConstValue])
 

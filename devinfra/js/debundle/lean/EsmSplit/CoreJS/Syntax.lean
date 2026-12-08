@@ -258,6 +258,14 @@ inductive OpaqueRun where
   | closures (fns : List (String × Nat × Bool))
   deriving DecidableEq
 
+/-- The spine of an ECMAScript optional expression. Parentheses end a guarded
+region but preserve the property receiver for a following call. -/
+inductive ChainStep (α : Type) where
+  | guard
+  | get (key : α)
+  | call (args : List α)
+  | boundary
+
 mutual
 inductive Expr where
   | undef
@@ -285,11 +293,8 @@ inductive Expr where
   | get (o k : Expr)
     /-- Read from the current prototype of the lexical home object, using the active receiver. -/
   | getSuper (k : Expr)
-    /-- `o?.[k]`: evaluate the receiver once and skip the key on a nullish value. -/
-  | getOptional (o k : Expr)
-    /-- `o?.[k][property]`: carry the optional read's short circuit across one
-    ordinary property access, but do not skip an actual undefined result. -/
-  | getOptionalThen (o k property : Expr)
+    /-- A super property starts with lexical `this` as its call receiver. -/
+  | chain (base : Expr) (steps : List (ChainStep Expr)) (superReceiver : Bool := false)
     /-- `k in o`. -/
   | hasProp (k o : Expr)
   | delete (o k : Expr)
@@ -301,11 +306,7 @@ inductive Expr where
   | call (f : Expr) (args : List Expr)
     /-- `o[k](args)`: the callee is read from `o`, which is `this` in the call. -/
   | callMethod (o k : Expr) (args : List Expr)
-  | callSuper (k : Expr) (args : List Expr) (optional : Bool)
-    /-- `o?.m(args)`: evaluate the receiver once, short circuit a nullish value, and keep the receiver as `this`. -/
-  | callOptionalReceiver (o k : Expr) (args : List Expr)
-    /-- `o.m?.(args)`, optionally followed by a property read within the same chain. -/
-  | callOptionalCallee (o k : Expr) (args : List Expr) (property : Option Expr)
+  | callSuper (k : Expr) (args : List Expr)
   | new (f : Expr) (args : List Expr)
   | prim (p : Prim) (args : List Expr)
   | unary (op : UnOp) (e : Expr)
@@ -585,8 +586,8 @@ def Expr.free : Expr → List Name
   | .derived name self parent members ctor =>
     ((parent.free ++ freeMembers members) ++ derivedCtorFree ctor).filter fun x =>
       !(self && x == name.spelling)
-  | .get o k | .getOptional o k => o.free ++ k.free
-  | .getOptionalThen o k property => o.free ++ k.free ++ property.free
+  | .get o k => o.free ++ k.free
+  | .chain base steps _ => base.free ++ freeChain steps
   | .getSuper k => k.free
   | .hasProp k o => k.free ++ o.free
   | .delete o k => o.free ++ k.free
@@ -595,11 +596,8 @@ def Expr.free : Expr → List Name
   | .assignLogical t _ rhs => t.free ++ rhs.free
   | .update t _ _ => t.free
   | .call f args => f.free ++ freeExprs args
-  | .callMethod o k args | .callOptionalReceiver o k args | .callOptionalCallee o k args none =>
-    o.free ++ (k.free ++ freeExprs args)
-  | .callOptionalCallee o k args (some property) =>
-    o.free ++ (k.free ++ (freeExprs args ++ property.free))
-  | .callSuper k args _ => k.free ++ freeExprs args
+  | .callMethod o k args => o.free ++ (k.free ++ freeExprs args)
+  | .callSuper k args => k.free ++ freeExprs args
   | .new f args => f.free ++ freeExprs args
   | .prim _ args => freeExprs args
   | .unary _ e => e.free
@@ -607,6 +605,11 @@ def Expr.free : Expr → List Name
   | .logical _ a b => a.free ++ b.free
   | .cond c t e => c.free ++ (t.free ++ e.free)
   | .seq a b => a.free ++ b.free
+def freeChain : List (ChainStep Expr) → List Name
+  | [] => []
+  | .guard :: steps | .boundary :: steps => freeChain steps
+  | .get key :: steps => key.free ++ freeChain steps
+  | .call args :: steps => freeExprs args ++ freeChain steps
 def Target.free : Target → List Name
   | .var x | .frozen x => [x]
   | .member o k => o.free ++ k.free
