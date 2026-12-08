@@ -677,7 +677,7 @@ private def usage : String :=
     "operations [FLAGS] AST.json OPERATION.json, or operations [FLAGS] [--renames=on|off] " ++
     "((--placements RESOLVED.json)+ | --spec-config CONFIG.yaml --modules-root DIR) " ++
     "(--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--sequential] ENTRY.js OUT; " ++
-    "FLAGS are --placement-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
+    "FLAGS are --deployment FILE, --placement-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
       "--max-import-depth N and --reference-budget-ms N"
 
 /-- The verdict field listing every host promise in force: the given ones and what they imply. -/
@@ -688,6 +688,7 @@ private def hostPromisesJson (a : CoreJS.HostPromises) : Json :=
 
 /-- Leading flags. -/
 private structure Flags where
+  deployment : Option System.FilePath := none
   placementOnly : Bool := false
   frameMap : Bool := false
   standIns : Bool := true
@@ -705,6 +706,10 @@ private structure Flags where
 /-- Leading `--lower-all`, `--keep-going`, `--renames=on|off`, `--host-promise ID` (repeatable),
 `--browser-empty-import-map`, `--max-import-depth N` and `--reference-budget-ms N`, in any order. -/
 private partial def flags (acc : Flags) : List String → Except String (Flags × List String)
+  | "--deployment" :: file :: rest => do
+    if acc.deployment.isSome then throw "duplicate --deployment"
+    flags { acc with deployment := some file } rest
+  | ["--deployment"] => throw "expected --deployment FILE"
   | "--placement-only" :: rest => flags { acc with placementOnly := true } rest
   | "--frame-map" :: rest => flags { acc with frameMap := true } rest
   | "--lower-all" :: rest => flags { acc with standIns := false } rest
@@ -725,6 +730,12 @@ private partial def flags (acc : Flags) : List String → Except String (Flags �
     else pure (acc, arg :: rest)
   | [] => pure (acc, [])
 
+/-- A checked deployment supplies both a diagnostic trace and the typed normal-startup
+witness required to publish an authored or resolved layout. -/
+structure StartupDeployment where
+  trace : System.FilePath → IO Json
+  certify : (state : GraphState) → IO (Json × PLift (StartupCompletes state.promises state.installed))
+
 /-- Certified mode requires exact equivalence and normal entry execution.
 Exit codes: 0 when every operation is accepted, 2 when `--keep-going`
 published the accepted operations and refused others, 1 when nothing was
@@ -734,7 +745,7 @@ For authored or resolved placements, a caller may evaluate startup on the final
 checked graph before publication. The verdict includes that observation under
 `certificateStartup` only after output readback and publication succeed. -/
 def main (args : List String)
-    (inspectStartup : Option ((s : GraphState) → IO (Json × PLift (StartupCompletes s.promises s.installed))) := none) : IO UInt32 := do
+    (loadDeployment : System.FilePath → IO StartupDeployment) : IO UInt32 := do
   let startup ← IO.mkRef (none : Option Json)
   let moves ← IO.mkRef ([] : List Resolved.Move)
   let renamed ← IO.mkRef ([] : List Resolved.Rename)
@@ -750,6 +761,20 @@ def main (args : List String)
     | .error why =>
       IO.println (verdict "rejected" [("reason", .str why)]).compress
       return 1
+  let deployment ← try
+      flagged.deployment.mapM loadDeployment
+    catch e =>
+      IO.println (verdict "rejected" [("reason", .str (toString e))]).compress
+      return 1
+  if let ["--trace-startup", entry] := args then
+    try
+      let some profile := deployment | throw (IO.userError "--trace-startup requires --deployment FILE")
+      let trace ← profile.trace entry
+      IO.println trace.compress
+      return if trace.getObjVal? "end" == .ok (.str "normal") then 0 else 1
+    catch e =>
+      IO.println (verdict "rejected" [("reason", .str (toString e))]).compress
+      return 1
   let { keepGoing, host, emptyMap, .. } := flagged
   let standIns := flagged.placementOnly && flagged.standIns
   let frameMap ← IO.mkRef (none : Option Json)
@@ -757,8 +782,8 @@ def main (args : List String)
     { budgetMs := flagged.referenceBudgetMs, report := reported
       frameMap := if flagged.frameMap then some frameMap else none
       placementOnly := flagged.placementOnly, startup
-      deployment := inspectStartup.map fun inspect state => do
-        let (json, evidence) ← inspect state
+      deployment := deployment.map fun profile state => do
+        let (json, evidence) ← profile.certify state
         startup.set (some json)
         return evidence }
   let promises := host.given
@@ -831,7 +856,7 @@ def main (args : List String)
           runResolved promises emptyMap entry outDir work chunks.toList chunkModules options standIns keepGoing
             flagged.maxImportDepth renameMembers moves renamed kept refusal batchRefusal guarantees
       return ← finish [("modules", Lean.toJson (program.modules.map (·.name)))]
-    if inspectStartup.isSome then throw (IO.userError "startup certification requires authored or resolved placements")
+    if deployment.isSome then throw (IO.userError "startup certification requires authored or resolved placements")
     if flagged.renames.isSome then throw (IO.userError "--renames applies only to --placements")
     let (sourcePath, operationPath, output) ←
       match args with

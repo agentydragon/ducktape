@@ -32,6 +32,8 @@ def _lean_debundle_impl(ctx):
     args.add("--out", tree.path)
     args.add("--report", ctx.outputs.report)
     args.add("--renames", "on" if ctx.attr.rename_members else "off")
+    if ctx.file.deployment:
+        args.add("--deployment", ctx.file.deployment)
     if ctx.attr.frame_map:
         args.add("--frame-map")
     if ctx.attr.placement_only:
@@ -48,7 +50,7 @@ def _lean_debundle_impl(ctx):
         arguments = [args],
         # Match the CLI launcher and avoid stalls in transparent huge page compaction.
         env = {"MIMALLOC_ALLOW_THP": "0"},
-        inputs = depset(ctx.files.srcs + ctx.files.source_tree + ctx.files.entry + ctx.files.source_aliases + ctx.files.modules + [ctx.file.spec_config]),
+        inputs = depset(ctx.files.deployment + ctx.files.srcs + ctx.files.source_tree + ctx.files.entry + ctx.files.source_aliases + ctx.files.modules + [ctx.file.spec_config]),
         tools = [operations],
         outputs = [tree, ctx.outputs.report],
         mnemonic = "LeanDebundle",
@@ -72,6 +74,7 @@ requires exact CoreJS equivalence and normal startup in the model. Use
 """,
     attrs = {
         "chunk_modules": attr.string_dict(mandatory = True, doc = "Authored chunk IDs mapped to paths relative to the entry's directory."),
+        "deployment": attr.label(allow_single_file = [".json"], doc = "Optional captured startup deployment accepted by the Operations CLI."),
         "entry": attr.label(allow_single_file = True, doc = "Entry file for a graph declared in srcs."),
         "entry_path": attr.string(doc = "Entry path relative to source_tree."),
         "frame_map": attr.bool(doc = "Include checked constructor locations and artifact digests in the verdict."),

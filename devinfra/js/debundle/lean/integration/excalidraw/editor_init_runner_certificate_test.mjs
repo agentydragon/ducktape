@@ -35,13 +35,21 @@ import_order:
 `
   );
   writeFileSync(path.join(certificateFixture, "js-files.txt"), "main.js\n");
-  writeFileSync(deployment, JSON.stringify({ random: [], platform: "Linux", userAgent: "Node fixture" }));
+  writeFileSync(
+    deployment,
+    JSON.stringify({
+      profile: "excalidraw-page",
+      origin: "http://127.0.0.1",
+      random: [],
+      platform: "Linux",
+      userAgent: "Node fixture",
+    })
+  );
   const certify = (out, promises) =>
     spawnSync(
-      process.env.EDITOR_INIT_RUNNER,
+      process.env.OPERATIONS,
       [
-        "--check-authored",
-        "http://127.0.0.1",
+        "--deployment",
         deployment,
         "--lower-all",
         ...promises.flatMap((id) => ["--host-promise", id]),
@@ -92,6 +100,8 @@ import_order:
   writeFileSync(
     deployment,
     JSON.stringify({
+      profile: "excalidraw-page",
+      origin: "http://127.0.0.1",
       random: [{ bits: "3fe0000000000000", radix36: "0.i" }],
       platform: "Linux",
       userAgent: "Node fixture",

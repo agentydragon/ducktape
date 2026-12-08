@@ -82,6 +82,31 @@ def test_materialize_certified_program(authored_materialization: tuple[Path, Pat
     assert (out / "main" / "answer.mjs").is_file()
 
 
+def test_materialize_uses_captured_deployment(authored_materialization: tuple[Path, Path, Path]) -> None:
+    entry, out, report = authored_materialization
+    entry.write_text("const answer = 42; Math.random(); export { answer };")
+    deployment = entry.with_name("page.json")
+    deployment.write_text(
+        json.dumps(
+            {
+                "profile": "excalidraw-page",
+                "origin": "https://example.test",
+                "platform": "Linux",
+                "userAgent": "test",
+                "random": [{"bits": "3fe0000000000000", "radix36": "0.i"}],
+            }
+        )
+    )
+    sys.argv.extend(["--deployment", str(deployment)])
+    for promise in ["ecmascript", "import-meta-absent-env", "window-startup"]:
+        sys.argv.extend(["--host-promise", promise])
+    main()
+    verdict = json.loads(report.read_bytes())
+    assert verdict["mode"] == "certified-startup"
+    assert verdict["certificateStartup"]["candidateCertifiedNormal"] is True
+    assert (out / "main.js").is_file()
+
+
 def test_materialize_refuses_an_exact_split_with_incomplete_execution(
     authored_materialization: tuple[Path, Path, Path],
 ) -> None:

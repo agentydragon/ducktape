@@ -38,20 +38,12 @@ Use a checked-in JavaScript input, operation log and Node consumer for each new 
 
 - [ ] **A supplied module replaces a promised method.** The [writable intrinsic reproduction](fixtures/writable_intrinsic/README.md) moves a method snapshot across a write: the linked checker now removes the contradicted property observation and refuses the snapshot before publication. The direct and snapshot cases run in ordinary CI. Track writable host bindings and descriptors through arbitrary code, including intervening calls, so the evaluator can continue after a replacement. Keep the existing Tana placement and Excalidraw startup certificate/browser gates at their present strength.
 
-1. Enforce each existing certificate at the point of publication. The [Excalidraw startup runner](../integration/excalidraw/EditorInit/Runner.lean) requires normal completion in its modeled page world for `--check-authored`. Keep a positive run and an otherwise accepted split that reaches an unanswered host call; the latter must exit nonzero and leave no output tree. The trace-only command remains useful for diagnosing that call.
+1. Enforce each existing certificate at the point of publication. The [Excalidraw page deployment](../integration/excalidraw/EditorInit/Startup.lean) requires normal completion in its modeled page world for `operations --deployment FILE.json`. Keep a positive run and an otherwise accepted split that reaches an unanswered host call; the latter must exit nonzero and leave no output tree. The trace-only command remains useful for diagnosing that call.
 2. The general CLI and materialization rule now require exact equivalence and normal synchronous startup by default. Check evidence against the original, the actual final layout, the declared world and checkpoint, then reread the emitted files before publishing. A missing certificate, unsupported path or incomplete run must fail closed. Keep `reference` as a diagnostic: neither a normal reference run nor a particular `Strength` label is a substitute. Add paired CLI/action tests for success and refusal, including keep-going and batch paths.
 3. Hold the Tana and Excalidraw production ownership targets steady while closing their startup gaps. Change an existing placement when a counterexample requires it. Migrate consumers one by one. Pin each consumer's promised checkpoint and host assumptions; keep a failing fixture for the first uncovered behavior and a native JS comparison. Once a consumer certifies, make any regression fail its build. Track remaining prefix-only consumers explicitly; close the gaps or narrow the stated contract with evidence.
 4. The default now requires certified startup. Keep full authored specs available as explicit placement previews while their certificates catch up. An exploratory run may report the stop and the moves it checked, but must not report ordinary success or publish through the production action. Retire prefix-only publication; retain stop diagnostics for unsupported inputs.
 
-The Excalidraw smoke is migrated when it invokes the stock Operations CLI with
-the authored spec, deployment inputs and checkpoint, and Chromium loads exactly
-the tree that invocation published. Today the smoke also runs
-`editor_init_runner --check-authored`: it installs an application-specific
-observation callback on Operations, then invokes the runner again to trace
-the original, placement-only, and emitted entries. Expose the deployment check
-and these trace diagnostics through the stock CLI before deleting the runner. Keep the refusal test (an
-unanswered host call leaves no published tree) and the comparison of original
-and split observations at synchronous return.
+The Excalidraw browser smoke supplies its captured deployment to the public Operations CLI and uses the same CLI to trace the original and emitted entries. Chromium loads the published JavaScript. The full authored layout uses the explicit placement-preview flag pending its remaining exchange proofs.
 
 CoreJS owns the reusable ECMAScript assumptions, opt-in browser capabilities,
 and their semantics. The fixture owns the HTML, root identity, assets,

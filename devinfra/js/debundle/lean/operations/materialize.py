@@ -21,6 +21,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--operations", type=Path, required=True)
     parser.add_argument("--entry", type=Path, required=True)
+    parser.add_argument("--deployment", type=Path)
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--modules-root", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
@@ -35,6 +36,8 @@ def main() -> None:
     args = parser.parse_args()
 
     command = [str(args.operations), f"--renames={args.renames}"]
+    if args.deployment:
+        command.extend(["--deployment", str(args.deployment)])
     if args.frame_map:
         command.append("--frame-map")
     if args.placement_only:

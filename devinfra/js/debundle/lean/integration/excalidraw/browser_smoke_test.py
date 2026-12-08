@@ -65,6 +65,8 @@ class StartupInputs(TypedDict):
 
 
 class BrowserDeployment(StartupInputs):
+    origin: str
+    profile: str
     clipboard: dict[str, bool]
     workerType: str
     platform: str
@@ -739,7 +741,7 @@ def run_authored_page(
 
 
 def build_operations_split(
-    editor_source: Path, runfiles: Runfiles, tmp_path: Path, runner: Path, origin: str, deployment: Path
+    editor_source: Path, runfiles: Runfiles, tmp_path: Path, runner: Path, deployment: Path
 ) -> tuple[dict[str, Path], set[str], Placement, object]:
     """Compare the placement preview with the graph checked for this deployment."""
     bundle = editor_source.parent
@@ -748,7 +750,7 @@ def build_operations_split(
     spec, module_roots, source_paths = operations_inputs(runfiles)
     replacement_inputs = set(source_paths.values())
     verdict = run_authored_page(
-        [runner, "--check-authored", origin, deployment, "--placement-only", "--renames=on", "--lower-all"],
+        [runner, "--deployment", deployment, "--placement-only", "--renames=on", "--lower-all"],
         config,
         spec / "modules",
         source_paths,
@@ -799,11 +801,13 @@ def save_startup_observations(original: object, split: object) -> None:
     output.write_text(json.dumps({"original": original, "split": split}, indent=2) + "\n")
 
 
-def run_corejs_startup(
-    runner: Path, entry: Path, origin: str, deployment: Path, label: str
-) -> subprocess.CompletedProcess[str]:
+def run_corejs_startup(runner: Path, entry: Path, deployment: Path, label: str) -> subprocess.CompletedProcess[str]:
     result = subprocess.run(
-        [runner, entry, origin, deployment], capture_output=True, text=True, timeout=90, check=False
+        [runner, "--deployment", deployment, "--trace-startup", entry],
+        capture_output=True,
+        text=True,
+        timeout=90,
+        check=False,
     )
     outputs = undeclared_outputs_dir()
     (outputs / f"corejs-{label}.json").write_text(result.stdout)
@@ -1001,7 +1005,7 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
 
 
 def save_browser_deployment(
-    original_startup: dict, filename: str = "deployment.json"
+    original_startup: dict, origin: str, filename: str = "deployment.json"
 ) -> tuple[StartupInputs, dict, Path]:
     startup_inputs = original_startup["inputs"]
     assert isinstance(startup_inputs, dict)
@@ -1019,6 +1023,8 @@ def save_browser_deployment(
     features = original_startup["features"]
     assert isinstance(features, dict)
     deployment: BrowserDeployment = {
+        "profile": "excalidraw-page",
+        "origin": origin,
         "random": startup_inputs["random"],
         "now": startup_inputs["now"],
         "platform": features["platform"],
@@ -1081,17 +1087,10 @@ async def test_certified_startup_prefix(
         original = await smoke(playwright_driver, origin, editor_source, editor_providers, trace_startup=True)
         startup = original["startup"]
         assert isinstance(startup, dict)
-        _, _, deployment = save_browser_deployment(startup, f"deployment-{owner_count}.json")
+        _, _, deployment = save_browser_deployment(startup, origin, f"deployment-{owner_count}.json")
         verdict = await asyncio.to_thread(
             run_authored_page,
-            [
-                resolve(runfiles, os.environ["EDITOR_INIT_RUNNER"]),
-                "--check-authored",
-                origin,
-                deployment,
-                "--renames=on",
-                "--lower-all",
-            ],
+            [resolve(runfiles, os.environ["OPERATIONS"]), "--deployment", deployment, "--renames=on", "--lower-all"],
             config_path,
             modules,
             source_paths,
@@ -1119,16 +1118,16 @@ async def test_operations_split_editor(
     tmp_path: Path,
 ) -> None:
     """Replay the combined authored placement and page model in Chromium."""
-    runner = resolve(runfiles, os.environ["EDITOR_INIT_RUNNER"])
+    runner = resolve(runfiles, os.environ["OPERATIONS"])
     install_startup_wrapper(editor_app, runfiles, tmp_path)
 
     async with serve_app_in_loop(editor_app) as origin:
         original = await smoke(playwright_driver, origin, editor_source, editor_providers, trace_startup=True)
         original_startup = original["startup"]
         assert isinstance(original_startup, dict)
-        startup_inputs, features, inputs = save_browser_deployment(original_startup)
+        startup_inputs, features, inputs = save_browser_deployment(original_startup, origin)
         overlay, replacements, placement, certificate = await asyncio.to_thread(
-            build_operations_split, editor_source, runfiles, tmp_path, runner, origin, inputs
+            build_operations_split, editor_source, runfiles, tmp_path, runner, inputs
         )
         install_editor_overlay(editor_app, editor_source, overlay, replacements=replacements)
         split = await smoke(
@@ -1215,8 +1214,8 @@ async def test_operations_split_editor(
     assert isinstance(fetched, list)
     assert any(f"{origin}/{name}" in fetched for name in overlay if name.endswith(".mjs"))
 
-    original_run = run_corejs_startup(runner, editor_source.parent / "main.js", origin, inputs, "original")
-    emitted_run = run_corejs_startup(runner, overlay["main.js"], origin, inputs, "emitted")
+    original_run = run_corejs_startup(runner, editor_source.parent / "main.js", inputs, "original")
+    emitted_run = run_corejs_startup(runner, overlay["main.js"], inputs, "emitted")
     assert isinstance(certificate, dict), "missing the fully lowered CLI's certificate startup"
     source_model = check_corejs_startup(original_run, original_startup, "original", certificate=certificate)
     emitted_model = check_corejs_startup(emitted_run, split["startup"], "emitted")

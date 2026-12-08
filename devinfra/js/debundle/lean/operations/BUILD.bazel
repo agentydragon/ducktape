@@ -1193,7 +1193,10 @@ lean_library(
     name = "operations_cli_main",
     testonly = False,
     srcs = ["Operations/Cli.lean"],
-    deps = [":operations_main"],
+    deps = [
+        ":operations_main",
+        "//devinfra/js/debundle/lean/integration/excalidraw:editor_init_startup",
+    ],
 )
 
 lean_library(

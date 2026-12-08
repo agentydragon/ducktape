@@ -74,8 +74,7 @@ private def parseDraw (json : Json) : Except String RandomDraw := do
   unless valid do throw "invalid radix-36 spelling of a Math.random sample"
   return { bits, radix36 }
 
-def Deployment.parse (input : String) : Except String Deployment := do
-  let json ← Json.parse input
+def Deployment.ofJson (json : Json) : Except String Deployment := do
   let random ← (← (← json.getObjVal? "random").getArr?).mapM parseDraw
   let mut seen : Std.HashMap UInt64 String := {}
   for draw in random do
@@ -104,6 +103,9 @@ def Deployment.parse (input : String) : Except String Deployment := do
     | .ok value => Lean.fromJson? value
     | .error _ => pure #[]
   return { random, now, clipboard, workerType, arraySorts, navigator := some { platform, userAgent } }
+
+def Deployment.parse (input : String) : Except String Deployment :=
+  Json.parse input >>= Deployment.ofJson
 
 end EditorInit
 
