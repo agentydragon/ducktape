@@ -201,14 +201,12 @@ def settings(
         egress_admin_url=AnyHttpUrl(egress.admin(namespace).url),
         action_federation=action_federation,
         sandbox_namespace=namespace,
-        runner_gateway_target=environment_service.environments_service(namespace).authority,
         session_dispatcher_target=runner_gateway.sessions_service(namespace).authority,
         policy_service_target=policy_controller.tls_service(namespace).authority,
         policy_service_tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=APP_URI),
         # Every in-cluster caller uses the app's mounted service SVID, so no peer names a bearer
         # token file. Stated here because the settings model has no implicit projected-token path.
         egress_admin_tls=workload_tls.service_client_tls(EGRESS_PROXY_URI, client_uri=APP_URI),
-        runner_gateway_tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=APP_URI),
         session_dispatcher_tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=APP_URI),
         environment_service=EnvironmentServicePeer(
             target=environment_service.environments_service(namespace).authority,
