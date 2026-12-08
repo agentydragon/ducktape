@@ -225,9 +225,15 @@ def ecmascript := HostPromise.observations "ecmascript" HostPremises.ecmascript
 
 def windowStartup := HostPromise.observations "window-startup" HostPremises.windowStartup
 
+/-- An effect-free ambient `typeof require` observation, as in an ES module
+deployment without a loader-provided `require` binding. -/
+def typeofRequireUndefined :=
+  HostPromise.observations "typeof-require-undefined" { typeofBindings := [("require", "undefined")] }
+
 /-- The CLI's fixed promise names. Key-specific promises are parsed by `ofId`. -/
 def catalog : List HostPromise :=
-  [ecmascript, windowStartup, .importMetaAbsent "env", .nativeArrayIteration, .intrinsic .objectFreeze, .intrinsic .mathMin]
+  [ecmascript, windowStartup, typeofRequireUndefined, .importMetaAbsent "env", .nativeArrayIteration,
+    .intrinsic .objectFreeze, .intrinsic .mathMin]
 
 def ofId (name : String) : Except String HostPromise :=
   let keyPrefix := "object-prototype-own-absent:"

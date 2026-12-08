@@ -198,8 +198,24 @@ private def checkFunctionMetadata : IO Unit := do
   | .unknown (.model "cannot verify Object.toString after Function.prototype.toString changed") _ => pure ()
   | _ => throw (IO.userError "the Object.toString observation survived replacing Function.prototype.toString")
 
+private def checkRequireType : IO Unit := do
+  let promise ← IO.ofExcept (HostPromise.ofId "typeof-require-undefined")
+  let supplied : HostPromise := .observations "loader" { typeofBindings := [("require", "function")] }
+  let loader ← IO.ofExcept (({} : HostPromises).add supplied)
+  refuses (loader.add promise) "same typeof observation" "a loader exposes callable require"
+  for (premise, expected) in [(promise, "undefined"), (supplied, "function")] do
+    let world := (HostPromise.premisesFor [premise]).specialize World.probe
+    let state := initialState world 0 []
+    match evalExpr 100 ⟨[], .undef, none⟩ (.prim (.globalTypeof "require") []) state with
+    | .ok (.str value) _ => require (value == (expected : JSString)) "the host typeof result changed"
+    | _ => throw (IO.userError "the host did not answer typeof require")
+    match readHostRef (.binding "require") state with
+    | .unknown (.unansweredHostRef (.binding "require")) _ => pure ()
+    | _ => throw (IO.userError "the typeof premise established a bare binding read")
+
 def main : IO Unit := do
   checkFunctionMetadata
+  checkRequireType
   checkStringSplit
   checkDescriptorComparisons
   checkHostComparisons
