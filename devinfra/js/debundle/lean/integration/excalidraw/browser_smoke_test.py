@@ -557,7 +557,6 @@ async def smoke(
         assert namespace["scroll"] == {"scrollX": 170, "scrollY": 140}
         await page.wait_for_load_state("networkidle")
         assert errors == []
-        assert [url for url, response in responses.items() if response.status >= 400] == []
         required_files = {name: source.parent / name for name in ["main.js", editor, *providers]}
         expected_files = required_files | imported_files | (served_files or {})
         for name in required_files:
@@ -584,6 +583,31 @@ async def smoke(
             f"/{editor}",
         )
         assert probe == [True, True, True, 8, 8, "nw", True, True, "nw", False, "e", "e", True]
+
+        # App writes the space state on keydown and reads it before panning.
+        await page.keyboard.down("Space")
+        await expect(canvas).to_have_css("cursor", "grab")
+        await page.mouse.down()
+        await expect(canvas).to_have_css("cursor", "grabbing")
+        await page.mouse.up()
+        await page.keyboard.up("Space")
+        await expect(canvas).not_to_have_css("cursor", "grabbing")
+        assert errors == []
+
+        # A paste reaches App's own bare import, separate from the Mermaid dialog.
+        async with page.expect_event("pageerror", timeout=5000) as rejection:
+            await page.evaluate(
+                """() => {
+                    const clipboardData = new DataTransfer();
+                    clipboardData.setData("text/plain", "graph TD; A-->B");
+                    document.activeElement.dispatchEvent(new ClipboardEvent("paste", {bubbles: true, clipboardData}));
+                }"""
+            )
+        error = await rejection.value
+        assert error.name == "TypeError"
+        assert "Failed to resolve module specifier '@excalidraw/mermaid-to-excalidraw'" in error.message
+        assert errors == [str(error)]
+        assert [url for url, response in responses.items() if response.status >= 400] == []
         return {"startup": startup, "namespace": namespace, "probe": probe, "fetched": sorted(responses)}
 
 
