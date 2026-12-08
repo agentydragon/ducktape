@@ -1,6 +1,6 @@
 # Import guarantees and publication boundaries
 
-An import-preserving split has three proof obligations. It must preserve the resolved CoreJS graph's behavior, preserve the observations available to public clients, and run against the intended modules in the deployed runtime. The [current checker](publication_receipt_boundary.md) covers the first obligation for accepted ordered plans.
+An import-preserving split has three proof obligations. It must preserve the resolved CoreJS graph's behavior, preserve the observations available to public clients, and run against the intended modules in the deployed runtime.
 
 ## CoreJS graph boundary
 

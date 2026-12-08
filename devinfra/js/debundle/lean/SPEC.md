@@ -48,5 +48,3 @@ The theorems quantify over CoreJS execution. Applying them to JavaScript relies 
 ## Extending coverage
 
 Represent each new premise as local, checkable evidence tied to a source unit, binding or order constraint, checked against the actual linked schedule. Test combinations, alternative valid evidence, and a near miss where the precondition matters. Keep workload-specific observations in fixtures. Earlier design and workload measurements: [historical PLAN](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md).
-
-The legacy ordered-plan route (`lowersplit`) has its own whole-plan contract: [`x/ordered_plan/README.md`](x/ordered_plan/README.md).

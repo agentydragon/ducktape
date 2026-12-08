@@ -1,4 +1,4 @@
-// ESTree transport for LowerSplit's printer, input migration and declaration checker.
+// Parse input modules, print generated modules, and check the staged files.
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";

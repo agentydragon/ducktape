@@ -7,8 +7,7 @@ preserve each getter's receiver, and stop on the first thrown value. The
 returned `error` closure reads the current value from the original object.
 
 Reversing the spread and override fields replaces the closure with the
-original error field. The test records the full source-classification result
-separately.
+original error field.
 
 ```sh
 bbr test //devinfra/js/debundle/lean/integration/library_splits:zod_object_spread_test --test_output=all

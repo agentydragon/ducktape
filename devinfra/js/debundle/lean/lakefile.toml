@@ -19,10 +19,6 @@ name = "CoreJSResearch"
 srcDir = "x/corejs_research"
 
 [[lean_lib]]
-name = "OrderedPlan"
-srcDir = "x/ordered_plan"
-
-[[lean_lib]]
 name = "NativeJs"
 srcDir = "native_js"
 globs = ["NativeJs.+"]
@@ -40,16 +36,6 @@ srcDir = "operations"
 [[lean_exe]]
 name = "lower"
 root = "EsmSplit.LowerMain"
-
-[[lean_exe]]
-name = "lowersplit"
-srcDir = "x/ordered_plan"
-root = "OrderedPlan.Main"
-
-[[lean_exe]]
-name = "split_diagnostic"
-srcDir = "x/ordered_plan"
-root = "OrderedPlan.DiagnosticMain"
 
 [[lean_exe]]
 name = "evalorder"

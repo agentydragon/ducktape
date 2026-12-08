@@ -29,7 +29,7 @@ operations fixtures, and targeted positive and negative cases. Binder numbers ar
 The reference scope traversal also visits dynamic import options so references
 in those expressions participate in comparison.
 
-`operations` and `lowersplit` load JavaScript source directly into the checker's
+`operations` loads JavaScript source directly into the checker's
 typed syntax by default. This covers entry modules and full dependency reads.
 Resolved placements check the SHA-256 of the bytes being parsed. Set
 `DEBUNDLE_LEAN_JS_FRONTEND=acorn` to use Acorn for source loading.

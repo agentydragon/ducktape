@@ -1,10 +1,6 @@
 # Composable debundling certificates
 
-This document describes the long-term certificate design. The current
-`ordered-plan` certificate is intentionally smaller than this design; it is a
-whole-plan witness checked by one proof mode. See the [current proof
-contract](SPEC.md) and the [operations plan](operations/PLAN.md) for the
-implemented scope.
+See the [current proof contract](SPEC.md) and the [operations plan](operations/PLAN.md) for the implemented scope.
 
 ## North star
 
@@ -146,10 +142,6 @@ module boundary. Its obligations include:
 - the new evaluation phase is compatible with the original phase;
 - generated import and export glue preserves the interface.
 
-The current ordered-plan checker is the first restricted instance of this
-idea: it extracts declaration units into helper modules while retaining the
-entry's non-declaration suffix and preserving the relevant order.
-
 ### Reorder or exchange
 
 `Reorder` handles a changed order when the certificate supplies the conditions
@@ -219,37 +211,31 @@ requests, module cache identity, repeated lazy requests, public APIs, DOM and
 canvas effects, event registration, and other browser-host interactions. The
 theorem remains relative to the behavior modeled by that contract.
 
-## Roadmap
+## Design milestones
 
-The implementation should proceed in stages.
-
-1. **Preserve the current baseline.** Keep `ordered-plan` as a stable
-   certificate for one source chunk, authored sequential placement, and
-   declaration extraction.
-2. **Add explicit source and target graphs.** Introduce globally identifiable
-   source units, multi-chunk inputs, and provenance artifacts. Retain the
-   current plan as an adapter.
-3. **Generalize the correctness theorem.** Separate unit coverage, binding
+1. **Add explicit source and target graphs.** Introduce globally identifiable
+   source units, multi-chunk inputs, and provenance artifacts.
+2. **Generalize the correctness theorem.** Separate unit coverage, binding
    correspondence, schedule preservation, deployment realization, and
    observational equivalence into reusable graph-level predicates.
-4. **Implement `Retain` and `Extract`.** Certify the first cross-chunk static
+3. **Implement `Retain` and `Extract`.** Certify the first cross-chunk static
    extraction and its live-binding obligations.
-5. **Prove composition.** Accept several manually authored extractions,
+4. **Prove composition.** Accept several manually authored extractions,
    compose disjoint and sequential rewrites, and reject a combination that
    introduces an early read or schedule cycle.
-6. **Add a derivation certificate format.** Represent local rules and
+5. **Add a derivation certificate format.** Represent local rules and
    composition explicitly while keeping the checker responsible for all
    semantic validation.
-7. **Add order-changing and runtime-boundary rules.** Cover exchanges,
+6. **Add order-changing and runtime-boundary rules.** Cover exchanges,
    closures, re-exports, dynamic imports, lazy factories, loaders, and caches.
-8. **Add source correspondence.** Validate source-module ownership and the
+7. **Add source correspondence.** Validate source-module ownership and the
    permitted merge, split, glue, and generated-code policies.
-9. **Prove a representative Excalidraw slice.** Include static extraction,
+8. **Prove a representative Excalidraw slice.** Include static extraction,
    cross-module bindings, a lazy boundary, generated glue, and an external
    observation before attempting the whole bundle.
-10. **Build proof search last.** Let an untrusted planner propose regions,
-    interfaces, rule applications, and derivations. Lean checks the emitted
-    certificate and remains the authority for acceptance.
+9. **Build proof search last.** Let an untrusted planner propose regions,
+   interfaces, rule applications, and derivations. Lean checks the emitted
+   certificate and remains the authority for acceptance.
 
 The scalability criterion is that a fixed, small rule family can be
 instantiated an arbitrary number of times. The certificate size may grow with

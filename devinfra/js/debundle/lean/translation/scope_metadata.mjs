@@ -1,4 +1,4 @@
-// Shared scope facts for the translation frontend and LowerSplit's raw ESTree.
+// Shared scope facts for the translation frontend and annotated ESTree.
 // The parser and eslint-scope remain trusted; this module does not resolve names itself.
 
 /** Enumerate units for the external JS model and diagnostics. Array indices are source ordinals,

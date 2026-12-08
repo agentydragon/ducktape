@@ -64,7 +64,4 @@ python3 ../editor_306/inventory.py canonical_editor_placement.json selected_edit
   --record trials317.json --trial default_delta > resolved318.json
 ```
 
-Omit `--trial` for the per-unit ledger. For a fresh proof, pass the resulting placement
-through the [deployment manifest](../editor_306/README.md), using the same host
-contract and origin. Run `lowersplit` with `--require normal-completion`,
-then repeat with `--check-output`.
+Omit `--trial` for the per-unit ledger.

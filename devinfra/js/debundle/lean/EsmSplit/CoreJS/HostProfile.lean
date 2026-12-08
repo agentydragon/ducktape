@@ -105,8 +105,8 @@ def bindingIdentity (profile : HostProfile) (name : String) : Option String := d
   guard (BrowserGlobals.functions.contains name || BrowserGlobals.objects.contains name)
   return "window." ++ name
 
-/-- The ordered-plan profile takes spellings from the browser catalog. The three immutable ECMAScript bindings keep
-their literal lowering in either profile. -/
+/-- The browser-page profile takes spellings from the browser catalog. The three immutable ECMAScript bindings keep
+their literal lowering in both browser-page and open-world profiles. -/
 def observesAmbient (profile : HostProfile) (name : String) : Bool :=
   match profile with
   | .worldReferences => (HostProfile.browserPage.bindingIdentity name).isSome

@@ -6,7 +6,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as acorn from "acorn";
 import * as eslintScope from "eslint-scope";
-import { dumpParsed } from "../../translation/annotated_estree.mjs";
 import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
 import { sha256 } from "./source_ownership.mjs";
 
@@ -48,26 +47,6 @@ assert.equal(dispatch.callee.object.name, "nativeJoin");
 assert.equal(dispatch.callee.property.name, "call");
 assert.equal(snapshot.declaration.name, fn.id.name);
 
-function probeSource() {
-  const [sourceShape] = JSON.parse(
-    execFileSync(process.env.LINKED_INPUT_CHECKER, {
-      input:
-        JSON.stringify([
-          {
-            kind: "sourceClassification",
-            input: {
-              source: dumpParsed(parsed, { includeOpaqueCaptures: true }),
-              sourceText: code,
-              entry: publish,
-            },
-          },
-        ]) + "\n",
-      encoding: "utf8",
-    })
-  );
-  assert(sourceShape.output || sourceShape.error);
-  return sourceShape.error ?? "decoded";
-}
 const dir = process.env.TEST_TMPDIR;
 const makeRoot = (name) => {
   const root = path.join(dir, name);
@@ -165,9 +144,6 @@ for (const [name, node, insert, distinguish] of edits) {
 const evidence = {
   original: { sha256: sha256(bytes), units: rows.length, imports: 0 },
   placement: JSON.parse(readFileSync(spec)),
-  projection: null,
-  reachedCallProof: null, // The caller relation is a separate proof interface.
-  sourceShape: probeSource(),
   node: { original: before, reference: referenceNode },
   deployment: {
     format: "node-esm",

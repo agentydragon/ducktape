@@ -2,10 +2,7 @@
 
 The input is the complete public ESM entry, `dist/retrier.js`, from
 `@humanwhocodes/retry` 0.4.3, already pinned in the root lockfile. The test
-checks the package export and the file hash. The authored plan keeps the
-public class and its export together and puts the constants, helper functions,
-and internal `RetryTask` class in a dependency. All ten source units retain
-their order.
+checks the package export and the file hash.
 
 Run:
 
@@ -13,32 +10,18 @@ Run:
 bbr test --test_output=all //devinfra/js/debundle/lean/integration/library_splits:retrier_baseline_test
 ```
 
-The model runner stages the two modules. In Node, the original and the
-staged entry both fulfill a simple task with 42. The discriminator holds an async task at an explicit promise with concurrency
-one. One job is working and one is pending. The held task writes before
-throwing, the retry predicate sees the same error and declines it, and the
-second job starts, writes, and fulfills with 7. Both queues and the working
-count are then zero. A controlled replacement for the retrieved `shift` method sees the original
-queue, returns its first callback by identity, and sees the pending count
-drop before the callback runs. The model reports the original unit order. The timer path is untested.
-
-The separate concrete classifier and concrete decoder still first refuse unit 7: `unsupported global Math`. It comes from
-`RetryTask.id = Math.random().toString(36).slice(2)`, even though the observed
-non-retry consumer never constructs a `RetryTask`. A separate direct-unit
-diagnostic exposes earlier bodies that cannot be lowered directly, including
-the ambient `globalThis` root in `debug`, `Date` in `isTimeToRetry`, and
-`Promise` in `createPromise`. The optional member tail now lowers when its
-root is a modeled lexical value. Those function declarations can be deferred in the linked
-classifier; the direct-unit verdicts are not proofs of the deferred bodies. The Node observations supply no host or
-checkpoint premises to the splitter.
-
 ## Operations split
 
 The [operations file](move_limits.json) extracts the three leading retry limits
 into `retry-limits.mjs`. The ordinary functions, `RetryTask`, `Retrier` and
 its public export stay in the entry. The same test checks the worker exports
-and runs both the successful task and queued-error consumer against the
-published operations split.
+and compares the original and published split in Node. Both fulfill a
+simple task with 42. The queue control holds one task at an explicit promise
+with concurrency one. The held task writes before throwing. The retry
+predicate sees the same error and declines it. The next job starts, writes,
+and completes with 7. Both queues and the working count end at zero.
+An observed replacement for `shift` receives the original queue and the
+pending count drops before the returned callback runs.
 
 ## Synchronous pending receiver
 
@@ -67,24 +50,13 @@ properties of modeled engine errors is outside this test.
 
 With an actual Array queue, Node completes the same method and moves the
 counts to `[1, 0]`; CoreJS stops at `host function Array.prototype.shift
-is called`. The full ESM package still refuses at its independent linked
-classification boundary. The projection supplies no Promise, timer, or
+is called`. The projection supplies no Promise, timer, or
 pristine-global premise and makes no artifact publication claim.
 
 ## Deferred RetryTask class creation
 
-The separate `retrytask_class_test` extracts the exact class declaration
-from ordinal 7 of that hash-checked file. It appends a local export for the
-test and moves the declaration into a dependency. After rereading the two
-scratch modules, the Lean checker verifies the linked state, resolved
-captures, and live export cell, and proves module evaluation creates the
-class in every modeled world at the tested fuel. The actual class takes no
-outer lexical captures. This is a class-only projection; it does not admit
-publication of the full Retrier plan.
-
-CoreJS stores the instance field expressions on the constructor. When the
-test reaches `new RetryTask`, the first initializer stops at the ambient
-`Math` lookup. Controlled Node runs verify that evaluating the class looks
-up and draws nothing, while each instance looks up and calls `Math.random`
-in order. Those runs do not assume pristine globals or supply a native
-operation to the Lean proof.
+The separate `retrytask_class_test` extracts the exact class declaration at
+ordinal 7 from the pinned file. Node observes no random lookup at evaluation.
+Each new instance looks up and calls `Math.random` and records the fixed
+`Date.now` value. A variant with a static field observes the random lookup
+and call during class evaluation.

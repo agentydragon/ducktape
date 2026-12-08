@@ -4,7 +4,7 @@ load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@npm_ducktape//:defs.bzl", "npm_link_all_packages")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//devinfra/js/debundle/lean/operations:materialize.bzl", "lean_debundle")
-load("//devinfra/js/debundle/resolver:placement.bzl", "debundle_resolve_placement", "debundle_resolve_placements")
+load("//devinfra/js/debundle/resolver:placement.bzl", "debundle_resolve_placements")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 package(default_testonly = True)
@@ -196,20 +196,6 @@ filegroup(
         "spec_placements.outcomes.json",
         ":spec_placements",
     ],
-    visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
-)
-
-# Add the deferred calculateScrollCenter selector for the legacy refusal test.
-# The active spec supplies the other two scroll selectors.
-debundle_resolve_placement(
-    name = "scroll_proposal_placement",
-    chunk = "editor",
-    proposal_fragments = {"fixtures/scroll.yaml": "packages/excalidraw/scene/scroll"},
-    spec_tree_inputs = [":spec"],
-    tree_config = "config.yaml",
-    tree_modules = "spec/modules",
-    tree_source_root = ":source",
-    tree_vendor_marks = "spec/vendor_marks.yaml",
     visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
 )
 

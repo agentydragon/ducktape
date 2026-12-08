@@ -2,20 +2,6 @@ load("@rules_lean//lean:defs.bzl", "lean_library", "lean_proof_test")
 
 package(default_visibility = ["//devinfra/js/debundle/lean:__subpackages__"])
 
-# Preserve the support label for consumers needing the combined import closure.
-lean_library(
-    name = "corejs_certificate_support",
-    srcs = ["CoreJSResearch/Declaration/Artifacts.lean"],
-    deps = [
-        "//devinfra/js/debundle/lean:corejs_linked_behavior",
-        "//devinfra/js/debundle/lean:corejs_linked_deployment",
-        "//devinfra/js/debundle/lean:corejs_module_input",
-        "//devinfra/js/debundle/lean:corejs_state_match",
-        "//devinfra/js/debundle/lean:fast",
-        "//devinfra/js/debundle/lean/x/ordered_plan:corejs_declaration_certificate",
-    ],
-)
-
 lean_library(
     name = "static_provider_boundary",
     srcs = ["CoreJSResearch/StaticProviderBoundary.lean"],
@@ -255,7 +241,6 @@ lean_library(
     name = "symbolic_terminal_const",
     srcs = ["CoreJSResearch/SymbolicTerminalConst.lean"],
     deps = [
-        ":corejs_certificate_support",
         "//devinfra/js/debundle/lean:corejs_deployment_placement",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_split",
@@ -423,13 +408,6 @@ lean_library(
 )
 
 lean_library(
-    name = "corejs_declaration_artifacts_examples",
-    testonly = True,
-    srcs = ["CoreJSResearch/Declaration/ArtifactsExamples.lean"],
-    deps = [":corejs_certificate_support"],
-)
-
-lean_library(
     name = "corejs_reachability_examples",
     testonly = True,
     srcs = ["CoreJSResearch/ReachabilityExamples.lean"],
@@ -502,7 +480,6 @@ lean_library(
     srcs = ["CoreJSResearch/WeakMapBoundary.lean"],
     visibility = ["//visibility:private"],
     deps = [
-        ":corejs_certificate_support",
         "//devinfra/js/debundle/lean:corejs_host_profile",
         "//devinfra/js/debundle/lean:corejs_scope",
     ],
@@ -553,7 +530,6 @@ lean_library(
     srcs = ["CoreJSResearch/IntrinsicErrorReference.lean"],
     visibility = ["//visibility:private"],
     deps = [
-        ":corejs_certificate_support",
         ":stack_read_boundary_axioms_test_modules",
         "//devinfra/js/debundle/lean:corejs_class_origin",
     ],
@@ -939,45 +915,6 @@ lean_proof_test(
     modules = ["CoreJSResearch.TerminalPlanOwnership"],
     required_theorems = ["CoreJS.TerminalPlanOwnership.all_original_owners"],
     deps = [":corejs_terminal_plan_ownership"],
-)
-
-lean_library(
-    name = "terminal_export_placement",
-    srcs = ["CoreJSResearch/TerminalExportPlacement.lean"],
-    deps = [
-        "//devinfra/js/debundle/lean:corejs_split",
-        "//devinfra/js/debundle/lean/x/ordered_plan:corejs_resolved_placement",
-    ],
-)
-
-lean_proof_test(
-    name = "terminal_export_placement_axioms_test",
-    allow_empty = True,
-    modules = ["CoreJSResearch.TerminalExportPlacement"],
-    required_theorems = [
-        "CoreJS.TerminalExportPlacement.resolve",
-        "CoreJS.TerminalExportPlacement.resolve_sound",
-        "CoreJS.TerminalExportPlacement.terminal_export_in_owner",
-        "CoreJS.TerminalExportPlacement.wrong_owner_not_placed",
-    ],
-    deps = [":terminal_export_placement"],
-)
-
-lean_library(
-    name = "corejs_terminal_plan_selection",
-    srcs = ["CoreJSResearch/TerminalPlanSelection.lean"],
-    deps = [
-        ":corejs_terminal_plan_ownership",
-        ":terminal_export_placement",
-    ],
-)
-
-lean_proof_test(
-    name = "corejs_terminal_plan_selection_axioms_test",
-    allow_empty = True,
-    modules = ["CoreJSResearch.TerminalPlanSelection"],
-    required_theorems = ["CoreJS.TerminalPlanSelection.selected_owners"],
-    deps = [":corejs_terminal_plan_selection"],
 )
 
 lean_library(

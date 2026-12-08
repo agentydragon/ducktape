@@ -7,7 +7,6 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import * as acorn from "acorn";
 import * as eslintScope from "eslint-scope";
 import ts from "typescript";
-import { dumpParsed } from "../../translation/annotated_estree.mjs";
 import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
 import { attribute, composeAcorn, sha256 } from "./source_ownership.mjs";
 import { smoke } from "./smoke.mjs";
@@ -423,25 +422,6 @@ for (const sourceArg of locutil ? args : [mode, ...args]) {
         }
       }
 
-      const classification = spawnSync(process.env.LINKED_INPUT_CHECKER, {
-        input:
-          JSON.stringify([
-            {
-              kind: "singletonSourceShape",
-              input: {
-                source: dumpParsed(parsed, { includeOpaqueCaptures: true }),
-                sourceText: code,
-                spec: placement,
-                entry: placement.entry,
-              },
-            },
-          ]) + "\n",
-        encoding: "utf8",
-        timeout: 90_000,
-        maxBuffer: 32 * 1024 * 1024,
-      });
-      assert.equal(classification.status, 0, classification.stderr);
-      const [sourceShape] = JSON.parse(classification.stdout);
       const measurement = {
         id,
         specSha256,
@@ -467,7 +447,6 @@ for (const sourceArg of locutil ? args : [mode, ...args]) {
           ...(rust.diagnostic && { diagnostic: rust.diagnostic }),
           wholeBundleEmittedBytes: rust.output.files.reduce((sum, file) => sum + file.emittedBytes, 0),
         },
-        sourceShape: sourceShape.error ?? "decoded",
       };
       if (id === "locutil")
         writeFileSync(path.join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, "acorn-locutil-spec.json"), specText);

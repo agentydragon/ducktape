@@ -1,17 +1,6 @@
-# Ordinary CLI workload checkpoints
+# Historical placement workload checkpoints
 
-These measurements record historical checker revisions. The [current CLI](../../README.md) checks supplied plans for one inline-declaration source. The current Acorn consumer test exercises Node and the source decoder.
-
-For the supported certificate contract — current requests, original ownership
-status, emissions and disk checks — see the checker's
-[CoreJS guarantee section](../../x/ordered_plan/README.md#request-a-corejs-guarantee).
-
-The baseline measurements use ordinary `//devinfra/js/debundle/lean/x/ordered_plan:lowersplit`
-at `d10843cd8d0fd27e7c84dd4a89204663bbbdf31c`. See the
-[public placement ladder](COMPLEXITY_LADDER.md) for the earlier checkpoint,
-and [the historical generated matrix](results/summary.md) for diagnostic
-plans and Node comparisons. Structural acceptance and a matching Node smoke
-run do not establish an ordinary CLI certificate.
+These measurements describe the retired checker. The [Operations examples](COMPLEXITY_LADDER.md#operations-cli-on-two-full-package-entries) show current package splits.
 
 ## What is pinned
 
@@ -19,7 +8,7 @@ The [original source-file counts](COMPLEXITY_LADDER.md#original-source-files-by-
 
 - [Library generation](prepare.mjs) uses esbuild 0.28.2 on Acorn 8.19.0,
   lodash-es 4.18.1, semver 7.8.6 and Zod 4.6.7. Each has a readable and a
-  minified output. The current cohort runs the readable outputs to count each
+  minified output. The cohort ran the readable outputs to count each
   library once. The historical records include six variants and many generated
   cuts, blocks and random layouts. The cohort uses the existing, contiguous
   halves assignment; each of the four corresponding historical halves rows
@@ -32,20 +21,20 @@ The [original source-file counts](COMPLEXITY_LADDER.md#original-source-files-by-
   original editor bytes and a two-owner placement. The historical heading,
   geometry, and transform-handle subsets required earlier proof routes and
   browser contracts. They are not current constructor successes.
-- The [debundle corpus](../../debundle_cases/README.md) has 207 authored
-  entries in its saved report. The ordinary certification runner selects
+- The [archived corpus report](https://github.com/agentydragon/ducktape/blob/606c71be8a/devinfra/js/debundle/lean/debundle_cases/README.md) had 207 authored
+  entries in its saved report. The ordinary certification runner selected
   122 previously `agree-accept` rows. The dedicated catchall export fixture
-  supplies a separate known-good compiled-constructor request.
+  supplied a separate known-good compiled-constructor request.
 
-## Current requests and outcomes
+## Recorded requests and outcomes
 
-| Existing request family                                                                 | Certified | Refused, no output | Evidence                                                                                                                                                             |
-| --------------------------------------------------------------------------------------- | --------: | -----------------: | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Full readable library halves, one per library                                           |       0/4 |                  4 | [Cohort](https://app.buildbuddy.io/invocation/a7d2a9ee-85c0-4497-bc62-d3306cbc5f73)                                                                                  |
-| Additional full Acorn and semver requests (advance second; also Acorn's first function) |       0/3 |                  3 | [Library ladder](https://app.buildbuddy.io/invocation/7218de38-c37b-4034-a207-4c0b63036550)                                                                          |
-| Excalidraw scroll pair on unchanged editor bytes                                        |       0/1 |                  1 | [Same focused run](https://app.buildbuddy.io/invocation/7218de38-c37b-4034-a207-4c0b63036550), [first refusal and projected slices](../excalidraw/scroll_refusal.md) |
-| Debundle corpus ordinary adapter                                                        |     0/122 |                122 | [Corpus replay](https://app.buildbuddy.io/invocation/70bcd72d-a120-442f-a1ad-6652cc5b8ea9)                                                                           |
-| Dedicated corpus catchall export request                                                |       1/1 |                  0 | [Same focused run](https://app.buildbuddy.io/invocation/7218de38-c37b-4034-a207-4c0b63036550): emitted, disk rechecked, Node matched                                 |
+| Existing request family                                                                 | Certified | Refused, no output | Evidence                                                                                                                                                 |
+| --------------------------------------------------------------------------------------- | --------: | -----------------: | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Full readable library halves, one per library                                           |       0/4 |                  4 | [Cohort](https://app.buildbuddy.io/invocation/a7d2a9ee-85c0-4497-bc62-d3306cbc5f73)                                                                      |
+| Additional full Acorn and semver requests (advance second; also Acorn's first function) |       0/3 |                  3 | [Library ladder](https://app.buildbuddy.io/invocation/7218de38-c37b-4034-a207-4c0b63036550)                                                              |
+| Excalidraw scroll pair on unchanged editor bytes                                        |       0/1 |                  1 | [Same focused run](https://app.buildbuddy.io/invocation/7218de38-c37b-4034-a207-4c0b63036550), [pinned wrapper control](../excalidraw/scroll_refusal.md) |
+| Debundle corpus ordinary adapter                                                        |     0/122 |                122 | [Corpus replay](https://app.buildbuddy.io/invocation/70bcd72d-a120-442f-a1ad-6652cc5b8ea9)                                                               |
+| Dedicated corpus catchall export request                                                |       1/1 |                  0 | [Same focused run](https://app.buildbuddy.io/invocation/7218de38-c37b-4034-a207-4c0b63036550): emitted, disk rechecked, Node matched                     |
 
 The unsafe read-before-initialization control, wrong-owner control, tampered
 artifact, and projected Excalidraw examples are outside the denominators.
@@ -169,7 +158,7 @@ bbr test //devinfra/js/debundle/lean/integration/library_splits:acorn_consumer -
 
 ## First boundary for the four full library inputs
 
-The cohort writes the original source hash, cut, exact spec, verdict and
+The historical cohort wrote the original source hash, cut, exact spec, verdict and
 separate source/indexed probes to the test artifacts. Its classification
 probe (`singletonSourceShape`) uses the linked empty-profile lowering and
 requires an import-free source. `indexedInlinePlan` additionally checks the
@@ -188,10 +177,7 @@ All four stop before a constructor checks the proposed boundary.
 The repeated `Object` diagnostic covers two of four complete library inputs,
 but it does not establish that their two uses share a sufficient host contract
 or that either could split once that lookup is modeled. The Excalidraw scroll
-pair has the different eager `Uint8Array` boundary. Keep host and loader
-behavior out of this round. Smaller public source projections can test ordinary
-allocation, capture or constructor prerequisites without changing these
-baseline requests.
+pair has the different eager `Uint8Array` boundary.
 
 ## Replay on devel after the Acorn and lodash constructor changes
 

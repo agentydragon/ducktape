@@ -11,7 +11,7 @@
 // string, and a module that is not a relative path.
 //
 // Identities: the top-level statements of a file are numbered in order, a declaration list counting once for each
-// name, an `import` not at all. `lowersplit` numbers the statements of a bundle without imports the same
+// name, an `import` not at all. The model numbers the statements of a bundle without imports the same
 // way, and `ids` gives a file other numbers: the ones its statements had in the bundle they were taken from.
 //
 // Anything outside the fragment is refused with the type of the node. So is a name the program does not declare and
@@ -205,7 +205,7 @@ const moduleName = (node) => (node.type === "Identifier" ? node.name : refuse(no
  * on the file the code is in: `import.meta`, `import()`. With `census`, such a statement does not end the translation:
  * it is listed in `refused`, and the result is not a program to run. `external` takes the module's `import`s for the host's: the
  * names they bind are not declared, and the result has no imports. Each `import` still takes an identity, with no
- * statement, as an `export { … }` list does, so that identities count the file's statements as `lowersplit` does.
+ * statement, as an `export { … }` list does, so that identities count the file's statements in source order.
  */
 export function toCore(source, { opaque = null, ...options } = {}) {
   return coreFromParsed(parseModule(source, parse, opaque), options);

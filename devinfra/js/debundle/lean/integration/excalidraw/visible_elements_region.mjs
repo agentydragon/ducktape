@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { acorn, eslintScope } from "../../translation/parser.mjs";
 import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
 import { walk } from "../../translation/syntax_inventory.mjs";
-import { writeDeployment } from "../../x/ordered_plan/testing/deployment_manifest.mjs";
 
 const chunk = "chunk-PN7KOLDJ.js";
 const bundle = process.env.EXCALIDRAW_OUTPUTS.split(" ").find((file) => file.endsWith("/bundle"));
@@ -44,49 +43,11 @@ function closure(seed) {
   return [...ids].sort((a, b) => a - b);
 }
 
-const tmp = process.env.TEST_TMPDIR;
-const artifacts = process.env.TEST_UNDECLARED_OUTPUTS_DIR;
-function specFile(name, spec) {
-  const file = path.join(artifacts, name + "-spec.json");
-  writeFileSync(file, JSON.stringify(spec, null, 2));
-  return file;
-}
-function probe(file, spec, kinds) {
-  const ast = path.join(tmp, path.basename(file) + ".json");
-  execFileSync(process.env.MODULE_IO, ["--parse", file, ast], { timeout: 90_000 });
-  const input = {
-    source: JSON.parse(readFileSync(ast, "utf8")),
-    sourceText: readFileSync(file, "utf8"),
-    entry: spec.entry,
-    spec,
-  };
-  return JSON.parse(
-    execFileSync(process.env.LINKED_INPUT_CHECKER, {
-      input: JSON.stringify(kinds.map((kind) => ({ kind, input }))) + "\n",
-      encoding: "utf8",
-      maxBuffer: 8 * 1024 * 1024,
-      timeout: 90_000,
-    })
-  );
-}
-
-const pair = [1337, 1338];
-const scroll = "packages/excalidraw/scene/scroll.mjs";
-const fullSpec = {
-  entry: chunk,
-  order: [scroll],
-  sequential: true,
-  modules: {
-    [scroll]: pair.map((i) => "#" + i),
-    [chunk]: units.flatMap((_, i) => (pair.includes(i) ? [] : ["#" + i])),
-  },
-};
-const [fullSource] = probe(original, fullSpec, ["indexedInlinePlan"]);
-assert.equal(fullSource.error, "statement 41: unsupported global Uint8Array");
 assert(deps[1338].has(1337));
 assert(deps[1338].has(1745));
 assert(deps[1745].has(1699));
-const wholeScroll = closure(pair);
+const artifacts = process.env.TEST_UNDECLARED_OUTPUTS_DIR;
+const wholeScroll = closure([1337, 1338]);
 assert.deepEqual(
   wholeScroll.filter((i) => units[i].node.type === "ImportDeclaration"),
   [0, 1, 3, 4]
@@ -115,15 +76,6 @@ const aliasText = "export { " + publication.map(({ start, end }) => code.slice(s
 const ids = [...executable, exportId];
 const entry = "entry.mjs";
 const helper = "packages/excalidraw/element/typechecks.mjs";
-const spec = {
-  entry,
-  order: [helper],
-  sequential: true,
-  modules: {
-    [helper]: moved.map((i) => "#" + ids.indexOf(i)),
-    [entry]: ids.flatMap((i, j) => (moved.includes(i) ? [] : ["#" + j])),
-  },
-};
 const rowText = (i) => {
   const { node, start, end } = units[i];
   assert.equal(node.type, "VariableDeclaration");
@@ -147,8 +99,7 @@ walk(projected.ast, (node) => {
   assert(!["ImportDeclaration", "ImportExpression", "MetaProperty"].includes(node.type));
 });
 
-// Append only the observer to a separate copy. Lm is the original, private
-// getVisibleElements; the certificate input keeps exactly the original aliases.
+// Append the observer to a separate copy to call the private getVisibleElements.
 const observer = `
 const visibleElementsInputs = [
   { id:"deleted", type:"rectangle", width:4, height:3, isDeleted:true },
@@ -245,127 +196,3 @@ assert.deepEqual(wrong, {
   smallFreedraw: false,
   suppliedFilter: [{ ...expected.suppliedFilter[0], selected: 2 }, expected.suppliedFilter[1]],
 });
-
-// Compare the diagnostic plan with the inspected placement.
-const diagnosticOut = path.join(tmp, "diagnostic-out");
-const planPath = path.join(artifacts, "visible-elements-plan.json");
-const diagnostic = execFileSync(
-  process.env.SPLIT_DIAGNOSTIC,
-  [
-    writeDeployment(flat, specFile("visible-elements", spec), diagnosticOut),
-    diagnosticOut,
-    "--plan",
-    planPath,
-    "--all-conflicts",
-  ],
-  { encoding: "utf8" }
-);
-assert.match(diagnostic, /Diagnostic run/);
-assert(!existsSync(diagnosticOut));
-const plan = JSON.parse(readFileSync(planPath, "utf8"));
-assert.deepEqual(plan.order, [helper, entry]);
-assert.deepEqual(plan.modules, { [helper]: [0, 1, 2, 3], [entry]: [4, 5, 6] });
-assert.deepEqual(plan.orderConflicts, { count: 0, examples: [], pairs: [] });
-const [decoded, indexed] = probe(flat, spec, ["singletonSourceShape", "indexedInlinePlan"]);
-assert(decoded.output, JSON.stringify(decoded));
-assert.deepEqual(
-  decoded.output.modules.map(({ body }) => body.map(([id]) => ids[id])),
-  [executable]
-);
-assert.deepEqual(decoded.output.modules[0].exports, [
-  ["hc", "ye"],
-  ["kc", "gs"],
-  ["zj", "Vc"],
-]);
-// The test-only staging runner uses the real printer, ESTree reread, and
-// CoreJS equality gate. Its output is an artifact, not a CLI publication.
-function model(source, authoredSpec, out, checkOnly = false) {
-  return JSON.parse(
-    execFileSync(process.env.VISIBLE_ELEMENTS_MODEL, {
-      input: JSON.stringify({ source, spec: authoredSpec, out, checkOnly }) + "\n",
-      encoding: "utf8",
-    })
-  );
-}
-const staged = path.join(artifacts, "checked-initialization");
-const initialized = model(flat, spec, staged);
-assert(initialized.report, JSON.stringify(initialized));
-assert.deepEqual(model(flat, spec, staged, true), initialized);
-assert.equal(initialized.report.filter, "host function Array.prototype.filter is called");
-assert.equal(initialized.report.ownFilter, "false");
-assert.deepEqual(initialized.report.suppliedFilter, expected.suppliedFilter);
-assert.equal(initialized.report.early, "undefined");
-assert.equal(initialized.report.late, "object");
-assert.deepEqual(observe(path.join(staged, entry)), expected);
-
-const edited = path.join(artifacts, "edited-initialization");
-cpSync(staged, edited, { recursive: true });
-const editedEntry = path.join(edited, entry);
-const beforeEdit = readFileSync(editedEntry, "utf8");
-function exportedNames(file) {
-  return parse(readFileSync(file, "utf8")).ast.body.flatMap(({ type, specifiers }) =>
-    type === "ExportNamedDeclaration" ? specifiers.map(({ exported }) => exported.name) : []
-  );
-}
-const stagedPublic = exportedNames(path.join(staged, entry));
-const stagedGlue = exportedNames(path.join(staged, helper));
-assert.deepEqual(stagedPublic.toSorted(), ["hc", "kc", "zj"]);
-assert(stagedGlue.includes("st") && !stagedPublic.includes("st"));
-const typeImports = parse(beforeEdit).ast.body.find(({ type }) => type === "ImportDeclaration").specifiers;
-const privateRead = typeImports.find(({ local }) => local.name === "st");
-const linearType = typeImports.find(({ local }) => local.name === "gs");
-const tampered =
-  beforeEdit.slice(0, privateRead.start) + linearType.imported.name + " as st" + beforeEdit.slice(privateRead.end);
-writeFileSync(editedEntry, tampered);
-const wrongReread = model(flat, spec, edited, true);
-assert.match(wrongReread.refusal, /differs from its generated ESTree/);
-assert.equal(readFileSync(editedEntry, "utf8"), tampered);
-assert.deepEqual(observe(editedEntry), wrong);
-assert.deepEqual(model(flat, spec, staged, true).report, initialized.report);
-
-const earlySource = path.join(artifacts, "early-read.mjs");
-const readEarly = "var seen = typeof st;\n";
-writeFileSync(earlySource, readEarly + flatCode);
-const earlySpec = {
-  ...spec,
-  modules: {
-    [helper]: ["#1", "#2", "#3", "#4"],
-    [entry]: ["#0", "#5", "#6", "#7"],
-  },
-};
-const earlyFlat = path.join(artifacts, "observe-early-flat.mjs");
-const earlyOwner = path.join(staged, "observe-early-past-assignment.mjs");
-writeFileSync(earlyFlat, readEarly + flatCode + "\nconsole.log(seen);\n");
-writeFileSync(earlyOwner, beforeEdit + "\n" + readEarly + "console.log(seen);\n");
-const print = (file) => execFileSync(process.execPath, [file], { encoding: "utf8" }).trim();
-assert.equal(print(earlyFlat), "undefined");
-assert.equal(print(earlyOwner), "function");
-rmSync(earlyOwner);
-const earlyGate = model(earlySource, earlySpec, staged);
-assert.match(
-  earlyGate.refusal,
-  /authored (source-unit plan is invalid|plan does not enumerate every original source ordinal in order)/
-);
-assert.deepEqual(model(flat, spec, staged, true).report, initialized.report);
-
-const report = {
-  originalHash,
-  full: { pair, first: fullSource.error, scrollClosureCount: wholeScroll.length },
-  region: {
-    ids,
-    projectionHash: sha256(flatCode),
-    projectionBytes: Buffer.byteLength(flatCode),
-    originalBytes: Buffer.byteLength(code),
-    spec,
-    plan,
-    decoded: decoded.output,
-    indexed: indexed.error ?? indexed.output,
-    node: { expected, handWired, wrong },
-    initializationOnly: initialized.report,
-    stagedPublic,
-    stagedGlue,
-    negative: { wrongReread, earlyGate },
-  },
-};
-console.log(JSON.stringify(report));
-writeFileSync(path.join(artifacts, "result.json"), JSON.stringify(report, null, 2));

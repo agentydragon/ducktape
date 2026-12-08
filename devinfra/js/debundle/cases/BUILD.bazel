@@ -3,7 +3,7 @@ load(":corpus.bzl", "corpus_files")
 package(default_visibility = ["//devinfra/js/debundle:__subpackages__"])
 
 # Data-driven debundle cases: bundle, spec and expected verdict per directory.
-# The Rust pipeline's `e2e:corpus_test` and the Lean checker both read them.
+# The Rust pipeline's `e2e:corpus_test` reads this corpus.
 corpus_files(
     name = "corpus_files",
     srcs = glob(
@@ -17,16 +17,6 @@ corpus_files(
 
 exports_files(
     [
-        "emission/catchall_exports/main.js",
-        "emission/catchall_exports/read.probe.mjs",
-    ],
-    visibility = ["//devinfra/js/debundle/lean/x/ordered_plan/linked:__pkg__"],
-)
-
-exports_files(
-    [
-        "emission/catchall_export_consumer/app.js",
-        "emission/catchall_export_consumer/read.probe.mjs",
         "emission/return_object_provider_import/main.js",
         "emission/return_object_provider_import/provider_module.js",
     ],

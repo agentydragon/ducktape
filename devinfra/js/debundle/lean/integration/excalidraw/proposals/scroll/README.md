@@ -1,9 +1,7 @@
 # Scroll dependency selectors for the pinned editor
 
 The active editor spec includes the `element/bounds`, `scene/Shape` and
-`utils/geometry/shape` selectors from this proposal. The
-[scroll selector fixture](../../../../../excalidraw/fixtures/scroll.yaml)
-drives the legacy refusal replay. The historical import priority placed the
+`utils/geometry/shape` selectors from this proposal. The historical import priority placed the
 two shape owners immediately before `packages/excalidraw/scene/scroll`.
 
 Start with the 225-binding selection from devel at `d1778691`. Keep its claims

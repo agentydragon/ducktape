@@ -89,35 +89,6 @@ The executable path is `bindingCertificate` → `bindingMayMove` →
 `bindingMayMove_sound` connects accepted summaries to semantic commutation using
 `Stmt.bindingFootprint` and `declareTops_bundleEnv_injective`;
 `moves_preserve_of_certifiedMovesOk` supplies the whole-program result.
-The diagnostic model report (`modelDiagnostics` in
-[`Approaches/OrderedPlan/Diagnostic.lean`](../x/ordered_plan/OrderedPlan/Diagnostic.lean)) calls this
-`moves (certified bindings)` when the existing syntax-only rule cannot cover a plan.
-
-The integration regressions swap independent assignments such as `x = 1` and
-`y = 2`, keeping each assignment with its declaration as `AssignsHome` requires.
-They also copy object references without inspecting their heaps during the moved
-statements. Generated variants exercise literals, reads and sequencing, and must
-reject a corresponding dependency-bearing plan. A mutation control reloads actual
-Effects output, removes a required write, and requires the semantic certificate
-to reject it. Unsupported code gains no permission from the new certificate.
-
-## Class heritage
-
-For `var Child = class extends Base { ... }`, class creation reads both the
-binding of `Base` and its constructor's `prototype` property. A getter could
-observe a crossed declaration. The `moves (certified class heritage)` check
-looks for an earlier anonymous base class with literal instance methods or
-accessors. Its creation establishes the bound constructor and its own data
-property. The checker tracks those facts through intervening statements,
-including another plain subclass of the same base.
-
-The checker tries one subclass per plan. It first verifies an intermediate
-order with the existing certified moves. It then checks that the subclass can
-cross a contiguous block of inert or allocation-only declarations whose eager
-reads exclude the subclass binding. Both orders must share the prefix that
-establishes the base. The resulting theorem quantifies over all CoreJS worlds
-and fuel bounds and compares the entire final state on successful execution.
-[Checker and theorem](../x/ordered_plan/OrderedPlan/CoreJS/HeritageCertificate.lean)
 
 ## Current proof inventory
 

@@ -25,9 +25,8 @@ Next work: [operations PLAN](operations/PLAN.md). Contract and acceptance: [SPEC
 | [`translation/`](translation/README.md)                                     | Node/Acorn frontend (used by `operations_with_node`) and the translation validator                        |
 | [`model/`](model/README.md)                                                 | Differential tests of CoreJS against Node                                                                 |
 | [`integration/`](integration/)                                              | Excalidraw and public-library splits                                                                      |
-| [`x/ordered_plan/`](x/ordered_plan/README.md)                               | **Legacy** `lowersplit` route (below)                                                                     |
 
-`EsmSplit/CoreJS/` also holds constructors from the legacy route. Proof-only research modules, which no executable imports, live in [`x/corejs_research/`](x/corejs_research/README.md). Many files there named `Linked*` are the schedule checker the CLI uses. They are unrelated to the retired linked-certificate approach (kernel-evaluated certificates per split; deleted, see git history).
+The shared split constructors and schedule proofs live in `EsmSplit/CoreJS/`. Independent proof experiments live in [CoreJS research](x/corejs_research/README.md).
 
 ## Checks
 
@@ -48,7 +47,6 @@ Bazel supplies Lean, Node, Python, and the JavaScript dependencies. For focused 
 | Check translation fixtures and effect cases         | `bbr test "$p/translation:fixtures_test" "$p/effects:effects_cases_test"`             |
 | Run a larger translation fuzz sample                | `bb run "$p/translation:translation_fuzz" -- --count 150 --seed 1 --require-accepted` |
 | Run the broad CoreJS comparison                     | `bbr test "$p/model:corejs_differential_sweep_test"`                                  |
-| Run the debundle case corpus                        | [Corpus commands](debundle_cases/README.md#run-it)                                    |
 | Lower public library bundles and check their splits | [Bundle commands](experiments/README.md#6-lower-the-ast-into-lean)                    |
 
 The Lake manifest uses `hash-lakefile.toml` to compile the pinned `lean4-hash` dependency with Lean 4.36: upstream's Lake config makes deprecation warnings fatal. After `lake update`, restore the `hash` entry's `configFile` to `../../../hash-lakefile.toml` in `lake-manifest.json` and keep its revision in sync with `MODULE.bazel`. Remove this override when upstream supports our Lean version.
@@ -59,20 +57,16 @@ The Lake manifest uses `hash-lakefile.toml` to compile the pinned `lean4-hash` d
 
 - `DEBUNDLE_LEAN_JS_FRONTEND=acorn`: Acorn parser. The default printer becomes `node`, and output verification becomes Acorn.
 - `DEBUNDLE_LEAN_OUTPUT_PRINTER=node|native`: choose the printer explicitly.
-- `DEBUNDLE_LEAN_OUTPUT_AUDIT=1`: compare Acorn and Lean verdicts on staged output before publication or during `--check-output`.
+- `DEBUNDLE_LEAN_OUTPUT_AUDIT=1`: compare Acorn and Lean verdicts on staged output before publication.
 - `DEBUNDLE_LEAN_OUTPUT_FRONTEND=acorn|native`: choose output verification explicitly. `native` selects Lean alone, even with the audit enabled.
 
 Both frontends accept the existing ESTree JSON inputs.
-
-## Legacy route
-
-- **Ordered plan (`lowersplit`, `split_diagnostic`). Legacy.** The caller supplies a deployment manifest, a placement and a certificate with the complete module plan, and Lean checks the whole plan at once. No live consumer uses it; only tests, censuses and the debundle case corpus run it. It lives in `x/ordered_plan/`; the CLI imports none of its modules. Delete it once the operations CLI covers what still runs it: the [debundle case corpus](debundle_cases/README.md) (`debundle_cases/`) and the Excalidraw `identity_baseline`, `lowering_census`, `excalidraw_authored_placements` and scroll-certificate replays in [`integration/excalidraw`](integration/excalidraw/README.md). Its commands, certificate format and abstract planner theorem are in [`x/ordered_plan/README.md`](x/ordered_plan/README.md).
 
 ## Further reading
 
 - [Unchanged deferred functions and opaque calls](docs/deferred_call_equivalence.md)
 - [Structural checker commands and Node comparisons](experiments/README.md)
-- [Scale records and reproduction commands](experiments/README.md#5-how-far-does-the-check-scale)
+- [Historical scale measurements](experiments/README.md#5-how-far-does-the-check-scale)
 - [Lessons from the experiment](docs/lessons_learned.md)
 - [Lean CI speed: where RBE time goes and options](docs/lean_ci_speed.md)
 - [Excalidraw placement and browser experiments](integration/excalidraw/README.md)

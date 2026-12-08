@@ -6,7 +6,7 @@ It compares that census's four readable `halves` requests with four new
 `source_files` requests on the same bytes. The new requests assign each
 single-file unit to its mapped source home and leave the remaining units in
 entry. Nonentry owner priority follows first appearance in the bundle. Rust
-uses that priority; strict LowerSplit explicitly requests sequential placement,
+uses that priority; the historical Lean comparison requested sequential placement,
 so its scheduling contract is stronger. The minified bundles, ladder
 extractions and historical structural previews are outside this audit.
 
