@@ -757,15 +757,17 @@ profile is available to that caller, refuse the request rather than falling back
 
 The current discovery preference is to have Action introspection return the profile IDs that Action
 accepts, and to provide `list_execution_profiles` and `get_execution_profile` for profile discovery
-and detail. Callers would pass a selected profile reference in the `request_action` envelope. The
-approval request and receipt should make the effective profile, resolved principal, target and
-authorization basis clear without returning credentials. The profile resource shape, caller filtering
-and exact request contract still need design.
+and detail. MCP Edge's generic `request_action` tool should be able to submit any profile-aware
+Action with the selected profile reference in its request envelope. That supplies a fallback for
+profile selection and approval even if a direct tool does not support it. The Action Service validates
+the reference. The approval request and receipt should make the effective profile, resolved principal,
+target and authorization basis clear without returning credentials. The profile resource shape,
+caller filtering and exact request contract still need design.
 
-The direct MCP tool surface remains undecided. Options include exposing a profile selector on each
-tool, binding a tool to one profile, limiting direct tools to an implicit caller profile, or routing
-profile selection through `request_action`. Decide how those choices interact with approval and the
-current direct-tool behavior.
+The direct MCP tool surface remains undecided as a convenience on top of that fallback. Options
+include exposing a profile selector on each tool, binding a tool to one profile, or limiting direct
+tools to an implicit caller profile. Decide how those choices interact with approval and the current
+direct-tool behavior.
 
 The migration question is how to keep that legacy path safe through deployment and configuration
 changes, including how approvals and receipts represent it. An absent profile must not select broader

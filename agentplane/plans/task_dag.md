@@ -710,6 +710,7 @@ observation, control and recovery, along with workload/CLI/external-MCP usabilit
 operator-broker authority and approval semantics with caller-privilege enforcement; make no
 implicit authority translation. The current discovery preference is for Action introspection to show
 accepted profile IDs, with `list_execution_profiles` and `get_execution_profile` for profile detail.
+Use MCP Edge's generic `request_action` as the fallback for profile-aware requests.
 Preserve Actions without profile declarations as unprofiled legacy Actions; settle pending-request
 and rollout details. Leave direct-tool behavior open.
 Resolve the shared Action authority contract in the [service and storage boundary
