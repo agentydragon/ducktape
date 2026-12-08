@@ -1393,6 +1393,7 @@ lean_library(
         ":corejs_evaluator_frame",
         ":corejs_linked_pivot_check",
         ":corejs_prefix_projection",
+        ":corejs_ready_completion",
     ],
 )
 

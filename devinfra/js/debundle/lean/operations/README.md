@@ -232,6 +232,13 @@ the same startup call and exported result in both layouts. The
 [var exchange fixture](fixtures/var_exchange/) exercises mixed declaration
 kinds and a refused early read of a `var` cell.
 
+A function expression can cross a closed primitive initializer in either direction
+when each declaration writes its own region. Creating the function captures live
+cell addresses, so even a function that will read the other binding can move.
+Its object, prototype and any self-binding get the same addresses under its original
+unit identity. Calling the function during initialization can read the binding
+immediately, as the [eager-call refusal](fixtures/initializer_exchange/eager.mjs) shows.
+
 When no such exchange applies, Lean can still run an allocation-only
 declaration (see below) ahead of any units, including effectful or opaque ones.
 Lean proves that it cannot throw where it now runs, so it cannot suppress an

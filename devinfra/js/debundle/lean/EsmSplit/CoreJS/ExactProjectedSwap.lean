@@ -2,10 +2,11 @@ import EsmSplit.CoreJS.CellFootprint
 import EsmSplit.CoreJS.EvaluatorFrame
 import EsmSplit.CoreJS.LinkedPivotCheck
 import EsmSplit.CoreJS.PrefixProjection
+import EsmSplit.CoreJS.ReadyCompletion
 
-/-! One adjacent swap of closed primitive initializers. Prefix projection can
-prove that a linked read has the same bounded behavior as a closed expression.
-No projection or swap evaluates a retained operation. -/
+/-! Exact adjacent exchanges of primitive and function initializers. Prefix
+projection can prove that a linked read has the same bounded behavior as a
+closed expression. No projection or swap evaluates a retained operation. -/
 
 namespace CoreJS.ExactProjectedSwap
 
@@ -192,6 +193,100 @@ instance : Coe String ExchangeRefusal := ⟨fun reason => { reason }⟩
 private abbrev EqualRuns (ready : State World.probe) (a b : List LinkedUnit) :=
   ∀ w display n, runUnits n a (linkState w display ready) = runUnits n b (linkState w display ready)
 
+/-- At a given bound the unit exhausts fuel in every state, or completes after
+every successful linked prefix. The prefix may already have run the other unit. -/
+private def Uniform (ready : State World.probe) (u : LinkedUnit) :=
+  ∀ w n, unitStep (W := w) n u = outOfFuel ∨
+    ∀ display pre (s : State w), runUnits n pre (linkState w display ready) = .ok () s →
+      ∃ f t, unitStep n u s = .ok f t
+
+private theorem sizedAfterPrefix {ready : State World.probe} {r : Nat}
+    (heap : r + 1 < ready.heap.size) (cells : r + 1 < ready.cells.size) {s : State w}
+    (run : runUnits n pre (linkState w display ready) = .ok () s) :
+    Sized { s with region := r + 1 } := by
+  obtain ⟨hh, hc⟩ := runUnits_preservesRegionCounts run
+  exact ⟨by change (s.heap[r + 1]?).isSome; simp [hh, heap, linkState],
+    by change (s.cells[r + 1]?).isSome; simp [hc, cells, linkState], Nat.succ_ne_zero _⟩
+
+private def uniform? (ready : State World.probe) : (u : LinkedUnit) → Option (PLift (Uniform ready u))
+  | (id, .decl kind name e, env) => do
+    match linked : env.vars.lookup name with
+    | none => none
+    | some c =>
+      let ⟨writable⟩ ← declWritable? kind ready c
+      match shape : e with
+      | .func fn =>
+        if rows : id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size then
+          return ⟨by
+            subst e
+            intro w n
+            match n with
+            | 0 => exact .inl rfl
+            | 1 => exact .inl (by cases kind <;> rfl)
+            | n + 2 =>
+              right
+              intro display pre s run
+              have initial : kind = .var → Writable (linkState w display ready) c := writable
+              have own : DeclReady env kind name { s with region := id + 1 } :=
+                ⟨c, linked, fun hk => (show Writable s c from runUnits_preservesWritable run (initial hk))⟩
+              obtain ⟨f, t, h, _⟩ := decl_completes (e := .func fn) rfl rfl
+                (n := n + 2) (by change 1 + 1 ≤ n + 2; omega) env _
+                (sizedAfterPrefix rows.1 rows.2 run) (by simp [Initialized, Expr.readsNow])
+                (by simp [Keyed, Expr.keyReads]) own
+              exact ⟨f, _, runUnit_of h⟩⟩
+        else none
+      | _ =>
+        let closed ← checkClosed e
+        return ⟨by
+          intro w n
+          rcases runDecl (w := w) (kind := kind) closed linked n id with stop | done
+          · exact .inl stop
+          · right
+            intro display pre s run
+            have initial : kind = .var → Writable (linkState w display ready) c := writable
+            exact ⟨_, _, done s fun hk => runUnits_preservesWritable run (initial hk)⟩⟩
+  | _ => none
+
+private def closureUnit (u : LinkedUnit) : Bool :=
+  match u.stmt with
+  | .decl _ _ (.func _) => true
+  | _ => false
+
+/-- Each declaration writes only its own region. In particular, storing a
+captured cell address in a closure does not read the value in that cell. On
+success locality replays both steps with exactly the same allocation and full
+final state. On exhaustion neither order returns a state. -/
+private def checkClosureSwap (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
+    Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) := do
+  guard (closureUnit a || closureUnit b)
+  if valid : a.id ≠ b.id ∧ localPivotOk a = true ∧ localPivotOk b = true then
+    let ⟨first⟩ ← uniform? ready a
+    let ⟨second⟩ ← uniform? ready b
+    return ⟨by
+      intro w display n
+      simp only [runUnits_append, M.bind_apply]
+      cases run : runUnits n pre (linkState w display ready) with
+      | throw | unknown | fuel | violated => rfl
+      | ok _ s =>
+        simp only [runUnits_cons_apply]
+        rcases first w n with stopA | okA <;> rcases second w n with stopB | okB
+        · rw [stopA, stopB]
+        · obtain ⟨f, t, step⟩ := okB display pre s run
+          rw [stopA, step]; rfl
+        · obtain ⟨f, t, step⟩ := okA display pre s run
+          rw [stopB, step]; rfl
+        · obtain ⟨f, t, stepA⟩ := okA display pre s run
+          have afterA : runUnits n (pre ++ [a]) (linkState w display ready) = .ok () t := by
+            simp only [runUnits_append, M.bind_apply, run, runUnits_cons_apply, stepA]
+            rfl
+          obtain ⟨g, final, stepB⟩ := okB display _ t afterA
+          obtain ⟨t', stepB', stepA'⟩ :=
+            local_units_commute valid.1 (localPivotOk_sound valid.2.1 n)
+              (localPivotOk_sound valid.2.2 n) nofun nofun s t final f g stepA stepB
+          simp only [unitStep] at stepA stepB ⊢
+          simp only [stepA, stepB, stepB', stepA']⟩
+  else none
+
 /-- Prove each step in its current prefix. Its untouched suffix receives the
 same bounded result, even if the prefix throws or exhausts fuel. -/
 private def replay (ready : State World.probe) (units : List LinkedUnit) :
@@ -201,7 +296,8 @@ private def replay (ready : State World.probe) (units : List LinkedUnit) :
     match restEq : units.drop index with
     | a :: b :: tail =>
       let pre := units.take index
-      let some ⟨step⟩ := check {} ready (pre ++ [a, b]) (pre ++ [b, a]) (index + 2) |
+      let some ⟨step⟩ := checkClosureSwap ready pre a b <|>
+          check {} ready (pre ++ [a, b]) (pre ++ [b, a]) (index + 2) |
         throw { reason := s!"move changes executable source order: cannot exchange units {a.id} and {b.id}"
                 units := [a.id, b.id] }
       let next := pre ++ b :: a :: tail
