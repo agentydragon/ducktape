@@ -113,6 +113,7 @@ js_test(
 test_runner(
     name = "regexp_constructor_test_runner",
     src = "RegExpConstructorTest.lean",
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],
 )
 
@@ -126,6 +127,7 @@ js_test(
 test_runner(
     name = "regexp_word_replace_test_runner",
     src = "RegExpWordReplaceTest.lean",
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],
 )
 
@@ -171,6 +173,7 @@ js_test(
 test_runner(
     name = "host_in_test_runner",
     src = "HostInTest.lean",
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],
 )
 
@@ -184,12 +187,14 @@ js_test(
 executable_test(
     name = "host_property_assignment_test",
     src = "HostPropertyAssignmentTest.lean",
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],
 )
 
 executable_test(
     name = "inherited_native_apply_test",
     src = "InheritedNativeApplyTest.lean",
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],
 )
 
@@ -328,6 +333,7 @@ js_test(
 test_runner(
     name = "primitive_map_test_runner",
     src = "PrimitiveMapTest.lean",
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],
 )
 
@@ -341,6 +347,7 @@ js_test(
 test_runner(
     name = "concat_spreadability_test_runner",
     src = "ConcatSpreadabilityTest.lean",
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],
 )
 
@@ -354,6 +361,7 @@ js_test(
 test_runner(
     name = "empty_weak_map_test_runner",
     src = "EmptyWeakMapTest.lean",
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],
 )
 
@@ -367,6 +375,7 @@ js_test(
 test_runner(
     name = "error_realm_test_runner",
     src = "ErrorRealmTest.lean",
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],
 )
 
@@ -415,6 +424,7 @@ js_test(
 test_runner(
     name = "global_env_test_runner",
     src = "GlobalEnvTest.lean",
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],
 )
 
@@ -473,6 +483,7 @@ js_test(
 test_runner(
     name = "async_prefix_test_runner",
     src = "AsyncPrefixTest.lean",
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_async_prefix",
         "//devinfra/js/debundle/lean:corejs_eval",

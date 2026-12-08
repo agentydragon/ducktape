@@ -1,4 +1,8 @@
+module
+
 import EsmSplit.CoreJS.Eval
+
+public section
 
 open CoreJS
 
@@ -80,3 +84,5 @@ def main : IO Unit := do
     throw (IO.userError "scenario exhausted fuel")
   | .violated promise =>
     throw (IO.userError s!"scenario violated {promise}")
+
+end

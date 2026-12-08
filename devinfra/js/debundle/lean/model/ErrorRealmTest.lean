@@ -1,4 +1,8 @@
+module
+
 import EsmSplit.CoreJS.Eval
+
+public section
 
 open CoreJS
 
@@ -169,3 +173,5 @@ def main : IO Unit := do
   | .unknown why _ => throw (IO.userError why.message)
   | _ => throw (IO.userError "error heritage failed")
   checkBoundaries
+
+end
