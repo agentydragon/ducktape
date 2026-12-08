@@ -1173,6 +1173,38 @@ executable_test(
 )
 
 lean_library(
+    name = "corejs_linked_initializer",
+    srcs = ["EsmSplit/CoreJS/LinkedInitializer.lean"],
+    deps = [
+        ":corejs_initializer_call_body",
+        ":corejs_kept_pivot",
+        ":corejs_link_world",
+        ":corejs_split",
+        ":corejs_state_match",
+    ],
+)
+
+lean_proof_test(
+    name = "linked_initializer_axioms_test",
+    modules = ["EsmSplit.CoreJS.LinkedInitializer"],
+    required_theorems = [
+        "CoreJS.InitializerCallBody.checkLinkedInitializer?",
+        "CoreJS.InitializerCallBody.sameSiteSchedule",
+    ],
+    deps = [":corejs_linked_initializer"],
+)
+
+executable_test(
+    name = "linked_initializer_test",
+    src = "LinkedInitializerTest.lean",
+    deps = [
+        ":corejs_link_world",
+        ":corejs_linked_initializer",
+        ":corejs_state_match",
+    ],
+)
+
+lean_library(
     name = "corejs_class_binding_access",
     srcs = ["EsmSplit/CoreJS/ClassBindingAccess.lean"],
     deps = [
