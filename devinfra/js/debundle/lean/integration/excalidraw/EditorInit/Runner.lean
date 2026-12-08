@@ -14,44 +14,35 @@ source unit and its completed prefix on either side of a placement. -/
 
 open Lean (Json)
 open EsmSplit.ModuleFiles EsmSplit.Approaches.Operations CoreJS
+open CoreJS.LinkedBehavior (CheckedLink)
 
 namespace EditorInit
 
-/-- The reported claim has exactly the scope of the certificate theorem. -/
-private def normalEvidence {world : World} {candidate : Program} {display : Display} {final : State world}
-    (_ : Ends world display candidate (.ok () final) ∧
-      ∀ n why s, runProgram world display n candidate ≠ .unknown why s) : String × Json :=
-  ("candidateCertifiedNormal", .bool true)
+private def CompletedTrace (baseline : Program) (world : World) : Prop :=
+  ∃ (final : State world) (link : CheckedLink baseline world []) (count : Nat),
+    traceUnits referenceFuel 0 (unitsOf link.linked) link.ready = .normal count final
 
-private def traceGraph (origin : String) (deployment : Deployment) (state : GraphState)
-    (checkCertificate := false) : IO Json := do
+private def traceGraph (origin : String) (deployment : Deployment) (state : GraphState) :
+    IO (List (String × Json) × Except (List (String × Json)) (PLift (CompletedTrace state.installed (page origin deployment)))) := do
   let world := page origin deployment
-  let certificate ← if checkCertificate then do
-    some <$> IO.ofExcept (startupCertificate state promises (page_satisfies origin deployment))
-  else pure none
   let original ← IO.ofExcept state.originalLink
   let link := original.link.forWorld world []
   let units := unitsOf link.linked
   let traced := traceUnits referenceFuel 0 units link.ready
   let report ← IO.ofExcept (state.reportTrace units traced)
-  -- Diagnostic runs report a prefix. A request for a certificate may publish
-  -- only on the path that constructs normalEvidence below.
-  let incomplete (s : State world) (fields : List (String × Json)) : IO (State world × List (String × Json)) := do
-    if checkCertificate then
-      throw (IO.userError s!"startup did not certify normal completion: {(Json.mkObj fields).compress}")
-    pure (s, fields)
-  let (s, ending) ← match trace : traced with
-    | .normal _ s =>
+  let incomplete (s : State world) (fields : List (String × Json)) :
+      State world × List (String × Json) × Except (List (String × Json)) (PLift (CompletedTrace state.installed world)) :=
+    (s, fields, .error fields)
+  let (s, ending, completion) ← match trace : traced with
+    | .normal count s =>
       if s.world.state.nowConsumed != deployment.now.size then
-        incomplete s [("end", Json.str "unknown"), ("reason", Json.str "unused Date.now deployment inputs")]
+        pure (incomplete s [("end", Json.str "unknown"), ("reason", Json.str "unused Date.now deployment inputs")])
       else if s.world.state.arraySortsConsumed != deployment.arraySorts.size then
-        incomplete s [("end", Json.str "unknown"), ("reason", Json.str "unused Array.sort deployment inputs")]
-      else if s.world.state.randomConsumed == deployment.random.size then
-        let evidence := certificate.toList.map fun checked =>
-          normalEvidence (certified_normal_of_trace checked.holds checked.admitted link trace)
-        pure (s, ("end", Json.str "normal") :: evidence)
+        pure (incomplete s [("end", Json.str "unknown"), ("reason", Json.str "unused Array.sort deployment inputs")])
+      else if s.world.state.randomConsumed != deployment.random.size then
+        pure (incomplete s [("end", Json.str "unknown"), ("reason", Json.str "unused Math.random deployment inputs")])
       else
-        incomplete s [("end", Json.str "unknown"), ("reason", Json.str "unused Math.random deployment inputs")]
+        pure (s, [("end", Json.str "normal")], .ok ⟨⟨s, link, count, trace⟩⟩)
     | .stopped _ s _ stop => do
       let fields := match stop with
         | .unknown reason => [("end", Json.str "unknown"), ("reason", Json.str reason)]
@@ -59,8 +50,8 @@ private def traceGraph (origin : String) (deployment : Deployment) (state : Grap
         | .fuel => [("end", Json.str "fuel")]
         | .violated promise => [("end", Json.str "violated"), ("promise", Json.str promise)]
       let some failed := report.failed | throw (IO.userError "trace omitted its failing source unit")
-      incomplete s (fields ++ [("module", Json.str failed.module),
-        ("ordinal", Lean.toJson failed.ordinal.toNat)] ++ failed.templatePart.toList.map (fun n => ("templatePart", Lean.toJson n)))
+      pure (incomplete s (fields ++ [("module", Json.str failed.module),
+        ("ordinal", Lean.toJson failed.ordinal.toNat)] ++ failed.templatePart.toList.map (fun n => ("templatePart", Lean.toJson n))))
   let mut evaluated : Std.TreeMap String (Array Nat) := {}
   let mut declarations : Std.TreeMap String (List (String × Json)) := {}
   for unit in report.completed do
@@ -69,7 +60,7 @@ private def traceGraph (origin : String) (deployment : Deployment) (state : Grap
     declarations := declarations.insert unit.module
       ((toString ordinal, Lean.toJson unit.declarations) :: declarations.getD unit.module [])
     evaluated := evaluated.insert unit.module ((evaluated.getD unit.module #[]).push ordinal)
-  return Json.mkObj (ending ++ [("units", Lean.toJson report.count), ("output", Lean.toJson s.out),
+  return (ending ++ [("units", Lean.toJson report.count), ("output", Lean.toJson s.out),
     ("reactRoot", Json.mkObj [
       ("containerObject", Lean.toJson (s.world.state.reactRoot.rootContainer.any fun (_, callable) => !callable)),
       ("rootListening", Lean.toJson (s.world.state.reactRoot.rootListening == some (.bool true))),
@@ -88,7 +79,7 @@ private def traceGraph (origin : String) (deployment : Deployment) (state : Grap
     ("messageChannels", Json.mkObj [
       ("created", Lean.toJson (MessageChannels.count s.world.state.channels)),
       ("startedPorts", Lean.toJson (MessageChannels.started s.world.state.channels))]),
-    ("evaluated", Json.mkObj (evaluated.toList.map fun (m, ords) => (m, Lean.toJson ords)))])
+    ("evaluated", Json.mkObj (evaluated.toList.map fun (m, ords) => (m, Lean.toJson ords)))], completion)
 
 def run (origin : String) (deployment : Deployment) (path : System.FilePath)
     (registrationSlot : Option String := none) : IO Json := IO.FS.withTempDir fun work => do
@@ -99,13 +90,27 @@ def run (origin : String) (deployment : Deployment) (path : System.FilePath)
     (HostPromise.importMetaAbsentKeys promises)
   let state ← IO.ofExcept (GraphState.init promises name files)
   if let some slot := registrationSlot then return ← Registration.probe origin slot state
-  traceGraph origin deployment state
+  return Json.mkObj (← traceGraph origin deployment state).1
 
-/-- Observe the baseline of the actual authored CLI invocation. The observation
-is included in its verdict only once the independently read output has passed
-the CLI's existing identity check and been published. -/
+private def certifyStartup (origin : String) (deployment : Deployment) (state : GraphState) :
+    IO (StartupEvidence state (page origin deployment)) := do
+  let checked ← IO.ofExcept (startupCertificate state promises (page_satisfies origin deployment))
+  let (report, completion) ← traceGraph origin deployment state
+  match completion with
+  | .error fields =>
+    throw (IO.userError s!"startup did not certify normal completion: {(Json.mkObj fields).compress}")
+  | .ok completed => do
+    let normal : ∃ final, SynchronousStartup (page origin deployment) state.installed state.layout.installed final := by
+      obtain ⟨final, link, count, trace⟩ := completed.down
+      obtain ⟨ends, noUnknown⟩ := certified_normal_of_trace state.layout.holds checked.admitted link trace
+      refine ⟨final, ⟨?_, ends, noUnknown⟩⟩
+      exact ⟨referenceFuel, traceProgram_normal link trace, by intro h; cases h⟩
+    return { installed := checked.installed, report, normal }
+
+/-- Require normal completion in this deployment's page world before the
+Operations CLI can publish the checked layout. -/
 def withOperations (origin : String) (deployment : Deployment) (args : List String) : IO UInt32 :=
-  EsmSplit.Approaches.Operations.main args (some fun state => traceGraph origin deployment state true)
+  EsmSplit.Approaches.Operations.main args (some { world := page origin deployment, certify := certifyStartup origin deployment })
 
 end EditorInit
 

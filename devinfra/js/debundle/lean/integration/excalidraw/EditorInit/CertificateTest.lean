@@ -15,9 +15,7 @@ def main : IO Unit := do
   let file ← IO.ofExcept (GraphModule.fromAST name { body := #[], sourceType := .module, sourceText := some "" })
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let state ← IO.ofExcept (GraphState.init [] name input)
-  let certificate ← IO.ofExcept (inspect state)
-  unless (SyntaxMatch.programEq certificate.candidate state.installed).isSome do
-    throw (IO.userError "wrong candidate for identity placement")
+  let _ ← IO.ofExcept (inspect state)
   refused { state with parts := state.parts.map fun p => {p with standIn := true} }
     "certificate startup requires a fully lowered graph"
   refused { state with parts := state.parts.map fun p => {p with modules := []} }

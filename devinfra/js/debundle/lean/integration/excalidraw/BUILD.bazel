@@ -886,9 +886,15 @@ lean_binary(
 
 js_test(
     name = "editor_init_runner_certificate_test",
-    data = [":editor_init_runner"],
+    data = [
+        ":editor_init_runner",
+        "//devinfra/js/debundle/lean:operations",
+    ],
     entry_point = "editor_init_runner_certificate_test.mjs",
-    env = {"EDITOR_INIT_RUNNER": "$(rootpath :editor_init_runner)"},
+    env = {
+        "EDITOR_INIT_RUNNER": "$(rootpath :editor_init_runner)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
 )
 
 js_test(

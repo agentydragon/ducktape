@@ -10,6 +10,7 @@ import Operations.SelectorSpecTree
 import Hash.Sha256.Fast
 import Hash.Sha256.Hex
 import EsmSplit.CoreJS.ConstructedOutput
+import EsmSplit.CoreJS.Fuel
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.ESTreeEmit
 import EsmSplit.ESTreeUnits
@@ -177,7 +178,6 @@ private structure ReportSink where
   budgetMs : Nat
   report : IO.Ref (Option Report)
   frameMap : Option (IO.Ref (Option Json)) := none
-  inspectResolved : GraphState → IO Unit := fun _ => pure ()
 
 /-- Record the guarantee report for `levels` checked against `state`'s original graph. -/
 private def GraphState.report (state : GraphState) (sink : ReportSink) (levels : List (Nat × Level)) :
@@ -247,14 +247,54 @@ private def checkImportDepth (program : CoreJS.Program) : Option Nat → Except 
     if chain.length ≤ limit then pure ()
     else throw s!"output import depth {chain.length} exceeds --max-import-depth {limit}: {" → ".intercalate chain}"
 
-/-- `pinned` names the original modules, which keep their paths and may hold
-units that use `import()` or `import.meta`. `restore` maps the spellings of a reread module back to binding identities
+/-- Normal completion of both installed programs at the end of synchronous
+module evaluation in one world, before any host job-queue checkpoint. -/
+structure SynchronousStartup (world : CoreJS.World) (original candidate : CoreJS.Program)
+    (final : CoreJS.State world) : Prop where
+  originalEnds : CoreJS.Ends world [] original (.ok () final)
+  candidateEnds : CoreJS.Ends world [] candidate (.ok () final)
+  candidateNeverUnknown : ∀ fuel why s, CoreJS.runProgram world [] fuel candidate ≠ .unknown why s
+
+/-- Evidence for the exact original and final checked layout, including the
+model's installed template provider. `report` describes the synchronous run. -/
+structure StartupEvidence (state : GraphState) (world : CoreJS.World) where
+  installed : CoreJS.LinkedInput.installTemplates state.checked.program state.templates = .ok state.layout.installed
+  normal : ∃ final, SynchronousStartup world state.installed state.layout.installed final
+  report : List (String × Json)
+
+structure StartupGate where
+  world : CoreJS.World
+  certify : (state : GraphState) → IO (StartupEvidence state world)
+
+/-- The decoder must use the original modules' paths and lowering premises.
+`pinned` names the original modules that may hold `import()` or `import.meta`. -/
+private structure ReadbackConfig where
+  nodes : CoreJS.LinkedInput.OriginalUnits
+  pinned : List String
+  standIns : List CoreJS.Module
+  absentKeys : List String
+  emptyMap : Bool
+
+private def ReadbackConfig.decode (config : ReadbackConfig) (files : ESTree.Files) (program : CoreJS.Program) :=
+  CoreJS.ConstructedOutput.decodeConstructedOutput files program .openWorldReferences
+    (some config.nodes) config.pinned config.standIns config.absentKeys config.emptyMap
+
+/-- Carry the normal-completion proof across readback with the equation from
+installing the same templates on the independently decoded files. -/
+private theorem StartupEvidence.onReadback {state : GraphState} {world : CoreJS.World}
+    (evidence : StartupEvidence state world) (config : ReadbackConfig) (files : ESTree.Files)
+    (same : config.decode files state.checked.program = .ok state.checked.program) :
+    (config.decode files state.checked.program >>= (CoreJS.LinkedInput.installTemplates · state.templates)) =
+      .ok state.layout.installed ∧ ∃ final, SynchronousStartup world state.installed state.layout.installed final :=
+  ⟨by rw [same]; exact evidence.installed, evidence.normal⟩
+
+/-- `restore` maps the spellings of a reread module back to binding identities
 (`restoreProgram`) before its CoreJS is compared with `program`. -/
-private def publish (parts : List OutputPart) (nodes : CoreJS.LinkedInput.OriginalUnits) (out work : System.FilePath)
+private def publish {accepted : ESTree.Files → Prop} (parts : List OutputPart) (config : ReadbackConfig) (out work : System.FilePath)
     (program : CoreJS.Program) (restore : String → ESTree.Program → ESTree.Program)
-    (maxImportDepth : Option Nat) (pinned : List String) (standIns : List CoreJS.Module) (absentKeys : List String)
-    (emptyMap : Bool) (frameMap : Option (IO.Ref (Option Json))) :
-    IO Unit := do
+    (maxImportDepth : Option Nat) (frameMap : Option (IO.Ref (Option Json)))
+    (accept : (files : ESTree.Files) → config.decode files program = .ok program → accepted files) :
+    IO (PLift (∃ files, accepted files)) := do
   IO.ofExcept (checkImportDepth program maxImportDepth)
   let nativePrinter ← match ← IO.getEnv "DEBUNDLE_LEAN_OUTPUT_PRINTER" with
     | none => useNativeFrontend
@@ -266,21 +306,25 @@ private def publish (parts : List OutputPart) (nodes : CoreJS.LinkedInput.Origin
     fun readback => do
       let files := readback.files.foldl (init := {}) fun (files : ESTree.Files) name p =>
         files.insert name (restore name p)
-      let verified : Except String Unit := do
+      let verified : Except String (PLift (∃ files, accepted files)) := do
         CoreJS.ConstructedOutput.checkNoWrittenImports readback.writtenImports
-        let _ ← CoreJS.ConstructedOutput.checkConstructedOutput files program .openWorldReferences
-          (sourceNodes := some nodes) (pinned := pinned) (standIns := standIns) (absentKeys := absentKeys) (emptyMap := emptyMap)
-        return ()
+        let ⟨same⟩ ← CoreJS.ConstructedOutput.checkConstructedOutput files program .openWorldReferences
+          (some config.nodes) config.pinned config.standIns config.absentKeys config.emptyMap
+        return ⟨⟨files, accept files same⟩⟩
       if verified.isOk then
-        if let some sink := frameMap then sink.set (some (← FrameMap.build parts nodes pinned program readback files))
+        if let some sink := frameMap then
+          sink.set (some (← FrameMap.build parts config.nodes config.pinned program readback files))
       pure (verified.mapError fun reason => { reason })
-  if let .error refusal := result then throw (IO.userError refusal.reason)
+  match result with
+  | .ok evidence => return evidence
+  | .error refusal => throw (IO.userError refusal.reason)
 
 /-- Publish a checked graph to `out`. -/
-private def publishGraph (graph : CheckedGraph) (out work : System.FilePath) (maxImportDepth : Option Nat)
-    (absentKeys : List String) (emptyMap : Bool) (frameMap : Option (IO.Ref (Option Json)))
+private def publishGraph (state : GraphState) (out work : System.FilePath) (maxImportDepth : Option Nat)
+    (emptyMap : Bool) (frameMap : Option (IO.Ref (Option Json))) (gate : Option StartupGate)
     (parsed : Option (String × Task (Except String NativeJs.ResolvedProgram)) := none) :
-    IO CoreJS.Program := do
+    IO (CoreJS.Program × Option Json) := do
+  let graph := state.checked
   let mut parts := #[]
   for (part, i) in graph.parts.zipIdx do
     let file := part.file
@@ -313,10 +357,25 @@ private def publishGraph (graph : CheckedGraph) (out work : System.FilePath) (ma
       restoreProgram part.renames.restore
         (fun name => name != part.file.name && part.modules.any (·.name == name)) module p
     | none => p
-  publish parts.toList { nodes := graph.nodes, paths } out work graph.program restore maxImportDepth
-    (graph.parts.map (·.file.name))
-    (graph.parts.filterMap fun part => if part.standIn then some part.original else none) absentKeys emptyMap frameMap
-  return graph.program
+  let config : ReadbackConfig := {
+    nodes := { nodes := graph.nodes, paths }
+    pinned := graph.parts.map (·.file.name)
+    standIns := graph.parts.filterMap fun part => if part.standIn then some part.original else none
+    absentKeys := CoreJS.HostPromise.importMetaAbsentKeys state.promises
+    emptyMap }
+  let emit {accepted : ESTree.Files → Prop}
+      (accept : (files : ESTree.Files) → config.decode files graph.program = .ok graph.program → accepted files) :=
+    publish parts.toList config out work graph.program restore maxImportDepth frameMap accept
+  let startup ← match gate with
+    | none => do
+      let _ ← emit (accepted := fun _ => True) fun _ _ => trivial
+      pure none
+    | some gate => do
+      let evidence ← gate.certify state
+      let _ ← emit fun files same => evidence.onReadback config files same
+      let report := evidence.report.filter (·.1 != "candidateCertifiedNormal")
+      pure (some (Json.mkObj (("candidateCertifiedNormal", .bool true) :: report)))
+  return (graph.program, startup)
 
 /-- `record` receives the refused operations once all are checked, before
 anything is published. Without `keepGoing`, `refusal` receives the refusal. -/
@@ -340,7 +399,7 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
       record refused
       let programs ← IO.ofExcept (ESTreeEmit.corePrograms program entry.nodes source (some name) renames.display)
       let worker (module : String) := module != name && (program.find module).isSome
-      publish [
+      let _ ← publish (accepted := fun _ => True) [
         { programs := programs
           source := source
           sourceNodes := entry.nodes
@@ -348,8 +407,9 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
           input := input
           work := work
           renames := renames }
-      ] (.single name entry.nodes) out work program
-        (restoreProgram renames.restore worker) maxImportDepth [name] [] (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap
+      ] { nodes := .single name entry.nodes, pinned := [name], standIns := [],
+          absentKeys := CoreJS.HostPromise.importMetaAbsentKeys promises, emptyMap } out work program
+        (restoreProgram renames.restore worker) maxImportDepth guarantees.frameMap (fun _ _ => trivial)
       return program
   IO.ofExcept (validateModulePaths [name])
   let files ← discover entry deps root work standIns (requests.flatMap (·.modules)) []
@@ -359,8 +419,7 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
     (← IO.ofExcept (GraphState.init promises name files), #[]) requests
   state.report guarantees (numberLevels (acceptedNumbers requests.length refused) found)
   record refused
-  publishGraph state.checked out work maxImportDepth
-    (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap
+  return (← publishGraph state out work maxImportDepth emptyMap guarantees.frameMap none).1
 
 /-- A refusal: the operation's number (from 1), its request, why it was
 refused and, for a batch, the implicated moves. -/
@@ -438,16 +497,14 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     (originalParse : Option (String × Task (Except String NativeJs.ResolvedProgram)))
     (moves : IO.Ref (List Resolved.Move)) (renamed : IO.Ref (List Resolved.Rename))
     (report : IO.Ref KeepGoingReport) (refusal batchRefusal : IO.Ref (Option LogRefusal))
-    (guarantees : ReportSink) : IO CoreJS.Program := do
+    (guarantees : ReportSink) (gate : Option StartupGate) : IO (CoreJS.Program × Option Json) := do
   let steps ← IO.ofExcept (Resolved.steps files chunks chunkModules excluded)
   let resolved := steps.flatMap (·.moves)
   -- Targets do not depend on which earlier moves were applied.
   let existing ← (resolved.map (·.operation.target)).filterM fun (target : String) => (root / target).pathExists
   let init ← IO.ofExcept (GraphState.init promises name files)
-  let publish (state : GraphState) := do
-    guarantees.inspectResolved state
-    publishGraph state.checked out work maxImportDepth
-      (CoreJS.HostPromise.importMetaAbsentKeys promises) files.emptyMap guarantees.frameMap originalParse
+  let publish (state : GraphState) :=
+    publishGraph state out work maxImportDepth files.emptyMap guarantees.frameMap gate originalParse
   -- Every rename names a chunk's binding, so scan each chunk once.
   let chunkFacts : Std.HashMap String RenameFacts := Std.HashMap.ofList <| files.files.toList.filterMap
     fun (file, _, _) => if chunks.any (·.file == file.name) then some (file.name, RenameFacts.ofNodes file.nodes)
@@ -557,7 +614,7 @@ private def runResolved (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
     (standIns keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (moves : IO.Ref (List Resolved.Move)) (renamed : IO.Ref (List Resolved.Rename))
     (report : IO.Ref KeepGoingReport) (refusal batchRefusal : IO.Ref (Option LogRefusal))
-    (guarantees : ReportSink) : IO CoreJS.Program := do
+    (guarantees : ReportSink) (gate : Option StartupGate) : IO (CoreJS.Program × Option Json) := do
   let digests := chunks.map fun chunk => (chunk.file, chunk.placement.sourceSha256)
   let some name := path.fileName | throw (IO.userError "expected an input filename")
   let input := work / "input.mjs"
@@ -575,7 +632,7 @@ private def runResolved (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
   let files ← discover entry deps root work standIns (chunks.map (·.file)) digests
     (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap.isSome
   applyResolved promises name root out work files chunks chunkModules options.excluded.toList options.sequential keepGoing
-    maxImportDepth renameMembers originalParse moves renamed report refusal batchRefusal guarantees
+    maxImportDepth renameMembers originalParse moves renamed report refusal batchRefusal guarantees gate
 
 /-- Resolve authored selectors against the very same ASTs used by Operations.
 The resulting placements stay in memory throughout the matching and move path. -/
@@ -585,7 +642,8 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
     (standIns keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (moves : IO.Ref (List Resolved.Move)) (renamed : IO.Ref (List Resolved.Rename))
     (report : IO.Ref KeepGoingReport) (refusal batchRefusal : IO.Ref (Option LogRefusal))
-    (selectorFailure : IO.Ref (Option Json)) (guarantees : ReportSink) : IO CoreJS.Program := do
+    (selectorFailure : IO.Ref (Option Json)) (guarantees : ReportSink) (gate : Option StartupGate) :
+    IO (CoreJS.Program × Option Json) := do
   let some name := path.fileName | throw (IO.userError "expected an input filename")
   let input := work / "input.mjs"
   let text ← IO.FS.readFile path
@@ -637,7 +695,7 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
         throw (IO.userError failure.reason)
     chunks := chunks ++ [{ chunk, file, placement := resolved }]
   applyResolved promises name root out work files chunks chunkModules options.excluded.toList options.sequential keepGoing
-    maxImportDepth renameMembers originalParse moves renamed report refusal batchRefusal guarantees
+    maxImportDepth renameMembers originalParse moves renamed report refusal batchRefusal guarantees gate
 
 private partial def resolvedArgs (acc : RawResolvedArgs) : List String → Except String (RawResolvedArgs × List String)
   | "--sequential" :: rest => resolvedArgs { acc with sequential := true } rest
@@ -709,12 +767,10 @@ private partial def flags (acc : Flags) : List String → Except String (Flags �
 published the accepted operations and refused others, 1 when nothing was
 published (a refused input, operation log or output, or every operation refused).
 
-For authored or resolved placements, a caller may evaluate startup on the final
-checked graph before publication. The verdict includes that observation under
-`certificateStartup` only after output readback and publication succeed. -/
-def main (args : List String)
-    (inspectStartup : Option (GraphState → IO Json) := none) : IO UInt32 := do
-  let startup ← IO.mkRef (none : Option Json)
+For authored or resolved placements, a caller may require synchronous startup
+evidence at publication. The verdict includes `certificateStartup` only after
+the proof has been connected to the reread files and publication succeeds. -/
+def main (args : List String) (gate : Option StartupGate := none) : IO UInt32 := do
   let moves ← IO.mkRef ([] : List Resolved.Move)
   let renamed ← IO.mkRef ([] : List Resolved.Rename)
   let kept ← IO.mkRef ({} : KeepGoingReport)
@@ -733,9 +789,7 @@ def main (args : List String)
   let frameMap ← IO.mkRef (none : Option Json)
   let guarantees : ReportSink :=
     { budgetMs := flagged.referenceBudgetMs, report := reported
-      frameMap := if flagged.frameMap then some frameMap else none
-      inspectResolved := fun state => do
-        if let some inspect := inspectStartup then startup.set (some (← inspect state)) }
+      frameMap := if flagged.frameMap then some frameMap else none }
   let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
     let fields := if host.entries.isEmpty then fields else fields ++ [("hostPromises", hostPromisesJson host)]
@@ -767,9 +821,9 @@ def main (args : List String)
         fields ++ [("accepted", Lean.toJson checked.accepted), ("refused", .arr checked.refused.toArray)] ++
           (if cycleSteps.isEmpty then [] else [("cycleStepRefusals", .arr cycleSteps.toArray)])
       else fields
-  let finish (fields : List (String × Json)) : IO UInt32 := do
+  let finish (fields : List (String × Json)) (startup : Option Json := none) : IO UInt32 := do
     let refusedAny := !(← kept.get).refused.isEmpty
-    let evidence := (← startup.get).toList.map fun result => ("certificateStartup", result)
+    let evidence := startup.toList.map fun result => ("certificateStartup", result)
     let evidence := evidence ++ (← frameMap.get).toList.map fun result => ("frameMap", result)
     IO.println (verdict (if refusedAny then "partial" else "accepted") (← report (fields ++ evidence))).compress
     return if refusedAny then 2 else 0
@@ -789,7 +843,7 @@ def main (args : List String)
       -- Strict runs rename only on request: `RenameOperation.check` refuses
       -- function and class names, which resolver members routinely include.
       let renameMembers := flagged.renames.getD keepGoing
-      let program ← IO.FS.withTempDir fun work => do
+      let (program, startup) ← IO.FS.withTempDir fun work => do
         match options.input with
         | .authoredSpec config modules subsetFile => do
           let tree ← AuthoredSpec.loadTree config modules
@@ -804,7 +858,7 @@ def main (args : List String)
                   throw (IO.userError s!"ownership subset names unknown module {selection.chunk}::{selection.module}")
               pure (some subset)
           runAuthored promises emptyMap entry outDir work tree chunkModules options ownershipSubset standIns keepGoing
-            flagged.maxImportDepth renameMembers moves renamed kept refusal batchRefusal selectorFailure guarantees
+            flagged.maxImportDepth renameMembers moves renamed kept refusal batchRefusal selectorFailure guarantees gate
         | .placements files => do
           let mut chunks : Array Resolved.ChunkPlacement := #[]
           for file in files do
@@ -815,9 +869,9 @@ def main (args : List String)
               if chunks.any (·.file == module) then throw (IO.userError s!"chunk {id} is resolved twice")
               chunks := chunks.push { chunk := id, file := module, placement }
           runResolved promises emptyMap entry outDir work chunks.toList chunkModules options standIns keepGoing
-            flagged.maxImportDepth renameMembers moves renamed kept refusal batchRefusal guarantees
-      return ← finish [("modules", Lean.toJson (program.modules.map (·.name)))]
-    if inspectStartup.isSome then throw (IO.userError "startup certification requires authored or resolved placements")
+            flagged.maxImportDepth renameMembers moves renamed kept refusal batchRefusal guarantees gate
+      return ← finish [("modules", Lean.toJson (program.modules.map (·.name)))] startup
+    if gate.isSome then throw (IO.userError "startup certification requires authored or resolved placements")
     if flagged.renames.isSome then throw (IO.userError "--renames applies only to --placements")
     let (sourcePath, operationPath, output) ←
       match args with

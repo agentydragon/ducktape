@@ -1126,6 +1126,7 @@ lean_library(
         ":operations_selector_output",
         ":operations_selector_spec_tree",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
+        "//devinfra/js/debundle/lean:corejs_fuel",
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:estree_units",
