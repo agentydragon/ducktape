@@ -3165,6 +3165,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_indexed_input_checks",
     srcs = ["EsmSplit/CoreJS/IndexedInputChecks.lean"],
+    module_system = True,
     deps = [":corejs_indexed_units_agree"],
 )
 
