@@ -1409,6 +1409,7 @@ lean_library(
     name = "relocated_stack_registry",
     testonly = True,
     srcs = ["CoreJSResearch/RelocatedStackRegistry.lean"],
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_value"],
 )
 
