@@ -262,7 +262,6 @@ function CommandDetails({
   return (
     <Popover
       position="bottom-start"
-      shadow="md"
       width="min(22rem, calc(100vw - 2rem))"
       opened={mode !== null}
       onDismiss={dismiss}
