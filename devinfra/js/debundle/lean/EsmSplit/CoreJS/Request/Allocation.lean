@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Request.Frame
+module
+
+public import EsmSplit.CoreJS.Request.Frame
+
+@[expose] public section
 
 /-! # Opaque object and callback allocation
 
@@ -250,3 +254,5 @@ theorem perform_newFunction (r R cells) {A} (away : Away r R A) (call : Call W)
       simp_all [Obj.nodes, Property.nodes, Val.nodes]
 
 end CoreJS
+
+end

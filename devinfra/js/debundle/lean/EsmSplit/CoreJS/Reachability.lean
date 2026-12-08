@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.OpaqueFrame
+module
+
+public import EsmSplit.CoreJS.OpaqueFrame
+
+@[expose] public section
 
 /-!
 # What an opaque request can reach
@@ -58,7 +62,7 @@ def Obj.nodes (o : Obj) : List HeapNode :=
     o.promise.toList.flatMap PromiseSlot.nodes
 
 /-- Test capture cells in place. Opaque hoists often share long capture lists. -/
-private def Code.allNodes (code : Code) (p : HeapNode → Bool) : Bool :=
+def Code.allNodes (code : Code) (p : HeapNode → Bool) : Bool :=
   match code with
   | .opaque _ _ cells _ => cells.all fun cell => cell.all fun a => p (.cell a)
   | code => code.nodes.all p
@@ -71,7 +75,7 @@ private theorem Code.allNodes_eq (code : Code) (p : HeapNode → Bool) :
     funext cell
     cases cell <;> rfl
 
-private def Obj.allNodes (o : Obj) (p : HeapNode → Bool) : Bool :=
+def Obj.allNodes (o : Obj) (p : HeapNode → Bool) : Bool :=
   o.proto.toList.all (p ∘ HeapNode.obj) &&
     o.props.all (fun prop => prop.2.nodes.all p) &&
     o.code.toList.all (fun code => code.allNodes p) &&
@@ -127,7 +131,7 @@ theorem Access.withRegion {cells : List (Option Addr)} {A : HeapNode → Prop} {
   | cell hc hn => exact .cell (by simpa [State.cellAt] using hc) hn
 
 /-- Enumerate the allocated records by their real addresses. -/
-private def rowsCheck (rows : Array (Array α)) (check : Addr → α → Bool) : Bool :=
+def rowsCheck (rows : Array (Array α)) (check : Addr → α → Bool) : Bool :=
   rows.zipIdx.all fun (row, region) => row.zipIdx.all fun (item, index) => check ⟨region, index⟩ item
 
 private theorem rowsCheck_entry {rows : Array (Array α)} {check}
@@ -139,7 +143,7 @@ private theorem rowsCheck_entry {rows : Array (Array α)} {check}
   exact Array.all_eq_true_iff_forall_mem.mp allItems (item, a.index)
     (Array.mem_zipIdx_iff_getElem?.2 hi)
 
-private def rowsClosed (rows : Array (Array α)) (node : Addr → HeapNode) (edges : α → List HeapNode)
+def rowsClosed (rows : Array (Array α)) (node : Addr → HeapNode) (edges : α → List HeapNode)
     (allowed : HeapNode → Bool) : Bool :=
   rowsCheck rows fun a item => !allowed (node a) || (edges item).all allowed
 
@@ -176,7 +180,7 @@ def accessOk (s : State W) (cells : List (Option Addr)) (allowed : HeapNode → 
     rowsClosed s.heap .obj Obj.nodes allowed &&
     rowsClosed s.cells .cell Binding.nodes allowed
 
-private def accessOkFused (s : State W) (cells : List (Option Addr)) (allowed : HeapNode → Bool) :
+def accessOkFused (s : State W) (cells : List (Option Addr)) (allowed : HeapNode → Bool) :
     Bool :=
   s.world.handed.all (fun a => allowed (.obj a)) &&
     cells.all (fun cell => cell.all (fun a => allowed (.cell a))) &&
@@ -184,7 +188,7 @@ private def accessOkFused (s : State W) (cells : List (Option Addr)) (allowed : 
     rowsClosed s.cells .cell Binding.nodes allowed
 
 @[csimp]
-private theorem accessOk_eq_fused : @accessOk = @accessOkFused := by
+theorem accessOk_eq_fused : @accessOk = @accessOkFused := by
   funext w s cells allowed
   simp [accessOk, accessOkFused, rowsClosed, Obj.allNodes_eq]
 
@@ -206,7 +210,7 @@ structure IncomingRegions (s : State W) where
   complete : ∀ {src dst}, Edge s src dst →
     src.addr.region ∈ incoming.getD dst.addr.region {}
 
-private def objectTargets (targets : Std.HashSet Nat) (o : Obj) : Std.HashSet Nat := Id.run do
+def objectTargets (targets : Std.HashSet Nat) (o : Obj) : Std.HashSet Nat := Id.run do
   let mut targets := targets
   if let some proto := o.proto then
     targets := targets.insert proto.region
@@ -228,17 +232,17 @@ private def objectTargets (targets : Std.HashSet Nat) (o : Obj) : Std.HashSet Na
   return targets
 
 /-- The capture list of an opaque function. -/
-private def Obj.opaqueCells? (o : Obj) : Option (List (Option Addr)) :=
+def Obj.opaqueCells? (o : Obj) : Option (List (Option Addr)) :=
   match o.code with
   | some (.opaque _ _ cells _) => some cells
   | _ => none
 
 /-- Whether `cells` is the list `last` (a pointer comparison when it is). -/
-private def sameCells (cells : List (Option Addr)) : Option (List (Option Addr)) → Bool
+def sameCells (cells : List (Option Addr)) : Option (List (Option Addr)) → Bool
   | some last => withPtrEq cells last (fun _ => cells == last) (fun h => by simp [h])
   | none => false
 
-private def addRegions (rows : Array (Array α)) (collect : Std.HashSet Nat → α → Std.HashSet Nat)
+def addRegions (rows : Array (Array α)) (collect : Std.HashSet Nat → α → Std.HashSet Nat)
     (incoming : Std.HashMap Nat (Std.HashSet Nat)) : Std.HashMap Nat (Std.HashSet Nat) := Id.run do
   let mut incoming := incoming
   for (row, src) in rows.zipIdx do
@@ -252,7 +256,7 @@ private def addRegions (rows : Array (Array α)) (collect : Std.HashSet Nat → 
 /-- `objectTargets` over a row. An opaque statement hands its functions one
 capture list, often every binding of its module, so a list equal to the
 previous function's adds no target and is skipped. -/
-private def rowTargets (row : Array Obj) : Std.HashSet Nat := Id.run do
+def rowTargets (row : Array Obj) : Std.HashSet Nat := Id.run do
   let mut targets : Std.HashSet Nat := {}
   let mut last : Option (List (Option Addr)) := none
   for o in row do
@@ -265,7 +269,7 @@ private def rowTargets (row : Array Obj) : Std.HashSet Nat := Id.run do
 
 /-- Each object's `allNodes p`, testing a capture list only when it is not the
 previous opaque function's (`rowTargets`). -/
-private def rowAllNodes (p : HeapNode → Bool) :
+def rowAllNodes (p : HeapNode → Bool) :
     List Obj → Option (List (Option Addr)) → Bool
   | [], _ => true
   | o :: os, last =>
@@ -493,3 +497,5 @@ theorem State.assign_put {r : Nat} (s : State W) (a : Addr) (v : Val) (ha : a.re
   rw [he]
 
 end CoreJS
+
+end
