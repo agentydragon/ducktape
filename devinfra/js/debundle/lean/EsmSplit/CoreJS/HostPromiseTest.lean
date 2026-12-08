@@ -1,4 +1,8 @@
+module
+
 import EsmSplit.CoreJS.HostPromise
+
+public section
 
 open CoreJS
 
