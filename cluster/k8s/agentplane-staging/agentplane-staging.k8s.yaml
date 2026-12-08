@@ -1561,7 +1561,7 @@ data:
             "fast"
           ],
           "apply_patch_tool_type": "freeform",
-          "auto_compact_token_limit": null,
+          "auto_compact_token_limit": 829800,
           "auto_review_model_override": null,
           "availability_nux": null,
           "available_in_plans": [
@@ -1591,7 +1591,7 @@ data:
             "team"
           ],
           "comp_hash": "3000",
-          "context_window": 272000,
+          "context_window": 1050000,
           "default_reasoning_level": "medium",
           "default_reasoning_summary": "none",
           "default_service_tier": "priority",
@@ -1610,7 +1610,7 @@ data:
             "text",
             "image"
           ],
-          "max_context_window": 872000,
+          "max_context_window": 1050000,
           "minimal_client_version": "0.155.0",
           "model_messages": {
             "approvals": {
@@ -1728,7 +1728,7 @@ data:
             "fast"
           ],
           "apply_patch_tool_type": "freeform",
-          "auto_compact_token_limit": null,
+          "auto_compact_token_limit": 829800,
           "auto_review_model_override": null,
           "availability_nux": null,
           "available_in_plans": [
@@ -1761,7 +1761,7 @@ data:
             "team"
           ],
           "comp_hash": "3000",
-          "context_window": 500000,
+          "context_window": 1050000,
           "default_reasoning_level": "low",
           "default_reasoning_summary": "none",
           "default_service_tier": null,
@@ -1780,7 +1780,7 @@ data:
             "text",
             "image"
           ],
-          "max_context_window": 872000,
+          "max_context_window": 1050000,
           "minimal_client_version": "0.153.0",
           "model_messages": {
             "approvals": {
@@ -1906,7 +1906,7 @@ data:
           "allow_only_chatgpt_workspace_executor": false,
           "allow_only_codex_cloud_agent_orchestrator": false,
           "apply_patch_tool_type": "freeform",
-          "auto_compact_token_limit": null,
+          "auto_compact_token_limit": 829800,
           "auto_review_model_override": null,
           "availability_nux": null,
           "available_in_plans": [
@@ -1937,7 +1937,7 @@ data:
             "team"
           ],
           "comp_hash": "3000",
-          "context_window": 272000,
+          "context_window": 1050000,
           "default_reasoning_level": "low",
           "default_reasoning_summary": "none",
           "default_service_tier": null,
@@ -1959,7 +1959,7 @@ data:
             "text",
             "image"
           ],
-          "max_context_window": 872000,
+          "max_context_window": 1050000,
           "minimal_client_version": "0.166.0",
           "model_messages": {
             "approvals": null,
@@ -2071,7 +2071,7 @@ data:
           "allow_only_chatgpt_workspace_executor": false,
           "allow_only_codex_cloud_agent_orchestrator": false,
           "apply_patch_tool_type": "freeform",
-          "auto_compact_token_limit": null,
+          "auto_compact_token_limit": 829800,
           "auto_review_model_override": null,
           "availability_nux": null,
           "available_in_plans": [
@@ -2102,7 +2102,7 @@ data:
             "team"
           ],
           "comp_hash": "3000",
-          "context_window": 500000,
+          "context_window": 1050000,
           "default_reasoning_level": "low",
           "default_reasoning_summary": "none",
           "default_service_tier": null,
@@ -2124,7 +2124,7 @@ data:
             "text",
             "image"
           ],
-          "max_context_window": 872000,
+          "max_context_window": 1050000,
           "minimal_client_version": "0.166.0",
           "model_messages": {
             "approvals": {
@@ -4123,9 +4123,10 @@ data:
         "openai/oai-responses/gpt-6.2-astra": {
           "connection": "llm-ingress",
           "provider_model": "openai/oai-responses/gpt-6.2-astra",
+          "auto_compact_tokens": 829800,
           "api": "responses",
           "responses": {
-            "dialect": "standard"
+            "dialect": "lite"
           },
           "exec_encoding": "json",
           "reasoning_efforts": [
@@ -4140,9 +4141,10 @@ data:
         "openai/oai-responses/gpt-6.2-sol": {
           "connection": "llm-ingress",
           "provider_model": "openai/oai-responses/gpt-6.2-sol",
+          "auto_compact_tokens": 829800,
           "api": "responses",
           "responses": {
-            "dialect": "standard"
+            "dialect": "lite"
           },
           "exec_encoding": "json",
           "reasoning_efforts": [
@@ -4157,9 +4159,10 @@ data:
         "openai/oai-responses/gpt-6.1-terra": {
           "connection": "llm-ingress",
           "provider_model": "openai/oai-responses/gpt-6.1-terra",
+          "auto_compact_tokens": 829800,
           "api": "responses",
           "responses": {
-            "dialect": "standard"
+            "dialect": "lite"
           },
           "exec_encoding": "json",
           "reasoning_efforts": [
@@ -4175,9 +4178,10 @@ data:
         "openai/oai-responses/gpt-6-luna": {
           "connection": "llm-ingress",
           "provider_model": "openai/oai-responses/gpt-6-luna",
+          "auto_compact_tokens": 829800,
           "api": "responses",
           "responses": {
-            "dialect": "standard"
+            "dialect": "lite"
           },
           "exec_encoding": "json",
           "reasoning_efforts": [

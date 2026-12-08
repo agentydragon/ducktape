@@ -44,6 +44,12 @@ def test_pinned_codex_reads_the_catalog(tmp_path: Path) -> None:
 
     assert {route.id for route in routes if route.upstream.provider is Provider.CHATGPT} <= models.keys()
     assert {route.id for route in OPENAI_API_ROUTES} <= models.keys()
+    for route in OPENAI_API_ROUTES:
+        model = models[route.id]
+        assert model["context_window"] == 1_050_000
+        assert model["auto_compact_token_limit"] == 829_800
+        if "max_context_window" in model:
+            assert model["max_context_window"] == 1_050_000
     windows = {route.id: RUNNER_CONTEXT_OVERRIDES[route] for route in routes if route in RUNNER_CONTEXT_OVERRIDES}
     assert windows
     assert windows.items() <= {slug: model["context_window"] for slug, model in models.items()}.items()
