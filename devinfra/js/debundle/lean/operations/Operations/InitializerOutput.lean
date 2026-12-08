@@ -8,22 +8,47 @@ import EsmSplit.CoreJS.SyntaxMatch
 import EsmSplit.ESTreeUnits
 import NativeJs.Resolve
 
-/-! Authenticate the two reread modules of a terminal initializer extraction
-against the checked Operations layout. The caller authenticates the two
-changed source forms before using this linked check. -/
+/-! Authenticate the two reread modules of each terminal initializer extraction
+against the preceding checked layout. The caller authenticates the two changed
+source forms before using this linked check. -/
 
 namespace EsmSplit.Approaches.Operations.InitializerOutput
 
 open CoreJS
 
-/-- The independently reconstructed program and its projected guarantee against
-the incoming Operations layout. The private row is distinct from the original
-initializer's source identity. -/
-structure CheckedOutput (state : GraphState) where
-  candidate : CoreJS.Program
+/-- The current modules and syntax, starting from a checked graph and updated
+only after an initializer passes the linked readback check. -/
+structure ReadbackContext where
+  private mk ::
+  state : GraphState
+  /-- The module bodies and imports represented in the emitted files. -/
+  physical : CoreJS.Program
+  /-- The linked program includes the model's template registry. -/
+  installed : CoreJS.Program
+  /-- Names of the modules whose public exports the graph checker authenticates. -/
+  originalModules : List String
+  /-- The canonical syntax by unit ID, including earlier calls and helpers. -/
+  canonicalUnits : LinkedInput.OriginalUnits
+
+def ReadbackContext.ofGraph (state : GraphState) : ReadbackContext :=
+  { state
+    physical := ⟨state.entry, state.parts.toList.flatMap (·.modules)⟩
+    installed := state.layout.installed
+    originalModules := state.before.modules.map (·.name)
+    canonicalUnits := { nodes := state.nodes
+                        paths := state.parts.flatMap fun (part : GraphPart) => part.file.nodes.map fun _ => part.file.name } }
+
+/-- The reconstructed layout and its projected guarantee against the exact
+incoming layout. -/
+structure CheckedOutput (prior : ReadbackContext) where
+  private mk ::
+  next : ReadbackContext
   helperId : GraphUnitId
-  proof : InitializerCallBody.CheckedInitializer state.layout.installed candidate
-    (state.parts.toList.map (·.file.name)) (helperId.toNat + 1)
+  /-- Reuse the source side of this exact linked check when composing export evidence. -/
+  beforeLink : CoreJS.LinkedBehavior.CheckedLink prior.installed CoreJS.World.probe []
+  namesStable : next.originalModules = prior.originalModules
+  proof : InitializerCallBody.CheckedInitializer prior.installed next.installed
+    prior.originalModules (helperId.toNat + 1)
 
 private def owner (state : GraphState) (name : String) : Except String GraphPart := do
   let some part := state.parts.toList.find? (·.modules.any (·.name == name)) |
@@ -31,15 +56,15 @@ private def owner (state : GraphState) (name : String) : Except String GraphPart
   if part.standIn then throw s!"{name}: initializer output cannot alter a stand-in"
   return part
 
-private def stockModule (part : GraphPart) (name : String) : Except String CoreJS.Module := do
-  let some m := part.modules.find? (·.name == name) | throw s!"missing checked module {name}"
+private def currentModule (context : ReadbackContext) (name : String) : Except String CoreJS.Module := do
+  let some m := context.physical.find name | throw s!"missing checked module {name}"
   return m
 
-private def spareUnit (state : GraphState) : Except String GraphUnitId := do
-  let installed := state.layout.installed
+private def spareUnit (context : ReadbackContext) : Except String GraphUnitId := do
+  let installed := context.installed
   let used := Std.HashSet.ofList (installed.modules.flatMap (·.body.map Prod.fst))
   let regions := installed.regions
-  for part in state.parts do
+  for part in context.state.parts do
     unless part.standIn do
       for (node, i) in part.file.nodes.zipIdx do
         if node.item matches .import_ _ | .exportNamed { declaration := none, source := none, .. } then
@@ -90,25 +115,24 @@ private def lower (state : GraphState) (part : GraphPart) (name : String) (nodes
     (pinned := name == part.file.name) (absentKeys := HostPromise.importMetaAbsentKeys state.promises)
     (emptyMap := part.emptyMap)
 
-/-- Validate the stock source identities and glue, then check the two actual
-linked schedules. No source code or module other than the initializer site
-and its generated provider is replaced. -/
-def check (state : GraphState) (caller provider : String) (site : FileUnitOrdinal) (helper : String)
-    (callerRead providerRead : NativeJs.ResolvedProgram) : Except String (CheckedOutput state) := do
+/-- Validate the retained source identities and glue, then check the two actual
+linked schedules. The resulting context retains the accepted readback for the
+next extraction. -/
+def check (prior : ReadbackContext) (caller provider : String) (site : FileUnitOrdinal) (helper : String)
+    (callerRead providerRead : NativeJs.ResolvedProgram) : Except String (CheckedOutput prior) := do
   unless caller != provider do throw "initializer caller and provider must be distinct modules"
-  let callerPart ← owner state caller
-  let providerPart ← owner state provider
-  let originals := state.parts.toList.map (·.file.name)
-  if originals.contains provider then throw s!"{provider}: initializer provider must be generated"
-  let callerBefore ← stockModule callerPart caller
-  let providerBefore ← stockModule providerPart provider
+  let callerPart ← owner prior.state caller
+  let providerPart ← owner prior.state provider
+  if prior.originalModules.contains provider then throw s!"{provider}: initializer provider must be generated"
+  let callerBefore ← currentModule prior caller
+  let providerBefore ← currentModule prior provider
   ConstructedOutput.checkNoWrittenImports
     ((∅ : Std.TreeMap String (List String)).insert caller callerRead.writtenImports.toList
       |>.insert provider providerRead.writtenImports.toList)
   let siteId := (GraphUnitId.forOrdinal callerPart.base site).toNat
   let some siteIndex := callerBefore.body.findIdx? (·.1 == siteId) |
     throw s!"{caller}: original initializer ordinal {site.toNat} is not in the checked module"
-  let helperId ← spareUnit state
+  let helperId ← spareUnit prior
   let callerNodes ← restoredNodes callerPart caller callerRead
   let providerNodes ← restoredNodes providerPart provider providerRead
   let callerSlots := LinkedInput.executableSlots callerNodes
@@ -128,15 +152,14 @@ def check (state : GraphState) (caller provider : String) (site : FileUnitOrdina
 
   -- Only these two nodes have new syntax, checked by the source renderer.
   -- The parser authenticates the retained opaque syntax against every other
-  -- original slot and uses the same IDs for all existing linked units.
-  let paths := state.parts.flatMap fun (part : GraphPart) => part.file.nodes.map fun _ => part.file.name
-  let original : LinkedInput.OriginalUnits :=
-    { nodes := (state.nodes.set! siteId siteNode).set! helperId.toNat helperNode
-      paths := (paths.set! siteId caller).set! helperId.toNat provider }
+  -- accepted slot and uses the same IDs for all existing linked units.
+  let canonicalUnits : LinkedInput.OriginalUnits :=
+    { nodes := (prior.canonicalUnits.nodes.set! siteId siteNode).set! helperId.toNat helperNode
+      paths := (prior.canonicalUnits.paths.set! siteId caller).set! helperId.toNat provider }
   let providerIds := providerBefore.body.map Prod.fst
   let providerIds := providerIds.take helperIndex ++ (helperId.toNat :: providerIds.drop helperIndex)
-  let callerAfter ← lower state callerPart caller callerNodes (callerBefore.body.map Prod.fst) original
-  let providerAfter ← lower state providerPart provider providerNodes providerIds original
+  let callerAfter ← lower prior.state callerPart caller callerNodes (callerBefore.body.map Prod.fst) canonicalUnits
+  let providerAfter ← lower prior.state providerPart provider providerNodes providerIds canonicalUnits
   unchangedBody caller siteId callerBefore callerAfter
   unchangedBody provider helperId.toNat providerBefore providerAfter
 
@@ -159,17 +182,18 @@ def check (state : GraphState) (caller provider : String) (site : FileUnitOrdina
 
   -- The template registry is model-only. Preserve it, its request order, and
   -- all untouched modules, including stand-ins, from the authenticated layout.
-  let stock := state.layout.installed
   let replace (old fresh : CoreJS.Module) : CoreJS.Module :=
     { fresh with imports := old.imports.filter (·.source == templateProviderName) ++ fresh.imports }
-  let candidate :=
-    { stock with modules := stock.modules.map fun m =>
+  let update (program : CoreJS.Program) : CoreJS.Program :=
+    { program with modules := program.modules.map fun m =>
         if m.name == caller then replace m callerAfter
         else if m.name == provider then replace m providerAfter
         else m }
-  let linked ← LinkedBehavior.checkProbePair stock candidate
-  let some ⟨proof⟩ := InitializerCallBody.checkLinkedInitializer? linked originals helperId.toNat siteId |
+  let next := { prior with physical := update prior.physical, installed := update prior.installed, canonicalUnits }
+  let linked ← LinkedBehavior.checkProbePair prior.installed next.installed
+  let some ⟨proof⟩ :=
+    InitializerCallBody.checkLinkedInitializer? linked prior.originalModules helperId.toNat siteId |
     throw "the linked initializer does not preserve the checked layout"
-  return { candidate, helperId, proof }
+  return { next, helperId, beforeLink := linked.before, namesStable := rfl, proof }
 
 end EsmSplit.Approaches.Operations.InitializerOutput
