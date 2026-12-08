@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Scope
+module
+
+public import EsmSplit.CoreJS.Scope
+
+@[expose] public section
 
 namespace CoreJS.SwitchFallthrough
 
@@ -41,3 +45,5 @@ theorem breakScope_result (fuel : Nat) (env : Env) (body : Stmt) (state : State 
   | _ => rfl
 
 end CoreJS.SwitchFallthrough
+
+end
