@@ -35,20 +35,10 @@ js_library(
     visibility = ["//devinfra/js/debundle/lean:__subpackages__"],
 )
 
-js_library(
-    name = "reporting",
-    srcs = ["reporting.mjs"],
-    visibility = [
-        "//devinfra/js/debundle/lean/debundle_cases:__pkg__",
-        "//devinfra/js/debundle/lean/integration/library_splits:__pkg__",
-    ],
-)
-
 eslint_test(
     name = "eslint_test",
     srcs = [
         ":observe_module",
-        ":reporting",
         ":seeded_random",
         "//devinfra/js/debundle/lean/lowering:lint_sources",
     ],

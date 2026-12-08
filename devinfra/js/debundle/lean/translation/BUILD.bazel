@@ -652,9 +652,7 @@ js_library(
         "//devinfra/js/debundle/lean/model:__pkg__",
     ],
     deps = [
-        ":annotated_estree",
         ":parser",
-        ":scope_metadata",
         "//devinfra/js/debundle/lean/model:to_core",
     ],
 )
