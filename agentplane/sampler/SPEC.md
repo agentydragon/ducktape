@@ -222,20 +222,37 @@ through the bounded attempt chain described below.
 ### Action tools
 
 When `actions` is configured, the sampler exposes Action catalog entries as namespaced code-mode
-`tools`. Their descriptions include the complete catalog input schemas in `ALL_TOOLS`. The Go delegate
-handler submits each invocation under the exact Identity retained with its logical Session. Neither
-JavaScript nor Action arguments supply that effective caller. The sampler authenticates with its
-own service SVID and sends the shared typed Session delegation envelope; this path needs no Sandbox,
-executor destination or environment lookup. Executor tools keep their existing Gateway path and are
-only offered when an executor is bound.
+`tools`. Their descriptions include the complete catalog input schemas in `ALL_TOOLS`. For a profiled
+Action, the sampler reads the current execution-profile catalog and offers only profile IDs in that
+Action's live `allowed_profile_ids`. The nested tool takes `{arguments, execution_profile_id}`; the
+Action's original JSON input schema stays under `arguments`, and the selected profile ID is sent as
+submission metadata. A sole allowed profile may be omitted by the model, but the sampler still
+submits its explicit ID. Unprofiled Actions keep their original raw input shape. Catalogs from the
+older pinned Action Service leave profile fields unspecified and have no profile-list RPC; the
+sampler treats an Action with no advertised profile IDs as unprofiled and does not call that RPC.
 
-A nested intent is committed before submission and supplies the Action idempotency key. A lost
-response is recovered by that key, never by resubmitting. Accepted receipt IDs and keys remain in
-protocol evidence before waiting. The delegate awaits a terminal receipt asynchronously, without an
-overall approval deadline, so other cells and tools continue while the operator decides. Watches
-reconnect with the same receipt ID and reauthorize. Cancellation does not cancel the Action or settle
-an unknown effect as completed. Terminal results use the same MCP `CallToolResult` and typed
-`ExecutionError` ProtoJSON conversion as the MCP edge, including denied and unknown outcomes.
+Profile descriptions tell the model which authority and approval path a choice uses. A
+`caller_identity` profile makes the Session's retained Identity incarnation the effective principal;
+an `action_service` profile uses the Action Service's own service identity. A profile that requires
+an operator decision always takes the human approval path. Otherwise current Action policy may
+approve automatically; without an automatic decision, the request waits for an operator.
+
+The Go delegate handler submits each invocation under the exact Identity retained with its logical
+Session. Neither JavaScript nor Action arguments supply that effective caller. The sampler
+authenticates with its own service SVID and sends the shared typed Session delegation envelope;
+this path needs no Sandbox, executor destination or environment lookup. Executor tools keep their
+existing Gateway path and are only offered when an executor is bound.
+
+A nested intent is committed before submission and supplies the Action idempotency key. For profiled
+Actions, that intent retains the original typed wrapper and profile choice. A lost response is
+recovered by the same key, never by resubmitting; the Action Service's receipt carries the effective
+profile snapshot, including its implicit choice for a sole allowed profile. Accepted receipt IDs and
+keys remain in protocol evidence before waiting. The delegate awaits a terminal receipt
+asynchronously, without an overall approval deadline, so other cells and tools continue while the
+operator decides. Watches reconnect with the same receipt ID and reauthorize. Cancellation does not
+cancel the Action or settle an unknown effect as completed. Terminal results use the same MCP
+`CallToolResult` and typed `ExecutionError` ProtoJSON conversion as the MCP edge, including denied
+and unknown outcomes.
 
 ### Session residency and work wakeups
 

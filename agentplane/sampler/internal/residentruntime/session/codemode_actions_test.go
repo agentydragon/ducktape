@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/actions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -38,6 +40,10 @@ type codeModeActionService struct {
 	requests           map[string]*pb.ActionRequest
 	submissions        []*pb.SubmitActionRequestRequest
 	recoveryKeys       []string
+	profiles           []*pb.ExecutionProfile
+	profileMode        pb.ActionProfileMode
+	allowedProfileIDs  []string
+	profileCalls       int
 	delegations        []*delegationpb.Delegation
 	loseSubmitResponse bool
 	terminalState      pb.ActionState
@@ -84,8 +90,25 @@ func (s *codeModeActionService) ListActionGroups(ctx context.Context, _ *pb.List
 	}
 	return &pb.ListActionGroupsResponse{ActionGroups: []*pb.ActionGroup{{
 		Key: "fixture", ExecutorKind: pb.ExecutorKind_EXECUTOR_KIND_POD, Available: true,
-		Actions: []*pb.Action{{Group: "fixture", Name: "echo", Description: "Fixture Action", InputSchema: schema}},
+		Actions: []*pb.Action{{
+			Group: "fixture", Name: "echo", Description: "Fixture Action", InputSchema: schema,
+			ProfileMode: s.profileMode, AllowedProfileIds: append([]string(nil), s.allowedProfileIDs...),
+		}},
 	}}}, nil
+}
+
+func (s *codeModeActionService) ListExecutionProfiles(ctx context.Context, _ *pb.ListExecutionProfilesRequest) (*pb.ListExecutionProfilesResponse, error) {
+	if err := s.recordPeer(ctx); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.profileCalls++
+	profiles := make([]*pb.ExecutionProfile, 0, len(s.profiles))
+	for _, profile := range s.profiles {
+		profiles = append(profiles, proto.Clone(profile).(*pb.ExecutionProfile))
+	}
+	return &pb.ListExecutionProfilesResponse{ExecutionProfiles: profiles}, nil
 }
 
 func (s *codeModeActionService) SubmitActionRequest(ctx context.Context, request *pb.SubmitActionRequestRequest) (*pb.SubmitActionRequestResponse, error) {
@@ -101,6 +124,14 @@ func (s *codeModeActionService) SubmitActionRequest(ctx context.Context, request
 	}
 	s.mu.Lock()
 	s.submissions = append(s.submissions, copyRequest)
+	if request.GetExecutionProfileId() != "" {
+		for _, profile := range s.profiles {
+			if profile.GetId() == request.GetExecutionProfileId() {
+				receipt.ExecutionProfile = proto.Clone(profile).(*pb.ExecutionProfile)
+				break
+			}
+		}
+	}
 	s.requests[receipt.GetIdempotencyKey()] = proto.Clone(receipt).(*pb.ActionRequest)
 	loseResponse := s.loseSubmitResponse
 	s.mu.Unlock()
@@ -189,7 +220,7 @@ func newCodeModeActionService(t *testing.T, terminal pb.ActionState, loseSubmitR
 	t.Helper()
 	service := &codeModeActionService{
 		requests: make(map[string]*pb.ActionRequest), loseSubmitResponse: loseSubmitResponse,
-		terminalState: terminal,
+		terminalState: terminal, profileMode: pb.ActionProfileMode_ACTION_PROFILE_MODE_UNSPECIFIED,
 	}
 	if waitForWatch {
 		service.watchStarted = make(chan struct{}, 1)
@@ -255,7 +286,143 @@ func TestCodeModeActionsRunWithoutExecutorAndPersistTerminalReceipts(t *testing.
 			if peerCount < 3 {
 				t.Fatalf("authenticated Action RPCs=%d, want Catalog, Submit, and Watch", peerCount)
 			}
+			service.mu.Lock()
+			profileCalls := service.profileCalls
+			lastSubmission := proto.Clone(service.submissions[0]).(*pb.SubmitActionRequestRequest)
+			service.mu.Unlock()
+			if profileCalls != 0 {
+				t.Fatalf("legacy unprofiled catalog called ListExecutionProfiles %d times", profileCalls)
+			}
+			if lastSubmission.ExecutionProfileId != nil || lastSubmission.GetArguments().GetFields()["value"].GetStringValue() != "fixture input" {
+				t.Fatalf("legacy Action input changed during discovery/submission: %v", lastSubmission)
+			}
 		})
+	}
+}
+
+func TestActionSubmissionPreservesUnprofiledInputAndStrictlyParsesProfileEnvelope(t *testing.T) {
+	arguments := json.RawMessage(`{"value":"preserved"}`)
+	unprofiled, selected, err := actionSubmission(&pb.Action{}, arguments)
+	if err != nil || selected != nil || unprofiled.AsMap()["value"] != "preserved" {
+		t.Fatalf("unprofiled submission = %v, profile=%v, err=%v", unprofiled, selected, err)
+	}
+
+	implicit, selected, err := actionSubmission(&pb.Action{AllowedProfileIds: []string{"caller"}}, json.RawMessage(`{"arguments":{"value":"selected"}}`))
+	if err != nil || selected != nil || implicit.AsMap()["value"] != "selected" {
+		t.Fatalf("single-profile submission = %v, profile=%v, err=%v", implicit, selected, err)
+	}
+	multiple, selected, err := actionSubmission(&pb.Action{AllowedProfileIds: []string{"caller", "service"}}, json.RawMessage(`{"arguments":{}}`))
+	if err != nil || selected != nil || len(multiple.AsMap()) != 0 {
+		t.Fatalf("unselected profiled submission = %v, profile=%v, err=%v", multiple, selected, err)
+	}
+
+	chosen, profileID, err := actionSubmission(&pb.Action{AllowedProfileIds: []string{"caller", "service"}}, json.RawMessage(`{"arguments":{"value":"chosen"},"execution_profile_id":"unlisted"}`))
+	if err != nil || profileID == nil || *profileID != "unlisted" || chosen.AsMap()["value"] != "chosen" {
+		t.Fatalf("selected profiled submission = %v, profile=%v, err=%v", chosen, profileID, err)
+	}
+	for _, invalid := range []string{
+		`{"arguments":{},"unexpected":true}`,
+		`{"arguments":{},"execution_profile_id":null}`,
+		`{"arguments":{}} {}`,
+	} {
+		if _, _, err := actionSubmission(&pb.Action{AllowedProfileIds: []string{"caller", "service"}}, json.RawMessage(invalid)); err == nil {
+			t.Errorf("profiled submission accepted invalid envelope %s", invalid)
+		}
+	}
+}
+
+func TestProfiledActionSchemaKeepsRootDefinitionsForReferences(t *testing.T) {
+	actionSchema, err := structpb.NewStruct(map[string]any{
+		"type":       "object",
+		"$defs":      map[string]any{"TargetRef": map[string]any{"type": "object", "properties": map[string]any{"uid": map[string]any{"type": "string"}}}},
+		"properties": map[string]any{"target": map[string]any{"$ref": "#/$defs/TargetRef"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapped := profiledActionSchema(actionSchema.AsMap(), []string{"caller", "service"})
+	definitions := wrapped["$defs"].(map[string]any)
+	if _, ok := definitions["TargetRef"]; !ok {
+		t.Fatalf("wrapped schema did not hoist Action definitions: %v", wrapped)
+	}
+	properties := wrapped["properties"].(map[string]any)
+	arguments := properties["arguments"].(map[string]any)
+	argumentProperties := arguments["properties"].(map[string]any)
+	if ref := argumentProperties["target"].(map[string]any)["$ref"]; ref != "#/$defs/TargetRef" {
+		t.Fatalf("wrapped target reference=%q, want #/$defs/TargetRef", ref)
+	}
+}
+
+func TestCodeModeProfiledActionUsesLiveAllowlistAndRecoversSelectedProfile(t *testing.T) {
+	store, owner := claimedExecutorStore(t)
+	session, err := store.GetSessionForConversation(t.Context(), owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	startTurnForStore(t, store, session, owner, "profiled-action-turn")
+	service, client := newCodeModeActionService(t, pb.ActionState_ACTION_STATE_SUCCEEDED, true, false)
+	service.profileMode = pb.ActionProfileMode_ACTION_PROFILE_MODE_PROFILED
+	service.allowedProfileIDs = []string{"caller", "service"}
+	service.profiles = []*pb.ExecutionProfile{
+		{
+			Id: "caller", Title: "Session identity", Description: "Use the Session's Identity for the operation.",
+			Mode: pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY,
+		},
+		{
+			Id: "service", Title: "Service authority", Description: "Use the Action Service authority for the operation.",
+			Mode: pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE, RequiresOperatorDecision: true,
+		},
+		{
+			Id: "not-allowed", Title: "Not allowed", Description: "This profile must not appear for this Action.",
+			Mode: pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY,
+		},
+	}
+	manager, peers := newFakeCodeModeManager(t)
+	manager.store, manager.actions = store, client
+	code, err := manager.OpenSession(t.Context(), session.ConversationID, owner, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	definitions, err := code.hostTools(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	definition := oneActionDefinition(t, definitions, "fixture", "echo")
+	for _, text := range []string{
+		"execution_profile_id", "caller", "service", "Use the Session's Identity for the operation.",
+		"Use the Action Service authority for the operation.", "Always requires an operator decision.", "Action policy may approve automatically",
+	} {
+		if !strings.Contains(definition.Description, text) {
+			t.Errorf("profile-aware tool description missing %q: %s", text, definition.Description)
+		}
+	}
+	if strings.Contains(definition.Description, "not-allowed") || strings.Contains(definition.Description, "This profile must not appear") {
+		t.Fatalf("tool description exposed a profile outside the Action allowlist: %s", definition.Description)
+	}
+
+	input := json.RawMessage(`{"arguments":{"value":"fixture input"},"execution_profile_id":"service"}`)
+	if err := peers()[0].Send(actionDelegateFrameWithInput(30, code.ID(), input)); err != nil {
+		t.Fatal(err)
+	}
+	assertActionDelegateOutcome(t, receivePeerFrame(t, peers()[0]), 30, pb.ActionState_ACTION_STATE_SUCCEEDED)
+	assertActionAttribution(t, service, session)
+	assertActionReceiptProfile(t, store, session.ID, "service", pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE)
+
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	if service.profileCalls != 1 {
+		t.Fatalf("ListExecutionProfiles calls=%d, want one discovery call and none during invocation", service.profileCalls)
+	}
+	if len(service.submissions) != 1 {
+		t.Fatalf("Submit RPC count=%d, want one after uncertain response", len(service.submissions))
+	}
+	submission := service.submissions[0]
+	if submission.ExecutionProfileId == nil || *submission.ExecutionProfileId != "service" ||
+		submission.GetArguments().GetFields()["value"].GetStringValue() != "fixture input" {
+		t.Fatalf("profiled Submit changed selection or Action arguments: %v", submission)
+	}
+	if len(service.recoveryKeys) != 1 || service.recoveryKeys[0] != submission.GetIdempotencyKey() {
+		t.Fatalf("recovery keys=%q, want the original submission key %q", service.recoveryKeys, submission.GetIdempotencyKey())
 	}
 }
 
@@ -330,6 +497,10 @@ func TestCodeModeUncertainSubmitRecoversExactIdempotencyKey(t *testing.T) {
 }
 
 func actionDelegateFrame(id int64, sessionID string) codemode.Frame {
+	return actionDelegateFrameWithInput(id, sessionID, json.RawMessage(`{"value":"fixture input"}`))
+}
+
+func actionDelegateFrameWithInput(id int64, sessionID string, input json.RawMessage) codemode.Frame {
 	namespace := "fixture"
 	return codemode.Frame{
 		Type: codemode.DelegateRequest, ID: &id, SessionID: sessionID,
@@ -337,10 +508,55 @@ func actionDelegateFrame(id int64, sessionID string) codemode.Frame {
 			Type: "tool/invoke", CallID: "action-call", CellID: "action-cell",
 			Invocation: codemode.ToolInvocation{
 				RuntimeToolCallID: "runtime-action-call", ToolName: codemode.ToolName{Name: "echo", Namespace: &namespace},
-				ToolKind: "function", Input: json.RawMessage(`{"value":"fixture input"}`),
+				ToolKind: "function", Input: input,
 			},
 		},
 	}
+}
+
+func oneActionDefinition(t *testing.T, definitions []protocol.CodeToolDefinition, group, action string) protocol.CodeToolDefinition {
+	t.Helper()
+	for _, definition := range definitions {
+		if definition.ToolName.Namespace != nil && *definition.ToolName.Namespace == group && definition.ToolName.Name == action {
+			return definition
+		}
+	}
+	t.Fatalf("host tools do not contain Action %s/%s", group, action)
+	return protocol.CodeToolDefinition{}
+}
+
+func assertActionReceiptProfile(t *testing.T, store *sessionstore.Store, sessionID, profileID string, mode pb.ExecutionProfileMode) {
+	t.Helper()
+	entries, err := store.Events(t.Context(), sessionID, 0, 4096)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		boundary := entry.GetEvent().GetBoundaryRecord()
+		if boundary == nil || boundary.GetBoundary() != "tool" || boundary.GetDirection() != "dispatch" {
+			continue
+		}
+		var evidence struct {
+			ActionReceipt json.RawMessage `json:"action_receipt"`
+		}
+		if err := json.Unmarshal(boundary.GetPayload(), &evidence); err != nil {
+			t.Fatal(err)
+		}
+		if len(evidence.ActionReceipt) == 0 {
+			continue
+		}
+		receipt := new(pb.ActionRequest)
+		if err := protojson.Unmarshal(evidence.ActionReceipt, receipt); err != nil {
+			t.Fatal(err)
+		}
+		if receipt.GetExecutionProfile().GetId() == profileID {
+			if receipt.GetExecutionProfile().GetMode() != mode {
+				t.Fatalf("durable receipt profile mode=%s, want %s", receipt.GetExecutionProfile().GetMode(), mode)
+			}
+			return
+		}
+	}
+	t.Fatalf("durable Action receipts do not contain profile %q", profileID)
 }
 
 func assertActionDelegateOutcome(t *testing.T, fields map[string]json.RawMessage, wantID int64, state pb.ActionState) {

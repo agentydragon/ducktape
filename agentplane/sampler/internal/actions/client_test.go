@@ -35,6 +35,8 @@ type actionsService struct {
 	mu             sync.Mutex
 	records        []callRecord
 	submissions    int
+	submitted      *action_servicepb.SubmitActionRequestRequest
+	profiles       []*action_servicepb.ExecutionProfile
 	listKeys       []string
 	watchCalls     int
 	watchRetry     bool
@@ -89,12 +91,26 @@ func (s *actionsService) ListActionGroups(ctx context.Context, _ *action_service
 	return &action_servicepb.ListActionGroupsResponse{ActionGroups: []*action_servicepb.ActionGroup{{Key: "test-group"}}}, nil
 }
 
+func (s *actionsService) ListExecutionProfiles(ctx context.Context, _ *action_servicepb.ListExecutionProfilesRequest) (*action_servicepb.ListExecutionProfilesResponse, error) {
+	if err := s.record(ctx); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	profiles := make([]*action_servicepb.ExecutionProfile, 0, len(s.profiles))
+	for _, profile := range s.profiles {
+		profiles = append(profiles, proto.Clone(profile).(*action_servicepb.ExecutionProfile))
+	}
+	return &action_servicepb.ListExecutionProfilesResponse{ExecutionProfiles: profiles}, nil
+}
+
 func (s *actionsService) SubmitActionRequest(ctx context.Context, request *action_servicepb.SubmitActionRequestRequest) (*action_servicepb.SubmitActionRequestResponse, error) {
 	if err := s.record(ctx); err != nil {
 		return nil, err
 	}
 	s.mu.Lock()
 	s.submissions++
+	s.submitted = proto.Clone(request).(*action_servicepb.SubmitActionRequestRequest)
 	s.mu.Unlock()
 	return &action_servicepb.SubmitActionRequestResponse{ActionRequest: &action_servicepb.ActionRequest{
 		Id: "018f4e32-6632-7e7f-83dd-7f90ccf84f69", IdempotencyKey: request.GetIdempotencyKey(),
@@ -184,11 +200,11 @@ func TestSessionBindsClonedIdentityAndRecoversWithoutResubmitting(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := &action_servicepb.SubmitActionRequestRequest{
+	submission := &action_servicepb.SubmitActionRequestRequest{
 		IdempotencyKey: "fixed-key", Action: &action_servicepb.ActionIdentity{Group: "test-group", Name: "run"},
-		Arguments: spoofed, Title: "run test action",
+		Arguments: spoofed, Title: "run test action", ExecutionProfileId: proto.String("caller-profile"),
 	}
-	if _, err := session.Submit(metadata.AppendToOutgoingContext(context.Background(), "authorization", "Bearer forbidden"), request); !errors.Is(err, ErrDelegationContext) {
+	if _, err := session.Submit(metadata.AppendToOutgoingContext(context.Background(), "authorization", "Bearer forbidden"), submission); !errors.Is(err, ErrDelegationContext) {
 		t.Fatalf("Submit accepted caller authorization metadata: %v", err)
 	}
 	if _, err := session.Catalog(metadata.AppendToOutgoingContext(context.Background(), auth.DelegationMetadataKey, "forged")); !errors.Is(err, ErrDelegationContext) {
@@ -199,7 +215,11 @@ func TestSessionBindsClonedIdentityAndRecoversWithoutResubmitting(t *testing.T) 
 	if err != nil || len(groups) != 1 || groups[0].GetKey() != "test-group" {
 		t.Fatalf("Catalog() = %v, %v", groups, err)
 	}
-	receipt, err := session.Submit(context.Background(), request)
+	profiles, err := session.ExecutionProfiles(context.Background())
+	if err != nil || len(profiles) != 0 {
+		t.Fatalf("ExecutionProfiles() = %v, %v", profiles, err)
+	}
+	receipt, err := session.Submit(context.Background(), submission)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,11 +236,16 @@ func TestSessionBindsClonedIdentityAndRecoversWithoutResubmitting(t *testing.T) 
 	if service.submissions != 1 {
 		t.Errorf("SubmitActionRequest calls = %d, want one", service.submissions)
 	}
+	if service.submitted == nil || service.submitted.GetExecutionProfileId() != "caller-profile" ||
+		!proto.Equal(service.submitted.GetArguments(), spoofed) || service.submitted.GetAction().GetGroup() != "test-group" ||
+		service.submitted.GetAction().GetName() != "run" {
+		t.Errorf("profiled submission was not preserved with its arguments: %v", service.submitted)
+	}
 	if len(service.listKeys) != 1 || service.listKeys[0] != "fixed-key" {
 		t.Errorf("recovery lookup keys = %v, want exactly fixed-key", service.listKeys)
 	}
-	if len(service.records) != 3 {
-		t.Fatalf("authenticated Action RPC count = %d, want Catalog, Submit and Recover", len(service.records))
+	if len(service.records) != 4 {
+		t.Fatalf("authenticated Action RPC count = %d, want Catalog, Profiles, Submit and Recover", len(service.records))
 	}
 	for i, record := range service.records {
 		if record.peer != peertls.CentralSamplerURI {
