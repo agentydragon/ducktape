@@ -270,6 +270,7 @@ lean_library(
 executable_test(
     name = "estree_output_check_test",
     src = "ESTreeOutputCheckTest.lean",
+    module_system = True,
     deps = [
         ":estree_map",
         ":estree_output_check",
@@ -2715,6 +2716,7 @@ lean_proof_test(
 executable_test(
     name = "corejs_terminal_source_test",
     src = "TerminalSourceTest.lean",
+    module_system = True,
     deps = [
         ":corejs_interior_export_names",
         "//devinfra/js/debundle/lean/x/corejs_research:corejs_terminal_source",
