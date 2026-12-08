@@ -161,10 +161,10 @@ private theorem reachFrame_hostWorldCall {r R cells A n}
   intro argv _
   exact (conversation hostCode [] (.host name receiver argv false) roots).withCells roots
 
-/-- A host call the world answers by a step, or a conversation that hands it the receiver and the arguments. -/
+/-- A modeled intrinsic, a host step, or a conversation that hands the world the receiver and arguments. -/
 private theorem reachFrame_hostInvoke {r R cells A n} (away : Away r R A)
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
-    (arrayRoot : A (.obj arrayProto))
+    (objectRoot : A (.obj objectProto)) (arrayRoot : A (.obj arrayProto))
     (regexpRoot : A (.obj regexpProto))
     (conversation :
       ∀ code inner told,
@@ -173,6 +173,11 @@ private theorem reachFrame_hostInvoke {r R cells A n} (away : Away r R A)
     (name : String) (this : Val) (args : List Val) (ht : SafeVal A this) (ha : ∀ a ∈ args, SafeVal A a) :
     ReachFrame G r R cells A (SafeVal A) (hostInvoke (fun run => run) (converse n) name this args : M W Val) := by
   unfold hostInvoke
+  split
+  · apply reachFrame_getOwnPropertyDescriptors away outside objectRoot
+    cases args with
+    | nil => simp [SafeVal, Val.nodes]
+    | cons source rest => exact ha source (by simp)
   simp only [getState, bind]
   let worldCall := hostWorldCall (W := W) (converse n) name this args
   have worldFrame := reachFrame_hostWorldCall (cells := cells) conversation name this args ht ha
@@ -253,7 +258,8 @@ private theorem reachFrame_proxyCallTarget {r R cells A} (away : Away r R A)
       | exact reachFrame_unknown r R cells A _ _
 
 theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
-    (promiseRoot : A (.obj promiseProto)) (arrayRoot : A (.obj arrayProto))
+    (promiseRoot : A (.obj promiseProto)) (objectRoot : A (.obj objectProto))
+    (arrayRoot : A (.obj arrayProto))
     (regexpRoot : A (.obj regexpProto))
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (conversation :
@@ -275,7 +281,7 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
   apply (reachFrame_proxyCallTarget away callee hc).bind
   intro callable hc
   cases callable
-  case host name => exact reachFrame_hostInvoke away outside arrayRoot regexpRoot conversation name this args ht ha
+  case host name => exact reachFrame_hostInvoke away outside objectRoot arrayRoot regexpRoot conversation name this args ht ha
   case obj a =>
     simp only [runLocalCall]
     apply (reachFrame_getObj away (safeVal_obj.1 hc)).bind
@@ -289,7 +295,7 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
       | derivedFields
       | derivedBody =>
         exact reachFrame_typeError "class constructor cannot be invoked without 'new'"
-      | host name => exact reachFrame_hostInvoke away outside arrayRoot regexpRoot conversation name this args ht ha
+      | host name => exact reachFrame_hostInvoke away outside objectRoot arrayRoot regexpRoot conversation name this args ht ha
       | «opaque» code part inner _ =>
         exact
           reachFrame_invokesOpaque conversation _ _ _ hc ht ha code part inner

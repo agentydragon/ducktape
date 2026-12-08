@@ -19,6 +19,8 @@ theorem hostInvoke_lift (opaqueBody : Nat → List (Option Addr) → Told → M 
     hostInvoke TurnM.lift (fun code cells told => TurnM.lift (opaqueBody code cells told)) name this args =
       TurnM.lift (hostInvoke (fun run => run) opaqueBody name this args) := by
   unfold hostInvoke
+  split
+  · rfl
   simp only [TurnM.lift_bind]
   congr 1
   funext state

@@ -1694,7 +1694,8 @@ def intrinsicType? : String → Option TypeofTag
   | IntrinsicName.symbol | IntrinsicName.symbolFor | IntrinsicName.symbolKeyFor
   | IntrinsicName.array | IntrinsicName.arrayIsArray | IntrinsicName.regExp
   | IntrinsicName.function | IntrinsicName.object | IntrinsicName.objectCreate | IntrinsicName.objectFreeze
-  | IntrinsicName.objectGetOwnPropertySymbols | IntrinsicName.throwTypeError => some .function
+  | IntrinsicName.objectGetOwnPropertyDescriptors | IntrinsicName.objectGetOwnPropertySymbols
+  | IntrinsicName.throwTypeError => some .function
   | IntrinsicName.math => some .object
   | id => if staticFunctionIdentities.contains id then some .function
     else (CollectionKind.ofIdentity? id).map fun _ => .function
@@ -2428,7 +2429,8 @@ def observeHostIn (name key : String) : M W Val := fun s =>
 modeled intrinsic prototypes validate the handle and return a heap object. -/
 def observedHostProperty (owner key : String) : Bool :=
   owner == "window" || owner.startsWith "window." || (owner == IntrinsicName.array && key != "prototype") ||
-    (owner == IntrinsicName.object && (key == "defineProperty" || key == "freeze")) ||
+    (owner == IntrinsicName.object && (key == "defineProperty" || key == "freeze" ||
+      key == "getOwnPropertyDescriptors")) ||
     (owner == IntrinsicName.symbol && (key == "for" || key == "keyFor")) ||
     ((hostNamespaces.lookup (if owner == IntrinsicName.math then "Math" else owner)).getD []).contains key
 
@@ -3048,6 +3050,12 @@ def readOwnProperty (a : Addr) (k : PropertyKey) : M W (Option Property) := do
   let o ← getObj a
   return (propertyAt (← getState) o k).join
 
+/-- String boxing exposes UTF-16 code units and a non-enumerable length. -/
+def readStringOwnProperty (s : JSString) (k : PropertyKey) : M W (Option Property) := do
+  match stringOwn s k with
+  | some v => return some (.data (← lift v) false (k != .str "length") false)
+  | none => return none
+
 /-- An own descriptor read consults no prototype and calls no getter. Host objects and
 engine errors have no modeled property records. -/
 def getOwnPropertyDescriptor (receiver key : Val) : M W Val := do
@@ -3058,9 +3066,7 @@ def getOwnPropertyDescriptor (receiver key : Val) : M W Val := do
     fromPropertyDescriptor (← readOwnProperty a k)
   | .str s =>
     let k ← toKey key
-    match stringOwn s k with
-    | some v => fromPropertyDescriptor (some (.data (← lift v) false (k != .str "length") false))
-    | none => pure .undef
+    fromPropertyDescriptor (← readStringOwnProperty s k)
   | .host name => unknown s!"host value {name} is inspected"
   | .error .. => unknown "an engine error is inspected"
   | _ =>
@@ -3288,6 +3294,35 @@ def ownKeys (v : Val) : M W (List PropertyKey) :=
       return (List.range view.length).map (fun i => .str (toString i)) ++ ordinary
     return ordinary
   | _ => unknown "the own keys of a value that is not an object of the program"
+
+/-- Copy own descriptions to result entries in the order of the key snapshot. -/
+def ownDescriptorEntries (read : PropertyKey → M W (Option Property)) :
+    List PropertyKey → M W (List (PropertyKey × Property))
+  | [] => pure []
+  | key :: rest => do
+    match ← read key with
+    | none => ownDescriptorEntries read rest
+    | some property =>
+      let descriptor ← fromPropertyDescriptor (some property)
+      return (key, .data descriptor true true true) :: (← ownDescriptorEntries read rest)
+
+/-- Read the descriptors of own properties, including the virtual properties of boxed strings. -/
+def ownDescriptors : Val → M W (List (PropertyKey × Property))
+  | receiver@(.obj a) => do
+    ownDescriptorEntries (readOwnProperty a) (← ownKeys receiver)
+  | .str s =>
+    let keys := (List.range s.length).map (fun i => PropertyKey.str (toString i)) ++ [.str "length"]
+    ownDescriptorEntries (readStringOwnProperty s) keys
+  | .undef | .null => throwErr .type "cannot convert undefined or null to object"
+  | .host name => unknown s!"host value {name} is inspected"
+  | .error .. => unknown "an engine error is inspected"
+  | _ => pure []
+
+/-- Enumerate own descriptors without reading their values through getters or prototypes.
+The result entries are data properties, even for the key `__proto__`. -/
+def getOwnPropertyDescriptors (receiver : Val) : M W Val := do
+  let props ← ownDescriptors receiver
+  Val.obj <$> alloc { proto := some objectProto, props }
 
 /-- Copy enumerable own properties in key order. A getter can delete or redefine later keys,
 so each own descriptor is read when its turn arrives. -/
