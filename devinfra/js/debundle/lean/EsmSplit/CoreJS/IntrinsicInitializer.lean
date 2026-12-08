@@ -18,23 +18,42 @@ namespace CollectionKind
 def newExpr (k : CollectionKind) : Expr :=
   .new (.prim (.globalRef k.global) []) []
 
-theorem evalNew {w : World} {k : CollectionKind}
-    (h : w.StableRead (.binding k.global) (.identity k.identity)) (n : Nat) (env : Env) :
-    evalExpr (W := w) (n + 3) env k.newExpr =
+private theorem constructEmpty (k : CollectionKind) (fallback : M w Val) :
+    constructHost fallback k.identity (.host k.identity) [] =
       (alloc (collectionObject k) >>= fun a => pure (.obj a)) := by
-  change
-    (readObservedRef (.binding k.global) >>= fun ctor => constructTarget (n + 2) ctor ctor [] :
-        M w Val) =
-      _
-  have noRealmAddr : modeledRealmAddr? (.host k.identity) = none := by cases k <;> decide
-  rw [h.readObservedRef_eq_pure noRealmAddr, pure_bind]
-  change constructHost _ k.identity (.host k.identity) [] = _
   unfold constructHost
   have notArray : (k.identity == IntrinsicName.array) = false := by cases k <;> decide
   have notRegExp : (k.identity == IntrinsicName.regExp) = false := by cases k <;> decide
   simp only [notArray, notRegExp, Bool.false_and]
   rw [ofIdentity?_identity]
   simp
+
+/-- At this evaluation site the global lookup returns the intrinsic without
+changing host state. The same binding may have a different value elsewhere. -/
+theorem evalNewAt {w : World} {k : CollectionKind} (s : State w)
+    (read : w.hostRef (.binding k.global) s.world.state = some (.identity k.identity, s.world.state))
+    (n : Nat) (env : Env) :
+    evalExpr (W := w) (n + 3) env k.newExpr s =
+      (alloc (collectionObject k) >>= fun a => pure (.obj a)) s := by
+  have raw : (readHostRef (.binding k.global) : M w Val) s = .ok (.host k.identity) s := by
+    simp only [readHostRef, World.observeRef, read]; rfl
+  have look : (readObservedRef (.binding k.global) : M w Val) s = .ok (.host k.identity) s := by
+    unfold readObservedRef
+    rw [M.bind_apply, raw]
+    have noInteger : integerViewRealmAddr? (.host k.identity) = none := by cases k <;> decide
+    have noError : errorRealmAddr? (.host k.identity) = none := by cases k <;> decide
+    simp only [noInteger, noError, Option.elim, ite_self]; rfl
+  change
+    (readObservedRef (.binding k.global) >>= fun ctor => constructTarget (n + 2) ctor ctor [] : M w Val) s = _
+  simp only [M.bind_apply, look]
+  change constructHost _ k.identity (.host k.identity) [] s = _
+  exact congrFun (constructEmpty k _) s
+
+theorem evalNew {w : World} {k : CollectionKind}
+    (h : w.StableRead (.binding k.global) (.identity k.identity)) (n : Nat) (env : Env) :
+    evalExpr (W := w) (n + 3) env k.newExpr =
+      (alloc (collectionObject k) >>= fun a => pure (.obj a)) :=
+  funext fun s => evalNewAt s (h s.world.state) n env
 
 end CollectionKind
 

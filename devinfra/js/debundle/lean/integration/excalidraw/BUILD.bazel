@@ -471,6 +471,29 @@ py_test(
 )
 
 py_test(
+    name = "video_state_map_site_test",
+    size = "medium",
+    srcs = [_EXCALIDRAW_BROWSER_PY],
+    args = [
+        "-k",
+        "test_video_state_map_constructor_site",
+    ],
+    data = _EXCALIDRAW_BROWSER_DATA + [
+        "//devinfra/js/debundle/excalidraw:operations_report.json",
+        "//devinfra/js/debundle/excalidraw:operations_split",
+        "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
+    ],
+    env = dict(
+        _EXCALIDRAW_BROWSER_ENV,
+        EXCALIDRAW_OPERATIONS_REPORT = "$(rlocationpath //devinfra/js/debundle/excalidraw:operations_report.json)",
+        EXCALIDRAW_OPERATIONS_TREE = "$(rlocationpath //devinfra/js/debundle/excalidraw:operations_split)",
+        EXCALIDRAW_SPEC_FILES = "$(rlocationpaths //devinfra/js/debundle/excalidraw:selector_spec_inputs)",
+    ),
+    main = _EXCALIDRAW_BROWSER_PY,
+    deps = _EXCALIDRAW_BROWSER_DEPS,
+)
+
+py_test(
     name = "native_metadata_browser_test",
     size = "medium",
     srcs = [_EXCALIDRAW_BROWSER_PY],
