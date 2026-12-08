@@ -1534,6 +1534,7 @@ lean_library(
 lean_library(
     name = "estree_emit",
     srcs = ["EsmSplit/ESTreeEmit.lean"],
+    module_system = True,
     deps = [
         ":corejs_module_input",
         ":corejs_syntax",
@@ -1859,6 +1860,7 @@ lean_library(
 executable_test(
     name = "commuting_move_split_test",
     src = "CommutingMoveSplitTest.lean",
+    module_system = True,
     deps = [
         ":corejs_commuting_move_split",
     ],
@@ -2638,6 +2640,7 @@ lean_library(
     name = "custom_move_example_modules",
     testonly = True,
     srcs = ["CustomMoveExample.lean"],
+    module_system = True,
     visibility = ["//visibility:private"],
     deps = [":corejs_move"],
 )
@@ -2752,12 +2755,14 @@ executable_test(
 executable_test(
     name = "corejs_terminal_footprints_test",
     src = "TerminalFootprintsTest.lean",
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean/x/corejs_research:corejs_terminal_footprints"],
 )
 
 lean_library(
     name = "exact_literal_move",
     srcs = ["EsmSplit/CoreJS/ExactLiteralMove.lean"],
+    module_system = True,
     deps = [
         ":corejs_binding_moves",
         ":corejs_linked_behavior",
@@ -2765,10 +2770,20 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "exact_literal_move_fixture",
+    testonly = True,
+    srcs = ["EsmSplit/CoreJS/ExactLiteralMoveFixture.lean"],
+    deps = [":exact_literal_move"],
+)
+
 lean_proof_test(
     name = "exact_literal_move_axioms_test",
     allow_empty = True,
-    modules = ["EsmSplit.CoreJS.ExactLiteralMove"],
+    modules = [
+        "EsmSplit.CoreJS.ExactLiteralMove",
+        "EsmSplit.CoreJS.ExactLiteralMoveFixture",
+    ],
     required_theorems = [
         "CoreJS.ExactLiteralMove.literal_closed",
         "CoreJS.ExactLiteralMove.eval_logical_literal",
@@ -2800,7 +2815,10 @@ lean_proof_test(
         "CoreJS.ExactLiteralMove.AuthoredFixture.authoredAllOutcomes",
         "CoreJS.ExactLiteralMove.AuthoredFixture.sameExports",
     ],
-    deps = [":exact_literal_move"],
+    deps = [
+        ":exact_literal_move",
+        ":exact_literal_move_fixture",
+    ],
 )
 
 lean_library(
