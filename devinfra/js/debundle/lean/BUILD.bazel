@@ -232,6 +232,7 @@ lean_library(
 lean_library(
     name = "estree_output_check",
     srcs = ["EsmSplit/ESTree/OutputCheck.lean"],
+    module_system = True,
     deps = [
         ":estree_class_self",
         ":estree_map",
