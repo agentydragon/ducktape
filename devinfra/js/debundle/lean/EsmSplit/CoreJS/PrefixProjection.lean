@@ -1292,7 +1292,8 @@ private def rememberClass (p : Facts) (allowed : Nat → Bool) (u : LinkedUnit) 
         if watched : p.live c = true ∧ c.region = id + 1 ∧ allowed c.region = false then
           return ⟨[c], ⟨by
             intro w n s t f known run a member
-            obtain rfl := List.mem_singleton.mp member
+            have same := List.mem_singleton.mp member
+            subst a
             exact classBinding_origin suitable.1 suitable.2.1 bound watched.2.1 suitable.2.2 (known.live c watched.1)
               (by simpa only [hu, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] using run)⟩⟩
   | _ => pure ()
@@ -1313,8 +1314,9 @@ private def keepClasses (allowed : Nat → Bool) (u : LinkedBehavior.PreparedUni
         keep n s t f access (fun a mem => before a (List.mem_cons_of_mem _ mem)) run⟩⟩
     | some ⟨frame⟩ => ⟨c :: kept, ⟨by
         intro w n s t f access before run a member
-        rcases List.mem_cons.mp member with rfl | mem
-        · obtain ⟨_, heap, cells⟩ := frame n s t f access run
+        rcases List.mem_cons.mp member with same | mem
+        · subst a
+          obtain ⟨_, heap, cells⟩ := frame n s t f access run
           exact (before c (List.mem_cons_self)).transfer heap cells
         · exact keep n s t f access (fun a h => before a (List.mem_cons_of_mem _ h)) run a mem⟩⟩
 
