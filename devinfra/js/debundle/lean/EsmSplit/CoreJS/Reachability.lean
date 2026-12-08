@@ -29,6 +29,10 @@ def Val.nodes : Val → List HeapNode
 def Env.nodes (env : Env) : List HeapNode :=
   env.vars.map (fun p => .cell p.2) ++ (env.home.toList.map .obj ++ env.this.nodes)
 
+/-- All heap nodes directly referenced by the environment lie in the allowed set. -/
+def Env.Safe (A : HeapNode → Prop) (env : Env) : Prop :=
+  ∀ node ∈ env.nodes, A node
+
 def Code.nodes : Code → List HeapNode
   | .derived => []
   | .closure _ env _ | .derivedFields env _ | .derivedBody _ _ _ env _ => env.nodes

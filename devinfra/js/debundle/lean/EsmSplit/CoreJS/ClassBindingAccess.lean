@@ -67,7 +67,7 @@ private theorem methodsFrame {r source} (nz : r ≠ 0) (env : Env) (safe : ∀ n
                 all_goals exact Ne.symm nz))
               (fun obj h => reachFrame_alloc obj h fun a ha => ArgumentEnvelope.obj a ha.1)
             rw [hm.1]
-            exact reachFrame_pure _ _ _ _ _ (Env.nodes_setHome safe _ (by simpa using hh))
+            exact reachFrame_pure _ _ _ _ _ (safe.setHome _ (by simpa using hh))
         apply method.bind
         intro mval hv
         apply (reachFrame_defineOwn ArgumentEnvelope.away hh _ _ ?_).bind
