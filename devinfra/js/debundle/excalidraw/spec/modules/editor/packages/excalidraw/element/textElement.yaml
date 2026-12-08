@@ -78,4 +78,10 @@ source_matches:
         getBoundTextMaxHeight = (container, text) => { let {height: height} = container; STMT_LIST; },
         DECLARATORS_AFTER;
     bindings:
-      [VALID_CONTAINER_TYPES, computeContainerDimensionForBoundText, getBoundTextMaxWidth, getBoundTextMaxHeight]
+      [
+        VALID_CONTAINER_TYPES,
+        isValidTextContainer,
+        computeContainerDimensionForBoundText,
+        getBoundTextMaxWidth,
+        getBoundTextMaxHeight,
+      ]
