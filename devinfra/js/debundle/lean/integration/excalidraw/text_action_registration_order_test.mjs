@@ -4,8 +4,8 @@ import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../TestSupport/observe_module.mjs";
-import { acorn } from "../../translation/parser.mjs";
-import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
+import { acorn } from "../../frontend/parser.mjs";
+import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
 
 const bundle = process.env.EXCALIDRAW_OUTPUTS.split(" ").find((file) => file.endsWith("/bundle"));
 const tmp = process.env.TEST_TMPDIR;
