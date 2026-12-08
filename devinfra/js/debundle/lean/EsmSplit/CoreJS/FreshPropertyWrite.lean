@@ -72,7 +72,7 @@ private def run (k : PropertyKey) (v : Val) : M w Val := do
 private theorem eval_write (env : Env) (n : Nat) {text : JSString} {key : String}
     (decodes : text.toString? = some key) (value : JSString) :
     evalExpr (W := w) (n + 5) env (expression text value) = run (.str key) (.str value) := by
-  simp only [expression, literal, evalExpr, evalTarget, evalProps, M.pure_bind, M.bind_assoc, run, allocate]
+  simp only [expression, literal, evalExpr, evalTarget, evalProps, pure_bind, bind_assoc, run, allocate]
   apply M.bind_congr_ok
   intro s a s1 allocates
   have current := (alloc_region allocates).trans (alloc_ok allocates).2.region.symm
@@ -95,7 +95,7 @@ private theorem frames {text : JSString} {key : String} (decodes : text.toString
   match fuel with
   | 0 | 1 | 2 => exact local_outOfFuel
   | 3 | 4 =>
-    simp only [expression, literal, evalExpr, evalTarget, evalProps, M.pure_bind, M.bind_assoc]
+    simp only [expression, literal, evalExpr, evalTarget, evalProps, pure_bind, bind_assoc]
     apply (local_alloc _).bind'
     intro a
     exact local_outOfFuel

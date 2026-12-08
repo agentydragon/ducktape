@@ -13,20 +13,8 @@ namespace CoreJS.LinkedBehavior
 /-- Replacing a region keeps every edge from outside it. -/
 private theorem Access.put_away {w q A} {s : State w} (access : Access [] A s)
     (away : ∀ node, A node → node.addr.region ≠ q) (H C) :
-    Access [] A (s.put q H C) := by
-  refine ⟨access.handed, access.supplied, ?_⟩
-  intro src dst hsrc edge
-  cases edge with
-  | obj ho hm =>
-    rename_i a o
-    have hr : a.region ≠ q := away (.obj a) hsrc
-    rw [State.objAt_put, ite_eq_right hr] at ho
-    exact access.closed _ _ hsrc (.obj ho hm)
-  | cell hc hm =>
-    rename_i a b
-    have hr : a.region ≠ q := away (.cell a) hsrc
-    rw [State.cellAt_put, ite_eq_right hr] at hc
-    exact access.closed _ _ hsrc (.cell hc hm)
+    Access [] A (s.put q H C) :=
+  access.put (R := fun _ => False) ⟨away, fun _ _ h => h.elim⟩ H C
 
 /-- A unit that only replaces its own region. -/
 abbrev OwnsRegion (u : LinkedUnit) : Prop :=

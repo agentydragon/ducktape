@@ -243,7 +243,7 @@ func TestLauncherGrantPinsTargetAndSubject(t *testing.T) {
 	}
 	_, err := f.actions.PutSandboxLauncherGrant(ctx, request)
 	wantCode(t, "unsupported launcher grant", err, codes.InvalidArgument)
-	request.Grants = []string{"send_message", "create_session"}
+	request.Grants = []string{"submit_input", "send_message", "create_session"}
 	if _, err := f.actions.PutSandboxLauncherGrant(ctx, request); err != nil {
 		t.Fatal(err)
 	}
@@ -256,6 +256,16 @@ func TestLauncherGrantPinsTargetAndSubject(t *testing.T) {
 	if err != nil || retry.GetBinding().GetSpec().GetSubject().GetName() != "launcher" {
 		t.Fatalf("launcher binding = %v, %v", retry, err)
 	}
+	// Neither a changed principal nor a subset of the original operations is a replay.
+	changed := proto.CloneOf(request)
+	changed.Subject.Name = "other"
+	_, err = f.actions.PutSandboxLauncherGrant(ctx, changed)
+	wantCode(t, "different launcher", err, codes.AlreadyExists)
+	changed = proto.CloneOf(request)
+	changed.Grants = []string{"create_session", "submit_input"}
+	_, err = f.actions.PutSandboxLauncherGrant(ctx, changed)
+	wantCode(t, "different operations", err, codes.AlreadyExists)
+	request.Grants = []string{"create_session", "submit_input", "send_message", "create_session"}
 	if _, err := f.actions.PutSandboxLauncherGrant(ctx, request); err != nil {
 		t.Fatal(err)
 	}

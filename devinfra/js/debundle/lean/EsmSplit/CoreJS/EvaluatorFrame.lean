@@ -15,28 +15,28 @@ structure EvaluatorFrames (W : World) (G : Nat → Prop) (n r : Nat) (R : Addr �
     Prop where
   expr :
     ∀ cells env e,
-      (∀ node ∈ Env.nodes env, A node) →
+      Env.Safe A env →
         ReachFrame G r R cells A (SafeVal A) (evalExpr n env e : M W Val)
   args :
     ∀ cells env es,
-      (∀ node ∈ Env.nodes env, A node) →
+      Env.Safe A env →
         ReachFrame G r R cells A (fun vs => ∀ v ∈ vs, SafeVal A v) (evalArgs n env es : M W _)
   target :
     ∀ cells env t,
-      (∀ node ∈ Env.nodes env, A node) →
+      Env.Safe A env →
         ReachFrame G r R cells A (RefSafe A) (evalTarget n env t : M W Ref)
   props :
     ∀ cells env a ps,
-      (∀ node ∈ Env.nodes env, A node) →
+      Env.Safe A env →
         A (.obj a) → ReachFrame G r R cells A (fun _ => True) (evalProps n env a ps : M W Unit)
   members :
     ∀ cells env p c ms,
-      (∀ node ∈ Env.nodes env, A node) →
+      Env.Safe A env →
         A (.obj p) →
         A (.obj c) → ReachFrame G r R cells A (fun _ => True) (evalMembers n env p c ms : M W _)
   fields :
     ∀ cells env a fs,
-      (∀ node ∈ Env.nodes env, A node) →
+      Env.Safe A env →
         A (.obj a) → ReachFrame G r R cells A (fun _ => True) (evalFields n env a fs : M W Unit)
   call : ∀ cells, CallFramed G r R cells A (callFn n : Call W)
   construct :
@@ -47,19 +47,19 @@ structure EvaluatorFrames (W : World) (G : Nat → Prop) (n r : Nat) (R : Addr �
         ReachFrame G r R cells A (SafeVal A) (constructTarget n t f args : M W Val)
   binding :
     ∀ cells env kind p v,
-      (∀ node ∈ Env.nodes env, A node) →
+      Env.Safe A env →
         SafeVal A v → ReachFrame G r R cells A (fun _ => True) (bindPattern n env kind p v : M W Unit)
   stmt :
     ∀ cells env st,
-      (∀ node ∈ Env.nodes env, A node) →
+      Env.Safe A env →
         ReachFrame G r R cells A (FlowSafe A) (execStmt n env st : M W Flow)
   stmts :
     ∀ cells env ss,
-      (∀ node ∈ Env.nodes env, A node) →
+      Env.Safe A env →
         ReachFrame G r R cells A (FlowSafe A) (execStmts n env ss : M W Flow)
   loop :
     ∀ cells env fresh test update body postTest,
-      (∀ node ∈ Env.nodes env, A node) →
+      Env.Safe A env →
         ReachFrame G r R cells A (FlowSafe A) (loop n env fresh test update body postTest : M W Flow)
   converse :
     ∀ code cells told, ReachFrame G r R cells A (SafeVal A) (converse n code cells told : M W Val)
@@ -86,18 +86,18 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
   have allocate (cells : List (Option Addr)) (o : Obj) (ho : ∀ node ∈ o.nodes, A node) :
     ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr) :=
     reachFrame_alloc o ho object
-  have make (cells : List (Option Addr)) (env : Env) (safe : ∀ node ∈ env.nodes, A node) (f : Func)
+  have make (cells : List (Option Addr)) (env : Env) (safe : Env.Safe A env) (f : Func)
     (displayName : DisplayName := f.display) :
     ReachFrame G r R cells A (SafeVal A) (makeFunc env f displayName : M W Val) :=
     reachFrame_makeFunc away cell prototypeRoot intrinsicRoot (allocate cells) env safe f
       displayName
   have enter (cells : List (Option Addr)) (env : Env) (ss : List Stmt)
-    (safe : ∀ node ∈ env.nodes, A node) :
+    (safe : Env.Safe A env) :
     ReachFrame G r R cells A (fun env' => ∀ node ∈ env'.nodes, A node)
       (enterBlock env ss : M W Env) :=
     reachFrame_enterBlock away cell prototypeRoot intrinsicRoot (allocate cells) env safe ss
   have enterCall (cells : List (Option Addr)) (f : Func) (env : Env) (this : Val) (args : List Val)
-    (target : Val) (safe : ∀ node ∈ env.nodes, A node) (ht : SafeVal A this)
+    (target : Val) (safe : Env.Safe A env) (ht : SafeVal A this)
     (ha : ∀ arg ∈ args, SafeVal A arg) (hn : SafeVal A target) :
     ReachFrame G r R cells A (fun env' => ∀ node ∈ env'.nodes, A node)
       (enterFunction f env this args target : M W Env) :=
@@ -125,7 +125,7 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
       have prev := ih n (Nat.lt_succ_self _)
       have convo code cells told (_ : ∀ a, some a ∈ cells → A (.cell a)) :=
         prev.converse code cells told
-      have createObject (cells : List (Option Addr)) (env : Env) (safe : ∀ node ∈ env.nodes, A node)
+      have createObject (cells : List (Option Addr)) (env : Env) (safe : Env.Safe A env)
         (ps : List PropDef) :
         ReachFrame G r R cells A (SafeVal A) (evalExpr (n + 1) env (.obj ps) : M W Val) := by
         simp only [evalExpr]
@@ -137,7 +137,7 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
           (prev.props cells env addr ps safe ha).bind fun _ _ =>
             reachFrame_pure r R cells A (Val.obj addr) (safeVal_obj.2 ha)
       have runBody (cells : List (Option Addr)) (f : Func) (closed : Env) (this : Val)
-        (args : List Val) (safe : ∀ node ∈ closed.nodes, A node) (ht : SafeVal A this)
+        (args : List Val) (safe : Env.Safe A closed) (ht : SafeVal A this)
         (ha : ∀ a ∈ args, SafeVal A a) :
         ReachFrame G r R cells A (SafeVal A)
           (do
@@ -182,7 +182,7 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
         have makeMethod (home : Addr) (h : A (.obj home)) (key : PropertyKey) (affix : String)
           (f : Func) :
           ReachFrame G r R cells A (SafeVal A) (makeClassMethod env home key affix f : M W Val) := by
-          have available := Env.nodes_setHome safe (some home) (by simpa using h)
+          have available := safe.setHome (some home) (by simpa using h)
           cases key with
           | str name => exact make cells _ available f (.fixed (affix ++ name))
           | wellKnownSymbol sym => exact make cells _ available f (.fixed (affix ++ s!"[{sym.description}]"))
@@ -195,7 +195,7 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
         have makeMethod (home : Addr) (h : A (.obj home)) (key : PropertyKey) (affix : String)
           (f : Func) :
           ReachFrame G r R cells A (SafeVal A) (makeClassMethod env home key affix f : M W Val) := by
-          have available := Env.nodes_setHome safe (some home) (by simpa using h)
+          have available := safe.setHome (some home) (by simpa using h)
           cases key with
           | str name => exact make cells _ available f (.fixed (affix ++ name))
           | wellKnownSymbol sym => exact make cells _ available f (.fixed (affix ++ s!"[{sym.description}]"))

@@ -214,28 +214,12 @@ private theorem swap_resolved {s : State W} {crossed : Stmt}
 
 end Linked
 
-private theorem runUnits_preserve {P : State W → Prop} (n : Nat) (units : List LinkedUnit)
-    (keep : ∀ u ∈ units, ∀ s t f, P s → unitStep n u s = .ok f t → P t) (hs : P s)
-    (run : runUnits n units s = .ok () t) : P t := by
-  induction units generalizing s with
-  | nil =>
-    cases run; exact hs
-  | cons head tail ih =>
-    obtain ⟨i, st, env⟩ := head
-    obtain ⟨f, u, hr, rest⟩ := bind_ok run
-    exact
-      ih (fun z hz => keep z (List.mem_cons_of_mem _ hz)) (keep _ List.mem_cons_self _ _ _ hs hr)
-        rest
-
 private theorem runUnits_after {P : State W → Prop} (n : Nat) (pre tail : List LinkedUnit)
     (proveTail : ∀ s t, runUnits n tail s = .ok () t → P t)
     (run : runUnits n (pre ++ tail) s = .ok () t) : P t := by
-  induction pre generalizing s with
-  | nil => exact proveTail _ _ run
-  | cons u us ih =>
-    obtain ⟨i, st, env⟩ := u
-    obtain ⟨_, _, _, rest⟩ := bind_ok run
-    exact ih rest
+  rw [runUnits_append] at run
+  obtain ⟨_, _, _, rest⟩ := bind_ok run
+  exact proveTail _ _ rest
 
 private theorem schedule_run {ss : List Stmt} {B : EsmSplit.Bundle} {w : HeritageSchedule}
     (fp : FootprintsOfSyntax ss B) (ud : EsmSplit.UniqueDefs B)

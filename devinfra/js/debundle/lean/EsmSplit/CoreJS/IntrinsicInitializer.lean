@@ -27,7 +27,7 @@ theorem evalNew {w : World} {k : CollectionKind}
         M w Val) =
       _
   have noRealmAddr : errorRealmAddr? (.host k.identity) = none := by cases k <;> decide
-  rw [h.readObservedRef_eq_pure noRealmAddr, M.pure_bind]
+  rw [h.readObservedRef_eq_pure noRealmAddr, pure_bind]
   change constructHost _ k.identity (.host k.identity) [] = _
   unfold constructHost
   have notArray : (k.identity == "intrinsic.Array") = false := by cases k <;> decide
@@ -93,7 +93,7 @@ private theorem evalSymbol {w : World}
   change
     (readObservedRef (.binding "Symbol") >>= fun f => callFn (n + 2) f .undef [.str text] : M w Val)
       = _
-  rw [h.readObservedRef_eq_pure (by decide), M.pure_bind]
+  rw [h.readObservedRef_eq_pure (by decide), pure_bind]
   rfl
 
 private def checkCollection (promises : List HostPromise) (e : Expr) :

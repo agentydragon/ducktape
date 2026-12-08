@@ -215,6 +215,13 @@ Handling ideas below are untested sketches, not decisions.
       tables in a call, so it never crosses an effect. Sketch: frame only the read cells, not whole
       regions, which needs an evaluator lemma that initialized `const` cells
       are never written.
+- The linked prefix can retain literal record fields across a direct factory
+  call that stores callbacks capturing the record. The checker requires a
+  reached ordinary closure, a body consisting of hoisted function
+  declarations and an allocation-only return, and arguments that only
+  allocate or read local bindings. It frames the factory's binding and
+  closure throughout the prefix. The test covers a deferred read, an
+  eager callback, and replacement of the factory binding.
 - [ ] **Initializers outside the proven fragment cannot run ahead.** Classes
       whose static field initializers read a binding, classes with a field
       named `prototype`, `var` declarations of such initializers, and

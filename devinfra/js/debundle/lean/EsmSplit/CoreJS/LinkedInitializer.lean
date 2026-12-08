@@ -23,7 +23,7 @@ private theorem stepKeepsRows {w : World} {s t : State w} {u : LinkedUnit}
   have framed := frames.stmt [] e u.stmt safe.2
   rw [capture_faithful n u.env u.stmt u.stmt.free (fun _ h => h)] at framed
   have keeps := framed.preserves { s with region := u.id + 1 }
-    (LinkedBehavior.Access.withRegion access _) ⟨safe.1, trivial⟩
+    (Access.withRegion access _) ⟨safe.1, trivial⟩
   rw [evaluated] at keeps
   exact ⟨keeps.heap, keeps.cells⟩
 
@@ -69,16 +69,10 @@ private theorem Walk.after {q : Nat} {s t : State w} (walk : Walk q s)
 private theorem runUnits_atZero {w : World} {n : Nat} (units : List LinkedUnit)
     {s t : State w} (atZero : s.region = 0) (run : runUnits n units s = .ok () t) :
     t.region = 0 := by
-  induction units generalizing s with
-  | nil => cases run; exact atZero
-  | cons u rest ih =>
-    obtain ⟨id, stmt, env⟩ := u
-    simp only [runUnits, M.bind_apply] at run
-    cases step : runUnit n env id stmt s with
-    | ok f s' =>
-      have ⟨_, _, atZero'⟩ := runUnit_ok step
-      exact ih (s := s') (by rw [atZero']) (by simpa [step] using run)
-    | throw | unknown | fuel | violated => simp [step] at run
+  apply runUnits_preserve (P := fun state => state.region = 0) n units _ atZero run
+  intro u hu t0 t1 flow _ step
+  obtain ⟨_, _, rfl⟩ := runUnit_ok step
+  rfl
 
 private def runWithPivotFuel (regular pivot : Nat) (before : List LinkedUnit)
     (site : LinkedUnit) (after : List LinkedUnit) : M w Unit := do

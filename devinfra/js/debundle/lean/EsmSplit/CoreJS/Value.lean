@@ -490,6 +490,30 @@ instance : Monad (M W) where
     | .fuel => .fuel
     | .violated promise => .violated promise
 
+theorem M.bind_apply {α β : Type} (m : M W α) (f : α → M W β) (s : State W) :
+    (m >>= f) s =
+      match m s with
+      | .ok a s' => f a s'
+      | .throw v s' => .throw v s'
+      | .unknown why s' => .unknown why s'
+      | .fuel => .fuel
+      | .violated promise => .violated promise :=
+  rfl
+
+instance : LawfulMonad (M W) := LawfulMonad.mk' (M W)
+  (id_map := by
+    intro α m
+    change (m >>= fun a => pure a) = m
+    funext s
+    simp only [M.bind_apply]
+    cases m s <;> rfl)
+  (pure_bind := by intros; rfl)
+  (bind_assoc := by
+    intros α β γ m f g
+    funext s
+    simp only [M.bind_apply]
+    cases m s <;> rfl)
+
 def getState : M W (State W) := fun s => .ok s s
 
 def modifyState (f : State W → State W) : M W Unit := fun s => .ok () (f s)

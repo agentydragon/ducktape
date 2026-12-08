@@ -173,7 +173,7 @@ private theorem enter_declaration (fs : List Field) (source tmp : Name) (env : E
   have hf' : funDecls (.decl .const tmp (.var source) :: fs.map (Field.statement tmp)) = [] := hf
   simp only [enterBlock, hl', hf', declare, List.map_cons, List.map_nil, newCells]
   funext s
-  cases h : newCell (W := W) ⟨none, false⟩ s <;> simp [M.bind_apply, h, capturedEnv] <;> rfl
+  cases h : newCell (W := W) ⟨none, false⟩ s <;> simp only [M.bind_apply, h, capturedEnv] <;> rfl
 
 /-- Execute the same allocations and writes as the block with the fields supplied
 by the descriptor witness. Fuel is charged as in the original statement list. -/

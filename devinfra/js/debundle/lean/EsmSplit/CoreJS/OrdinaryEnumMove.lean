@@ -178,8 +178,7 @@ private theorem window (p : Site) {A : HeapNode → Prop} {ready : State w} {pre
     obtain ⟨access, heap, cells, reg⟩ := checks.prefix pre (fun _ hu => List.mem_append_left _ hu)
       _ t checks.access run
     exact ⟨access, ⟨reg region, heap, cells, by simp⟩,
-      runUnits_keep (fun s t f u hu => preserve u hu s t f) pre
-        (fun _ hu => List.mem_append_left _ hu) ready t initial run⟩
+      runUnits_preserve n pre (fun u hu => preserve u (List.mem_append_left _ hu)) initial run⟩
   keep u hu t t' f ht run := by
     have mem := List.mem_append_right pre hu
     obtain ⟨access, heap, cells, reg⟩ := checks.step mem ht.1 run
@@ -191,7 +190,7 @@ private theorem window (p : Site) {A : HeapNode → Prop} {ready : State w} {pre
     have runs := checks.runs mem
     have atState : FramesAt (p.id + 1) (fun _ => False) (execStmt n u.env u.stmt)
         {t with region := u.id + 1} :=
-      ⟨fun _ _ => frame.replace _ _ _ (LinkedBehavior.Access.withRegion ht.1 _) runs, frame.preserves _ (LinkedBehavior.Access.withRegion ht.1 _) runs⟩
+      ⟨fun _ _ => frame.replace _ _ _ (Access.withRegion ht.1 _) runs, frame.preserves _ (Access.withRegion ht.1 _) runs⟩
     exact atState.runUnit_replace H C
 
 private theorem fixedComm {r : Nat} {A B : M w Flow} {P : State w → Prop} (H : Array Obj)

@@ -12,7 +12,8 @@ stops it. With `standIns`, a dependency that no operation names as its source
 is summarized and uses a stand-in, with concrete rows for a recognized field helper. The frontend refuses a
 module whose bytes differ from its SHA-256 in `digests`. -/
 def discover (entry : GraphModule) (deps : List String) (root work : System.FilePath)
-    (standIns : Bool) (sources : List String) (digests : List (String × String)) (absentKeys : List String) (emptyMap := false) :
+    (standIns : Bool) (sources : List String) (digests : List (String × String)) (absentKeys : List String)
+    (emptyMap := false) (collectConstructorOffsets := false) :
     IO GraphInput := do
   let mut result : GraphInput := { absentKeys, emptyMap }
   let mut seen := ({} : Std.HashSet String).insert entry.name
@@ -26,7 +27,8 @@ def discover (entry : GraphModule) (deps : List String) (root work : System.File
         seen := seen.insert name
         if standIns && !sources.contains name then summarized := summarized.push name
         else names := names.push name
-    let reading ← if names.isEmpty then pure none else some <$> startReadModules root work names digests
+    let reading ← if names.isEmpty then pure none
+      else some <$> startReadModules root work names digests collectConstructorOffsets
     let summarizing ← if summarized.isEmpty then pure none
       else some <$> startSummarizeModules root work summarized
     let cancel := do
@@ -59,7 +61,7 @@ def discover (entry : GraphModule) (deps : List String) (root work : System.File
       let files ← read.finish
       for name in names do
         let some parsed := files.get? name | throw (IO.userError s!"missing parsed module {name}")
-        let file ← IO.ofExcept (GraphModule.fromAST name parsed.program parsed.writtenImports)
+        let file ← IO.ofExcept (GraphModule.fromAST name parsed.program parsed.writtenImports parsed.constructorOffsets)
         let dependencies ← IO.ofExcept (file.dependencies.mapError fun why => s!"{name}: {why}")
         pending := dependencies ++ pending
         layer := layer.push file

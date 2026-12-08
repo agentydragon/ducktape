@@ -1040,7 +1040,7 @@ private theorem replay_allocOnly {source target : World} :
             cases fuel with
             | zero => exact replay_outOfFuel.toIn
             | succ n =>
-              simp only [evalExpr, M.pure_bind]
+              simp only [evalExpr, pure_bind]
               exact (replay_lift _).toIn
         · rw [evalExpr_localUnary (W := source) allocOnly.1 fuel env]
           rw [evalExpr_localUnary (W := target) allocOnly.1 fuel env]
@@ -1144,7 +1144,7 @@ private theorem replay_allocOnly {source target : World} :
               exact replay_outOfFuel.toIn
             | succ fuel =>
               simp only [allocOnlyProps, replayPropsShape] at allocOnly noClass
-              simp only [evalProps, evalExpr, M.pure_bind]
+              simp only [evalProps, evalExpr, pure_bind]
               apply replayIn_bind (replay_toKey_string name).toIn (keepsRegion_toKey _)
               intro key
               apply replayIn_bind (replay_makeClassMethod env addr key "" f).toIn
@@ -1272,7 +1272,7 @@ private theorem replay_instanceMembers {source target : World} (fuel : Nat) (env
         cases n with
         | zero => exact replay_outOfFuel
         | succ k =>
-          simp only [evalMembers, evalExpr, M.pure_bind]
+          simp only [evalMembers, evalExpr, pure_bind]
           apply replay_bind (replay_toKey_string _)
           intro key
           apply replay_bind (ih _ plain)
@@ -1283,7 +1283,7 @@ private theorem replay_instanceMembers {source target : World} (fuel : Nat) (env
         all_goals cases n
         all_goals try exact replay_outOfFuel
         all_goals
-          simp only [evalMembers, evalExpr, M.pure_bind, Bool.false_eq_true, ite_false,
+          simp only [evalMembers, evalExpr, pure_bind, Bool.false_eq_true, ite_false,
             Option.toList_none, List.nil_append]
           apply replay_bind (replay_toKey_string _)
           intro key
@@ -1319,7 +1319,7 @@ private theorem replay_instanceClass {source target : World} (fuel : Nat) (env :
     intro _
     apply replay_bind (replay_initSelf scopedEnv self name.spelling (.obj addr))
     intro _
-    simp only [instanceMembers_noStatic plain keys, evalStaticInitializers, M.pure_bind]
+    simp only [instanceMembers_noStatic plain keys, evalStaticInitializers, pure_bind]
     exact replay_pure (Val.obj addr)
 
 /-- A singleton schedule can prove that the actual class declaration completes
@@ -1572,7 +1572,7 @@ private def checkReplayArgs {source : World} (allowLogical : Bool) :
           let values ← (pure [value] : M w (List Val))
           return values ++ (← evalArgs n env rest)) head tailStep
       have result' : ReplaySuccess (fun w => evalArgs (W := w) (n + 1) env (expr :: rest)) s := by
-        simpa only [evalArgs, argument, Bool.false_eq_true, ↓reduceIte, M.pure_bind] using result
+        simpa only [evalArgs, argument, Bool.false_eq_true, ↓reduceIte, pure_bind] using result
       pure result'
 private def checkReplayProps {source : World} (allowLogical : Bool) :
     (fuel : Nat) →
@@ -1604,7 +1604,7 @@ private def checkReplayProps {source : World} (allowLogical : Bool) :
       have keyEq (w : World) : (toKey (.str name) : M w PropertyKey) = pure (.str name) := by
         funext state
         rfl
-      simpa only [evalProps, evalExpr, keyEq, M.pure_bind] using result
+      simpa only [evalProps, evalExpr, keyEq, pure_bind] using result
     pure result'
   | _ + 2, _, _, _ :: _, _ => none
 end

@@ -53,7 +53,7 @@ private theorem args_eq {W : World} (n : Nat) (env : Env) (cache : Name) :
     (evalArgs (n + 8) env (arguments cache) : M W (List Val)) = prepareArgs (n + 6) env cache := by
   simp only [arguments, record, key, prepareArgs, exportsGet, evalArgs, evalExpr, emptyObject,
     Expr.argument, evalTarget, putRef, evalProps, readProperty, Bool.false_eq_true, ↓reduceIte,
-    List.cons_append, List.nil_append, toKey, toStr, lift, M.bind_assoc, M.pure_bind]
+    List.cons_append, List.nil_append, toKey, toStr, lift, bind_assoc, pure_bind]
   rfl
 
 private theorem own_exports {W : World} {s t : State W} {moduleObj exportsObj : Addr}
@@ -131,7 +131,7 @@ theorem eval_body {W : World} (n : Nat) (env : Env) (callback cache : Name) :
               callFn (n + 8) callee .undef args)
         exportsGet (n + 9) (← readVar env cache)) := by
   simp only [body, result, key, evalExpr, readProperty, directExprCall, args_eq, exportsGet,
-    M.bind_assoc, M.pure_bind]
+    bind_assoc, pure_bind]
 
 /-- A reentrant or subsequent load whose cache holds a module object skips
 the callback. It reads the current property, which need not still be data. -/
@@ -140,7 +140,7 @@ theorem cache_hit {W : World} (n : Nat) (env : Env) (callback cache : Name) (s :
     evalExpr (n + 3) env (body callback cache) s = exportsGet (n + 1) (.obj moduleObj) s := by
   have truth : (lift (W := W) (shortCircuits .or (.obj moduleObj) W.hostObject)) s = .ok true s := rfl
   have returned : (pure (.obj moduleObj) : M W Val) s = .ok (.obj moduleObj) s := rfl
-  simp only [body, result, key, evalExpr, readProperty, M.pure_bind, M.bind_apply, cached, truth,
+  simp only [body, result, key, evalExpr, readProperty, pure_bind, M.bind_apply, cached, truth,
     ite_true, returned, exportsGet]
 
 /-- Invoke the linked loader object without substituting a new closure, a

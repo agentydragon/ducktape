@@ -81,8 +81,8 @@ private theorem run_linked (W : World) (display : Display) (fuel : Nat) (swap : 
     rfl
   change runProgram W display fuel p = _
   unfold runProgram
-  rw [link_bind, ht, hi, M.pure_bind, hr, bind_of_ok hd, hs, lift, M.pure_bind, hu, init,
-    M.pure_bind]
+  rw [link_bind, ht, hi, pure_bind, hr, bind_of_ok hd, hs, lift, pure_bind, hu, init,
+    pure_bind]
 
 private theorem consumer_agree (names : List Name) :
     Agree names (consumerEnv true) (consumerEnv false) := by

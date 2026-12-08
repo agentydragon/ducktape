@@ -93,7 +93,7 @@ private theorem fields_origin (fuel : Nat) (env : Env) (fs : List (String × Exp
       cases n with
       | zero => cases run
       | succ m =>
-        simp only [evalExpr, M.pure_bind] at run
+        simp only [evalExpr, pure_bind] at run
         obtain ⟨_, _, hkey, run⟩ := bind_ok run
         cases hkey
         obtain ⟨v, s1, he, run⟩ := bind_ok run

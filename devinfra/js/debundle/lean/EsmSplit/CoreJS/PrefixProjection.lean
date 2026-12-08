@@ -2,6 +2,7 @@ import EsmSplit.CoreJS.ClassOrigin
 import EsmSplit.CoreJS.ClassParents
 import EsmSplit.CoreJS.DenseArraySpread
 import EsmSplit.CoreJS.EvaluatorFrame
+import EsmSplit.CoreJS.FactoryFrame
 import EsmSplit.CoreJS.HostPromise
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.LinkedCells
@@ -189,7 +190,7 @@ private theorem read_absent_padded {s : State w} (h : Holds p s) (lk : env.vars.
 
 private theorem evalExpr_doublePadded {e : Expr} (lit : e.literalValue? = some v) :
     (evalExpr (n + 3) env (.seq .undef (.seq .undef e)) : M w Val) = pure v := by
-  rw [evalExpr, evalExpr, M.pure_bind, evalExpr_paddedLiteral lit]
+  rw [evalExpr, evalExpr, pure_bind, evalExpr_paddedLiteral lit]
 
 /-- Both lookups resolve to own data, and the second returns a primitive.
 The original and the doubly padded literal both need three evaluator steps. -/
@@ -643,10 +644,10 @@ private def numeric? (p : Facts) (env : Env) : (e : Expr) → Option (Numeric p 
             rw [evalExpr]
             rcases a.evaluates (w := w) n with hf | ha
             · rw [hf]; exact Or.inl rfl
-            rw [ha, M.pure_bind]
+            rw [ha, pure_bind]
             rcases b.evaluates (w := w) n with hf | hy
             · rw [hf]; exact Or.inl rfl
-            rw [hy, M.pure_bind, binop_numericResult hb w.hostObject]; exact Or.inr rfl⟩
+            rw [hy, pure_bind, binop_numericResult hb w.hostObject]; exact Or.inr rfl⟩
     | _ =>
       none
   | _ => none
@@ -738,7 +739,7 @@ private def StringArguments.cons {p : Facts} {env : Env} {e : Expr} {es : List E
     | succ n =>
       have eq : evalArgs (n + 1) env (e :: es) =
           (stringArgument n env e >>= fun values => (values ++ ·) <$> evalArgs n env es : M w (List Val)) := by
-        simp only [evalArgs, stringArgument, M.bind_assoc]
+        simp only [evalArgs, stringArgument, bind_assoc]
         apply M.bind_congr rfl
         intro v
         by_cases spread : e.argument.1 = true <;> simp only [spread, ↓reduceIte] <;> rfl
@@ -1204,6 +1205,26 @@ private theorem localRecord_created {id : Nat} {env : Env} {s t : State w} {c : 
 private def ClassBindingsAt (bases : List Addr) (s : State w) : Prop :=
   ∀ c ∈ bases, ClassBinding c s
 
+private def FactoryAt (factory : Option FactoryBinding) (s : State w) : Prop :=
+  match factory with
+  | none => True
+  | some f => f.Holds s
+
+private def FactoryAway (factory : Option FactoryBinding) (r : Nat) : Prop :=
+  match factory with
+  | none => True
+  | some f => f.cell.region ≠ r ∧ f.addr.region ≠ r
+
+private instance (factory : Option FactoryBinding) (r : Nat) : Decidable (FactoryAway factory r) := by
+  cases factory <;> unfold FactoryAway <;> infer_instance
+
+private theorem FactoryAt.transferExcept {factory : Option FactoryBinding} {r : Nat} {s t : State w}
+    (known : FactoryAt factory s) (away : FactoryAway factory r)
+    (rows : ∀ q, q ≠ r → t.heap[q]? = s.heap[q]? ∧ t.cells[q]? = s.cells[q]?) : FactoryAt factory t := by
+  cases factory with
+  | none => trivial
+  | some f => exact f.transfer known (rows _ away.1).2 (rows _ away.2).1
+
 /-- The watched record can have incoming pointers from excluded regions.
 Only the regions reachable by an executing unit need a frame. -/
 private inductive Watch where
@@ -1212,11 +1233,13 @@ private inductive Watch where
   | record (cell : Addr) (fields : List (String × Expr)) (primitives : ∀ f ∈ fields, f.2.literalValue?.isSome)
       (bases : List Addr)
 
-private def Watch.Holds (allowed : Nat → Bool) (s : State w) : Watch → Prop
+private def Watch.Holds (allowed : Nat → Bool) (factory : Option FactoryBinding) (s : State w) : Watch → Prop
   | .off => True
-  | .pending c b => Access [] (fun node => allowed node.addr.region = true) s ∧ s.cellAt c = some b
+  | .pending c b =>
+    Access [] (fun node => allowed node.addr.region = true) s ∧ s.cellAt c = some b ∧ FactoryAt factory s
   | .record c fs _ bases =>
-    Access [] (fun node => allowed node.addr.region = true) s ∧ LocalRecord c fs s ∧ ClassBindingsAt bases s
+    Access [] (fun node => allowed node.addr.region = true) s ∧ LocalRecord c fs s ∧
+      ClassBindingsAt bases s ∧ FactoryAt factory s
 
 open LinkedBehavior in
 private def watchRows? (allowed : Nat → Bool) (r : Nat) (u : PreparedUnit) :
@@ -1273,12 +1296,27 @@ private def watchRows? (allowed : Nat → Bool) (r : Nat) (u : PreparedUnit) :
       exact ⟨closed, kept.heap, kept.cells⟩⟩
   none
 
-private structure WatchStep (p : Facts) (allowed : Nat → Bool) (watch : Watch) (u : LinkedUnit) where
-  after : Watch
-  post : ∀ {w} n (s t : State w) f, watch.Holds allowed s → Holds p s →
-    runUnit n u.env u.id u.stmt s = .ok f t → after.Holds allowed t
+private def keepFactory? (allowed : Nat → Bool) (factory : Option FactoryBinding)
+    (u : LinkedBehavior.PreparedUnit) :
+    Option (PLift (∀ {w} n (s t : State w) f,
+      Access [] (fun node => allowed node.addr.region = true) s →
+      FactoryAt factory s → runUnit n u.unit.env u.unit.id u.unit.stmt s = .ok f t →
+      FactoryAt factory t)) :=
+  match factory with
+  | none => some ⟨fun _ _ _ _ _ _ _ => trivial⟩
+  | some binding => do
+    let ⟨cell⟩ ← watchRows? allowed binding.cell.region u
+    let ⟨heap⟩ ← watchRows? allowed binding.addr.region u
+    return ⟨fun n s t f access known run =>
+      binding.transfer known (cell n s t f access run).2.2 (heap n s t f access run).2.1⟩
 
-private def WatchStep.off : WatchStep p allowed watch u := ⟨.off, fun _ _ _ _ _ _ _ => trivial⟩
+private structure WatchStep (p : Facts) (allowed : Nat → Bool) (factory : Option FactoryBinding)
+    (watch : Watch) (u : LinkedUnit) where
+  after : Watch
+  post : ∀ {w} n (s t : State w) f, watch.Holds allowed factory s → Holds p s →
+    runUnit n u.env u.id u.stmt s = .ok f t → after.Holds allowed factory t
+
+private def WatchStep.off : WatchStep p allowed factory watch u := ⟨.off, fun _ _ _ _ _ _ _ => trivial⟩
 
 /-- Record the constructor in the reached heap when its binding and object are in an excluded region. -/
 private def rememberClass (p : Facts) (allowed : Nat → Bool) (u : LinkedUnit) :
@@ -1336,18 +1374,18 @@ private def updateClasses (limit : Nat) (p : Facts) (allowed : Nat → Bool) (ba
     · exact keep n s t f access before run a mem⟩⟩
 
 open LinkedBehavior in
-private def watchStep (limit : Nat) (p : Facts) (allowed : Nat → Bool) (watch : Watch) (u : PreparedUnit) :
-    WatchStep p allowed watch u.unit := Id.run do
+private def watchStep (limit : Nat) (p : Facts) (allowed : Nat → Bool) (factory : Option FactoryBinding)
+    (watch : Watch) (u : PreparedUnit) : WatchStep p allowed factory watch u.unit := Id.run do
   match hwatch : watch with
   | .off => return .off
   | .pending c b =>
-    if let some ⟨keep⟩ := watchRows? allowed c.region u then
+    if let (some ⟨keep⟩, some ⟨keepFactory⟩) := (watchRows? allowed c.region u, keepFactory? allowed factory u) then
       return ⟨.pending c b, by
         intro w n s t f h _ run
         rw [hwatch] at h
         obtain ⟨closed, _, cells⟩ := keep n s t f h.1 run
-        exact ⟨closed, by simpa only [State.cellAt, cells] using h.2⟩⟩
-    if owner : u.unit.id + 1 = c.region ∧ allowed c.region = false then
+        exact ⟨closed, by simpa only [State.cellAt, cells] using h.2.1, keepFactory n s t f h.1 h.2.2 run⟩⟩
+    if owner : u.unit.id + 1 = c.region ∧ allowed c.region = false ∧ FactoryAway factory (u.unit.id + 1) then
       if let some ⟨owns⟩ := ownsRegion? u.unit then
         match unitEq : u.unit with
         | ⟨id, .decl kind name (.obj props), env⟩ =>
@@ -1357,29 +1395,32 @@ private def watchStep (limit : Nat) (p : Facts) (allowed : Nat → Bool) (watch 
               return ⟨.record c fs (List.all_eq_true.mp valid.2.1) [], by
                 intro w n s t f h _ run
                 rw [hwatch] at h
-                have closed := owns.accessIn h.1 (fun node good equal => by
-                  rw [equal, owner.1, owner.2] at good
+                have rows := owns.rowsIn h.1 (fun node good equal => by
+                  rw [equal, owner.1, owner.2.1] at good
                   contradiction) run
-                refine ⟨closed, ?_, fun _ member => nomatch member⟩
+                refine ⟨rows.1, ?_, (fun _ member => nomatch member),
+                  h.2.2.transferExcept owner.2.2 rows.2⟩
                 refine localRecord_created (n := n) (f := f) (kind := kind) (s := s) fs valid.1 (eq ▸ valid.2.2.1)
-                  valid.2.2.2 (by simpa [unitEq, LinkedUnit.id] using owner.1) h.2 ?_
+                  valid.2.2.2 (by simpa [unitEq, LinkedUnit.id] using owner.1) h.2.1 ?_
                 simpa [unitEq, eq, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] using run⟩
         | _ => pure ()
     return .off
   | .record c fs primitives bases =>
-    if let some ⟨keep⟩ := watchRows? allowed c.region u then
+    if let (some ⟨keep⟩, some ⟨keepFactory⟩) := (watchRows? allowed c.region u, keepFactory? allowed factory u) then
       let ⟨remembered, ⟨origin⟩⟩ := updateClasses limit p allowed bases u
       return ⟨.record c fs primitives remembered, by
         intro w n s t f h known run
         rw [hwatch] at h
         obtain ⟨closed, heap, cells⟩ := keep n s t f h.1 run
-        exact ⟨closed, h.2.1.transfer heap cells, origin n s t f h.1 h.2.2 known run⟩⟩
+        exact ⟨closed, h.2.1.transfer heap cells, origin n s t f h.1 h.2.2.1 known run,
+          keepFactory n s t f h.1 h.2.2.2 run⟩⟩
     match unitEq : u.unit with
     | ⟨id, .decl kind name (.new (.prim (.globalRef globalName) []) args), env⟩ =>
       if let some cooked := cookedArgs? p env args then
         let reduced : LinkedUnit := (id, .decl kind name (.new (.prim (.globalRef globalName) []) cooked.elems), env)
         let prepared := PreparedUnit.ofUnit reduced
-        if let some ⟨keep⟩ := watchRows? allowed c.region prepared then
+        if let (some ⟨keep⟩, some ⟨keepFactory⟩) :=
+            (watchRows? allowed c.region prepared, keepFactory? allowed factory prepared) then
           let ⟨remembered, ⟨origin⟩⟩ := updateClasses limit p allowed bases prepared
           return ⟨.record c fs primitives remembered, by
             intro w n s t f h facts run
@@ -1393,18 +1434,45 @@ private def watchStep (limit : Nat) (p : Facts) (allowed : Nat → Bool) (watch 
                 simpa only [reduced, LinkedUnit.env, LinkedUnit.id, LinkedUnit.stmt, runUnit, inRegion, M.bind_apply,
                   modifyState, execDecl, cooked.globalNew (facts.region (id + 1)) n] using raw
             obtain ⟨closed, heap, cells⟩ := keep n s t f h.1 cookedRun
-            exact ⟨closed, h.2.1.transfer heap cells, origin n s t f h.1 h.2.2 facts cookedRun⟩⟩
+            exact ⟨closed, h.2.1.transfer heap cells, origin n s t f h.1 h.2.2.1 facts cookedRun,
+              keepFactory n s t f h.1 h.2.2.2 cookedRun⟩⟩
+    | ⟨id, .decl kind dest (.call (.var name) args), env⟩ =>
+      match actual : factory with
+      | some binding =>
+        if valid : env.vars.lookup name = some binding.cell ∧ allocOnlyAll args = true ∧
+            LinkedBehavior.inRegion (id + 1) env dest = true ∧ allowed (id + 1) = false ∧
+            c.region ≠ id + 1 ∧ FactoryAway factory (id + 1) then
+          let remaining := bases.filter (fun a => a.region != id + 1)
+          return ⟨.record c fs primitives remaining, by
+            intro w n s t f h _ run
+            rw [hwatch] at h
+            have live : binding.Holds s := by simpa only [actual, FactoryAt] using h.2.2.2
+            have raw : runUnit n env id (.decl kind dest (.call (.var name) args)) s = .ok f t := by
+              simpa only [unitEq, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] using run
+            obtain ⟨action, frame, ran⟩ :=
+              factoryInitializerLocal live valid.2.1 valid.1 (fun _ => inRegion_owns valid.2.2.1) raw
+            have rows := localRowsIn frame h.1 (fun node safe eq => by
+              rw [eq, valid.2.2.2.1] at safe
+              contradiction) ran
+            obtain ⟨heap, cells⟩ := rows.2 c.region valid.2.2.2.2.1
+            refine ⟨rows.1, h.2.1.transfer heap cells, ?_, h.2.2.2.transferExcept valid.2.2.2.2.2 rows.2⟩
+            intro a mem
+            have kept := List.mem_filter.mp mem
+            obtain ⟨hheap, hcells⟩ := rows.2 a.region (by simpa using kept.2)
+            exact (h.2.2.1 a kept.1).transfer hheap hcells⟩
+      | none => pure ()
     | ⟨id, .decl .let_ dest (.derived name self (.var parent) members ctor), env⟩ =>
       match parentBinding : env.vars.lookup parent with
       | some cell =>
         if valid : cell ∈ bases ∧ parent ≠ name.spelling ∧
             plainClassMembers members = true ∧ LinkedBehavior.inRegion (id + 1) env dest = true ∧
-            allowed (id + 1) = false ∧ c.region ≠ id + 1 ∧ cell.region ≠ id + 1 then
+            allowed (id + 1) = false ∧ c.region ≠ id + 1 ∧ cell.region ≠ id + 1 ∧
+            FactoryAway factory (id + 1) then
           let remaining := bases.filter (fun a => a.region != id + 1)
           return ⟨.record c fs primitives remaining, by
             intro w n s t f h _ run
             rw [hwatch] at h
-            have baseFact := h.2.2 cell valid.1
+            have baseFact := h.2.2.1 cell valid.1
             have raw : runUnit n env id (.decl .let_ dest (.derived name self (.var parent) members ctor)) s = .ok f t := by
               simpa only [unitEq, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] using run
             obtain ⟨action, frame, ran⟩ :=
@@ -1414,19 +1482,20 @@ private def watchStep (limit : Nat) (p : Facts) (allowed : Nat → Bool) (watch 
               rw [eq, valid.2.2.2.2.1] at safe
               contradiction) ran
             obtain ⟨heap, cells⟩ := rows.2 c.region valid.2.2.2.2.2.1
-            refine ⟨rows.1, h.2.1.transfer heap cells, ?_⟩
+            refine ⟨rows.1, h.2.1.transfer heap cells, ?_, h.2.2.2.transferExcept valid.2.2.2.2.2.2.2 rows.2⟩
             intro a mem
             have kept := List.mem_filter.mp mem
             obtain ⟨hheap, hcells⟩ := rows.2 a.region (by simpa using kept.2)
-            exact (h.2.2 a kept.1).transfer hheap hcells⟩
+            exact (h.2.2.1 a kept.1).transfer hheap hcells⟩
       | none => pure ()
     | _ => pure ()
     return .off
 
 /-- Preserve the watched fact after a clear or eviction. It occupies one
 slot of the same bounded table. -/
-private def restoreWatch (limit : Nat) (allowed : Nat → Bool) (watch : Watch) (before after : Facts) :
-    (next : Facts) × PLift (∀ {w} (s : State w), watch.Holds allowed s → Holds after s → Holds next s) :=
+private def restoreWatch (limit : Nat) (allowed : Nat → Bool) (factory : Option FactoryBinding)
+    (watch : Watch) (before after : Facts) :
+    (next : Facts) × PLift (∀ {w} (s : State w), watch.Holds allowed factory s → Holds after s → Holds next s) :=
   match watch with
   | .record c fs primitives _ =>
     if 0 < limit && (after.entries.lookup c).isNone &&
@@ -1455,18 +1524,39 @@ structure RecordReceiver (ready : State World.probe) where
   bound : ready.cellAt cell = some binding
   allowed : Nat → Bool
   closed : Access [] (fun node => allowed node.addr.region = true) ready
+  factory : Option FactoryBinding
+  factoryAtLink : FactoryAt factory ready
+
+open LinkedBehavior in
+/-- Pick a linked factory used with an argument that captures the watched
+record. The subsequent prefix proof checks every intervening unit. -/
+private def receiverFactory? (ready : State World.probe) (units : List LinkedUnit)
+    (pivot : Nat) (receiver : Addr) :
+    Option ((f : FactoryBinding) ×' PLift (f.Holds ready)) :=
+  (units.takeWhile (·.id != pivot)).findSome? fun u => do
+    let .decl _ _ (.call (.var name) args) := u.stmt | none
+    guard (allocOnlyAll args && (freeExprs args).any (fun x => u.env.vars.lookup x == some receiver))
+    let cell ← u.env.vars.lookup name
+    let ⟨factory, ⟨_, atLink⟩⟩ ← FactoryBinding.atCell? ready cell
+    guard (factory.cell.region != 0 && factory.addr.region != 0)
+    return ⟨factory, ⟨atLink⟩⟩
 
 /-- Besides linked edges, propose the captures that local allocations might
 store in their regions. The owner and frame checks justify each actual step. -/
 private def allocationCaptures (incoming : Std.HashMap Nat (Std.HashSet Nat))
-    (units : List LinkedUnit) (pivot : Nat) : Std.HashMap Nat (Std.HashSet Nat) := Id.run do
+    (units : List LinkedUnit) (pivot : Nat) (factory : Option FactoryBinding) :
+    Std.HashMap Nat (Std.HashSet Nat) := Id.run do
   let mut edges := incoming
   for u in units do
     if u.id == pivot then break
     let derives := match u.stmt with
       | .decl .let_ _ (.derived _ _ (.var _) members _) => plainClassMembers members
       | _ => false
-    if derives || (u.stmt.allocs.isSome && !u.stmt.inert) then
+    let callsFactory := match u.stmt with
+      | .decl _ _ (.call (.var name) args) =>
+        factory.any (fun f => u.env.vars.lookup name == some f.cell) && allocOnlyAll args
+      | _ => false
+    if derives || callsFactory || (u.stmt.allocs.isSome && !u.stmt.inert) then
       for node in (u.env.capture u.stmt.free).nodes do
         if node.addr.region != u.id + 1 then
           let owners := (edges.getD node.addr.region {}).insert (u.id + 1)
@@ -1475,34 +1565,50 @@ private def allocationCaptures (incoming : Std.HashMap Nat (Std.HashSet Nat))
 
 open LinkedBehavior in
 def recordReceiver? (ready : State World.probe) (incoming : Thunk (Option (IncomingRegions ready)))
-    (units : List LinkedUnit) (pivot : Nat) : Option (RecordReceiver ready) := do
+    (units : List LinkedUnit) (pivot : Nat) (checkFactory : Bool := false) : Option (RecordReceiver ready) := do
   let u ← units.find? (fun u => u.id == pivot)
   let .decl _ _ e := u.stmt | none
   guard (memberRead e || nestedReads e)
   let [name] := e.free.eraseDups | none
   let c ← u.env.vars.lookup name
   let ⟨b, ⟨bound⟩⟩ ← found? (ready.cellAt c)
-  let edges := allocationCaptures ((incoming.get.map (·.incoming)).getD {}) units pivot
+  let ⟨factory, ⟨known⟩⟩ : (factory : Option FactoryBinding) × PLift (FactoryAt factory ready) ←
+    if checkFactory then do
+      let ⟨f, fact⟩ ← receiverFactory? ready units pivot c
+      some ⟨some f, fact⟩
+    else some ⟨none, ⟨trivial⟩⟩
+  let edges := allocationCaptures ((incoming.get.map (·.incoming)).getD {}) units pivot factory
   let excluded := incomingRegionClosure edges c.region
-  let allowed := fun r => !excluded.contains r
+  let factoryRegions := factory.map fun f =>
+    (incomingRegionClosure edges f.cell.region, incomingRegionClosure edges f.addr.region)
+  let allowed := fun r => !excluded.contains r &&
+    !(factoryRegions.any fun regions => regions.1.contains r || regions.2.contains r)
   guard (allowed 0)
   if closed : accessOk ready [] (fun node => allowed node.addr.region) = true then
-    return ⟨c, b, bound, allowed, accessOk_sound closed⟩
+    return ⟨c, b, bound, allowed, accessOk_sound closed, factory, known⟩
   none
 
 open LinkedBehavior in
 private def initialWatch (receiver : Option (RecordReceiver ready)) :
-    (allowed : Nat → Bool) × (watch : Watch) ×
-      PLift (∀ w display, watch.Holds allowed (linkState w display ready)) :=
+    (allowed : Nat → Bool) × (factory : Option FactoryBinding) × (watch : Watch) ×
+      PLift (∀ w display, watch.Holds allowed factory (linkState w display ready)) :=
   match receiver with
-  | none => ⟨fun _ => false, .off, ⟨fun _ _ => trivial⟩⟩
-  | some r => ⟨r.allowed, .pending r.cell r.binding, ⟨fun _ _ => ⟨Access.linkState r.closed, r.bound⟩⟩⟩
+  | none => ⟨fun _ => false, none, .off, ⟨fun _ _ => trivial⟩⟩
+  | some r => ⟨r.allowed, r.factory, .pending r.cell r.binding, ⟨by
+      intro w display
+      refine ⟨Access.linkState r.closed, r.bound, ?_⟩
+      cases chosen : r.factory with
+      | none => trivial
+      | some f =>
+        have known : f.Holds ready := by simpa only [chosen, FactoryAt] using r.factoryAtLink
+        exact known⟩⟩
 
 open LinkedBehavior in
-private def normalize (allowed : Nat → Bool) (watch : Watch) (bounded : Bool) (limit : Nat) (recordPivots keepOriginal : Std.HashSet Nat) (p : Facts)
+private def normalize (allowed : Nat → Bool) (factory : Option FactoryBinding) (watch : Watch)
+    (bounded : Bool) (limit : Nat) (recordPivots keepOriginal : Std.HashSet Nat) (p : Facts)
     (units : List LinkedUnit) :
     (result : List LinkedUnit) × (bound : Nat) ×
-      PLift (∀ {w} n (s : State w), watch.Holds allowed s → Holds p s → (if bounded then bound else 0) ≤ n →
+      PLift (∀ {w} n (s : State w), watch.Holds allowed factory s → Holds p s → (if bounded then bound else 0) ≤ n →
         runUnits n units s = runUnits n result s) :=
   match units with
   | [] => ⟨[], 0, ⟨fun _ _ _ _ _ => rfl⟩⟩
@@ -1513,9 +1619,9 @@ private def normalize (allowed : Nat → Bool) (watch : Watch) (bounded : Bool) 
       { inferred with stmt := u.stmt, same := fun _ _ _ _ => rfl }
       else inferred
     let watched : LinkedUnit := (u.id, inferred.stmt, u.env)
-    let region := watchStep limit p allowed watch (PreparedUnit.ofUnit watched)
-    let ⟨next, ⟨restore⟩⟩ := restoreWatch limit allowed region.after p a.after
-    let ⟨tail, tailBound, ⟨ih⟩⟩ := normalize allowed region.after bounded limit recordPivots keepOriginal next rest
+    let region := watchStep limit p allowed factory watch (PreparedUnit.ofUnit watched)
+    let ⟨next, ⟨restore⟩⟩ := restoreWatch limit allowed factory region.after p a.after
+    let ⟨tail, tailBound, ⟨ih⟩⟩ := normalize allowed factory region.after bounded limit recordPivots keepOriginal next rest
     ⟨(u.id, a.stmt, u.env) :: tail, max firstBound tailBound,
       ⟨by
         intro w n s guarded hs enough
@@ -1578,8 +1684,8 @@ def prepareAtOrAbove (bounded : Bool) (promises : List HostPromise) (recordPivot
   let native := if HostPromise.nativeArrayIteration ∈ promises then nativeArrayIteration? ready else none
   let p : Facts := ⟨fun c => (ready.cellAt c).isSome, fun c => (ready.cellAt c).any (!·.mutable), [], native.isSome, absentKeys promises ready,
     HostPromise.closure promises |>.contains (HostPromise.unreplacedCollection .set)⟩
-  let ⟨allowed, watch, ⟨initial⟩⟩ := initialWatch receiver
-  let ⟨result, bound, ⟨proof⟩⟩ := normalize allowed watch bounded limit recordPivots keepOriginal p units
+  let ⟨allowed, factory, watch, ⟨initial⟩⟩ := initialWatch receiver
+  let ⟨result, bound, ⟨proof⟩⟩ := normalize allowed factory watch bounded limit recordPivots keepOriginal p units
   ⟨result, bound, ⟨fun w hw display n enough => proof n _ (initial w display) ⟨fun _ h => h, by simp [p], linkedRootFacts hw,
     fun enabled => HostPromise.closure_worlds hw _ (List.contains_iff_mem.mp enabled), fun enabled => by
     have offered : HostPromise.nativeArrayIteration ∈ promises := by

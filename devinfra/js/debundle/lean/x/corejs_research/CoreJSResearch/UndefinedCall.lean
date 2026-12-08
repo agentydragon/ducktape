@@ -17,7 +17,7 @@ private theorem arguments {env : Env} {s : State w} (names : List Name)
     obtain ⟨vs, tail⟩ := ih (fun y hy => reads y (List.mem_cons_of_mem _ hy))
     refine ⟨v :: vs, ?_⟩
     simp only [List.length_cons, List.map_cons, Nat.add_succ, evalArgs, Expr.argument,
-      evalExpr, Bool.false_eq_true, ↓reduceIte, M.pure_bind, M.bind_apply, read, tail]
+      evalExpr, Bool.false_eq_true, ↓reduceIte, pure_bind, M.bind_apply, read, tail]
     rfl
 
 /-- The binding pattern and all following statements are unreachable. The
@@ -54,7 +54,7 @@ private theorem arguments_fuel {env : Env} {s : State w} (names : List Name)
         have tail := ih (fun y hy => reads y (List.mem_cons_of_mem _ hy)) (n + 1)
           (by simpa only [List.length_cons, Nat.succ_le_succ_iff] using low)
         simp only [List.map_cons, evalArgs, Expr.argument, evalExpr, Bool.false_eq_true,
-          ↓reduceIte, M.pure_bind, M.bind_apply, read]
+          ↓reduceIte, pure_bind, M.bind_apply, read]
         rw [tail]
 
 /-- All smaller fuel bounds run out before the type error. -/

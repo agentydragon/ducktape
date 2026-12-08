@@ -249,26 +249,9 @@ supports one declaration source chunk.
 
 ### Browser deployment replay
 
-The mandatory smoke runs ordinary declaration placement followed by the
-[`PlusPromoIcon` initializer plan](../../../excalidraw/fixtures/plus_promo_initializer.yaml).
-It records the original Chromium startup inputs, reruns Operations with full
-lowering, and checks the terminal report and the materialized output bytes.
-Chromium loads those bytes at the original routes and checks startup, drawing,
-namespace, and geometry.
+The mandatory smoke runs the authored Operations split against the pinned Excalidraw bundle. It records the original Chromium startup inputs, reruns Operations with full lowering, and checks that the accepted moves, renames, and emitted bytes match the stock CLI's materialized split. Chromium loads the certified output at the original routes. The test checks fetched bytes, editor startup, drawing, namespace, and geometry. [Pinned placements](operations_accepted_placements.json)
 
-The original and `operations_stock_split` complete 3,531 CoreJS initialization
-units. That stock target supplies the whole-declaration baseline. The smoke compares
-owners, renames and moved units with the [placement pin](operations_accepted_placements.json)
-and checks `placementCertificateStartup.candidateCertifiedNormal` for that
-intermediate layout. The terminal report projects its strength over the private
-helper row and names the retained editor declaration at ordinal 682. A CoreJS
-reread of the final files checks 3,532 executed units, the added helper in
-the icons module, and startup effects against Chromium. These guarantees
-apply under `standard-globals`, `import-meta-absent-env`, `ecmascript-startup`, and
-`window-startup`. The stock CLI and the deployment replay both take their stable
-reads and types from these promises; the HTML and captured inputs supply the
-remaining page observations.
-[Runner](EditorInit/Runner.lean) · [Page world](EditorInit/Page.lean)
+The pinned original must complete 3,531 CoreJS initialization units, and the emitted trace must match that count. The published owner set must equal the active module YAMLs. The pinned unit ordinals also set a regression floor. The test checks each emitted move at its original source ordinal and in its published owner. The fully lowered verdict must record `certificateStartup.candidateCertifiedNormal = true` for the reconstructed candidate. The theorem applies in the modeled page world under the `standard-globals`, `import-meta-absent-env`, `ecmascript-startup`, and `window-startup` promises. [Runner](EditorInit/Runner.lean) · [Page world](EditorInit/Page.lean)
 
 The browser comparison covers the recorded effects through synchronous module return, including listener registration and removal, clock and random inputs, scheduler calls, DOM markers, and detached image sources. Separate browser checks exercise the rendered editor after that return. Test outputs retain the deployment inputs, paired startup observations and CoreJS traces, and the fully lowered certificate verdict.
 
@@ -278,8 +261,10 @@ bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_operation
 
 ### Experimental same-site icon initializer
 
+Upstream defines `PlusPromoIcon` as a single `export const PlusPromoIcon = createIcon(…)` in `components/icons.tsx`. The production split retains the complete declaration in the editor until the checker can place it in the icons module with the same observable initialization order. [Upstream icon definitions](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/excalidraw/components/icons.tsx) · [Whole-declaration placement trials](../../../excalidraw/debug/ordered_initializer_phases/README.md#pluspromoicon-in-its-upstream-module)
+
 The [fixture runner](IconInitializerSource.lean) selects the private
-`PlusPromoIcon` declaration in `operations_stock_split`. It uses the Lean source
+`PlusPromoIcon` declaration in the stock split editor. It uses the Lean source
 renderer to put its body in the existing icons module and call it at the
 original editor site. The runner checks both full modules after reparsing them
 and writes the candidate files after those checks succeed.
@@ -470,27 +455,28 @@ For every CoreJS world, the split ends normally in a given state exactly when
 the bundle does. The other eleven probe verdicts match the default-derived
 census. [Census and inheritance differential suite](https://app.buildbuddy.io/invocation/6d319638-a866-4e58-a82c-144fbcff326f)
 
-## Two subclass moves on the pinned roughjs chunk
+## Class allocation moves on the pinned RoughJS chunk
 
-The [roughjs heritage test](roughjs_heritage_test.mjs) uses all 73 units of
-`chunk-X4ON7R5K.js`. Its placement runs the independent class allocation #10
-before both #8 and #9. The [original checker](https://app.buildbuddy.io/invocation/57916dc0-55c6-4e49-b5eb-f907b73ac57f)
-rejects the two inversions (`(10,8)` and `(10,9)`); one subclass slide leaves
-the other inversion unproved. The [updated checker](https://app.buildbuddy.io/invocation/8a4dca69-f439-4051-b20e-2635cc074640)
-accepts both slides with matching source footprints and a valid plan. Each
-slide establishes the same lexical parent `T` from unit #6 and checks that
-intervening units preserve its constructor and own data prototype. The
-intermediate orders are checked as permutations. The guarantee remains
-CoreJS normal completion for this plan; the test does not publish a split.
+The [RoughJS heritage test](roughjs_heritage_test.mjs) submits all 73 source
+units of `chunk-X4ON7R5K.js` to Operations. It moves units #0–#7 and #10 to
+`prefix.mjs`, running the independent class allocation #10 ahead of subclasses
+#8 and #9. Operations accepts the two inversions at `up-to-stop`. Its reference
+run completes normally after 72 executable units. The test rereads both
+modules to check their relative execution order. Node loads the published
+split, checks its public bindings and compares a seeded zigzag fill against
+the original chunk.
 
-An execution probe uses the unchanged `T`, `H` and `N` declarations. Both
-subclasses forward the supplied helper to `T` and inherit its methods.
-Node also runs the reordered class allocations with throwing ambient
-`Object` and `Math` getters: the methods that mention them are deferred.
-For the negative control, replacing `T` with `0` causes class creation to
-throw before construction in Node and CoreJS. Moving the subclass declarations
-ahead of the replacement makes the Node control succeed and the move checker
-refuses that placement.
+The isolated probe runs the unchanged `T`, `H` and `N` declarations in CoreJS
+and Node. Both subclasses forward the supplied helper to `T` and inherit its
+methods. Node also creates the classes with throwing ambient `Object` and
+`Math` getters, which the deferred methods would read if called. Replacing
+`T` with `0` makes the first subclass declaration throw, while creating both
+subclasses before the replacement succeeds in Node. Operations refuses the
+requested move because the retained assignment would write to imported `T`.
+A second move takes the writer function along with `T` and both subclasses.
+This makes the import legal. Operations then refuses the changed startup order
+because the retained call can still replace `T`. Neither refusal publishes
+files.
 
 ## Roughjs public bindings and facade
 

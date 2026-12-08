@@ -169,7 +169,7 @@ theorem initFunctions_unhoisted {W : World} (units : List LinkedUnit)
       cases stmt with
       | «opaque» _ _ funs _ _ => cases funs <;> simp_all [Stmt.unhoisted, initFunction]
       | _ => simp_all [Stmt.unhoisted, initFunction]
-    simp only [initFunctions, head, M.pure_bind,
+    simp only [initFunctions, head, pure_bind,
       ih (fun u hu => unhoisted u (List.mem_cons_of_mem _ hu))]
 
 theorem initFunctions_declarations {W : World} (units : List LinkedUnit)
@@ -237,14 +237,14 @@ theorem link_singleModuleConst (name : Name) (exports : List (Name × Name)) (ss
     exact consts s (List.of_mem_zip hs).2
   have equation : link source (initialState w source.regions display) = .ok [(m, env)] ready := by
     unfold link linkUsingScopes
-    rw [tops, identities, M.pure_bind, M.bind_apply, allocated]
+    rw [tops, identities, pure_bind, M.bind_apply, allocated]
     change
       (lift (source.scopes frames source.loaded) >>= fun linked => do
             initFunctions ((unitsOf linked).mergeSort fun a b => decide (a.id ≤ b.id))
             pure linked)
           ready =
         _
-    rw [scopes, lift, M.pure_bind, sorted_units sorted, hoists, M.pure_bind] <;> rfl
+    rw [scopes, lift, pure_bind, sorted_units sorted, hoists, pure_bind] <;> rfl
   exact ⟨frames, ⟨[(m, env)], ready, equation⟩, allocated, declareTops_names _ allocated, rfl⟩
 
 end CoreJS

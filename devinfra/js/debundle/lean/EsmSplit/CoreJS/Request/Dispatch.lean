@@ -186,7 +186,7 @@ private theorem reachFrame_forInLevels {r R cells A} (away : Away r R A) (watch 
       intro _ _
       cases parent : obj.proto with
       | none =>
-        simp only [M.pure_bind]
+        simp only [pure_bind]
         exact reachFrame_pure r R cells A _ trivial
       | some b =>
         have aParent : A (.obj b) := safe _ (by simp [Obj.nodes, parent])

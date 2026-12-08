@@ -147,7 +147,6 @@ class Settings(BaseModel):
     )
 
     egress_admin_tls: ClientTLS | None = None
-    runner_gateway_tls: ClientTLS | None = None
     session_dispatcher_tls: ClientTLS | None = None
     sampler_stats: SamplerStatsPeer | None = Field(default=None, exclude_if=lambda value: value is None)
     history_service_tls: ClientTLS | None = None
@@ -161,8 +160,6 @@ class Settings(BaseModel):
         min_length=1,
         description="Namespace whose Sandbox inventory the app observes. Separate from the app's own namespace.",
     )
-    # Rollout compatibility: old manifests still supply the runner_gateway_* fields.
-    runner_gateway_target: str | None = None
     session_dispatcher_target: str = Field(
         min_length=1, description="Session Dispatcher gRPC host:port for commands and app-brokered resume requests."
     )
@@ -181,9 +178,6 @@ class Settings(BaseModel):
         default=None, description="Explicit bearer token file; omit when the caller presents its service SVID."
     )
     notifications_request_timeout_s: float = Field(default=5, gt=0, allow_inf_nan=False)
-    runner_gateway_token_file: Path | None = Field(
-        default=None, description="Deprecated App setting; Environments health uses environment_service."
-    )
     session_dispatcher_token_file: Path | None = Field(
         default=None,
         description="Bearer token file for the Session Dispatcher audience; omission selects the service SVID.",

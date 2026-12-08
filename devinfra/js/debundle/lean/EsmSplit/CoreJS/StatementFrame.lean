@@ -24,13 +24,13 @@ theorem FlowSafe.ret {A : HeapNode → Prop} {v : Val} (hv : SafeVal A v) : Flow
 theorem execStmts_reachFrame_step {r R cells A n}
     (step :
       ∀ env st,
-        (∀ node ∈ Env.nodes env, A node) →
+        Env.Safe A env →
           ReachFrame G r R cells A (FlowSafe A) (execStmt n env st : M W Flow))
     (tail :
       ∀ env ss,
-        (∀ node ∈ Env.nodes env, A node) →
+        Env.Safe A env →
           ReachFrame G r R cells A (FlowSafe A) (execStmts n env ss : M W Flow))
-    (env : Env) (h : ∀ node ∈ env.nodes, A node) (ss : List Stmt) :
+    (env : Env) (h : Env.Safe A env) (ss : List Stmt) :
     ReachFrame G r R cells A (FlowSafe A) (execStmts (n + 1) env ss : M W Flow) := by
   cases ss with
   | nil => exact reachFrame_pure r R cells A Flow.normal (FlowSafe.normal A)
@@ -50,18 +50,18 @@ theorem loop_reachFrame_step {r R cells A n} (away : Away r R A)
     (outside : ∀ a, Runs G r a.region → A (.cell a))
     (eval :
       ∀ e env,
-        (∀ node ∈ Env.nodes env, A node) →
+        Env.Safe A env →
           ReachFrame G r R cells A (SafeVal A) (evalExpr n env e : M W Val))
     (step :
       ∀ env st,
-        (∀ node ∈ Env.nodes env, A node) →
+        Env.Safe A env →
           ReachFrame G r R cells A (FlowSafe A) (execStmt n env st : M W Flow))
     (tail :
       ∀ env fresh test update body postTest,
-        (∀ node ∈ Env.nodes env, A node) →
+        Env.Safe A env →
           ReachFrame G r R cells A (FlowSafe A)
             (loop n env fresh test update body postTest : M W Flow))
-    (env : Env) (safe : ∀ node ∈ env.nodes, A node) (fresh : List Name) (test update : Expr)
+    (env : Env) (safe : Env.Safe A env) (fresh : List Name) (test update : Expr)
     (body : Stmt) (postTest : Bool) :
     ReachFrame G r R cells A (FlowSafe A)
       (loop (n + 1) env fresh test update body postTest : M W Flow) := by
@@ -227,23 +227,23 @@ theorem forOf_reachFrame_step {r R cells A n} (away : Away r R A)
     (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) (arrayIteratorRoot : A (.obj arrayIteratorProto))
     (eval :
       ∀ e env,
-        (∀ node ∈ Env.nodes env, A node) →
+        Env.Safe A env →
           ReachFrame G r R cells A (SafeVal A) (evalExpr n env e : M W Val))
     (binding :
       ∀ env kind p v,
-        (∀ node ∈ Env.nodes env, A node) →
+        Env.Safe A env →
           SafeVal A v →
           ReachFrame G r R cells A (fun _ => True) (bindPattern n env kind p v : M W Unit))
     (step :
       ∀ env st,
-        (∀ node ∈ Env.nodes env, A node) →
+        Env.Safe A env →
           ReachFrame G r R cells A (FlowSafe A) (execStmt n env st : M W Flow))
     (enter :
       ∀ env ss,
-        (∀ node ∈ Env.nodes env, A node) →
+        Env.Safe A env →
           ReachFrame G r R cells A (fun env' => ∀ node ∈ env'.nodes, A node)
             (enterBlock env ss : M W Env))
-    (env : Env) (safe : ∀ node ∈ env.nodes, A node) (kind : DeclKind) (pattern : BindingPattern)
+    (env : Env) (safe : Env.Safe A env) (kind : DeclKind) (pattern : BindingPattern)
     (source : Expr) (body : Stmt) :
     ReachFrame G r R cells A (FlowSafe A)
       (execStmt (n + 1) env (.forOf kind pattern source body) : M W Flow) := by
@@ -261,7 +261,7 @@ theorem forOf_reachFrame_step {r R cells A n} (away : Away r R A)
       (binding next kind pattern value hn hv).bind fun _ _ => step next body hn
 
 theorem bindPattern_reachFrame_step {r R cells A n} (away : Away r R A) (env : Env)
-    (safe : ∀ node ∈ env.nodes, A node)
+    (safe : Env.Safe A env)
     (eval : ∀ e, ReachFrame G r R cells A (SafeVal A) (evalExpr n env e : M W Val))
     (get :
       ∀ base key,
@@ -316,42 +316,42 @@ theorem execStmt_reachFrame_step {r R cells A n} (away : Away r R A)
     (outside : ∀ a, Runs G r a.region → A (.cell a))
     (eval :
       ∀ e env,
-        (∀ node ∈ Env.nodes env, A node) →
+        Env.Safe A env →
           ReachFrame G r R cells A (SafeVal A) (evalExpr n env e : M W Val))
     (step :
       ∀ env st,
-        (∀ node ∈ Env.nodes env, A node) →
+        Env.Safe A env →
           ReachFrame G r R cells A (FlowSafe A) (execStmt n env st : M W Flow))
     (binding :
       ∀ env kind p v,
-        (∀ node ∈ Env.nodes env, A node) →
+        Env.Safe A env →
           SafeVal A v →
           ReachFrame G r R cells A (fun _ => True) (bindPattern n env kind p v : M W Unit))
     (many :
       ∀ env ss,
-        (∀ node ∈ Env.nodes env, A node) →
+        Env.Safe A env →
           ReachFrame G r R cells A (FlowSafe A) (execStmts n env ss : M W Flow))
     (repeatLoop :
       ∀ env fresh test update body postTest,
-        (∀ node ∈ Env.nodes env, A node) →
+        Env.Safe A env →
           ReachFrame G r R cells A (FlowSafe A)
             (loop n env fresh test update body postTest : M W Flow))
     (enter :
       ∀ env ss,
-        (∀ node ∈ Env.nodes env, A node) →
+        Env.Safe A env →
           ReachFrame G r R cells A (fun env' => ∀ node ∈ env'.nodes, A node)
             (enterBlock env ss : M W Env))
     (forOfFrame :
       ∀ env kind pattern source body,
-        (∀ node ∈ Env.nodes env, A node) →
+        Env.Safe A env →
           ReachFrame G r R cells A (FlowSafe A)
             (execStmt (n + 1) env (.forOf kind pattern source body) : M W Flow))
     (opaqueFrame :
       ∀ env code decls funs free action,
-        (∀ node ∈ Env.nodes env, A node) →
+        Env.Safe A env →
           ReachFrame G r R cells A (FlowSafe A)
             (execStmt (n + 1) env (.opaque code decls funs free action) : M W Flow))
-    (env : Env) (h : ∀ node ∈ env.nodes, A node) (st : Stmt) :
+    (env : Env) (h : Env.Safe A env) (st : Stmt) :
     ReachFrame G r R cells A (FlowSafe A) (execStmt (n + 1) env st : M W Flow) := by
   have normal : ReachFrame G r R cells A (FlowSafe A) (pure Flow.normal : M W Flow) :=
     reachFrame_pure r R cells A Flow.normal (FlowSafe.normal A)

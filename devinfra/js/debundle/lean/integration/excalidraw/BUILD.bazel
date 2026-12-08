@@ -416,15 +416,17 @@ js_test(
     size = "medium",
     data = [
         "//devinfra/js/debundle/excalidraw:bundle",
+        "//devinfra/js/debundle/lean:corejs",
+        "//devinfra/js/debundle/lean:operations",
         "//devinfra/js/debundle/lean/translation:annotated_estree",
         "//devinfra/js/debundle/lean/translation:parser",
         "//devinfra/js/debundle/lean/translation:scope_metadata",
-        "//devinfra/js/debundle/lean/x/ordered_plan:linked_input_test_runner",
     ],
     entry_point = "roughjs_heritage_test.mjs",
     env = dict(
+        COREJS = "$(rootpath //devinfra/js/debundle/lean:corejs)",
         EXCALIDRAW_OUTPUTS = "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
-        LINKED_INPUT_CHECKER = "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:linked_input_test_runner)",
+        OPERATIONS = "$(rootpath //devinfra/js/debundle/lean:operations)",
     ),
 )
 
@@ -628,14 +630,14 @@ py_test(
 )
 
 _EXCALIDRAW_OPERATIONS_DATA = [
-    "//devinfra/js/debundle/excalidraw:operations_stock_split",
+    "//devinfra/js/debundle/excalidraw:operations_split",
     "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
 ]
 
 _EXCALIDRAW_OPERATIONS_ENV = dict(
     _EXCALIDRAW_BROWSER_ENV,
+    EXCALIDRAW_OPERATIONS_TREE = "$(rlocationpath //devinfra/js/debundle/excalidraw:operations_split)",
     EXCALIDRAW_SPEC_FILES = "$(rlocationpaths //devinfra/js/debundle/excalidraw:selector_spec_inputs)",
-    EXCALIDRAW_STOCK_OPERATIONS_TREE = "$(rlocationpath //devinfra/js/debundle/excalidraw:operations_stock_split)",
 )
 
 py_test(
@@ -649,19 +651,13 @@ py_test(
     data = _EXCALIDRAW_BROWSER_DATA + [
         "operations_accepted_placements.json",
         ":editor_init_runner",
-        "//devinfra/js/debundle/excalidraw:fixtures/plus_promo_initializer.yaml",
         "//devinfra/js/debundle/excalidraw:operations_report.json",
-        "//devinfra/js/debundle/excalidraw:operations_split",
-        "//devinfra/js/debundle/excalidraw:operations_stock_report.json",
     ] + _EXCALIDRAW_OPERATIONS_DATA,
     env = dict(
         _EXCALIDRAW_OPERATIONS_ENV,
         EDITOR_INIT_RUNNER = "$(rlocationpath :editor_init_runner)",
         EXCALIDRAW_ACCEPTED_PLACEMENTS = "$(rlocationpath operations_accepted_placements.json)",
-        EXCALIDRAW_FACTOR_INITIALIZER = "$(rlocationpath //devinfra/js/debundle/excalidraw:fixtures/plus_promo_initializer.yaml)",
         EXCALIDRAW_OPERATIONS_REPORT = "$(rlocationpath //devinfra/js/debundle/excalidraw:operations_report.json)",
-        EXCALIDRAW_OPERATIONS_TREE = "$(rlocationpath //devinfra/js/debundle/excalidraw:operations_split)",
-        EXCALIDRAW_STOCK_OPERATIONS_REPORT = "$(rlocationpath //devinfra/js/debundle/excalidraw:operations_stock_report.json)",
     ),
     main = _EXCALIDRAW_BROWSER_PY,
     deps = _EXCALIDRAW_BROWSER_DEPS,
