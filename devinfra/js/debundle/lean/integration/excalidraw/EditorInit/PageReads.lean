@@ -14,7 +14,9 @@ def promises : List HostPromise :=
 
 def startupFacts := HostPromise.premisesFor promises
 
-def embeddingRead (deployment : Deployment) : HostRef → Option HostValue
+def embeddingRead (deployment : Deployment) (ref : HostRef) : Option HostValue := do
+  if let some value := HostPremises.nativeStaticMethods.refs.lookup ref then return value
+  match ref with
   | .property "window" "EXCALIDRAW_EXPORT_SOURCE" | .property "window" "event" => some .undef
   | .binding "top" | .property "window" "top" => some (.identity "window")
   | .binding "devicePixelRatio" | .property "window" "devicePixelRatio" => some (.number 0x3ff0000000000000)
@@ -26,7 +28,7 @@ def embeddingRead (deployment : Deployment) : HostRef → Option HostValue
   | .property "root" key => do
     guard (["addEventListener", "removeEventListener"].contains key)
     return .identity s!"EventTarget.prototype.{key}"
-  | ref => HostPremises.nativeStaticMethods.refs.lookup ref
+  | _ => none
 
 def pageRead (deployment : Deployment) (ref : HostRef) : Option HostValue :=
   (startupFacts.refs.lookup ref).orElse fun _ => embeddingRead deployment ref
