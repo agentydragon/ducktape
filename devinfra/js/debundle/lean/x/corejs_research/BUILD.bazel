@@ -663,32 +663,6 @@ lean_proof_test(
 )
 
 lean_library(
-    name = "corejs_terminal_constructor_input",
-    srcs = ["CoreJSResearch/TerminalConstructorInput.lean"],
-    deps = [
-        ":corejs_terminal_footprints",
-        ":corejs_terminal_plan_family",
-        ":corejs_terminal_source",
-        ":ordered_const_syntax",
-        "//devinfra/js/debundle/lean:corejs_single_module",
-    ],
-)
-
-lean_proof_test(
-    name = "corejs_terminal_constructor_input_axioms_test",
-    allow_empty = True,
-    modules = ["CoreJSResearch.TerminalConstructorInput"],
-    required_theorems = [
-        "CoreJS.TerminalConstructorInput.all_const",
-        "CoreJS.TerminalConstructorInput.check",
-        "CoreJS.TerminalConstructorInput.source_shape",
-        "CoreJS.TerminalConstructorInput.source_links",
-        "CoreJS.TerminalConstructorInput.planned_family",
-    ],
-    deps = [":corejs_terminal_constructor_input"],
-)
-
-lean_library(
     name = "corejs_terminal_source",
     srcs = ["CoreJSResearch/TerminalSource.lean"],
     deps = [
@@ -891,27 +865,6 @@ lean_proof_test(
         "CoreJS.MetadataCells.row_footprint_iff",
     ],
     deps = [":corejs_terminal_footprints"],
-)
-
-lean_library(
-    name = "corejs_terminal_plan_family",
-    srcs = ["CoreJSResearch/TerminalPlanFamily.lean"],
-    deps = [
-        ":corejs_terminal_linked_exports",
-        ":corejs_terminal_plan_scope",
-    ],
-)
-
-lean_proof_test(
-    name = "corejs_terminal_plan_family_axioms_test",
-    allow_empty = True,
-    modules = ["CoreJSResearch.TerminalPlanFamily"],
-    required_theorems = [
-        "CoreJS.TerminalPlanFamily.entry_in_order",
-        "CoreJS.TerminalPlanFamily.family",
-        "CoreJS.TerminalPlanFamily.world_result",
-    ],
-    deps = [":corejs_terminal_plan_family"],
 )
 
 lean_library(
