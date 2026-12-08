@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.IndexedConstructorCells
+module
+
+public import EsmSplit.CoreJS.IndexedConstructorCells
+
+@[expose] public section
 
 /-! Allocation facts for indexed source scopes. `FramesOf` alone records names;
 these results use the actual successful `declareTops` allocation. -/
@@ -167,3 +171,5 @@ theorem row_allocated_cells {body : List (Nat × Stmt)} {B : EsmSplit.Bundle} {S
   exact ⟨a, b, original, generated, present⟩
 
 end CoreJS.IndexedAllocatedCells
+
+end
