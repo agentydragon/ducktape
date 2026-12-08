@@ -41,6 +41,10 @@ source_matches:
     bindings: [createSrcDoc]
 
   - match: |
+      var getEmbedLink = AST_CONTAINS_STRING("Invalid embed link format");
+    bindings: [getEmbedLink]
+
+  - match: |
       var DECLARATORS_BEFORE = null,
         embeddedLinkCache = EXPR,
         RE_YOUTUBE = EXPR,
@@ -54,8 +58,18 @@ source_matches:
     bindings: [createPlaceholderEmbeddableLabel]
 
   - match: |
-      var maybeParseEmbedSrc = AST_CONTAINS_STRING("https://giphy.com/embed/");
-    bindings: [maybeParseEmbedSrc]
+      var DECLARATORS_BEFORE,
+        matchHostname = (url, allowedHostnames) => {
+          try {
+            let { hostname: hostname } = new URL(url), bareDomain = hostname.replace(/^www\./, "");
+            STMT_LIST;
+          } catch {}
+          return null;
+        },
+        maybeParseEmbedSrc = AST_CONTAINS_STRING("https://giphy.com/embed/"),
+        embeddableURLValidator = (url, validateEmbeddable) => { if (!url) return !1; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [matchHostname, maybeParseEmbedSrc, embeddableURLValidator]
 
   - match: |
       var DECLARATORS_BEFORE, ALLOWED_DOMAINS = AST_CONTAINS_STRING("gist.github.com"),
