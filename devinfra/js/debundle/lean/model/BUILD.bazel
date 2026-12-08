@@ -214,6 +214,7 @@ executable_test(
 executable_test(
     name = "own_property_symbols_test",
     src = "OwnPropertySymbolsTest.lean",
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_ecmascript_premises",
         "//devinfra/js/debundle/lean:corejs_eval",
