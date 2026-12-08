@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.ReadArgumentFrame
-import EsmSplit.CoreJS.ObjectFrame
+module
+
+public import EsmSplit.CoreJS.ReadArgumentFrame
+public import EsmSplit.CoreJS.ObjectFrame
+
+@[expose] public section
 
 /-! Reachability across initialization of the outer binding of a named class.
 The lexical self binding is allocated after module instantiation, even when the
@@ -127,3 +131,5 @@ theorem classBinding_access {r source} {s t : State W} {v : Val} (nz : r ≠ 0)
     rwa [hc] at ok
 
 end CoreJS
+
+end

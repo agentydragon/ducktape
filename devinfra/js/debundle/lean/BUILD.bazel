@@ -1371,6 +1371,7 @@ executable_test(
 lean_library(
     name = "corejs_class_binding_access",
     srcs = ["EsmSplit/CoreJS/ClassBindingAccess.lean"],
+    module_system = True,
     deps = [
         ":corejs_object_frame",
         ":corejs_read_argument_frame",
