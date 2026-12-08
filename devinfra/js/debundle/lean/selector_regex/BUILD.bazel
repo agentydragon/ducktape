@@ -13,6 +13,7 @@ lean_library(
     name = "selector_regex",
     testonly = False,
     srcs = ["SelectorRegex.lean"],
+    module_system = True,
 )
 
 executable_test(
