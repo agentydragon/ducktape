@@ -163,7 +163,7 @@ private def deploymentCall (deployment : Deployment) (fn : String) (self : Primi
     let result := ((numericCall fn args).orElse fun _ => stringSearch fn self args).orElse fun _ => asciiCase fn self args
     (result.getD (.unknown s!"unimplemented host function {fn}"), s)
 
-private def basePage (origin : String) (deployment : Deployment) : World where
+def basePage (origin : String) (deployment : Deployment) : World where
   σ := PageState
   init := {}
   errorRealm := some .chromium
