@@ -21,11 +21,12 @@ test("exchange a closed var initializer with var, let and const initializers", (
   const verdict = checkMove("consumer.mjs", "operations.json", out, 0);
   assert.equal(verdict.status, "accepted");
   assert.equal(verdict.guarantee, "all-outcomes");
+  assert.deepEqual(verdict.certificateStartup, { end: "normal", world: "reference", candidateCertifiedNormal: true });
   assert.deepEqual(verdict.modules.toSorted(), ["consumer.mjs", "right.mjs", "startup.mjs", "values.mjs"]);
   const original = observeModule(path.join(fixture, "consumer.mjs"));
   assert.deepEqual(original, {
-    output: "startup\nvalues 42 5 1 12\nconsumer 60\n",
-    exports: { total: 60 },
+    output: "",
+    exports: { order: "startup values consumer", total: 60 },
   });
   assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
   assert.deepEqual(observeModule(path.join(out, "right.mjs")), { output: "", exports: { right: 12 } });

@@ -1,1 +1,1 @@
-console.log("startup");
+export const trace = { order: "startup" };
