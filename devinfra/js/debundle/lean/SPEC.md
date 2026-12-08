@@ -24,6 +24,8 @@ Owner decision (2026-12-04): nothing in the splitter, the operations CLI, the se
 - Prefer designs that work for interleaved owners; where a shortcut only works for contiguous runs, keep the general path and make the shortcut an optimization.
 - A change that would make non-contiguous specs hard to support later (schema, selector semantics, checker premises) needs the owner's sign-off first.
 
+**Writable built-ins (target contract).** The deployment may specify that a global or method has its standard value at entry. A write in the supplied program is part of the execution: later reads through the same object must see the replacement, and a previously saved reference must still denote the old value. When preservation across a write or an intervening call cannot be established, refuse the move before publishing. Today the ECMAScript promise instead requires stable reads throughout initialization; a reference stop can leave an accepted move uncovered ([counterexample](operations/fixtures/writable_intrinsic/README.md)).
+
 ## Acceptance
 
 Each accepted operation is checked against the **original** program, never against an earlier operation's output. Its layout must establish:
