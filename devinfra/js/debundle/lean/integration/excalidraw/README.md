@@ -249,23 +249,9 @@ supports one declaration source chunk.
 
 ### Browser deployment replay
 
-The mandatory smoke runs ordinary declaration placement followed by the
-[`PlusPromoIcon` initializer plan](../../../excalidraw/fixtures/plus_promo_initializer.yaml).
-It records the original Chromium startup inputs, reruns Operations with full
-lowering, and checks the terminal report and the materialized output bytes.
-Chromium loads those bytes at the original routes and checks startup, drawing,
-namespace, and geometry.
+The mandatory smoke runs the authored Operations split against the pinned Excalidraw bundle. It records the original Chromium startup inputs, reruns Operations with full lowering, and checks that the accepted moves, renames, and emitted bytes match the stock CLI's materialized split. Chromium loads the certified output at the original routes. The test checks fetched bytes, editor startup, drawing, namespace, and geometry. [Pinned placements](operations_accepted_placements.json)
 
-The original and `operations_stock_split` complete 3,531 CoreJS initialization
-units. That stock target supplies the whole-declaration baseline. The smoke compares
-owners, renames and moved units with the [placement pin](operations_accepted_placements.json)
-and checks `placementCertificateStartup.candidateCertifiedNormal` for that
-intermediate layout. The terminal report projects its strength over the private
-helper row and names the retained editor declaration at ordinal 682. A CoreJS
-reread of the final files checks 3,532 executed units, the added helper in
-the icons module, and startup effects against Chromium. These guarantees
-apply under `standard-globals` and `import-meta-absent-env`.
-[Runner](EditorInit/Runner.lean) · [Page world](EditorInit/Page.lean)
+The pinned original must complete 3,531 CoreJS initialization units, and the emitted trace must match that count. The published owner set must equal the active module YAMLs. The pinned unit ordinals also set a regression floor. The test checks each emitted move at its original source ordinal and in its published owner. The fully lowered verdict must record `certificateStartup.candidateCertifiedNormal = true` for the reconstructed candidate. The theorem applies in the modeled page world under the `standard-globals` and `import-meta-absent-env` promises. [Runner](EditorInit/Runner.lean) · [Page world](EditorInit/Page.lean)
 
 The browser comparison covers the recorded effects through synchronous module return, including listener registration and removal, clock and random inputs, scheduler calls, DOM markers, and detached image sources. Separate browser checks exercise the rendered editor after that return. Test outputs retain the deployment inputs, paired startup observations and CoreJS traces, and the fully lowered certificate verdict.
 
@@ -275,8 +261,10 @@ bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_operation
 
 ### Experimental same-site icon initializer
 
+Upstream defines `PlusPromoIcon` as a single `export const PlusPromoIcon = createIcon(…)` in `components/icons.tsx`. The production split retains the complete declaration in the editor until the checker can place it in the icons module with the same observable initialization order. [Upstream icon definitions](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/excalidraw/components/icons.tsx) · [Whole-declaration placement trials](../../../excalidraw/debug/ordered_initializer_phases/README.md#pluspromoicon-in-its-upstream-module)
+
 The [fixture runner](IconInitializerSource.lean) selects the private
-`PlusPromoIcon` declaration in `operations_stock_split`. It uses the Lean source
+`PlusPromoIcon` declaration in the stock split editor. It uses the Lean source
 renderer to put its body in the existing icons module and call it at the
 original editor site. The runner checks both full modules after reparsing them
 and writes the candidate files after those checks succeed.
