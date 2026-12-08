@@ -28,7 +28,6 @@ type Config struct {
 	HistoryServiceTLS                   *peertls.ClientTLS         `mapstructure:"history_service_tls"`
 	SessionDispatcherTLS                *peertls.ClientTLS         `mapstructure:"session_dispatcher_tls"`
 	EnvironmentService                  *EnvironmentServicePeer    `mapstructure:"environment_service"`
-	RunnerGatewayTLS                    *peertls.ClientTLS         `mapstructure:"runner_gateway_tls"`
 	PolicyServiceTLS                    *peertls.ClientTLS         `mapstructure:"policy_service_tls"`
 	ConnectionServiceTLS                *peertls.ClientTLS         `mapstructure:"connection_service_tls"`
 	Models                              runtimeconfig.ModelCatalog `mapstructure:"models"`
@@ -42,7 +41,6 @@ type Config struct {
 	OIDC                                *auth.OIDCConfig           `mapstructure:"-"`
 	FrontendConfig                      FrontendConfig             `mapstructure:"frontend_config"`
 	SandboxNamespace                    string                     `mapstructure:"sandbox_namespace"`
-	RunnerGatewayTarget                 string                     `mapstructure:"runner_gateway_target"`
 	SessionDispatcherTarget             string                     `mapstructure:"session_dispatcher_target"`
 	PolicyServiceTarget                 string                     `mapstructure:"policy_service_target"`
 	PolicyServiceTokenFile              string                     `mapstructure:"policy_service_token_file"`
@@ -50,7 +48,6 @@ type Config struct {
 	NotificationsURL                    string                     `mapstructure:"notifications_url"`
 	NotificationsTokenFile              string                     `mapstructure:"notifications_token_file"`
 	NotificationsRequestTimeoutSeconds  float64                    `mapstructure:"notifications_request_timeout_s"`
-	RunnerGatewayTokenFile              string                     `mapstructure:"runner_gateway_token_file"`
 	SessionDispatcherTokenFile          string                     `mapstructure:"session_dispatcher_token_file"`
 	SessionDispatcherRequestTimeoutSecs float64                    `mapstructure:"session_dispatcher_request_timeout_s"`
 	HistoryServiceTokenFile             string                     `mapstructure:"history_service_token_file"`

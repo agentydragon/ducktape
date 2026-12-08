@@ -45,7 +45,6 @@ action_federation:
     jwks_uri: https://actions.example.test/jwks
   scope: actions:operator
 sandbox_namespace: sandboxes
-runner_gateway_target: runner-gateway:9090
 session_dispatcher_target: session-dispatcher:9090
 policy_service_target: policy-controller:8083
 policy_service_tls:
@@ -67,7 +66,6 @@ environment_service:
     client_uri: spiffe://agentplane/app
 notifications_url: http://notifications:9090
 notifications_token_file: /run/notifications/token
-runner_gateway_token_file: /run/runner/token
 egress_admin_token_file: /run/egress/token
 ` + dispatcherTokenSetting + `listen_address: 0.0.0.0:8080
 log_levels: {}
@@ -97,7 +95,6 @@ func validTestConfig() Config {
 			"work": {Title: "Work", Template: "linux", ThreadPreset: "default", InboxTags: []string{"team"}},
 		},
 		SandboxNamespace:        "sandboxes",
-		RunnerGatewayTarget:     "runner-gateway:9090",
 		SessionDispatcherTarget: "session-dispatcher:9090",
 		HistoryServiceTarget:    "history:9090",
 		EnvironmentService: &EnvironmentServicePeer{
@@ -109,7 +106,6 @@ func validTestConfig() Config {
 		NotificationsURL:                    "http://notifications:9090",
 		NotificationsTokenFile:              "/var/run/notifications/token",
 		NotificationsRequestTimeoutSeconds:  5,
-		RunnerGatewayTokenFile:              "/var/run/runner/token",
 		SessionDispatcherTokenFile:          "/var/run/dispatcher/token",
 		SessionDispatcherRequestTimeoutSecs: 20,
 		HistoryServiceTokenFile:             "/var/run/history/token",
@@ -162,9 +158,6 @@ func TestAppServiceCallersCanUseSVIDWithoutProjectedTokens(t *testing.T) {
 	config := validTestConfig()
 	config.SessionDispatcherTLS = appSVIDTLS(peertls.SessionDispatcherURI)
 	config.SessionDispatcherTokenFile = ""
-	config.RunnerGatewayTarget = ""
-	config.RunnerGatewayTLS = nil
-	config.RunnerGatewayTokenFile = ""
 	config.HistoryServiceTLS = appSVIDTLS(peertls.HistoryIngressURI)
 	config.HistoryServiceTokenFile = ""
 	config.PolicyServiceTLS = appSVIDTLS(peertls.PolicyControllerURI)
@@ -253,8 +246,8 @@ func TestLoadEnvironmentServicePeerUsesControllerTargetAndSVID(t *testing.T) {
 		peer.TLS == nil || peer.TLS.ServerURI != peertls.SandboxControllerURI || peer.TLS.ClientURI != peertls.AppURI {
 		t.Fatalf("EnvironmentService peer = %+v", peer)
 	}
-	if config.SessionDispatcherTarget != "session-dispatcher:9090" || config.RunnerGatewayTarget != "runner-gateway:9090" {
-		t.Fatalf("EnvironmentService peer changed other targets: dispatcher=%q runtime=%q", config.SessionDispatcherTarget, config.RunnerGatewayTarget)
+	if config.SessionDispatcherTarget != "session-dispatcher:9090" {
+		t.Fatalf("EnvironmentService peer changed dispatcher target: %q", config.SessionDispatcherTarget)
 	}
 }
 
@@ -317,7 +310,6 @@ func TestLoadConfigUsesOnlyStatedCallerTokens(t *testing.T) {
 	if config.SessionDispatcherTokenFile != "/run/dispatcher/token" ||
 		config.HistoryServiceTokenFile != "/run/history/token" ||
 		config.NotificationsTokenFile != "/run/notifications/token" ||
-		config.RunnerGatewayTokenFile != "/run/runner/token" ||
 		config.EgressAdminTokenFile != "/run/egress/token" {
 		t.Fatalf("stated caller token files changed: %+v", config)
 	}
