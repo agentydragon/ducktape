@@ -32,8 +32,7 @@ def _lean_debundle_impl(ctx):
     args.add("--out", tree.path)
     args.add("--report", ctx.outputs.report)
     args.add("--renames", "on" if ctx.attr.rename_members else "off")
-    if ctx.file.factor_initializer:
-        args.add("--factor-initializer", ctx.file.factor_initializer)
+    args.add_all(ctx.files.factor_initializers, before_each = "--factor-initializer")
     if ctx.attr.frame_map:
         args.add("--frame-map")
     if ctx.attr.keep_going:
@@ -48,7 +47,7 @@ def _lean_debundle_impl(ctx):
         arguments = [args],
         # Match the CLI launcher and avoid stalls in transparent huge page compaction.
         env = {"MIMALLOC_ALLOW_THP": "0"},
-        inputs = depset(ctx.files.srcs + ctx.files.source_tree + ctx.files.entry + ctx.files.source_aliases + ctx.files.modules + ctx.files.factor_initializer + [ctx.file.spec_config]),
+        inputs = depset(ctx.files.srcs + ctx.files.source_tree + ctx.files.entry + ctx.files.source_aliases + ctx.files.modules + ctx.files.factor_initializers + [ctx.file.spec_config]),
         tools = [operations],
         outputs = [tree, ctx.outputs.report],
         mnemonic = "LeanDebundle",
@@ -72,7 +71,7 @@ The `report` output group contains the verdict JSON.
         "chunk_modules": attr.string_dict(mandatory = True, doc = "Authored chunk IDs mapped to paths relative to the entry's directory."),
         "entry": attr.label(allow_single_file = True, doc = "Entry file for a graph declared in srcs."),
         "entry_path": attr.string(doc = "Entry path relative to source_tree."),
-        "factor_initializer": attr.label(allow_single_file = [".yaml", ".yml"], doc = "Optional terminal initializer extraction plan."),
+        "factor_initializers": attr.label_list(allow_files = [".yaml", ".yml"], doc = "Terminal initializer plans in application order."),
         "frame_map": attr.bool(doc = "Include checked constructor locations and artifact digests in the verdict."),
         "host_promises": attr.string_list(doc = "Deployment host promises accepted by Operations."),
         "keep_going": attr.bool(doc = "Publish the accepted moves when Operations reports partial success."),

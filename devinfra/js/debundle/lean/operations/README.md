@@ -85,8 +85,15 @@ The current renderer supports a standalone variable declaration with a call
 initializer and a preceding named import. The helper needs a fresh binding
 and an unused unit ID. Both changed files are reread before publication.
 
-The verdict's `initializer` records the source, unit, binding, target, helper
-and private heap row. Normal completion agrees after erasing that row. Throws
+Repeat `--factor-initializer` to apply several plans. Each selector resolves on
+the original chunk. The finalizer rereads each staged edit and checks the next
+extraction against that graph. Naming the same source unit twice refuses the
+batch. If any check fails, the staging directory is discarded.
+
+For a single plan the verdict's `initializer` records the source, unit, binding, target, helper
+and private heap row. With multiple plans, `initializers` lists those records in
+argument order. The top-level `private-rows-projected/<level>` guarantee compares
+normal completion after erasing all the listed rows in reverse argument order. Throws
 retain their observable host state. A placement proof covering stops or all
 non-fuel results carries that guarantee through the extraction as well. The
 `moves` array continues to count whole declaration moves. A requested startup

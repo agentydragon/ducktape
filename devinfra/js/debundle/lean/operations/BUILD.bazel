@@ -905,9 +905,12 @@ js_test(
     name = "factor_initializer_test",
     data = [
         "fixtures/factor_initializer/config.yaml",
+        "fixtures/factor_initializer/first.yaml",
         "fixtures/factor_initializer/main.js",
         "fixtures/factor_initializer/modules/logic/logic.yaml",
+        "fixtures/factor_initializer/pair/main.js",
         "fixtures/factor_initializer/plan.yaml",
+        "fixtures/factor_initializer/second.yaml",
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "factor_initializer_test.mjs",
@@ -1134,7 +1137,7 @@ lean_library(
     deps = [
         ":operations_initializer_output",
         ":operations_initializer_plan",
-        "//devinfra/js/debundle/lean:corejs_terminal_initializer",
+        "//devinfra/js/debundle/lean:corejs_initializer_chain",
         "//devinfra/js/debundle/lean:estree_initializer_modules",
         "//devinfra/js/debundle/lean:module_path",
         "//devinfra/js/debundle/lean/native_js:input",

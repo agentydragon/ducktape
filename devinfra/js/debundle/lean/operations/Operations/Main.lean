@@ -178,7 +178,7 @@ private structure ReportSink where
   budgetMs : Nat
   report : IO.Ref (Option Report)
   frameMap : Option (IO.Ref (Option Json)) := none
-  initializer : IO.Ref (Option Json)
+  initializer : IO.Ref (Option (List (String × Json)))
   inspectResolved : GraphState → IO Unit := fun _ => pure ()
 
 /-- Record the guarantee report for `levels` checked against `state`'s original graph. -/
@@ -400,7 +400,7 @@ private structure ResolvedArgs where
   chunks : Array String := #[]
   /-- Owners to leave unmoved. -/
   excluded : Array ChunkOwner := #[]
-  factorInitializer : Option String := none
+  factorInitializers : Array String := #[]
   /-- Whether to check each owner's move on its own instead of all as one batch. -/
   sequential : Bool := false
 
@@ -412,7 +412,7 @@ private structure RawResolvedArgs where
   ownershipSubset : Option String := none
   chunks : Array String := #[]
   excluded : Array ChunkOwner := #[]
-  factorInitializer : Option String := none
+  factorInitializers : Array String := #[]
   sequential : Bool := false
 
 private def ResolvedArgs.validate (raw : RawResolvedArgs) : Except String ResolvedArgs := do
@@ -432,7 +432,7 @@ private def ResolvedArgs.validate (raw : RawResolvedArgs) : Except String Resolv
     input
     chunks := raw.chunks
     excluded := raw.excluded
-    factorInitializer := raw.factorInitializer
+    factorInitializers := raw.factorInitializers
     sequential := raw.sequential
   }
 
@@ -440,7 +440,7 @@ private def ResolvedArgs.validate (raw : RawResolvedArgs) : Except String Resolv
 The external-placement adapter authenticates source bytes before this point. -/
 private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     (root out work : System.FilePath) (files : GraphInput) (chunks : List Resolved.ChunkPlacement)
-    (chunkModules : List Resolved.ChunkModule) (excluded : List ChunkOwner) (factorPlan : Option String)
+    (chunkModules : List Resolved.ChunkModule) (excluded : List ChunkOwner) (factorPlans : Array String)
     (sequentialMode keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (originalParse : Option (String × Task (Except String NativeJs.ResolvedProgram)))
     (moves : IO.Ref (List Resolved.Move)) (renamed : IO.Ref (List Resolved.Rename))
@@ -451,15 +451,15 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   -- Targets do not depend on which earlier moves were applied.
   let existing ← (resolved.map (·.operation.target)).filterM fun (target : String) => (root / target).pathExists
   let init ← IO.ofExcept (GraphState.init promises name files)
-  let factor ← factorPlan.mapM fun path => do
+  let factors ← factorPlans.toList.mapM fun (path : String) => do
     let plan ← IO.ofExcept (InitializerPlan.parse (← IO.FS.readFile path))
     IO.ofExcept (InitializerPlan.resolve plan files chunks)
   let publish (state : GraphState) := do
     guarantees.inspectResolved state
     publishGraph state.checked out work maxImportDepth
       (CoreJS.HostPromise.importMetaAbsentKeys promises) files.emptyMap guarantees.frameMap originalParse fun stage => do
-        if let some request := factor then
-          guarantees.initializer.set (some (← InitializerPublication.apply state stage request))
+        unless factors.isEmpty do
+          guarantees.initializer.set (some (← InitializerPublication.apply state stage factors))
   -- Every rename names a chunk's binding, so scan each chunk once.
   let chunkFacts : Std.HashMap String RenameFacts := Std.HashMap.ofList <| files.files.toList.filterMap
     fun (file, _, _) => if chunks.any (·.file == file.name) then some (file.name, RenameFacts.ofNodes file.nodes)
@@ -586,7 +586,7 @@ private def runResolved (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
   let root := path.parent.getD "."
   let files ← discover entry deps root work standIns (chunks.map (·.file)) digests
     (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap.isSome
-  applyResolved promises name root out work files chunks chunkModules options.excluded.toList options.factorInitializer options.sequential keepGoing
+  applyResolved promises name root out work files chunks chunkModules options.excluded.toList options.factorInitializers options.sequential keepGoing
     maxImportDepth renameMembers originalParse moves renamed report refusal batchRefusal guarantees
 
 /-- Resolve authored selectors against the very same ASTs used by Operations.
@@ -648,7 +648,7 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
         selectorFailure.set failure.selectorFailure
         throw (IO.userError failure.reason)
     chunks := chunks ++ [{ chunk, file, placement := resolved }]
-  applyResolved promises name root out work files chunks chunkModules options.excluded.toList options.factorInitializer options.sequential keepGoing
+  applyResolved promises name root out work files chunks chunkModules options.excluded.toList options.factorInitializers options.sequential keepGoing
     maxImportDepth renameMembers originalParse moves renamed report refusal batchRefusal guarantees
 
 private partial def resolvedArgs (acc : RawResolvedArgs) : List String → Except String (RawResolvedArgs × List String)
@@ -657,8 +657,7 @@ private partial def resolvedArgs (acc : RawResolvedArgs) : List String → Excep
   | "--spec-config" :: file :: rest => resolvedArgs { acc with specConfig := some file } rest
   | "--modules-root" :: dir :: rest => resolvedArgs { acc with modulesRoot := some dir } rest
   | "--factor-initializer" :: file :: rest =>
-    if acc.factorInitializer.isSome then throw "--factor-initializer may be given only once"
-    else resolvedArgs { acc with factorInitializer := some file } rest
+    resolvedArgs { acc with factorInitializers := acc.factorInitializers.push file } rest
   | "--ownership-subset" :: file :: rest =>
     if acc.ownershipSubset.isSome then throw "--ownership-subset may be given only once"
     else resolvedArgs { acc with ownershipSubset := some file } rest
@@ -673,7 +672,7 @@ private def usage : String :=
   "usage: operations [FLAGS] SOURCE.js OPERATION.json OUT, " ++
     "operations [FLAGS] AST.json OPERATION.json, or operations [FLAGS] [--renames=on|off] " ++
     "((--placements RESOLVED.json)+ | --spec-config CONFIG.yaml --modules-root DIR) " ++
-    "(--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--ownership-subset JSON] [--factor-initializer PLAN] [--sequential] ENTRY.js OUT; " ++
+    "(--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--ownership-subset JSON] (--factor-initializer PLAN)* [--sequential] ENTRY.js OUT; " ++
     "FLAGS are --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
       "--max-import-depth N and --reference-budget-ms N"
 
@@ -746,7 +745,7 @@ def main (args : List String)
       return 1
   let { standIns, keepGoing, host, emptyMap, .. } := flagged
   let frameMap ← IO.mkRef (none : Option Json)
-  let initializer ← IO.mkRef (none : Option Json)
+  let initializer ← IO.mkRef (none : Option (List (String × Json)))
   let guarantees : ReportSink :=
     { budgetMs := flagged.referenceBudgetMs, report := reported, initializer
       frameMap := if flagged.frameMap then some frameMap else none
@@ -789,7 +788,7 @@ def main (args : List String)
     let extraction ← initializer.get
     let startupKey := if extraction.isSome then "placementCertificateStartup" else "certificateStartup"
     let evidence := (← startup.get).toList.map fun result => (startupKey, result)
-    let evidence := evidence ++ extraction.toList.map fun result => ("initializer", result)
+    let evidence := evidence ++ extraction.getD []
     let evidence := evidence ++ (← frameMap.get).toList.map fun result => ("frameMap", result)
     IO.println (verdict (if refusedAny then "partial" else "accepted") (← report (fields ++ evidence))).compress
     return if refusedAny then 2 else 0
@@ -798,7 +797,7 @@ def main (args : List String)
       let (rawOptions, rest) ← IO.ofExcept (resolvedArgs {} args)
       let [entry, out] := rest | throw (IO.userError usage)
       let options ← IO.ofExcept (ResolvedArgs.validate rawOptions)
-      if options.factorInitializer.isSome && flagged.frameMap then
+      if !options.factorInitializers.isEmpty && flagged.frameMap then
         throw (IO.userError "--factor-initializer cannot emit a --frame-map for the rewritten constructor sites")
       let mut bound : Std.HashMap String String := {}
       for pair in options.chunks do

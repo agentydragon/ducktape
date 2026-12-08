@@ -1,0 +1,6 @@
+chunk: main
+owner: logic
+helper: initializeSecond
+match: |
+  var selected = AST_CONTAINS_STRING("second");
+binding: selected

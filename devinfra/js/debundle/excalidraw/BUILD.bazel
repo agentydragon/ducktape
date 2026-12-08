@@ -160,7 +160,7 @@ lean_debundle(
     name = "operations_split",
     chunk_modules = _OPERATIONS_CHUNK_MODULES,
     entry_path = "main.js",
-    factor_initializer = "fixtures/plus_promo_initializer.yaml",
+    factor_initializers = ["fixtures/plus_promo_initializer.yaml"],
     host_promises = _OPERATIONS_HOST_PROMISES,
     modules = _OPERATIONS_MODULES,
     modules_root = "spec/modules",

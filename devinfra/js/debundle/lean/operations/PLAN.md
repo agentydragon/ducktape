@@ -53,10 +53,12 @@ must be reserved in both linked states and empty in the source. The
 combines this check with a preceding layout on the same linked program. It
 compares the complete source state with the candidate state after erasure on
 success. Uncaught throws retain their raw host observations, and a preceding
-up-to-stop or all-outcomes proof also retains the host view at a stop. To
-publish this extraction, carry the terminal guarantee through the graph
-operation and authenticate the emitted wrapper and call. An appended region
-also needs a padding proof for the source evaluation.
+up-to-stop or all-outcomes proof also retains the host view at a stop.
+The CLI reparses each selected wrapper and call, checks them against the
+preceding linked output, and publishes after every extraction succeeds. The
+[chain proof](../EsmSplit/CoreJS/InitializerChain.lean) projects the accumulated
+private rows in reverse extraction order. Allocating a new region beyond the
+existing graph bounds still needs a padding proof for the source evaluation.
 
 Goal from the [contract](../SPEC.md#target), not met yet: evidence that ties a split to the deployment, not just to equal initialization runs. Evidence (supplied by the caller or derived by the CLI) should describe:
 
