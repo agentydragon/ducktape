@@ -65,6 +65,7 @@ lean_library(
 executable_test(
     name = "editor_init_react_root_test",
     src = "EditorInit/ReactRootTest.lean",
+    module_system = True,
     deps = [":editor_init_react_root"],
 )
 

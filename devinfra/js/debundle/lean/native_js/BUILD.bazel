@@ -80,6 +80,7 @@ lean_library(
 executable_test(
     name = "sha256_test",
     src = "NativeJs/Sha256Test.lean",
+    module_system = True,
     deps = [
         "@lean4_hash//:fast",
         "@lean4_hash//:hex",
@@ -138,6 +139,7 @@ lean_library(
     name = "typed_differential_main",
     testonly = True,
     srcs = ["NativeJs/TypedDifferentialTest.lean"],
+    module_system = True,
     deps = [
         ":input",
         "//devinfra/js/debundle/lean:estree_decode",
