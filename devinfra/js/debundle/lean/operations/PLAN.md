@@ -263,10 +263,8 @@ Handling ideas below are untested sketches, not decisions.
   (`[{"source":"index-DI2GynTv.js","target":"zz_probe_worker.mjs","units":[0]}]`)
   on the entry graph (6.6 MB entry; the 9.7 MB vendor chunk is now an opaque
   stand-in by default, #21182). It runs `operations ENTRY.js OPS.json OUT` on a
-  copy of the snapshot's chunks. Excalidraw: `operations --keep-going
---placements spec_placements.json --chunk main=main.js --chunk
-editor=chunk-PN7KOLDJ.js bundle/main.js OUT`, which is the pilot's single
-  run. Times come from `/usr/bin/time`, phases from `perf record` and Node
+  copy of the snapshot's chunks. Excalidraw's historical 61-owner pilot is
+  retained as a timing measurement. Times come from `/usr/bin/time`, phases from `perf record` and Node
   `--cpu-prof`.
 
   - Tana accepted move: 29–44 s wall, 1.15 GB peak RSS. Up to 17 s of that
@@ -377,20 +375,9 @@ editor=chunk-PN7KOLDJ.js bundle/main.js OUT`, which is the pilot's single
 
 ## Write and maintain operation logs at scale
 
-The [stock CLI](README.md#moves-from-resolved-selector-ownership) resolves the authored YAML directly with `--spec-config` and `--modules-root`. Its `--placements` option still accepts a resolver export.
+The [stock CLI](README.md#moves-from-authored-selector-ownership) resolves authored YAML directly with `--spec-config` and `--modules-root`.
 
 - [ ] Express finer placement intent in the authored spec if needed. Today the CLI derives one batched move per owner. Multiple moves per owner and moves between workers remain open.
-- [ ] **Unit identity for imported placements.** On the `--placements` path, the resolver (SWC) and the CLI's parser
-      check the source digest, unit count and bindings named in `members`;
-      anonymous units are matched by ordinal only. Equal counts do not establish
-      equal unit boundaries; no parser disagreement has yet been demonstrated.
-      Export a source identity for every unit and check it against the exact
-      authenticated input before applying ownership. Split declarations share a
-      statement span, so identify each declarator by its own range. Specify the
-      conversion between SWC byte offsets and Lean's UTF-16 positions, including
-      BOM handling. Reject mismatched boundaries even when counts agree; test
-      anonymous units, multiple declarators, named exports, UTF-8 astral characters,
-      CRLF and BOM, along with the existing named-binding and digest refusals.
 - [ ] **More operation kinds.** Readable output needs more than moves:
       rename or merge modules. Binding renames:
       [what they still refuse](plans/binding_identities.md).

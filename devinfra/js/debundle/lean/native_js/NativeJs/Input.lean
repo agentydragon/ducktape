@@ -1,12 +1,9 @@
 import NativeJs.Parser
 import NativeJs.Resolve
-import Hash.Sha256.Fast
-import Hash.Sha256.Hex
 
 namespace NativeJs
 
 structure ResolvedSourceWithConstructorOffsets where
-  source : String
   resolved : ResolvedProgram
   constructorOffsets : Array Nat
 
@@ -16,26 +13,23 @@ def resolveSource (source : String) (identifierSpans := false) : Except String R
 def resolveSourceWithConstructorOffsets (source : String) : Except String ResolvedSourceWithConstructorOffsets := do
   let (parsed, constructorOffsets) ← parseWithConstructorOffsets source
   let resolved ← resolve parsed
-  return { source, resolved, constructorOffsets }
+  return { resolved, constructorOffsets }
 
-private def readSource (path : System.FilePath) (sourceHash : Option String) : IO String := do
+private def readSource (path : System.FilePath) : IO String := do
   let bytes ← IO.FS.readBinFile path
-  if let some digest := sourceHash then
-    unless Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 bytes) == digest do
-      throw (IO.userError s!"{path}: resolved placement source_sha256 differs from source bytes")
   let some source := String.fromUTF8? bytes
     | throw (IO.userError s!"{path}: source is not UTF-8")
   return source
 
-/-- Authenticate and decode the same bytes that supply the typed tree and its source spans. -/
-def readModule (path : System.FilePath) (sourceHash : Option String := none) : IO ResolvedProgram := do
-  let source ← readSource path sourceHash
+/-- Decode the bytes that supply the typed tree and its source spans. -/
+def readModule (path : System.FilePath) : IO ResolvedProgram := do
+  let source ← readSource path
   IO.ofExcept ((resolveSource source).mapError fun why => s!"{path}: {why}")
 
-/-- Authenticate, decode and record constructor offsets in one parser pass. -/
-def readModuleWithConstructorOffsets (path : System.FilePath) (sourceHash : Option String := none) :
+/-- Decode and record constructor offsets in one parser pass. -/
+def readModuleWithConstructorOffsets (path : System.FilePath) :
     IO ResolvedSourceWithConstructorOffsets := do
-  let source ← readSource path sourceHash
+  let source ← readSource path
   IO.ofExcept ((resolveSourceWithConstructorOffsets source).mapError fun why => s!"{path}: {why}")
 
 end NativeJs

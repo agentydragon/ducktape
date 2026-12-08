@@ -71,7 +71,7 @@ def discoverAll (root work : System.FilePath) (entry : GraphModule) (lowered : O
         result := next
         pending := dependencies ++ pending
     if parsedNames.isEmpty then continue
-    let files ← (← startReadModules root work parsedNames []).finish
+    let files ← (← startReadModules root work parsedNames).finish
     for name in parsedNames do
       let some parsed := files.get? name | throw (IO.userError s!"missing parsed module {name}")
       let file ← IO.ofExcept (GraphModule.fromAST name parsed.program parsed.writtenImports)

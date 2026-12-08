@@ -70,27 +70,23 @@ structure ParsedModule where
   writtenImports : Option (List String) := none
   constructorOffsets : Option (Array Nat) := none
 
-private def readNativeModule (path : System.FilePath) (sourceHash : Option String)
-    (collectConstructorOffsets : Bool) : IO ParsedModule := do
+private def readNativeModule (path : System.FilePath) (collectConstructorOffsets : Bool) : IO ParsedModule := do
   if collectConstructorOffsets then
-    let parsed ← NativeJs.readModuleWithConstructorOffsets path sourceHash
+    let parsed ← NativeJs.readModuleWithConstructorOffsets path
     return { program := parsed.resolved.program
              writtenImports := some parsed.resolved.writtenImports.toList
              constructorOffsets := some parsed.constructorOffsets }
-  let resolved ← NativeJs.readModule path sourceHash
+  let resolved ← NativeJs.readModule path
   return { program := resolved.program, writtenImports := some resolved.writtenImports.toList }
 
 def loadModule (path work : System.FilePath) (validateSnapshot : Bool)
-    (sourceHash : Option String := none) (collectConstructorOffsets := false) : IO ParsedModule := do
+    (collectConstructorOffsets := false) : IO ParsedModule := do
   if path.extension == some "js" || path.extension == some "mjs" then
     if ← useNativeFrontend then
-      return ← readNativeModule path sourceHash collectConstructorOffsets
+      return ← readNativeModule path collectConstructorOffsets
     let parsed := work / "source.json"
-    let flags := sourceHash.elim #["--parse"] fun digest => #["--parse-sha256", digest]
-    javascript flags #[path, parsed]
+    javascript #["--parse"] #[path, parsed]
     return { program := ← readProgram parsed }
-  if sourceHash.isSome then
-    throw (IO.userError "resolved placements require JavaScript source bytes")
   if validateSnapshot then
     let parsed := work / "source.json"
     javascript #["--load-input"] #[path, parsed]
@@ -104,9 +100,8 @@ def loadModule (path work : System.FilePath) (validateSnapshot : Bool)
     javascript #["--load-input"] #[path, upgraded]
     return { program := ← readProgram upgraded }
 
-def loadProgram (path work : System.FilePath) (validateSnapshot : Bool)
-    (sourceHash : Option String := none) : IO ESTree.Program := do
-  return (← loadModule path work validateSnapshot sourceHash).program
+def loadProgram (path work : System.FilePath) (validateSnapshot : Bool) : IO ESTree.Program := do
+  return (← loadModule path work validateSnapshot).program
 
 /-- A Node frontend request that produces a JSON file. -/
 structure FrontendRead where
@@ -144,18 +139,16 @@ private def readNativeProviders (root : System.FilePath) (requests : Array Strin
     files := files.insert name (← read name path)
   return files
 
-/-- Start parsing requests. Check any supplied digest against the bytes being parsed. -/
+/-- Start parsing requested modules. -/
 def startReadModules (root work : System.FilePath) (requests : Array String)
-    (digests : List (String × String)) (collectConstructorOffsets := false) : IO ModuleRead := do
+    (collectConstructorOffsets := false) : IO ModuleRead := do
   if ← useNativeFrontend then
-    let read name path := readNativeModule path (digests.lookup name) collectConstructorOffsets
+    let read _ path := readNativeModule path collectConstructorOffsets
     return .native (← IO.asTask (readNativeProviders root requests read) Task.Priority.dedicated)
   let names := work / "requests.json"
   let output := work / "providers.json"
-  let expected := work / "digests.json"
   IO.FS.writeFile names (toJson requests).compress
-  IO.FS.writeFile expected (Json.mkObj (digests.map fun (name, digest) => (name, .str digest))).compress
-  return .acorn { run := ← startJavascript #["--read-modules"] #[root, names, output, expected], output }
+  return .acorn { run := ← startJavascript #["--read-modules"] #[root, names, output], output }
 
 open ESTree.StandInSummary (Summary)
 

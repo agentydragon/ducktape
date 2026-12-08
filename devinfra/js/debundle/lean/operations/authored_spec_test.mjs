@@ -1,0 +1,166 @@
+import assert from "node:assert/strict";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { test } from "node:test";
+import { pathToFileURL } from "node:url";
+
+const source = path.join(import.meta.dirname, "fixtures/resolved/source/main.js");
+const config = path.join(import.meta.dirname, "fixtures/resolved/config.yaml");
+const modules = path.join(import.meta.dirname, "fixtures/resolved/modules");
+const tmp = process.env.TEST_TMPDIR;
+
+function run(name, flags = [], entry = source, spec = config, moduleRoot = modules) {
+  const out = path.join(tmp, name);
+  const result = spawnSync(
+    process.env.OPERATIONS,
+    [...flags, "--spec-config", spec, "--modules-root", moduleRoot, "--chunk", "main=main.js", entry, out],
+    { encoding: "utf8" }
+  );
+  assert.ifError(result.error);
+  assert.equal(result.signal, null, result.stderr);
+  return { out, status: result.status, verdict: JSON.parse(result.stdout) };
+}
+
+function tree(dir, prefix = "") {
+  const files = {};
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const relative = path.join(prefix, entry.name);
+    const file = path.join(dir, entry.name);
+    if (entry.isDirectory()) Object.assign(files, tree(file, relative));
+    else files[relative] = readFileSync(file, "utf8");
+  }
+  return files;
+}
+
+async function load(dir, file) {
+  writeFileSync(path.join(dir, "package.json"), '{"type":"module"}\n');
+  return import(pathToFileURL(path.join(dir, file)));
+}
+
+test("authored selectors resolve in Lean and preserve the input module's behavior", async () => {
+  const { out, status, verdict } = run("authored");
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.deepEqual(
+    verdict.moves.map(({ owner, target, units, importOrder }) => ({ owner, target, units, importOrder })),
+    [
+      { owner: "geometry/size", target: "main/geometry/size.mjs", units: [0, 1], importOrder: [] },
+      {
+        owner: "geometry/area",
+        target: "main/geometry/area.mjs",
+        units: [2],
+        importOrder: ["main/geometry/size.mjs"],
+      },
+      {
+        owner: "text/describe",
+        target: "main/text/describe.mjs",
+        units: [4, 5],
+        importOrder: ["main/geometry/area.mjs"],
+      },
+    ]
+  );
+
+  const original = path.join(tmp, "original");
+  mkdirSync(original);
+  copyFileSync(source, path.join(original, "main.js"));
+  const before = await load(original, "main.js");
+  const after = await load(out, "main.js");
+  assert.deepEqual(Object.keys(after).sort(), Object.keys(before).sort());
+  assert.equal(after.describe(), before.describe());
+  assert.equal(after.width, before.width);
+});
+
+test("authored keep-going publishes accepted moves and reports a refused rename", () => {
+  const { out, status, verdict } = run("keep-going", ["--keep-going"]);
+  assert.equal(status, 2, JSON.stringify(verdict));
+  assert.equal(verdict.status, "partial");
+  assert.deepEqual(
+    verdict.moves.map(({ owner }) => owner),
+    ["geometry/size", "geometry/area", "text/describe"]
+  );
+  assert.ok(verdict.renames.length > 0);
+  assert.ok(verdict.refused.some(({ category }) => category === "collision"));
+  assert.ok(existsSync(path.join(out, "main/geometry/size.mjs")));
+});
+
+test("sequential authored steps publish the same modules as one batch", () => {
+  const batch = run("batch");
+  const sequential = run("sequential", ["--sequential"]);
+  assert.equal(batch.status, 0, JSON.stringify(batch.verdict));
+  assert.equal(sequential.status, 0, JSON.stringify(sequential.verdict));
+  assert.deepEqual(tree(sequential.out), tree(batch.out));
+});
+
+test("an excluded authored owner stays in the chunk", () => {
+  const { status, verdict } = run("excluded", ["--exclude", "main::geometry/area"]);
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.deepEqual(
+    verdict.moves.map(({ owner, importOrder }) => [owner, importOrder]),
+    [
+      ["geometry/size", []],
+      ["text/describe", ["main.js"]],
+    ]
+  );
+});
+
+test("authored chunk imports preserve provider order and refuse missing or reordered providers", async () => {
+  const dir = path.join(tmp, "chunk-imports");
+  mkdirSync(path.join(dir, "lib"), { recursive: true });
+  copyFileSync(source, path.join(dir, "lib/input.js"));
+  writeFileSync(path.join(dir, "before.js"), 'console.log("before");\n');
+  const entry = path.join(dir, "main.js");
+  writeFileSync(entry, 'import "./before.js";\nimport { describe } from "./lib/input.js";\nexport { describe };\n');
+  const specModules = path.join(import.meta.dirname, "fixtures/resolved/modules");
+  const before = { chunk: "before" };
+  const providerOwner = { chunk: "provider", module: "text/describe" };
+  const provider = { chunk: "provider" };
+
+  function runChunk(name, imports) {
+    const spec = path.join(dir, `${name}.yaml`);
+    writeFileSync(
+      spec,
+      `main_chunk_id: main\nmodule_roots: {main: provider}\ninputs: {root: ., js_list_path: js-files.txt}\nunassigned_mode:\n  main: {kind: inline_in_entry}\n  provider: {kind: inline_in_entry}\nimport_order:\n  main: []\n  provider: [geometry/size, geometry/area, text/describe]\nchunk_imports:\n  main: ${JSON.stringify(imports)}\n`
+    );
+    const out = path.join(dir, name);
+    const result = spawnSync(
+      process.env.OPERATIONS,
+      [
+        "--spec-config",
+        spec,
+        "--modules-root",
+        specModules,
+        "--chunk",
+        "main=main.js",
+        "--chunk",
+        "before=before.js",
+        "--chunk",
+        "provider=lib/input.js",
+        entry,
+        out,
+      ],
+      { encoding: "utf8" }
+    );
+    assert.ifError(result.error);
+    assert.equal(result.signal, null, result.stderr);
+    return { out, status: result.status, verdict: JSON.parse(result.stdout) };
+  }
+
+  const accepted = runChunk("ordered", [before, providerOwner, provider]);
+  assert.equal(accepted.status, 0, JSON.stringify(accepted.verdict));
+  const emitted = readFileSync(path.join(accepted.out, "main.js"), "utf8");
+  assert.deepEqual(
+    [...emitted.matchAll(/^import .*?["'](.+?)["']/gm)].map((match) => match[1]),
+    ["./before.js", "./lib/provider/text/describe.mjs", "./lib/input.js"]
+  );
+  assert.equal((await load(accepted.out, "main.js")).describe(), "area: 42");
+
+  const missing = runChunk("missing-provider", [before, providerOwner]);
+  assert.equal(missing.status, 1, JSON.stringify(missing.verdict));
+  assert.equal(missing.verdict.status, "rejected");
+  assert.equal(existsSync(missing.out), false);
+
+  const swapped = runChunk("reordered-providers", [providerOwner, provider, before]);
+  assert.equal(swapped.status, 1, JSON.stringify(swapped.verdict));
+  assert.equal(swapped.verdict.status, "rejected");
+  assert.equal(existsSync(swapped.out), false);
+});

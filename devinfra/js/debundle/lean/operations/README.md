@@ -128,7 +128,7 @@ failure, and a linked-pivot refusal can turn on units outside the named pair
 (`unit 2211 has access to the moved region of unit 2216`), so `implicated` is
 a lead, neither minimal nor complete.
 
-**Finding the accepted owners.** With `--placements --keep-going`, a refused
+**Finding the accepted owners.** With an authored spec and `--keep-going`, a refused
 batch is reported as `batchRefusal` and the owners are checked one at a time,
 as below. Dropping the implicated owners and checking the rest as a batch
 again was measured and is not offered: on the 46-owner smoke subset it kept
@@ -155,12 +155,12 @@ move fails to plan and 19 s when the linked schedule is refused.
 ### Keep going past refusals
 
 `--keep-going` (before the other arguments, with a request file or
-`--placements`, and an output directory) checks every operation and skips each
+`--spec-config`, and an output directory) checks every operation and skips each
 refused one. The output holds the accepted operations. The verdict adds
 `accepted` (operation numbers) and `refused`, one
 `{"operation", "request", "reason"}` per refusal, with `implicated` for a
 [batch](#batches). `request` echoes the request
-row, or the converted move for `--placements`. Refusals have no codes; `reason`
+row, or the converted move for an authored selector spec. Refusals have no codes; `reason`
 is the message a strict run prints after `operation N:`.
 
 | Exit | `status`   | Published                                                                        |
@@ -189,7 +189,7 @@ therefore equals the strict run without its refused operations when that run
 reads the input the same way. For example, the refused operations' sources are
 named by other operations or `--lower-all` is set, and operation 1 was accepted.
 
-With `--placements`, a refused step's owners stay in their chunk, exactly as
+With `--spec-config`, a refused step's owners stay in their chunk, exactly as
 with `--exclude`. Each step is converted after the previous one is checked
 (`Resolved.convert`), so later owners' `importOrder` never names a refused
 target. The run equals the strict run with every refused owner excluded. The
@@ -868,7 +868,7 @@ initializer across two others. The same operation works on the provider alone
 and on its importing entry. Lean checks each crossing in the full linked
 schedule, including the modules that execute before the provider.
 
-## Moves from resolved selector ownership
+## Moves from authored selector ownership
 
 The CLI can resolve an authored spec against the source programs it already
 parses, then construct moves from the resulting in-memory placements:
@@ -882,31 +882,13 @@ The config provides `module_roots` and per-chunk `import_order`; `--chunk`
 binds those chunk IDs to files relative to the entry. The Lean spec reader
 accepts the YAML forms used by the current specs and rejects unsupported forms.
 Selectors that cannot be resolved refuse the run before any output is
-published. `--exclude`, `--sequential`, and `--renames` work as with resolved
-placements. Regex selectors support the syntax used by the current specs;
+published. `--exclude`, `--sequential`, and `--renames` apply to these authored
+selectors. Regex selectors support the syntax used by the current specs;
 other regex constructs are rejected.
 
-Alternatively, the CLI can take the Rust selector resolver's ownership export
-([format](../../docs/selector_resolution.md#exporting-resolved-ownership)):
+`Resolved.lean` converts each placement produced by the authored selector
+resolver before a move runs:
 
-```sh
-operations --placements resolved.json --chunk main=main.js --chunk editor=editor.js \
-  [--exclude editor::packages/math/line] [--sequential] main.js OUT
-```
-
-`--placements` takes a single-chunk export or a batch (`{"placements": [...]}`)
-and may repeat. Each `--chunk ID=MODULE` binds a chunk ID to its module path
-relative to the entry. Malformed fields and ownership census errors name the
-placement file and JSON path, including the batch index when present.
-[`Resolved.lean`](Operations/Resolved.lean)
-reads the graph as usual, then converts each chunk before any move runs:
-
-- **Fingerprint.** The frontend refuses a chunk whose bytes differ from
-  `source_sha256`.
-- **Census.** The export must have one row per unit of the CLI's own numbering
-  (`ESTreeUnits.nodes`), with ordinals `0…n−1`, and each source binding in a
-  row's `members` must be declared by that unit. Any mismatch refuses the run;
-  nothing is remapped.
 - **Moves.** One move per owner, in `import_order`, from the chunk to
   `<chunk dir>/<chunk ID>/<owner>.mjs`. `--exclude CHUNK::OWNER` leaves an
   owner's claimed units in the chunk. An owner with no claims has no units to
@@ -917,13 +899,12 @@ reads the graph as usual, then converts each chunk before any move runs:
   first: an owner read from an earlier position moves first, and DFS
   evaluates it first, as without declared lists.
 - **Import lists.** Each move [declares](#import-order) its target's import
-  list. The spec's `imports:` (the export's `module_imports`) is used as
-  written: `module:` entries name targets of the same chunk, `chunk:` entries
-  the module of a `--chunk` binding (a binding without a placement only names
-  a module for these entries). An entry with both keys names a generated module
-  of that chunk, relative to its bound source directory. A placement can also
-  set `chunk_imports` to the exact request list of the original module. An
-  explicit empty list requires that module to have no dependencies. Each
+  list. The authored `imports:` list is used as written: `module:` entries
+  name targets of the same chunk, and `chunk:` entries name the module bound
+  by `--chunk`. An entry with both keys names a generated module of that
+  chunk, relative to its bound source directory. The config's `chunk_imports:`
+  can set the exact request list of the original module. An explicit empty
+  list requires that module to have no dependencies. Each
   sequential step checks the supplied list against the modules available at
   that step. A batch can refer to any target created in the batch.
   Without an explicit list, the request order is derived: within a step,
@@ -964,13 +945,13 @@ exports is not refused today ([facade pattern](#existing-esm-graphs)).
 A refusal caused by such a read (the chunk would gain an export) carries
 `missingDependencies`, one row per binding and reading module:
 
-| Field                                        | Meaning                                                                         |
-| -------------------------------------------- | ------------------------------------------------------------------------------- |
-| `readerModule`, `readerChunk`, `readerOwner` | the moved module that reads the binding, and its owner                          |
-| `readerUnits`                                | its units that read it                                                          |
-| `binding`, `readable`                        | source spelling; the resolver's `members` name, when the declaring unit has one |
-| `chunk`, `module`, `declaringUnit`           | where the binding stays: chunk ID, module path and unit ordinal                 |
-| `status`, `owner`, `ownerRefusal`            | why it stays (below)                                                            |
+| Field                                        | Meaning                                                                    |
+| -------------------------------------------- | -------------------------------------------------------------------------- |
+| `readerModule`, `readerChunk`, `readerOwner` | the moved module that reads the binding, and its owner                     |
+| `readerUnits`                                | its units that read it                                                     |
+| `binding`, `readable`                        | source spelling; the authored member name, when the declaring unit has one |
+| `chunk`, `module`, `declaringUnit`           | where the binding stays: chunk ID, module path and unit ordinal            |
+| `status`, `owner`, `ownerRefusal`            | why it stays (below)                                                       |
 
 | `status`    | The declaring unit                                                                      |
 | ----------- | --------------------------------------------------------------------------------------- |
@@ -1033,10 +1014,10 @@ this equals renaming after each owner's move. A refused move's members are not
 renamed. Accepted renames appear in the verdict's `renames`.
 
 `--renames=on|off` defaults to `on` with `--keep-going` and `off` without.
-A strict run refuses the whole placement on the first refused rename. With
+A strict authored-spec run refuses on the first refused rename. With
 `--keep-going`, each refused rename is reported and the rest are published.
 `--renames=on` without `--keep-going` refuses the run on the first refused
-rename. `--renames` is accepted with `--placements` or `--spec-config`.
+rename. `--renames` is accepted with `--spec-config`.
 
 Each rename refusal in `refused` adds `category`, so reports can count them
 by kind:
@@ -1056,15 +1037,12 @@ A `duplicate-name` refuses every claim, never the second only, so the outcome
 does not depend on order. A chunk is one original module, with one display
 table. Move refusals and request-file refusals carry no `category`.
 
-The conversion is outside what the guarantee depends on. Every converted move is
-checked exactly like a hand-written one, so a wrong conversion can only yield a
-refused or unwanted move, never an unsound split; it therefore carries no proof.
-The [placement input test](placement_input_test.mjs) checks the external
-`--placements` input contract with a checked-in placement fixture, then resolves
-the same [authored fixture spec](fixtures/resolved/) directly in Lean and checks
-the moves and split behavior in Node. It also checks `--sequential`,
-`--keep-going` after a refused batch, the three input refusals, and member
-renames: accepted, refused as a function name, as a collision and as a duplicate.
+The selector conversion is outside what the guarantee depends on. Every
+converted move is checked exactly like a hand-written one, so a wrong
+conversion can only yield a refused or unwanted move, never an unsound split;
+it therefore carries no proof. The [authored spec test](authored_spec_test.mjs)
+checks moves, output behavior, sequential and batch equivalence, exclusions,
+keep-going renames, and declared chunk imports.
 
 ## Sequential placement
 

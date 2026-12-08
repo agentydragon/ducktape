@@ -1,5 +1,9 @@
 # Excalidraw context placement trials
 
+`trials.tsv`, the captured results, and the cited BuildBuddy invocations remain
+historical evidence. The replay helper was removed with the Lean CLI's external
+placement-input path; these arbitrary ordinal edits have no authored-spec replay.
+
 Operations accepted the authored nine-chunk layout at `78e5390a3885d64c8d0cd44289adb5876ad78525`. The unchanged numeric control reproduced all 2,564 placed units, 400 owners, import lists and renames. Both runs used `ecmascript` and `import-meta-absent-env`. The reference run stops at `typeof require`. [Authored control](https://app.buildbuddy.io/invocation/4b245e89-efeb-4268-9f3a-f309c3d48efa) · [Canonical ownership](https://app.buildbuddy.io/invocation/af80a122-f8c9-475d-b62a-a7971b11cc70)
 
 `trials.tsv` changes only the listed main ordinals and, where requested, the import priority of a listed owner. It covers each of the 12 remaining `createContext` initializers, the transitive still-unplaced bindings it reads, its direct private consumers, a late owner priority, and alternative producer or consumer homes where available. It also tries moving the consumers while leaving the initializer in main, and moving the earlier reducer with the initializer in original source order. Label aliases identify shared proposals. The 137 trial recipes describe 134 distinct layouts including the unchanged control. [Trial inputs and results](trials.tsv) · [BuildBuddy matrix](https://app.buildbuddy.io/invocation/31670be1-a949-45b4-aa7e-22a87d8c26b5)
@@ -34,24 +38,3 @@ Main 835 (`ToolButton`) with 1534 and 1547 reaches the earlier-throw witness at 
 ## Text-to-diagram location
 
 The same nine-chunk layout was checked at `bc7f4aa661010a52b4060d3decad34e049be79cc`, which adds the opt-in empty browser import map. The unchanged control passed under both modes. With default settings, main 1379 fails the location check alone, with its public wrapper and private producers, and with eight dialog and context units. With the flag, the singleton reads ten bindings left in main. The 31-unit wrapper group advances the possible throw at AppContext 1529. The eight-unit group reads eight bindings left in main and has the same exception-order witness at 1529. [Trials 118, 121 and 122](trials.tsv) · [Both deployments](https://app.buildbuddy.io/invocation/cc58c029-f4e4-4eb5-89c2-fef0d1b8fdb3)
-
-## Reproduce
-
-On this report's branch, run the recorded placements against the production bundle with the following BuildBuddy command. `placements` contains the changed ordinals by owner. `order_tail` lists owners to move to the end of their chunk's import priority. Every input chunk is checked against its source digest. The replay writes a compressed Operations verdict per trial and a summary `results.json` under the invocation artifacts. `--trial LABEL` limits the run to a named proposal and the control. The empty-map try takes the explicit `--browser-empty-import-map` flag on a checker that supports it.
-
-```sh
-bbr --script='set -eu
-scratch="${TMPDIR:-/tmp}/agents/$(date +%Y_%m_%d)/excalidraw-context-placements"
-mkdir -p "$scratch"
-bazelisk build --remote_download_outputs=toplevel \
-  //devinfra/js/debundle/lean:operations_core \
-  //devinfra/js/debundle/excalidraw:bundle \
-  //devinfra/js/debundle/excalidraw:spec_placements \
-  //devinfra/js/debundle/excalidraw:operations_report.json
-bin="$(bazelisk info bazel-bin)"
-corpus="$bin/devinfra/js/debundle/excalidraw"
-trial=devinfra/js/debundle/excalidraw/debug/context_placements
-python3 "$trial/replay.py" "$bin/devinfra/js/debundle/lean/operations_core" \
-  "$corpus/bundle" "$corpus/spec_placements.json" "$corpus/operations_report.json" \
-  "$trial/trials.tsv" "$(mktemp -d "$scratch/run.XXXXXXXX")" "$BUILDBUDDY_ARTIFACTS_DIRECTORY" --jobs 4'
-```
