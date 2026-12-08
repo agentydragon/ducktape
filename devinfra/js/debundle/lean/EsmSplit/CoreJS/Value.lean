@@ -1546,6 +1546,24 @@ def objectFreeze (arg : Val) : M W Val := do
   | .host _ | .error .. => unknown "Object.freeze requires the opaque object's internal methods"
   | _ => pure arg
 
+/-- The object a value is, for a standard function that takes one. -/
+def requireObj (what : String) : Val → M W Addr
+  | .obj a => pure a
+  | .error .. => unknown "an engine error is inspected"
+  | .host name => unknown s!"host value {name} is inspected"
+  | _ => throwErr .type s!"{what} is not an object"
+
+/-- Create a fresh ordinary object with the supplied prototype. -/
+def objectCreate (args : List Val) : M W Val := do
+  let parent ←
+    match args.getD 0 .undef with
+    | .null => pure none
+    | v => some <$> requireObj "object prototype" v
+  if (args.getD 1 .undef) matches .undef then
+    .obj <$> alloc { proto := parent, props := [] }
+  else
+    unknown "Object.create with properties"
+
 /-- Return the symbol suffix of the object's own keys. The property list already
 keeps symbols in insertion order, including on arrays and integer-indexed objects. -/
 def objectGetOwnPropertySymbols : Val → M W Val
@@ -1601,6 +1619,7 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == IntrinsicName.array then constructArray args
   else if name == IntrinsicName.arrayIsArray then arrayIsArray (args.headD .undef)
   else if name == IntrinsicName.regExp then constructRegExp args
+  else if name == IntrinsicName.objectCreate then objectCreate args
   else if name == IntrinsicName.objectFreeze then objectFreeze (args.headD .undef)
   else if name == IntrinsicName.objectGetOwnPropertySymbols then objectGetOwnPropertySymbols (args.headD .undef)
   else hostCallRemaining name this args
@@ -1613,6 +1632,7 @@ def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
     name == IntrinsicName.array ||
     (name == IntrinsicName.arrayIsArray && !(args.headD .undef matches .host _)) ||
     name == IntrinsicName.regExp ||
+    name == IntrinsicName.objectCreate ||
     (name == IntrinsicName.objectFreeze && !(args.headD .undef matches .host _ | .error ..)) ||
     (name == IntrinsicName.objectGetOwnPropertySymbols && !(args.headD .undef matches .host _ | .error ..)) ||
     (name == "Set.prototype.add" && !(this matches .host _) && (args.headD .undef).primitive?.isSome) ||
@@ -1645,7 +1665,7 @@ property produced it. Opaque identities still require a world observation. -/
 def intrinsicType? : String → Option TypeofTag
   | IntrinsicName.symbol | IntrinsicName.symbolFor | IntrinsicName.symbolKeyFor
   | IntrinsicName.array | IntrinsicName.arrayIsArray | IntrinsicName.regExp
-  | IntrinsicName.function | IntrinsicName.object | IntrinsicName.objectFreeze
+  | IntrinsicName.function | IntrinsicName.object | IntrinsicName.objectCreate | IntrinsicName.objectFreeze
   | IntrinsicName.objectGetOwnPropertySymbols | IntrinsicName.throwTypeError => some .function
   | IntrinsicName.math => some .object
   | id => if staticFunctionIdentities.contains id then some .function
@@ -2569,13 +2589,6 @@ def hasProp (key base : Val) : M W Val := do
   | _ =>
     throwErr .type "cannot use 'in' to search in a primitive"
 
-/-- The object a value is, for a standard function that takes one. -/
-def requireObj (what : String) : Val → M W Addr
-  | .obj a => pure a
-  | .error .. => unknown "an engine error is inspected"
-  | .host name => unknown s!"host value {name} is inspected"
-  | _ => throwErr .type s!"{what} is not an object"
-
 /-- `ToPropertyDescriptor`: the fields are read in the specified order, and reading one may run a getter. -/
 def toDesc (call : Call W) (v : Val) : M W Desc := do
   let a ← requireObj "property description" v
@@ -3030,17 +3043,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     let line ← lift (args.mapM logArg)
     modifyState fun s => { s with out := s.out.push (" ".intercalate line) }
     pure .undef
-  | .create =>
-    let parent ←
-      match arg 0 with
-      | .null =>
-        pure none
-      | v =>
-        some <$> requireObj "object prototype" v
-    if (arg 1) matches .undef then
-      .obj <$> alloc { proto := parent, props := [] }
-    else
-      unknown "Object.create with properties"
+  | .create => objectCreate args
   | .getPrototypeOf =>
     match arg 0 with
     | .undef | .null =>
