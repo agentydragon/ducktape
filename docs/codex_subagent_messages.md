@@ -73,6 +73,29 @@ tokens and 16 output tokens. This single round trip measured delivery and
 reported token usage for one short message. Provenance and replay checks
 remain unverified.
 
+### What the sending model saw
+
+Two follow-up pairs on the same route used a custom
+`comparison.send_message` function. Within each pair, the only request
+change was adding `encrypted: true` to its `message` schema. The prompt
+asked GPT-6 Luna to report the schema keywords it could see and how it
+would write the argument, then send the supplied two-line text.
+
+In all four calls, Luna reported seeing a string field with no other
+visible keywords. It described passing the text as a normal JSON string.
+In one encrypted call it said, “I see no other keywords or values for
+that field.” Both plaintext calls returned their 40-character payloads
+verbatim. Both encrypted calls returned opaque 184-character values.
+A separate recipient request recovered one custom-tool payload verbatim,
+including the newline and accents.
+
+Two encrypted calls using Codex's `collaboration.send_message` tool drew
+the same self-report, and a recipient recovered one of their payloads
+verbatim. Responses rejected the plaintext version of that reserved
+tool for this model. The exact comparison therefore used the custom
+tool. These runs measure what one model reported seeing and what the API
+returned. They leave the exact schema presented to the model unverified.
+
 [dispatch]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/core/src/tools/handlers/multi_agents_v2/message_tool.rs#L58-L102
 [tools]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/core/src/tools/handlers/multi_agents_spec.rs#L210-L269
 [spawn]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/core/src/tools/handlers/multi_agents_spec.rs#L677-L687
