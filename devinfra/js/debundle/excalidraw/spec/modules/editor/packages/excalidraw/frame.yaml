@@ -46,6 +46,12 @@ source_matches:
     bindings: [isElementIntersectingFrame]
 
   - match: |
+      var getElementsCompletelyInFrame = (elements, frame, elementsMap) =>
+        omitGroupsContainingFrameLikes(getElementsWithinSelection(elements, frame, elementsMap, !1))
+          .filter(element => !isFrameLikeElement(element) && !element.frameId || element.frameId === frame.id);
+    bindings: [getElementsCompletelyInFrame]
+
+  - match: |
       var isElementContainingFrame = (element,frame,elementsMap)=>getElementsWithinSelection([frame],element,elementsMap).some(e=>e.id===frame.id);
     bindings: [isElementContainingFrame]
 
