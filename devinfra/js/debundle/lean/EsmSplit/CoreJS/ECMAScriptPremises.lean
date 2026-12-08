@@ -31,11 +31,15 @@ def ecmascript : HostPremises := Id.run do
       "Array.prototype.at", "%Math.clz32%", "%Object.is%", "%Object.assign%",
       "Error.isError", "Error.prototype.toString"] ++ typedArrays.map IntrinsicName.ofPath)
     refs := bindings ecmascriptBindings ++ intrinsicMethods "Symbol" ["for"] ++
-      intrinsicMethods "Object" ["assign", "create", "defineProperty", "is", "getOwnPropertyDescriptor",
-        "getOwnPropertyNames", "getOwnPropertySymbols", "getPrototypeOf", "keys", "values", "prototype"] ++
+      intrinsicMethods "Object" ["assign", "create", "defineProperties", "defineProperty", "is", "getOwnPropertyDescriptor",
+        "getOwnPropertyDescriptors", "getOwnPropertyNames", "getOwnPropertySymbols", "getPrototypeOf",
+        "keys", "setPrototypeOf", "values", "prototype"] ++
       intrinsicMethods "Array" ["isArray", "prototype"] ++
-      methods "Symbol" ["replace", "split", "isConcatSpreadable"] ++ methods "Date" ["now"] ++ intrinsicMethods "Math" ["clz32"] ++
+      intrinsicMethods "Error" ["prototype"] ++
+      methods "Symbol" ["replace", "split", "isConcatSpreadable"] ++ methods "Date" ["now"] ++
+      intrinsicMethods "Math" ["clz32", "floor", "log", "max", "min", "random", "round"] ++
       [(.property IntrinsicName.math "LN2", .number 0x3fe62e42fefa39ef),
+       (.property "String" "fromCharCode", .identity (IntrinsicIdentity.staticMethod "String" "fromCharCode").handle),
        (.property "%String.fromCharCode%" "apply", .identity "Function.prototype.apply"),
        (.property "%Object.assign%" "apply", .identity "Function.prototype.apply"),
        (.property "Object.prototype.hasOwnProperty" "call", .identity "Function.prototype.call")] }

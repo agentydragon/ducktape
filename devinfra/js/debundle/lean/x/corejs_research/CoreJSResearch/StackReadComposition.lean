@@ -1,5 +1,9 @@
-import CoreJSResearch.SharedStackString
-import CoreJSResearch.StackReadBoundary
+module
+
+public import CoreJSResearch.SharedStackString
+public import CoreJSResearch.StackReadBoundary
+
+@[expose] public section
 
 /-!
 # A registry write with reached-state stack evidence
@@ -98,22 +102,22 @@ theorem movedWithReachedReads (stack : String) (genuine : Val → Prop) (left ri
     rfl
   have l0 : siteRead left 0 (marked W) = .ok (.str stack) (marked W) :=
     StackReadBoundary.getPropAt (left 0) genuine receiver (marked W) (.obj getter) .undef true true
-      stack leftHost.1 (by simp) markedDescriptor
+      stack leftHost.1 (by simp) (by rfl) markedDescriptor
       (by
         intro _; exact leftHost.2.1)
   have l1 : siteRead left 1 (marked W) = .ok (.str stack) (marked W) :=
     StackReadBoundary.getPropAt (left 1) genuine receiver (marked W) (.obj getter) .undef true true
-      stack leftHost.1 (by simp) markedDescriptor
+      stack leftHost.1 (by simp) (by rfl) markedDescriptor
       (by
         intro _; exact leftHost.2.2)
   have r2 : siteRead right 2 (initial W) = .ok (.str stack) (initial W) :=
     StackReadBoundary.getPropAt (right 2) genuine receiver (initial W) (.obj getter) .undef true
-      true stack rightHost.1 (by simp) initialDescriptor
+      true stack rightHost.1 (by simp) (by rfl) initialDescriptor
       (by
         intro _; exact rightHost.2.1)
   have r3 : siteRead right 3 (initial W) = .ok (.str stack) (initial W) :=
     StackReadBoundary.getPropAt (right 3) genuine receiver (initial W) (.obj getter) .undef true
-      true stack rightHost.1 (by simp) initialDescriptor
+      true stack rightHost.1 (by simp) (by rfl) initialDescriptor
       (by
         intro _; exact rightHost.2.2)
   have sourceWrite := writeAt (siteRead left) 0 1 stack (.num 1) (marked W) l0 l1
@@ -122,7 +126,7 @@ theorem movedWithReachedReads (stack : String) (genuine : Val → Prop) (left ri
   have putMarked (value : Val) :
     setProp noCall (.obj registry) (.str stack) value (marked W) =
       .ok () (written W stack value) := by
-    simp [setProp, setFrom, setOnReceiver, stringKey, registry, lookupProp, getState,
+    simp [setProp, setFrom, setOnReceiver, stringKey, registry, lookupProp, proxyLookup, proxyLookupStep, findOnPrototype, getState,
       State.objectCount, findProp, propertyAt, State.objAt, getObj, defineOwn, ownIndexWrite, applyDesc,
       writeObj, World.sealedBy, State.rootWriteViolation, objectProto, modifyObj, Obj.withWrite, defineOwnProps, setOwn, initial, marked, written,
       SharedStackString.initial, emptyObject, receiverObject, StackReadBoundary.overrideObject, bind, pure, lift,
@@ -130,7 +134,7 @@ theorem movedWithReachedReads (stack : String) (genuine : Val → Prop) (left ri
   have putInitial (value : Val) :
     setProp noCall (.obj registry) (.str stack) value (initial W) =
       .ok () (writtenBeforeMark W stack value) := by
-    simp [setProp, setFrom, setOnReceiver, stringKey, registry, lookupProp, getState,
+    simp [setProp, setFrom, setOnReceiver, stringKey, registry, lookupProp, proxyLookup, proxyLookupStep, findOnPrototype, getState,
       State.objectCount, findProp, propertyAt, State.objAt, getObj, defineOwn, ownIndexWrite, applyDesc,
       writeObj, World.sealedBy, State.rootWriteViolation, objectProto, modifyObj, Obj.withWrite, defineOwnProps, setOwn, initial, marked, written,
       writtenBeforeMark, SharedStackString.initial, emptyObject, receiverObject, StackReadBoundary.overrideObject,
@@ -147,13 +151,13 @@ theorem movedWithReachedReads (stack : String) (genuine : Val → Prop) (left ri
   have lookupOne :
     getProp noCall (.obj registry) (.str stack) (written W stack (.num 1)) =
       .ok (.num 1) (written W stack (.num 1)) := by
-    simp [getProp, getPropWith, getFromWith, stringKey, lookupProp, getState,
+    simp [getProp, getPropWith, getFromWith, inspectProxyLookup, getOrdinaryFromWith, stringKey, lookupProp, proxyLookup, proxyLookupStep, findOnPrototype, getState,
       State.objectCount, findProp, propertyAt, State.objAt, registry, bind, pure, written, marked, initial,
       SharedStackString.initial, emptyObject, receiverObject, StackReadBoundary.overrideObject]
   have lookupTwo :
     getProp noCall (.obj registry) (.str stack) (written W stack (.num 2)) =
       .ok (.num 2) (written W stack (.num 2)) := by
-    simp [getProp, getPropWith, getFromWith, stringKey, lookupProp, getState,
+    simp [getProp, getPropWith, getFromWith, inspectProxyLookup, getOrdinaryFromWith, stringKey, lookupProp, proxyLookup, proxyLookupStep, findOnPrototype, getState,
       State.objectCount, findProp, propertyAt, State.objAt, registry, bind, pure, written, marked, initial,
       SharedStackString.initial, emptyObject, receiverObject, StackReadBoundary.overrideObject]
   refine ⟨originalRun, movedRun (.num 1), movedRun (.num 2), lookupOne, lookupTwo, ?_⟩
@@ -251,3 +255,5 @@ theorem ordinaryPrototypeLookalike :
   exact ⟨rfl, rfl⟩
 
 end CoreJS.StackReadComposition
+
+end

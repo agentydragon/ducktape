@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.BindingMoves
-import EsmSplit.CoreJS.OrderPreservingSplit
-import EsmSplit.CoreJS.LinkWorld
+module
+
+public import EsmSplit.CoreJS.BindingMoves
+public import EsmSplit.CoreJS.OrderPreservingSplit
+public import EsmSplit.CoreJS.LinkWorld
+
+@[expose] public section
 
 /-! Construct a dense singleton split with a checked, commuting schedule. -/
 
@@ -18,7 +22,7 @@ def simpleConst : Stmt → Bool
 
 /-- Footprints for the supported constant declarations. The move theorem
 checks their actual syntax and commutation independently of this summary. -/
-private def summarize (source : Program) : EsmSplit.Bundle :=
+def summarize (source : Program) : EsmSplit.Bundle :=
   match source.modules with
   | [m] =>
     m.body.map fun (_, stmt) =>
@@ -127,3 +131,5 @@ theorem checkedMoveSplit_sound {source spec requested} {result : Construction so
   ⟨result.split.sound, result.ordered⟩
 
 end CoreJS.CommutingMoveSplit
+
+end

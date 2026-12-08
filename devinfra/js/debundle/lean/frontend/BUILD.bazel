@@ -1,0 +1,149 @@
+load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_test")
+load("@npm_split_proof//:defs.bzl", "npm_link_all_packages")
+load("//devinfra/lint:linters.bzl", "eslint_test")
+
+npm_link_all_packages(name = "node_modules")
+
+js_library(
+    name = "scope_metadata",
+    srcs = ["scope_metadata.mjs"],
+    visibility = [
+        "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
+        "//devinfra/js/debundle/lean/integration/library_splits:__pkg__",
+        "//devinfra/js/debundle/lean/lowering:__pkg__",
+        "//devinfra/js/debundle/lean/model:__pkg__",
+        "//devinfra/js/debundle/lean/native_js:__pkg__",
+        "//devinfra/js/debundle/lean/translation:__pkg__",
+        "//devinfra/js/debundle/lean/translation/testing:__pkg__",
+    ],
+)
+
+js_library(
+    name = "annotated_estree",
+    srcs = ["annotated_estree.mjs"],
+    visibility = [
+        "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
+        "//devinfra/js/debundle/lean/integration/library_splits:__pkg__",
+        "//devinfra/js/debundle/lean/native_js:__pkg__",
+        "//devinfra/js/debundle/lean/translation:__pkg__",
+        "//devinfra/js/debundle/lean/translation/testing:__pkg__",
+    ],
+    deps = [":scope_metadata"],
+)
+
+js_library(
+    name = "stand_in_summary",
+    srcs = ["stand_in_summary.mjs"],
+    deps = [
+        ":annotated_estree",
+        ":parser",
+        ":scope_metadata",
+    ],
+)
+
+js_test(
+    name = "stand_in_summary_test",
+    data = [":stand_in_summary"],
+    entry_point = "stand_in_summary_test.mjs",
+)
+
+js_binary(
+    name = "module_io",
+    data = [
+        ":annotated_estree",
+        ":node_modules/astring",
+        ":parser",
+        ":print",
+        ":scope_metadata",
+        ":stand_in_summary",
+    ],
+    entry_point = "module_io.mjs",
+    visibility = [
+        "//devinfra/js/debundle/lean:__pkg__",
+        "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
+        "//devinfra/js/debundle/lean/integration/library_splits:__pkg__",
+    ],
+)
+
+js_test(
+    name = "import_binding_readback_test",
+    data = [
+        ":module_io",
+        ":parser",
+    ],
+    entry_point = "import_binding_readback_test.mjs",
+    env = {"MODULE_IO": "$(rootpath :module_io)"},
+)
+
+js_test(
+    name = "annotated_snapshot_test",
+    data = [
+        ":annotated_estree",
+        ":parser",
+        ":scope_metadata",
+    ],
+    entry_point = "annotated_snapshot_test.mjs",
+)
+
+js_binary(
+    name = "dump_ast",
+    data = [":parser"],
+    entry_point = "dump_ast.mjs",
+    visibility = [
+        "//devinfra/js/debundle/lean:__pkg__",
+        "//devinfra/js/debundle/lean/translation:__pkg__",
+    ],
+)
+
+js_library(
+    name = "parser",
+    srcs = ["parser.mjs"],
+    visibility = [
+        "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
+        "//devinfra/js/debundle/lean/integration/library_splits:__pkg__",
+        "//devinfra/js/debundle/lean/lowering:__pkg__",
+        "//devinfra/js/debundle/lean/model:__pkg__",
+        "//devinfra/js/debundle/lean/native_js:__pkg__",
+        "//devinfra/js/debundle/lean/operations:__pkg__",
+        "//devinfra/js/debundle/lean/translation:__pkg__",
+        "//devinfra/js/debundle/lean/translation/testing:__pkg__",
+    ],
+    deps = [
+        ":annotated_estree",
+        ":node_modules/acorn",
+        ":node_modules/astring",
+        ":node_modules/eslint-scope",
+        ":scope_metadata",
+    ],
+)
+
+js_test(
+    name = "parser_dump_test",
+    data = [
+        ":annotated_estree",
+        ":parser",
+        ":scope_metadata",
+    ],
+    entry_point = "parser_dump_test.mjs",
+)
+
+js_library(
+    name = "print",
+    srcs = ["print.mjs"],
+    deps = [
+        ":node_modules/astring",
+        ":parser",
+        ":scope_metadata",
+    ],
+)
+
+js_library(
+    name = "lint_sources",
+    testonly = True,
+    srcs = glob(["*.mjs"]),
+)
+
+eslint_test(
+    name = "eslint_test",
+    srcs = [":lint_sources"],
+)

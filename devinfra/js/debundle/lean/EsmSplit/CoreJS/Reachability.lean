@@ -56,10 +56,13 @@ def PromiseSlot.nodes : PromiseSlot → List HeapNode
   | .pending => []
   | .fulfilled value | .rejected value => value.nodes
 
+def ProxySlots.nodes (p : ProxySlots) : List HeapNode :=
+  [.obj p.target, .obj p.handler]
+
 def Obj.nodes (o : Obj) : List HeapNode :=
   o.proto.toList.map HeapNode.obj ++ o.props.flatMap (fun p => p.2.nodes) ++
     o.code.toList.flatMap Code.nodes ++
-    o.promise.toList.flatMap PromiseSlot.nodes
+    (o.promise.toList.flatMap PromiseSlot.nodes ++ o.proxy.toList.flatMap ProxySlots.nodes)
 
 /-- Test capture cells in place. Opaque hoists often share long capture lists. -/
 def Code.allNodes (code : Code) (p : HeapNode → Bool) : Bool :=
@@ -79,7 +82,8 @@ def Obj.allNodes (o : Obj) (p : HeapNode → Bool) : Bool :=
   o.proto.toList.all (p ∘ HeapNode.obj) &&
     o.props.all (fun prop => prop.2.nodes.all p) &&
     o.code.toList.all (fun code => code.allNodes p) &&
-    o.promise.toList.all (fun slot => slot.nodes.all p)
+    (o.promise.toList.all (fun slot => slot.nodes.all p) &&
+      o.proxy.toList.all (fun proxy => proxy.nodes.all p))
 
 private theorem Obj.allNodes_eq (o : Obj) (p : HeapNode → Bool) :
     o.allNodes p = o.nodes.all p := by
@@ -285,7 +289,8 @@ private theorem Obj.allNodes_split (o : Obj) (p : HeapNode → Bool) :
   generalize o.proto.toList.all (p ∘ HeapNode.obj) = a
   generalize (o.props.all fun prop => prop.2.nodes.all p) = b
   generalize (o.code.toList.all fun code => code.allNodes p) = c
-  generalize (o.promise.toList.all fun slot => slot.nodes.all p) = d
+  generalize ((o.promise.toList.all fun slot => slot.nodes.all p) &&
+    (o.proxy.toList.all fun proxy => proxy.nodes.all p)) = d
   cases a <;> cases b <;> cases c <;> cases d <;> rfl
 
 private theorem Obj.code_allNodes {o : Obj} {p : HeapNode → Bool} {cells : List (Option Addr)}

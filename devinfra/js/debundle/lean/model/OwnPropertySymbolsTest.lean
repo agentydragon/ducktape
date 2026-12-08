@@ -1,5 +1,9 @@
+module
+
 import EsmSplit.CoreJS.ECMAScriptPremises
 import EsmSplit.CoreJS.Eval
+
+public section
 
 open CoreJS
 
@@ -59,3 +63,5 @@ private def checkPrimitiveInputs : IO Unit := do
 def main : IO Unit := do
   checkOwnSymbols
   checkPrimitiveInputs
+
+end

@@ -8,7 +8,7 @@ fixture="$PWD/$p/operations/fixtures/simple_move"
 bb run "//$p:operations" -- "$fixture/entry.mjs" "$fixture/operation.json" "$PWD/split-output"
 ```
 
-The CLI can resolve an authored selector spec in Lean with `--spec-config` and `--modules-root`, or take the selector resolver's ownership export with `--placements`. See [Moves from resolved selector ownership](operations/README.md#moves-from-resolved-selector-ownership).
+The CLI resolves authored selector specs in Lean with `--spec-config` and `--modules-root`. See [Moves from authored selector ownership](operations/README.md#moves-from-authored-selector-ownership).
 
 After printing, the CLI reparses the staged output and checks that it lowers to the program Lean constructed. The guarantee is about the CoreJS model of JavaScript. It relies on the parser, scope annotations, lowering and the model's fidelity. [Uncaught exceptions](operations/README.md#uncaught-exceptions) states the guarantee. [Host promises](operations/README.md#host-promises) lists the optional host promises. The [import guarantees specification](docs/import_guarantees.md) covers external clients and deployment.
 
@@ -18,11 +18,12 @@ Next work: [operations PLAN](operations/PLAN.md). Contract and acceptance: [SPEC
 
 | Path                                                                        | What                                                                                                      |
 | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| [`operations/Operations/`](operations/Operations/)                          | The CLI in Lean: operation log, moves, renames, resolver placements                                       |
+| [`operations/Operations/`](operations/Operations/)                          | The CLI in Lean: operation log, authored selectors, moves and renames                                     |
 | [`operations/`](operations/)                                                | CLI docs, plan, JavaScript tests and fixtures                                                             |
 | [`EsmSplit/CoreJS/`](EsmSplit/CoreJS/)                                      | CoreJS: the JavaScript model, its linker and evaluator, and the schedule proofs the CLI checks moves with |
 | [`EsmSplit/ESTree/`](EsmSplit/ESTree/), [`native_js/`](native_js/README.md) | Typed ESTree and the Lean JavaScript parser                                                               |
-| [`translation/`](translation/README.md)                                     | Node/Acorn frontend (used by `operations_with_node`) and the translation validator                        |
+| [`frontend/`](frontend/README.md)                                           | Node/Acorn parser, scope annotations, printer and readback for `operations_with_node`                     |
+| [`translation/`](translation/README.md)                                     | Translation validator and its experiments                                                                 |
 | [`model/`](model/README.md)                                                 | Differential tests of CoreJS against Node                                                                 |
 | [`integration/`](integration/)                                              | Excalidraw and public-library splits                                                                      |
 

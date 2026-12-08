@@ -280,6 +280,7 @@ def primName : String → Except String Prim
   | "log" => pure .log
   | "valueTypeof" => pure .valueTypeof
   | "isConcatSpreadable" => pure .isConcatSpreadable
+  | "defineProperties" => pure .defineProperties
   | "defineProperty" => pure .defineProperty
   | "getOwnPropertyDescriptor" => pure .getOwnPropertyDescriptor
   | "create" => pure .create

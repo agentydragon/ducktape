@@ -4,6 +4,7 @@ import { copyFileSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
+import { ecmascriptPromises, reportedHostPromises } from "./host_promise_expectations.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "host_profile");
 const entry = path.join(fixture, "entry.mjs");
@@ -30,27 +31,13 @@ test("the fixture logs the prologue and reads Math.PI and Math.E", () => {
   });
 });
 
-const bundle = [
-  { id: "ecmascript", impliedBy: null },
-  { id: "unreplaced-Math", impliedBy: "ecmascript" },
-  { id: "unreplaced-Symbol", impliedBy: "ecmascript" },
-  { id: "Object.defineProperty", impliedBy: "ecmascript" },
-  { id: "unreplaced-Map", impliedBy: "ecmascript" },
-  { id: "unreplaced-Set", impliedBy: "ecmascript" },
-  { id: "unreplaced-WeakMap", impliedBy: "ecmascript" },
-  { id: "unreplaced-WeakSet", impliedBy: "ecmascript" },
-];
-
-/** `hostPromises` without the promise texts. */
-function promises(verdict) {
-  return verdict.hostPromises?.map(({ id, impliedBy }) => ({ id, impliedBy }));
-}
-
 for (const [kind, unit, target] of [
   ["const", 1, "angle.mjs"],
   ["var", 3, "half.mjs"],
 ]) {
-  for (const [how, flags, expected] of [["the ecmascript promise", ["--host-promise", "ecmascript"], bundle]]) {
+  for (const [how, flags, expected] of [
+    ["the ecmascript promise", ["--host-promise", "ecmascript"], ecmascriptPromises],
+  ]) {
     test(`a ${kind} Math.PI read moves ahead of the prologue only under ${how}`, () => {
       const operations = operationsFile(unit, target);
       // The read may throw where earlier code replaced the global `Math`, suppressing the prologue's output.
@@ -64,9 +51,9 @@ for (const [kind, unit, target] of [
       assert.equal(refused.verdict.hostPromises, undefined);
       assert.equal(existsSync(refused.out), false);
 
-      const { verdict, out } = run(flags, operations, 0);
+      const { verdict, out } = run(["--placement-only", ...flags], operations, 0);
       assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", target].toSorted());
-      assert.deepEqual(promises(verdict), expected);
+      assert.deepEqual(reportedHostPromises(verdict), expected);
       copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
       assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
     });
@@ -76,7 +63,7 @@ for (const [kind, unit, target] of [
 test("ecmascript offers no Math.E read", () => {
   const { verdict } = run(["--host-promise", "ecmascript"], operationsFile(2, "e.mjs"), 1);
   assert.match(verdict.reason, /unit 2 may throw ahead of units it follows in the source/);
-  assert.deepEqual(promises(verdict), bundle);
+  assert.deepEqual(reportedHostPromises(verdict), ecmascriptPromises);
 });
 
 for (const [name, flags, reason] of [

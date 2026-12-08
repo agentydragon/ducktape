@@ -333,6 +333,11 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
     split
     · exact reachFrame_constructRegExp regexpRoot (fun o hs => reachFrame_alloc o hs outside) args
     split
+    · apply reachFrame_objectCreate args _ outside
+      cases args with
+      | nil => simp [SafeVal, Val.nodes]
+      | cons a rest => exact safe a (by simp)
+    split
     · apply reachFrame_objectFreeze away
       cases args with
       | nil => simp [SafeVal, Val.nodes]

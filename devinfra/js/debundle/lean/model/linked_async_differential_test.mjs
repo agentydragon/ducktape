@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { acorn, dump } from "../translation/parser.mjs";
+import { acorn, dump } from "../frontend/parser.mjs";
 import {
   afterCaller,
   afterFirst,

@@ -4,7 +4,7 @@ What `//devinfra/js/debundle/lean:operations` guarantees for an accepted run. Be
 
 ## Target
 
-Input: the chunks of one captured deployment and a log of operations (moves, batches, renames), written by hand or converted from the selector resolver's ownership export. Output: readable JavaScript modules at the paths the operations name. A reviewer can start at an output such as `settings/store.js`, find the source units it owns, and see which check admitted each changed binding or evaluation boundary.
+Input: the chunks of one captured deployment and either a log of operations (moves, batches, renames) or an authored selector spec resolved against those chunks. Output: readable JavaScript modules at the paths the operations name. A reviewer can start at an output such as `settings/store.js`, find the source units it owns, and see which check admitted each changed binding or evaluation boundary.
 
 The deployment also defines which public entry URLs clients may use, how their imports resolve, and which loader or host assumptions the claim needs. If a client can request another chunk after startup, the target covers that request's observable behavior within the declared contract. That needs evidence beyond equality of the two initialization runs. [Public clients and deployment realization](docs/import_guarantees.md). Deployment-level evidence not yet met: [operations PLAN § Deployment-level evidence](operations/PLAN.md#deployment-level-evidence).
 
@@ -14,7 +14,9 @@ Target for both the Operations CLI and the Bazel action: exit zero and publish t
 
 A prefix ending at an unmodeled operation is useful as a diagnostic, but is **insufficient for success**. Even `all-outcomes` can relate two identical `unknown` results. An exhausted bound or a declined host request supplies no evidence about what follows. For a contract that promises normal startup in one deployment, establish a normal source ending in that modeled deployment and use preservation to prove the same ending and state for the published candidate. For a claim over a class of worlds or client calls, discharge the obligation over that class; one successful replay does not suffice. A modeled JavaScript exception can be a specified observable outcome; it cannot witness a promise of normal startup.
 
-**Migration status:** the ordinary CLI still accepts the [levels below](#acceptance), and the materialization action still publishes those acceptances. Until the [publication gates](operations/PLAN.md#publication-gates) are in place, read their success as placement acceptance, not as the target guarantee.
+**Default publication gate.** The CLI requires `all-outcomes` for the final layout and a typed witness that the original entry returns normally in a modeled world satisfying the selected host premises. Exact equivalence transfers that execution, including its final state, to the candidate. The stock CLI executes the static dependency graph in the reference world. A deployment runner can supply its own admitted world and execution witness. An unsupported operation, an uncaught throw, exhausted fuel, a wall-clock timeout or missing host evidence prevents certification. File-output mode also reparses the emitted tree before publication. The verdict records the mode, final proof strength and successful startup certificate.
+
+`--placement-only` explicitly requests the exploratory contract described below. It can publish a placement preview with a weaker guarantee or an incomplete reference execution. The Bazel rule defaults to certified publication. [Publication gates](operations/PLAN.md#publication-gates)
 
 ### Contiguous modules are not a requirement
 

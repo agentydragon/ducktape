@@ -24,7 +24,7 @@ for (const name of process.env.FIXTURES.split(",")) {
   const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "writable-intrinsic-")), "split");
   const cli = spawnSync(
     process.env.OPERATIONS,
-    ["--host-promise", "ecmascript", entry, path.join(fixture, "operations.json"), out],
+    ["--placement-only", "--host-promise", "ecmascript", entry, path.join(fixture, "operations.json"), out],
     { encoding: "utf8" }
   );
   const verdict = JSON.parse(cli.stdout);

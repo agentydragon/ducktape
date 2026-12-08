@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { dump } from "../translation/parser.mjs";
+import { dump } from "../frontend/parser.mjs";
 import { first, second, last, payload, trace } from "./linked_async_method_fixture.mjs";
 
 function model(source) {

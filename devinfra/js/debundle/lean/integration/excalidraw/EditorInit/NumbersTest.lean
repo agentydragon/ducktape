@@ -1,4 +1,8 @@
+module
+
 import EditorInit.Numbers
+
+public section
 
 open CoreJS EditorInit
 
@@ -21,3 +25,5 @@ def main : IO Unit := do
   for args in [[], [.num 0], [.num 1], [.num (-1)], [.num 2147483648],
       [.num 4294967297], [.str "4"], [.num 0.75], [.num Num.nan]] do
     result "%Math.clz32%" args
+
+end

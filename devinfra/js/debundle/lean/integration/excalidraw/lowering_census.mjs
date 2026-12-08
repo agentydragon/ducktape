@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { dump } from "../../translation/parser.mjs";
-import { topLevelStatements } from "../../translation/scope_metadata.mjs";
+import { dump } from "../../frontend/parser.mjs";
+import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
 
 const tmp = process.env.TEST_TMPDIR;
 const out = process.env.TEST_UNDECLARED_OUTPUTS_DIR;

@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.ExportRows
-import CoreJSResearch.TerminalEntryNames
+module
+
+public import EsmSplit.CoreJS.ExportRows
+public import CoreJSResearch.TerminalEntryNames
+
+@[expose] public section
 
 /-! Ordered entry export tables for a terminal metadata row. Cell
 existence and equality must be proved from the source and actual split scopes;
@@ -48,3 +52,5 @@ theorem exact_exports {ss : List Stmt} {B : EsmSplit.Bundle} {P : EsmSplit.Plan}
     simpa [emptyNames] using ExportRows.exact_entry_exports matched selected glue
 
 end CoreJS.TerminalEntryTable
+
+end

@@ -1,8 +1,12 @@
-import EsmSplit.Effects.Domain
-import EsmSplit.Intrinsics
-import EsmSplit.Lower
-import Std.Data.HashMap
-import Std.Data.HashSet
+module
+
+public import EsmSplit.Effects.Domain
+public import EsmSplit.Intrinsics
+public import EsmSplit.Lower
+public import Std.Data.HashMap
+public import Std.Data.HashSet
+
+public section
 
 /-!
 # What each top-level statement does, found by running the bundle abstractly
@@ -2557,3 +2561,5 @@ def premiseLines (prem : Premises) (r : Result) : List String :=
   ++ [s!"  {r.objects} abstract objects; {r.gaveUp} units out of budget"]
 
 end Effects
+
+end

@@ -232,6 +232,7 @@ lean_library(
 lean_library(
     name = "estree_output_check",
     srcs = ["EsmSplit/ESTree/OutputCheck.lean"],
+    module_system = True,
     deps = [
         ":estree_class_self",
         ":estree_map",
@@ -244,6 +245,7 @@ lean_library(
 lean_library(
     name = "estree_initializer_source",
     srcs = ["EsmSplit/ESTree/InitializerSource.lean"],
+    module_system = True,
     deps = [
         ":estree_emit",
         ":estree_output_check",
@@ -254,6 +256,7 @@ lean_library(
 executable_test(
     name = "estree_initializer_source_test",
     src = "InitializerSourceTest.lean",
+    module_system = True,
     deps = [
         ":estree_initializer_source",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -263,12 +266,14 @@ executable_test(
 lean_library(
     name = "estree_print",
     srcs = ["EsmSplit/ESTree/Print.lean"],
+    module_system = True,
     deps = [":estree_output_check"],
 )
 
 executable_test(
     name = "estree_output_check_test",
     src = "ESTreeOutputCheckTest.lean",
+    module_system = True,
     deps = [
         ":estree_map",
         ":estree_output_check",
@@ -325,6 +330,7 @@ lean_library(
 lean_library(
     name = "intrinsic_members",
     srcs = ["EsmSplit/IntrinsicMembers.lean"],
+    module_system = True,
     visibility = ["//devinfra/js/debundle/lean/mutants:__subpackages__"],
 )
 
@@ -342,6 +348,7 @@ lean_library(
 lean_library(
     name = "intrinsics",
     srcs = ["EsmSplit/Intrinsics.lean"],
+    module_system = True,
     visibility = ["//devinfra/js/debundle/lean/mutants:__subpackages__"],
     deps = [":intrinsic_members"],
 )
@@ -349,6 +356,7 @@ lean_library(
 lean_library(
     name = "effects",
     srcs = ["EsmSplit/Effects.lean"],
+    module_system = True,
     visibility = ["//devinfra/js/debundle/lean/mutants:__subpackages__"],
     deps = [
         ":effects_domain",
@@ -360,6 +368,7 @@ lean_library(
 lean_library(
     name = "analysis_inventory_modules",
     srcs = ["AnalysisInventory.lean"],
+    module_system = True,
     visibility = ["//visibility:private"],
     deps = [
         ":effects",
@@ -518,6 +527,7 @@ lean_library(
 lean_library(
     name = "corejs_dynamic_imports",
     srcs = ["EsmSplit/CoreJS/DynamicImports.lean"],
+    module_system = True,
     deps = [":corejs_module_location"],
 )
 
@@ -562,6 +572,7 @@ lean_library(
 lean_library(
     name = "corejs_structural_refusal",
     srcs = ["EsmSplit/CoreJS/StructuralRefusal.lean"],
+    module_system = True,
     deps = [
         ":corejs_host_promise",
         ":corejs_reachability",
@@ -741,6 +752,7 @@ lean_library(
 lean_library(
     name = "corejs_linked_deployment",
     srcs = ["EsmSplit/CoreJS/LinkedDeployment.lean"],
+    module_system = True,
     deps = [
         ":corejs_dynamic_imports",
         ":corejs_native_record",
@@ -893,6 +905,7 @@ lean_library(
 lean_library(
     name = "corejs_stable_intrinsic",
     srcs = ["EsmSplit/CoreJS/StableIntrinsic.lean"],
+    module_system = True,
     deps = [":corejs_stable_intrinsic_descriptor"],
 )
 
@@ -913,12 +926,14 @@ lean_library(
 lean_library(
     name = "corejs_window_premises",
     srcs = ["EsmSplit/CoreJS/WindowPremises.lean"],
+    module_system = True,
     deps = [":corejs_ecmascript_premises"],
 )
 
 lean_library(
     name = "corejs_host_promise",
     srcs = ["EsmSplit/CoreJS/HostPromise.lean"],
+    module_system = True,
     deps = [
         ":corejs_ecmascript_premises",
         ":corejs_stable_intrinsic",
@@ -930,6 +945,7 @@ lean_library(
 executable_test(
     name = "corejs_host_promise_test",
     src = "EsmSplit/CoreJS/HostPromiseTest.lean",
+    module_system = True,
     deps = [":corejs_host_promise"],
 )
 
@@ -987,6 +1003,7 @@ lean_library(
 lean_library(
     name = "corejs_set_constructor_frame",
     srcs = ["EsmSplit/CoreJS/SetConstructorFrame.lean"],
+    module_system = True,
     deps = [
         ":corejs_frame",
         ":corejs_host_promise",
@@ -1033,6 +1050,7 @@ lean_library(
 lean_library(
     name = "corejs_class_initializer",
     srcs = ["EsmSplit/CoreJS/ClassInitializer.lean"],
+    module_system = True,
     deps = [
         ":corejs_host_promise",
         ":corejs_ready_completion",
@@ -1042,6 +1060,7 @@ lean_library(
 lean_library(
     name = "corejs_allocating_initializer",
     srcs = ["EsmSplit/CoreJS/AllocatingInitializer.lean"],
+    module_system = True,
     deps = [
         ":corejs_host_promise",
         ":corejs_ready_completion",
@@ -1197,6 +1216,7 @@ lean_library(
 lean_library(
     name = "corejs_request_dispatch",
     srcs = ["EsmSplit/CoreJS/Request/Dispatch.lean"],
+    module_system = True,
     deps = [
         ":corejs_expression_frame",
         ":corejs_invocation_frame",
@@ -1208,6 +1228,7 @@ lean_library(
 lean_library(
     name = "corejs_statement_frame",
     srcs = ["EsmSplit/CoreJS/StatementFrame.lean"],
+    module_system = True,
     deps = [
         ":corejs_iterator_frame",
         ":corejs_object_frame",
@@ -1217,6 +1238,7 @@ lean_library(
 lean_library(
     name = "corejs_opaque_closure_frame",
     srcs = ["EsmSplit/CoreJS/OpaqueClosureFrame.lean"],
+    module_system = True,
     deps = [
         ":corejs_invocation_frame",
         ":corejs_request_allocation",
@@ -1227,6 +1249,7 @@ lean_library(
 lean_library(
     name = "corejs_evaluator_frame",
     srcs = ["EsmSplit/CoreJS/EvaluatorFrame.lean"],
+    module_system = True,
     deps = [
         ":corejs_expression_frame",
         ":corejs_iterator_frame",
@@ -1239,6 +1262,7 @@ lean_library(
 lean_library(
     name = "corejs_read_argument_frame",
     srcs = ["EsmSplit/CoreJS/ReadArgumentFrame.lean"],
+    module_system = True,
     deps = [
         ":corejs_evaluator_frame",
         ":corejs_opaque_frame",
@@ -1363,6 +1387,7 @@ executable_test(
 lean_library(
     name = "corejs_class_binding_access",
     srcs = ["EsmSplit/CoreJS/ClassBindingAccess.lean"],
+    module_system = True,
     deps = [
         ":corejs_object_frame",
         ":corejs_read_argument_frame",
@@ -1541,6 +1566,7 @@ lean_library(
 lean_library(
     name = "estree_emit",
     srcs = ["EsmSplit/ESTreeEmit.lean"],
+    module_system = True,
     deps = [
         ":corejs_module_input",
         ":corejs_syntax",
@@ -1555,6 +1581,7 @@ lean_library(
 lean_library(
     name = "module_files",
     srcs = ["EsmSplit/ModuleFiles.lean"],
+    module_system = True,
     deps = [
         ":estree_decode",
         ":estree_encode",
@@ -1581,6 +1608,7 @@ lean_library(
 executable_test(
     name = "corejs_projected_order_test",
     src = "ProjectedOrderTest.lean",
+    module_system = True,
     deps = [
         ":corejs_projected_order",
         ":split",
@@ -1614,6 +1642,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_sparse_projected_order",
     srcs = ["EsmSplit/CoreJS/SparseProjectedOrder.lean"],
+    module_system = True,
     deps = [":corejs_plan_placement"],
 )
 
@@ -1733,6 +1762,7 @@ lean_library(
 executable_test(
     name = "ordered_region_test",
     src = "OrderedRegionTest.lean",
+    module_system = True,
     deps = [
         ":corejs_state_match",
         ":ordered_region",
@@ -1772,6 +1802,7 @@ lean_proof_test(
 lean_library(
     name = "hoisted_function_link",
     srcs = ["EsmSplit/CoreJS/HoistedFunctionLink.lean"],
+    module_system = True,
     deps = [
         ":corejs_link_world",
         ":corejs_linked_behavior",
@@ -1808,6 +1839,7 @@ lean_library(
 executable_test(
     name = "corejs_plan_placement_test",
     src = "PlanPlacementTest.lean",
+    module_system = True,
     deps = [":corejs_plan_placement"],
 )
 
@@ -1850,6 +1882,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_commuting_move_split",
     srcs = ["EsmSplit/CoreJS/CommutingMoveSplit.lean"],
+    module_system = True,
     deps = [
         ":corejs_binding_moves",
         ":corejs_link_world",
@@ -1860,6 +1893,7 @@ lean_library(
 executable_test(
     name = "commuting_move_split_test",
     src = "CommutingMoveSplitTest.lean",
+    module_system = True,
     deps = [
         ":corejs_commuting_move_split",
     ],
@@ -1938,6 +1972,7 @@ lean_binary(
 executable_test(
     name = "stand_in_test",
     src = "StandInTest.lean",
+    module_system = True,
     deps = [
         ":corejs_stand_in",
         ":estree_stand_in_summary",
@@ -2490,7 +2525,7 @@ lean_proof_test(
         "CoreJS.Access.put",
         "CoreJS.Access.assign",
         "CoreJS.reachFrame_alloc",
-        "CoreJS.reachFrame_create",
+        "CoreJS.reachFrame_objectCreate",
         "CoreJS.perform_newObject",
         "CoreJS.perform_newFunction",
         "CoreJS.perform_bindingOrKeys",
@@ -2638,6 +2673,7 @@ lean_library(
     name = "custom_move_example_modules",
     testonly = True,
     srcs = ["CustomMoveExample.lean"],
+    module_system = True,
     visibility = ["//visibility:private"],
     deps = [":corejs_move"],
 )
@@ -2686,6 +2722,7 @@ lean_library(
 executable_test(
     name = "local_export_unit_test",
     src = "LocalExportUnitTest.lean",
+    module_system = True,
     deps = [
         ":local_export_unit",
         ":split",
@@ -2708,6 +2745,7 @@ lean_proof_test(
 executable_test(
     name = "corejs_terminal_source_test",
     src = "TerminalSourceTest.lean",
+    module_system = True,
     deps = [
         ":corejs_interior_export_names",
         "//devinfra/js/debundle/lean/x/corejs_research:corejs_terminal_source",
@@ -2724,6 +2762,7 @@ lean_library(
 executable_test(
     name = "metadata_imports_test",
     src = "MetadataImportsTest.lean",
+    module_system = True,
     deps = [
         ":metadata_imports",
         ":split",
@@ -2741,6 +2780,7 @@ lean_proof_test(
 executable_test(
     name = "corejs_terminal_entry_names_test",
     src = "TerminalEntryNamesTest.lean",
+    module_system = True,
     deps = [
         ":split",
         "//devinfra/js/debundle/lean/x/corejs_research:corejs_terminal_entry_names",
@@ -2750,12 +2790,14 @@ executable_test(
 executable_test(
     name = "corejs_terminal_footprints_test",
     src = "TerminalFootprintsTest.lean",
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean/x/corejs_research:corejs_terminal_footprints"],
 )
 
 lean_library(
     name = "exact_literal_move",
     srcs = ["EsmSplit/CoreJS/ExactLiteralMove.lean"],
+    module_system = True,
     deps = [
         ":corejs_binding_moves",
         ":corejs_linked_behavior",
@@ -2763,10 +2805,20 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "exact_literal_move_fixture",
+    testonly = True,
+    srcs = ["EsmSplit/CoreJS/ExactLiteralMoveFixture.lean"],
+    deps = [":exact_literal_move"],
+)
+
 lean_proof_test(
     name = "exact_literal_move_axioms_test",
     allow_empty = True,
-    modules = ["EsmSplit.CoreJS.ExactLiteralMove"],
+    modules = [
+        "EsmSplit.CoreJS.ExactLiteralMove",
+        "EsmSplit.CoreJS.ExactLiteralMoveFixture",
+    ],
     required_theorems = [
         "CoreJS.ExactLiteralMove.literal_closed",
         "CoreJS.ExactLiteralMove.eval_logical_literal",
@@ -2798,12 +2850,16 @@ lean_proof_test(
         "CoreJS.ExactLiteralMove.AuthoredFixture.authoredAllOutcomes",
         "CoreJS.ExactLiteralMove.AuthoredFixture.sameExports",
     ],
-    deps = [":exact_literal_move"],
+    deps = [
+        ":exact_literal_move",
+        ":exact_literal_move_fixture",
+    ],
 )
 
 lean_library(
     name = "literal_swap_check",
     srcs = ["EsmSplit/CoreJS/LiteralSwapCheck.lean"],
+    module_system = True,
     deps = [":exact_literal_move"],
 )
 
@@ -2872,6 +2928,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_interior_export_names",
     srcs = ["EsmSplit/CoreJS/InteriorExportNames.lean"],
+    module_system = True,
     deps = [
         ":corejs_declaring_owner",
         ":corejs_export_rows",
@@ -2914,6 +2971,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_interior_plan_exports",
     srcs = ["EsmSplit/CoreJS/InteriorPlanExports.lean"],
+    module_system = True,
     deps = [
         ":corejs_indexed_plan_cells",
         ":corejs_interior_export_names",
@@ -2935,6 +2993,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_indexed_constructor_cells",
     srcs = ["EsmSplit/CoreJS/IndexedConstructorCells.lean"],
+    module_system = True,
     deps = [
         ":corejs_interior_plan_exports",
         ":corejs_sparse_projected_order",
@@ -2955,6 +3014,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_indexed_allocated_cells",
     srcs = ["EsmSplit/CoreJS/IndexedAllocatedCells.lean"],
+    module_system = True,
     deps = [":corejs_indexed_constructor_cells"],
 )
 
@@ -2975,6 +3035,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_indexed_entry_link",
     srcs = ["EsmSplit/CoreJS/IndexedEntryLink.lean"],
+    module_system = True,
     deps = [
         ":corejs_entry_exports",
         ":corejs_indexed_allocated_cells",
@@ -3020,6 +3081,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_indexed_units_agree",
     srcs = ["EsmSplit/CoreJS/IndexedUnitsAgree.lean"],
+    module_system = True,
     deps = [":corejs_indexed_entry_link"],
 )
 
@@ -3042,6 +3104,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_indexed_sorted_scopes",
     srcs = ["EsmSplit/CoreJS/IndexedSortedScopes.lean"],
+    module_system = True,
     deps = [
         ":corejs_indexed_units_agree",
         ":ordered_region",
@@ -3115,6 +3178,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_indexed_input_checks",
     srcs = ["EsmSplit/CoreJS/IndexedInputChecks.lean"],
+    module_system = True,
     deps = [":corejs_indexed_units_agree"],
 )
 
@@ -3221,6 +3285,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_export_rows_link",
     srcs = ["EsmSplit/CoreJS/ExportRowsLink.lean"],
+    module_system = True,
     deps = [
         ":corejs_export_rows",
         ":corejs_indexed_entry_link",
@@ -3361,6 +3426,7 @@ test_runner(
 executable_test(
     name = "call_turn_test",
     src = "CallTurnTest.lean",
+    module_system = True,
     deps = [
         ":corejs_state_match",
         "//devinfra/js/debundle/lean/x/corejs_research:corejs_property_turn",

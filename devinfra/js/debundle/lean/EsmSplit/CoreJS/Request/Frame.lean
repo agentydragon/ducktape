@@ -346,15 +346,22 @@ theorem reachFrame_getObj {r R cells A} (away : Away r R A) {a : Addr} (ha : A (
     have har : a.region ≠ r := away.region _ ha
     have same : (s.put r H C).objAt a = s.objAt a := by rw [State.objAt_put, ite_eq_right har]
     simp only [getObj, same]
-    cases s.objAt a <;> rfl
+    cases s.objAt a with
+    | none => rfl
+    | some o => cases h : o.proxy <;> simp [h, unknown, Res.put]
   · intro s _ _
     simp only [getObj]
-    cases s.objAt a <;> exact Preserves.refl r R s
+    cases s.objAt a with
+    | none => exact Preserves.refl r R s
+    | some o => cases h : o.proxy <;> simpa [h, unknown, Res.Preserves] using Preserves.refl r R s
   · intro s hs _
     simp only [getObj]
     cases ho : s.objAt a with
     | none => exact hs
-    | some o => exact ⟨fun n hn => hs.closed _ _ ha (.obj ho hn), hs⟩
+    | some o =>
+      cases h : o.proxy
+      · simpa [h, Res.Accessible] using And.intro (fun n hn => hs.closed _ _ ha (.obj ho hn)) hs
+      · simpa [h, unknown, Res.Accessible] using hs
 
 private theorem modifyObj_replace {r} (a : Addr) (ha : a.region ≠ r) (f : Obj → Obj)
     (s : State W) (H : Array Obj) (C : Array Binding) :
@@ -370,41 +377,41 @@ private theorem objAt_modified (s : State W) (a : Addr) (f : Obj → Obj) :
   cases s.heap[a.region]? <;> simp [Array.getElem?_modify]
 
 private theorem modifyObj_preserves {r R} (a : Addr) (ha : a.region ≠ r) (f : Obj → Obj)
-    (s : State W) (props : a.region ≠ s.region → W.sealedBy a ≠ none → ∀ o, (f o).props = o.props)
+    (s : State W) (props : a.region ≠ s.region → W.sealedBy a ≠ none → ∀ o, (f o).propertySnapshot = o.propertySnapshot)
     (root : a = objectProto → s.region ≠ 0 → ∀ key promise o, (key, promise) ∈ W.absentRootKeys →
-      s.objAt a = some o → o.proto = none → o.integerView = none → o.props.lookup key = none →
-      (f o).proto = none ∧ (f o).integerView = none ∧ (f o).props.lookup key = none) :
+      s.objAt a = some o → o.proto = none → o.integerView = none → o.proxy = none → o.props.lookup key = none →
+      (f o).proto = none ∧ (f o).integerView = none ∧ (f o).proxy = none ∧ (f o).props.lookup key = none) :
     (modifyObj a f s).Preserves r R s := by
   refine ⟨by simp [Array.getElem?_modify, ha], rfl, (fun _ _ => rfl), rfl, (fun _ h => h), ?_, ?_,
     fun _ h => h, ⟨by simp, rfl⟩⟩
   · intro b outside isSealed
     by_cases same : b = a
     · subst b
-      change (({ s with heap := _ } : State W).objAt a).map Obj.props = _
+      change (({ s with heap := _ } : State W).objAt a).map Obj.propertySnapshot = _
       rw [objAt_modified]
       cases h : s.objAt a with
       | none => rfl
       | some o => simp [props outside isSealed o]
-    · change (({ s with heap := _ } : State W).objAt b).map Obj.props = _
+    · change (({ s with heap := _ } : State W).objAt b).map Obj.propertySnapshot = _
       rw [objAt_modify _ _ _ _ same]
-  · intro active key promise offered ⟨o, found, proto, noView, absent⟩
+  · intro active key promise offered ⟨o, found, proto, noView, noProxy, absent⟩
     by_cases same : a = objectProto
     · subst a
-      refine ⟨f o, ?_, root rfl active key promise o offered found proto noView absent⟩
+      refine ⟨f o, ?_, root rfl active key promise o offered found proto noView noProxy absent⟩
       change ({ s with heap := _ } : State W).objAt objectProto = _
       rw [objAt_modified, found]
       rfl
-    · refine ⟨o, ?_, proto, noView, absent⟩
+    · refine ⟨o, ?_, proto, noView, noProxy, absent⟩
       change ({ s with heap := _ } : State W).objAt objectProto = _
       rw [objAt_modify _ _ _ _ (Ne.symm same), found]
 
 theorem frames_modifyObj {r R} (a : Addr) (ha : a.region ≠ r) (f : Obj → Obj)
-    (props : W.sealedBy a ≠ none → ∀ o, (f o).props = o.props)
-    (root : a = objectProto → ∀ o, (f o).proto = o.proto ∧ (f o).integerView = o.integerView ∧ (f o).props = o.props) :
+    (props : W.sealedBy a ≠ none → ∀ o, (f o).propertySnapshot = o.propertySnapshot)
+    (root : a = objectProto → ∀ o, (f o).proto = o.proto ∧ (f o).integerView = o.integerView ∧ (f o).proxy = o.proxy ∧ (f o).props = o.props) :
     Frames r R (modifyObj a f : M W Unit) :=
   ⟨fun s H C _ => modifyObj_replace a ha f s H C,
-    fun s _ => modifyObj_preserves a ha f s (fun _ => props) fun eq _ _ _ o _ _ hp hi hk =>
-      ⟨(root eq o).1.trans hp, (root eq o).2.1.trans hi, by rw [(root eq o).2.2, hk]⟩⟩
+    fun s _ => modifyObj_preserves a ha f s (fun _ => props) fun eq _ _ _ o _ _ hp hi hx hk =>
+      ⟨(root eq o).1.trans hp, (root eq o).2.1.trans hi, (root eq o).2.2.1.trans hx, by rw [(root eq o).2.2.2, hk]⟩⟩
 
 private theorem frames_initializeObj {r R} (a : Addr) (ha : a.region ≠ r) (f : Obj → Obj) :
     Frames r R (initializeObj a f : M W Unit) := by
@@ -449,8 +456,8 @@ private theorem modifyObj_accessible {cells A} {s : State W} (hs : Access cells 
 /-- Raw bookkeeping updates preserve every sealed descriptor. -/
 theorem reachFrame_modifyObj {r R cells A} (away : Away r R A) (a : Addr) (ha : A (.obj a))
     (f : Obj → Obj) (edges : ∀ o n, n ∈ (f o).nodes → n ∈ o.nodes ∨ A n)
-    (props : W.sealedBy a ≠ none → ∀ o, (f o).props = o.props)
-    (root : a = objectProto → ∀ o, (f o).proto = o.proto ∧ (f o).integerView = o.integerView ∧ (f o).props = o.props) :
+    (props : W.sealedBy a ≠ none → ∀ o, (f o).propertySnapshot = o.propertySnapshot)
+    (root : a = objectProto → ∀ o, (f o).proto = o.proto ∧ (f o).integerView = o.integerView ∧ (f o).proxy = o.proxy ∧ (f o).props = o.props) :
     ReachFrame G r R cells A (fun _ => True) (modifyObj a f : M W Unit) :=
   ReachFrame.of_frames (frames_modifyObj a (away.region _ ha) f props root) fun _ hs _ =>
     modifyObj_accessible hs a f edges
@@ -485,7 +492,7 @@ theorem frames_writeObj {r R} (a : Addr) (ha : a.region ≠ r) (f : Obj → Obj)
       | none =>
         simp only [writeObj, hs, Option.orElse, allows]
         refine modifyObj_preserves a ha (Obj.withWrite f) s (fun _ h => (h hs).elim) ?_
-        rintro rfl _ key promise o offered found _ _ _
+        rintro rfl _ key promise o offered found _ _ _ _
         simpa using State.rootWriteViolation_sound found offered allows
 
 theorem reachFrame_writeObj {r R cells A} (away : Away r R A) (a : Addr) (ha : A (.obj a))

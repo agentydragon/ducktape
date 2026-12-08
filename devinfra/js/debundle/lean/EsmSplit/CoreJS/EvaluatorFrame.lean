@@ -1,8 +1,12 @@
-import EsmSplit.CoreJS.ExpressionFrame
-import EsmSplit.CoreJS.IteratorFrame
-import EsmSplit.CoreJS.ObjectFrame
-import EsmSplit.CoreJS.OpaqueClosureFrame
-import EsmSplit.CoreJS.Request.Dispatch
+module
+
+public import EsmSplit.CoreJS.ExpressionFrame
+public import EsmSplit.CoreJS.IteratorFrame
+public import EsmSplit.CoreJS.ObjectFrame
+public import EsmSplit.CoreJS.OpaqueClosureFrame
+public import EsmSplit.CoreJS.Request.Dispatch
+
+@[expose] public section
 
 /-! Prove the reachability frame for the actual mutually recursive CoreJS evaluator by fuel induction. -/
 
@@ -188,7 +192,7 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
           | wellKnownSymbol sym => exact make cells _ available f (.fixed (affix ++ s!"[{sym.description}]"))
           | symbol | registeredSymbol => exact reachFrame_unknown r R cells A _ _
         exact
-          evalProps_reachFrame_step away env ha (prev.call cells).getter
+          evalProps_reachFrame_step away env ha (prev.call cells)
             (fun e => prev.expr cells env e safe) makeMethod
             (fun ps => prev.props cells env a ps safe ha) ps
       · intro cells env p c ms safe hp hc
@@ -208,19 +212,22 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
           evalFields_reachFrame_step away env ha (fun e => prev.expr cells env e safe)
             (fun fs => prev.fields cells env a fs safe ha) fs
       · intro cells
-        exact callFn_reachFrame_of_steps away (intrinsic _) (intrinsic _) regexpRoot object convo
+        exact callFn_reachFrame_of_steps away (intrinsic _) objectRoot (intrinsic _) regexpRoot object convo
+          (fun args safe =>
+            reachFrame_prim away (callFn n) (prev.call cells) object objectRoot arrayRoot
+              (intrinsic _) intrinsic .defineProperties args safe)
           (runBody cells)
       · intro cells
         exact
           constructTarget_reachFrame_of_steps away (intrinsic _) objectRoot (fun _ => intrinsic _)
             (intrinsic _) intrinsic regexpRoot
             (allocate cells)
-            (prev.call cells).getter convo (prev.fields cells) (enterCall cells) (prev.stmts cells)
+            (prev.call cells) convo (prev.fields cells) (enterCall cells) (prev.stmts cells)
             (prev.args cells) (prev.construct cells)
       · intro cells env kind p v safe hv
         exact
           bindPattern_reachFrame_step away env safe (fun e => prev.expr cells env e safe)
-            (reachFrame_getProp away (callFn n) (prev.call cells).getter objectRoot arrayRoot intrinsic)
+            (reachFrame_getProp away (callFn n) (prev.call cells) objectRoot arrayRoot intrinsic)
             (fun kind p v hv => prev.binding cells env kind p v safe hv)
             (fun kind items rest value hv =>
               bindArrayPattern_reachFrame away (callFn n) (prev.call cells) objectRoot
@@ -307,7 +314,7 @@ theorem execStmt_preservesLiveAndSealed (n : Nat) (env : Env) (st : Stmt) (s : S
     | .ok _ t | .throw _ t | .unknown _ t =>
       (∀ a, (s.cellAt a).isSome → (t.cellAt a).isSome) ∧
         ∀ a, a.region ≠ s.region → W.sealedBy a ≠ none →
-          (t.objAt a).map Obj.props = (s.objAt a).map Obj.props
+          (t.objAt a).map Obj.propertySnapshot = (s.objAt a).map Obj.propertySnapshot
     | .fuel | .violated _ => True := by
   obtain ⟨_, post⟩ := execStmt_preservesOutside n env st s
   cases run : execStmt n env st s <;> rw [run] at post
@@ -354,3 +361,5 @@ theorem execStmt_preservesRootOwnAbsent (n : Nat) (env : Env) (st : Stmt) (s : S
   all_goals first | exact post.rootOwnAbsent active key promise offered absent | trivial
 
 end CoreJS
+
+end

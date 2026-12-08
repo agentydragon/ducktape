@@ -3,11 +3,11 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { acorn, dump as dumpSource, eslintScope } from "./parser.mjs";
-import { dumpParsed } from "./annotated_estree.mjs";
+import { acorn, dump as dumpSource, eslintScope } from "../frontend/parser.mjs";
+import { dumpParsed } from "../frontend/annotated_estree.mjs";
 import { coreFromParsed } from "../model/to_core.mjs";
 import { bundleFromParsed } from "./frontend.mjs";
-import { parseModule } from "./scope_metadata.mjs";
+import { parseModule } from "../frontend/scope_metadata.mjs";
 import { coreOf } from "./split_dump.mjs";
 
 const dir = process.env.TEST_TMPDIR;

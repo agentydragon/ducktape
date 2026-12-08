@@ -152,13 +152,14 @@ private def Proved.toJson (p : Proved) : Json :=
 
 /-- The verdict's guarantee report: each accepted move or batch, and the reference run. -/
 private structure Report where
+  strength : Strength
   proved : List Proved
   reference : Json
 
 /-- Classify each level's moved units against the reference run; `ids` gives a move's linked unit ids. -/
-private def guaranteeReport (run : ReferenceRun) (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat)
+private def guaranteeReport {ps original} (run : ReferenceRun ps original) (strength : Strength) (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat)
     (levels : List (Nat × Level)) : Report :=
-  { proved := levels.map fun (operation, strength, moves) =>
+  { strength, proved := levels.map fun (operation, strength, moves) =>
       { operation, strength, coverage := run.coverage (moves.flatMap ids) }
     reference := run.toJson locate }
 
@@ -177,16 +178,44 @@ private structure ReportSink where
   budgetMs : Nat
   report : IO.Ref (Option Report)
   frameMap : Option (IO.Ref (Option Json)) := none
-  inspectResolved : GraphState → IO Unit := fun _ => pure ()
+  placementOnly : Bool
+  startup : IO.Ref (Option Json)
+  deployment : Option ((s : GraphState) → IO (PLift (StartupCompletes s.promises s.installed)))
+
+/-- A normal source execution transfers to the final program in the very same
+world and at the same fuel, including its complete final state. -/
+private theorem certifiedStartup {ps before after} (runs : Strength.Holds .runs (CoreJS.HostPromise.Worlds ps) before after)
+    (completed : StartupCompletes ps before) : StartupCompletes ps after := by
+  obtain ⟨w, n, s, hw, normal⟩ := completed
+  exact ⟨w, n, s, hw, (runs w hw [] n).symm.trans normal⟩
+
+private def normalEvidence {ps after} (_ : StartupCompletes ps after) : Json :=
+  Json.mkObj [("world", .str "reference"), ("end", .str "normal"), ("candidateCertifiedNormal", .bool true)]
+
+private def ReportSink.check {ps before after} (sink : ReportSink) (strength : Strength)
+    (holds : strength.Holds (CoreJS.HostPromise.Worlds ps) before after)
+    (link : Except String (CoreJS.LinkedBehavior.CheckedLink before CoreJS.World.probe []))
+    (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
+    (deployment : Option (IO (PLift (StartupCompletes ps before))) := none) : IO Unit := do
+  let original ← IO.ofExcept link
+  let run ← ReferenceRun.bounded original sink.budgetMs ps
+  sink.report.set (some (guaranteeReport run strength locate ids levels))
+  if sink.placementOnly then
+    if let some inspect := deployment then discard inspect
+    return
+  let .isTrue exactProof := (inferInstance : Decidable (strength = .runs)) |
+    throw (IO.userError s!"startup requires all-outcomes equivalence; the final layout proves {strength.label}")
+  let ⟨completed⟩ ← match deployment with
+    | some inspect => inspect
+    | none => IO.ofExcept run.certificate
+  if deployment.isNone then
+    sink.startup.set (some (normalEvidence (certifiedStartup (exactProof ▸ holds) completed)))
 
 /-- Record the guarantee report for `levels` checked against `state`'s original graph. -/
 private def GraphState.report (state : GraphState) (sink : ReportSink) (levels : List (Nat × Level)) :
     IO Unit := do
-  match state.originalLink with
-  | .ok link =>
-    sink.report.set (some (guaranteeReport (← ReferenceRun.bounded link.link sink.budgetMs state.promises) state.locate
-      state.unitIds levels))
-  | .error _ => sink.report.set none
+  sink.check state.layout.strength state.layout.holds (state.originalLink.map (·.link)) state.locate
+    state.unitIds levels (sink.deployment.map (· state))
 
 /-- One operation on an import-free input. `existing` is as for `GraphState.apply`.
 Renames change only the display table of the input's bindings, which is kept
@@ -218,12 +247,9 @@ private def checked (promises : List CoreJS.HostPromise) (emptyMap : Bool)
     (leveled (·.1.strength) (checkedStep uses (RenameFacts.ofNodes source.nodes) existing))
     ((← IO.ofExcept (initialDecoded promises source emptyMap), []), #[]) requests
   -- One module: a move's units are the linked unit ids.
-  match CoreJS.LinkedBehavior.checkLink state.baseline with
-  | .ok link =>
-    guarantees.report.set (some (guaranteeReport (← ReferenceRun.bounded link guarantees.budgetMs promises)
-      (fun id => some (state.baseline.entry, id)) (·.units)
-      (numberLevels (acceptedNumbers requests.length refused) found)))
-  | .error _ => guarantees.report.set none
+  guarantees.check state.strength state.holds (CoreJS.LinkedBehavior.checkLink state.baseline)
+    (fun id => some (state.baseline.entry, id)) (·.units)
+    (numberLevels (acceptedNumbers requests.length refused) found)
   return ((state.program, renames), refused)
 
 /-- The modules on the ES module linker's depth-first stack at its deepest, entry first
@@ -352,7 +378,7 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
         (restoreProgram renames.restore worker) maxImportDepth [name] [] (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap
       return program
   IO.ofExcept (validateModulePaths [name])
-  let files ← discover entry deps root work standIns (requests.flatMap (·.modules)) []
+  let files ← discover entry deps root work standIns (requests.flatMap (·.modules))
     (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap.isSome
   let ((state, found), refused) ← applyOperations keepGoing refusal
     (leveled (·.layout.strength) (·.apply · existing))
@@ -367,7 +393,7 @@ refused and, for a batch, the implicated moves. -/
 private def refusalJson (refused : LogRefusal) (request : Json) : Json :=
   Json.mkObj ([("operation", Lean.toJson refused.operation), ("request", request)] ++ refused.refusal.fields)
 
-/-- A refused rename from `--placements`, with its category (`RenameRefusal.Category`). -/
+/-- A refused selector-derived rename, with its category (`RenameRefusal.Category`). -/
 private def renameRefusal (number : Nat) (rename : Resolved.Rename) (why : RenameRefusal) : Json :=
   Json.mkObj [("operation", Lean.toJson number), ("request", rename.toJson), ("reason", .str why.reason),
     ("category", .str why.category.toString)]
@@ -384,14 +410,10 @@ private structure KeepGoingReport where
   /-- What the check of each accepted move or batch established, by operation number. -/
   levels : List (Nat × Level) := []
 
-private inductive ResolvedInput where
-  | placements (files : Array String)
-  | authoredSpec (config modulesRoot : String)
-  deriving Inhabited
-
-/-- Validated resolved-mode options shared by both input paths. -/
+/-- Validated authored-spec options. -/
 private structure ResolvedArgs where
-  input : ResolvedInput
+  config : String
+  modulesRoot : String
   /-- `ID=MODULE` bindings of each chunk ID to its module path relative to the entry. -/
   chunks : Array String := #[]
   /-- Owners to leave unmoved. -/
@@ -401,7 +423,6 @@ private structure ResolvedArgs where
 
 /-- Raw command-line options before the input mode has been validated. -/
 private structure RawResolvedArgs where
-  placements : Array String := #[]
   specConfig : Option String := none
   modulesRoot : Option String := none
   chunks : Array String := #[]
@@ -409,25 +430,17 @@ private structure RawResolvedArgs where
   sequential : Bool := false
 
 private def ResolvedArgs.validate (raw : RawResolvedArgs) : Except String ResolvedArgs := do
-  if raw.specConfig.isSome && !raw.placements.isEmpty then
-    throw "--spec-config and --placements cannot be combined"
-  let input ← match raw.specConfig with
-    | some config =>
-      let some modulesRoot := raw.modulesRoot | throw "--spec-config requires --modules-root"
-      pure (.authoredSpec config modulesRoot)
-    | none =>
-      if raw.modulesRoot.isSome then throw "--modules-root requires --spec-config"
-      if raw.placements.isEmpty then throw "expected --placements or --spec-config"
-      pure (.placements raw.placements)
+  let some config := raw.specConfig | throw "expected --spec-config"
+  let some modulesRoot := raw.modulesRoot | throw "--spec-config requires --modules-root"
   pure {
-    input
+    config
+    modulesRoot
     chunks := raw.chunks
     excluded := raw.excluded
     sequential := raw.sequential
   }
 
-/-- Apply placements derived from the exact `GraphInput` the caller supplies.
-The external-placement adapter authenticates source bytes before this point. -/
+/-- Apply selector placements derived from the exact `GraphInput` the caller supplies. -/
 private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     (root out work : System.FilePath) (files : GraphInput) (chunks : List Resolved.ChunkPlacement)
     (chunkModules : List Resolved.ChunkModule) (excluded : List ChunkOwner)
@@ -442,7 +455,6 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   let existing ← (resolved.map (·.operation.target)).filterM fun (target : String) => (root / target).pathExists
   let init ← IO.ofExcept (GraphState.init promises name files)
   let publish (state : GraphState) := do
-    guarantees.inspectResolved state
     publishGraph state.checked out work maxImportDepth
       (CoreJS.HostPromise.importMetaAbsentKeys promises) files.emptyMap guarantees.frameMap originalParse
   -- Every rename names a chunk's binding, so scan each chunk once.
@@ -477,12 +489,12 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     renamed.set renames
     let (state, found) ← ofLog refusal
       (← IO.ofExcept (explainLog (applyAll (leveled (·.layout.strength) (·.apply · existing)) (init, #[]) operations)))
-    state.report guarantees (numberLevels (acceptedNumbers operations.length []) found)
     -- Renames are numbered after the moves, one per move even in a batch.
     let claims := Resolved.renameClaims renames
     let state ← ofLog refusal (renames.zipIdx.foldlM (init := state) fun state (next, i) =>
       (rename claims state next).mapError fun (why : RenameRefusal) =>
         { operation := resolved.length + i + 1, refusal := Refusal.ofReason why.reason })
+    state.report guarantees (numberLevels (acceptedNumbers operations.length []) found)
     return ← publish state
   -- The state also holds each refused owner and its refusal, for later explanations.
   let step (step : Resolved.Step) (known : Option Refusal) :
@@ -548,32 +560,6 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   state.report guarantees checked.levels
   publish state
 
-/-- Decode and authenticate external placements, then apply the typed values. -/
-private def runResolved (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out work : System.FilePath)
-    (chunks : List Resolved.ChunkPlacement) (chunkModules : List Resolved.ChunkModule) (options : ResolvedArgs)
-    (standIns keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
-    (moves : IO.Ref (List Resolved.Move)) (renamed : IO.Ref (List Resolved.Rename))
-    (report : IO.Ref KeepGoingReport) (refusal batchRefusal : IO.Ref (Option LogRefusal))
-    (guarantees : ReportSink) : IO CoreJS.Program := do
-  let digests := chunks.map fun chunk => (chunk.file, chunk.placement.sourceSha256)
-  let some name := path.fileName | throw (IO.userError "expected an input filename")
-  let input := work / "input.mjs"
-  let text ← IO.FS.readFile path
-  IO.FS.writeFile input text
-  let originalParse := if renameMembers then
-      some (text, Task.spawn fun _ => ESTree.OutputCheck.parseOriginal text)
-    else none
-  let parsed ← loadModule input work true (digests.lookup name) guarantees.frameMap.isSome
-  let entry ← IO.ofExcept
-    (GraphModule.fromAST name parsed.program parsed.writtenImports parsed.constructorOffsets)
-  let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
-  IO.ofExcept (validateModulePaths [name])
-  let root := path.parent.getD "."
-  let files ← discover entry deps root work standIns (chunks.map (·.file)) digests
-    (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap.isSome
-  applyResolved promises name root out work files chunks chunkModules options.excluded.toList options.sequential keepGoing
-    maxImportDepth renameMembers originalParse moves renamed report refusal batchRefusal guarantees
-
 /-- Resolve authored selectors against the very same ASTs used by Operations.
 The resulting placements stay in memory throughout the matching and move path. -/
 private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out work : System.FilePath)
@@ -600,7 +586,7 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
     let some file := Resolved.ChunkModule.lookup chunkModules chunk | throw (IO.userError s!"chunk {chunk} has no --chunk binding")
     pure file
   unless boundSources.Nodup do throw (IO.userError "multiple authored chunks are bound to the same module")
-  let files ← discover entry deps root work standIns boundSources []
+  let files ← discover entry deps root work standIns boundSources
     (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap.isSome
   let mut chunks : List Resolved.ChunkPlacement := []
   for chunk in sources do
@@ -637,7 +623,6 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
 
 private partial def resolvedArgs (acc : RawResolvedArgs) : List String → Except String (RawResolvedArgs × List String)
   | "--sequential" :: rest => resolvedArgs { acc with sequential := true } rest
-  | "--placements" :: file :: rest => resolvedArgs { acc with placements := acc.placements.push file } rest
   | "--spec-config" :: file :: rest => resolvedArgs { acc with specConfig := some file } rest
   | "--modules-root" :: dir :: rest => resolvedArgs { acc with modulesRoot := some dir } rest
   | "--chunk" :: id :: rest => resolvedArgs { acc with chunks := acc.chunks.push id } rest
@@ -650,9 +635,9 @@ private partial def resolvedArgs (acc : RawResolvedArgs) : List String → Excep
 private def usage : String :=
   "usage: operations [FLAGS] SOURCE.js OPERATION.json OUT, " ++
     "operations [FLAGS] AST.json OPERATION.json, or operations [FLAGS] [--renames=on|off] " ++
-    "((--placements RESOLVED.json)+ | --spec-config CONFIG.yaml --modules-root DIR) " ++
+    "--spec-config CONFIG.yaml --modules-root DIR " ++
     "(--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--sequential] ENTRY.js OUT; " ++
-    "FLAGS are --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
+    "FLAGS are --placement-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
       "--max-import-depth N and --reference-budget-ms N"
 
 /-- The verdict field listing every host promise in force: the given ones and what they imply. -/
@@ -663,10 +648,11 @@ private def hostPromisesJson (a : CoreJS.HostPromises) : Json :=
 
 /-- Leading flags. -/
 private structure Flags where
+  placementOnly : Bool := false
   frameMap : Bool := false
   standIns : Bool := true
   keepGoing : Bool := false
-  /-- `--renames=on|off`, for `--placements` only. -/
+  /-- `--renames=on|off`, for authored selector inputs. -/
   renames : Option Bool := none
   host : CoreJS.HostPromises := {}
   /-- `--browser-empty-import-map`: require a native browser without effective import mappings. -/
@@ -679,6 +665,7 @@ private structure Flags where
 /-- Leading `--lower-all`, `--keep-going`, `--renames=on|off`, `--host-promise ID` (repeatable),
 `--browser-empty-import-map`, `--max-import-depth N` and `--reference-budget-ms N`, in any order. -/
 private partial def flags (acc : Flags) : List String → Except String (Flags × List String)
+  | "--placement-only" :: rest => flags { acc with placementOnly := true } rest
   | "--frame-map" :: rest => flags { acc with frameMap := true } rest
   | "--lower-all" :: rest => flags { acc with standIns := false } rest
   | "--keep-going" :: rest => flags { acc with keepGoing := true } rest
@@ -698,15 +685,16 @@ private partial def flags (acc : Flags) : List String → Except String (Flags �
     else pure (acc, arg :: rest)
   | [] => pure (acc, [])
 
-/-- Exit codes: 0 when every operation is accepted, 2 when `--keep-going`
+/-- Certified mode requires exact equivalence and normal entry execution.
+Exit codes: 0 when every operation is accepted, 2 when `--keep-going`
 published the accepted operations and refused others, 1 when nothing was
 published (a refused input, operation log or output, or every operation refused).
 
-For authored or resolved placements, a caller may evaluate startup on the final
+For authored selector placements, a caller may evaluate startup on the final
 checked graph before publication. The verdict includes that observation under
 `certificateStartup` only after output readback and publication succeed. -/
 def main (args : List String)
-    (inspectStartup : Option (GraphState → IO Json) := none) : IO UInt32 := do
+    (inspectStartup : Option ((s : GraphState) → IO (Json × PLift (StartupCompletes s.promises s.installed))) := none) : IO UInt32 := do
   let startup ← IO.mkRef (none : Option Json)
   let moves ← IO.mkRef ([] : List Resolved.Move)
   let renamed ← IO.mkRef ([] : List Resolved.Rename)
@@ -722,15 +710,20 @@ def main (args : List String)
     | .error why =>
       IO.println (verdict "rejected" [("reason", .str why)]).compress
       return 1
-  let { standIns, keepGoing, host, emptyMap, .. } := flagged
+  let { keepGoing, host, emptyMap, .. } := flagged
+  let standIns := flagged.placementOnly && flagged.standIns
   let frameMap ← IO.mkRef (none : Option Json)
   let guarantees : ReportSink :=
     { budgetMs := flagged.referenceBudgetMs, report := reported
       frameMap := if flagged.frameMap then some frameMap else none
-      inspectResolved := fun state => do
-        if let some inspect := inspectStartup then startup.set (some (← inspect state)) }
+      placementOnly := flagged.placementOnly, startup
+      deployment := inspectStartup.map fun inspect state => do
+        let (json, evidence) ← inspect state
+        startup.set (some json)
+        return evidence }
   let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
+    let fields := fields ++ [("mode", .str (if flagged.placementOnly then "placement-only" else "certified-startup"))]
     let fields := if host.entries.isEmpty then fields else fields ++ [("hostPromises", hostPromisesJson host)]
     let fields := if emptyMap then fields ++ [("browserEmptyImportMap", .bool true)] else fields
     let converted ← moves.get
@@ -751,11 +744,9 @@ def main (args : List String)
     -- Each check relates its layout to the original, so the published output has the last one's strength.
     let fields := match ← reported.get with
       | none => fields
-      | some { proved, reference } =>
-        let final := match proved.getLast? with
-          | some last => [("guarantee", .str last.strength.label)]
-          | none => []
-        fields ++ final ++ [("guarantees", .arr (proved.map Proved.toJson).toArray), ("reference", reference)]
+      | some { strength, proved, reference } =>
+        fields ++ [("guarantee", .str strength.label), ("guarantees", .arr (proved.map Proved.toJson).toArray),
+          ("reference", reference)]
     return if keepGoing then
         fields ++ [("accepted", Lean.toJson checked.accepted), ("refused", .arr checked.refused.toArray)] ++
           (if cycleSteps.isEmpty then [] else [("cycleStepRefusals", .arr cycleSteps.toArray)])
@@ -767,7 +758,7 @@ def main (args : List String)
     IO.println (verdict (if refusedAny then "partial" else "accepted") (← report (fields ++ evidence))).compress
     return if refusedAny then 2 else 0
   try
-    if args.head? == some "--placements" || args.head? == some "--spec-config" then
+    if args.head? == some "--spec-config" then
       let (rawOptions, rest) ← IO.ofExcept (resolvedArgs {} args)
       let [entry, out] := rest | throw (IO.userError usage)
       let options ← IO.ofExcept (ResolvedArgs.validate rawOptions)
@@ -777,31 +768,16 @@ def main (args : List String)
         if bound.contains id then throw (IO.userError s!"chunk {id} is bound twice")
         bound := bound.insert id file
       let chunkModules : List Resolved.ChunkModule := bound.toList.map fun (chunk, module) => { chunk, module }
-      -- A binding without a placement only names its chunk's module for `chunk:` import entries.
+      -- A chunk binding names its module for authored `chunk:` import entries.
       let outDir ← IO.ofExcept (outputDirectory out)
-      -- Strict runs rename only on request: `RenameOperation.check` refuses
-      -- function and class names, which resolver members routinely include.
       let renameMembers := flagged.renames.getD keepGoing
       let program ← IO.FS.withTempDir fun work => do
-        match options.input with
-        | .authoredSpec config modules => do
-          let tree ← AuthoredSpec.loadTree config modules
-          runAuthored promises emptyMap entry outDir work tree chunkModules options standIns keepGoing
-            flagged.maxImportDepth renameMembers moves renamed kept refusal batchRefusal selectorFailure guarantees
-        | .placements files => do
-          let mut chunks : Array Resolved.ChunkPlacement := #[]
-          for file in files do
-            let json ← IO.ofExcept ((Lean.Json.parse (← IO.FS.readFile file)).mapError fun why => s!"{file}: {why}")
-            for placement in (← IO.ofExcept (Resolved.exports file json)) do
-              let id := placement.ownership.chunk
-              let some module := bound[id]? | throw (IO.userError s!"{file}: chunk {id} has no --chunk binding")
-              if chunks.any (·.file == module) then throw (IO.userError s!"chunk {id} is resolved twice")
-              chunks := chunks.push { chunk := id, file := module, placement }
-          runResolved promises emptyMap entry outDir work chunks.toList chunkModules options standIns keepGoing
-            flagged.maxImportDepth renameMembers moves renamed kept refusal batchRefusal guarantees
+        let tree ← AuthoredSpec.loadTree options.config options.modulesRoot
+        runAuthored promises emptyMap entry outDir work tree chunkModules options standIns keepGoing
+          flagged.maxImportDepth renameMembers moves renamed kept refusal batchRefusal selectorFailure guarantees
       return ← finish [("modules", Lean.toJson (program.modules.map (·.name)))]
-    if inspectStartup.isSome then throw (IO.userError "startup certification requires authored or resolved placements")
-    if flagged.renames.isSome then throw (IO.userError "--renames applies only to --placements")
+    if inspectStartup.isSome then throw (IO.userError "startup certification requires an authored selector spec")
+    if flagged.renames.isSome then throw (IO.userError "--renames requires --spec-config")
     let (sourcePath, operationPath, output) ←
       match args with
       | [ast, op] => pure (ast, op, none)

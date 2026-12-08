@@ -65,18 +65,6 @@ lean_proof_test(
 )
 
 lean_library(
-    name = "corejs_static_star_exports",
-    srcs = ["CoreJSResearch/StaticStarExports.lean"],
-    deps = [
-        "//devinfra/js/debundle/lean:corejs_entry_exports",
-        "//devinfra/js/debundle/lean:corejs_linked_input",
-        "//devinfra/js/debundle/lean:corejs_module_input",
-        "//devinfra/js/debundle/lean:estree_units",
-        "//devinfra/js/debundle/lean:lower_module",
-    ],
-)
-
-lean_library(
     name = "corejs_static_provider_linking",
     srcs = ["CoreJSResearch/StaticProviderLinking.lean"],
     deps = [
@@ -196,6 +184,7 @@ lean_proof_test(
 lean_library(
     name = "ordered_const_syntax",
     srcs = ["CoreJSResearch/OrderedConstSyntax.lean"],
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_primitive_rhs",
         "//devinfra/js/debundle/lean:ordered_region",
@@ -267,16 +256,6 @@ lean_proof_test(
     deps = [":symbolic_terminal_const"],
 )
 
-# Design draft for binding identities and renames; contains `sorry` and is in no proof test.
-lean_library(
-    name = "operations_presentation_design",
-    srcs = ["CoreJSResearch/PresentationDesign.lean"],
-    deps = [
-        "//devinfra/js/debundle/lean:corejs_throw_equivalent",
-        "//devinfra/js/debundle/lean/operations:operations_rename",
-    ],
-)
-
 lean_library(
     name = "corejs_finite_static_graph",
     srcs = ["CoreJSResearch/FiniteStaticGraph.lean"],
@@ -295,6 +274,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_indexed_prototype_write",
     srcs = ["CoreJSResearch/IndexedPrototypeWrite.lean"],
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:hoisted_function_link"],
 )
 
@@ -540,10 +520,19 @@ lean_library(
     name = "intrinsic_error_reference_axioms_test_modules",
     testonly = True,
     srcs = ["CoreJSResearch/IntrinsicErrorReference.lean"],
+    module_system = True,
+    public_meta_deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_jsstring",
+        "//devinfra/js/debundle/lean:corejs_value",
+    ],
     visibility = ["//visibility:private"],
     deps = [
         ":stack_read_boundary_axioms_test_modules",
         "//devinfra/js/debundle/lean:corejs_class_origin",
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_jsstring",
+        "//devinfra/js/debundle/lean:corejs_value",
     ],
 )
 
@@ -594,6 +583,7 @@ lean_library(
     name = "stack_read_composition_axioms_test_modules",
     testonly = True,
     srcs = ["CoreJSResearch/StackReadComposition.lean"],
+    module_system = True,
     visibility = ["//visibility:private"],
     deps = [
         ":shared_stack_string_axioms_test_modules",
@@ -618,6 +608,7 @@ lean_proof_test(
 lean_library(
     name = "two_const_boundary",
     srcs = ["CoreJSResearch/TwoConstBoundary.lean"],
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_split",
@@ -666,6 +657,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_terminal_source",
     srcs = ["CoreJSResearch/TerminalSource.lean"],
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_projected_order",
         "//devinfra/js/debundle/lean:local_export_unit",
@@ -686,6 +678,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_terminal_entry_names",
     srcs = ["CoreJSResearch/TerminalEntryNames.lean"],
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_interior_export_names"],
 )
 
@@ -730,6 +723,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_terminal_entry_table",
     srcs = ["CoreJSResearch/TerminalEntryTable.lean"],
+    module_system = True,
     deps = [
         ":corejs_terminal_entry_names",
         "//devinfra/js/debundle/lean:corejs_export_rows",
@@ -749,6 +743,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_terminal_entry_cells",
     srcs = ["CoreJSResearch/TerminalEntryCells.lean"],
+    module_system = True,
     deps = [
         ":corejs_metadata_cells",
         ":corejs_terminal_entry_names",
@@ -806,6 +801,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_terminal_plan_link",
     srcs = ["CoreJSResearch/TerminalPlanLink.lean"],
+    module_system = True,
     deps = [
         ":corejs_terminal_source",
         "//devinfra/js/debundle/lean:ordered_region",
@@ -829,6 +825,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_terminal_plan_scope",
     srcs = ["CoreJSResearch/TerminalPlanScope.lean"],
+    module_system = True,
     deps = [
         ":corejs_metadata_cells",
         ":corejs_terminal_plan_link",
@@ -872,6 +869,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_terminal_plan_ownership",
     srcs = ["CoreJSResearch/TerminalPlanOwnership.lean"],
+    module_system = True,
     deps = [
         ":corejs_terminal_source",
         "//devinfra/js/debundle/lean:split",
@@ -1088,6 +1086,7 @@ lean_library(
 lean_library(
     name = "corejs_call_turn",
     srcs = ["CoreJSResearch/CallTurn.lean"],
+    module_system = True,
     deps = [
         ":corejs_turn",
         "//devinfra/js/debundle/lean:corejs_eval",
@@ -1098,6 +1097,7 @@ lean_library(
 lean_library(
     name = "corejs_property_turn",
     srcs = ["CoreJSResearch/PropertyTurn.lean"],
+    module_system = True,
     deps = [
         ":corejs_call_turn",
         "//devinfra/js/debundle/lean:corejs_scope",
@@ -1141,6 +1141,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_turn_units",
     srcs = ["CoreJSResearch/TurnUnits.lean"],
+    module_system = True,
     deps = [
         ":corejs_call_turn",
         ":corejs_primitive_await",
@@ -1192,6 +1193,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_primitive_await",
     srcs = ["CoreJSResearch/PrimitiveAwait.lean"],
+    module_system = True,
     deps = [
         ":corejs_turn",
         "//devinfra/js/debundle/lean:corejs_async_prefix",
@@ -1262,6 +1264,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_primitive_await_correspondence",
     srcs = ["CoreJSResearch/PrimitiveAwaitCorrespondence.lean"],
+    module_system = True,
     deps = [
         ":corejs_primitive_await",
         "//devinfra/js/debundle/lean:corejs_scope",

@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.HostPromise
-import EsmSplit.CoreJS.ReadyCompletion
+module
+
+public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.ReadyCompletion
+
+@[expose] public section
 
 /-! A base class with literal or intrinsic iterator method keys allocates in
 its own region. Its methods run only when called. The existing Symbol binding
@@ -9,10 +13,10 @@ namespace CoreJS
 
 variable {W : World}
 
-private def iteratorExpr : Expr :=
+def iteratorExpr : Expr :=
   .get (.prim (.globalRef "Symbol") []) (.str "iterator")
 
-private abbrev StableSymbol (w : World) :=
+abbrev StableSymbol (w : World) :=
   w.StableRead (.binding "Symbol") (.identity IntrinsicName.symbol)
 
 private theorem evalIterator (stable : StableSymbol W) (n : Nat) (env : Env) :
@@ -38,12 +42,12 @@ private theorem evalIterator (stable : StableSymbol W) (n : Nat) (env : Env) :
     symbolMember, iterator]
   rfl
 
-private inductive MethodKey (static : Bool) : Expr → PropertyKey → Prop where
+inductive MethodKey (static : Bool) : Expr → PropertyKey → Prop where
   | literal {text : JSString} {name : String} : text.toString? = some name →
       (static = true → name ≠ "prototype") → MethodKey static (.str text) (.str name)
   | iterator : MethodKey static iteratorExpr (.wellKnownSymbol .iterator)
 
-private def methodKey? (static : Bool) : (e : Expr) → Option ((key : PropertyKey) ×' MethodKey static e key)
+def methodKey? (static : Bool) : (e : Expr) → Option ((key : PropertyKey) ×' MethodKey static e key)
   | .str text => do
     match h : text.toString? with
     | none => none
@@ -57,7 +61,7 @@ private def methodKey? (static : Bool) : (e : Expr) → Option ((key : PropertyK
     else none
   | _ => none
 
-private def validMembers : List ClassMember → Bool
+def validMembers : List ClassMember → Bool
   | [] => true
   | .method s k _ :: ms | .getter s k _ :: ms | .setter s k _ :: ms =>
     (methodKey? s k).isSome && validMembers ms
@@ -137,7 +141,7 @@ private theorem local_members (stable : StableSymbol W) (env : Env) (proto c : A
         · cases static <;> assumption
         · exact (ih ms hm.2).bind' fun _ => local_pure _
 
-private theorem classInitializer_local (stable : StableSymbol W) {name self ctor ms}
+theorem classInitializer_local (stable : StableSymbol W) {name self ctor ms}
     (hm : validMembers ms = true) (r fuel : Nat) (env : Env) :
     Local r (fun _ => False) (evalExpr fuel env (.cls name self ctor ms) : M W Val) := by
   cases fuel with
@@ -217,7 +221,7 @@ private theorem total_members (stable : StableSymbol W) (env : Env) (proto c : A
         simp only [pure_bind, Option.toList_none, List.nil_append]
         exact (ih ms hm.2 tailFuel).bind fun keys _ => total_pure _ keys
 
-private theorem classInitializer_completes (stable : StableSymbol W) {name self ctor ms}
+theorem classInitializer_completes (stable : StableSymbol W) {name self ctor ms}
     (hm : validMembers ms = true) (env : Env) (fuel : Nat) (enough : ms.length + 4 ≤ fuel)
     (s : State W) (hs : Sized s) :
     ∃ v t, evalExpr fuel env (.cls name self ctor ms) s = .ok v t ∧ Sized t ∧ Extends s t := by
@@ -253,8 +257,8 @@ private theorem classInitializer_completes (stable : StableSymbol W) {name self 
   have cRegion : c.region ≠ 0 := alloc_region run3 ▸ hs2.1.2.2
   have inv : ClassInv proto c [] s4 := by
     refine ⟨hs4.1, distinct,
-      ⟨_, modifyObj_self ((alloc_ok run3).2.objs _ _ protoAt) run4, rfl, rfl, rfl, protoRegion, ?_⟩,
-      ⟨_, cAt', rfl, rfl, rfl, cRegion, ?_⟩, ⟨_, cAt', rfl, rfl, rfl, cRegion, by simp⟩⟩
+      ⟨_, modifyObj_self ((alloc_ok run3).2.objs _ _ protoAt) run4, rfl, rfl, rfl, rfl, protoRegion, ?_⟩,
+      ⟨_, cAt', rfl, rfl, rfl, rfl, cRegion, ?_⟩, ⟨_, cAt', rfl, rfl, rfl, rfl, cRegion, by simp⟩⟩
     · simp [Property.configurable, Property.plain, Val.plain]
     · cases name <;> simp [DisplayName.property, Property.configurable, Property.plain, Val.plain]
   have keep4 : Extends s s4 := by
@@ -290,3 +294,5 @@ def classInitializer? (promises : List HostPromise) (e : Expr) :
   | _ => none
 
 end CoreJS
+
+end

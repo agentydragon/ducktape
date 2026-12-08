@@ -39,9 +39,9 @@ Use a checked-in JavaScript input, operation log and Node consumer for each new 
 - [ ] **A supplied module replaces a promised method.** The [writable intrinsic reproduction](fixtures/writable_intrinsic/README.md) moves a method snapshot across a write: the linked checker now removes the contradicted property observation and refuses the snapshot before publication. The direct and snapshot cases run in ordinary CI. Track writable host bindings and descriptors through arbitrary code, including intervening calls, so the evaluator can continue after a replacement. Keep the existing Tana placement and Excalidraw startup certificate/browser gates at their present strength.
 
 1. Enforce each existing certificate at the point of publication. The [Excalidraw startup runner](../integration/excalidraw/EditorInit/Runner.lean) requires normal completion in its modeled page world for `--check-authored`. Keep a positive run and an otherwise accepted split that reaches an unanswered host call; the latter must exit nonzero and leave no output tree. The trace-only command remains useful for diagnosing that call.
-2. Bring the same gate to the general CLI and materialization rule. Check evidence against the original, the actual final layout, the declared world and checkpoint, then reread the emitted files before publishing. A missing certificate, unsupported path or incomplete run must fail closed. Keep `reference` as a diagnostic: neither a normal reference run nor a particular `Strength` label is a substitute. Add paired CLI/action tests for success and refusal, including keep-going and batch paths.
-3. Migrate consumers one by one. Pin each consumer's promised checkpoint and host assumptions; keep a failing fixture for the first uncovered behavior and a native JS comparison. Once a consumer certifies, make any regression fail its build. Track remaining prefix-only consumers explicitly; close the gaps or narrow the stated contract with evidence.
-4. Flip the default once the supported consumers pass the gate. An exploratory run may report the stop and the moves it checked, but must not report ordinary success or publish through the production action. Retire prefix-only publication; retain stop diagnostics for unsupported inputs.
+2. The general CLI and materialization rule now require exact equivalence and normal synchronous startup by default. Check evidence against the original, the actual final layout, the declared world and checkpoint, then reread the emitted files before publishing. A missing certificate, unsupported path or incomplete run must fail closed. Keep `reference` as a diagnostic: neither a normal reference run nor a particular `Strength` label is a substitute. Add paired CLI/action tests for success and refusal, including keep-going and batch paths.
+3. Hold the Tana and Excalidraw production ownership targets steady while closing their startup gaps. Change an existing placement when a counterexample requires it. Migrate consumers one by one. Pin each consumer's promised checkpoint and host assumptions; keep a failing fixture for the first uncovered behavior and a native JS comparison. Once a consumer certifies, make any regression fail its build. Track remaining prefix-only consumers explicitly; close the gaps or narrow the stated contract with evidence.
+4. The default now requires certified startup. Keep full authored specs available as explicit placement previews while their certificates catch up. An exploratory run may report the stop and the moves it checked, but must not report ordinary success or publish through the production action. Retire prefix-only publication; retain stop diagnostics for unsupported inputs.
 
 The Excalidraw smoke is migrated when it invokes the stock Operations CLI with
 the authored spec, deployment inputs and checkpoint, and Chromium loads exactly
@@ -265,10 +265,8 @@ Handling ideas below are untested sketches, not decisions.
   (`[{"source":"index-DI2GynTv.js","target":"zz_probe_worker.mjs","units":[0]}]`)
   on the entry graph (6.6 MB entry; the 9.7 MB vendor chunk is now an opaque
   stand-in by default, #21182). It runs `operations ENTRY.js OPS.json OUT` on a
-  copy of the snapshot's chunks. Excalidraw: `operations --keep-going
---placements spec_placements.json --chunk main=main.js --chunk
-editor=chunk-PN7KOLDJ.js bundle/main.js OUT`, which is the pilot's single
-  run. Times come from `/usr/bin/time`, phases from `perf record` and Node
+  copy of the snapshot's chunks. Excalidraw's historical 61-owner pilot is
+  retained as a timing measurement. Times come from `/usr/bin/time`, phases from `perf record` and Node
   `--cpu-prof`.
 
   - Tana accepted move: 29–44 s wall, 1.15 GB peak RSS. Up to 17 s of that
@@ -379,20 +377,9 @@ editor=chunk-PN7KOLDJ.js bundle/main.js OUT`, which is the pilot's single
 
 ## Write and maintain operation logs at scale
 
-The [stock CLI](README.md#moves-from-resolved-selector-ownership) resolves the authored YAML directly with `--spec-config` and `--modules-root`. Its `--placements` option still accepts a resolver export.
+The [stock CLI](README.md#moves-from-authored-selector-ownership) resolves authored YAML directly with `--spec-config` and `--modules-root`.
 
 - [ ] Express finer placement intent in the authored spec if needed. Today the CLI derives one batched move per owner. Multiple moves per owner and moves between workers remain open.
-- [ ] **Unit identity for imported placements.** On the `--placements` path, the resolver (SWC) and the CLI's parser
-      check the source digest, unit count and bindings named in `members`;
-      anonymous units are matched by ordinal only. Equal counts do not establish
-      equal unit boundaries; no parser disagreement has yet been demonstrated.
-      Export a source identity for every unit and check it against the exact
-      authenticated input before applying ownership. Split declarations share a
-      statement span, so identify each declarator by its own range. Specify the
-      conversion between SWC byte offsets and Lean's UTF-16 positions, including
-      BOM handling. Reject mismatched boundaries even when counts agree; test
-      anonymous units, multiple declarators, named exports, UTF-8 astral characters,
-      CRLF and BOM, along with the existing named-binding and digest refusals.
 - [ ] **More operation kinds.** Readable output needs more than moves:
       rename or merge modules. Binding renames:
       [what they still refuse](plans/binding_identities.md).

@@ -34,6 +34,8 @@ def _lean_debundle_impl(ctx):
     args.add("--renames", "on" if ctx.attr.rename_members else "off")
     if ctx.attr.frame_map:
         args.add("--frame-map")
+    if ctx.attr.placement_only:
+        args.add("--placement-only")
     if ctx.attr.keep_going:
         args.add("--keep-going")
     if ctx.file.source_aliases:
@@ -64,7 +66,9 @@ lean_debundle = rule(
 For ordinary sources, set `entry` and include its source graph in `srcs`.
 For a generated bundle, set `source_tree` and an `entry_path` within it.
 The module root is relative to the calling BUILD package.
-The `report` output group contains the verdict JSON.
+The `report` output group contains the verdict JSON. By default, publication
+requires exact CoreJS equivalence and normal startup in the model. Use
+`placement_only = True` for materializing a layout under investigation.
 """,
     attrs = {
         "chunk_modules": attr.string_dict(mandatory = True, doc = "Authored chunk IDs mapped to paths relative to the entry's directory."),
@@ -75,6 +79,7 @@ The `report` output group contains the verdict JSON.
         "keep_going": attr.bool(doc = "Publish the accepted moves when Operations reports partial success."),
         "modules": attr.label_list(allow_files = [".yaml", ".yml"], mandatory = True, doc = "Authored module YAML files."),
         "modules_root": attr.string(mandatory = True, doc = "Directory containing modules, relative to this BUILD package."),
+        "placement_only": attr.bool(doc = "Materialize a placement experiment without requiring the startup certificate."),
         "rename_members": attr.bool(doc = "Apply authored member renames."),
         "report": attr.output(mandatory = True, doc = "Operations verdict JSON from the same run that emitted the tree."),
         "source_aliases": attr.label(allow_single_file = True, doc = "Optional source roster of alias<TAB>physical path rows, or unchanged paths."),

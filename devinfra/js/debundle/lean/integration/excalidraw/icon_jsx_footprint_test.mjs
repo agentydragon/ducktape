@@ -4,8 +4,8 @@ import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { runInNewContext } from "node:vm";
 import { observeModule } from "../../TestSupport/observe_module.mjs";
-import { acorn } from "../../translation/parser.mjs";
-import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
+import { acorn } from "../../frontend/parser.mjs";
+import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
 
 const bundle = process.env.EXCALIDRAW_OUTPUTS.split(" ").find((file) => file.endsWith("/bundle"));
 const editor = readFileSync(path.join(bundle, "chunk-PN7KOLDJ.js"), "utf8");
@@ -183,9 +183,13 @@ writeFileSync(
     },
   ])
 );
-const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, operations, out], {
-  encoding: "utf8",
-});
+const run = spawnSync(
+  process.env.OPERATIONS,
+  ["--placement-only", "--host-promise", "ecmascript", entry, operations, out],
+  {
+    encoding: "utf8",
+  }
+);
 assert.ifError(run.error);
 assert.equal(run.status, 0, run.stdout + run.stderr);
 const emitted = path.join(out, "icons.mjs");

@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.ThrowEquivalent
+module
+
+public import EsmSplit.CoreJS.ThrowEquivalent
+
+@[expose] public section
 
 /-! What `Preserves` says about runs that end `unknown` or never end: nothing
 beyond "the other program does not finish either". -/
@@ -51,3 +55,5 @@ theorem symbolFor_unknown (W : World) (s : State W) :
   rfl
 
 end GuaranteeAudit
+
+end
