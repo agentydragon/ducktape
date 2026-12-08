@@ -9,6 +9,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/harness"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestJournalBaselineCreatesFinalSchema(t *testing.T) {
@@ -25,8 +26,8 @@ func TestJournalBaselineCreatesFinalSchema(t *testing.T) {
 	if err := db.QueryRowContext(t.Context(), "SELECT max(version_id) FROM "+journalMigrationTableName).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 7 {
-		t.Fatalf("journal version = %d, want 7", version)
+	if version != 8 {
+		t.Fatalf("journal version = %d, want 8", version)
 	}
 	for _, table := range []string{"event_entry", "command", "native_request", "native_request_command", "checkpoint", "seal"} {
 		var found int
@@ -55,8 +56,12 @@ func TestJournalBaselineAdoptsVersionThreeAndKeepsEvidence(t *testing.T) {
 	if err := journal.RecordNativeRequest(t.Context(), "retained-request", harness.ClaudeSubmit, []string{"retained-command"}); err != nil {
 		t.Fatal(err)
 	}
-	var original []byte
-	if err := journal.conn.QueryRowContext(t.Context(), "SELECT payload FROM event_entry WHERE cursor=1").Scan(&original); err != nil {
+	entries, err := journal.Since(t.Context(), 0, 1)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("original event: %v, %v", entries, err)
+	}
+	original, err := proto.Marshal(entries[0])
+	if err != nil {
 		t.Fatal(err)
 	}
 	if err := journal.Close(); err != nil {
@@ -68,38 +73,30 @@ func TestJournalBaselineAdoptsVersionThreeAndKeepsEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	adopted, err := Open(t.Context(), path, "test-source")
-	if err != nil {
-		t.Fatal("adopt complete predecessor:", err)
+	if adopted, err := Open(t.Context(), path, "test-source"); err == nil {
+		adopted.Close()
+		t.Fatal("legacy evidence was accepted for contraction")
+	} else if !strings.Contains(err.Error(), "retire this legacy journal") {
+		t.Fatalf("unexpected migration failure: %v", err)
 	}
-	defer adopted.Close()
+	db = openJournalFile(t, path)
 	var retained []byte
-	if err := adopted.conn.QueryRowContext(t.Context(), "SELECT payload FROM event_entry WHERE cursor=1").Scan(&retained); err != nil {
+	if err := db.QueryRowContext(t.Context(), "SELECT payload FROM event_entry WHERE cursor=1").Scan(&retained); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(retained, original) {
-		t.Fatal("adoption rewrote retained EventEntry")
+		t.Fatal("failed contraction changed retained EventEntry")
 	}
-	requests, err := adopted.PendingNativeRequests(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(requests) != 1 || requests[0].ID != "retained-request" || len(requests[0].Commands) != 1 || requests[0].Commands[0].Command.GetCommandId() != command.GetCommandId() {
-		t.Fatalf("native request evidence changed: %+v", requests)
+	var count int
+	if err := db.QueryRowContext(t.Context(), "SELECT count(*) FROM native_request WHERE request_id='retained-request'").Scan(&count); err != nil || count != 1 {
+		t.Fatalf("native request evidence: %d, %v", count, err)
 	}
 	var version int
-	if err := adopted.conn.QueryRowContext(t.Context(), "SELECT max(version_id) FROM "+journalMigrationTableName).Scan(&version); err != nil {
-		t.Fatal(err)
-	}
-	if version != 7 {
-		t.Fatalf("adopted version = %d", version)
+	if err := db.QueryRowContext(t.Context(), "SELECT max(version_id) FROM "+journalMigrationTableName).Scan(&version); err != nil || version != 7 {
+		t.Fatalf("version after rejection = %d, %v", version, err)
 	}
 	for version := 1; version <= 3; version++ {
-		var count int
-		if err := adopted.conn.QueryRowContext(t.Context(), "SELECT count(*) FROM "+journalMigrationTableName+" WHERE version_id=? AND is_applied=1", version).Scan(&count); err != nil {
-			t.Fatal(err)
-		}
-		if count != 1 {
+		if err := db.QueryRowContext(t.Context(), "SELECT count(*) FROM "+journalMigrationTableName+" WHERE version_id=? AND is_applied=1", version).Scan(&count); err != nil || count != 1 {
 			t.Fatalf("lost historical version %d", version)
 		}
 	}
@@ -214,6 +211,46 @@ func setVersionFourSchema(t *testing.T, db *sql.DB) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
+	// Recreate the predecessor's serialized payload before dropping newer fields.
+	rows, err := tx.QueryContext(t.Context(), "SELECT cursor,kind,metadata,details FROM event_entry")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type oldRow struct {
+		cursor  int64
+		payload []byte
+	}
+	var oldRows []oldRow
+	for rows.Next() {
+		var cursor, kind int64
+		var metadata, details []byte
+		if err := rows.Scan(&cursor, &kind, &metadata, &details); err != nil {
+			t.Fatal(err)
+		}
+		entry, err := joinEvent(kind, metadata, details)
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload, err := proto.Marshal(entry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		oldRows = append(oldRows, oldRow{cursor, payload})
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if err := rows.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(t.Context(), "ALTER TABLE event_entry ADD COLUMN payload BLOB NOT NULL DEFAULT X''"); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range oldRows {
+		if _, err := tx.ExecContext(t.Context(), "UPDATE event_entry SET payload=? WHERE cursor=?", row.payload, row.cursor); err != nil {
+			t.Fatal(err)
+		}
+	}
 	// Reconstruct the pre-checkpoint schema before exercising its migration.
 	for _, statement := range []string{
 		"DROP INDEX IF EXISTS event_entry_kind_cursor",
@@ -230,7 +267,7 @@ func setVersionFourSchema(t *testing.T, db *sql.DB) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := tx.ExecContext(t.Context(), "DELETE FROM "+journalMigrationTableName+" WHERE version_id IN (5, 6, 7)"); err != nil {
+	if _, err := tx.ExecContext(t.Context(), "DELETE FROM "+journalMigrationTableName+" WHERE version_id IN (5, 6, 7, 8)"); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Commit(); err != nil {
