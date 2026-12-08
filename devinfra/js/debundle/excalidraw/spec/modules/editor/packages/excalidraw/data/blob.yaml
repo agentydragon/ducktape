@@ -48,7 +48,7 @@ source_matches:
     bindings: [ImageURLToFile]
 
   - match: |
-      var getFileFromEvent = async (event) => { STMT_LIST; return{file:file?await normalizeFile(file):null,fileHandle:fileHandle}; };
+      var getFileFromEvent = async (event) => { STMT_LIST; return{file:droppedFile?await normalizeFile(droppedFile):null,fileHandle:fileHandle}; };
     bindings: [getFileFromEvent]
 
   - match: |
