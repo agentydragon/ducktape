@@ -65,6 +65,20 @@ theorem Res.Preserves.trans {r : Nat} {R : Addr → Prop} {s t : State W} {resul
     | exact h.trans h'
     | trivial
 
+/-- A bind preserves `s` if its first result preserves from `s` and each successful continuation
+preserves from its result state. -/
+theorem Res.Preserves.bind {r : Nat} {R : Addr → Prop} {m : M W α} {f : α → M W β} {s : State W}
+    (hm : (m s).Preserves r R s)
+    (hf : ∀ a t, m s = .ok a t → CoreJS.Preserves r R s t → (f a t).Preserves r R t) :
+    ((m >>= f) s).Preserves r R s := by
+  rw [M.bind_apply]
+  cases h : m s with
+  | ok a t =>
+    simp only [h, Res.Preserves] at hm
+    exact Res.Preserves.trans hm (hf a t h hm)
+  | throw _ _ | unknown _ _ => simpa only [h, Res.Preserves] using hm
+  | fuel | violated _ => trivial
+
 theorem frames_pure (r : Nat) (R : Addr → Prop) (a : α) : Frames r R (pure a : M W α) :=
   ⟨fun _ _ _ _ => rfl, fun s _ => Preserves.refl r R s⟩
 
@@ -98,16 +112,8 @@ theorem Frames.bind {r : Nat} {R : Addr → Prop} {m : M W α} {f : α → M W �
     | fuel => rfl
     | violated _ => rfl
   · intro s hr
-    rw [M.bind_apply]
-    have hp := hm.preserves s hr
-    cases h : m s with
-    | ok a t =>
-      simp only [h, Res.Preserves] at hp
-      exact Res.Preserves.trans hp ((hf a ⟨s, t, hr, h⟩).preserves t (hp.region ▸ hr))
-    | throw v t => simpa only [h, Res.Preserves] using hp
-    | unknown why t => simpa only [h, Res.Preserves] using hp
-    | fuel => trivial
-    | violated _ => trivial
+    exact Res.Preserves.bind (hm.preserves s hr) (fun a t h hp =>
+      (hf a ⟨s, t, hr, h⟩).preserves t (hp.region ▸ hr))
 
 theorem Frames.bind' {r : Nat} {R : Addr → Prop} {m : M W α} {f : α → M W β} (hm : Frames r R m)
     (hf : ∀ a, Frames r R (f a)) : Frames r R (m >>= f) :=
