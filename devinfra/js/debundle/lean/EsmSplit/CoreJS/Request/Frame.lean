@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Reachability
+module
+
+public import EsmSplit.CoreJS.Reachability
+
+@[expose] public section
 
 /-!
 # Reachability frames for binding requests and own keys
@@ -635,3 +639,5 @@ theorem opaque_world_reachFrame (r R A) (n : Nat) (env : Env) (code : Nat)
     exact fun _ _ => reachFrame_pure r R _ A Flow.normal trivial
 
 end CoreJS
+
+end
