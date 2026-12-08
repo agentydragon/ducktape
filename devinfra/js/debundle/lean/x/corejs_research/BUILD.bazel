@@ -502,7 +502,8 @@ lean_library(
     name = "corejs_uint8_examples",
     testonly = True,
     srcs = ["CoreJSResearch/Uint8Examples.lean"],
-    deps = ["//devinfra/js/debundle/lean:corejs_number"],
+    meta_deps = ["//devinfra/js/debundle/lean:corejs_number"],
+    module_system = True,
 )
 
 lean_library(
