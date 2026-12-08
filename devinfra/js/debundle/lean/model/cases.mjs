@@ -1347,10 +1347,9 @@ export const cases = [
     end: "normal",
   },
   {
-    name: "typeof stops on a stored host value whose type is unknown",
+    name: "a native static method keeps its function type after a property lookup and local call",
     source: `const o = { f: Math.abs }; const same = (x) => x; const f = same(o.f); console.log("stored"); console.log(typeof f);`,
-    end: "unknown",
-    expectedStop: { detail: "host value Math.abs is inspected", left: 0, out: ["stored"] },
+    end: "normal",
   },
   {
     name: "a method of Object.prototype is host code",

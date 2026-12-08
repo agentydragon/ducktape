@@ -1,4 +1,8 @@
+module
+
 import EsmSplit.CoreJS.Eval
+
+public section
 
 open CoreJS
 
@@ -41,3 +45,5 @@ def main : IO Unit := do
     .unknown (.model "WeakMap constructor requires the intrinsic WeakMap.prototype.set") _,
     .unknown (.model "expected the intrinsic Array iterator") _ => pure ()
   | _, _, _ => throw (IO.userError "unsupported WeakMap inputs must stop the constructor")
+
+end

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { dump } from "../translation/parser.mjs";
+import { dump } from "../frontend/parser.mjs";
 import { atReturn, duringTurn, first, payload, second, trace } from "./linked_primitive_await_fixture.mjs";
 
 function model(source, options = {}) {

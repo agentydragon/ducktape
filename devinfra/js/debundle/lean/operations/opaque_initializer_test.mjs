@@ -4,12 +4,12 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { dump } from "../translation/parser.mjs";
+import { dump } from "../frontend/parser.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "opaque_initializer");
 
 function run(args, expectedExit) {
-  const result = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8" });
+  const result = spawnSync(process.env.OPERATIONS, ["--placement-only", ...args], { encoding: "utf8" });
   assert.ifError(result.error);
   assert.equal(result.status, expectedExit, result.stdout + result.stderr);
   return JSON.parse(result.stdout);

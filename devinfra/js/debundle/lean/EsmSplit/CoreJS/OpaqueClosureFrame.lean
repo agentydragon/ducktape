@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.InvocationFrame
-import EsmSplit.CoreJS.Request.Allocation
-import EsmSplit.CoreJS.StatementFrame
+module
+
+public import EsmSplit.CoreJS.InvocationFrame
+public import EsmSplit.CoreJS.Request.Allocation
+public import EsmSplit.CoreJS.StatementFrame
+
+@[expose] public section
 
 /-! Frame opaque closure allocation and entering opaque module statements. -/
 
@@ -102,3 +106,5 @@ theorem execOpaque_reachFrame_step {r R cells A n} (away : Away r R A)
         fun _ _ => normal
 
 end CoreJS
+
+end

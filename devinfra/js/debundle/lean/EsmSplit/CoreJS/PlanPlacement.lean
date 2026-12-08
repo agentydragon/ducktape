@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.DeploymentPlacement
-import EsmSplit.CoreJS.Split
-import EsmSplit.Split
+module
+
+public import EsmSplit.CoreJS.DeploymentPlacement
+public import EsmSplit.CoreJS.Split
+public import EsmSplit.Split
+
+@[expose] public section
 
 /-! Original-unit placement derived from source and actual plan, without
 inspecting or running a candidate program. -/
@@ -105,3 +109,5 @@ theorem faithful_planned_places (ss : List Stmt) (B : EsmSplit.Bundle) (S : EsmS
       fun _ _ member => authored_owner faithful member⟩
 
 end CoreJS.PlanPlacement
+
+end

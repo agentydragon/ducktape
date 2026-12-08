@@ -135,11 +135,11 @@ private def deploymentCall (deployment : Deployment) (fn : String) (self : Primi
     match specifier.toString? with
     | some target => (.ret .undef, {s with imports := s.imports.push target})
     | none => (.unknown "ill-formed dynamic import specifier", s)
-  | "Math.random", _, [] =>
+  | "%Math.random%", _, [] =>
     match deployment.random[s.randomConsumed]? with
     | some draw => (.ret (.num (Float.ofBits draw.bits)), {s with randomConsumed := s.randomConsumed + 1, calls := s.calls.push "Math.random"})
     | none => (.unknown "Math.random exhausted the deployment input", s)
-  | "String.fromCharCode", _, args => (stringResult (stringFromCharCode args), s)
+  | "%String.fromCharCode%", _, args => (stringResult (stringFromCharCode args), s)
   | "Number.prototype.toString", .num n, [.num radix] =>
     if radix == 36 then
       match deployment.random.find? (fun draw => draw.bits == n.toBits) with
@@ -204,7 +204,7 @@ private def basePage (origin : String) (deployment : Deployment) : World where
       else Dom.globalTypeof n
     type.map fun t => (.ret (.str t), s)
   hostObject := fun name =>
-    if BoundFunctions.isIdentity name || ["window", "document", "root", "location", "navigator", "performance", "Math.clz32", "%Object%", "%Object.assign%",
+    if BoundFunctions.isIdentity name || ["window", "document", "root", "location", "navigator", "performance", "%Math.clz32%", "%Object%", "%Object.assign%",
         "%Promise%", "AbortController", "requestAnimationFrame", "Array.prototype.at"].contains name ||
         (CollectionKind.ofIdentity? name).isSome then
       some { identity := name }
@@ -296,7 +296,7 @@ private def basePage (origin : String) (deployment : Deployment) : World where
       | none => (.unknown "Array.sort has no deployment observation", s)
     | .host "Function.prototype.apply" target [thisArg, arrayLike] false =>
       let hostCallable := fun name =>
-        ["%Object.assign%", "String.fromCharCode"].contains name ||
+        ["%Object.assign%", "%String.fromCharCode%"].contains name ||
           (BoundFunctions.identities s.boundFunctions).contains name
       continueWith .apply s (ApplyArrayLike.start hostCallable target thisArg arrayLike)
     | .host "Function.prototype.call" fn (thisArg :: args) false =>
@@ -431,6 +431,15 @@ private def basePage (origin : String) (deployment : Deployment) : World where
 
 def page (origin : String) (deployment : Deployment) : World :=
   startupFacts.specialize (basePage origin deployment)
+
+/-- Discharge a single lookup in this deployment model. This uses the page's
+declared binding data; the browser integration checks it independently. -/
+def nativeCollectionAt? (origin : String) (deployment : Deployment) (k : CollectionKind)
+    (t : (page origin deployment).σ) :
+    Option (PLift ((page origin deployment).hostRef (.binding k.global) t = some (.identity k.identity, t))) :=
+  if h : startupFacts.refs.lookup (.binding k.global) = some (.identity k.identity) then
+    some ⟨by simp [page, HostPremises.specialize, h]⟩
+  else none
 
 def pageEvidence (origin : String) (deployment : Deployment) :
     Except String (PLift (HostPromise.Worlds promises (page origin deployment))) :=

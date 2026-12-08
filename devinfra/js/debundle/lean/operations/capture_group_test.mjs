@@ -11,7 +11,7 @@ import { observeModule } from "../TestSupport/observe_module.mjs";
 const effect = '!(function () { globalThis.seen = "prologue"; })();';
 
 function runSplit(entry, ops, out, expectedExit) {
-  const run = spawnSync(process.env.OPERATIONS, [entry, ops, out], { encoding: "utf8" });
+  const run = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, ops, out], { encoding: "utf8" });
   assert.ifError(run.error);
   assert.equal(run.status, expectedExit, run.stdout + run.stderr);
   return { entry, out, verdict: JSON.parse(run.stdout) };

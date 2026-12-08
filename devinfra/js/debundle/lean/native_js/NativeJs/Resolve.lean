@@ -1,6 +1,11 @@
-import EsmSplit.ESTree.Syntax
+module
+
+public import EsmSplit.ESTree.Syntax
+
 import Std.Data.HashMap
 import Std.Data.HashSet
+
+public section
 
 /-!
 # Lexical annotations for the experimental JavaScript frontend
@@ -10,7 +15,7 @@ reference has the same identity before and after its declaration. A function's p
 initializers see its parameters and the enclosing scopes. Its body also sees the declarations
 in the function body, including `var` hoisted out of nested statements.
 
-The output follows the all-imports-external mode of `translation/scope_metadata.mjs`.
+The output follows the all-imports-external mode of `frontend/scope_metadata.mjs`.
 -/
 
 namespace NativeJs
@@ -649,3 +654,5 @@ def resolve (program : Program) : Except String ResolvedProgram := do
   return { program := { program with body }, writtenImports }
 
 end NativeJs
+
+end

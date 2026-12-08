@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Split
+module
+
+public import EsmSplit.CoreJS.Split
+
+@[expose] public section
 
 /-! Recover the actual linked entry environment from the deterministic scope
 construction. This structural lemma assumes no execution comparison. -/
@@ -93,3 +97,5 @@ theorem loaded_find {ss : List Stmt} {B : EsmSplit.Bundle} {P : EsmSplit.Plan}
   exact select P.evalOrder present
 
 end CoreJS.LinkedEntryFind
+
+end

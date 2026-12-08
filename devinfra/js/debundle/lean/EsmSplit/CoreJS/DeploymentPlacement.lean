@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.Syntax
-import EsmSplit.ModulePath
+module
+
+public import EsmSplit.CoreJS.Syntax
+public import EsmSplit.ModulePath
+
+@[expose] public section
 
 namespace CoreJS
 
@@ -22,7 +26,7 @@ def Places (assignment : List UnitPlacement) (before after : Program) : Prop :=
     (before.fileUnitPlacements.map Prod.fst).Perm (assignment.map Prod.fst) ∧
     after.fileUnitPlacements.Perm assignment
 
-private def checkIncreasing : (ids : List Nat) → Except String (PLift (ids.Pairwise (· < ·)))
+def checkIncreasing : (ids : List Nat) → Except String (PLift (ids.Pairwise (· < ·)))
   | [] => pure ⟨.nil⟩
   | [_] => pure ⟨.cons (by simp) .nil⟩
   | first :: second :: rest => do
@@ -66,3 +70,5 @@ def checkPlaces (assignment : List UnitPlacement) (before after : Program) :
     throw "placement must cover every executable source unit once"
 
 end CoreJS
+
+end

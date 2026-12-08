@@ -46,6 +46,12 @@ source_matches:
     bindings: [isElementIntersectingFrame]
 
   - match: |
+      var getElementsCompletelyInFrame = (elements, frame, elementsMap) =>
+        omitGroupsContainingFrameLikes(getElementsWithinSelection(elements, frame, elementsMap, !1))
+          .filter(element => !isFrameLikeElement(element) && !element.frameId || element.frameId === frame.id);
+    bindings: [getElementsCompletelyInFrame]
+
+  - match: |
       var isElementContainingFrame = (element,frame,elementsMap)=>getElementsWithinSelection([frame],element,elementsMap).some(e=>e.id===frame.id);
     bindings: [isElementContainingFrame]
 
@@ -89,6 +95,31 @@ source_matches:
   - match: |
       var getContainingFrame = (element, elementsMap) => element.frameId && elementsMap.get(element.frameId) || null;
     bindings: [getContainingFrame]
+
+  - match: |
+      var filterElementsEligibleAsFrameChildren = (elements, frame) => {
+        let otherFrames = new Set, elementsMap = arrayToMap(elements);
+        elements = omitGroupsContainingFrameLikes(elements);
+        for (let element of elements) isFrameLikeElement(element) && element.id !== frame.id && otherFrames.add(element.id);
+        STMT_LIST;
+      };
+    bindings: [filterElementsEligibleAsFrameChildren]
+
+  - match: |
+      var addElementsToFrame = (allElements, elementsToAdd, frame, appState) => {
+        let elementsMap = arrayToMap(allElements), currentFrameChildren = new Map;
+        for (let element of allElements.values()) element.frameId === frame.id && currentFrameChildren.set(element.id, !0);
+        STMT_LIST;
+      };
+    bindings: [addElementsToFrame]
+
+  - match: |
+      var isElementInFrame = (element, elementsMap, appState, options) => {
+        let frame = options?.targetFrame ?? getTargetFrame(element, elementsMap, appState);
+        if (!frame) return !1;
+        STMT_LIST;
+      };
+    bindings: [isElementInFrame]
 
   - match: |
       var DECLARATORS_BEFORE,

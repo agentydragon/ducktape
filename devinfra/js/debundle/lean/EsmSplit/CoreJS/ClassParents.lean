@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.ClassOrigin
-import EsmSplit.CoreJS.Scope
+module
+
+public import EsmSplit.CoreJS.ClassOrigin
+public import EsmSplit.CoreJS.Scope
+
+@[expose] public section
 
 namespace CoreJS
 
@@ -144,3 +148,5 @@ theorem derivedHeritageLocal {n id : Nat} {env : Env} {dest parent : Name} {name
           fun v => (local_initVar home v).bind' fun _ => local_pure _
 
 end CoreJS
+
+end

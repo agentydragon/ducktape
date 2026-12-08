@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { dump } from "./parser.mjs";
+import { dump } from "../frontend/parser.mjs";
 import { FORMS } from "./syntax_inventory.mjs";
 
 export function readAnalysisInventory(

@@ -1,5 +1,9 @@
+module
+
 import CoreJSResearch.TerminalEntryNames
 import EsmSplit.Split
+
+public section
 
 open EsmSplit CoreJS.TerminalEntryNames
 
@@ -41,3 +45,5 @@ def main : IO Unit := do
       throw (IO.userError "public alias or authored owner changed")
   | _, _ =>
     throw (IO.userError "missing entry or declaring owner")
+
+end

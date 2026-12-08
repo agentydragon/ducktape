@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Value
+module
+
+public import EsmSplit.CoreJS.Value
+
+public section
 
 open CoreJS
 
@@ -86,3 +90,5 @@ def asciiLocaleUpperCase (text : JSString) : Option JSString := do
   return (value.toUpper : JSString)
 
 end EditorInit
+
+end

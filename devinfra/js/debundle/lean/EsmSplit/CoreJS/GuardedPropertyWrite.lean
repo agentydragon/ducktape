@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.ClassParents
+module
+
+public import EsmSplit.CoreJS.ClassParents
+
+@[expose] public section
 
 namespace CoreJS
 
@@ -82,3 +86,5 @@ theorem eval_guardedPropertyWrite {s : State W} {env : Env} {receiver : Addr} {o
   rfl
 
 end CoreJS
+
+end

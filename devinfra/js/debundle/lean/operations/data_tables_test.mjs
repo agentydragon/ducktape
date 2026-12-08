@@ -11,7 +11,7 @@ test("allocation-only tables move to workers and keep their shared identities", 
   const out = path.join(process.env.TEST_TMPDIR, "tables-split");
   const run = spawnSync(
     process.env.OPERATIONS,
-    [path.join(fixture, "entry.mjs"), path.join(fixture, "operations.json"), out],
+    ["--placement-only", path.join(fixture, "entry.mjs"), path.join(fixture, "operations.json"), out],
     { encoding: "utf8" }
   );
   assert.ifError(run.error);

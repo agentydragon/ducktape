@@ -279,6 +279,26 @@ private theorem reachFrame_integerViewGetter {r R cells A} (away : Away r R A)
     intro s
     split <;> rename_i h <;> simp only [h] <;> rfl
 
+private theorem reachFrame_objectGetOwnPropertySymbols {r R cells A} (away : Away r R A)
+    (outside : ∀ a : Addr, Runs G r a.region → A (.obj a)) (arrayRoot : A (.obj arrayProto))
+    (receiver : Val) (safe : SafeVal A receiver) :
+    ReachFrame G r R cells A (SafeVal A) (objectGetOwnPropertySymbols receiver : M W Val) := by
+  have array (values : List Val) (safeValues : ∀ v ∈ values, SafeVal A v) :
+      ReachFrame G r R cells A (SafeVal A) (constructArray values : M W Val) :=
+    reachFrame_constructArray arrayRoot (fun o hs => reachFrame_alloc o hs outside) values safeValues
+  cases receiver <;> simp only [objectGetOwnPropertySymbols]
+  case obj a =>
+    apply (reachFrame_getObj away (safeVal_obj.1 safe)).bind
+    intro o _
+    apply array
+    intro value mem
+    obtain ⟨⟨key, _⟩, _, eq⟩ := List.mem_filterMap.mp mem
+    cases key <;> simp [PropertyKey.symbolValue?] at eq
+    all_goals subst value; simp [SafeVal, Val.nodes]
+  case undef | null => exact reachFrame_typeError _
+  case host | error => exact reachFrame_unknown r R cells A _ _
+  all_goals exact array [] (by simp)
+
 theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : List Val)
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (arrayRoot : A (.obj arrayProto)) (regexpRoot : A (.obj regexpProto))
@@ -313,6 +333,11 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
     · exact reachFrame_constructRegExp regexpRoot (fun o hs => reachFrame_alloc o hs outside) args
     split
     · apply reachFrame_objectFreeze away
+      cases args with
+      | nil => simp [SafeVal, Val.nodes]
+      | cons a rest => exact safe a (by simp)
+    split
+    · apply reachFrame_objectGetOwnPropertySymbols away outside arrayRoot
       cases args with
       | nil => simp [SafeVal, Val.nodes]
       | cons a rest => exact safe a (by simp)

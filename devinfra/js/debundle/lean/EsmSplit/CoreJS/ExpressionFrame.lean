@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.InvocationFrame
+module
+
+public import EsmSplit.CoreJS.InvocationFrame
+
+@[expose] public section
 
 /-! Frame the expression evaluator's cases, given frames for its smaller evaluations and calls. -/
 
@@ -255,26 +259,38 @@ theorem evalExpr_reachFrame_step {r R cells A n} (away : Away r R A) (env : Env)
   | get o k => exact (eval o).bind fun base hb => (eval k).bind fun key _ => get base key hb
   | getSuper k =>
     exact (eval k).bind fun key _ => reachFrame_getSuperProp away (callFn n) call env safe key
-  | getOptional o k =>
-    simp only [evalExpr]
-    apply (eval o).bind
-    intro base hb
-    apply (reachFrame_shortCircuits .nullish base).bind
-    intro skip _
-    cases skip
-    · exact undef
-    · exact (eval k).bind fun key _ => get base key hb
-  | getOptionalThen o k property =>
-    simp only [evalExpr]
-    apply (eval o).bind
-    intro base hb
-    apply (reachFrame_shortCircuits .nullish base).bind
-    intro skip _
-    cases skip
-    · exact undef
-    · exact
-        (eval k).bind fun key _ =>
-          (get base key hb).bind fun value hv => (eval property).bind fun key _ => get value key hv
+  | chain base steps superReceiver =>
+    apply (eval base).bind
+    intro value hv
+    have hu : SafeVal A .undef := fun _ hn => by cases hn
+    have frame (steps : List (ChainStep Expr)) (value receiver : Val) (skipped : Bool)
+        (hv : SafeVal A value) (hr : SafeVal A receiver) :
+        ReachFrame G r R cells A (SafeVal A)
+          (evalChain (evalExpr n env) (evalArgs n env) (callFn n) steps value receiver skipped : M W _) := by
+      induction steps generalizing value receiver skipped with
+      | nil => exact reachFrame_pure r R cells A value hv
+      | cons step rest next =>
+        cases step with
+        | boundary => exact next value receiver false hv hr
+        | guard =>
+          cases skipped
+          · apply (reachFrame_shortCircuits .nullish value).bind
+            intro present _
+            cases present
+            · exact next .undef .undef true hu hu
+            · exact next value receiver false hv hr
+          · exact next value receiver true hv hr
+        | get key =>
+          cases skipped
+          · exact (eval key).bind fun k _ =>
+              (get value k hv).bind fun p hp => next p value false hp hv
+          · exact next value receiver true hv hr
+        | call argv =>
+          cases skipped
+          · exact (args argv).bind fun vs hs =>
+              (call value receiver vs hv hr hs).bind fun result h => next result .undef false h hu
+          · exact next value receiver true hv hr
+    exact frame steps value _ false hv (by cases superReceiver <;> first | exact hu | exact safe.this)
   | hasProp k o =>
     exact
       (eval k).bind fun key _ => (eval o).bind fun base hb => reachFrame_hasProp away key base hb
@@ -324,50 +340,13 @@ theorem evalExpr_reachFrame_step {r R cells A n} (away : Away r R A) (env : Env)
       (eval o).bind fun base hb =>
         (eval k).bind fun key _ =>
           (get base key hb).bind fun f hf => (args es).bind fun vs hvs => call f base vs hf hb hvs
-  | callSuper k es optional =>
+  | callSuper k es =>
     simp only [evalExpr]
     apply (eval k).bind
     intro key _
     apply (reachFrame_getSuperProp away (callFn n) call env safe key).bind
     intro f hf
-    have invoke := (args es).bind fun vs hvs => call f env.this vs hf safe.this hvs
-    cases optional
-    · exact invoke
-    · apply (reachFrame_shortCircuits .nullish f).bind
-      intro present _
-      cases present
-      · exact undef
-      · exact invoke
-  | callOptionalReceiver o k es =>
-    simp only [evalExpr]
-    apply (eval o).bind
-    intro base hb
-    apply (reachFrame_shortCircuits .nullish base).bind
-    intro skip _
-    cases skip
-    · exact undef
-    · exact
-        (eval k).bind fun key _ =>
-          (get base key hb).bind fun f hf => (args es).bind fun vs hvs => call f base vs hf hb hvs
-  | callOptionalCallee o k es property =>
-    simp only [evalExpr]
-    apply (eval o).bind
-    intro base hb
-    apply (eval k).bind
-    intro key _
-    apply (get base key hb).bind
-    intro f hf
-    apply (reachFrame_shortCircuits .nullish f).bind
-    intro skip _
-    cases skip
-    · exact undef
-    · apply (args es).bind
-      intro vs hvs
-      apply (call f base vs hf hb hvs).bind
-      intro value hv
-      cases property with
-      | none => exact reachFrame_pure r R cells A value hv
-      | some p => exact (eval p).bind fun key _ => get value key hv
+    exact (args es).bind fun vs hvs => call f env.this vs hf safe.this hvs
   | new f es => exact (eval f).bind fun c hc => (args es).bind fun vs hs => construct c vs hc hs
   | prim p es => exact (args es).bind fun vs hs => primitive p vs hs
   | unary op input =>
@@ -404,3 +383,5 @@ theorem evalExpr_reachFrame_step {r R cells A n} (away : Away r R A) (env : Env)
   | seq a b => exact (eval a).bind fun _ _ => eval b
 
 end CoreJS
+
+end

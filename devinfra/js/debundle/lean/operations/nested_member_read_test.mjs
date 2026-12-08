@@ -9,8 +9,8 @@ const fixture = path.join(import.meta.dirname, "fixtures", "nested_member_read")
 const twoHop = path.join(import.meta.dirname, "fixtures", "two_hop_member_read");
 const host = path.join(import.meta.dirname, "fixtures", "computed_initializer", "host.mjs");
 
-function run(args, expectedExit) {
-  const result = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8" });
+function run(args, expectedExit, flags = ["--placement-only"]) {
+  const result = spawnSync(process.env.OPERATIONS, [...flags, ...args], { encoding: "utf8" });
   assert.ifError(result.error);
   assert.equal(result.status, expectedExit, result.stdout + result.stderr);
   return JSON.parse(result.stdout);
@@ -62,6 +62,45 @@ test("move a const array reading two own data properties from a const record", (
   assert.deepEqual(original, { output: "", exports: { labels, setup: [1] } });
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
   assert.deepEqual(observeModule(path.join(out, "early.mjs")), { output: "", exports: { labels } });
+});
+
+test("move reads through three and four own descriptors", () => {
+  const fixture = path.join(import.meta.dirname, "fixtures", "deep_member_read");
+  const input = path.join(fixture, "entry.mjs");
+  const out = path.join(process.env.TEST_TMPDIR, "deep-member-read");
+  const verdict = run([input, path.join(fixture, "operations.json"), out], 0);
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "up-to-stop", coverage: "covered" }]);
+  const original = observeModule(input);
+  assert.deepEqual(original, { output: "", exports: { setup: [1], values: ["ready", 8] } });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+});
+
+test("exchange a deep primitive read with a literal at every evaluator fuel", () => {
+  const source = `const catalog = { ui: { button: { size: 8 } } };
+    const first = 1; const size = catalog.ui.button.size; export { first, size };`;
+  const { entry, operation, out } = stageMove(source, [0, 2]);
+  const verdict = run([entry, operation, out], 0, []);
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
+});
+
+test("refuse a deep read whose intermediate getter has effects", () => {
+  const source = `const catalog = { theme: { get button() { report("read"); return { size: 8 }; } } };
+    report("setup"); const sizes = [catalog.theme.button.size]; export { sizes };`;
+  const { entry, operation, out } = stageMove(source, [0, 2]);
+  assert.deepEqual(observeModule(entry, host), { output: '["setup"]\n["read"]\n', exports: { sizes: [8] } });
+  assert.equal(run([entry, operation, out], 1).status, "rejected");
+  assert.equal(existsSync(out), false);
+});
+
+test("refuse a deep read moved ahead of an aliased descendant write", () => {
+  const source = `const catalog = { theme: { button: { size: 8 } } };
+    const alias = catalog.theme.button; alias.size = 9;
+    const sizes = [catalog.theme.button.size]; export { sizes };`;
+  const { entry, operation, out } = stageMove(source, [0, 3]);
+  assert.deepEqual(observeModule(entry), { output: "", exports: { sizes: [9] } });
+  assert.equal(run([entry, operation, out], 1).status, "rejected");
+  assert.equal(existsSync(out), false);
 });
 
 test("move a two-hop const read across an opaque call preceding the record", () => {

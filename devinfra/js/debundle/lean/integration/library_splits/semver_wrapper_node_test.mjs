@@ -6,7 +6,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import * as acorn from "acorn";
 import * as eslintScope from "eslint-scope";
-import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
+import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
 import { walk } from "../../translation/syntax_inventory.mjs";
 import { smoke } from "./smoke.mjs";
 

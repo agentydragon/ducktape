@@ -1,4 +1,9 @@
+module
+
+import EsmSplit.CoreJS.ECMAScriptPremises
 import EsmSplit.CoreJS.Eval
+
+public section
 
 open CoreJS
 
@@ -142,6 +147,29 @@ private def checkBoundaries : IO Unit := do
   | .unknown (.unansweredHostRef (.binding "Error")) _ => pure ()
   | _ => throw (IO.userError "an unobserved Error binding became an intrinsic")
 
+private def checkECMAScriptPrototype : IO Unit := do
+  let world := HostPremises.ecmascript.specialize World.probe
+  let error := binding "Error"
+  let proto := Expr.get error (.str "prototype")
+  let program : M world Bool := do
+    let eval := evalExpr 50 ⟨[], .undef, none⟩
+    let call := callFn 50
+    let p ← eval proto
+    let parent ← prim call .getPrototypeOf [p]
+    let child ← prim call .create [p]
+    let childParent ← prim call .getPrototypeOf [child]
+    let constructor ← getProp call p (.str "constructor")
+    let original ← eval error
+    pure (p == .obj errorProto && parent == .obj objectProto && childParent == p &&
+      constructor == original)
+  match program { initialState world 1 [] with region := 1 } with
+  | .ok true _ => pure ()
+  | _ => throw (IO.userError "the observed Error prototype did not preserve identity or inheritance")
+  let unobserved := errorWorld none (.identity "%Error%") .undef
+  match runExpr unobserved proto with
+  | .unknown (.unansweredHostRef (.property "%Error%" "prototype")) _ => pure ()
+  | _ => throw (IO.userError "an unobserved Error prototype became an intrinsic")
+
 def main : IO Unit := do
   let s := initialState World.probe 1 []
   let ctor := s.objAt errorConstructor
@@ -155,7 +183,7 @@ def main : IO Unit := do
       dataIs ctor "name" (.str "Error") false false true,
       dataIs ctor "length" (.num 1) false false true,
       dataIs ctor "prototype" (.obj errorProto) false false false,
-      dataIs proto "constructor" (.obj errorConstructor) true false true,
+      dataIs proto "constructor" (.host "%Error%") true false true,
       dataIs proto "name" (.str "Error") true false true,
       dataIs proto "message" (.str "") true false true, methodAttributes proto "toString"]
   unless
@@ -169,3 +197,6 @@ def main : IO Unit := do
   | .unknown why _ => throw (IO.userError why.message)
   | _ => throw (IO.userError "error heritage failed")
   checkBoundaries
+  checkECMAScriptPrototype
+
+end

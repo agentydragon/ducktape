@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.LinkedCells
-import EsmSplit.CoreJS.Split
+module
+
+public import EsmSplit.CoreJS.LinkedCells
+public import EsmSplit.CoreJS.Split
+
+@[expose] public section
 
 /-! Live import cells for a full source plan containing trailing metadata.
 Executable statements retain dense original IDs; later metadata cannot declare
@@ -250,3 +254,5 @@ theorem import_distinct {S : EsmSplit.Spec} (valid : EsmSplit.Valid B S P)
   exact declareTops_bundleEnv_disjoint allocated different a sa sb
 
 end CoreJS.MetadataCells
+
+end

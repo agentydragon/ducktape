@@ -1,7 +1,11 @@
-import EsmSplit.CoreJS.BindingCertificate
-import EsmSplit.CoreJS.BindingFootprint
-import EsmSplit.CoreJS.LinkedCells
-import EsmSplit.CoreJS.Move
+module
+
+public import EsmSplit.CoreJS.BindingCertificate
+public import EsmSplit.CoreJS.BindingFootprint
+public import EsmSplit.CoreJS.LinkedCells
+public import EsmSplit.CoreJS.Move
+
+@[expose] public section
 
 /-! # Noninterference of checked binding summaries
 
@@ -175,3 +179,5 @@ theorem moves_preserve_of_certifiedMovesOk {W : World} {ss : List Stmt} {B : Esm
     ((certifiedMovesOk_iff ss B P.execOrder).1 hmove) s
 
 end CoreJS
+
+end

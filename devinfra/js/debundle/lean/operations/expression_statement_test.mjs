@@ -5,10 +5,10 @@ import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { dump } from "../translation/parser.mjs";
+import { dump } from "../frontend/parser.mjs";
 
-function split(source, operations, out, expectedExit) {
-  const run = spawnSync(process.env.OPERATIONS, [source, operations, out], { encoding: "utf8" });
+function split(source, operations, out, expectedExit, flags = []) {
+  const run = spawnSync(process.env.OPERATIONS, [...flags, source, operations, out], { encoding: "utf8" });
   assert.ifError(run.error);
   assert.equal(run.status, expectedExit, run.stdout + run.stderr);
   return JSON.parse(run.stdout);
@@ -59,7 +59,7 @@ test("refuse an installation whose callback would write through a worker import"
   assert.equal(existsSync(out), false);
 });
 
-test("refuse a callback registration that would run with the previous receiver", async () => {
+test("move a chained callback registration after its receiver is selected", async () => {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "registration-receiver-"));
   const source = path.join(root, "entry.mjs");
   const request = path.join(root, "operations.json");
@@ -71,13 +71,20 @@ test("refuse a callback registration that would run with the previous receiver",
     const second = { register(cb) { this.callback = cb; } };
     first.current = first;
     first.current = second;
-    first.current.register(function () { return this; });
+    first?.current.register?.(function () { return this; });
     export { first, second };
   `
   );
   const { first, second } = await import(pathToFileURL(source).href);
   assert.equal(first.callback, undefined);
   assert.equal(second.callback(), second);
+  const inOrder = path.join(root, "in-order");
+  writeFileSync(request, JSON.stringify([{ source: "entry.mjs", target: "registration.mjs", units: [0, 1, 2, 3, 4] }]));
+  assert.equal(split(source, request, inOrder, 0).status, "accepted");
+  const moved = await import(pathToFileURL(path.join(inOrder, "entry.mjs")).href);
+  assert.equal(moved.first.callback, undefined);
+  assert.equal(moved.second.callback(), moved.second);
+  // Moving only the registration across the preceding write would install the callback on first.
   writeFileSync(
     request,
     JSON.stringify([
@@ -99,7 +106,7 @@ for (const [file, exportName] of [
     const source = path.join(expressions, file);
     const host = path.join(expressions, "host.mjs");
     const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "expressions-")), "out");
-    split(source, path.join(expressions, "operations.json"), out, 0);
+    split(source, path.join(expressions, "operations.json"), out, 0, ["--placement-only"]);
     const effects = dump(readFileSync(path.join(out, "effects.mjs"), "utf8"))
       .body.filter((node) => node.type === "ExpressionStatement")
       .map((node) => node.expression);
@@ -122,7 +129,7 @@ test("keep a worker containing only a bare call reachable through a side-effect 
   const out = path.join(root, "out");
   writeFileSync(source, "record(7); export const answer = 7;");
   writeFileSync(request, JSON.stringify([{ source: "entry.mjs", target: "record.mjs", units: [0] }]));
-  split(source, request, out, 0);
+  split(source, request, out, 0, ["--placement-only"]);
   const entry = path.join(out, "entry.mjs");
   const imports = dump(readFileSync(entry, "utf8")).body.filter((node) => node.type === "ImportDeclaration");
   assert.deepEqual(

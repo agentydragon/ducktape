@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.LinkedBehavior
-import EsmSplit.CoreJS.Move
-import EsmSplit.CoreJS.Split
+module
+
+public import EsmSplit.CoreJS.LinkedBehavior
+public import EsmSplit.CoreJS.Move
+public import EsmSplit.CoreJS.Split
+
+@[expose] public section
 
 /-! Transport a consumer schedule proof through one common linked provider prefix. -/
 
@@ -95,3 +99,5 @@ theorem SharedProvider.sameExports {source candidate : Program}
   exact (boundary w).entryCells
 
 end CoreJS.LinkedBehavior
+
+end

@@ -1,5 +1,9 @@
+module
+
 import EsmSplit.LocalExportUnit
 import EsmSplit.Split
+
+public section
 
 open EsmSplit
 
@@ -50,3 +54,5 @@ def main : IO Unit := do
       (plan.declaredIn bundle "data0" = .declared "provider.mjs" ∧
         plan.declaredIn bundle "reader0" = .declared "consumer.mjs") do
     throw (IO.userError "test bindings have the wrong owners")
+
+end

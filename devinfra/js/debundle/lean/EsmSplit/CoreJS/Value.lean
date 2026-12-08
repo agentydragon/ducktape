@@ -80,6 +80,12 @@ def PropertyKey.string? : PropertyKey → Option String
   | .str name => some name
   | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => none
 
+def PropertyKey.symbolValue? : PropertyKey → Option Val
+  | .str _ => none
+  | .wellKnownSymbol sym => some (.wellKnownSymbol sym)
+  | .symbol identity => some (.symbol identity)
+  | .registeredSymbol key => some (.registeredSymbol key)
+
 instance : ToString PropertyKey where
   toString
     | .str name => name
@@ -802,16 +808,13 @@ def Func.intrinsicProto (f : Func) : Addr :=
     else if f.kind == .generator then generatorFunctionProto else functionProto
 
 /-- The string-keyed members of `Object.prototype`. A program reads one from any object that has no property of that name. -/
-def objectProtoNames : List String :=
-  ["constructor", "__defineGetter__", "__defineSetter__", "hasOwnProperty", "__lookupGetter__",
+def objectProtoMethods : List String :=
+  ["__defineGetter__", "__defineSetter__", "hasOwnProperty", "__lookupGetter__",
     "__lookupSetter__", "isPrototypeOf", "propertyIsEnumerable", "toString", "valueOf",
     "toLocaleString"]
 
-def functionProtoNames : List String :=
-  ["apply", "bind", "call", "constructor", "toString"]
-
-def arrayProtoNames : List String :=
-  ["constructor", "at", "concat", "copyWithin", "fill", "find", "findIndex", "findLast",
+def arrayProtoMethods : List String :=
+  ["at", "concat", "copyWithin", "fill", "find", "findIndex", "findLast",
     "findLastIndex", "lastIndexOf", "pop", "push", "reverse", "shift", "unshift", "slice", "sort",
     "splice", "includes", "indexOf", "join", "keys", "entries", "values", "forEach", "filter",
     "flat", "flatMap", "map", "every", "some", "reduce", "reduceRight", "toReversed", "toSorted",
@@ -819,6 +822,11 @@ def arrayProtoNames : List String :=
 
 def hostMembers (owner : String) (names : List String) : List (PropertyKey × Property) :=
   names.map fun k => (.str k, .data (.host s!"{owner}.{k}") true false true)
+
+/-- A writable, non-enumerable, configurable property initialized with this intrinsic identity,
+for example [Array.prototype.constructor](https://tc39.es/ecma262/#sec-array.prototype.constructor). -/
+def intrinsicLink (key : String) (identity : IntrinsicIdentity) : PropertyKey × Property :=
+  (.str key, .data (.host identity.handle) true false true)
 
 def hostAccessor (owner k : String) : PropertyKey × Property :=
   (.str k, .accessor (.host s!"get {owner}.{k}") (.host s!"set {owner}.{k}") false true)
@@ -965,7 +973,7 @@ def regexpPrototype : Obj :=
         Property.accessor (.obj ⟨0, regexpProto.index + 1 + i⟩) .undef false true)
   { proto := some objectProto,
     props :=
-      hostMembers "RegExp.prototype" ["constructor", "exec"] ++ getters ++
+      [intrinsicLink "constructor" .regExp] ++ hostMembers "RegExp.prototype" ["exec"] ++ getters ++
         hostMembers "RegExp.prototype" ["compile", "toString", "test"] ++
         [(.wellKnownSymbol .replace,
             .data (.host "RegExp.prototype[Symbol.replace]") true false true)] }
@@ -981,10 +989,10 @@ def regexpObject (data : RegExpData) : Obj :=
   { proto := some regexpProto, regexp := some data,
     props := [("lastIndex", .data (.num 0) true false false)] }
 
-def errorPrototypeFor (constructor : Addr) : Obj :=
+def errorPrototypeFor (constructor : Val) : Obj :=
   { proto := some objectProto,
     props :=
-      [("constructor", .data (.obj constructor) true false true),
+      [("constructor", .data constructor true false true),
         ("name", .data (.str "Error") true false true),
         ("message", .data (.str "") true false true),
         ("toString", .data (.host "Error.prototype.toString") true false true)] }
@@ -995,8 +1003,9 @@ def errorConstructorFor (prototype : Addr) : Obj :=
       [(.str "length", .data (.num 1) false false true), (.str "name", .data (.str "Error") false false true),
         (.str "prototype", .data (.obj prototype) false false false)] }
 
-/-- The standard own properties of %Error.prototype%. `toString` is opaque. -/
-def errorPrototype : Obj := errorPrototypeFor errorConstructor
+/-- The standard own properties of %Error.prototype%. Outside a pinned realm,
+its constructor and `toString` remain opaque host functions. -/
+def errorPrototype : Obj := errorPrototypeFor (.host "%Error%")
 
 /-- The standard own properties of %Error%. Calling or constructing it uses its opaque host function. -/
 def errorConstructorObject : Obj := errorConstructorFor errorProto
@@ -1096,7 +1105,7 @@ def realmSlotObject : RealmSlot → Obj
   | .globalObject => { proto := none, props := [] }
   | .promisePrototype => promisePrototype
   | .collectionPrototype k => collectionPrototype k
-  | .chromiumErrorPrototype => errorPrototypeFor chromiumErrorConstructor
+  | .chromiumErrorPrototype => errorPrototypeFor (.obj chromiumErrorConstructor)
   | .chromiumErrorConstructor => chromiumErrorConstructorObject
   | .domExceptionPrototype => domExceptionPrototype
   | .domExceptionConstructor => domExceptionConstructorObject
@@ -1120,7 +1129,7 @@ def realmSlotObject : RealmSlot → Obj
 def builtins : Array Obj :=
   #[{ proto := none,
       props :=
-        hostMembers "Object.prototype" objectProtoNames ++
+        [intrinsicLink "constructor" .object] ++ hostMembers "Object.prototype" objectProtoMethods ++
           [hostAccessor "Object.prototype" "__proto__"] },
       { proto := some objectProto, code := some (.host "Function.prototype"),
         props :=
@@ -1130,11 +1139,12 @@ def builtins : Array Obj :=
                 .data (.host "Function.prototype[Symbol.hasInstance]") false false false),
               hostAccessor "Function.prototype" "arguments",
               hostAccessor "Function.prototype" "caller"] ++
-            hostMembers "Function.prototype" functionProtoNames },
+            hostMembers "Function.prototype" ["apply", "bind", "call"] ++
+            [intrinsicLink "constructor" .function] ++ hostMembers "Function.prototype" ["toString"] },
       { proto := some objectProto, array := true,
         props :=
           ("length", .data (.num 0) true false false) ::
-            (hostMembers "Array.prototype" arrayProtoNames ++
+            ([intrinsicLink "constructor" .array] ++ hostMembers "Array.prototype" arrayProtoMethods ++
               [hostIterator "Array.prototype.values"]) },
       asyncFunctionPrototype, iteratorPrototype, generatorPrototype, generatorFunctionPrototype,
       asyncIteratorPrototype, asyncGeneratorPrototype, asyncGeneratorFunctionPrototype,
@@ -1183,8 +1193,8 @@ def worldMethodNames : List (String × List String) :=
     ("Number.prototype", ["toExponential", "toFixed", "toPrecision", "toString", "valueOf"]),
     ("Boolean.prototype", ["toString", "valueOf"])]
 
-/-- The globals of the host that hold functions the world answers for, with those members. A read of such a member
-gives the function: a program that had replaced it would have ended as `unknown` at the write. -/
+/-- Native functions for which the world implements primitive calls, grouped by namespace.
+The current value of a writable property requires a separate observation. -/
 def hostNamespaces : List (String × List String) :=
   [("Math",
       ["abs", "acos", "acosh", "asin", "asinh", "atan", "atanh", "atan2", "ceil", "cbrt", "expm1",
@@ -1201,11 +1211,16 @@ def hostFunctions : List String :=
 def qualified (table : List (String × List String)) : List String :=
   table.flatMap fun (owner, members) => members.map fun k => s!"{owner}.{k}"
 
+/-- The catalog associates a call behavior with the identity of a native function.
+It supplies no evidence about reading the property in an arbitrary realm. -/
+def staticFunctionIdentities : List String :=
+  hostNamespaces.flatMap fun (owner, keys) => keys.map fun key => (IntrinsicIdentity.staticMethod owner key).handle
+
 /-- Does the world answer for the host function `name`? `some true`: a method, which also takes its receiver. -/
 def worldFunction (name : String) : Option Bool :=
   if (qualified worldMethodNames).contains name then some true
   else
-    if hostFunctions.contains name || (qualified hostNamespaces).contains name then some false
+    if hostFunctions.contains name || staticFunctionIdentities.contains name then some false
     else none
 
 /-- The receiver and the arguments the world gets, if it answers for `name` and all of them are primitives. A function
@@ -1531,6 +1546,16 @@ def objectFreeze (arg : Val) : M W Val := do
   | .host _ | .error .. => unknown "Object.freeze requires the opaque object's internal methods"
   | _ => pure arg
 
+/-- Return the symbol suffix of the object's own keys. The property list already
+keeps symbols in insertion order, including on arrays and integer-indexed objects. -/
+def objectGetOwnPropertySymbols : Val → M W Val
+  | .obj a => do
+    let o ← getObj a
+    constructArray (o.props.filterMap fun (key, _) => key.symbolValue?)
+  | .undef | .null => throwErr .type "cannot convert undefined or null to object"
+  | .host _ | .error .. => unknown "Object.getOwnPropertySymbols requires the opaque object's internal methods"
+  | _ => constructArray []
+
 /-- Dispatch collection methods, RegExp replacement, and calls to a primitive world step. -/
 def integerViewBrand : Val → M W (Option IntegerView)
   | .obj a => (·.integerView) <$> getObj a
@@ -1577,6 +1602,7 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == IntrinsicName.arrayIsArray then arrayIsArray (args.headD .undef)
   else if name == IntrinsicName.regExp then constructRegExp args
   else if name == IntrinsicName.objectFreeze then objectFreeze (args.headD .undef)
+  else if name == IntrinsicName.objectGetOwnPropertySymbols then objectGetOwnPropertySymbols (args.headD .undef)
   else hostCallRemaining name this args
 
 /-- Does `hostCall` answer this call itself? A call of any other host value is a conversation with the world
@@ -1588,6 +1614,7 @@ def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
     (name == IntrinsicName.arrayIsArray && !(args.headD .undef matches .host _)) ||
     name == IntrinsicName.regExp ||
     (name == IntrinsicName.objectFreeze && !(args.headD .undef matches .host _ | .error ..)) ||
+    (name == IntrinsicName.objectGetOwnPropertySymbols && !(args.headD .undef matches .host _ | .error ..)) ||
     (name == "Set.prototype.add" && !(this matches .host _) && (args.headD .undef).primitive?.isSome) ||
     (["Set.prototype.has", "get Set.prototype.size", "Map.prototype.get", "Map.prototype.set"].contains name &&
       !(this matches .host _)) ||
@@ -1618,10 +1645,12 @@ property produced it. Opaque identities still require a world observation. -/
 def intrinsicType? : String → Option TypeofTag
   | IntrinsicName.symbol | IntrinsicName.symbolFor | IntrinsicName.symbolKeyFor
   | IntrinsicName.array | IntrinsicName.arrayIsArray | IntrinsicName.regExp
-  | IntrinsicName.object | IntrinsicName.objectGetOwnPropertyDescriptors | IntrinsicName.objectFreeze
-  | IntrinsicName.throwTypeError => some .function
+  | IntrinsicName.function | IntrinsicName.object | IntrinsicName.objectFreeze
+  | IntrinsicName.objectGetOwnPropertyDescriptors
+  | IntrinsicName.objectGetOwnPropertySymbols | IntrinsicName.throwTypeError => some .function
   | IntrinsicName.math => some .object
-  | id => (CollectionKind.ofIdentity? id).map fun _ => .function
+  | id => if staticFunctionIdentities.contains id then some .function
+    else (CollectionKind.ofIdentity? id).map fun _ => .function
 
 def HostValue.typeof? (hostTypeof : String → Option String) : HostValue → Option String
   | .identity id => ((intrinsicType? id).map TypeofTag.text).orElse fun _ => hostTypeof id
@@ -1647,10 +1676,11 @@ def strictEq (a b : Val) (hostObject : String → Option HostObjectIdentity := f
     Except Abort Bool :=
   match a, b with
   | .host a, .host b =>
-    match hostObject a, hostObject b with
-    | some left, some right => pure (left.identity == right.identity)
-    | none, _ => inspectsHost a
-    | _, none => inspectsHost b
+    if (intrinsicType? a).isSome && (intrinsicType? b).isSome then pure (a == b)
+    else match hostObject a, hostObject b with
+      | some left, some right => pure (left.identity == right.identity)
+      | none, _ => inspectsHost a
+      | _, none => inspectsHost b
   | .host name, _ | _, .host name =>
     if (hostObject name).isSome then pure false else inspectsHost name
   | .error .., .error .. => .error (.unknown "two engine errors are compared")
@@ -2253,7 +2283,8 @@ def observedHostProperty (owner key : String) : Bool :=
   owner == "window" || owner.startsWith "window." || (owner == IntrinsicName.array && key != "prototype") ||
     (owner == IntrinsicName.object && (key == "defineProperty" || key == "freeze" ||
       key == "getOwnPropertyDescriptors")) ||
-    (owner == IntrinsicName.symbol && (key == "for" || key == "keyFor"))
+    (owner == IntrinsicName.symbol && (key == "for" || key == "keyFor")) ||
+    ((hostNamespaces.lookup (if owner == IntrinsicName.math then "Math" else owner)).getD []).contains key
 
 /-- A well-known symbol read from the intrinsic `Symbol`. One in every realm needs no host
 observation. The host answers whether its intrinsic has a newer one. -/
@@ -2269,8 +2300,7 @@ def symbolMember (k : String) : M W Val :=
 
 /-- Data properties of an intrinsic that ECMAScript defines as non-writable and
 non-configurable, so every conforming engine reads the same value without
-effects: `%Math%.PI` is the Number value for π (ECMA-262 § Math.PI). The host
-value `Math` is `%Math%`, the receiver of the `hostNamespaces` functions. -/
+effects: [Math.PI](https://tc39.es/ecma262/#sec-math.pi) is the Number value for π. -/
 def intrinsicConstant? (owner key : String) : Option HostValue :=
   if owner == IntrinsicName.math && key == "PI" then some (.number 0x400921fb54442d18) else none
 
@@ -2299,22 +2329,22 @@ def readIntrinsicPrototype (constructor : String) (prototype : Addr) : M W Val :
 /-- A member of a global of the host: a function the world answers for, a well-known symbol,
 an ECMAScript constant of an intrinsic (`intrinsicConstant?`), or else what the world observes. -/
 def hostMember (name k : String) : M W Val :=
-  if ((hostNamespaces.lookup name).getD []).contains k then pure (.host s!"{name}.{k}")
+  if observedHostProperty name k then readObservedRef (.property name k)
   else
-    if observedHostProperty name k then readObservedRef (.property name k)
+    if name == IntrinsicName.symbol then symbolMember k
     else
-      if name == IntrinsicName.symbol then symbolMember k
-      else
-        match intrinsicConstant? name k with
-        | some value => pure value.val
-        | none =>
-          if name == IntrinsicName.object && k == "prototype" then
-            readIntrinsicPrototype "Object" objectProto
-          else if name == IntrinsicName.array && k == "prototype" then
-            readIntrinsicPrototype "Array" arrayProto
-          else if k == "apply" && (name == "%Object.assign%" || name == "String.fromCharCode") then
-            readHostApply name
-          else readObservedRef (.property name k)
+      match intrinsicConstant? name k with
+      | some value => pure value.val
+      | none =>
+        if name == IntrinsicName.object && k == "prototype" then
+          readIntrinsicPrototype "Object" objectProto
+        else if name == IntrinsicName.array && k == "prototype" then
+          readIntrinsicPrototype "Array" arrayProto
+        else if name == "%Error%" && k == "prototype" then
+          readIntrinsicPrototype "Error" errorProto
+        else if k == "apply" && (name == "%Object.assign%" || name == "%String.fromCharCode%") then
+          readHostApply name
+        else readObservedRef (.property name k)
 
 /-- `base[key]` in the caller's effect. Only the actual accessor invocation
 can re-enter the evaluator; its result flows out with that effect intact. -/

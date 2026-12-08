@@ -18,23 +18,78 @@ namespace CollectionKind
 def newExpr (k : CollectionKind) : Expr :=
   .new (.prim (.globalRef k.global) []) []
 
-theorem evalNew {w : World} {k : CollectionKind}
-    (h : w.StableRead (.binding k.global) (.identity k.identity)) (n : Nat) (env : Env) :
-    evalExpr (W := w) (n + 3) env k.newExpr =
+private theorem constructEmpty (k : CollectionKind) (fallback : M w Val) :
+    constructHost fallback k.identity (.host k.identity) [] =
       (alloc (collectionObject k) >>= fun a => pure (.obj a)) := by
-  change
-    (readObservedRef (.binding k.global) >>= fun ctor => constructTarget (n + 2) ctor ctor [] :
-        M w Val) =
-      _
-  have noRealmAddr : modeledRealmAddr? (.host k.identity) = none := by cases k <;> decide
-  rw [h.readObservedRef_eq_pure noRealmAddr, pure_bind]
-  change constructHost _ k.identity (.host k.identity) [] = _
   unfold constructHost
   have notArray : (k.identity == IntrinsicName.array) = false := by cases k <;> decide
   have notRegExp : (k.identity == IntrinsicName.regExp) = false := by cases k <;> decide
   simp only [notArray, notRegExp, Bool.false_and]
   rw [ofIdentity?_identity]
   simp
+
+/-- At this evaluation site the global lookup returns the intrinsic without
+changing host state. The same binding may have a different value elsewhere. -/
+theorem evalNewAt {w : World} {k : CollectionKind} (s : State w)
+    (read : w.hostRef (.binding k.global) s.world.state = some (.identity k.identity, s.world.state))
+    (n : Nat) (env : Env) :
+    evalExpr (W := w) (n + 3) env k.newExpr s =
+      (alloc (collectionObject k) >>= fun a => pure (.obj a)) s := by
+  have raw : (readHostRef (.binding k.global) : M w Val) s = .ok (.host k.identity) s := by
+    simp only [readHostRef, World.observeRef, read]; rfl
+  have look : (readObservedRef (.binding k.global) : M w Val) s = .ok (.host k.identity) s := by
+    unfold readObservedRef
+    rw [M.bind_apply, raw]
+    have noInteger : integerViewRealmAddr? (.host k.identity) = none := by cases k <;> decide
+    have noError : errorRealmAddr? (.host k.identity) = none := by cases k <;> decide
+    simp only [noInteger, noError, Option.elim, ite_self]; rfl
+  change
+    (readObservedRef (.binding k.global) >>= fun ctor => constructTarget (n + 2) ctor ctor [] : M w Val) s = _
+  simp only [M.bind_apply, look]
+  change constructHost _ k.identity (.host k.identity) [] s = _
+  exact congrFun (constructEmpty k _) s
+
+/-- The same linked declaration with the constructor lookup discharged at its
+entry state. Keep the region, lexical binding, and declaration kind. -/
+def allocDecl (k : CollectionKind) (env : Env) (id : Nat) (kind : DeclKind) (name : Name) : M w Flow :=
+  inRegion id do
+    let value ← (alloc (collectionObject k) >>= fun a => pure (.obj a))
+    if kind == .var then writeVar env name value else initVar env name value
+    pure .normal
+
+theorem runDeclAt (k : CollectionKind) (s : State w)
+    (read : w.hostRef (.binding k.global) s.world.state = some (.identity k.identity, s.world.state))
+    (n : Nat) (env : Env) (id : Nat) (kind : DeclKind) (name : Name) :
+    runUnit (n + 4) env id (.decl kind name k.newExpr) s = k.allocDecl env id kind name s := by
+  have eq := evalNewAt (k := k) (s := {s with region := id + 1}) read n env
+  cases kind <;> simp only [runUnit, inRegion, execStmt, allocDecl, M.bind_apply, modifyState, eq]
+  all_goals rfl
+
+/-- Replay a direct empty collection declaration as a local allocation only if
+the caller can establish the read at this site. Other units run normally.
+A recognized constructor with no witness is an error, not a generic fallback. -/
+def replayStep {w : World} (n : Nat)
+    (native? : (k : CollectionKind) → (t : w.σ) → Option
+      (PLift (w.hostRef (.binding k.global) t = some (.identity k.identity, t))))
+    (u : LinkedUnit) (s : State w) : Except String
+      ((r : Res w Flow) ×' Option (Nat × String) × PLift (runUnit (n + 4) u.env u.id u.stmt s = r)) := do
+  match stmt : u.stmt with
+  | .decl kind name (.new (.prim (.globalRef binding) []) []) =>
+    if let some ⟨k, ⟨same⟩⟩ := all.findSome? (fun k =>
+        if h : binding = k.global then some (⟨k, ⟨h⟩⟩ : (k : CollectionKind) ×' PLift (binding = k.global))
+        else none) then
+      let some ⟨read⟩ := native? k s.world.state |
+        throw s!"unit {u.id}: cannot discharge the native {binding} lookup at this site"
+      return ⟨k.allocDecl u.env u.id kind name s, some (u.id, binding), ⟨by
+        rw [stmt, same]; exact k.runDeclAt s read n u.env u.id kind name⟩⟩
+  | _ => pure ()
+  return ⟨_, none, ⟨rfl⟩⟩
+
+theorem evalNew {w : World} {k : CollectionKind}
+    (h : w.StableRead (.binding k.global) (.identity k.identity)) (n : Nat) (env : Env) :
+    evalExpr (W := w) (n + 3) env k.newExpr =
+      (alloc (collectionObject k) >>= fun a => pure (.obj a)) :=
+  funext fun s => evalNewAt s (h s.world.state) n env
 
 end CollectionKind
 

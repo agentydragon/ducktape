@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { dump } from "../translation/parser.mjs";
+import { dump } from "../frontend/parser.mjs";
 
 const fixtures = path.join(import.meta.dirname, "fixtures");
 const tmp = process.env.TEST_TMPDIR;

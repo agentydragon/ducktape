@@ -5,13 +5,13 @@ import { copyFileSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { dump } from "../translation/parser.mjs";
+import { dump } from "../frontend/parser.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "stable_member_read");
 const host = path.join(import.meta.dirname, "fixtures", "computed_initializer", "host.mjs");
 
 function run(args, expectedExit) {
-  const result = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8" });
+  const result = spawnSync(process.env.OPERATIONS, ["--placement-only", ...args], { encoding: "utf8" });
   assert.ifError(result.error);
   assert.equal(result.status, expectedExit, result.stdout + result.stderr);
   return JSON.parse(result.stdout);
@@ -42,16 +42,41 @@ function checkMove(source, units, expectedExit, args = []) {
   return run([...args, ast, operation], expectedExit);
 }
 
-test("move the Object.defineProperty snapshot only with its stable intrinsic promise", () => {
+test("an opaque call can replace Object.defineProperty before its capture", () => {
   const source = "report(0); var defineProperty = Object.defineProperty;";
-  assert.equal(checkMove(source, [1], 0, ["--host-promise", "ecmascript"]).status, "accepted");
+  assert.match(checkMove(source, [1], 1, ["--host-promise", "ecmascript"]).reason, /Object.defineProperty capture/);
 
   const withoutPromise = checkMove(source, [1], 1);
   assert.equal(withoutPromise.status, "rejected");
-  assert.match(withoutPromise.reason, /unit 1 may throw ahead/);
 
   const unrelatedPromise = checkMove(source, [1], 1, ["--host-promise", "object-prototype-own-absent:defineProperty"]);
   assert.equal(unrelatedPromise.status, "rejected");
+});
+
+test("an aliased write cannot cross the capture in either direction", () => {
+  const alias = "var receiver = Object;";
+  const write = 'receiver["defineProperty"] = () => 7;';
+  const capture = "var saved = Object.defineProperty;";
+  for (const [source, units] of [
+    [[alias, write, capture], [2]],
+    [
+      [alias, capture, write],
+      [0, 2],
+    ],
+  ]) {
+    const verdict = checkMove(source.join("\n"), units, 1, ["--host-promise", "ecmascript"]);
+    assert.match(verdict.reason, /Object\.defineProperty capture/);
+  }
+});
+
+test("a literal initializer can cross the capture", () => {
+  const source = "const marker = 1; var saved = Object.defineProperty; export { marker, saved };";
+  assert.equal(checkMove(source, [1], 0, ["--host-promise", "ecmascript"]).status, "accepted");
+});
+
+test("a fresh record can move without assuming the method is stable", () => {
+  const source = "var saved = Object.defineProperty; const record = { size: 1 }; export { record, saved };";
+  assert.equal(checkMove(source, [1], 0).status, "accepted");
 });
 
 test("the stable Object.defineProperty read promise does not make calls pure", () => {

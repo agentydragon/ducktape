@@ -1,4 +1,6 @@
-import EsmSplit.CoreJS.Number
+module
+
+meta import EsmSplit.CoreJS.Number
 
 open CoreJS
 

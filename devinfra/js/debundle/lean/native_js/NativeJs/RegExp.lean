@@ -1,5 +1,7 @@
 module
 
+public import EsmSplit.CoreJS.JSString
+public import EsmSplit.CoreJS.Number
 public import NativeJs.Unicode
 
 @[expose] public section
@@ -38,41 +40,29 @@ def Cursor.consume (c : Cursor) (ch : Char) : Except String Cursor :=
 
 def codePoints (pattern : String) (unicode : Bool) : Array Nat :=
   pattern.foldl (fun acc ch =>
-    let cp := ch.toNat
-    if unicode || cp ≤ 0xffff then acc.push cp
-    else
-      let offset := cp - 0x10000
-      (acc.push (0xd800 + offset / 0x400)).push (0xdc00 + offset % 0x400))
-    #[]
+    if unicode || ch.toNat ≤ 0xffff then acc.push ch.toNat
+    else (CoreJS.JSString.encodeChar ch).foldl (fun units unit => units.push unit.toNat) acc) #[]
 
 def digit (cp : Nat) : Option Nat :=
   if '0'.toNat ≤ cp && cp ≤ '9'.toNat then some (cp - '0'.toNat) else none
-
-def hexDigit (cp : Nat) : Option Nat :=
-  if 'a'.toNat ≤ cp && cp ≤ 'f'.toNat then some (cp - 'a'.toNat + 10)
-  else if 'A'.toNat ≤ cp && cp ≤ 'F'.toNat then some (cp - 'A'.toNat + 10)
-  else digit cp
 
 def hex (c : Cursor) (count : Nat) (value := 0) : Option (Nat × Cursor) :=
   match count with
   | 0 => some (value, c)
   | n + 1 => do
-    let d ← c.peek.bind hexDigit
+    let d ← c.ch.bind CoreJS.Num.digitValue
     hex c.skip n (16 * value + d)
 
 partial def bracedHex (c : Cursor) (value := 0) (seenDigit := false) : Option (Nat × Cursor) :=
   if c.at '}' then
     if seenDigit then some (value, c.skip) else none
   else do
-    let d ← c.peek.bind hexDigit
+    let d ← c.ch.bind CoreJS.Num.digitValue
     let value := 16 * value + d
     if value ≤ 0x10ffff then bracedHex c.skip value true else none
 
 def isLead (cp : Nat) : Bool := 0xd800 ≤ cp && cp ≤ 0xdbff
 def isTrail (cp : Nat) : Bool := 0xdc00 ≤ cp && cp ≤ 0xdfff
-
-def surrogatePair (hi lo : Nat) : Nat :=
-  0x10000 + (hi - 0xd800) * 0x400 + (lo - 0xdc00)
 
 def unicodeEscape (c : Cursor) (unicode : Bool) : Option (Nat × Cursor) :=
   if unicode && c.at '{' then bracedHex c.skip
@@ -80,7 +70,7 @@ def unicodeEscape (c : Cursor) (unicode : Bool) : Option (Nat × Cursor) :=
     let (cp, stop) ← hex c 4
     if unicode && isLead cp && stop.pair '\\' 'u' then
       if let some (lo, next) := hex (stop.skip 2) 4 then
-        if isTrail lo then return (surrogatePair cp lo, next)
+        if isTrail lo then return (CoreJS.JSString.surrogatePair cp lo, next)
     return (cp, stop)
 
 partial def nameChars (c : Cursor) (name := "") : Except String (String × Cursor) := do
@@ -93,7 +83,7 @@ partial def nameChars (c : Cursor) (name := "") : Except String (String × Curso
       | none => throw "invalid Unicode escape in regular expression group name"
     else if isLead cp then
       match c.skip.peek with
-      | some lo => pure (if isTrail lo then (surrogatePair cp lo, c.skip 2) else (cp, c.skip))
+      | some lo => pure (if isTrail lo then (CoreJS.JSString.surrogatePair cp lo, c.skip 2) else (cp, c.skip))
       | none => pure (cp, c.skip)
     else pure (cp, c.skip)
   let ch := Char.ofNat cp
@@ -152,9 +142,7 @@ partial def takePropertyWord (c : Cursor) (word := "") : String × Cursor :=
     if propertyChar ch then takePropertyWord c.skip (word.push ch) else (word, c)
   | none => (word, c)
 
--- ECMAScript property aliases as accepted by the pinned Acorn 8.19.0.
--- The inputs to these tables are ecma14BinaryProperties, unicodeGeneralCategoryValues,
--- ecma14ScriptValues and ecma14BinaryPropertiesOfStrings in its generated Unicode data.
+-- Generated from the pinned Acorn. See native_js/README.md for the update command.
 def binaryProperties : List String := [
   "AHex", "ASCII", "ASCII_Hex_Digit", "Alpha", "Alphabetic", "Any", "Assigned", "Bidi_C",
   "Bidi_Control", "Bidi_M", "Bidi_Mirrored", "CI", "CWCF", "CWCM", "CWKCF", "CWL", "CWT", "CWU",
@@ -191,40 +179,41 @@ def scripts : List String := [
   "Armn", "Avestan", "Avst", "Bali", "Balinese", "Bamu", "Bamum", "Bass", "Bassa_Vah", "Batak",
   "Batk", "Beng", "Bengali", "Berf", "Beria_Erfe", "Bhaiksuki", "Bhks", "Bopo", "Bopomofo", "Brah",
   "Brahmi", "Brai", "Braille", "Bugi", "Buginese", "Buhd", "Buhid", "Cakm", "Canadian_Aboriginal",
-  "Cans", "Cari", "Carian", "Caucasian_Albanian", "Chakma", "Cham", "Cher", "Cherokee", "Chorasmian",
-  "Chrs", "Common", "Copt", "Coptic", "Cpmn", "Cprt", "Cuneiform", "Cypriot", "Cypro_Minoan",
-  "Cyrillic", "Cyrl", "Deseret", "Deva", "Devanagari", "Diak", "Dives_Akuru", "Dogr", "Dogra",
-  "Dsrt", "Dupl", "Duployan", "Egyp", "Egyptian_Hieroglyphs", "Elba", "Elbasan", "Elym", "Elymaic",
-  "Ethi", "Ethiopic", "Gara", "Garay", "Geor", "Georgian", "Glag", "Glagolitic", "Gong", "Gonm",
-  "Goth", "Gothic", "Gran", "Grantha", "Greek", "Grek", "Gujarati", "Gujr", "Gukh", "Gunjala_Gondi",
-  "Gurmukhi", "Guru", "Gurung_Khema", "Han", "Hang", "Hangul", "Hani", "Hanifi_Rohingya", "Hano",
-  "Hanunoo", "Hatr", "Hatran", "Hebr", "Hebrew", "Hira", "Hiragana", "Hluw", "Hmng", "Hmnp", "Hrkt",
-  "Hung", "Imperial_Aramaic", "Inherited", "Inscriptional_Pahlavi", "Inscriptional_Parthian", "Ital",
-  "Java", "Javanese", "Kaithi", "Kali", "Kana", "Kannada", "Katakana", "Katakana_Or_Hiragana",
-  "Kawi", "Kayah_Li", "Khar", "Kharoshthi", "Khitan_Small_Script", "Khmer", "Khmr", "Khoj", "Khojki",
-  "Khudawadi", "Kirat_Rai", "Kits", "Knda", "Krai", "Kthi", "Lana", "Lao", "Laoo", "Latin", "Latn",
-  "Lepc", "Lepcha", "Limb", "Limbu", "Lina", "Linb", "Linear_A", "Linear_B", "Lisu", "Lyci",
-  "Lycian", "Lydi", "Lydian", "Mahajani", "Mahj", "Maka", "Makasar", "Malayalam", "Mand", "Mandaic",
-  "Mani", "Manichaean", "Marc", "Marchen", "Masaram_Gondi", "Medefaidrin", "Medf", "Meetei_Mayek",
-  "Mend", "Mende_Kikakui", "Merc", "Mero", "Meroitic_Cursive", "Meroitic_Hieroglyphs", "Miao",
-  "Mlym", "Modi", "Mong", "Mongolian", "Mro", "Mroo", "Mtei", "Mult", "Multani", "Myanmar", "Mymr",
-  "Nabataean", "Nag_Mundari", "Nagm", "Nand", "Nandinagari", "Narb", "Nbat", "New_Tai_Lue", "Newa",
-  "Nko", "Nkoo", "Nshu", "Nushu", "Nyiakeng_Puachue_Hmong", "Ogam", "Ogham", "Ol_Chiki", "Ol_Onal",
-  "Olck", "Old_Hungarian", "Old_Italic", "Old_North_Arabian", "Old_Permic", "Old_Persian",
-  "Old_Sogdian", "Old_South_Arabian", "Old_Turkic", "Old_Uyghur", "Onao", "Oriya", "Orkh", "Orya",
-  "Osage", "Osge", "Osma", "Osmanya", "Ougr", "Pahawh_Hmong", "Palm", "Palmyrene", "Pau_Cin_Hau",
-  "Pauc", "Perm", "Phag", "Phags_Pa", "Phli", "Phlp", "Phnx", "Phoenician", "Plrd", "Prti",
-  "Psalter_Pahlavi", "Qaac", "Qaai", "Rejang", "Rjng", "Rohg", "Runic", "Runr", "Samaritan", "Samr",
-  "Sarb", "Saur", "Saurashtra", "Sgnw", "Sharada", "Shavian", "Shaw", "Shrd", "Sidd", "Siddham",
-  "Sidetic", "Sidt", "SignWriting", "Sind", "Sinh", "Sinhala", "Sogd", "Sogdian", "Sogo", "Sora",
-  "Sora_Sompeng", "Soyo", "Soyombo", "Sund", "Sundanese", "Sunu", "Sunuwar", "Sylo", "Syloti_Nagri",
-  "Syrc", "Syriac", "Tagalog", "Tagb", "Tagbanwa", "Tai_Le", "Tai_Tham", "Tai_Viet", "Tai_Yo",
-  "Takr", "Takri", "Tale", "Talu", "Tamil", "Taml", "Tang", "Tangsa", "Tangut", "Tavt", "Tayo",
-  "Telu", "Telugu", "Tfng", "Tglg", "Thaa", "Thaana", "Thai", "Tibetan", "Tibt", "Tifinagh", "Tirh",
+  "Cans", "Cari", "Carian", "Caucasian_Albanian", "Chakma", "Cham", "Cher", "Cherokee",
+  "Chorasmian", "Chrs", "Common", "Copt", "Coptic", "Cpmn", "Cprt", "Cuneiform", "Cypriot",
+  "Cypro_Minoan", "Cyrillic", "Cyrl", "Deseret", "Deva", "Devanagari", "Diak", "Dives_Akuru",
+  "Dogr", "Dogra", "Dsrt", "Dupl", "Duployan", "Egyp", "Egyptian_Hieroglyphs", "Elba", "Elbasan",
+  "Elym", "Elymaic", "Ethi", "Ethiopic", "Gara", "Garay", "Geor", "Georgian", "Glag", "Glagolitic",
+  "Gong", "Gonm", "Goth", "Gothic", "Gran", "Grantha", "Greek", "Grek", "Gujarati", "Gujr", "Gukh",
+  "Gunjala_Gondi", "Gurmukhi", "Guru", "Gurung_Khema", "Han", "Hang", "Hangul", "Hani",
+  "Hanifi_Rohingya", "Hano", "Hanunoo", "Hatr", "Hatran", "Hebr", "Hebrew", "Hira", "Hiragana",
+  "Hluw", "Hmng", "Hmnp", "Hrkt", "Hung", "Imperial_Aramaic", "Inherited", "Inscriptional_Pahlavi",
+  "Inscriptional_Parthian", "Ital", "Java", "Javanese", "Kaithi", "Kali", "Kana", "Kannada",
+  "Katakana", "Katakana_Or_Hiragana", "Kawi", "Kayah_Li", "Khar", "Kharoshthi",
+  "Khitan_Small_Script", "Khmer", "Khmr", "Khoj", "Khojki", "Khudawadi", "Kirat_Rai", "Kits",
+  "Knda", "Krai", "Kthi", "Lana", "Lao", "Laoo", "Latin", "Latn", "Lepc", "Lepcha", "Limb", "Limbu",
+  "Lina", "Linb", "Linear_A", "Linear_B", "Lisu", "Lyci", "Lycian", "Lydi", "Lydian", "Mahajani",
+  "Mahj", "Maka", "Makasar", "Malayalam", "Mand", "Mandaic", "Mani", "Manichaean", "Marc",
+  "Marchen", "Masaram_Gondi", "Medefaidrin", "Medf", "Meetei_Mayek", "Mend", "Mende_Kikakui",
+  "Merc", "Mero", "Meroitic_Cursive", "Meroitic_Hieroglyphs", "Miao", "Mlym", "Modi", "Mong",
+  "Mongolian", "Mro", "Mroo", "Mtei", "Mult", "Multani", "Myanmar", "Mymr", "Nabataean",
+  "Nag_Mundari", "Nagm", "Nand", "Nandinagari", "Narb", "Nbat", "New_Tai_Lue", "Newa", "Nko",
+  "Nkoo", "Nshu", "Nushu", "Nyiakeng_Puachue_Hmong", "Ogam", "Ogham", "Ol_Chiki", "Ol_Onal", "Olck",
+  "Old_Hungarian", "Old_Italic", "Old_North_Arabian", "Old_Permic", "Old_Persian", "Old_Sogdian",
+  "Old_South_Arabian", "Old_Turkic", "Old_Uyghur", "Onao", "Oriya", "Orkh", "Orya", "Osage", "Osge",
+  "Osma", "Osmanya", "Ougr", "Pahawh_Hmong", "Palm", "Palmyrene", "Pau_Cin_Hau", "Pauc", "Perm",
+  "Phag", "Phags_Pa", "Phli", "Phlp", "Phnx", "Phoenician", "Plrd", "Prti", "Psalter_Pahlavi",
+  "Qaac", "Qaai", "Rejang", "Rjng", "Rohg", "Runic", "Runr", "Samaritan", "Samr", "Sarb", "Saur",
+  "Saurashtra", "Sgnw", "Sharada", "Shavian", "Shaw", "Shrd", "Sidd", "Siddham", "Sidetic", "Sidt",
+  "SignWriting", "Sind", "Sinh", "Sinhala", "Sogd", "Sogdian", "Sogo", "Sora", "Sora_Sompeng",
+  "Soyo", "Soyombo", "Sund", "Sundanese", "Sunu", "Sunuwar", "Sylo", "Syloti_Nagri", "Syrc",
+  "Syriac", "Tagalog", "Tagb", "Tagbanwa", "Tai_Le", "Tai_Tham", "Tai_Viet", "Tai_Yo", "Takr",
+  "Takri", "Tale", "Talu", "Tamil", "Taml", "Tang", "Tangsa", "Tangut", "Tavt", "Tayo", "Telu",
+  "Telugu", "Tfng", "Tglg", "Thaa", "Thaana", "Thai", "Tibetan", "Tibt", "Tifinagh", "Tirh",
   "Tirhuta", "Tnsa", "Todhri", "Todr", "Tolong_Siki", "Tols", "Toto", "Tulu_Tigalari", "Tutg",
   "Ugar", "Ugaritic", "Unknown", "Vai", "Vaii", "Vith", "Vithkuqi", "Wancho", "Wara", "Warang_Citi",
-  "Wcho", "Xpeo", "Xsux", "Yezi", "Yezidi", "Yi", "Yiii", "Zanabazar_Square", "Zanb", "Zinh", "Zyyy",
-  "Zzzz"
+  "Wcho", "Xpeo", "Xsux", "Yezi", "Yezidi", "Yi", "Yiii", "Zanabazar_Square", "Zanb", "Zinh",
+  "Zyyy", "Zzzz"
 ]
 
 def stringProperties : List String := [

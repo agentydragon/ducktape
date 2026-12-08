@@ -27,7 +27,6 @@ private theorem evalIterator (stable : StableSymbol W) (n : Nat) (env : Env) :
     | _ => unknown s!"a symbol property of host value %Symbol%") : M W Val) s = _
   rw [M.bind_apply, toKey_literal (name := "iterator") (by decide)]
   change hostMember IntrinsicName.symbol "iterator" s = _
-  have notMethod : ((hostNamespaces.lookup IntrinsicName.symbol).getD []).contains "iterator" = false := by decide
   have notObserved : observedHostProperty IntrinsicName.symbol "iterator" = false := by
     have differentPrefix : IntrinsicName.symbol.startsWith "window." = false :=
       String.startsWith_string_eq_false_iff.mpr (by decide)
@@ -35,7 +34,7 @@ private theorem evalIterator (stable : StableSymbol W) (n : Nat) (env : Env) :
     rw [differentPrefix]
     decide
   have iterator : WellKnownSymbol.ofMember? "iterator" = some .iterator := by decide
-  simp only [hostMember, notMethod, notObserved, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true,
+  simp only [hostMember, notObserved, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true,
     symbolMember, iterator]
   rfl
 

@@ -1,14 +1,18 @@
-import EsmSplit.CoreJS.HostProfile
+module
+
+public import EsmSplit.CoreJS.HostProfile
+
+@[expose] public section
 
 namespace CoreJS.HostPremises
 
-private def intrinsicMethods (path : String) (keys : List String) : List (HostRef × HostValue) :=
+def intrinsicMethods (path : String) (keys : List String) : List (HostRef × HostValue) :=
   keys.map fun k => (.property (IntrinsicName.ofPath path) k, .identity (IntrinsicName.ofPath s!"{path}.{k}"))
 
-private def methods (owner : String) (keys : List String) : List (HostRef × HostValue) :=
+def methods (owner : String) (keys : List String) : List (HostRef × HostValue) :=
   keys.map fun k => (.property owner k, .identity s!"{owner}.{k}")
 
-private def typedArrays := IntegerViewKind.all.map IntegerViewKind.name
+def typedArrays := IntegerViewKind.all.map IntegerViewKind.name
 
 /-- The ECMAScript bindings observed during initialization. Window aliases
 and host promises select from the same binding-to-value mapping. -/
@@ -24,16 +28,20 @@ def ecmascript : HostPremises := Id.run do
   return {
     typeofBindings := types ["BigInt"]
     typeofIdentities := types (["Proxy", "%Error%", "%Promise%",
-      "Array.prototype.at", "Math.clz32", "%Object.is%", "%Object.assign%",
+      "Array.prototype.at", "%Math.clz32%", "%Object.is%", "%Object.assign%",
       "Error.isError", "Error.prototype.toString"] ++ typedArrays.map IntrinsicName.ofPath)
     refs := bindings ecmascriptBindings ++ intrinsicMethods "Symbol" ["for"] ++
       intrinsicMethods "Object" ["assign", "create", "defineProperty", "is", "getOwnPropertyDescriptor",
-        "getOwnPropertyDescriptors", "getOwnPropertyNames", "getPrototypeOf", "keys", "values", "prototype"] ++
+        "getOwnPropertyDescriptors", "getOwnPropertyNames", "getOwnPropertySymbols", "getPrototypeOf",
+        "keys", "values", "prototype"] ++
       intrinsicMethods "Array" ["isArray", "prototype"] ++
-      methods "Symbol" ["replace", "split", "isConcatSpreadable"] ++ methods "Date" ["now"] ++ methods IntrinsicName.math ["clz32"] ++
+      intrinsicMethods "Error" ["prototype"] ++
+      methods "Symbol" ["replace", "split", "isConcatSpreadable"] ++ methods "Date" ["now"] ++ intrinsicMethods "Math" ["clz32"] ++
       [(.property IntrinsicName.math "LN2", .number 0x3fe62e42fefa39ef),
-       (.property "String.fromCharCode" "apply", .identity "Function.prototype.apply"),
+       (.property "%String.fromCharCode%" "apply", .identity "Function.prototype.apply"),
        (.property "%Object.assign%" "apply", .identity "Function.prototype.apply"),
        (.property "Object.prototype.hasOwnProperty" "call", .identity "Function.prototype.call")] }
 
 end CoreJS.HostPremises
+
+end

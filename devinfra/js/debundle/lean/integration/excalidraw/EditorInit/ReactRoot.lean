@@ -1,5 +1,9 @@
-import EditorInit.Deployment
-import EsmSplit.CoreJS.Value
+module
+
+public import EditorInit.Deployment
+public import EsmSplit.CoreJS.Value
+
+public section
 
 /-! The own React markers observed on the root element and document at the
 synchronous return from the pinned editor entry. -/
@@ -51,3 +55,5 @@ def setExpandoHandle (deployment : Deployment) (state : State) (owner key : Stri
   return (.ret .undef, {state with rootContainer := some (handle, callable)})
 
 end EditorInit.ReactRoot
+
+end

@@ -6,12 +6,14 @@ package(default_visibility = ["//devinfra/js/debundle/lean:__subpackages__"])
 lean_library(
     name = "resolution",
     srcs = ["Selector/Resolution.lean"],
+    module_system = True,
     deps = [":source"],
 )
 
 lean_library(
     name = "diagnostics",
     srcs = ["Selector/Diagnostics.lean"],
+    module_system = True,
     deps = [
         ":project",
         "//devinfra/js/debundle/lean:estree_syntax",
@@ -21,6 +23,7 @@ lean_library(
 lean_library(
     name = "export",
     srcs = ["Selector/Export.lean"],
+    module_system = True,
     deps = [
         ":diagnostics",
         ":resolution",
@@ -31,6 +34,7 @@ lean_library(
 executable_test(
     name = "export_test",
     src = "Selector/ExportTest.lean",
+    module_system = True,
     deps = [
         ":export",
         ":resolution",
@@ -42,6 +46,7 @@ executable_test(
 executable_test(
     name = "resolution_test",
     src = "Selector/ResolutionTest.lean",
+    module_system = True,
     deps = [
         ":globals",
         ":resolution",
@@ -51,12 +56,14 @@ executable_test(
 lean_library(
     name = "deferred",
     srcs = ["Selector/Deferred.lean"],
+    module_system = True,
     deps = [":resolution"],
 )
 
 executable_test(
     name = "deferred_test",
     src = "Selector/DeferredTest.lean",
+    module_system = True,
     deps = [":deferred"],
 )
 
@@ -69,6 +76,7 @@ lean_library(
 executable_test(
     name = "alpha_test",
     src = "Selector/AlphaTest.lean",
+    module_system = True,
     deps = [":alpha"],
 )
 
@@ -81,6 +89,7 @@ lean_library(
 executable_test(
     name = "align_test",
     src = "Selector/AlignTest.lean",
+    module_system = True,
     deps = [":align"],
 )
 
@@ -98,6 +107,7 @@ lean_library(
 lean_library(
     name = "project",
     srcs = ["Selector/Project.lean"],
+    module_system = True,
     deps = [
         ":match",
         "//devinfra/js/debundle/lean:estree_syntax",
@@ -108,6 +118,7 @@ lean_library(
 executable_test(
     name = "project_test",
     src = "Selector/ProjectTest.lean",
+    module_system = True,
     deps = [
         ":match",
         ":project",
@@ -118,6 +129,7 @@ executable_test(
 executable_test(
     name = "match_test",
     src = "Selector/MatchTest.lean",
+    module_system = True,
     deps = [":match"],
 )
 
@@ -130,6 +142,7 @@ lean_library(
 lean_library(
     name = "source",
     srcs = ["Selector/Source.lean"],
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:estree_units",
         "//devinfra/js/debundle/lean:lower_module",
@@ -139,6 +152,7 @@ lean_library(
 executable_test(
     name = "source_test",
     src = "Selector/SourceTest.lean",
+    module_system = True,
     deps = [
         ":source",
         "//devinfra/js/debundle/lean/native_js:parser",

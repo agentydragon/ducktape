@@ -1,5 +1,9 @@
+module
+
 import EsmSplit.CoreJS.ArrayCallbacks
 import EsmSplit.CoreJS.Eval
+
+public section
 
 open CoreJS
 
@@ -45,3 +49,5 @@ def main : IO Unit := do
   | .ok results _ => for result in results do IO.println (toString result)
   | .unknown reason _ => throw (IO.userError reason.message)
   | _ => throw (IO.userError "array callback traversal did not return")
+
+end

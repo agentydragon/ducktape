@@ -3,8 +3,8 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { observeModule } from "../../TestSupport/observe_module.mjs";
-import { acorn } from "../../translation/parser.mjs";
-import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
+import { acorn } from "../../frontend/parser.mjs";
+import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
 
 const bundle = process.env.EXCALIDRAW_OUTPUTS.split(" ").find((file) => file.endsWith("/bundle"));
 const tmp = process.env.TEST_TMPDIR;
@@ -51,7 +51,7 @@ function split(name, ordinals, dependencies, status) {
   );
   const result = spawnSync(
     process.env.OPERATIONS,
-    ["--host-promise", "ecmascript", "--host-promise", "import-meta-absent-env", original, op, out],
+    ["--placement-only", "--host-promise", "ecmascript", "--host-promise", "import-meta-absent-env", original, op, out],
     { encoding: "utf8" }
   );
   assert.ifError(result.error);

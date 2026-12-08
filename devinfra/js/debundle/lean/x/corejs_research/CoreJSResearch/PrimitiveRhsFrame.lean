@@ -1,5 +1,10 @@
-import EsmSplit.CoreJS.CellFootprint
-import EsmSplit.CoreJS.PrimitiveRhs
+module
+
+public import EsmSplit.CoreJS.CellFootprint
+public import EsmSplit.CoreJS.PrimitiveRhs
+meta import EsmSplit.CoreJS.PrimitiveRhs
+
+@[expose] public section
 
 /-! All-outcome state preservation for the checked primitive RHS grammar.
 Unlike a replay footprint, this does not assert that results agree between
@@ -194,3 +199,5 @@ example (s : State W) :
 #guard (check (fun _ => true) (.assign (.var "x") (.bool true))).isNone
 
 end CoreJS.PrimitiveRhs
+
+end

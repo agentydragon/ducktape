@@ -5,8 +5,8 @@ import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { acorn } from "../../translation/parser.mjs";
-import { topLevelStatements } from "../../translation/scope_metadata.mjs";
+import { acorn } from "../../frontend/parser.mjs";
+import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
 
 const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "identity-"));
 const report = { unchanged: {}, controls: {} };

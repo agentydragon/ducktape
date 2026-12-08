@@ -5,6 +5,7 @@
 import asyncio
 import json
 import os
+import re
 import subprocess
 from pathlib import Path, PurePosixPath
 from typing import NotRequired, TypedDict, cast
@@ -199,6 +200,15 @@ async def smoke(
                         toBlob: 'toBlob' in HTMLCanvasElement.prototype,
                     },
                 };
+                const nativeStatics = [[Math, ['clz32', 'floor', 'log', 'max', 'min', 'random', 'round']],
+                    [String, ['fromCharCode']]].flatMap(([owner, keys]) => keys.map(key => {
+                        const descriptor = Object.getOwnPropertyDescriptor(owner, key);
+                        if (typeof descriptor?.value !== 'function' || !descriptor.writable ||
+                            descriptor.enumerable || !descriptor.configurable) {
+                            throw new Error('Expected a native static data property for ' + key);
+                        }
+                        return {owner, key, descriptor};
+                    }));
                 const randomDescriptor = Object.getOwnPropertyDescriptor(Math, 'random');
                 const nowDescriptor = Object.getOwnPropertyDescriptor(Date, 'now');
                 const sortDescriptor = Object.getOwnPropertyDescriptor(Array.prototype, 'sort');
@@ -389,6 +399,11 @@ async def smoke(
                     if (!sameDescriptor(Object.getOwnPropertyDescriptor(Array.prototype, 'sort'), sortDescriptor)) {
                         throw new Error('Array.prototype.sort descriptor was not restored');
                     }
+                    for (const {owner, key, descriptor} of nativeStatics) {
+                        if (!sameDescriptor(Object.getOwnPropertyDescriptor(owner, key), descriptor)) {
+                            throw new Error('The startup graph changed the native static property ' + key);
+                        }
+                    }
                     if (!randomWasIntact) throw new Error('The startup graph replaced Math.random');
                     if (!nowWasIntact) throw new Error('The startup graph replaced Date.now');
                     if (!sortWasIntact) throw new Error('The startup graph replaced Array.prototype.sort');
@@ -543,7 +558,6 @@ async def smoke(
         assert namespace["scroll"] == {"scrollX": 170, "scrollY": 140}
         await page.wait_for_load_state("networkidle")
         assert errors == []
-        assert [url for url, response in responses.items() if response.status >= 400] == []
         required_files = {name: source.parent / name for name in ["main.js", editor, *providers]}
         expected_files = required_files | imported_files | (served_files or {})
         for name in required_files:
@@ -570,6 +584,31 @@ async def smoke(
             f"/{editor}",
         )
         assert probe == [True, True, True, 8, 8, "nw", True, True, "nw", False, "e", "e", True]
+
+        # App writes the space state on keydown and reads it before panning.
+        await page.keyboard.down("Space")
+        await expect(canvas).to_have_css("cursor", "grab")
+        await page.mouse.down()
+        await expect(canvas).to_have_css("cursor", "grabbing")
+        await page.mouse.up()
+        await page.keyboard.up("Space")
+        await expect(canvas).not_to_have_css("cursor", "grabbing")
+        assert errors == []
+
+        # A paste reaches App's own bare import, separate from the Mermaid dialog.
+        async with page.expect_event("pageerror", timeout=5000) as rejection:
+            await page.evaluate(
+                """() => {
+                    const clipboardData = new DataTransfer();
+                    clipboardData.setData("text/plain", "graph TD; A-->B");
+                    document.activeElement.dispatchEvent(new ClipboardEvent("paste", {bubbles: true, clipboardData}));
+                }"""
+            )
+        error = await rejection.value
+        assert error.name == "TypeError"
+        assert "Failed to resolve module specifier '@excalidraw/mermaid-to-excalidraw'" in error.message
+        assert errors == [str(error)]
+        assert [url for url, response in responses.items() if response.status >= 400] == []
         return {"startup": startup, "namespace": namespace, "probe": probe, "fetched": sorted(responses)}
 
 
@@ -651,7 +690,7 @@ def operations_overlay(bundle: Path, files: dict[str, Path], replacement_inputs:
 def build_operations_split(
     editor_source: Path, runfiles: Runfiles, tmp_path: Path, runner: Path, origin: str, deployment: Path
 ) -> tuple[dict[str, Path], set[str], Placement, object]:
-    """Compare the stock CLI's published files with the graph checked for this deployment."""
+    """Compare the placement preview with the graph checked for this deployment."""
     bundle = editor_source.parent
     output = tmp_path / "full"
     config = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "config.yaml")
@@ -663,6 +702,7 @@ def build_operations_split(
             "--check-authored",
             origin,
             deployment,
+            "--placement-only",
             "--renames=on",
             "--lower-all",
             "--host-promise",
@@ -685,8 +725,9 @@ def build_operations_split(
         check=False,
     )
     (undeclared_outputs_dir() / "full-placement-verdict.json").write_text(result.stdout)
-    assert result.returncode == 0, result.stderr + result.stdout[-4000:]
+    assert result.stdout, result.stderr
     verdict = json.loads(result.stdout)
+    assert result.returncode == 0, (result.stderr, verdict.get("reason", verdict["status"]))
     assert verdict["status"] == "accepted", verdict
 
     report = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_REPORT"])
@@ -763,6 +804,14 @@ def check_corejs_startup(
         trace = certificate.copy()
         assert trace.pop("candidateCertifiedNormal", None) is True, "missing certified candidate completion"
         assert trace.pop("candidateReplayMatched", None) is True, "missing candidate replay"
+        sites = trace.pop("collectionSites")
+        assert isinstance(sites, dict)
+        positions = {}
+        for layout in ("original", "candidate"):
+            (site,) = (row for row in sites[layout] if row["module"] == "main.js" and row["ordinal"] == 1560)
+            assert site["constructor"] == "Map"
+            positions[layout] = site["position"]
+        assert positions["candidate"] < positions["original"]
         assert trace == model, "the fully lowered CLI traced a different baseline"
     assert isinstance(startup, dict)
     registrations = startup["registrations"]
@@ -934,7 +983,7 @@ async def test_operations_split_editor(
     runfiles: Runfiles,
     tmp_path: Path,
 ) -> None:
-    """Compare the certified CLI output with the original on one origin."""
+    """Replay the combined authored placement and page model in Chromium."""
     runner = resolve(runfiles, os.environ["EDITOR_INIT_RUNNER"])
     install_startup_wrapper(editor_app, runfiles, tmp_path)
 
@@ -1080,6 +1129,79 @@ async def test_operations_split_editor(
             assert move["members"].get(str(source_unit), {}).keys() <= set(names)
             expected_names = [placement["renames"].get((target, name), name) for name in names]
             assert emitted_model["declarations"][target][str(target_unit)] == expected_names, (target, source_unit)
+
+
+# Capture these methods in a fresh Chromium realm, before any application code.
+# The thunk performs the original lexical lookup once, including any getter.
+_MAP_SITE_PROBE = """(() => {
+    const native = Map;
+    const own = Object.getOwnPropertyDescriptor;
+    const size = own(native.prototype, 'size').get;
+    const apply = Reflect.apply;
+    const records = [];
+    globalThis.__mapSiteRecords = records;
+    globalThis.__observeEmptyMap = read => {
+        const descriptor = own(globalThis, 'Map');
+        const ctor = read();
+        const map = new ctor();
+        records.push([descriptor?.value === native, ctor === native, ctor === native ? apply(size, map, []) : null]);
+        return map;
+    };
+})()"""
+
+
+async def test_video_state_map_constructor_site(
+    playwright_driver: Playwright, editor_app: Starlette, editor_source: Path, runfiles: Runfiles, tmp_path: Path
+) -> None:
+    report = json.loads(resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_REPORT"]).read_text())
+    (move,) = (m for m in report["moves"] if m["chunk"] == "main" and 1560 in m["units"])
+    ((original_name, emitted_name),) = move["members"]["1560"].items()
+    assert emitted_name == "YOUTUBE_VIDEO_STATES"
+    stock = output_files(resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_TREE"]))
+    _, _, sources = operations_inputs(runfiles)
+    split = operations_overlay(editor_source.parent, stock, set(sources.values()))
+    records = {}
+    async with serve_app_in_loop(editor_app) as origin:
+        for label, file, name, overlay in [
+            ("original", move["source"], original_name, {}),
+            ("split", move["target"], emitted_name, split),
+        ]:
+            source = overlay.get(file, editor_source.parent / file).read_text()
+            pattern = rf"(?<![\w$])({re.escape(name)}\s*=\s*)new\s+Map(?:\s*\(\s*\))?(?=\s*[,;])"
+            observed, count = re.subn(pattern, r"\1globalThis.__observeEmptyMap(() => Map)", source)
+            assert count == 1, (file, name, count)
+            instrumented = tmp_path / f"{label}.js"
+            instrumented.write_text(observed)
+            install_editor_overlay(
+                editor_app, editor_source, {**overlay, file: instrumented}, replacements=set(sources.values())
+            )
+            async with deterministic_browser_context(
+                playwright_driver, viewport={"width": 1280, "height": 800}, frozen_now_ms=None
+            ) as context:
+                page = await context.new_page()
+                await page.add_init_script(_MAP_SITE_PROBE)
+                await page.goto(origin)
+                await expect(page.locator(".App-toolbar")).to_be_visible()
+                records[label] = await page.evaluate("globalThis.__mapSiteRecords")
+                assert records[label] == [[True, True, 0]], (label, records[label])
+                # Exercise both reasons a lookup at the other site could matter.
+                controls = await page.evaluate("""() => {
+                    const saved = Object.getOwnPropertyDescriptor(globalThis, 'Map');
+                    const native = saved.value;
+                    let reads = 0;
+                    try {
+                        class Replacement {}
+                        globalThis.Map = Replacement;
+                        const replaced = __observeEmptyMap(() => Map);
+                        Object.defineProperty(globalThis, 'Map', {get() { reads++; return native; }});
+                        __observeEmptyMap(() => Map);
+                        return [replaced instanceof Replacement, reads, __mapSiteRecords.slice(-2)];
+                    } finally {
+                        Object.defineProperty(globalThis, 'Map', saved);
+                    }
+                }""")
+                assert controls == [True, 1, [[False, False, None], [False, True, 0]]]
+    (undeclared_outputs_dir() / "map-site.json").write_text(json.dumps(records) + "\n")
 
 
 @pytest.fixture

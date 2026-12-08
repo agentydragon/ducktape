@@ -26,12 +26,6 @@ private structure CheckedSchedule (promises : List HostPromise) (ready : State W
   stops : Bool
   equivalent : Agrees stops promises ready (source.map (·.unit)) units
 
-private abbrev MoveEquivalent (promises : List HostPromise) (ready : State World.probe)
-    (pre crossed : List PreparedUnit) (pivot : PreparedUnit) :=
-  ∀ suffix : List LinkedUnit,
-    RunsAgree promises ready (original pre ++ original crossed ++ [pivot.unit] ++ suffix)
-      (original pre ++ [pivot.unit] ++ original crossed ++ suffix)
-
 /-- A completing pivot preserves all three observations when its read window is framed. -/
 private theorem readsAgree {promises : List HostPromise} {ready : State World.probe}
     {pre crossed suffix : List LinkedUnit} {pivot : LinkedUnit} {reads : List Addr}
@@ -669,9 +663,34 @@ private def postponePrefixCapture? (checkOne : CheckOne promises ready) (pre cro
       let ⟨proof⟩ ← postponeObservers? checkOne left [observer, dependent] after_ crossed suffix pivot
       return ⟨by simpa only [split, r, List.append_assoc, List.cons_append, List.nil_append] using proof⟩
 
-/-- Postpone a crossed closure to just after the exchanged window in both
-orders. The ordinary checks must prove that each intervening unit can run
-without the closure's initialization, including calls and host hand-offs. -/
+/-- Postpone a crossed run in both orders, exchange the pivot, then restore
+the run. Every crossing uses the ordinary checked exchange. -/
+private def postponeCrossedRun? (checkOne : CheckOne promises ready)
+    (pre left observers right suffix : List PreparedUnit) (pivot : PreparedUnit) :
+    Option (PLift (Agrees true promises ready
+      (original (pre ++ left ++ observers ++ right ++ [pivot] ++ suffix))
+      (original (pre ++ [pivot] ++ left ++ observers ++ right ++ suffix)))) := do
+  let ⟨source⟩ ← checkRun? checkOne (pre ++ left) (right ++ [pivot]) suffix observers
+  let ⟨exchange⟩ ← (checkOne pre (left ++ right) (observers ++ suffix) pivot).toOption
+  let ⟨candidate⟩ ← match hr : right with
+    | [] => some ⟨by
+        simpa only [hr, List.append_nil] using
+          Agrees.refl true promises ready (original (pre ++ [pivot] ++ left ++ observers ++ suffix))⟩
+    | _ => checkRun? checkOne (pre ++ [pivot] ++ left) right suffix observers
+  return ⟨by
+    simp only [original, List.map_append, List.map_cons, List.append_assoc,
+      List.cons_append, List.nil_append] at source exchange candidate ⊢
+    exact source.symm.trans (exchange.trans candidate)⟩
+
+private def directAliasOf (alias observer : PreparedUnit) : Bool :=
+  match alias.unit.stmt with
+  | .decl _ _ (.var name) =>
+    (alias.unit.env.vars.lookup name).any fun addr => addr.region == observer.unit.id + 1
+  | _ => false
+
+/-- An immediately following alias can join its crossed closure in the
+temporary postponement. Its eager read then stays after the observer's
+initialization. Intervening uses of either binding still face the frame checks. -/
 private def postponeCrossedCapture? (checkOne : CheckOne promises ready)
     (pre crossed suffix : List PreparedUnit) (pivot : PreparedUnit) (id : Nat) :
     Option (PLift (Agrees true promises ready (original (pre ++ crossed ++ [pivot] ++ suffix))
@@ -682,20 +701,17 @@ private def postponeCrossedCapture? (checkOne : CheckOne promises ready)
   | [] => none
   | observer :: right => do
     guard (deferredFunction observer)
-    let ⟨source⟩ ← (checkOne (pre ++ left) (right ++ [pivot]) suffix observer).toOption
-    let ⟨exchange⟩ ← (checkOne pre (left ++ right) (observer :: suffix) pivot).toOption
-    let ⟨candidate⟩ ← match hr : right with
-      | [] => some ⟨by
-          simpa only [hr, List.append_nil] using
-            Agrees.refl true promises ready (original (pre ++ [pivot] ++ left ++ [observer] ++ suffix))⟩
-      | _ => (checkOne (pre ++ [pivot] ++ left) right suffix observer).toOption
     have split : crossed = left ++ observer :: right := by
       rw [← tail]
       exact (List.takeWhile_append_dropWhile (p := other) (l := crossed)).symm
-    return ⟨by
-      simp only [split, original, List.map_append, List.map_cons, List.append_assoc,
-        List.cons_append, List.nil_append] at source exchange candidate ⊢
-      exact source.symm.trans (exchange.trans candidate)⟩
+    if let some ⟨proof⟩ := postponeCrossedRun? checkOne pre left [observer] right suffix pivot then
+      return ⟨by simpa only [split, List.append_assoc, List.cons_append, List.nil_append] using proof⟩
+    match rest : right with
+    | [] => none
+    | alias :: after_ => do
+      guard (directAliasOf alias observer)
+      let ⟨proof⟩ ← postponeCrossedRun? checkOne pre left [observer, alias] after_ suffix pivot
+      return ⟨by simpa only [split, rest, List.append_assoc, List.cons_append, List.nil_append] using proof⟩
 
 private def postponeCapture? (checkOne : CheckOne promises ready)
     (pre crossed suffix : List PreparedUnit) (pivot : PreparedUnit) (why : StructuralRefusal) :
@@ -1070,18 +1086,6 @@ theorem throwEquivalent_of_runs {worlds : World → Prop} {source candidate : Pr
     ThrowEquivalent worlds source candidate :=
   (preserves_of_runs runs).2
 
-/-- A non-fuel observation at any depth is still present at the larger
-depth needed by the projection and the permutation. -/
-private theorem observesAbove {w : World} {display : Display} {P : Program}
-    (bound : Nat) (Q : Res w Unit → Prop) (noFuel : ¬ Q .fuel) :
-    (∃ n, Q (runProgram w display n P)) ↔ ∃ n, bound ≤ n ∧ Q (runProgram w display n P) := by
-  constructor
-  · rintro ⟨n, seen⟩
-    have done : runProgram w display n P ≠ .fuel := fun hf => noFuel (hf ▸ seen)
-    exact ⟨max n bound, Nat.le_max_right _ _, by rwa [fuel_mono rfl done (Nat.le_max_left n bound)]⟩
-  · rintro ⟨n, _, seen⟩
-    exact ⟨n, seen⟩
-
 private def finishProjected {promises : List HostPromise} {source candidate : Program}
     (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
     (initial : before.ready = after.ready) (exports : SameExports source candidate)
@@ -1097,11 +1101,8 @@ private def finishProjected {promises : List HostPromise} {source candidate : Pr
       (agree : ∀ n, minimum ≤ n →
         (Q (runUnits n a (linkState w display before.ready)) ↔ Q (runUnits n b (linkState w display before.ready)))) :
       (∃ n, Q (runProgram w display n source)) ↔ ∃ n, Q (runProgram w display n candidate) := by
-    rw [observesAbove (P := source) (max bound minimum) Q noFuel, observesAbove (P := candidate) (max bound minimum) Q noFuel]
-    apply exists_congr
-    intro n
-    apply and_congr_right
-    intro enough
+    apply observations_iff_of_agree_above (max bound minimum) Q noFuel
+    intro n enough
     rw [run_after_link n (before.forWorld w display), run_after_link n (after.forWorld w display)]
     change Q (runUnits n (unitsOf before.linked) (linkState w display before.ready)) ↔
       Q (runUnits n (unitsOf after.linked) (linkState w display after.ready))
@@ -1127,7 +1128,7 @@ private def finishProjected {promises : List HostPromise} {source candidate : Pr
 
 /-- Check the complete linked schedules. Callers checking additional public
 interfaces can use the same linker witnesses. -/
-def checkLinkedSchedules (promises : List HostPromise) {source candidate : Program}
+private def checkSchedulesWith (promises : List HostPromise) {source candidate : Program}
     (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
     (recordPivots : Std.HashSet Nat) (exactProjectedSwap := false)
     (incoming : Thunk (Option (IncomingRegions before.ready)) :=
@@ -1234,6 +1235,62 @@ def checkLinkedSchedules (promises : List HostPromise) {source candidate : Progr
       if leftFactory.isNone && rightFactory.isNone then throw reason
       let .ok result := projected (leftFactory.or left) (rightFactory.or right) | throw reason
       return result
+
+/-- A top-level property store or deletion has an explicit receiver. Computed keys
+can overwrite any property for that receiver. -/
+private def propertyMutation? : Expr → Option (Expr × Expr)
+  | .assign (.member base key) _ | .assignOp (.member base key) _ _
+  | .assignLogical (.member base key) _ _ | .update (.member base key) _ _
+  | .delete base key => some (base, key)
+  | _ => none
+
+/-- Source writes cannot justify a stable property snapshot. Track direct bindings
+and aliases by linked cell, independently of their spelling in different modules. -/
+private def writtenReads (promises : List HostPromise) (units : List LinkedUnit) : List HostRef := Id.run do
+  let refs := (HostPromise.premisesFor promises).refs
+  if refs.isEmpty then return []
+  let mut aliases : Std.HashMap Addr String := {}
+  let mut written : List HostRef := []
+  for u in units do
+    let receiver (base : Expr) : Option String := do
+      match base with
+      | .prim (.globalRef name) [] =>
+        let .identity id ← refs.lookup (.binding name) | none
+        return id
+      | .var name => aliases.get? (← u.env.vars.lookup name)
+      | _ => none
+    let some e := (match u.stmt with
+      | .expr e | .decl _ _ e => some e
+      | _ => none) | continue
+    if let .decl _ name _ := u.stmt then
+      if let some id := receiver e then
+        if let some cell := u.env.vars.lookup name then aliases := aliases.insert cell id
+    if let some (base, key) := propertyMutation? e then
+      if let some id := receiver base then
+        let known := match key with | .str text => text.toString? | _ => none
+        for (r, _) in refs do
+          if let .property owner k := r then
+            if owner == id && known.all (· == k) then written := written.insert r
+  return written
+
+/-- Prove the actual schedules with the premises that survive visible source writes.
+A proof using fewer world assumptions also holds under the supplied contract. -/
+def checkLinkedSchedules (promises : List HostPromise) {source candidate : Program}
+    (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
+    (recordPivots : Std.HashSet Nat) (exactProjectedSwap := false)
+    (incoming : Thunk (Option (IncomingRegions before.ready)) :=
+      Thunk.mk fun _ => IncomingRegions.prepare? before.ready)
+    (initial : Thunk (Option (PLift (before.ready = after.ready))) :=
+      Thunk.mk fun _ => StateMatch.probe before.ready after.ready) :
+    Except StructuralRefusal (ScheduleResult promises source candidate) := do
+  let written := writtenReads promises (unitsOf before.linked)
+  if written.isEmpty then
+    return ← checkSchedulesWith promises before after recordPivots exactProjectedSwap incoming initial
+  let ⟨kept, valid⟩ := HostPromise.withoutReads written promises
+  let ⟨level, stops, method, ⟨eq, exports, throws, stopped⟩⟩ ←
+    checkSchedulesWith kept before after recordPivots exactProjectedSwap incoming initial
+  return ⟨level, stops, method, eq.mono valid, exports,
+    fun w hw => throws w (valid w hw), fun h => (stopped h).mono valid⟩
 
 def checkStructuralSchedule (promises : List HostPromise) (source candidate : Program)
     (recordPivots : Std.HashSet Nat) (exactProjectedSwap := false) :

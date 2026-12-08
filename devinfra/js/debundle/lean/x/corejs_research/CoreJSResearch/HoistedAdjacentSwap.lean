@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.LinkedBehavior
-import EsmSplit.CoreJS.Split
+module
+
+public import EsmSplit.CoreJS.LinkedBehavior
+public import EsmSplit.CoreJS.Split
+
+@[expose] public section
 
 /-! An adjacent transposition of two modeled function declaration steps.
 Instantiation is separate: both declarations have already installed their
@@ -47,3 +51,5 @@ theorem runProgram_eq {source candidate : Program} (fuel : Nat) (before : Checke
     runUnits_same fuel swapped]
 
 end CoreJS.HoistedAdjacentSwap
+
+end

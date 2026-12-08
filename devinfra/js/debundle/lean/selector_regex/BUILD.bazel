@@ -19,5 +19,6 @@ lean_library(
 executable_test(
     name = "selector_regex_test",
     src = "SelectorRegexTest.lean",
+    module_system = True,
     deps = [":selector_regex"],
 )

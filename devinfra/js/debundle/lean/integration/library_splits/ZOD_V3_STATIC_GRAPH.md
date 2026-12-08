@@ -154,12 +154,14 @@ empty profile by itself.
 
 ## Star forwarding and remaining obligations
 
-The [static star adapter](../../x/corejs_research/CoreJSResearch/StaticStarExports.lean) resolves
-ordinary star exports in a closed graph of annotated ESTree module records. It
-excludes `default`, gives explicit local exports and named re-exports priority,
-and treats two routes as one only when they resolve to the same original binding. A conflict stays
-absent from the forwarded export table and causes a named import of that name
-to fail. Cyclic module graphs are explicitly refused. The CoreJS projection
+No shipped checker resolves star exports. The draft adapter that resolved
+ordinary star exports in a closed graph of annotated ESTree module records is
+no longer in the tree, so the rules below record the behavior that draft
+adopted and a future projection can be checked against them: exclude
+`default`, give explicit local exports and named re-exports priority, and
+treat two routes as one only when they resolve to the same original binding. A
+conflict stays absent from the forwarded export table and causes a named import
+of that name to fail. Cyclic module graphs are refused. The CoreJS projection
 keeps every request in its source position, even when a star contributes no
 names. Forwarded names are modeled as imports from the immediate provider and
 local export aliases, so the existing linker reaches the original live cell.
@@ -173,19 +175,19 @@ fixture checks the addresses and evaluated values across a barrel, a diamond,
 an explicit override, and an alternate provider, and compares the results with
 Node. It reparses files on disk and does not publish them.
 
-| Module (under `v3/`)                   | Remaining obligation for accepting the locale split                                                                                                                                                                                                                           |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `index.js`                             | Model the namespace import from `external.js` and its live member cells. The explicit `z` export denotes that namespace binding; `export default z` evaluates a separate snapshot with the same namespace object value. Check the actual public namespace at linked readback. |
-| `external.js`                          | Static star origins resolve. Carry all six requests, including the empty contribution from `typeAliases.js`, through accepted linked readback with the right order, export shape, and live provider cells.                                                                    |
-| `errors.js`                            | Ensure the named local re-export and imported binding reach the locale facade's default snapshot cell; prove initialization, later overrides, and restores still use the same state and callback behavior.                                                                    |
-| `helpers/parseUtil.js`                 | Resolve both its direct locale import and its `errors.js` import, and preserve reuse of the same locale default cell. The `INVALID` initializer needs modeled `Object`; deferred `isAsync` needs `Promise`. The public parse path still has to execute.                       |
-| `helpers/typeAliases.js`               | No executable body, but its `export {}` supplies no names and the barrel request must still retain this module's position.                                                                                                                                                    |
-| `helpers/util.js`                      | Model the eager `util` initializer (first deferred refusal: `Object`; `Number` in the existing ECMAScript census). Preserve its setup of `arrayToEnum`, its `ZodParsedType` value and the calls the locale makes through `util`.                                              |
-| `helpers/errorUtil.js`                 | The isolated module completes. Compose its fixed exports and cells in the full graph and show the `types.js` imports and calls still agree.                                                                                                                                   |
-| `ZodError.js`                          | Preserve `util.arrayToEnum` execution and the `ZodIssueCode` cell. The class currently refuses `Object`, and `quotelessJson` defers on `JSON`.                                                                                                                                |
-| `types.js`                             | Preserve its named imports, star-visible exports and initialization order. The first outer lowering failure is `RegExp`; `handleResult` already defers on `Error`. Prove the public validators through the modeled provider bodies.                                           |
-| `locales/en.js`                        | Admit the authorized motion of both original import requests without changing provider resolution or initialization order. Keep the executable default snapshot here; both consumers must share that cell.                                                                    |
-| `locales/en-error-map.mjs` (candidate) | Retain the original declaration and import cells, authenticate the glue in linked readback, and show the moved closure observes those same cells when called. The arrow body still defers on `Date`.                                                                          |
+| Module (under `v3/`)                   | Remaining obligation for accepting the locale split                                                                                                                                                                                                                                    |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `index.js`                             | Model the namespace import from `external.js` and its live member cells. The explicit `z` export denotes that namespace binding; `export default z` evaluates a separate snapshot with the same namespace object value. Check the actual public namespace at linked readback.          |
+| `external.js`                          | Star origins do not resolve in the shipped checker; the readback below ran on the removed draft adapter. Carry all six requests, including the empty contribution from `typeAliases.js`, through accepted linked readback with the right order, export shape, and live provider cells. |
+| `errors.js`                            | Ensure the named local re-export and imported binding reach the locale facade's default snapshot cell; prove initialization, later overrides, and restores still use the same state and callback behavior.                                                                             |
+| `helpers/parseUtil.js`                 | Resolve both its direct locale import and its `errors.js` import, and preserve reuse of the same locale default cell. The `INVALID` initializer needs modeled `Object`; deferred `isAsync` needs `Promise`. The public parse path still has to execute.                                |
+| `helpers/typeAliases.js`               | No executable body, but its `export {}` supplies no names and the barrel request must still retain this module's position.                                                                                                                                                             |
+| `helpers/util.js`                      | Model the eager `util` initializer (first deferred refusal: `Object`; `Number` in the existing ECMAScript census). Preserve its setup of `arrayToEnum`, its `ZodParsedType` value and the calls the locale makes through `util`.                                                       |
+| `helpers/errorUtil.js`                 | The isolated module completes. Compose its fixed exports and cells in the full graph and show the `types.js` imports and calls still agree.                                                                                                                                            |
+| `ZodError.js`                          | Preserve `util.arrayToEnum` execution and the `ZodIssueCode` cell. The class currently refuses `Object`, and `quotelessJson` defers on `JSON`.                                                                                                                                         |
+| `types.js`                             | Preserve its named imports, star-visible exports and initialization order. The first outer lowering failure is `RegExp`; `handleResult` already defers on `Error`. Prove the public validators through the modeled provider bodies.                                                    |
+| `locales/en.js`                        | Admit the authorized motion of both original import requests without changing provider resolution or initialization order. Keep the executable default snapshot here; both consumers must share that cell.                                                                             |
+| `locales/en-error-map.mjs` (candidate) | Retain the original declaration and import cells, authenticate the glue in linked readback, and show the moved closure observes those same cells when called. The arrow body still defers on `Date`.                                                                                   |
 
 The deployment and placement guards remain in force. The star diagnostic
 neither changes the manifest nor grants the ordinary CLI a new route. No

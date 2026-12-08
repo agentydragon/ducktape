@@ -126,7 +126,7 @@ private def reference (imports : List Name) (inFunction : Bool) (id : ESTree.Ide
     if profile.readsBinding x then
       return .prim (.globalRef x) []
     if profile.recordedHostValue x then
-      return .host x
+      return .host (if x == "Math" then IntrinsicName.math else x)
     -- A successful typeof guard does not establish what a direct lookup would do.
     if profile.opaqueBinding x then
       return .prim (.opaqueAmbientRef x) []
@@ -537,26 +537,16 @@ private def memberKey (privates : List String) (lower : ESTree.Expr → Except L
 
 /-- Decode a property access, retaining the receiver and the unevaluated key for
 the interpreter's property read, call, or write. -/
-private partial def linkedMember (privates : List String) (lower : ESTree.Expr → Except LoweringError Expr)
-    (m : ESTree.MemberExpression) (allowOptional := false) : Except LoweringError (Expr × Expr) := do
-  if m.optional && !allowOptional then
+private def linkedMember (privates : List String) (lower : ESTree.Expr → Except LoweringError Expr)
+    (m : ESTree.MemberExpression) : Except LoweringError (Expr × Expr) := do
+  if m.optional then
     throw "unsupported optional member access"
   if m.object matches .super then
     throw "unsupported super member access"
-  -- Consecutive optional reads propagate undefined. A non-optional continuation
-  -- would need to distinguish a skipped access from a property that returned undefined.
-  let lowerBase : Except LoweringError Expr := do
-    if allowOptional then
-      if let .member inner := m.object then
-        if inner.optional then
-          let (base, key) ← linkedMember privates lower inner (allowOptional := true)
-          return Expr.getOptional base key
-    lower m.object
-  let base ←
-    lowerBase.mapError fun error =>
-        match ambientSymbolMember? (.member m) with
-        | some member => .unclassified s!"unsupported ambient member Symbol.{member}"
-        | none => error
+  let base ← (lower m.object).mapError fun error =>
+    match ambientSymbolMember? (.member m) with
+    | some member => .unclassified s!"unsupported ambient member Symbol.{member}"
+    | none => error
   return (base, ← memberKey privates lower m)
 
 private structure LinkedExprScope where
@@ -730,7 +720,7 @@ fields, static blocks and computed keys have no such function. -/
 private partial def opaqueContext? (q : ContextQuery) (newTarget derived owned : Bool) (ctor : CtorState)
     (site : SuperSite) (n : Node) : Option ContextFailure := Id.run do
   if let .expr e := n then
-    if ModuleInput.baseIndependentUrl e || q.absent.any (ModuleInput.isImportMetaKey · e) then return none
+    if (ModuleInput.absentImportMetaKey? q.absent e).isSome then return none
   if let (some _, .expr e) := (q.location, n) then
     if (ModuleInput.literalImportSpecifier e).isSome || ModuleInput.isImportMetaUrl e then
       return none
@@ -873,6 +863,49 @@ private def linkedArgument (lower : ESTree.Expr → Except LoweringError Expr) :
   | some (.spread argument) => do return .spreadArg (← lower argument)
   | some (.expr e) => lower e
 
+/-- Build the chain spine from left to right. Keep the ordinary prefix intact so
+the linked lowering still applies its host rules to calls such as Object.create. -/
+private structure LinkedChain where
+  base : Expr
+  reversed : List (ChainStep Expr) := []
+  superReceiver : Bool := false
+
+private def LinkedChain.step (c : LinkedChain) (guarded : Bool) (step : ChainStep Expr) : LinkedChain :=
+  { c with reversed := step :: (if guarded then .guard :: c.reversed else c.reversed) }
+
+private partial def collectChain (privates : List String) (lower : ESTree.Expr → Except LoweringError Expr) :
+    ESTree.Expr → Except LoweringError (Option LinkedChain)
+  | .chain inner => do
+    let some c ← collectChain privates lower inner | throw "expected a guarded chain"
+    return some { c with reversed := .boundary :: c.reversed }
+  | .member m => do
+    let prior ← collectChain privates lower m.object
+    if prior.isNone && !m.optional then return none
+    let c ← match prior with
+      | some c => pure c
+      | none => do pure { base := ← lower m.object }
+    return some (c.step m.optional (.get (← memberKey privates lower m)))
+  | .call callee arguments optional => do
+    let prior ← collectChain privates lower callee
+    if prior.isNone && !optional then return none
+    let c ← match prior, callee with
+      | some c, _ => pure c
+      | none, .member m => do
+        if isSuperMember callee then
+          pure { base := ← lower callee, superReceiver := true }
+        else
+          let (base, key) ← linkedMember privates lower m
+          pure { base, reversed := [.get key] }
+      | none, _ => do pure { base := ← lower callee }
+    let args ← arguments.toList.mapM (linkedArgument lower ∘ some)
+    return some (c.step optional (.call args))
+  | _ => pure none
+
+private def linkedChain (privates : List String) (lower : ESTree.Expr → Except LoweringError Expr)
+    (inner : ESTree.Expr) (after : List (ChainStep Expr) := []) : Except LoweringError Expr := do
+  let some c ← collectChain privates lower inner | throw "expected a guarded chain"
+  return .chain c.base (c.reversed.reverseAux after) c.superReceiver
+
 /-- Primitive constant operands cannot observe the array's not-yet-exposed allocation. -/
 private def sparseConstant : Option ESTree.Element → Bool
   | none => true
@@ -962,7 +995,7 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
   | .this_ =>
     return if cx.derivedThis || cx.beforeSuper then .var derivedReceiverName else .this
   | .member m =>
-    if let some key := cx.absent.find? (ModuleInput.isImportMetaKey · e) then
+    if let some key := ModuleInput.absentImportMetaKey? cx.absent e then
       -- The same host read in every module (`HostRef.importMeta`); a promise fixes its result.
       return .prim (.importMeta key) []
     if let some location := cx.location then
@@ -983,54 +1016,7 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
     let (base, key) ← linkedMember cx.privates lower m
     return .get base key
   | .chain chained =>
-    let lower := linkedExprScoped cx scope (.fixed "")
-    let (body, property) ←
-      match chained with
-      | .member outer =>
-        if !outer.optional then
-          match outer.object with
-          | base@(.call _ _ true) => pure (base, some (← memberKey cx.privates lower outer))
-          | _ => pure (chained, none)
-        else
-          pure (chained, none)
-      | _ => pure (chained, none)
-    if let .call member arguments optionalCallee := body then
-      let reason :=
-        if optionalCallee then "unsupported optional call" else "unsupported optional chain"
-      if optionalCallee && property.isNone then
-        if let .identifier callee := member then
-          unless [some ESTree.Resolution.module, some .nested, some .imported].contains callee.binding do
-            throw reason
-          let callee ← lower member
-          let args ← arguments.toList.mapM (linkedArgument lower ∘ some)
-          -- The identifier denotes a lexical cell. Reading it for the nullish
-          -- test and again for the call executes no code; the call saves its
-          -- callee before it evaluates any arguments.
-          return .cond
-            (.logical .or (.binary .strictEq callee .null) (.binary .strictEq callee .undef))
-            .undef (.call callee args)
-      let .member memberExpr := member | throw reason
-      let optionalReceiver := memberExpr.optional
-      if optionalCallee == optionalReceiver then
-        throw reason
-      if isSuperMember member then
-        unless property.isNone do
-          throw "unsupported continuation after an optional super call"
-        return .callSuper (← memberKey cx.privates lower memberExpr)
-            (← arguments.toList.mapM (linkedArgument lower ∘ some)) true
-      let (base, key) ← linkedMember cx.privates lower memberExpr (allowOptional := optionalReceiver)
-      let args ← arguments.toList.mapM (linkedArgument lower ∘ some)
-      return if optionalCallee then .callOptionalCallee base key args property
-        else .callOptionalReceiver base key args
-    let .member memberExpr := body | throw "unsupported optional chain"
-    if memberExpr.optional then
-      let (base, key) ← linkedMember cx.privates lower memberExpr (allowOptional := true)
-      return .getOptional base key
-    let .member guarded := memberExpr.object | throw "unsupported optional chain"
-    unless guarded.optional do
-      throw "unsupported optional chain"
-    let (base, key) ← linkedMember cx.privates lower guarded (allowOptional := true)
-    return .getOptionalThen base key (← memberKey cx.privates lower memberExpr)
+    linkedChain cx.privates (linkedExprScoped cx scope (.fixed "")) chained
   | .assign op left rhs =>
     let lower := linkedExprScoped cx scope (.fixed "")
     if let .member leftMember := left then
@@ -1116,7 +1102,7 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
     match callee with
     | .member calleeMember =>
       if calleeMember.object matches .super then
-        return .callSuper (← memberKey cx.privates lower calleeMember) args false
+        return .callSuper (← memberKey cx.privates lower calleeMember) args
       let (base, key) ← linkedMember cx.privates lower calleeMember
       return .callMethod base key args
     | .chain _ =>
@@ -1235,13 +1221,6 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
     linkedClassScoped cx scope nameHint c
   | .new callee arguments =>
     let lower := linkedExprScoped cx scope (.fixed "")
-    if ModuleInput.baseIndependentUrl e then
-      -- Its `import.meta.url` contributes only the deployment origin, the same from every
-      -- module (README premise), so moving the expression keeps its value.
-      let #[.expr specifier, _] := arguments | throw "expected new URL(specifier, import.meta.url)"
-      let constructor ←
-        if profile.opaqueConstructor "URL" then pure (.prim (.opaqueConstructorRef "URL") []) else lower callee
-      return .new constructor [← lower specifier, .host "import.meta.url origin"]
     let args := arguments.toList.map some
     if let .identifier id := callee then
       if id.binding == some .global then
@@ -1301,7 +1280,6 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
             [← lower calleeMember.object]
       if isSuperMember callee then
         return .callSuper (← memberKey cx.privates lower calleeMember) (← args.mapM (linkedArgument lower ∘ some))
-            false
       if ambientSymbolMember? callee == some "for" && !profile.readsBinding "Symbol" then
         -- Retain deferred arguments and their captures. Initialization stops at
         -- the opaque callee reference before it can evaluate an argument. A profile that
@@ -1310,9 +1288,8 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
             (← args.mapM (linkedArgument lower ∘ some))
       let (base, key) ← linkedMember cx.privates lower calleeMember
       return .callMethod base key (← args.mapM (linkedArgument lower ∘ some))
-    | .chain _ =>
-      -- Parentheses preserve the selected property's Reference for the call.
-      throw "unsupported optional chain as a call target"
+    | .chain inner =>
+      linkedChain cx.privates lower inner [.boundary, .call (← args.mapM (linkedArgument lower ∘ some))]
     | _ =>
       return .call (← lower callee) (← args.mapM (linkedArgument lower ∘ some))
   | .arrow f =>

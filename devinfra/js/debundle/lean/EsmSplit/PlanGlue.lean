@@ -1,4 +1,8 @@
-import EsmSplit.Split
+module
+
+public import EsmSplit.Split
+
+@[expose] public section
 
 /-! Facts about public aliases and the glue exports used by the actual planner.
 The source publication and imported local names are checked independently of
@@ -29,7 +33,7 @@ theorem published_contains_iff (published : List (Name × Option Name)) (name : 
   rw [folded, ← Std.TreeSet.mem_iff_contains, mem_foldl_insert]
   simp
 
-private theorem glue_fold_length (names : List Name) (acc : List (Name × Name) × NameSet) :
+theorem glue_fold_length (names : List Name) (acc : List (Name × Name) × NameSet) :
     ((names.foldl
             (fun (state : List (Name × Name) × NameSet) name =>
               let publicName := freshName name state.2
@@ -194,3 +198,5 @@ theorem uncovered_adds_public_name {B : Bundle} {S : Spec} {entry : Module}
       exact disjoint pair.1 inSource pair.1 inGlue rfl
 
 end EsmSplit.PlanGlue
+
+end

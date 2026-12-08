@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.HoistedFunctionLink
+module
+
+public import EsmSplit.CoreJS.HoistedFunctionLink
+
+@[expose] public section
 
 namespace CoreJS.IndexedPrototypeWrite
 
@@ -30,3 +34,5 @@ theorem runUnits_move_before_declarations {w : World} (fuel a b : Nat) (f g : Fu
         ((b, .funDecl g, envG) :: tail) s rfl
 
 end CoreJS.IndexedPrototypeWrite
+
+end

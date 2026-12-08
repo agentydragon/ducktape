@@ -17,6 +17,7 @@
 - C/E: [setup-time initializers](plans/setup_time_initializers.md).
 - [Schedule-check scaling](plans/schedule_check_scaling.md).
 - [Lean pipeline performance opportunities](plans/lean_pipeline_performance_2026_12_06.md): measured selector migration baseline and ranked experiments.
+- Extend [constructor-site replay](../integration/excalidraw/README.md#empty-collection-constructors) to other writable startup reads. A browser observation at one placement cannot supply an all-states host promise.
 - Implement [proven function facts](plans/proven_function_facts.md) over app and vendor code together, without adding a trusted promise.
 - Rust deletion gate: not yet defined concretely. Remaining Lean/skill consumers of `rust_pipeline/` carry `CLEANUP` tombstones at their edges (`integration/library_splits`, `rust_pipeline/skills/shared/{defs.bzl,examples}`); the skill examples need porting to Operations or deleting.
 - [Code structure](../plans/code_structure.md): remaining renames and moves from the 2026-12-05 review.
@@ -35,12 +36,12 @@ Use a checked-in JavaScript input, operation log and Node consumer for each new 
 
 ## Publication gates
 
-- [ ] **A supplied module replaces a promised method.** The [writable intrinsic reproduction](fixtures/writable_intrinsic/README.md) moves a method snapshot across a write: the reference run stops, but Node observes a changed export. First, refuse the conflicting move before publication (including in the materialization rule), or prove it preserves the result. Then track writable realm bindings and property descriptors, including aliases and writes from intervening calls. Promote the snapshot test from manual to ordinary CI once it passes. Keep the existing Tana placement and Excalidraw startup certificate/browser gates at their present strength.
+- [ ] **A supplied module replaces a promised method.** The [writable intrinsic reproduction](fixtures/writable_intrinsic/README.md) moves a method snapshot across a write: the linked checker now removes the contradicted property observation and refuses the snapshot before publication. The direct and snapshot cases run in ordinary CI. Track writable host bindings and descriptors through arbitrary code, including intervening calls, so the evaluator can continue after a replacement. Keep the existing Tana placement and Excalidraw startup certificate/browser gates at their present strength.
 
 1. Enforce each existing certificate at the point of publication. The [Excalidraw startup runner](../integration/excalidraw/EditorInit/Runner.lean) requires normal completion in its modeled page world for `--check-authored`. Keep a positive run and an otherwise accepted split that reaches an unanswered host call; the latter must exit nonzero and leave no output tree. The trace-only command remains useful for diagnosing that call.
-2. Bring the same gate to the general CLI and materialization rule. Check evidence against the original, the actual final layout, the declared world and checkpoint, then reread the emitted files before publishing. A missing certificate, unsupported path or incomplete run must fail closed. Keep `reference` as a diagnostic: neither a normal reference run nor a particular `Strength` label is a substitute. Add paired CLI/action tests for success and refusal, including keep-going and batch paths.
-3. Migrate consumers one by one. Pin each consumer's promised checkpoint and host assumptions; keep a failing fixture for the first uncovered behavior and a native JS comparison. Once a consumer certifies, make any regression fail its build. Track remaining prefix-only consumers explicitly; close the gaps or narrow the stated contract with evidence.
-4. Flip the default once the supported consumers pass the gate. An exploratory run may report the stop and the moves it checked, but must not report ordinary success or publish through the production action. Retire prefix-only publication; retain stop diagnostics for unsupported inputs.
+2. The general CLI and materialization rule now require exact equivalence and normal synchronous startup by default. Check evidence against the original, the actual final layout, the declared world and checkpoint, then reread the emitted files before publishing. A missing certificate, unsupported path or incomplete run must fail closed. Keep `reference` as a diagnostic: neither a normal reference run nor a particular `Strength` label is a substitute. Add paired CLI/action tests for success and refusal, including keep-going and batch paths.
+3. Hold the Tana and Excalidraw production ownership targets steady while closing their startup gaps. Change an existing placement when a counterexample requires it. Migrate consumers one by one. Pin each consumer's promised checkpoint and host assumptions; keep a failing fixture for the first uncovered behavior and a native JS comparison. Once a consumer certifies, make any regression fail its build. Track remaining prefix-only consumers explicitly; close the gaps or narrow the stated contract with evidence.
+4. The default now requires certified startup. Keep full authored specs available as explicit placement previews while their certificates catch up. An exploratory run may report the stop and the moves it checked, but must not report ordinary success or publish through the production action. Retire prefix-only publication; retain stop diagnostics for unsupported inputs.
 
 The Excalidraw smoke is migrated when it invokes the stock Operations CLI with
 the authored spec, deployment inputs and checkpoint, and Chromium loads exactly
@@ -141,8 +142,7 @@ Handling ideas below are untested sketches, not decisions.
   - Units containing `import()`: 42/9,709 in the entry (15 function
     declarations, 21 variable declarations, 6 classes; ~1% of its bytes),
     31/20,033 in the vendor chunk.
-  - `import.meta`: `new URL("/static/x.js", import.meta.url)` (absolute path,
-    base irrelevant) in the entry, `new URL(path, import.meta.url)` with a
+  - `import.meta`: `new URL("/static/x.js", import.meta.url)` in the entry, `new URL(path, import.meta.url)` with a
     runtime path in a wasm loader.
 
   What the model already has:

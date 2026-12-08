@@ -1,5 +1,9 @@
+module
+
 import Hash.Sha256.Fast
 import Hash.Sha256.Hex
+
+public section
 
 namespace NativeJs.Sha256Test
 
@@ -87,3 +91,5 @@ def main : IO Unit := do
 end NativeJs.Sha256Test
 
 def main : IO Unit := NativeJs.Sha256Test.main
+
+end

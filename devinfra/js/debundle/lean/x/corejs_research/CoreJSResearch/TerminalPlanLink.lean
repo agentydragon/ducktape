@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.OrderedRegion
-import CoreJSResearch.TerminalSource
+module
+
+public import EsmSplit.CoreJS.OrderedRegion
+public import CoreJSResearch.TerminalSource
+
+@[expose] public section
 
 /-! Link the actual import-free singleton source to the actual full-plan split.
 The scope premise must be established separately from source and plan facts;
@@ -150,3 +154,5 @@ theorem candidate_link_of_modules (name : Name) (exports : List (Name × Name)) 
   exact candidate_link name exports ss B P coverage scopes w display before
 
 end CoreJS.TerminalPlanLink
+
+end
