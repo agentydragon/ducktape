@@ -2336,8 +2336,15 @@ reconnect, queued but unsent commands, and deletion of a genuinely unused Sandbo
 volume's node is gone) waits forever: [deletion](../environments/SPEC.md#deletion) seals a
 recorded, unsealed incarnation first. Removing the CR finalizer by hand was the only escape before
 the move; the row store (2026-12-05) has none, so such a Sandbox stays undeletable until
-this redesign; the operator chose that over an operator-only skip-seal delete or a manual database
-step (2026-12-05, card "Wait for quiescence redesign"). Motivating case: `systemd-vm-placement-c30fa03431`
+this redesign; the operator previously chose that over an operator-only skip-seal delete or a manual
+database step (2026-12-05, card "Wait for quiescence redesign"). On 2026-12-07,
+`public-coder-ducktape-1` was stuck starting on `wyrm2`: both state and workspace mounts failed
+because their DRBD devices were missing. Its deletion was not attempted, so this is evidence of
+an unavailable Runtime, not a confirmed deletion wedge. The operator wants a way to recover from
+this kind of wedge, at least by deleting the Sandbox. Design and test a supported path that makes
+progress when the Runtime or its storage cannot return; preserve recoverable data where possible
+and explicitly surface any unsealed History or data loss when recovery cannot be guaranteed.
+Motivating case: `systemd-vm-placement-c30fa03431`
 (deleted 2026-11-21) waited at "publishing the replacement incarnation before quiescing" because a
 controller older than [#18530](https://github.com/agentydragon/ducktape/pull/18530) had published its
 never-scheduled launcher and the seal restart never scheduled either; it left staging 2026-11-30
@@ -2352,7 +2359,8 @@ lands on a Sandbox starting again; deletion then seals it once more and tears it
 stopped spec as well would refuse that deletion.
 
 **Exit:** a reviewed ownership and race contract identifying each durable proof and service
-boundary, the unused-Sandbox deletion behavior, and a testable migration from current guarantees.
+boundary, the unused-Sandbox deletion behavior, a supported recovery or deletion path for an
+unavailable Runtime or storage, and a testable migration from current guarantees.
 Select implementation separately after that decision.
 
 ### `SESSION_ACTIVITY_STREAM` — schedule inbox notices by Session idleness
