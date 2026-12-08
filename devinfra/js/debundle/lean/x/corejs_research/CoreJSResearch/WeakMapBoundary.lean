@@ -13,7 +13,7 @@ an ordinary lookalike can have this shape with the same prototype. -/
 private def PlainShape (proto : Option Addr) (o : Obj) : Prop :=
   o.proto = proto ∧
     o.props = [] ∧
-    o.code = none ∧ o.array = false ∧ o.frozen = false ∧ o.regexp = none ∧ o.promise = none ∧
+    o.code = none ∧ o.array = false ∧ o.integerView = none ∧ o.frozen = false ∧ o.regexp = none ∧ o.promise = none ∧
     o.setData = none ∧ o.mapData = none ∧ o.forInRevision = none ∧ o.forInSnapshot = []
 
 /-- No brand observation based on these object records alone can accept the
