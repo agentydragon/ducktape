@@ -197,7 +197,7 @@ def windowStartup := HostPromise.observations "window-startup" HostPremises.wind
 
 /-- The CLI's fixed promise names. Key-specific promises are parsed by `ofId`. -/
 def catalog : List HostPromise :=
-  [ecmascript, windowStartup, .importMetaAbsent "env", .nativeArrayIteration] ++ methodPromises
+  [ecmascript, windowStartup, .importMetaAbsent "env", .nativeArrayIteration, .intrinsic .objectFreeze]
 
 def ofId (name : String) : Except String HostPromise :=
   let keyPrefix := "object-prototype-own-absent:"

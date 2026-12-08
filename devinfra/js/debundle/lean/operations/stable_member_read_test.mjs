@@ -44,9 +44,7 @@ function checkMove(source, units, expectedExit, args = []) {
 
 test("move the Object.defineProperty snapshot only with its stable intrinsic promise", () => {
   const source = "report(0); var defineProperty = Object.defineProperty;";
-  for (const id of ["Object.defineProperty", "ecmascript"]) {
-    assert.equal(checkMove(source, [1], 0, ["--host-promise", id]).status, "accepted");
-  }
+  assert.equal(checkMove(source, [1], 0, ["--host-promise", "ecmascript"]).status, "accepted");
 
   const withoutPromise = checkMove(source, [1], 1);
   assert.equal(withoutPromise.status, "rejected");
@@ -58,7 +56,7 @@ test("move the Object.defineProperty snapshot only with its stable intrinsic pro
 
 test("the stable Object.defineProperty read promise does not make calls pure", () => {
   const source = 'const target = {}; report(target); Object.defineProperty(target, "key", { value: 1 });';
-  const verdict = checkMove(source, [0, 2], 1, ["--host-promise", "Object.defineProperty"]);
+  const verdict = checkMove(source, [0, 2], 1, ["--host-promise", "ecmascript"]);
   assert.equal(verdict.status, "rejected");
 });
 

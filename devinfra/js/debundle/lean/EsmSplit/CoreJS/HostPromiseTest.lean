@@ -217,8 +217,8 @@ def main : IO Unit := do
   require ((HostPromise.ofId "unreplaced-WeakMap").toOption.isNone) "an implied binding fact is not a promise"
   let rootKey : HostPromise := .objectPrototypeOwnAbsent "key:with:colons"
   require ((HostPromise.ofId rootKey.id).toOption == some rootKey) "an absence promise preserves its exact key"
-  require ((HostPromise.ofId StableIntrinsic.objectDefineProperty.id).toOption ==
-      some (.intrinsic .objectDefineProperty)) "the native defineProperty read has its own promise"
+  require ((HostPromise.ofId StableIntrinsic.objectDefineProperty.id).toOption.isNone)
+    "the native defineProperty read is derived from ecmascript"
   -- A test-only descriptor reading the binding `WeakMap` as another host value.
   let otherWeakMap : StableIntrinsic := ⟨"test-other-WeakMap", "WeakMap", "test.otherWeakMap", "size", .undef⟩
   refuses (base.add (.intrinsic otherWeakMap)) "contradicts `ecmascript`" "a binding fact contradiction"

@@ -1334,7 +1334,7 @@ different results.
 | [`ecmascript`](../EsmSplit/CoreJS/ECMAScriptPremises.lean) | The listed ECMAScript global and intrinsic types and data reads stay stable. Includes the unreplaced Symbol, Math and collection bindings.                       | The checker derives facts for initializers such as `Math.PI / 12` and `Symbol.for("key")` from the same reads the reference runner uses. |
 | [`window-startup`](../EsmSplit/CoreJS/WindowPremises.lean) | The listed Window bindings, method identities and types stay stable. Does not supply deployment-dependent observations such as Worker or clipboard availability. | Supplies Window observations to an executable world without callbacks from an application-specific runner.                               |
 
-`--host-promise Object.defineProperty` states that, throughout initialization,
+`--host-promise ecmascript` states that, throughout initialization,
 the global binding `Object` returns the intrinsic and its own data property
 `defineProperty` returns the native method. Both reads have no observable
 effects. The property is writable, so both reads are part of the promise.
@@ -1346,17 +1346,23 @@ non-writable, non-configurable data property holding π, so CoreJS defines that
 read (`intrinsicConstant?` in [`Value.lean`](../EsmSplit/CoreJS/Value.lean)):
 the binary64 value `0x400921fb54442d18`, without effects. The host value `Math`
 is `%Math%`, whose methods the world already answers for (`hostNamespaces`).
-The bundle adds nothing else: lowering is unchanged, and it assumes nothing
-about other globals or other `Math` members.
+Other startup reads are limited to the rows listed in the ECMAScript table.
 
-The promise must hold across all code that runs before or during
-initialization, including the bundle's own opaque units and
-[stand-ins](#untouched-modules-as-opaque-stand-ins), which the world runs. This
-route does not run the effect analysis, so premise P1's detection of bundles
-that patch intrinsics by name (`translate` route) does not narrow it. Lowered
-code cannot replace `Math` within a modeled run: an assignment to a global
-binding does not lower, and a property write to a host value such as
-`globalThis` is `unknown`.
+The current checker assumes these reads stay stable throughout initialization.
+For example, JavaScript allows `Object.defineProperty = replacement`. A host
+where a later read returns the replacement does not satisfy the promise.
+Assignment to a global binding does not lower; an unmodeled host-property
+write stops replay as `unknown`, not as a JavaScript exception. Opaque code
+and [stand-ins](#untouched-modules-as-opaque-stand-ins) must also respect the
+declared reads. An accepted move is conditional on that assumption: the
+checker does not prove that every imported script leaves the realm untouched.
+
+TODO: initialize writable bindings and property descriptors in realm state.
+After a write, subsequent reads (including through aliases) must see the new
+value, while saved references keep their original identity. Before moving a
+read across other code, prove that code preserves the binding and property,
+or refuse the move. Cover both a direct write and a write through an opaque
+call before relaxing today's stable-read premise.
 
 `%Symbol%.for` is writable, so `unreplaced-Symbol` premises both reads. What
 the intrinsic returns is ECMAScript's, not a premise: the GlobalSymbolRegistry
