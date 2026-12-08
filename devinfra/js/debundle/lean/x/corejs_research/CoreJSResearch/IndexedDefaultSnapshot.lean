@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Eval
+module
+
+public import EsmSplit.CoreJS.Eval
+
+@[expose] public section
 
 namespace CoreJS.IndexedDefaultSnapshot
 
@@ -13,3 +17,5 @@ theorem snapshotStep {W : World} (n : Nat) (env : Env) (name : Name) :
   simp only [execStmt.eq_def, evalExpr.eq_def]
 
 end CoreJS.IndexedDefaultSnapshot
+
+end
