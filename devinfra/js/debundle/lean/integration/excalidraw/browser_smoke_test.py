@@ -199,6 +199,15 @@ async def smoke(
                         toBlob: 'toBlob' in HTMLCanvasElement.prototype,
                     },
                 };
+                const nativeStatics = [[Math, ['clz32', 'floor', 'log', 'max', 'min', 'random', 'round']],
+                    [String, ['fromCharCode']]].flatMap(([owner, keys]) => keys.map(key => {
+                        const descriptor = Object.getOwnPropertyDescriptor(owner, key);
+                        if (typeof descriptor?.value !== 'function' || !descriptor.writable ||
+                            descriptor.enumerable || !descriptor.configurable) {
+                            throw new Error('Expected a native static data property for ' + key);
+                        }
+                        return {owner, key, descriptor};
+                    }));
                 const randomDescriptor = Object.getOwnPropertyDescriptor(Math, 'random');
                 const nowDescriptor = Object.getOwnPropertyDescriptor(Date, 'now');
                 const sortDescriptor = Object.getOwnPropertyDescriptor(Array.prototype, 'sort');
@@ -388,6 +397,11 @@ async def smoke(
                     }
                     if (!sameDescriptor(Object.getOwnPropertyDescriptor(Array.prototype, 'sort'), sortDescriptor)) {
                         throw new Error('Array.prototype.sort descriptor was not restored');
+                    }
+                    for (const {owner, key, descriptor} of nativeStatics) {
+                        if (!sameDescriptor(Object.getOwnPropertyDescriptor(owner, key), descriptor)) {
+                            throw new Error('The startup graph changed the native static property ' + key);
+                        }
                     }
                     if (!randomWasIntact) throw new Error('The startup graph replaced Math.random');
                     if (!nowWasIntact) throw new Error('The startup graph replaced Date.now');
@@ -685,8 +699,9 @@ def build_operations_split(
         check=False,
     )
     (undeclared_outputs_dir() / "full-placement-verdict.json").write_text(result.stdout)
-    assert result.returncode == 0, result.stderr + result.stdout[-4000:]
+    assert result.stdout, result.stderr
     verdict = json.loads(result.stdout)
+    assert result.returncode == 0, (result.stderr, verdict.get("reason", verdict["status"]))
     assert verdict["status"] == "accepted", verdict
 
     report = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_REPORT"])
@@ -893,13 +908,6 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
         check(Array.prototype.constructor === Array && Array[Symbol.species] === Array &&
             Array.prototype === Object.getPrototypeOf([]) &&
             typeof Object.getOwnPropertyDescriptor(Array.prototype, "at")?.value === "function", "Array intrinsics");
-        for (const [owner, keys] of [[Math, ["min", "max", "clz32", "random"]], [String, ["fromCharCode"]]]) {
-            for (const key of keys) {
-                const d = Object.getOwnPropertyDescriptor(owner, key);
-                check(typeof d?.value === "function" && d.writable && !d.enumerable && d.configurable,
-                    owner === Math ? "Math." + key : "String." + key);
-            }
-        }
         check(typeof Element === "function" && Element === window.Element &&
             typeof Object.getOwnPropertyDescriptor(Element.prototype, "replaceChildren")?.value === "function",
             "Element.prototype.replaceChildren");

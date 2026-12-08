@@ -24,7 +24,7 @@ def embeddingRead (deployment : Deployment) : HostRef → Option HostValue
   | .property "root" "ownerDocument" => some (.identity "document")
   | .property "%Object%" "setPrototypeOf" => some (.identity "%Object.setPrototypeOf%")
   | .property IntrinsicName.math key => do
-    guard (["max", "min", "random"].contains key)
+    guard (["floor", "log", "max", "min", "random", "round"].contains key)
     return .identity (IntrinsicIdentity.staticMethod "Math" key).handle
   | .property "String" "fromCharCode" => some (.identity "%String.fromCharCode%")
   | .property "root" key => do
