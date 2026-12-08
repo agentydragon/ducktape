@@ -31,6 +31,55 @@ provider uses PolicyService, and the declaration's status reports the record UID
 not authoritative. `Sandbox.spec.identity`, `WorkloadCredential` and `PolicyBinding` subjects, and
 the `identity-uid` label refer to the PostgreSQL record.
 
+## Launcher grants: proposed subject and target
+
+A launcher that asks for `send_message` on a new Sandbox gets a permission with
+three parts: the **launcher's Identity UID**, the **created Sandbox name and UID**,
+and the **requested operations**. The Identity assigned to the child Sandbox may
+be different. Deleting the child should retire that permission. No step here
+requires deciding whether to delete either Identity along with a Sandbox.
+
+**Current writers.** [The launch action](../action_service/orchestration_v1/launch.go)
+is the sole in-tree production caller of `PutSandboxLauncherGrant`. It can pass an
+Identity or a ServiceAccount. [Policy Controller](../policy_controller/internal/rpc/launcher.go)
+already pins inbox and Action rules to the target UID. It stores the generated
+PolicySet and binding under `<sandbox-name>.launcher`, with a Sandbox owner reference
+on both. For an Identity subject, the binding also records the Identity UID.
+A retry checks the Sandbox owner, but does not compare the stored subject and operations.
+The code inventory does not tell us which caller types are active in deployments.
+
+**Proposed write contract.** Keep one grant per launched Sandbox. Key the reserved
+generated set and binding by `<sandbox-uid>.launcher`; store the binding under the
+launcher's Identity UID. Record the Sandbox as a cleanup target separately from
+binding ownership. Keep generated sets private to this write path: ordinary
+binding creation or mutation must not attach another subject to one. Compare the
+subject UID, target name and UID, and the sorted, deduplicated operation set
+inside the policy write transaction. An identical retry succeeds; any difference
+returns a conflict without changing either record. Resolve the current Identity
+in that transaction. Reject a ServiceAccount requesting grants before creating the
+child Identity or Sandbox; a launch requesting no grants needs no launcher binding.
+
+**Removal and rollout.** Verify the target incarnation when applying the permission:
+a database transaction cannot lock the Kubernetes Sandbox. If deletion races a
+write, the old UID cannot authorize operations against its successor. Reconcile
+absent or deleting target UIDs by removing the generated pair together. Identity
+deletion removes its binding; also collect the unreferenced generated set. Neither
+cleanup path deletes a principal. Keep the existing revoker and owner-reference
+cleanup working for legacy pairs.
+
+1. Inventory live launcher grants by subject kind and identify launch configurations
+   requesting grants as a ServiceAccount. Move those callers to explicit Identities
+   or remove their grant requests before enforcing the new contract.
+2. Deploy a reader/revoker that recognizes both representations, then switch the
+   Actions caller and controller writer. While both exist, check the legacy pair
+   for the target before issuing a grant. Only an exact Identity retry may reuse
+   it. Never infer an Identity from a ServiceAccount name or reissue authority for
+   a recreated target. Drain legacy records before removing the old RPC fields.
+3. Verify with the real policy store: replay reordered grants; refuse a changed
+   subject or operation set; delete and recreate each side under the same name;
+   reconcile a target deleted during grant creation. Check the surviving Identity
+   still has its unrelated permissions and the successor inherits none.
+
 ## Why now
 
 - **2026-11-23, `public-coder-ducktape-3`:** the Sandbox delete dialog listed three archived Sessions
