@@ -23,3 +23,11 @@ source_matches:
         },
         DECLARATORS_AFTER = null;
     bindings: [createIcon]
+
+  - match: |
+      var PlusPromoIcon = AST_CONTAINS_STRING("M19 12v7a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-7");
+    bindings: [PlusPromoIcon]
+
+  - match: |
+      var LibraryIcon = AST_CONTAINS_STRING("M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0");
+    bindings: [LibraryIcon]
