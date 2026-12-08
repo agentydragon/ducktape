@@ -79,3 +79,39 @@ source_matches:
         getContainingFrame = EXPR,
         DECLARATORS_AFTER;
     bindings: [getFrameLikeElements, getRootElements, omitPartialGroups]
+
+  - match: |
+      var elementOverlapsWithFrame = (element, frame, elementsMap) =>
+        elementsAreInFrameBounds([element], frame, elementsMap) || isElementIntersectingFrame(element, frame, elementsMap) ||
+        isElementContainingFrame(element, frame, elementsMap);
+    bindings: [elementOverlapsWithFrame]
+
+  - match: |
+      var getContainingFrame = (element, elementsMap) => element.frameId && elementsMap.get(element.frameId) || null;
+    bindings: [getContainingFrame]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        omitGroupsContainingFrameLikes = (elements, elementsMap) => { let groupIds = new Set(), allElements = elementsMap || elements; STMT_LIST; },
+        getTargetFrame = (element, elementsMap, appState) => { STMT_LIST; },
+        isElementInFrame = EXPR,
+        shouldApplyFrameClip = (element, frame, appState, elementsMap, checkedGroups) => {
+          if (!appState.frameRendering || !appState.frameRendering.clip) return !1;
+          STMT_LIST;
+        },
+        getFrameLikeTitle = element => element.name === null ? isFrameElement(element) ? "Frame" : "AI Frame" : element.name,
+        DECLARATORS_AFTER;
+    bindings: [omitGroupsContainingFrameLikes, getTargetFrame, shouldApplyFrameClip, getFrameLikeTitle]
+
+imports:
+  - module: packages/excalidraw/clipboard
+  - module: packages/excalidraw/element/textelement
+  - module: packages/math/point
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/typechecks
+  - module: packages/excalidraw/element/bounds
+  - module: packages/excalidraw/groups
+  - module: packages/utils/bbox
+  - module: packages/excalidraw/scene/selection
+  - module: packages/excalidraw/element/mutateelement
+  - chunk: editor

@@ -6,3 +6,19 @@ source_matches:
         _ShapeCache = class{},
         DECLARATORS_AFTER = null;
     bindings: [_ShapeCache]
+
+  - match: |
+      publicField(_ShapeCache, "rg", new RoughGenerator()),
+      publicField(_ShapeCache, "cache", new WeakMap()),
+      publicField(_ShapeCache, "get", element => _ShapeCache.cache.get(element)),
+      publicField(_ShapeCache, "set", (element, shape) => _ShapeCache.cache.set(element, shape)),
+      publicField(_ShapeCache, "delete", element => _ShapeCache.cache.delete(element)),
+      publicField(_ShapeCache, "destroy", () => { _ShapeCache.cache = new WeakMap(); }),
+      publicField(_ShapeCache, "generateElementShape", (element, renderConfig) => { STMT_LIST; });
+    claim_statement: true
+
+  - match: |
+      var ShapeCache = _ShapeCache,
+        iconFillColor = theme => "var(--icon-fill-color)",
+        DECLARATORS_AFTER;
+    bindings: [ShapeCache]

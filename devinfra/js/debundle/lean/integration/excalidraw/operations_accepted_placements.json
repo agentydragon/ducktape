@@ -150,7 +150,7 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/charts",
-    "units": [1599, 1600, 1601, 1602, 1603, 1604, 1605, 1606, 1607, 1608, 1609, 1612]
+    "units": [1599, 1600, 1601, 1602, 1603, 1604, 1605, 1606, 1607, 1608, 1609, 1610, 1611, 1612]
   },
   {
     "chunk": "main",
@@ -250,7 +250,7 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/groups",
-    "units": [1342, 1344, 1345, 1346, 1347, 1348, 1349, 1350, 1351, 1352, 1353, 1354, 1355, 1356, 1357, 1358]
+    "units": [1342, 1343, 1344, 1345, 1346, 1347, 1348, 1349, 1350, 1351, 1352, 1353, 1354, 1355, 1356, 1357, 1358]
   },
   {
     "chunk": "editor",
@@ -268,7 +268,7 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/element/distance",
-    "units": [1275, 1277]
+    "units": [1274, 1275, 1276, 1277]
   },
   {
     "chunk": "editor",
@@ -295,7 +295,7 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/scene/shape",
-    "units": [1237, 1238, 1239, 1240, 1241]
+    "units": [1237, 1238, 1239, 1240, 1241, 1242, 1243, 1244]
   },
   {
     "chunk": "editor",
@@ -332,7 +332,10 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/element/bounds",
-    "units": [1251, 1253, 1254, 1255, 1256, 1259, 1260, 1262, 1266, 1268, 1270, 1271, 1272, 1273]
+    "units": [
+      1247, 1248, 1249, 1250, 1251, 1252, 1253, 1254, 1255, 1256, 1257, 1258, 1259, 1260, 1261, 1262, 1263, 1264, 1265,
+      1266, 1268, 1270, 1271, 1272, 1273
+    ]
   },
   {
     "chunk": "editor",
@@ -357,7 +360,9 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/element/embeddable",
-    "units": [1475, 1476, 1477, 1478, 1479, 1480, 1481, 1482, 1483, 1484, 1485, 1486, 1487, 1490, 1492, 1495]
+    "units": [
+      1475, 1476, 1477, 1478, 1479, 1480, 1481, 1482, 1483, 1484, 1485, 1486, 1487, 1488, 1489, 1490, 1492, 1493, 1495
+    ]
   },
   {
     "chunk": "editor",
@@ -399,12 +404,12 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/element/utils",
-    "units": [1150]
+    "units": [1150, 1151]
   },
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/clipboard",
-    "units": [1623, 1624, 1625, 1626, 1627, 1628, 1629, 1631, 1632, 1633, 1634, 1635]
+    "units": [1620, 1621, 1622, 1623, 1624, 1625, 1626, 1627, 1628, 1629, 1631, 1632, 1633, 1634, 1635]
   },
   {
     "chunk": "editor",
@@ -414,17 +419,17 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/data/encode",
-    "units": [1776, 1777, 1778, 1779, 1781]
+    "units": [1776, 1777, 1778, 1779, 1780, 1781, 1782]
   },
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/renderer/renderelement",
-    "units": [1191, 1193, 1194, 1195, 1196, 1197, 1199, 1209, 1214, 1215, 1216, 1217]
+    "units": [1191, 1193, 1194, 1195, 1196, 1197, 1199, 1206, 1209, 1211, 1212, 1214, 1215, 1216, 1217]
   },
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/renderer/staticscene",
-    "units": [1532, 1533, 1534, 1535]
+    "units": [1532, 1533, 1534, 1535, 1536, 1537, 1538]
   },
   {
     "chunk": "editor",
@@ -511,7 +516,7 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/scene/selection",
-    "units": [1680, 1682, 1684, 1686]
+    "units": [1680, 1681, 1682, 1683, 1684, 1685, 1686, 1687]
   },
   {
     "chunk": "editor",
@@ -521,25 +526,29 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/cursor",
-    "units": [1417, 1418, 1419, 1422, 1423, 1424, 1425, 1426]
+    "units": [1417, 1418, 1419, 1420, 1421, 1422, 1423, 1424, 1425, 1426]
   },
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/element/binding",
     "units": [
-      1278, 1279, 1280, 1281, 1282, 1283, 1293, 1295, 1298, 1300, 1301, 1304, 1305, 1309, 1310, 1311, 1314, 1317, 1318,
-      1319, 1320, 1324, 1326, 1327, 1328, 1330
+      1278, 1279, 1280, 1281, 1282, 1283, 1293, 1295, 1296, 1297, 1298, 1300, 1301, 1302, 1304, 1305, 1306, 1307, 1309,
+      1310, 1311, 1313, 1314, 1316, 1317, 1318, 1319, 1320, 1321, 1322, 1323, 1324, 1325, 1326, 1327, 1328, 1329, 1330,
+      1331, 1332, 1335
     ]
   },
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/element/textelement",
-    "units": [1394, 1395, 1401, 1403, 1404, 1405, 1411]
+    "units": [1394, 1395, 1396, 1397, 1398, 1399, 1400, 1401, 1402, 1403, 1404, 1405, 1406, 1408, 1409, 1410, 1411]
   },
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/frame",
-    "units": [1652, 1653, 1655, 1656, 1658, 1659, 1660, 1661, 1662, 1665, 1669, 1670, 1671, 1672, 1679]
+    "units": [
+      1652, 1653, 1655, 1656, 1657, 1658, 1659, 1660, 1661, 1662, 1665, 1666, 1669, 1670, 1671, 1672, 1673, 1674, 1676,
+      1677, 1679
+    ]
   },
   {
     "chunk": "editor",
@@ -876,7 +885,7 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/snapping",
-    "units": [1359, 1360, 1361, 1362, 1365, 1366, 1367, 1369, 1373, 1376, 1383, 1384]
+    "units": [1359, 1360, 1361, 1362, 1363, 1364, 1365, 1366, 1367, 1369, 1373, 1376, 1383, 1384]
   },
   {
     "chunk": "editor",
@@ -890,12 +899,12 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/change",
-    "units": [1462, 1463]
+    "units": [1462, 1463, 1464, 1465, 1466]
   },
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/components/hyperlink/helpers",
-    "units": [1521, 1522, 1523]
+    "units": [1517, 1518, 1519, 1520, 1521, 1522, 1523]
   },
   {
     "chunk": "editor",
@@ -915,7 +924,7 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/scene/shapecache",
-    "units": [674]
+    "units": [674, 675, 676]
   },
   {
     "chunk": "editor",
@@ -1405,17 +1414,20 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/element/elbowarrow",
-    "units": [1552, 1553, 1558, 1574, 1576, 1577, 1583]
+    "units": [
+      1552, 1553, 1558, 1562, 1563, 1564, 1565, 1566, 1567, 1568, 1569, 1570, 1571, 1572, 1573, 1574, 1575, 1576, 1577,
+      1578, 1579, 1580, 1581, 1582, 1583
+    ]
   },
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/element/index",
-    "units": [1745, 1746, 1748]
+    "units": [1745, 1746, 1747, 1748, 1749, 1750]
   },
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/element/linearelementeditor",
-    "units": [1385]
+    "units": [1385, 1386, 1387, 1388, 1389]
   },
   {
     "chunk": "editor",
@@ -1425,7 +1437,7 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/element/sizehelpers",
-    "units": [1701, 1702]
+    "units": [1699, 1700, 1701, 1702, 1703, 1704]
   },
   {
     "chunk": "editor",
@@ -1440,12 +1452,12 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/random",
-    "units": [1429, 1431]
+    "units": [1428, 1429, 1430, 1431]
   },
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/scene/scene",
-    "units": [1688, 1690, 1691]
+    "units": [1688, 1689, 1690, 1691, 1692, 1693, 1694, 1695]
   },
   {
     "chunk": "editor",
@@ -2073,5 +2085,10 @@
     "chunk": "main",
     "owner": "packages/excalidraw/components/range",
     "units": [934]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/element/mutateelement",
+    "units": [1696, 1697, 1698]
   }
 ]

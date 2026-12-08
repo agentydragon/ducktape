@@ -43,3 +43,15 @@ source_matches:
         setCursorForShape = AST_CONTAINS_STRING("), auto"),
         DECLARATORS_AFTER = null;
     bindings: [eraserCanvasCache, previewDataURL]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        laserPointerCursorDataURL_lightMode = `data:${MIME_TYPES.svg},${encodeURIComponent(`${svgTag}${iconSVG}</svg>`)}`,
+        laserPointerCursorDataURL_darkMode = `data:${MIME_TYPES.svg},${encodeURIComponent(`${svgTag}${backgroundSVG}${iconSVG}</svg>`)}`,
+        DECLARATORS_AFTER;
+    bindings: [laserPointerCursorDataURL_lightMode, laserPointerCursorDataURL_darkMode]
+
+imports:
+  - module: packages/excalidraw/element/textelement
+  - module: vendor/open-color/open-color
+  - module: packages/excalidraw/constants

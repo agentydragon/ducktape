@@ -18,3 +18,14 @@ source_matches:
         isBindingEnabled = (arg0) => EXPR.isBindingEnabled,
         DECLARATORS_AFTER;
     bindings: [distanceToEllipseElement]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        distanceToBindableElement = (element, point) => { switch (element.type) {
+          case "rectangle": case "image": case "text": case "iframe": case "embeddable": case "frame": case "magicframe":
+            return distanceToRectanguloidElement(element, point);
+          case "diamond": return distanceToDiamondElement(element, point);
+          case "ellipse": return distanceToEllipseElement(element, point);
+        } },
+        distanceToRectanguloidElement = EXPR, distanceToDiamondElement = EXPR, DECLARATORS_AFTER;
+    bindings: [distanceToBindableElement, distanceToDiamondElement]

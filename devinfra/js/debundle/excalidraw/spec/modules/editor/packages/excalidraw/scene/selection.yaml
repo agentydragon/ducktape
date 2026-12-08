@@ -26,3 +26,13 @@ source_matches:
         isSomeElementSelected = EXPR,
         DECLARATORS_AFTER;
     bindings: [getVisibleAndNonSelectedElements]
+
+  - match: |
+      var DECLARATORS_BEFORE, getElementsWithinSelection = AST_CONTAINS_STRING("selection"),
+        getVisibleAndNonSelectedElements = EXPR, isSomeElementSelected = function() { STMT_LIST; }(),
+        getCommonAttributeOfSelectedElements = EXPR, getSelectedElements = EXPR,
+        getTargetElements = (elements, appState) => appState.editingTextElement ? [appState.editingTextElement]
+          : appState.newElement ? [appState.newElement] : getSelectedElements(elements, appState, {includeBoundTextElement: !0}),
+        makeNextSelectedElementIds = (ids, appState) => shallowEqual(appState.selectedElementIds, ids) ? appState.selectedElementIds : ids,
+        DECLARATORS_AFTER;
+    bindings: [getElementsWithinSelection, isSomeElementSelected, getSelectedElements, makeNextSelectedElementIds]

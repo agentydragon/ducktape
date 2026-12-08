@@ -113,3 +113,55 @@ source_matches:
         bounds[1] + (bounds[3] - bounds[1]) / 2
       );
     bindings: [getCenterForBounds]
+
+  - match: |
+      var getDiamondPoints = element => {
+        let topX = Math.floor(element.width / 2) + 1, topY = 0,
+          rightX = element.width, rightY = Math.floor(element.height / 2) + 1,
+          bottomX = topX, bottomY = element.height;
+        return [topX, topY, rightX, rightY, bottomX, bottomY, 0, rightY];
+      };
+    bindings: [getDiamondPoints]
+
+  - match: |
+      var getArrowheadPoints = AST_CONTAINS_STRING("Op data length is not 6");
+    bindings: [getArrowheadPoints]
+
+  - match: |
+      var _ElementBounds = class ElementBounds {
+        static getBounds(element, elementsMap) { STMT_LIST; }
+        static calculateBounds(element, elementsMap) { STMT_LIST; }
+      };
+    bindings: [_ElementBounds]
+
+  - match: |
+      var ElementBounds = _ElementBounds,
+        getElementAbsoluteCoords = (element, elementsMap, includeBoundText = !1) => {
+          if (isFreeDrawElement(element)) return getFreeDrawElementAbsoluteCoords(element);
+          STMT_LIST;
+        }, DECLARATORS_AFTER;
+    bindings: [ElementBounds, getElementAbsoluteCoords]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getBoundsFromPoints = points => {
+          let minX = 1/0, minY = 1/0, maxX = -1/0, maxY = -1/0;
+          STMT_LIST; return [minX, minY, maxX, maxY];
+        },
+        getFreeDrawElementAbsoluteCoords = element => {
+          let [minX, minY, maxX, maxY] = getBoundsFromPoints(element.points), DECLARATORS_AFTER;
+          STMT_LIST;
+        }, DECLARATORS_AFTER;
+    bindings: [getBoundsFromPoints, getFreeDrawElementAbsoluteCoords]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getLinearElementRotatedBounds = (element, cx, cy, elementsMap) => { STMT_LIST; },
+        getElementBounds = (element, elementsMap) => ElementBounds.getBounds(element, elementsMap),
+        getCommonBounds = (elements, elementsMap) => { if (!elements.length) return [0, 0, 0, 0]; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [getLinearElementRotatedBounds, getElementBounds, getCommonBounds]
+
+  - match: |
+      publicField(_ElementBounds, "boundsCache", new WeakMap());
+    claim_statement: true

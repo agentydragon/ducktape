@@ -37,3 +37,11 @@ source_matches:
   - match: |
       var modifyIframeLikeForRoughOptions = AST_CONTAINS_STRING("#d3d3d3");
     bindings: [modifyIframeLikeForRoughOptions]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getArrowheadShapes = AST_CONTAINS_STRING("crowfoot_one_or_many"),
+        _generateElementShape = (element, generator, {isExporting, canvasBackgroundColor, embedsValidationStatus}) => { STMT_LIST; },
+        generateElbowArrowShape = (points, radius) => { STMT_LIST; return EXPR, EXPR.join(" "); },
+        DECLARATORS_AFTER;
+    bindings: [getArrowheadShapes, _generateElementShape, generateElbowArrowShape]

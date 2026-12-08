@@ -118,3 +118,11 @@ source_matches:
   - match: |
       var elementsAreInSameGroup = (elements) => { STMT_LIST; return maxGroup===elements.length; };
     bindings: [elementsAreInSameGroup]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        selectGroupsForSelectedElements = function() { STMT_LIST; }(),
+        isSelectedViaGroup = (appState, element) => getSelectedGroupForElement(appState, element) != null,
+        getSelectedGroupForElement = (appState, element) => element.groupIds.filter(id => id !== appState.editingGroupId).find(id => appState.selectedGroupIds[id]),
+        DECLARATORS_AFTER;
+    bindings: [selectGroupsForSelectedElements]
