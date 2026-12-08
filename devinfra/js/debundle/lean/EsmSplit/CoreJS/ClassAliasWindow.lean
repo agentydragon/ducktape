@@ -167,10 +167,11 @@ private theorem keepPrefix {r src} {n : Nat} {us : List LinkedUnit}
     exact ih (fun v hv => h v (List.mem_cons_of_mem _ hv)) ((h u List.mem_cons_self) _ n s mid f hs step) rest
 
 /-- A reading move carries its state invariant for each world and display. -/
-def FramedReads (ready : State World.probe) (pre crossed : List LinkedUnit) (pivot : LinkedUnit) : Prop :=
+def FramedReads (ready : State World.probe) (pre crossed : List LinkedUnit) (pivot : LinkedUnit)
+    (reads : List Addr := foreignReads pivot) : Prop :=
   ∀ (w : World) display, ∃ B P,
-    ReadWindow (linkState w display ready) pre crossed pivot (foreignReads pivot) B P ∧
-    ∀ n t, runUnits n pre (linkState w display ready) = .ok () t → ∀ a ∈ foreignReads pivot, ReadReady pivot t a
+    ReadWindow (linkState w display ready) pre crossed pivot reads B P ∧
+    ∀ n t, runUnits n pre (linkState w display ready) = .ok () t → ∀ a ∈ reads, ReadReady pivot t a
 
 private theorem checkedUnits {P : LinkedUnit → Prop} {us : List PreparedUnit}
     (check : (u : PreparedUnit) → Option (PLift (P u.unit)))
