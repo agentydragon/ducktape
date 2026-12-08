@@ -112,17 +112,10 @@ theorem ReachFrame.bind {r R cells A P Q} {m : M W α} {f : α → M W β}
     | fuel => rfl
     | violated _ => rfl
   · intro s hs hr
-    rw [M.bind_apply]
-    have hp := hm.preserves s hs hr
-    have hv := hm.accessible s hs hr
-    cases h : m s with
-    | ok a t =>
-      simp only [h, Res.Preserves, Res.Accessible] at hp hv
-      exact Res.Preserves.trans hp ((hf a hv.1).preserves t hv.2 (hp.region ▸ hr))
-    | throw v t => simpa only [h, Res.Preserves] using hp
-    | unknown why t => simpa only [h, Res.Preserves] using hp
-    | fuel => trivial
-    | violated _ => trivial
+    exact Res.Preserves.bind (hm.preserves s hs hr) (fun a t h hp => by
+      have hv := hm.accessible s hs hr
+      simp only [h, Res.Accessible] at hv
+      exact (hf a hv.1).preserves t hv.2 (hp.region ▸ hr))
   · intro s hs hr
     rw [M.bind_apply]
     have hp := hm.preserves s hs hr
