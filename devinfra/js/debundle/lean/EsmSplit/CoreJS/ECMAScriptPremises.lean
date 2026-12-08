@@ -20,7 +20,7 @@ def ecmascriptBindings : List (String × String) :=
   [("Object", IntrinsicName.object), ("Array", IntrinsicName.array), ("RegExp", IntrinsicName.regExp),
    ("Symbol", IntrinsicName.symbol), ("Math", IntrinsicName.math), ("Error", "%Error%"), ("Promise", "%Promise%")] ++
   CollectionKind.all.map (fun k => (k.global, k.identity)) ++
-  sameNames ["Date", "String", "Number", "Proxy", "parseInt", "encodeURIComponent"] ++
+  sameNames ["Date", "String", "Number", "Proxy", "parseFloat", "parseInt", "encodeURIComponent"] ++
   typedArrays.map (fun name => (name, IntrinsicName.ofPath name))
 
 def ecmascript : HostPremises := Id.run do

@@ -26,6 +26,11 @@ def numericCall (fn : String) (args : List Primitive) : Option HostResult := do
   match fn with
   | "%Math.max%" => return mathExtremum true args
   | "%Math.min%" => return mathExtremum false args
+  | "parseFloat" =>
+    match toStr (args.headD .undef).val with
+    | .ok text => return .ret (.num (Num.parseFloat (text.units.map (Char.ofNat ∘ UInt16.toNat))))
+    | .error (.error kind message) => return .error kind message
+    | .error (.unknown reason) => return .unknown reason
   | "Number" | "%Math.clz32%" =>
     let first := args.headD (.num 0)
     match toNumber first.val with
