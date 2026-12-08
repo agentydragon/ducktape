@@ -142,27 +142,31 @@ _ACTIVE_CHUNKS = [
     "chunk-BLPUKQJE",
 ]
 
-_OPERATIONS_SPLIT_INPUTS = dict(
-    chunk_modules = {chunk: chunk + ".js" for chunk in _ACTIVE_CHUNKS},
-    entry_path = "main.js",
-    host_promises = [
-        "ecmascript",
-        "import-meta-absent-env",
-        "window-startup",
-    ],
-    modules = glob(["spec/modules/**/*.yaml"]),
-    modules_root = "spec/modules",
-    rename_members = True,
-    source_aliases = "js-files.txt",
-    source_tree = ":bundle",
-    spec_config = "config.yaml",
-    visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
-)
+_OPERATIONS_HOST_PROMISES = [
+    "ecmascript",
+    "import-meta-absent-env",
+    "window-startup",
+]
+
+_OPERATIONS_MODULES = glob(["spec/modules/**/*.yaml"])
+
+_OPERATIONS_VISIBILITY = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"]
 
 lean_debundle(
     name = "operations_split",
+    chunk_modules = {chunk: chunk + ".js" for chunk in _ACTIVE_CHUNKS},
+    entry_path = "main.js",
+    host_promises = _OPERATIONS_HOST_PROMISES,
+    modules = _OPERATIONS_MODULES,
+    modules_root = "spec/modules",
+    rename_members = True,
     report = "operations_report.json",
-    **_OPERATIONS_SPLIT_INPUTS
+    source_aliases = "js-files.txt",
+    source_tree = ":bundle",
+    spec_config = "config.yaml",
+    # Remove when the authored split passes the strict publication test.
+    tags = ["manual"],
+    visibility = _OPERATIONS_VISIBILITY,
 )
 
 # The browser comparison exercises the authored placement while the exact
@@ -170,9 +174,18 @@ lean_debundle(
 lean_debundle(
     name = "operations_placement_preview",
     testonly = True,
+    chunk_modules = {chunk: chunk + ".js" for chunk in _ACTIVE_CHUNKS},
+    entry_path = "main.js",
+    host_promises = _OPERATIONS_HOST_PROMISES,
+    modules = _OPERATIONS_MODULES,
+    modules_root = "spec/modules",
     placement_only = True,
+    rename_members = True,
     report = "operations_placement_preview.json",
-    **_OPERATIONS_SPLIT_INPUTS
+    source_aliases = "js-files.txt",
+    source_tree = ":bundle",
+    spec_config = "config.yaml",
+    visibility = _OPERATIONS_VISIBILITY,
 )
 
 # Chunks and their JS list share bazel-bin, the root the generated config's

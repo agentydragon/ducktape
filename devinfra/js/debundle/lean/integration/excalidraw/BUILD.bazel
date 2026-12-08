@@ -288,6 +288,37 @@ js_test(
     tags = ["manual"],
 )
 
+# Exercise default publication against the complete authored placement.
+js_test(
+    name = "operations_publication_test",
+    size = "large",
+    args = [
+        "--check-publication",
+        "--host-promise",
+        "ecmascript",
+        "--host-promise",
+        "import-meta-absent-env",
+        "--host-promise",
+        "window-startup",
+    ],
+    data = [
+        "chunk_paths.mjs",
+        "operations_accepted_placements.json",
+        "//:node_modules/yaml",
+        "//devinfra/js/debundle/excalidraw:bundle",
+        "//devinfra/js/debundle/excalidraw:inputs",
+        "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "operations_resolved.mjs",
+    env = {
+        "EXCALIDRAW_INPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:inputs)",
+        "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+        "EXCALIDRAW_SPEC_FILES": "$(rootpaths //devinfra/js/debundle/excalidraw:selector_spec_inputs)",
+    },
+)
+
 # The same run, timed: `elapsedMs` in the test log and `report.json`. Run it before and
 # after a change to the Operations checker (README § Timing).
 js_test(
