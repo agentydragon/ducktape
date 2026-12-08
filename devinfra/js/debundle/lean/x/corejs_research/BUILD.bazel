@@ -1095,6 +1095,7 @@ lean_library(
 lean_library(
     name = "corejs_property_turn",
     srcs = ["CoreJSResearch/PropertyTurn.lean"],
+    module_system = True,
     deps = [
         ":corejs_call_turn",
         "//devinfra/js/debundle/lean:corejs_scope",
