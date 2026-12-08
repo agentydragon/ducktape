@@ -6,6 +6,7 @@ package(default_testonly = True)
 lean_library(
     name = "vacuity",
     srcs = ["GuaranteeAudit/Vacuity.lean"],
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_throw_equivalent"],
 )
 
