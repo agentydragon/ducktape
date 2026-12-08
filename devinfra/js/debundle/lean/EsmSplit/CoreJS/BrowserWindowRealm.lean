@@ -21,17 +21,16 @@ private def read : HostRef → Option HostValue
   | .property "window" "Object" => ECMAScriptRealm.observations.read (.binding "Object")
   | .property "window" "Error" => ECMAScriptRealm.observations.read (.binding "Error")
   | .property "window" "Promise" => ECMAScriptRealm.observations.read (.binding "Promise")
-  | .property "window" k => do
-    guard (["window", "self", "globalThis", "document", "location", "navigator",
-      "queueMicrotask", "DOMException", "AbortController", "requestAnimationFrame"].contains k)
-    return .identity (← binding k)
   | .property "document" "getElementById" => some (.identity "Document.prototype.getElementById")
   | .property "document" "nodeType" => some (.number 0x4022000000000000)
   | .property "HTMLCanvasElement" "prototype" => some (.identity "HTMLCanvasElement.prototype")
   | .property "performance" "now" => some (.identity "Performance.prototype.now")
   | .property owner key => do
-    guard (["window", "document"].contains owner && ["addEventListener", "removeEventListener"].contains key)
-    return .identity s!"EventTarget.prototype.{key}"
+    if ["window", "document"].contains owner && ["addEventListener", "removeEventListener"].contains key then
+      return .identity s!"EventTarget.prototype.{key}"
+    guard (owner == "window" && ["window", "self", "globalThis", "document", "location", "navigator",
+      "queueMicrotask", "DOMException", "AbortController", "requestAnimationFrame"].contains key)
+    return .identity (← binding key)
   | _ => none
 
 private def hostTypeof (id : String) : Option String :=
