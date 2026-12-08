@@ -62,6 +62,7 @@ import_order:
   assert.equal(certified.status, 0, certified.stderr || certified.stdout);
   const verdict = JSON.parse(certified.stdout);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.equal(verdict.certificateStartup.candidateReplayMatched, true);
   assert.deepEqual(
     verdict.moves.map((move) => move.units),
     [[0]]

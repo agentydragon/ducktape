@@ -762,6 +762,7 @@ def check_corejs_startup(
     if certificate is not None:
         trace = certificate.copy()
         assert trace.pop("candidateCertifiedNormal", None) is True, "missing certified candidate completion"
+        assert trace.pop("candidateReplayMatched", None) is True, "missing candidate replay"
         assert trace == model, "the fully lowered CLI traced a different baseline"
     assert isinstance(startup, dict)
     registrations = startup["registrations"]

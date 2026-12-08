@@ -23,6 +23,30 @@ private def normalEvidence {world : World} {candidate : Program} {display : Disp
       ∀ n why s, runProgram world display n candidate ≠ .unknown why s) : String × Json :=
   ("candidateCertifiedNormal", .bool true)
 
+/-- The synchronous observations shared by the two replays. Unit ownership and
+declaration locations are deliberately layout-specific and reported separately. -/
+private def observations (origin : String) (deployment : Deployment) (s : State (page origin deployment)) :
+    List (String × Json) :=
+  [("output", Lean.toJson s.out),
+    ("reactRoot", Json.mkObj [
+      ("containerObject", Lean.toJson (s.world.state.reactRoot.rootContainer.any fun (_, callable) => !callable)),
+      ("rootListening", Lean.toJson (s.world.state.reactRoot.rootListening == some (.bool true))),
+      ("documentListening", Lean.toJson (s.world.state.reactRoot.documentListening == some (.bool true)))]),
+    ("queuedMicrotasks", Lean.toJson s.world.state.microtasks.size),
+    ("canvas2d", Lean.toJson s.world.state.dom.canvasImage.contexts),
+    ("imageSources", Lean.toJson s.world.state.dom.canvasImage.images),
+    ("imports", Lean.toJson s.world.state.imports),
+    ("calls", Lean.toJson s.world.state.calls),
+    ("registrations", Lean.toJson s.world.state.events.calls),
+    ("removals", Lean.toJson s.world.state.events.removals),
+    ("listenerArguments", Lean.toJson s.world.state.events.arguments),
+    ("nowConsumed", Lean.toJson s.world.state.nowConsumed),
+    ("randomConsumed", Lean.toJson s.world.state.randomConsumed),
+    ("arraySortsConsumed", Lean.toJson s.world.state.arraySortsConsumed),
+    ("messageChannels", Json.mkObj [
+      ("created", Lean.toJson (MessageChannels.count s.world.state.channels)),
+      ("startedPorts", Lean.toJson (MessageChannels.started s.world.state.channels))])]
+
 private def traceGraph (origin : String) (deployment : Deployment) (state : GraphState)
     (checkCertificate := false) : IO Json := do
   let world := page origin deployment
@@ -47,9 +71,21 @@ private def traceGraph (origin : String) (deployment : Deployment) (state : Grap
         incomplete s [("end", Json.str "unknown"), ("reason", Json.str "unused Date.now deployment inputs")]
       else if s.world.state.arraySortsConsumed != deployment.arraySorts.size then
         incomplete s [("end", Json.str "unknown"), ("reason", Json.str "unused Array.sort deployment inputs")]
-      else if s.world.state.randomConsumed == deployment.random.size then
-        let evidence := certificate.toList.map fun checked =>
-          normalEvidence (certified_normal_of_trace checked.holds checked.admitted link trace)
+      else if s.world.state.randomConsumed == deployment.random.size then do
+        let mut evidence := []
+        if let some checked := certificate then
+          let candidate ← IO.ofExcept (CoreJS.LinkedBehavior.checkLink checked.candidate)
+          let split := candidate.forWorld world []
+          let replay := traceUnits referenceFuel 0 (unitsOf split.linked) split.ready
+          match replay with
+          | .stopped _ _ unit _ => throw (IO.userError s!"candidate startup did not finish at unit {unit.id}")
+          | .normal _ final =>
+            let expected := observations origin deployment s
+            let actual := observations origin deployment final
+            for ((key, a), (_, b)) in expected.zip actual do
+              unless a == b do throw (IO.userError s!"candidate startup differs from original: {key}")
+            evidence := [normalEvidence (certified_normal_of_trace checked.holds checked.admitted link trace),
+              ("candidateReplayMatched", .bool true)]
         pure (s, ("end", Json.str "normal") :: evidence)
       else
         incomplete s [("end", Json.str "unknown"), ("reason", Json.str "unused Math.random deployment inputs")]
@@ -70,25 +106,9 @@ private def traceGraph (origin : String) (deployment : Deployment) (state : Grap
     declarations := declarations.insert unit.module
       ((toString ordinal, Lean.toJson unit.declarations) :: declarations.getD unit.module [])
     evaluated := evaluated.insert unit.module ((evaluated.getD unit.module #[]).push ordinal)
-  return Json.mkObj (ending ++ [("units", Lean.toJson report.count), ("output", Lean.toJson s.out),
-    ("reactRoot", Json.mkObj [
-      ("containerObject", Lean.toJson (s.world.state.reactRoot.rootContainer.any fun (_, callable) => !callable)),
-      ("rootListening", Lean.toJson (s.world.state.reactRoot.rootListening == some (.bool true))),
-      ("documentListening", Lean.toJson (s.world.state.reactRoot.documentListening == some (.bool true)))]),
-    ("queuedMicrotasks", Lean.toJson s.world.state.microtasks.size),
-    ("canvas2d", Lean.toJson s.world.state.dom.canvasImage.contexts),
-    ("imageSources", Lean.toJson s.world.state.dom.canvasImage.images),
-    ("imports", Lean.toJson s.world.state.imports),
-    ("calls", Lean.toJson s.world.state.calls),
-    ("registrations", Lean.toJson s.world.state.events.calls),
-    ("removals", Lean.toJson s.world.state.events.removals),
-    ("listenerArguments", Lean.toJson s.world.state.events.arguments),
-    ("nowConsumed", Lean.toJson s.world.state.nowConsumed),
-    ("randomConsumed", Lean.toJson s.world.state.randomConsumed),
+  return Json.mkObj (ending ++ observations origin deployment s ++ [
+    ("units", Lean.toJson report.count),
     ("declarations", Json.mkObj (declarations.toList.map fun (name, entries) => (name, Json.mkObj entries))),
-    ("messageChannels", Json.mkObj [
-      ("created", Lean.toJson (MessageChannels.count s.world.state.channels)),
-      ("startedPorts", Lean.toJson (MessageChannels.started s.world.state.channels))]),
     ("evaluated", Json.mkObj (evaluated.toList.map fun (m, ords) => (m, Lean.toJson ords)))])
 
 def run (origin : String) (deployment : Deployment) (path : System.FilePath)
