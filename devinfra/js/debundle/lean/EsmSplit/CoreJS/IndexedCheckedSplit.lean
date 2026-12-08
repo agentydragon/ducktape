@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.ExportRowsOrder
-import EsmSplit.CoreJS.IndexedConstLink
-import EsmSplit.CoreJS.IndexedInputChecks
+module
+
+public import EsmSplit.CoreJS.ExportRowsOrder
+public import EsmSplit.CoreJS.IndexedConstLink
+public import EsmSplit.CoreJS.IndexedInputChecks
+
+@[expose] public section
 
 /-! A checked original-ID constructor. All checks inspect source and plan; the
 returned CoreJS program is the indexed constructor, not a replayed pair. -/
@@ -24,7 +28,7 @@ instance (B : EsmSplit.Bundle) (S : EsmSplit.Spec) (rows : List EsmSplit.LocalEx
   unfold MetadataSelectorsOnce
   infer_instance
 
-private def isConst : Stmt → Bool
+def isConst : Stmt → Bool
   | .decl .const _ _ => true
   | _ => false
 
@@ -344,3 +348,5 @@ theorem construct_sound {source B S rows requested}
   ⟨built.placement, built.sameExports, built.behavior⟩
 
 end CoreJS.IndexedCheckedSplit
+
+end
