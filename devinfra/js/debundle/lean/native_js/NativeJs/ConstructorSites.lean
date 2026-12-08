@@ -1,7 +1,11 @@
-import EsmSplit.ESTreeUnits
-import Lean.Data.Lsp.Utf16
-import NativeJs.Parser
-import NativeJs.Resolve
+module
+
+public import EsmSplit.ESTreeUnits
+public import Lean.Data.Lsp.Utf16
+public import NativeJs.Parser
+public import NativeJs.Resolve
+
+public section
 
 namespace NativeJs
 
@@ -60,3 +64,5 @@ def constructorSites (source : String) : Except String (Array ConstructorSite) :
   constructorSitesFromOffsets source (← ESTreeUnits.nodes resolved.program) offsets
 
 end NativeJs
+
+end
