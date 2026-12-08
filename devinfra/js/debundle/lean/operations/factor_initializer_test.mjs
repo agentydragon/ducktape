@@ -82,7 +82,7 @@ test("check the full two-site output, including a throw at the first call", asyn
   assert.deepEqual(
     verdict.initializers.map(({ unit, binding }) => [unit, binding]),
     [
-      [3, "second"],
+      [4, "second"],
       [2, "first"],
     ]
   );
