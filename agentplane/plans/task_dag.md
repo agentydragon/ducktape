@@ -3988,9 +3988,8 @@ issues the certificates and whether receivers accept JWT-SVIDs alongside X.509.
 **Unscheduled decision, raised by the operator 2026-11-26.** Direction: PolicyBindings name only
 Identities. Today three other shapes remain:
 
-- **Sandbox-scoped operator grants** (`GrantSandboxPolicyBinding`): owned by one Sandbox incarnation, but
-  the subject is the Sandbox's Identity by name. Any Sandbox or Session sharing that Identity gets the
-  grant while the Sandbox lives.
+- **Existing Sandbox-owned operator grants** remain revocable. New operator grants target the Identity.
+  Whether an Identity can have a lifetime tied to a Sandbox is a separate [ownership and teardown decision](identity_ownership.md).
 - **Launcher grants** (`orchestration_v1`, `<sandbox>.launcher`): a Sandbox-owned PolicySet whose rules are
   pinned to that Sandbox's UID, bound to the launcher as a ServiceAccount or an Identity.
 - **ServiceAccount subjects** (`Subject{namespace, name}`): ServiceAccount callers and the
