@@ -7,7 +7,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import * as acorn from "acorn";
 import * as eslintScope from "eslint-scope";
 import ts from "typescript";
-import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
+import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
 import { attribute, composeAcorn, sha256 } from "./source_ownership.mjs";
 import { smoke } from "./smoke.mjs";
 

@@ -6,7 +6,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import * as acorn from "acorn";
 import * as eslintScope from "eslint-scope";
-import { parseModule } from "../../translation/scope_metadata.mjs";
+import { parseModule } from "../../frontend/scope_metadata.mjs";
 
 const packageRoot = process.argv[2];
 const manifest = JSON.parse(readFileSync(path.join(packageRoot, "package.json"), "utf8"));

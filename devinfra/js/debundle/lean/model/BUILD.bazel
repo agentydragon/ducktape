@@ -8,7 +8,7 @@ js_library(
     visibility = ["//devinfra/js/debundle/lean/translation:__pkg__"],
     deps = [
         "//:node_modules/acorn",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
 )
 
@@ -93,7 +93,7 @@ js_test(
     name = "apply_array_like_differential_test",
     data = [
         ":apply_array_like_test_runner",
-        "//devinfra/js/debundle/lean/translation:parser",
+        "//devinfra/js/debundle/lean/frontend:parser",
     ],
     entry_point = "apply_array_like_differential_test.mjs",
     env = {"APPLY_ARRAY_LIKE_TEST": "$(rootpath :apply_array_like_test_runner)"},
@@ -167,7 +167,7 @@ js_test(
     name = "editor_bound_functions_differential_test",
     data = [
         ":editor_bound_functions_test_runner",
-        "//devinfra/js/debundle/lean/translation:parser",
+        "//devinfra/js/debundle/lean/frontend:parser",
     ],
     entry_point = "editor_bound_functions_differential_test.mjs",
     env = {"EDITOR_BOUND_FUNCTIONS_TEST": "$(rootpath :editor_bound_functions_test_runner)"},
@@ -236,7 +236,7 @@ js_test(
     name = "own_enumeration_differential_test",
     data = [
         ":own_enumeration_test_runner",
-        "//devinfra/js/debundle/lean/translation:parser",
+        "//devinfra/js/debundle/lean/frontend:parser",
     ],
     entry_point = "own_enumeration_differential_test.mjs",
     env = {"OWN_ENUMERATION_TEST": "$(rootpath :own_enumeration_test_runner)"},
@@ -430,7 +430,7 @@ js_test(
     name = "object_assign_differential_test",
     data = [
         ":object_assign_test_runner",
-        "//devinfra/js/debundle/lean/translation:parser",
+        "//devinfra/js/debundle/lean/frontend:parser",
     ],
     entry_point = "object_assign_differential_test.mjs",
     env = {"OBJECT_ASSIGN_TEST": "$(rootpath :object_assign_test_runner)"},
@@ -529,7 +529,7 @@ js_test(
         "linked_async_fixture.mjs",
         ":linked_async_test_runner",
         "//devinfra/js/debundle/cases:emission/syntactic_holes/memoized_sequence_tail/static/app.js",
-        "//devinfra/js/debundle/lean/translation:parser",
+        "//devinfra/js/debundle/lean/frontend:parser",
     ],
     entry_point = "linked_async_differential_test.mjs",
     env = {"LINKED_ASYNC_TEST": "$(rootpath :linked_async_test_runner)"},
@@ -568,7 +568,7 @@ js_test(
     data = [
         "linked_primitive_await_fixture.mjs",
         ":linked_primitive_await_test_runner",
-        "//devinfra/js/debundle/lean/translation:parser",
+        "//devinfra/js/debundle/lean/frontend:parser",
     ],
     entry_point = "linked_primitive_await_differential_test.mjs",
     env = {"LINKED_PRIMITIVE_AWAIT_TEST": "$(rootpath :linked_primitive_await_test_runner)"},
@@ -590,7 +590,7 @@ js_test(
         "linked_async_method_fixture.mjs",
         ":linked_async_method_test_runner",
         "//devinfra/js/debundle/cases:realizability/await_in_instance_class_field_is_allowed/static/app.js",
-        "//devinfra/js/debundle/lean/translation:parser",
+        "//devinfra/js/debundle/lean/frontend:parser",
     ],
     entry_point = "linked_async_method_differential_test.mjs",
     env = {

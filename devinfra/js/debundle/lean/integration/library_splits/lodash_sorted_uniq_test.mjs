@@ -7,7 +7,7 @@ import path from "node:path";
 import * as acorn from "acorn";
 import * as eslintScope from "eslint-scope";
 import sortedUniq from "lodash-es/sortedUniq.js";
-import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
+import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
 
 const resolve = createRequire(import.meta.url).resolve;
 const manifest = resolve("lodash-es/package.json");

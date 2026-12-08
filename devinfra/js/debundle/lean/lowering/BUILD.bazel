@@ -5,8 +5,8 @@ js_binary(
     data = [
         "statement_shape.mjs",
         "//devinfra/js/debundle/lean:lower",
-        "//devinfra/js/debundle/lean/translation:parser",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/frontend:parser",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "compare.mjs",
     env = {"LOWER": "$(rootpath //devinfra/js/debundle/lean:lower)"},

@@ -6,8 +6,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parse } from "acorn";
 import * as eslintScope from "eslint-scope";
-import { dumpParsed } from "../../translation/annotated_estree.mjs";
-import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
+import { dumpParsed } from "../../frontend/annotated_estree.mjs";
+import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
 
 const pinnedPath = process.argv[2];
 const code = readFileSync(pinnedPath, "utf8");

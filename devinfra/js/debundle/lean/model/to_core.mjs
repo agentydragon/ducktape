@@ -42,7 +42,7 @@ export const WELL_KNOWN_SYMBOLS = [
   "dispose",
   "asyncDispose",
 ];
-import { opaqueCaptureNames, parseModule, topLevelStatements } from "../translation/scope_metadata.mjs";
+import { opaqueCaptureNames, parseModule, topLevelStatements } from "../frontend/scope_metadata.mjs";
 
 export class Refused extends Error {
   constructor(node, why) {
