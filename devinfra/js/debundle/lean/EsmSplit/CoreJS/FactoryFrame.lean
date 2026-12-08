@@ -138,7 +138,7 @@ structure FactoryBinding where
 
 def FactoryBinding.Holds (factory : FactoryBinding) (s : State W) : Prop :=
   s.cellAt factory.cell = some ⟨some (.obj factory.addr), factory.mutable⟩ ∧
-    ∃ o, s.objAt factory.addr = some o ∧ o.code =
+    ∃ o, s.objAt factory.addr = some o ∧ o.proxy = none ∧ o.code =
       some (.closure (.mk factory.name .normal factory.self factory.params factory.body)
         factory.closed factory.fields)
 
@@ -152,9 +152,9 @@ def FactoryBinding.atCell? (s : State W) (cell : Addr) :
     | some obj =>
       match code : obj.code with
       | some (.closure (.mk name .normal self params body) closed fields) =>
-        if ok : factoryBody body = true then
-          return ⟨⟨cell, addr, name, self, params, body, closed, fields, mutable, ok⟩,
-            ⟨rfl, bound, obj, atObj, code⟩⟩
+        if ok : factoryBody body = true ∧ obj.proxy = none then
+          return ⟨⟨cell, addr, name, self, params, body, closed, fields, mutable, ok.1⟩,
+            ⟨rfl, bound, obj, atObj, ok.2, code⟩⟩
         else none
       | _ => none
     | none => none
@@ -164,9 +164,9 @@ theorem FactoryBinding.transfer (factory : FactoryBinding) {s t : State W}
     (known : factory.Holds s)
     (cellRow : t.cells[factory.cell.region]? = s.cells[factory.cell.region]?)
     (heapRow : t.heap[factory.addr.region]? = s.heap[factory.addr.region]?) : factory.Holds t := by
-  obtain ⟨bound, o, atObj, code⟩ := known
+  obtain ⟨bound, o, atObj, ordinary, code⟩ := known
   exact ⟨by simpa only [State.cellAt, cellRow] using bound, o,
-    by simpa only [State.objAt, heapRow] using atObj, code⟩
+    by simpa only [State.objAt, heapRow] using atObj, ordinary, code⟩
 
 private theorem evalFactory (factory : FactoryBinding) (n : Nat) (env : Env) (name : Name)
     (args : List Expr) (allocates : allocOnlyAll args = true)
@@ -176,7 +176,7 @@ private theorem evalFactory (factory : FactoryBinding) (n : Nat) (env : Env) (na
       (evalArgs (n + 1) env args >>= fun vs =>
         runLocalCall (execStmts n) (.mk factory.name .normal factory.self factory.params factory.body)
           factory.closed .undef vs) s := by
-  obtain ⟨bound, o, atObj, code⟩ := known
+  obtain ⟨bound, o, atObj, ordinary, code⟩ := known
   have read : readVar env name s = .ok (.obj factory.addr) s := by
     simp only [readVar, resolves, M.bind_apply, getState, bound]
     rfl
@@ -186,8 +186,9 @@ private theorem evalFactory (factory : FactoryBinding) (n : Nat) (env : Env) (na
   | ok vs mid =>
     rw [evaluated] at keeps
     have get : getObj factory.addr mid = .ok o mid := by
-      simp [getObj, keeps.objs _ _ atObj]
-    simp only [callFn, dispatchCall, dispatchCallWithDeferred, get, M.bind_apply, code]
+      simp [getObj, keeps.objs _ _ atObj, ordinary]
+    simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf,
+      keeps.objs _ _ atObj, Option.bind_some, ordinary, pure_bind, get, M.bind_apply, code]
     rfl
   | _ => rfl
 

@@ -86,9 +86,11 @@ macro_rules
 
 theorem getFrom_le {call call' : Call W} (h : Call.le call call') (a : Addr) (base : Val)
     (k : PropertyKey) : getFrom call a base k ⊑ getFrom call' a base k := by
-  unfold getFrom getFromWith
-  repeat' mono_step
-  exact h _ _ _
+  unfold getFrom getFromWith getOrdinaryFromWith
+  repeat'
+    first
+    | exact h _ _ _
+    | mono_step
 
 theorem copySpreadKeys_le {call call' : Call W} (h : Call.le call call') (target source : Addr)
     (keys : List PropertyKey) :

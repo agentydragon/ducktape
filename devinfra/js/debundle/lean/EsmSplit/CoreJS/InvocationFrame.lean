@@ -232,6 +232,25 @@ private theorem objectCode_safe {A : HeapNode → Prop} {o : Obj} (safe : ∀ n 
     (List.mem_append_left _
       (List.mem_append_right _ (List.mem_flatMap.mpr ⟨code, by simp [hc], hn⟩)))
 
+private theorem reachFrame_proxyCallTarget {r R cells A} (away : Away r R A)
+    (callee : Val) (safe : SafeVal A callee) :
+    ReachFrame G r R cells A (SafeVal A) (proxyCallTarget callee : M W Val) := by
+  unfold proxyCallTarget
+  apply (reachFrame_proxyOf away callee safe).bind
+  intro slot hs
+  cases slot with
+  | none => exact reachFrame_pure r R cells A callee safe
+  | some proxy =>
+    obtain ⟨target, handler⟩ := hs proxy rfl
+    split
+    · exact reachFrame_typeError _
+    apply (reachFrame_lookupProp away handler (.str "apply")).bind
+    intro _
+    intro _
+    split <;> first
+      | exact reachFrame_pure r R cells A (.obj proxy.target) (safeVal_obj.2 target)
+      | exact reachFrame_unknown r R cells A _ _
+
 theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
     (promiseRoot : A (.obj promiseProto)) (arrayRoot : A (.obj arrayProto))
     (regexpRoot : A (.obj regexpProto))
@@ -251,10 +270,13 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
               Flow.functionResult (← execStmts n env f.body) : M W Val)) :
     CallFramed G r R cells A (callFn (n + 1) : Call W) := by
   intro callee this args hc ht ha
-  cases callee
+  simp only [callFn, dispatchCall, dispatchCallWithDeferred]
+  apply (reachFrame_proxyCallTarget away callee hc).bind
+  intro callable hc
+  cases callable
   case host name => exact reachFrame_hostInvoke away outside arrayRoot regexpRoot conversation name this args ht ha
   case obj a =>
-    simp only [callFn, dispatchCall, dispatchCallWithDeferred, runLocalCall]
+    simp only [runLocalCall]
     apply (reachFrame_getObj away (safeVal_obj.1 hc)).bind
     intro obj safe
     cases kind : obj.code with
@@ -437,6 +459,34 @@ private theorem reachFrame_constructEmptyWeakMap {r R cells A} (away : Away r R 
     intro address found
     exact reachFrame_pure r R cells A _ (safeVal_obj.2 found)
 
+private theorem reachFrame_constructProxy {r R cells A} (away : Away r R A)
+    (allocate : ∀ o : Obj, (∀ node ∈ o.nodes, A node) →
+      ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
+    (args : List Val) (safe : ∀ v ∈ args, SafeVal A v) :
+    ReachFrame G r R cells A (SafeVal A) (constructProxy args : M W Val) := by
+  unfold constructProxy
+  split
+  · rename_i target handler targetEq handlerEq
+    have arg (i : Nat) : SafeVal A (args[i]?.getD .undef) := by
+      cases h : args[i]? with
+      | none => exact fun _ hn => by cases hn
+      | some x => exact safe x (List.mem_of_getElem? h)
+    have ht : A (.obj target) := safeVal_obj.1 (targetEq ▸ arg 0)
+    have hh : A (.obj handler) := safeVal_obj.1 (handlerEq ▸ arg 1)
+    apply (reachFrame_getObj away ht).bind
+    intro object _
+    apply (reachFrame_getObj away hh).bind
+    intro _ _
+    apply (allocate (proxyObject target handler object.code.isSome) ?_).bind
+    · intro addr h
+      exact reachFrame_pure r R cells A (.obj addr) (safeVal_obj.2 h)
+    · intro node h
+      simp [proxyObject, Obj.nodes, ProxySlots.nodes] at h
+      rcases h with rfl | rfl
+      · exact ht
+      · exact hh
+  all_goals first | exact reachFrame_unknown r R cells A _ _ | exact reachFrame_typeError _
+
 /-- A modeled host construct preserves reachability through its prototype and stored contents. -/
 theorem reachFrame_constructHost {r R cells A} (away : Away r R A)
     (collectionRoot : ∀ k, A (.obj (collectionProto k))) (iteratorRoot : A (.obj arrayIteratorProto))
@@ -454,6 +504,8 @@ theorem reachFrame_constructHost {r R cells A} (away : Away r R A)
   · exact reachFrame_constructArray arrayRoot allocate args safeArgs
   split
   · exact reachFrame_constructRegExp regexpRoot allocate args
+  split
+  · exact reachFrame_constructProxy away allocate args safeArgs
   split
   · split
     · refine (allocate _ fun node h => ?_).bind fun a ha =>
@@ -487,9 +539,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
         (∀ node ∈ o.nodes, A node) →
           ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
     (getter :
-      ∀ f base,
-        SafeVal A f →
-          SafeVal A base → ReachFrame G r R cells A (SafeVal A) (callFn n f base [] : M W Val))
+      CallFramed G r R cells A (callFn n : Call W))
     (conversation :
       ∀ code inner told,
         (∀ a, some a ∈ inner → A (.cell a)) →

@@ -6,10 +6,10 @@ namespace CoreJS
 variable {W : World}
 variable {call : Val → Val → List Val → TurnM W Val} {legacy : Call W}
 
-private theorem getFrom_projects (h : ∀ f r args, TurnM.Projects (call f r args) (legacy f r args))
+private theorem getOrdinaryFrom_projects (h : ∀ f r args, TurnM.Projects (call f r args) (legacy f r args))
     (a : Addr) (base : Val) (key : PropertyKey) :
-    TurnM.Projects (getFromWith TurnM.lift call a base key) (getFrom legacy a base key) := by
-  unfold getFrom getFromWith
+    TurnM.Projects (getOrdinaryFromWith TurnM.lift call a base key) (getOrdinaryFromWith (fun x => x) legacy a base key) := by
+  unfold getOrdinaryFromWith
   apply (TurnM.Projects.lift _).bind
   intro p
   cases p with
@@ -23,6 +23,22 @@ private theorem getFrom_projects (h : ∀ f r args, TurnM.Projects (call f r arg
         first
         | exact .pure _
         | exact h _ _ _
+
+private theorem getFrom_projects
+    (h : ∀ f r args, TurnM.Projects (call f r args) (legacy f r args))
+    (a : Addr) (base : Val) (key : PropertyKey) :
+    TurnM.Projects (getFromWith TurnM.lift call a base key) (getFrom legacy a base key) := by
+  unfold getFrom getFromWith
+  apply (TurnM.Projects.lift _).bind
+  intro result
+  cases result with
+  | none => exact getOrdinaryFrom_projects h _ _ _
+  | some proxy =>
+    apply (getOrdinaryFrom_projects h proxy.handler (.obj proxy.handler) (.str "get")).bind
+    intro trap
+    cases trap <;> first
+      | exact getOrdinaryFrom_projects h _ _ _
+      | exact (h _ _ _).bind (fun result => .lift (proxyCheckGet proxy.target key result))
 
 private theorem protoProp_projects
     (h : ∀ f r args, TurnM.Projects (call f r args) (legacy f r args)) (owner : String)

@@ -58,7 +58,7 @@ private theorem Site.localAction (p : Site) :
 
 /-- Evidence for just the inherited lookups at this enum. -/
 def Site.roots (p : Site) (s : State w) :=
-  ∃ root, s.objAt objectProto = some root ∧ root.proto = none ∧ root.integerView = none ∧
+  ∃ root, s.objAt objectProto = some root ∧ root.proto = none ∧ root.integerView = none ∧ root.proxy = none ∧
     ∀ k ∈ p.body.keys, root.props.lookup (.str k) = none
 
 structure Site.LinkedRows (p : Site) (s : State w) : Prop where
@@ -75,19 +75,19 @@ def Site.rows? (p : Site) (s : State w) : Option (PLift (p.LinkedRows s)) := do
 def Site.roots? (p : Site) (s : State w) : Option (PLift (p.roots s)) := do
   match atRoot : s.objAt objectProto with
   | some root =>
-    if h : root.proto = none ∧ root.integerView = none ∧ p.body.keys.all (fun k => (root.props.lookup (.str k)).isNone) then
-      return ⟨⟨root, atRoot, h.1, h.2.1, fun k hk => Option.isNone_iff_eq_none.mp (List.all_eq_true.mp h.2.2 k hk)⟩⟩
+    if h : root.proto = none ∧ root.integerView = none ∧ root.proxy = none ∧ p.body.keys.all (fun k => (root.props.lookup (.str k)).isNone) then
+      return ⟨⟨root, atRoot, h.1, h.2.1, h.2.2.1, fun k hk => Option.isNone_iff_eq_none.mp (List.all_eq_true.mp h.2.2.2 k hk)⟩⟩
     else none
   | none => none
 
 theorem Site.preserveKeys (p : Site) {s t : State w} (before : p.roots s)
     (transport : ∀ k ∈ p.body.keys, s.RootOwnAbsent (.str k) → t.RootOwnAbsent (.str k)) : p.roots t := by
-  obtain ⟨root, atRoot, terminal, noView, facts⟩ := before
-  have preserved (k : String) (hk : k ∈ p.body.keys) := transport k hk ⟨root, atRoot, terminal, noView, facts k hk⟩
+  obtain ⟨root, atRoot, terminal, noView, ordinary, facts⟩ := before
+  have preserved (k : String) (hk : k ∈ p.body.keys) := transport k hk ⟨root, atRoot, terminal, noView, ordinary, facts k hk⟩
   obtain ⟨key, mem⟩ := List.exists_mem_of_ne_nil _ p.nonempty
-  obtain ⟨next, found, parent, nextNoView, _⟩ := preserved key mem
-  refine ⟨next, found, parent, nextNoView, fun k hk => ?_⟩
-  obtain ⟨same, atSame, _, _, absent⟩ := preserved k hk
+  obtain ⟨next, found, parent, nextNoView, nextOrdinary, _⟩ := preserved key mem
+  refine ⟨next, found, parent, nextNoView, nextOrdinary, fun k hk => ?_⟩
+  obtain ⟨same, atSame, _, _, _, absent⟩ := preserved k hk
   rw [found] at atSame
   cases atSame
   exact absent
