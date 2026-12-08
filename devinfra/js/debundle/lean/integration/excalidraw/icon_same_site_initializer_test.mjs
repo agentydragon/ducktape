@@ -21,9 +21,11 @@ for (const node of imports) {
 
 const jsx = decl(332).id.name;
 const createIcon = decl(679).id.name;
+const tablerIconProps = decl(680).id.name;
 const plusPromoIcon = decl(682).id.name;
 const initializer = decl(682).init;
 assert.equal(initializer.callee.name, createIcon);
+assert.equal(initializer.arguments[1].name, tablerIconProps);
 assert.equal(initializer.arguments[0].callee.expressions[1].object.name, jsx);
 assert.equal(units[675].expression.expressions[0].arguments[1].value, "rg");
 
@@ -65,7 +67,11 @@ writeFileSync(
          children: icon.props.children.props.children.map(child => child.type),
        };
      } catch (error) {
-       return { error: error.name, sameError: error === globalThis.iconError };
+       if (error === globalThis.iconError) return { error: error.name, sameError: true };
+       if (error.name === "TypeError" && error.message.includes("defaultOptions")) {
+         return { error: error.name, roughAssignment: true };
+       }
+       return { unexpected: String(error) };
      }
    })();`
 );
@@ -73,12 +79,12 @@ writeFileSync(
 function observe(mode, ...preloads) {
   const makeBody = text(initializer);
   const helper = "initializePlusPromoIcon";
-  const iconSources = [...iconImports, ...iconFactory, `export { ${createIcon} };`];
+  const iconSources = [...iconImports, ...iconFactory, `export { ${createIcon}, ${tablerIconProps} };`];
   if (mode === "same-site") iconSources.push(`export const ${helper} = () => (${makeBody});`);
   if (mode === "eager") iconSources.push(`export const ${helper} = (${makeBody});`);
   write(icons, iconSources.join("\n"));
 
-  const fromIcons = mode === "original" ? createIcon : helper;
+  const fromIcons = mode === "original" ? `${createIcon}, ${tablerIconProps}` : helper;
   const value = mode === "original" ? makeBody : mode === "same-site" ? `${helper}()` : helper;
   write(
     editor,
@@ -107,7 +113,7 @@ const ordinaryIcon = {
 };
 const complete = "early undefined\neditor complete\n";
 for (const mode of ["original", "same-site", "eager"]) {
-  assert.deepEqual(observe(mode), { output: complete, exports: { result: ordinaryIcon } });
+  assert.deepEqual(observe(mode), { output: complete, exports: { result: ordinaryIcon } }, mode);
 }
 
 write(
@@ -153,7 +159,7 @@ for (const mode of ["original", "same-site"]) {
   assert.deepEqual(observe(mode, "icon-throws.mjs"), iconThrow);
   assert.deepEqual(observe(mode, "rough-throws.mjs", "icon-throws.mjs"), {
     output: "early undefined\n",
-    exports: { result: { error: "TypeError", sameError: false } },
+    exports: { result: { error: "TypeError", roughAssignment: true } },
   });
 }
 assert.deepEqual(observe("eager", "rough-throws.mjs", "icon-throws.mjs"), iconThrow);
