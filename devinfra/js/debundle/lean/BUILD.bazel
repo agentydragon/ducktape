@@ -368,6 +368,7 @@ lean_library(
 lean_library(
     name = "analysis_inventory_modules",
     srcs = ["AnalysisInventory.lean"],
+    module_system = True,
     visibility = ["//visibility:private"],
     deps = [
         ":effects",
