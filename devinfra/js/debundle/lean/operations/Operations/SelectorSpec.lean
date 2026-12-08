@@ -2,7 +2,7 @@ module
 
 public import Lean.Data.Json
 
-@[expose] public section
+public section
 
 /-!
 # Authored Debundle spec input
@@ -19,7 +19,7 @@ open Lean (Json)
 
 namespace EsmSplit.Approaches.Operations.AuthoredSpec
 
-def asciiLower (value : String) : String :=
+private def asciiLower (value : String) : String :=
   String.ofList (value.toList.map fun char =>
     if 'A' ≤ char && char ≤ 'Z' then Char.ofNat (char.toNat + 32) else char)
 
@@ -43,45 +43,45 @@ inductive Yaml where
 
 namespace Yaml
 
-def spaces : List Char → List Char
+private def spaces : List Char → List Char
   | c :: rest => if c == ' ' || c == '\t' then spaces rest else c :: rest
   | [] => []
 
-def trim (value : String) : String := value.trimAscii.toString
+private def trim (value : String) : String := value.trimAscii.toString
 
-def countIndent (line : String) : Nat :=
+private def countIndent (line : String) : Nat :=
   (line.toList.takeWhile (· == ' ')).length
 
-def dropChars (value : String) (count : Nat) : String :=
+private def dropChars (value : String) (count : Nat) : String :=
   String.ofList (value.toList.drop count)
 
-def isSequenceEntry (line : String) (indent : Nat) : Bool :=
+private def isSequenceEntry (line : String) (indent : Nat) : Bool :=
   let body := dropChars line indent
   body == "-" || body.startsWith "- " || body.startsWith "-\t"
 
-def stripCarriageReturn (value : String) : String :=
+private def stripCarriageReturn (value : String) : String :=
   match value.toList.reverse with
   | '\r' :: rest => String.ofList rest.reverse
   | _ => value
 
-def linesOf (source : String) : Array String :=
+private def linesOf (source : String) : Array String :=
   let lines := (source.splitOn "\n").map stripCarriageReturn
   let lines := if source.endsWith "\n" then lines.dropLast else lines
   lines.toArray
 
-def ignorable (line : String) : Bool :=
+private def ignorable (line : String) : Bool :=
   let body := trim line
   body.isEmpty || body.startsWith "#"
 
-partial def skipIgnorable (lines : Array String) (index : Nat) : Nat :=
+private partial def skipIgnorable (lines : Array String) (index : Nat) : Nat :=
   if index < lines.size && ignorable lines[index]! then
     skipIgnorable lines (index + 1)
   else index
 
-def lineError (lines : Array String) (index : Nat) (message : String) : String :=
+private def lineError (lines : Array String) (index : Nat) (message : String) : String :=
   s!"YAML line {index + 1}: {message}: {repr (lines[index]?.getD "<end of input>")}"
 
-def stripComment (value : String) : String := Id.run do
+private def stripComment (value : String) : String := Id.run do
   let mut quote : Option Char := none
   let mut escaped := false
   let mut singleEscaped := false
@@ -105,7 +105,7 @@ def stripComment (value : String) : String := Id.run do
     result := char :: result
   return String.ofList result.reverse
 
-def splitPair (line : String) : Option (String × String) := Id.run do
+private def splitPair (line : String) : Option (String × String) := Id.run do
   let chars := line.toList.toArray
   let mut quote : Option Char := none
   let mut escaped := false
@@ -134,17 +134,17 @@ def splitPair (line : String) : Option (String × String) := Id.run do
         return some (key, value)
   return none
 
-inductive QuotedError where
+private inductive QuotedError where
   | unterminatedDouble
   | unterminatedSingle
   | invalid (reason : String)
 
-def QuotedError.message : QuotedError → String
+private def QuotedError.message : QuotedError → String
   | .unterminatedDouble => "unterminated double-quoted scalar"
   | .unterminatedSingle => "unterminated single-quoted scalar"
   | .invalid reason => reason
 
-def parseQuoted (value : String) : Except QuotedError (String × String) := do
+private def parseQuoted (value : String) : Except QuotedError (String × String) := do
   let chars := value.toList
   match chars with
   | '"' :: rest =>
@@ -178,7 +178,7 @@ def parseQuoted (value : String) : Except QuotedError (String × String) := do
     pure (decoded, String.ofList remaining)
   | _ => throw (.invalid "expected a quoted scalar")
 
-partial def parseFlowValue (chars : List Char) : Except String (Yaml × List Char) := do
+private partial def parseFlowValue (chars : List Char) : Except String (Yaml × List Char) := do
   let chars := spaces chars
   match chars with
   | '[' :: rest => parseFlowSequence rest #[]
@@ -232,7 +232,7 @@ where
       if value.isEmpty then throw "empty flow mapping key"
       pure (value, rest.drop key.length)
 
-def parseInline (raw : String) : Except String Yaml := do
+private def parseInline (raw : String) : Except String Yaml := do
   let value := trim (stripComment raw)
   if value.startsWith "[" || value.startsWith "{" then
     let (parsed, rest) ← parseFlowValue value.toList
@@ -246,7 +246,7 @@ def parseInline (raw : String) : Except String Yaml := do
     throw "YAML anchors, aliases, and tags are unsupported"
   else pure (.scalar value)
 
-structure FlowScanState where
+private structure FlowScanState where
   closers : List Char := []
   quote : Option Char := none
   escaped : Bool := false
@@ -255,7 +255,7 @@ structure FlowScanState where
 collection boundary and removes YAML comments; `parseFlowValue` remains the
 single parser for flow values. Quote state crosses physical lines so comment
 markers and closing delimiters inside quoted scalars remain data. -/
-def scanFlowLine (raw : String) (initial : FlowScanState) :
+private def scanFlowLine (raw : String) (initial : FlowScanState) :
     FlowScanState × String × Bool := Id.run do
   let chars := raw.toList.toArray
   let mut state := initial
@@ -303,7 +303,7 @@ def scanFlowLine (raw : String) (initial : FlowScanState) :
 /-- Read a flow collection starting on this line, folding its continuation
 lines with YAML's flow whitespace rule. The result goes through the existing
 inline/flow parser, so nested collection and scalar validation stay shared. -/
-def parseFlowContinuation (lines : Array String) (start : Nat) (raw : String) :
+private def parseFlowContinuation (lines : Array String) (start : Nat) (raw : String) :
     Except String (Yaml × Nat) := do
   let (initialState, initialText, initialComplete) := scanFlowLine raw {}
   let mut state := initialState
@@ -329,7 +329,7 @@ def parseFlowContinuation (lines : Array String) (start : Nat) (raw : String) :
   let parsed ← (parseInline value).mapError (lineError lines (index - 1))
   return (parsed, index)
 
-def parseQuotedContinuation
+private def parseQuotedContinuation
     (lines : Array String) (start parentIndent : Nat) (raw : String) : Except String (Yaml × Nat) := do
   let mut value := raw
   let mut index := start
@@ -347,7 +347,7 @@ def parseQuotedContinuation
       index := index + 1
   throw "unreachable quoted scalar parser state"
 
-def parsePlainContinuation
+private def parsePlainContinuation
     (lines : Array String) (start parentIndent : Nat) (raw : String) : Except String (Yaml × Nat) := do
   let mut value := raw
   let mut index := start
@@ -361,7 +361,7 @@ def parsePlainContinuation
     else break
   pure (← parseInline value, index)
 
-def blockMarker (raw : String) : Option (Char × Char × Option Nat) := Id.run do
+private def blockMarker (raw : String) : Option (Char × Char × Option Nat) := Id.run do
   let value := trim (stripComment raw)
   let chars := value.toList
   let some style := chars.head? | return none
@@ -374,12 +374,12 @@ def blockMarker (raw : String) : Option (Char × Char × Option Nat) := Id.run d
     return none
   return some (style, chomp.getD '\u0000', indent.map Char.toNat |>.map (· - '0'.toNat))
 
-def trailingNewlines (value : String) : (String × Nat) :=
+private def trailingNewlines (value : String) : (String × Nat) :=
   let chars := value.toList.reverse
   let count := chars.takeWhile (· == '\n') |>.length
   (String.ofList (chars.drop count).reverse, count)
 
-def foldLines : List String → String
+private def foldLines : List String → String
   | [] => ""
   | first :: rest => Id.run do
     let mut result := first
@@ -389,7 +389,7 @@ def foldLines : List String → String
       previousEmpty := line.isEmpty
     return result
 
-def blockValue (style chomp : Char) (body : List String) : String :=
+private def blockValue (style chomp : Char) (body : List String) : String :=
   if body.isEmpty then ""
   else
     let content := if style == '>' then foldLines body else String.intercalate "\n" body
@@ -399,7 +399,7 @@ def blockValue (style chomp : Char) (body : List String) : String :=
     else if chomp == '+' then withEnding
     else if endings > 0 then withoutEnding ++ "\n" else withoutEnding
 
-partial def parseBlock
+private partial def parseBlock
     (lines : Array String) (start indent : Nat) : Except String (Yaml × Nat) := do
   let start := skipIgnorable lines start
   if start >= lines.size then throw "expected a nested YAML value"
@@ -662,23 +662,23 @@ structure Module where
   note : Option String := none
   deriving Repr, Inhabited, BEq
 
-def knownKeys (value : Yaml) (context : String) (allowed : List String) : Except String Unit := do
+private def knownKeys (value : Yaml) (context : String) (allowed : List String) : Except String Unit := do
   for (key, _) in (← Yaml.entries value) do
     unless allowed.contains key do throw (s!"{context}: unsupported field " ++ reprStr key)
 
-def optionalString (value : Yaml) (key : String) : Except String (Option String) := do
+private def optionalString (value : Yaml) (key : String) : Except String (Option String) := do
   match ← Yaml.find? value key with
   | none => pure none
   | some field => some <$> Yaml.string field
 
-def optionalBool (value : Yaml) (key : String) (default : Bool) : Except String Bool := do
+private def optionalBool (value : Yaml) (key : String) (default : Bool) : Except String Bool := do
   match ← Yaml.find? value key with
   | none => pure default
   | some (.scalar "true") => pure true
   | some (.scalar "false") => pure false
   | some _ => throw s!"{key}: expected `true` or `false`"
 
-def validateOptionalEnum (value : Yaml) (key : String) (allowed : List String) : Except String Unit := do
+private def validateOptionalEnum (value : Yaml) (key : String) (allowed : List String) : Except String Unit := do
   match ← Yaml.find? value key with
   | none => pure ()
   | some raw =>
@@ -686,7 +686,7 @@ def validateOptionalEnum (value : Yaml) (key : String) (allowed : List String) :
     unless allowed.contains spelling do
       throw s!"{key}: unsupported value {reprStr spelling}"
 
-def validateAnnotations (value : Yaml) : Except String Unit := do
+private def validateAnnotations (value : Yaml) : Except String Unit := do
   for (_, annotation) in (← Yaml.entries value) do
     knownKeys annotation "annotations[]"
       ["retained_record_factory", "purity", "initializer_purity", "initializer_binding_effects",
@@ -709,7 +709,7 @@ def validateAnnotations (value : Yaml) : Except String Unit := do
     let _comment ← optionalString annotation "comment"
     let _note ← optionalString annotation "note"
 
-def parseMember (value : Yaml) : Except String Member := do
+private def parseMember (value : Yaml) : Except String Member := do
   knownKeys value "members[]" ["name", "selector"]
   let exportName ← optionalString value "name"
   let selector ← Yaml.find value "selector"
@@ -725,7 +725,7 @@ def parseMember (value : Yaml) : Except String Member := do
   let selector : BindingSelector := { name := bindingName, kind := kind }
   pure { name := exportName, binding := selector }
 
-def parseSourceBinding (value : Yaml) : Except String SourceBinding := do
+private def parseSourceBinding (value : Yaml) : Except String SourceBinding := do
   match value with
   | .scalar name => pure (.local name)
   | .mapping _ =>
@@ -735,7 +735,7 @@ def parseSourceBinding (value : Yaml) : Except String SourceBinding := do
     pure (.detailed localName name)
   | _ => throw "source_matches[].bindings[]: expected a string or mapping"
 
-def parseNoReentry (value : Yaml) : Except String NoReentryCall := do
+private def parseNoReentry (value : Yaml) : Except String NoReentryCall := do
   knownKeys value "no_reentry_call" ["callback_arguments"]
   let raw ← Yaml.find value "callback_arguments"
   let args ← Yaml.values raw
@@ -749,7 +749,7 @@ def parseNoReentry (value : Yaml) : Except String NoReentryCall := do
       throw s!"no_reentry_call.callback_arguments contains duplicate position {arg}"
   pure { callbackArguments := args }
 
-def parseSourceMatch (value : Yaml) : Except String SourceMatch := do
+private def parseSourceMatch (value : Yaml) : Except String SourceMatch := do
   knownKeys value "source_matches[]"
     ["match", "bindings", "claim_statement", "exact", "no_reentry_call", "note", "comment"]
   let matchSource ← Yaml.getString value "match"
@@ -780,7 +780,7 @@ def parseSourceMatch (value : Yaml) : Except String SourceMatch := do
   else
     throw "source_matches[] has no bindings or claim_statement"
 
-def parseImport (context : String) (value : Yaml) : Except String DeclaredImport := do
+private def parseImport (context : String) (value : Yaml) : Except String DeclaredImport := do
   knownKeys value context ["module", "chunk"]
   match (← Yaml.find? value "module"), (← Yaml.find? value "chunk") with
   | some module, none => do
@@ -791,7 +791,7 @@ def parseImport (context : String) (value : Yaml) : Except String DeclaredImport
     return .qualified (← Yaml.string chunk) (← canonicalModulePath (← Yaml.string module))
   | none, none => throw s!"{context}: expected `module`, `chunk`, or both"
 
-def parseImportList (context : String) (value : Yaml) : Except String (Array DeclaredImport) := do
+private def parseImportList (context : String) (value : Yaml) : Except String (Array DeclaredImport) := do
   let rows ← Yaml.values value
   let imports ← rows.mapM (parseImport (context ++ "[]"))
   for entry in imports do
@@ -837,15 +837,15 @@ structure AuthoringConfig where
   metadata : Array (String × Yaml) := #[]
   deriving Repr, Inhabited, BEq
 
-def parseStringMap (value : Yaml) : Except String (Array (String × String)) := do
+private def parseStringMap (value : Yaml) : Except String (Array (String × String)) := do
   (← Yaml.entries value).mapM fun (key, item) => return (key, ← Yaml.string item)
 
-def parseStringListMap (value : Yaml) : Except String (Array (String × Array String)) := do
+private def parseStringListMap (value : Yaml) : Except String (Array (String × Array String)) := do
   (← Yaml.entries value).mapM fun (key, item) => do
     let paths ← Yaml.strings item
     return (key, ← paths.mapM canonicalModulePath)
 
-def validateUnassignedModes (value : Yaml) : Except String Unit := do
+private def validateUnassignedModes (value : Yaml) : Except String Unit := do
   for (_, mode) in (← Yaml.entries value) do
     let kind ← Yaml.getString mode "kind"
     match kind with
