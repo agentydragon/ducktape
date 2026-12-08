@@ -1255,6 +1255,34 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_initializer_chain",
+    srcs = ["EsmSplit/CoreJS/InitializerChain.lean"],
+    deps = [":corejs_terminal_initializer"],
+)
+
+lean_proof_test(
+    name = "initializer_chain_axioms_test",
+    modules = ["EsmSplit.CoreJS.InitializerChain"],
+    required_theorems = [
+        "CoreJS.InitializerCallBody.CheckedInitializer.endsWithoutRows",
+        "CoreJS.InitializerCallBody.InitializerChain.add",
+        "CoreJS.InitializerCallBody.InitializerChain.ofLayout",
+        "CoreJS.InitializerCallBody.PreservesOriginalExports.trans",
+    ],
+    deps = [":corejs_initializer_chain"],
+)
+
+executable_test(
+    name = "initializer_chain_test",
+    src = "InitializerChainTest.lean",
+    deps = [
+        ":corejs_initializer_chain",
+        ":corejs_link_world",
+        ":corejs_state_match",
+    ],
+)
+
+lean_library(
     name = "corejs_class_binding_access",
     srcs = ["EsmSplit/CoreJS/ClassBindingAccess.lean"],
     deps = [
