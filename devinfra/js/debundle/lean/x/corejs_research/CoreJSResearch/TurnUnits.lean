@@ -2,7 +2,7 @@ import CoreJSResearch.CallTurn
 import EsmSplit.CoreJS.Eval
 import CoreJSResearch.PrimitiveAwait
 import EsmSplit.CoreJS.Scope
-import EsmSplit.CoreJS.Split
+import EsmSplit.CoreJS.Schedule
 
 namespace CoreJS
 

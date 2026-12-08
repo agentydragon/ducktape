@@ -571,6 +571,13 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_schedule",
+    srcs = ["EsmSplit/CoreJS/Schedule.lean"],
+    module_system = True,
+    deps = [":corejs_scope"],
+)
+
+lean_library(
     name = "corejs_opaque_input",
     srcs = ["EsmSplit/CoreJS/OpaqueInput.lean"],
     deps = [
@@ -605,6 +612,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_fuel",
+        ":corejs_schedule",
         ":corejs_scope",
         ":plan",
     ],
@@ -1349,6 +1357,7 @@ lean_library(
         ":corejs_linked_behavior",
         ":corejs_opaque_frame",
         ":corejs_reachability",
+        ":corejs_schedule",
     ],
 )
 
@@ -2236,6 +2245,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.Request.Dispatch",
         "EsmSplit.CoreJS.Request.Frame",
         "EsmSplit.CoreJS.Request.Property",
+        "EsmSplit.CoreJS.Schedule",
         "EsmSplit.CoreJS.Scope",
         "EsmSplit.CoreJS.Split",
         "EsmSplit.CoreJS.StateMatch",
@@ -2366,6 +2376,11 @@ lean_proof_test(
         "CoreJS.Ends.unique",
         "CoreJS.same",
         "CoreJS.runUnit_agree",
+        "CoreJS.runUnits_append",
+        "CoreJS.runUnits_cons_apply",
+        "CoreJS.runUnits_img",
+        "CoreJS.runUnits_preserve",
+        "CoreJS.runUnits_same",
         "CoreJS.capture_faithful",
         "CoreJS.StateMatch.probe",
         "CoreJS.order_kept_preserves",
@@ -2541,6 +2556,7 @@ lean_proof_test(
         ":corejs_request_dispatch",
         ":corejs_request_frame",
         ":corejs_request_property",
+        ":corejs_schedule",
         ":corejs_scope",
         ":corejs_split",
         ":corejs_state_match",

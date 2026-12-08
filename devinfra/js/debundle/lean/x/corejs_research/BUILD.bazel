@@ -1233,8 +1233,8 @@ lean_library(
         ":corejs_call_turn",
         ":corejs_primitive_await",
         "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_schedule",
         "//devinfra/js/debundle/lean:corejs_scope",
-        "//devinfra/js/debundle/lean:corejs_split",
     ],
 )
 
