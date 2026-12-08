@@ -1422,12 +1422,13 @@ spreads of bindings holding dense string arrays. It checks the native
 descriptors and the linked source-array records at both positions. The
 evaluator frame preserves the own descriptors of these sealed prototypes
 across each unit. An unproved prefix step discards array values, so the
-schedule has to establish them again from a later producer. For a nonempty result, the
-proof uses a flat literal that allocates the same array. An all-outcomes check requires both expressions to agree at every
-evaluator depth. A normal-completion check can also advance two spreads that
-finish earlier than their flat literal. It compares executions above the depth
-needed by both projections and the schedule exchange. Raising the depth preserves
-a completed, throwing, or stopped execution. Emitted JavaScript retains the spreads.
+schedule has to establish them again from a later producer. The sufficient-fuel
+proof compares a spread with its flat literal, including `[]`, at a depth where
+both allocate the same array. Linked string concatenations and template conversions
+can likewise use an unpadded string. Fuel monotonicity carries any observed
+completion, throw or stop to a common depth. An `all-outcomes` exchange still
+checks equality at every evaluator depth, including exhaustion. Emitted JavaScript
+retains the original initializers.
 [Array spread fixtures](fixtures/array_spread/)
 
 ### Own keys on the ordinary-object root

@@ -1070,18 +1070,6 @@ theorem throwEquivalent_of_runs {worlds : World → Prop} {source candidate : Pr
     ThrowEquivalent worlds source candidate :=
   (preserves_of_runs runs).2
 
-/-- A non-fuel observation at any depth is still present at the larger
-depth needed by the projection and the permutation. -/
-private theorem observesAbove {w : World} {display : Display} {P : Program}
-    (bound : Nat) (Q : Res w Unit → Prop) (noFuel : ¬ Q .fuel) :
-    (∃ n, Q (runProgram w display n P)) ↔ ∃ n, bound ≤ n ∧ Q (runProgram w display n P) := by
-  constructor
-  · rintro ⟨n, seen⟩
-    have done : runProgram w display n P ≠ .fuel := fun hf => noFuel (hf ▸ seen)
-    exact ⟨max n bound, Nat.le_max_right _ _, by rwa [fuel_mono rfl done (Nat.le_max_left n bound)]⟩
-  · rintro ⟨n, _, seen⟩
-    exact ⟨n, seen⟩
-
 private def finishProjected {promises : List HostPromise} {source candidate : Program}
     (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
     (initial : before.ready = after.ready) (exports : SameExports source candidate)
@@ -1097,11 +1085,8 @@ private def finishProjected {promises : List HostPromise} {source candidate : Pr
       (agree : ∀ n, minimum ≤ n →
         (Q (runUnits n a (linkState w display before.ready)) ↔ Q (runUnits n b (linkState w display before.ready)))) :
       (∃ n, Q (runProgram w display n source)) ↔ ∃ n, Q (runProgram w display n candidate) := by
-    rw [observesAbove (P := source) (max bound minimum) Q noFuel, observesAbove (P := candidate) (max bound minimum) Q noFuel]
-    apply exists_congr
-    intro n
-    apply and_congr_right
-    intro enough
+    apply observations_iff_of_agree_above (max bound minimum) Q noFuel
+    intro n enough
     rw [run_after_link n (before.forWorld w display), run_after_link n (after.forWorld w display)]
     change Q (runUnits n (unitsOf before.linked) (linkState w display before.ready)) ↔
       Q (runUnits n (unitsOf after.linked) (linkState w display after.ready))

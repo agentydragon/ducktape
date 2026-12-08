@@ -394,6 +394,26 @@ test("advance a dense spread whose producer runs after an opaque prefix", () => 
   assert.deepEqual(observeModule(path.join(out, path.basename(entry))), expected);
 });
 
+test("advance an empty spread above the depth needed to allocate the copy", () => {
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "empty-spread-"));
+  const entry = path.join(dir, "entry.mjs");
+  const operations = path.join(dir, "moves.json");
+  const out = path.join(dir, "out");
+  writeFileSync(entry, 'const empty = []; ["retained"]; const copy = [...empty]; export { copy };');
+  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "early.mjs", units: [0, 2] }]));
+  const invoke = (...flags) =>
+    spawnSync(process.env.OPERATIONS, [...flags, entry, operations, out], { encoding: "utf8" });
+  const refused = invoke();
+  assert.ifError(refused.error);
+  assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+  assert.equal(existsSync(out), false);
+  const accepted = invoke("--host-promise", "native-array-iteration");
+  assert.ifError(accepted.error);
+  assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
+  assert.ok(["up-to-stop", "all-outcomes"].includes(JSON.parse(accepted.stdout).guarantee));
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), { output: "", exports: { copy: [] } });
+});
+
 test("advance two native spreads that finish before their flattened literal", () => {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "unequal-spread-depths-"));
   const entry = path.join(dir, "entry.mjs");
