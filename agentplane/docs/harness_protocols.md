@@ -130,7 +130,7 @@ resume.
 
 ## Codex app-server
 
-See [Codex subagent message encryption](../../docs/codex_subagent_messages.md)
+See [Codex subagent message encryption](../native/docs/codex_subagent_messages.md)
 for the model endpoint's encrypted message format and the CLI's activity events.
 
 ### Launch and handshake
