@@ -1205,6 +1205,20 @@ theorem img_comm {α β : Type} {A : M W α} {B : M W β} (hab : Commute A B) (h
 def unitStep (n : Nat) (u : LinkedUnit) : M W Flow :=
   runUnit n u.env u.id u.stmt
 
+/-- A successful schedule preserves any state invariant preserved by each of
+its units. -/
+theorem runUnits_preserve {P : State W → Prop} (n : Nat) (units : List LinkedUnit)
+    (keep : ∀ u ∈ units, ∀ s t f, P s → unitStep n u s = .ok f t → P t)
+    {s t : State W} (hs : P s) (run : runUnits n units s = .ok () t) : P t := by
+  induction units generalizing s with
+  | nil =>
+    cases run
+    exact hs
+  | cons head tail ih =>
+    obtain ⟨f, u, hr, rest⟩ := bind_ok run
+    exact ih (fun z hz => keep z (List.mem_cons_of_mem _ hz))
+      (keep head List.mem_cons_self _ _ _ hs hr) rest
+
 theorem runUnits_img (n : Nat) :
     ∀ (us : List LinkedUnit) (X : State W → Prop) (s' : State W),
       (∃ s, X s ∧ runUnits n us s = .ok () s') ↔ us.foldl (fun X u => Img (unitStep n u) X) X s'

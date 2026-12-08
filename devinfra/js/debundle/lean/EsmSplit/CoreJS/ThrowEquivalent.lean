@@ -265,20 +265,6 @@ theorem runUnits_put {n r : Nat} {P : State W → Prop} {H : Array Obj} {C : Arr
         (keep t t' f u hu ht h)
     | throw | unknown | fuel | violated => rfl
 
-theorem runUnits_keep {n : Nat} {P : State W → Prop} {crossed : List LinkedUnit}
-    (keep : ∀ t t' f u, u ∈ crossed → P t → unitStep n u t = .ok f t' → P t') :
-    ∀ (us : List LinkedUnit), (∀ u ∈ us, u ∈ crossed) → ∀ t t', P t →
-      runUnits n us t = .ok () t' → P t'
-  | [], _, t, t', ht, run => by cases run; exact ht
-  | u :: us, mem, t, t', ht, run => by
-    rw [runUnits_cons_apply] at run
-    cases h : unitStep n u t with
-    | ok f t1 =>
-      rw [h] at run
-      exact runUnits_keep keep us (fun v hv => mem v (List.mem_cons_of_mem _ hv)) t1 t'
-        (keep t t1 f u (mem u List.mem_cons_self) ht h) run
-    | throw | unknown | fuel | violated => rw [h] at run; cases run
-
 /-- Every exposed node lies in a closed envelope that holds the thrown value. -/
 theorem Exposed.envelope {A : HeapNode → Prop} {t : State W} {v : Val} (access : Access [] A t)
     (safe : SafeVal A v) {node : HeapNode} (h : Exposed t v node) : A node := by
@@ -383,7 +369,7 @@ theorem runUnits_pivot_throw (n r : Nat) (pre crossed suffix : List LinkedUnit) 
     rintro (h | ⟨t1, hcross, t, hrun, _⟩)
     · exact h
     · obtain ⟨f, H, C, hp⟩ := completes t1
-        (runUnits_keep keep crossed (fun _ h => h) t0 t1 p0 hcross)
+        (runUnits_preserve n crossed (fun u hu s t f hp step => keep s t f u hu hp step) p0 hcross)
       rw [runUnits_cons_apply, hp] at hrun
       cases hrun
   -- In the candidate the crossed units see the pivot's region replaced.
@@ -466,7 +452,7 @@ theorem runUnits_pivot_stop (n r : Nat) (pre crossed suffix : List LinkedUnit) (
     rintro (h | ⟨t1, hcross, why, t, hrun, _⟩)
     · exact h
     · obtain ⟨f, H, C, hp⟩ := completes t1
-        (runUnits_keep keep crossed (fun _ h => h) t0 t1 p0 hcross)
+        (runUnits_preserve n crossed (fun u hu s t f hp step => keep s t f u hu hp step) p0 hcross)
       rw [runUnits_cons_apply, hp] at hrun
       cases hrun
   -- In the candidate the crossed units see the pivot's region replaced.
