@@ -1528,6 +1528,7 @@ lean_library(
 lean_library(
     name = "estree_emit",
     srcs = ["EsmSplit/ESTreeEmit.lean"],
+    module_system = True,
     deps = [
         ":corejs_module_input",
         ":corejs_syntax",
