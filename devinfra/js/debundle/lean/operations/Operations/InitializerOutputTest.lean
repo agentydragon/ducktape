@@ -68,8 +68,8 @@ private def oneExtraction : IO Unit := do
   refuse prior (caller.replace "initialize();" "(initialize = factory, initialize());") provider
     "assignment to imported binding initialize"
 
-private def twoExtractions (throws : Bool) : IO Unit := do
-  let body := if throws then "{ throw 'first'; }" else "42"
+private def twoExtractions (shouldThrow : Bool) : IO Unit := do
+  let body := if shouldThrow then "{ throw 'first'; }" else "42"
   let input := original.replace "42" body ++ " var second = factory(); export { second };"
   let state ← IO.ofExcept (stock input)
   let prior := ReadbackContext.ofGraph state
@@ -87,7 +87,7 @@ private def twoExtractions (throws : Bool) : IO Unit := do
   let some factory := second.next.physical.find "factory.mjs" | throw (IO.userError "lost the factory module")
   unless entry.body.map Prod.fst == [2, 4] && factory.body.map Prod.fst == [0, 1, 3] do
     throw (IO.userError "the second extraction changed earlier unit identities")
-  if throws then
+  if shouldThrow then
     let .throw a before := CoreJS.runProgram CoreJS.World.probe [] 64 prior.installed |
       throw (IO.userError "the original initializer did not throw")
     let .throw b after := CoreJS.runProgram CoreJS.World.probe [] 80 second.next.installed |
