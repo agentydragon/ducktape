@@ -1077,6 +1077,8 @@ lean_proof_test(
 lean_library(
     name = "primitive_rhs_frame",
     srcs = ["CoreJSResearch/PrimitiveRhsFrame.lean"],
+    meta_deps = ["//devinfra/js/debundle/lean:corejs_primitive_rhs"],
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_cell_footprint",
         "//devinfra/js/debundle/lean:corejs_primitive_rhs",
