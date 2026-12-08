@@ -296,7 +296,7 @@ func (j *Journal) Since(ctx context.Context, afterCursor uint64, limit int) ([]*
 	}
 	rows, err := j.conn.QueryContext(
 		ctx,
-		"SELECT cursor, payload FROM event_entry WHERE cursor > ? AND cursor <= ? ORDER BY cursor LIMIT ?",
+		"SELECT cursor, payload, kind, timestamp_seconds, timestamp_nanos, metadata, details FROM event_entry WHERE cursor > ? AND cursor <= ? ORDER BY cursor LIMIT ?",
 		afterCursor, through, limit,
 	)
 	if err != nil {
@@ -308,13 +308,27 @@ func (j *Journal) Since(ctx context.Context, afterCursor uint64, limit int) ([]*
 	for rows.Next() {
 		var cursor int64
 		var payload []byte
-		if err := rows.Scan(&cursor, &payload); err != nil {
+		var kind sql.NullInt64
+		var seconds, nanos sql.NullInt64
+		var metadata, details []byte
+		if err := rows.Scan(&cursor, &payload, &kind, &seconds, &nanos, &metadata, &details); err != nil {
 			return nil, err
 		}
 		if cursor < 0 || uint64(cursor) != expected {
 			return nil, errors.New("gap in stored Environment Runtime EventEntry prefix")
 		}
-		entry, err := decodeEntry(payload, j.sourceID, expected)
+		var entry *eventlogpb.EventEntry
+		if kind.Valid {
+			entry, err = joinEvent(kind.Int64, metadata, details)
+			if err == nil && (entry.GetCursor() != expected || entry.GetOrigin().GetSourceId() != j.sourceID || entry.GetOrigin().GetSequence() != expected) {
+				err = errors.New("invalid stored Environment Runtime EventEntry origin or cursor")
+			}
+			if err == nil && (!seconds.Valid || !nanos.Valid || entry.GetEvent().GetAt() == nil || seconds.Int64 != entry.GetEvent().GetAt().GetSeconds() || nanos.Int64 != int64(entry.GetEvent().GetAt().GetNanos())) {
+				err = errors.New("stored Environment Runtime EventEntry timestamp does not match metadata")
+			}
+		} else {
+			entry, err = decodeEntry(payload, j.sourceID, expected)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -683,7 +697,11 @@ func (j *Journal) appendEntry(ctx context.Context, batch *journalBatch, event *e
 	if err != nil {
 		return nil, storageError("encode Environment Runtime EventEntry", err)
 	}
-	if _, err := j.conn.ExecContext(ctx, "INSERT INTO event_entry (cursor, payload) VALUES (?, ?)", cursor, payload); err != nil {
+	kind, metadata, details, err := splitEvent(entry)
+	if err != nil {
+		return nil, storageError("split Environment Runtime EventEntry", err)
+	}
+	if _, err := j.conn.ExecContext(ctx, "INSERT INTO event_entry (cursor, payload, kind, timestamp_seconds, timestamp_nanos, metadata, details) VALUES (?, ?, ?, ?, ?, ?, ?)", cursor, payload, kind, copyEvent.At.Seconds, copyEvent.At.Nanos, metadata, details); err != nil {
 		return nil, storageError("insert Environment Runtime EventEntry", err)
 	}
 	nextState := RecoveryState{ThroughCursor: uint64(through), HarnessRunning: harnessRunning, ActiveTurnID: activeTurn, Model: model, ReasoningEffort: effort}
