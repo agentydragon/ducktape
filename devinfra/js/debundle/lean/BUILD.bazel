@@ -96,6 +96,7 @@ lean_library(
 lean_library(
     name = "fast",
     srcs = ["EsmSplit/Fast.lean"],
+    module_system = True,
     visibility = [
         "//devinfra/js/debundle/lean/mutants:__subpackages__",
         "//devinfra/js/debundle/lean/x/corejs_research:__pkg__",
