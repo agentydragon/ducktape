@@ -4,6 +4,27 @@ The production split at `27c5124e6a` moves 1,282 of 1,781 executable units from 
 
 **The first proof rule worth investigating is exception order for linked initializer calls.** Moving one unit at a time, 492 first refusals concern an initializer that could throw earlier. All 179 remaining editor units from `components/icons.tsx` fall in this category. **The first search feature worth adding is a checked group proposal driven by the refusal.** Moving private dependencies with their consumers clears the export mismatch in all 277 affected trials and reveals which proof obligation to work on next.
 
+## Rechecking the 437 remaining editor units at `7301e6e803`
+
+The nine-chunk production layout now places 1,344 of the editor's 1,781 executable units. The remaining 437 have 54 upstream TypeScript or TSX homes. For 417 units that module already exists. Starting from the accepted production ownership, the checker refused all 765 distinct layouts that added whole units to their upstream homes. The unchanged control passed. The proposals included each unit alone, its transitive private producers, same-file groups, contiguous groups, and two insertion orders for new owners. The trial used the two production host promises and disabled member renaming to isolate placement. These results cover the layouts tested. [Per-unit proposals and first refusals](editor_source_placement_trials.tsv) · [Full diagnostics](https://app.buildbuddy.io/invocation/58c6876d-37bf-4e45-addb-b0a39464a8ec)
+
+| First refusal                                 | Unit alone | With private producers |
+| --------------------------------------------- | ---------: | ---------------------: |
+| Initializer could throw earlier               |        229 |                    263 |
+| Entry would gain exports                      |        115 |                      0 |
+| Reader can reach the moved region             |         71 |                    131 |
+| Read crosses a possible write                 |         10 |                      4 |
+| Write would assign to an import               |          4 |                      2 |
+| Linked state already exposes the region       |          3 |                     21 |
+| Initializer needs a different allocation rule |          2 |                      5 |
+| Declared imports omit a dependency            |          2 |                      2 |
+| Original module URL or referrer is needed     |          1 |                      9 |
+| **Total**                                     |    **437** |                **437** |
+
+Including private producers clears all 115 extra-export refusals. Of those groups, 63 then reach a reader, 31 reach an earlier possible exception, 15 reach an already exposed region, four need an allocation rule and two use the original module's referrer. A placement planner can use this second witness when presenting a group. For example, the `getArrowheadShapes` group and `getArrowheadPoints` on its own both reach the same capture between editor 1242 and 1261. An exchange proof for that case needs to establish when the capturing function can first run. [Upstream shape implementation](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/excalidraw/scene/Shape.ts) · [Upstream bounds implementation](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/excalidraw/element/bounds.ts)
+
+The two missing-import diagnostics are `Store` (1473) and `Snapshot` (1474). A second run tried the derived import list and explicit lists covering the upstream dependencies, including the request back to the editor for unplaced bindings. Twelve of 13 import-list controls passed. All 65 proposals that added a declaration were refused. With the required imports present, moving `Snapshot` ahead of `Store` reaches the constructor's reference to `Snapshot.empty()`. This gives a candidate proof and an early-construction negative control. [Store source](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/excalidraw/store.ts) · [Import-order trials](https://app.buildbuddy.io/invocation/4189bb4e-ac6d-4a65-89b4-fd7ab0afeadc)
+
 ## What the checker refused
 
 Each row counts the first reported obstacle when proposing one additional unit. A unit can have further obstacles, and a reported pivot can be a different unit whose evaluation the move advances. Source ordinals below are local to the named chunk. [Per-unit inventory](remaining_startup_blockers.tsv) · [Singleton and group trials](https://app.buildbuddy.io/invocation/32df3c96-9535-462b-877d-14127ca1c57c)
