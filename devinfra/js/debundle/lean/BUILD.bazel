@@ -1584,6 +1584,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_sparse_projected_order",
     srcs = ["EsmSplit/CoreJS/SparseProjectedOrder.lean"],
+    module_system = True,
     deps = [":corejs_plan_placement"],
 )
 
@@ -1742,6 +1743,7 @@ lean_proof_test(
 lean_library(
     name = "hoisted_function_link",
     srcs = ["EsmSplit/CoreJS/HoistedFunctionLink.lean"],
+    module_system = True,
     deps = [
         ":corejs_link_world",
         ":corejs_linked_behavior",
@@ -1820,6 +1822,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_commuting_move_split",
     srcs = ["EsmSplit/CoreJS/CommutingMoveSplit.lean"],
+    module_system = True,
     deps = [
         ":corejs_binding_moves",
         ":corejs_link_world",

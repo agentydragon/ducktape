@@ -1,9 +1,13 @@
-import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.CoreJS.LinkedBehavior
-import EsmSplit.CoreJS.Move
-import EsmSplit.CoreJS.OrderedRegion
-import EsmSplit.CoreJS.Split
-import EsmSplit.Split
+module
+
+public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.LinkedBehavior
+public import EsmSplit.CoreJS.Move
+public import EsmSplit.CoreJS.OrderedRegion
+public import EsmSplit.CoreJS.Split
+public import EsmSplit.Split
+
+@[expose] public section
 
 /-! Actual-link facts for hoisted functions in a plan produced from an authored
 specification. Moving a function declaration between modules does not change
@@ -557,3 +561,5 @@ theorem planned_independent_primitive_closure_crossing {ss : List Stmt} {bundle 
   exact candidateMem
 
 end CoreJS.HoistedFunctionLink
+
+end
