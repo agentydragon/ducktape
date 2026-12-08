@@ -320,7 +320,8 @@ abbrev Checked (promises : List HostPromise) (source candidate : Program) :=
 Match linked syntax, where a shadowed Object is a lexical read, not a globalRef. -/
 private def capturesDefiner : CoreJS.Stmt → Bool
   | .decl _ _ (.get (.prim (.globalRef name) []) (.str key)) =>
-    name == StableIntrinsic.objectDefineProperty.binding && key == (StableIntrinsic.objectDefineProperty.key : JSString)
+    let method := StableIntrinsic.objectDefineProperty
+    name == method.binding.name && key == (method.property.key : JSString)
   | _ => false
 
 /-- An inert unit, literal initializer or closure creation cannot replace a
