@@ -244,65 +244,6 @@ end commute
 
 /-! ## Running units in another order -/
 
-/-- A successful swap from a state satisfying `P`. -/
-theorem img_comm_on {α β : Type} {P X : State W → Prop} {A : M W α} {B : M W β}
-    (hX : ∀ s, X s → P s) (hab : CommuteOn P A B) (hba : CommuteOn P B A) :
-    Img B (Img A X) = Img A (Img B X) := by
-  funext s'
-  apply propext
-  constructor
-  · rintro ⟨u, b, ⟨s, a, hx, ha⟩, hb⟩
-    obtain ⟨u', hb', ha'⟩ := hab s (hX s hx) u s' a b ha hb
-    exact ⟨u', a, ⟨s, b, hx, hb'⟩, ha'⟩
-  · rintro ⟨u, a, ⟨s, b, hx, hb⟩, ha⟩
-    obtain ⟨u', ha', hb'⟩ := hba s (hX s hx) u s' b a hb ha
-    exact ⟨u', b, ⟨s, a, hx, ha'⟩, hb'⟩
-
-theorem img_comm {α β : Type} {A : M W α} {B : M W β} (hab : Commute A B) (hba : Commute B A)
-    (X : State W → Prop) : Img B (Img A X) = Img A (Img B X) :=
-  img_comm_on (P := fun _ => True) (fun _ _ => trivial) (fun s _ => hab s) (fun s _ => hba s)
-
-/-- A unit can cross a block after a prefix establishes the condition for each successive swap. -/
-theorem runUnits_pivot (n : Nat) (pre crossed suffix : List LinkedUnit) (pivot : LinkedUnit)
-    (P : State W → Prop) (s s' : State W) (hprefix : ∀ t, runUnits n pre s = .ok () t → P t)
-    (hkeep : ∀ u ∈ crossed, ∀ t t' f, P t → unitStep n u t = .ok f t' → P t')
-    (hcomm :
-      ∀ u ∈ crossed,
-        CommuteOn P (unitStep n pivot) (unitStep n u) ∧
-          CommuteOn P (unitStep n u) (unitStep n pivot)) :
-    runUnits n (pre ++ [pivot] ++ crossed ++ suffix) s = .ok () s' ↔
-      runUnits n (pre ++ crossed ++ [pivot] ++ suffix) s = .ok () s' := by
-  let step (X : State W → Prop) (u : LinkedUnit) := Img (unitStep n u) X
-  have hfold :
-    ∀ (us : List LinkedUnit) (X : State W → Prop),
-      (∀ t, X t → P t) →
-        (∀ u ∈ us, ∀ t t' f, P t → unitStep n u t = .ok f t' → P t') →
-        (∀ u ∈ us,
-          CommuteOn P (unitStep n pivot) (unitStep n u) ∧
-            CommuteOn P (unitStep n u) (unitStep n pivot)) →
-        us.foldl step (step X pivot) = step (us.foldl step X) pivot := by
-    intro us
-    induction us with
-    | nil =>
-      intros; rfl
-    | cons u us ih =>
-      intro X hX hk hc
-      obtain ⟨hab, hba⟩ := hc u List.mem_cons_self
-      simp only [List.foldl_cons]
-      rw [show step (step X pivot) u = step (step X u) pivot from img_comm_on hX hab hba]
-      refine
-        ih (step X u) ?_ (fun v hv => hk v (List.mem_cons_of_mem u hv)) fun v hv =>
-          hc v (List.mem_cons_of_mem u hv)
-      rintro t' ⟨t, f, ht, hrun⟩
-      exact hk u List.mem_cons_self t t' f (hX t ht) hrun
-  have hrun (us : List LinkedUnit) (t : State W) :
-    runUnits n us s = .ok () t ↔ us.foldl step (· = s) t := by
-    rw [← runUnits_img]
-    exact ⟨fun h => ⟨s, rfl, h⟩, fun ⟨_, rfl, h⟩ => h⟩
-  rw [hrun, hrun]
-  simp only [List.foldl_append, List.foldl_cons, List.foldl_nil]
-  rw [hfold crossed _ (fun t ht => hprefix t ((hrun pre t).2 ht)) hkeep hcomm]
-
 /-- The unit of the bundle with identity `j`. -/
 def bundleUnit (ss : List Stmt) (frames : List (Nat × List (Name × Addr))) (j : Nat) : LinkedUnit :=
   (j, (ss[j]?).getD .brk, bundleEnv ss frames)
