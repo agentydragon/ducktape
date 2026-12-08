@@ -141,6 +141,8 @@ bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_operation
 
 For each layout the test captures startup inputs from Chromium, requires `all-outcomes` for the emitted layout, and checks normal execution of all 3,531 source units and a matching candidate replay in that page world. It saves both deployment captures and verdicts as test outputs.
 
+The checked-in [startup-page.json](../../../excalidraw/startup-page.json) records the 81-owner test's Chromium deployment, including its loopback origin. Operations uses that origin as a modeled string and reads the bundle from disk. The browser test captures again on each run. [Capture invocation](https://app.buildbuddy.io/invocation/5e4e01fd-237d-4531-a2da-99002f952fe1)
+
 ### Empty collection constructors
 
 `certificateStartup.collectionSites` records the original source location,
