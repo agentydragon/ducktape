@@ -331,6 +331,46 @@ test("refuse to move a read across an eager static field write", () => {
   assert.equal(existsSync(out), false);
 });
 
+const factory = `function makeAction(guard, read) {
+  function run() { return guard() ? read() : null; }
+  return { guard, run, readLater: () => read() };
+}`;
+
+test("retain table facts when a linked factory stores callbacks for later", () => {
+  const source = `${factory} ${flatTable}
+    const action = makeAction(() => true, () => table.second);
+    report(0); ${readRows}
+    const value = action.run();
+    export { value };`;
+  const { entry, operation, out } = stageMove(source, [1, 4]);
+  assert.equal(run([entry, operation, out], 0).status, "accepted");
+  const original = observeModule(entry, host);
+  assert.deepEqual(original, { output: "[0]\n", exports: { rows: [["one"], ["two"]], value: "two" } });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);
+});
+
+test("refuse to move a table read across a factory that invokes its callback", () => {
+  const eager = factory.replace("return { guard", "read(); return { guard");
+  const source = `${eager} ${flatTable}
+    const action = makeAction(() => true, () => { table.second = "changed"; });
+    report(0); ${readRows}`;
+  const { entry, operation, out } = stageMove(source, [1, 4]);
+  assert.deepEqual(observeModule(entry, host), { output: "[0]\n", exports: { rows: [["one"], ["changed"]] } });
+  assert.equal(run([entry, operation, out], 1).status, "rejected");
+  assert.equal(existsSync(out), false);
+});
+
+test("refuse to reuse the initial factory after its binding is replaced", () => {
+  const source = `${factory} ${flatTable}
+    makeAction = (guard, read) => { read(); return { guard }; };
+    const action = makeAction(() => true, () => { table.second = "changed"; });
+    report(0); ${readRows}`;
+  const { entry, operation, out } = stageMove(source, [1, 5]);
+  assert.deepEqual(observeModule(entry, host), { output: "[0]\n", exports: { rows: [["one"], ["changed"]] } });
+  assert.equal(run([entry, operation, out], 1).status, "rejected");
+  assert.equal(existsSync(out), false);
+});
+
 test("heritage cannot reuse a constructor fact after the binding is replaced", () => {
   const source = `${flatTable} ${readerClass}
     Reader = new Proxy(Reader, { get(target, key) {
