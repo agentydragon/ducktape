@@ -83,6 +83,9 @@ test("font-size and zoom actions must keep their positions in the pinned action 
     const run = spawnSync(
       process.env.OPERATIONS,
       [
+        // Check the placement with all providers lowered. The native replay below exercises startup.
+        "--placement-only",
+        "--lower-all",
         "--host-promise",
         "ecmascript",
         "--host-promise",
