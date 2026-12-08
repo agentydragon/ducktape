@@ -1177,10 +1177,6 @@ end commute
 
 /-! ## Running units in another order -/
 
-/-- The states `A` can end well in, from a state of `X`. -/
-def Img {α : Type} (A : M W α) (X : State W → Prop) : State W → Prop := fun s' =>
-  ∃ s a, X s ∧ A s = .ok a s'
-
 /-- A successful swap from a state satisfying `P`. -/
 def CommuteOn {α β : Type} (P : State W → Prop) (A : M W α) (B : M W β) : Prop :=
   ∀ s, P s → ∀ u s' a b, A s = .ok a u → B u = .ok b s' → ∃ u', B s = .ok b u' ∧ A u' = .ok a s'
@@ -1201,46 +1197,6 @@ theorem img_comm_on {α β : Type} {P X : State W → Prop} {A : M W α} {B : M 
 theorem img_comm {α β : Type} {A : M W α} {B : M W β} (hab : Commute A B) (hba : Commute B A)
     (X : State W → Prop) : Img B (Img A X) = Img A (Img B X) :=
   img_comm_on (P := fun _ => True) (fun _ _ => trivial) (fun s _ => hab s) (fun s _ => hba s)
-
-def unitStep (n : Nat) (u : LinkedUnit) : M W Flow :=
-  runUnit n u.env u.id u.stmt
-
-/-- A successful schedule preserves any state invariant preserved by each of
-its units. -/
-theorem runUnits_preserve {P : State W → Prop} (n : Nat) (units : List LinkedUnit)
-    (keep : ∀ u ∈ units, ∀ s t f, P s → unitStep n u s = .ok f t → P t)
-    {s t : State W} (hs : P s) (run : runUnits n units s = .ok () t) : P t := by
-  induction units generalizing s with
-  | nil =>
-    cases run
-    exact hs
-  | cons head tail ih =>
-    obtain ⟨f, u, hr, rest⟩ := bind_ok run
-    exact ih (fun z hz => keep z (List.mem_cons_of_mem _ hz))
-      (keep head List.mem_cons_self _ _ _ hs hr) rest
-
-theorem runUnits_img (n : Nat) :
-    ∀ (us : List LinkedUnit) (X : State W → Prop) (s' : State W),
-      (∃ s, X s ∧ runUnits n us s = .ok () s') ↔ us.foldl (fun X u => Img (unitStep n u) X) X s'
-  | [], X, s' => by
-    simp only [List.foldl]
-    constructor
-    · rintro ⟨s, hX, h⟩; cases h; exact hX
-    · intro hX; exact ⟨s', hX, rfl⟩
-  | u :: us, X, s' => by
-    rw [List.foldl_cons, ← runUnits_img n us]
-    obtain ⟨id, st, env⟩ := u
-    simp only [unitStep]
-    constructor
-    · rintro ⟨s, hX, h⟩
-      unfold runUnits at h
-      obtain ⟨f, t, ht, h⟩ := bind_ok h
-      exact ⟨t, ⟨s, f, hX, ht⟩, h⟩
-    · rintro ⟨t, ⟨s, f, hX, ht⟩, h⟩
-      refine ⟨s, hX, ?_⟩
-      unfold runUnits
-      rw [bind_of_ok ht]
-      exact h
 
 /-- A unit can cross a block after a prefix establishes the condition for each successive swap. -/
 theorem runUnits_pivot (n : Nat) (pre crossed suffix : List LinkedUnit) (pivot : LinkedUnit)
