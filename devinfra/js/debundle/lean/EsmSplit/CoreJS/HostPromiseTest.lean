@@ -1,4 +1,5 @@
 import EsmSplit.CoreJS.HostPromise
+import EsmSplit.CoreJS.RealmStaticMethods
 
 open CoreJS
 

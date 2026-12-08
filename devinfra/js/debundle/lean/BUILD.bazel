@@ -920,6 +920,13 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_realm_static_methods",
+    srcs = ["EsmSplit/CoreJS/RealmStaticMethods.lean"],
+    module_system = True,
+    deps = [":corejs_ecmascript_premises"],
+)
+
+lean_library(
     name = "corejs_window_premises",
     srcs = ["EsmSplit/CoreJS/WindowPremises.lean"],
     module_system = True,
@@ -941,7 +948,10 @@ lean_library(
 executable_test(
     name = "corejs_host_promise_test",
     src = "EsmSplit/CoreJS/HostPromiseTest.lean",
-    deps = [":corejs_host_promise"],
+    deps = [
+        ":corejs_host_promise",
+        ":corejs_realm_static_methods",
+    ],
 )
 
 lean_library(

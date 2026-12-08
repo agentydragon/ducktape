@@ -698,8 +698,8 @@ lean_library(
     srcs = ["EditorInit/PageReads.lean"],
     deps = [
         ":editor_init_deployment",
-        "//devinfra/js/debundle/lean:corejs_ecmascript_premises",
         "//devinfra/js/debundle/lean:corejs_host_promise",
+        "//devinfra/js/debundle/lean:corejs_realm_static_methods",
     ],
 )
 

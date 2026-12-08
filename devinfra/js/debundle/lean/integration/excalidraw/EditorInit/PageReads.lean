@@ -1,5 +1,5 @@
 import EditorInit.Deployment
-import EsmSplit.CoreJS.ECMAScriptPremises
+import EsmSplit.CoreJS.RealmStaticMethods
 import EsmSplit.CoreJS.HostPromise
 
 /-! Stable bindings and property reads in the pinned editor's startup realm.
