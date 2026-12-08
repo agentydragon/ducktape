@@ -50,7 +50,7 @@ private theorem safe_arg {A : HeapNode → Prop} {args : List Val} (safe : ∀ x
   rw [List.getD_eq_getElem?_getD]
   cases h : args[i]? with
   | none => exact fun _ hn => by cases hn
-  | some x => exact safe x (list_index_mem h)
+  | some x => exact safe x (List.mem_of_getElem? h)
 
 private theorem reachFrame_concatSpreadable {r R cells A} (away : Away r R A) (call : Call W)
     (hf : CallFramed G r R cells A call) (root : A (.obj objectProto)) (arrayRoot : A (.obj arrayProto))
