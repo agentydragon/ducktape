@@ -65,18 +65,6 @@ lean_proof_test(
 )
 
 lean_library(
-    name = "corejs_static_star_exports",
-    srcs = ["CoreJSResearch/StaticStarExports.lean"],
-    deps = [
-        "//devinfra/js/debundle/lean:corejs_entry_exports",
-        "//devinfra/js/debundle/lean:corejs_linked_input",
-        "//devinfra/js/debundle/lean:corejs_module_input",
-        "//devinfra/js/debundle/lean:estree_units",
-        "//devinfra/js/debundle/lean:lower_module",
-    ],
-)
-
-lean_library(
     name = "corejs_static_provider_linking",
     srcs = ["CoreJSResearch/StaticProviderLinking.lean"],
     deps = [
@@ -266,16 +254,6 @@ lean_proof_test(
         "CoreJS.SymbolicTerminalConst.sourceLink",
     ],
     deps = [":symbolic_terminal_const"],
-)
-
-# Design draft for binding identities and renames; contains `sorry` and is in no proof test.
-lean_library(
-    name = "operations_presentation_design",
-    srcs = ["CoreJSResearch/PresentationDesign.lean"],
-    deps = [
-        "//devinfra/js/debundle/lean:corejs_throw_equivalent",
-        "//devinfra/js/debundle/lean/operations:operations_rename",
-    ],
 )
 
 lean_library(
