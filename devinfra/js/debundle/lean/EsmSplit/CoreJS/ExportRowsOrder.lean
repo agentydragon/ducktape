@@ -71,8 +71,6 @@ theorem select_ordered_rows {ids : List Nat} {rows : List EsmSplit.LocalExportUn
 
 end CoreJS.ExportRows
 
-end
-
 namespace EsmSplit
 
 private theorem picked_ordered (S : Spec) (B : Bundle) {entry : ModName × List Nat}
@@ -140,3 +138,5 @@ theorem mkPlan_select_source_rows {B : EsmSplit.Bundle} {S : EsmSplit.Spec}
       (by simpa [entryName] using claims row inRows)
 
 end CoreJS.ExportRows
+
+end
