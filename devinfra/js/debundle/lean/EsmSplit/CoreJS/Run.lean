@@ -428,7 +428,7 @@ def hostRefs (j : Json) : Except String (List (HostRef × String)) := do
     | .error _ => pure []
   return symbolRefs ++
       (if symbolConstructor then [(.binding "Symbol", IntrinsicName.symbol)] else []) ++
-      registry.map (fun key => (.property IntrinsicName.symbol key, s!"{IntrinsicName.symbol}.{key}")) ++ members ++ bindings
+      registry.map (fun key => (.property IntrinsicName.symbol key, IntrinsicName.ofPath s!"Symbol.{key}")) ++ members ++ bindings
 
 end Decode
 

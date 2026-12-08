@@ -18,7 +18,7 @@ private def assignStep (rest : List Pending) (next : ObjectAssign.Next) : Reques
   (next.1, next.2.toList.map .assign ++ rest)
 
 private def hostCallable (name : String) : Bool :=
-  ["intrinsic.Object.assign", "String.fromCharCode"].contains name
+  ["%Object.assign%", "String.fromCharCode"].contains name
 
 private def codeUnit : Primitive → Option UInt16
   | .num n => some (Num.toUint32 n).toUInt16
@@ -34,14 +34,14 @@ private def world : World where
       | none => (.unknown "fromCharCode fixture requires numeric arguments", pending)
     | name, _, _, pending => (.unknown s!"unexpected fixture host call {name}", pending)
   hostRef := fun
-    | .property "Object" "assign", pending => some (.identity "intrinsic.Object.assign", pending)
-    | .property "intrinsic.Object.assign" "apply", pending
+    | .property "Object" "assign", pending => some (.identity "%Object.assign%", pending)
+    | .property "%Object.assign%" "apply", pending
     | .property "String.fromCharCode" "apply", pending => some (.identity "Function.prototype.apply", pending)
     | _, _ => none
   talk := fun
     | .host "Function.prototype.apply" target [thisArg, arrayLike] false, pending =>
       applyStep pending (ApplyArrayLike.start hostCallable target thisArg arrayLike)
-    | .host "intrinsic.Object.assign" _ args false, pending =>
+    | .host "%Object.assign%" _ args false, pending =>
       match ObjectAssign.start args with
       | some next => assignStep pending next
       | none => (.unknown "Object.assign needs a modeled target object", pending)

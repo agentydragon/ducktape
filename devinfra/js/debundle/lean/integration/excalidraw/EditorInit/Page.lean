@@ -203,7 +203,7 @@ private def basePage (origin : String) (deployment : Deployment) : World where
       else Dom.globalTypeof n
     type.map fun t => (.ret (.str t), s)
   hostObject := fun name =>
-    if BoundFunctions.isIdentity name || ["window", "document", "root", "location", "navigator", "performance", "Math.clz32", "intrinsic.Object", "intrinsic.Object.assign",
+    if BoundFunctions.isIdentity name || ["window", "document", "root", "location", "navigator", "performance", "Math.clz32", "%Object%", "%Object.assign%",
         "%Promise%", "AbortController", "requestAnimationFrame", "Array.prototype.at"].contains name ||
         (CollectionKind.ofIdentity? name).isSome then
       some { identity := name }
@@ -241,7 +241,7 @@ private def basePage (origin : String) (deployment : Deployment) : World where
     | .host "queueMicrotask" (.prim .undef) [.handle handle] false
     | .host "queueMicrotask" (.host "window") [.handle handle] false =>
       (.prim .valueTypeof [.handle handle], {s with pending := .enqueueMicrotask handle :: s.pending})
-    | .host "intrinsic.Object.is" _ args false =>
+    | .host "%Object.is%" _ args false =>
       match objectIs (args.getD 0 (.prim .undef)) (args.getD 1 (.prim .undef)) with
       | some b => (.done (.prim (.bool b)), s)
       | none => (.unknown "Object.is requires known JavaScript identities", s)
@@ -270,10 +270,10 @@ private def basePage (origin : String) (deployment : Deployment) : World where
         (listenerCall (BoundFunctions.identities s.boundFunctions) true self args s.events)
     | .host "Proxy" _ [target@(.handle _), handler@(.handle _)] true =>
       (.prim .valueTypeof [target], {s with pending := .proxyType target handler :: s.pending})
-    | .host "intrinsic.Object.assign" _ args false =>
+    | .host "%Object.assign%" _ args false =>
       match ObjectAssign.start args with
       | some next => continueWith .objectAssign s next
-      | none => (.unknown "unimplemented host function intrinsic.Object.assign", s)
+      | none => (.unknown "unimplemented host function %Object.assign%", s)
     -- The deployment checks String.prototype has no own Symbol.split before entry.
     -- The evaluator stops on writes it cannot model to the opaque String.prototype.
     | .host "String.prototype.split" receiver args false =>
@@ -288,7 +288,7 @@ private def basePage (origin : String) (deployment : Deployment) : World where
       | none => (.unknown "Array.sort has no deployment observation", s)
     | .host "Function.prototype.apply" target [thisArg, arrayLike] false =>
       let hostCallable := fun name =>
-        ["intrinsic.Object.assign", "String.fromCharCode"].contains name ||
+        ["%Object.assign%", "String.fromCharCode"].contains name ||
           (BoundFunctions.identities s.boundFunctions).contains name
       continueWith .apply s (ApplyArrayLike.start hostCallable target thisArg arrayLike)
     | .host "Function.prototype.call" fn (thisArg :: args) false =>
@@ -297,15 +297,15 @@ private def basePage (origin : String) (deployment : Deployment) : World where
       match k.toString? with
       | some key => (.keys self, {s with pending := .hasOwn key :: s.pending})
       | none => (.unknown "a property key contains an isolated UTF-16 surrogate", s)
-    | .host "intrinsic.Object.keys" _ args false =>
+    | .host "%Object.keys%" _ args false =>
       match OwnEnumeration.start .keys args with
       | some next => continueWith .ownEnumeration s next
-      | none => (.unknown "unimplemented host function intrinsic.Object.keys", s)
-    | .host "intrinsic.Object.values" _ args false =>
+      | none => (.unknown "unimplemented host function %Object.keys%", s)
+    | .host "%Object.values%" _ args false =>
       match OwnEnumeration.start .values args with
       | some next => continueWith .ownEnumeration s next
-      | none => (.unknown "unimplemented host function intrinsic.Object.values", s)
-    | .host "intrinsic.Object.getOwnPropertyNames" _ [v@(.handle _)] false =>
+      | none => (.unknown "unimplemented host function %Object.values%", s)
+    | .host "%Object.getOwnPropertyNames%" _ [v@(.handle _)] false =>
       (.keys v, {s with pending := .ownNames :: s.pending})
     | .host fn self args false =>
       if let some request := BoundFunctions.call? s.boundFunctions fn args then
@@ -320,10 +320,10 @@ private def basePage (origin : String) (deployment : Deployment) : World where
       else if let some next := ArrayConcat.start fn self args then continueWith .arrayConcat s next
       else if let some next := ArrayPush.start fn self args then continueWith .arrayPush s next
       else if let some next := ArrayFlat.start fn self args then continueWith .arrayFlat s next else
-      match ([("intrinsic.Object.create", Prim.create),
-              ("intrinsic.Object.defineProperty", Prim.defineProperty),
-              ("intrinsic.Object.getOwnPropertyDescriptor", Prim.getOwnPropertyDescriptor),
-              ("intrinsic.Object.getPrototypeOf", Prim.getPrototypeOf)] : List _).lookup fn with
+      match ([("%Object.create%", Prim.create),
+              ("%Object.defineProperty%", Prim.defineProperty),
+              ("%Object.getOwnPropertyDescriptor%", Prim.getOwnPropertyDescriptor),
+              ("%Object.getPrototypeOf%", Prim.getPrototypeOf)] : List _).lookup fn with
       | some op => (.prim op args, {s with pending := .forward :: s.pending})
       | none => (.unknown s!"unimplemented host function {fn}", s)
     | .value v =>

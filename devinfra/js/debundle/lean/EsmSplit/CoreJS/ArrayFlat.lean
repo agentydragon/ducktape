@@ -9,7 +9,7 @@ so a CoreJS program that tries to read it stops as unknown and cannot install
 or observe a replacement. The adapter assumes the host realm's
 `Array[Symbol.species]` accessor has not been changed externally; it refuses a
 receiver whose `constructor` is neither missing nor the intrinsic Array
-constructor. Its brand checks call the internal `intrinsic.Array.isArray`
+constructor. Its brand checks call the internal `%Array.isArray%`
 operation directly, without reading the replaceable public `Array.isArray`
 property. -/
 

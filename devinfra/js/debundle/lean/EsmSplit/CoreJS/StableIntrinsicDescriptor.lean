@@ -32,7 +32,7 @@ def objectFreeze : StableIntrinsic :=
 
 def objectDefineProperty : StableIntrinsic :=
   ⟨"Object.defineProperty", "Object", IntrinsicName.object, "defineProperty",
-    .identity "intrinsic.Object.defineProperty"⟩
+    .identity "%Object.defineProperty%"⟩
 
 /-- Parse exactly the production contracts used by certification. The returned
 premises are still enforced by the caller when selecting a proof strategy. -/

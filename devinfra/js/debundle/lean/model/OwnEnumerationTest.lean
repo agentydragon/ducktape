@@ -21,7 +21,7 @@ private def world : World where
   init := []
   step := fun _ _ _ pending => (.ret .undef, pending)
   hostRef := fun
-    | .binding "Symbol", pending => some (.identity "intrinsic.Symbol", pending)
+    | .binding "Symbol", pending => some (.identity "%Symbol%", pending)
     | .property "Object" "keys", pending => some (.identity "Object.keys", pending)
     | .property "Object" "values", pending => some (.identity "Object.values", pending)
     | _, _ => none

@@ -24,7 +24,7 @@ private theorem evalIterator (stable : StableSymbol W) (n : Nat) (env : Env) :
   change ((toKey (.str "iterator") >>= fun k =>
     match k with
     | .str name => hostMember IntrinsicName.symbol name
-    | _ => unknown s!"a symbol property of host value intrinsic.Symbol") : M W Val) s = _
+    | _ => unknown s!"a symbol property of host value %Symbol%") : M W Val) s = _
   rw [M.bind_apply, toKey_literal (name := "iterator") (by decide)]
   change hostMember IntrinsicName.symbol "iterator" s = _
   have notMethod : ((hostNamespaces.lookup IntrinsicName.symbol).getD []).contains "iterator" = false := by decide

@@ -16,7 +16,7 @@ open CoreJS.LinkedBehavior (CheckedLink linkState)
 /-- The global bindings the reference world answers, with the identities
 CoreJS gives those intrinsics (`hostMember`, `hostNamespaces`). -/
 def referenceIntrinsics : List (String × String) :=
-  [("Symbol", "intrinsic.Symbol"), ("Array", "intrinsic.Array"), ("Object", "intrinsic.Object"),
+  [("Symbol", "%Symbol%"), ("Array", "%Array%"), ("Object", "%Object%"),
     ("Math", "Math"), ("Number", "Number"), ("String", "String")]
 
 /-- The reference world gives only answers a browser whose intrinsics are
@@ -35,7 +35,11 @@ def referenceWorld : World where
   hostRef := fun
     | .binding n, st => (referenceIntrinsics.lookup n).map fun identity => (.identity identity, st)
     | .property receiver key, st =>
-      if receiver.startsWith "intrinsic." then some (.identity s!"{receiver}.{key}", st) else none
+      do
+        let path ← receiver.dropPrefix? "%"
+        let path ← path.dropSuffix? "%"
+        guard (["Array", "Object", "Symbol"].contains ((path.toString.splitOn ".").headD ""))
+        return (.identity (IntrinsicName.ofPath s!"{path}.{key}"), st)
     | .importMeta _, _ => none
   talk := fun
     | .host fn _ _ false, st => (.unknown s!"host function {fn}", st)

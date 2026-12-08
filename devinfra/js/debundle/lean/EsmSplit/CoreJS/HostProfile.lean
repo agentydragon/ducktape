@@ -126,7 +126,7 @@ def identity (profile : HostProfile) : HostRef → Option String
   | .property IntrinsicName.array key => do
     guard (profile == .browserPage)
     if key == "from" then
-      return "intrinsic.Array.from"
+      return "%Array.from%"
     guard (((BrowserGlobals.methods.lookup "Array").getD []).contains key)
     return "window.Array." ++ key
   | .property "Symbol" member => do
@@ -185,7 +185,7 @@ def assumptions (p : HostPremises) : List String :=
             else s!"the stable host reference {id}"
           | _ => match id with
             | IntrinsicName.array => "the intrinsic Array constructor"
-            | "intrinsic.Array.from" => "the intrinsic Array.from function"
+            | "%Array.from%" => "the intrinsic Array.from function"
             | IntrinsicName.symbol => "the intrinsic Symbol function"
             | "window" => "the same page object"
             | _ => s!"the stable host reference {id}"

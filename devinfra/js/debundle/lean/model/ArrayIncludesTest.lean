@@ -47,7 +47,7 @@ private def traversalCases : M includesWorld (List Bool) := do
 
   let sameObject ← eval (.obj [])
   let otherObject ← eval (.obj [])
-  let objectArray ← construct 200 (.host "intrinsic.Array") [sameObject]
+  let objectArray ← construct 200 (.host "%Array%") [sameObject]
   let sameHandle ← includes objectArray [sameObject]
   let differentHandle ← includes objectArray [otherObject]
 

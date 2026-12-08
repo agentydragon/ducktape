@@ -2112,7 +2112,7 @@ def symbolMember (k : String) : M W Val :=
       if (← readHostRef (.property IntrinsicName.symbol k)) == .host sym.description then
         pure (.wellKnownSymbol sym)
       else unknown s!"ambient {sym.description} has an unsupported identity"
-  | none => unknown "a property of host value intrinsic.Symbol"
+  | none => unknown "a property of host value %Symbol%"
 
 /-- Data properties of an intrinsic that ECMAScript defines as non-writable and
 non-configurable, so every conforming engine reads the same value without
@@ -2137,8 +2137,8 @@ def readHostApply (owner : String) : M W Val := do
 /-- Resolve a constructor's observed prototype to its heap object, which
 participates in ordinary prototype reads and writes. -/
 def readIntrinsicPrototype (constructor : String) (prototype : Addr) : M W Val := do
-  let owner := s!"intrinsic.{constructor}"
-  if (← readHostRef (.property owner "prototype")) == .host s!"{owner}.prototype" then
+  let owner := IntrinsicName.ofPath constructor
+  if (← readHostRef (.property owner "prototype")) == .host (IntrinsicName.ofPath s!"{constructor}.prototype") then
     pure (.obj prototype)
   else
     unknown s!"ambient {constructor}.prototype has an unsupported identity"
@@ -2159,7 +2159,7 @@ def hostMember (name k : String) : M W Val :=
             readIntrinsicPrototype "Object" objectProto
           else if name == IntrinsicName.array && k == "prototype" then
             readIntrinsicPrototype "Array" arrayProto
-          else if k == "apply" && (name == "intrinsic.Object.assign" || name == "String.fromCharCode") then
+          else if k == "apply" && (name == "%Object.assign%" || name == "String.fromCharCode") then
             readHostApply name
           else readObservedRef (.property name k)
 
@@ -2787,7 +2787,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   | .checkArrayFrom =>
     let .host IntrinsicName.array ←
       readHostRef (.binding "Array") | unknown "Array.from requires the intrinsic Array constructor"
-    let .host "intrinsic.Array.from" ←
+    let .host "%Array.from%" ←
       readHostRef
           (.property IntrinsicName.array "from") | unknown "Array.from requires the intrinsic method"
     pure .undef

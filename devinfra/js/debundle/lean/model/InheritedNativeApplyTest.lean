@@ -5,10 +5,10 @@ open CoreJS
 private def host (observedApply : Option HostValue) : World :=
   { World.probe with
     hostRef := fun
-      | .binding "Object", state => some (.identity "intrinsic.Object", state)
+      | .binding "Object", state => some (.identity "%Object%", state)
       | .binding "String", state => some (.identity "String", state)
-      | .property "intrinsic.Object" "assign", state => some (.identity "intrinsic.Object.assign", state)
-      | .property "intrinsic.Object.assign" "apply", state
+      | .property "%Object%" "assign", state => some (.identity "%Object.assign%", state)
+      | .property "%Object.assign%" "apply", state
       | .property "String.fromCharCode" "apply", state => observedApply.map (·, state)
       | _, _ => none }
 
@@ -32,7 +32,7 @@ private def afterUpdate (w : World) (update : Val → M w Unit) : IO (State w) :
   | _ => throw (IO.userError "could not update Function.prototype.apply")
 
 private def checkReads {w : World} (state : State w) (expected : String → Except UnknownReason Val) : IO Unit := do
-  let reads := [("intrinsic.Object.assign", read "Object" "assign"),
+  let reads := [("%Object.assign%", read "Object" "assign"),
     ("String.fromCharCode", read "String" "fromCharCode")]
   for (owner, expr) in reads do
     match expected owner, eval expr state with

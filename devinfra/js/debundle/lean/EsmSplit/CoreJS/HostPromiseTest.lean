@@ -67,7 +67,7 @@ private def splitWorld : World :=
       | message, state => World.probe.talk message state }
 
 private def checkStringSplit : IO Unit := do
-  let splitKey := Expr.get (.host "intrinsic.Symbol") (.str "split")
+  let splitKey := Expr.get (.host "%Symbol%") (.str "split")
   let getterMark := Expr.assignOp (.var "trace") .add (.str "get:")
   let splitter := Expr.func (.mk (.fixed "") .normal false ["text", "limit"]
     [.ret (.binary .add .this (.var "limit"))])
@@ -165,7 +165,7 @@ def main : IO Unit := do
   -- `standard-globals` fixes the reads. The ECMAScript type follows even
   -- when the world supplies no separate typeof observations.
   let language := HostPromise.premisesFor [.standardGlobals]
-  let symbol := HostRef.property "intrinsic.Symbol" "for"
+  let symbol := HostRef.property "%Symbol%" "for"
   let realm := language.specialize World.probe
   let state := initialState realm 0 []
   let guardExpr := Expr.logical .and
@@ -174,7 +174,7 @@ def main : IO Unit := do
   match evalExpr 100 ⟨[], .undef, none⟩ guardExpr state with
   | .ok (.bool true) _ => pure ()
   | _ => throw (IO.userError "unreplaced Symbol did not settle its typeof guard")
-  let replaced : HostPremises := { refs := [(.binding "Symbol", .identity "intrinsic.Symbol"), (symbol, .number 0)] }
+  let replaced : HostPremises := { refs := [(.binding "Symbol", .identity "%Symbol%"), (symbol, .number 0)] }
   match evalExpr 100 ⟨[], .undef, none⟩ (.unary .typeof StableIntrinsic.unreplacedSymbol.readExpr)
       (initialState (replaced.specialize World.probe) 0 []) with
   | .ok (.str t) _ => require (t == "number") "typeof ignored the replacement value"
@@ -189,7 +189,7 @@ def main : IO Unit := do
     "same typeof observation" "conflicting host identity types"
   refuses (given.add (.observations "other" { typeofBindings := [("Proxy", "undefined")] }))
     "type of the value read from Proxy" "conflicting global types"
-  refuses (given.add (.observations "other" { typeofIdentities := [("intrinsic.Symbol.for", "object")] }))
+  refuses (given.add (.observations "other" { typeofIdentities := [("%Symbol.for%", "object")] }))
     "intrinsic type" "the host cannot reclassify an intrinsic"
   let some base := (({} : HostPromises).add .standardGlobals).toOption | throw (IO.userError "bundle refused")
   require (base.entries.map (fun (p, by_) => (p.id, by_)) ==

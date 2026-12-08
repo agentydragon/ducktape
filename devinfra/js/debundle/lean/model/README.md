@@ -36,7 +36,7 @@ for `model:error_realm_differential_test` and
 | Opaque statements and function bodies                             | [`opaque_cases.mjs`](opaque_cases.mjs): binding/property access, callbacks, explicit throws, allocation, construction, engine-error propagation                                                                                                                        | Opaque parameter destructuring calls a captured model function, returning normally or throwing into a model catch.                                   |
 | Opaque closures                                                   | `opaque_cases.mjs`: constructor closure                                                                                                                                                                                                                                | A closure captures an uninitialized binding, crosses an independent declaration, and is invoked after initialization. Both callback endings execute. |
 
-The intrinsic `Symbol` (host identity `intrinsic.Symbol`) gives its modeled well-known members
+The intrinsic `Symbol` (host identity `%Symbol%`) gives its modeled well-known members
 without a host observation: ECMA-262 makes each a non-writable, non-configurable data property.
 Older realms lack explicit resource management's `Symbol.dispose` and `Symbol.asyncDispose`, so the
 host answers for those two. Node 22 has its own `nodejs.dispose` and `nodejs.asyncDispose`
@@ -45,7 +45,7 @@ recording, takes members this way; `browser-page` still observes `Symbol.<member
 reference (`Prim.wellKnownSymbol`).
 
 `Symbol.for` and `Symbol.keyFor` are writable members, so their reads are host observations
-(`intrinsic.Symbol.for`, `intrinsic.Symbol.keyFor`); the Node recording confirms them as
+(`%Symbol.for%`, `%Symbol.keyFor%`); the Node recording confirms them as
 `forRegistry` and `keyForRegistry`. Calls of those intrinsics follow ECMA-262. A registered symbol
 is a function of its string key (`Val.registeredSymbol`), because the GlobalSymbolRegistry is
 shared by every module and never drops an entry. A key that needs user code to become a string,
