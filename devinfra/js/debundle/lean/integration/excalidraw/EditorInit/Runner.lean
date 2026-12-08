@@ -133,7 +133,7 @@ def run (origin : String) (deployment : Deployment) (path : System.FilePath)
   let some name := path.fileName | throw (IO.userError "expected an entry module path")
   let parsed ← loadModule path work true
   let entry ← IO.ofExcept (GraphModule.fromAST name parsed.program parsed.writtenImports)
-  let files ← discover entry (← IO.ofExcept entry.dependencies) (path.parent.getD ".") work false [] []
+  let files ← discover entry (← IO.ofExcept entry.dependencies) (path.parent.getD ".") work false []
     (HostPromise.importMetaAbsentKeys promises)
   let state ← IO.ofExcept (GraphState.init promises name files)
   if let some slot := registrationSlot then return ← Registration.probe origin slot state

@@ -9,10 +9,9 @@ namespace EsmSplit.Approaches.Operations
 from the parsed modules. A shared dependency or cycle never causes a reread.
 The frontend parses the next layer while this one decodes; a decoding refusal
 stops it. With `standIns`, a dependency that no operation names as its source
-is summarized and uses a stand-in, with concrete rows for a recognized field helper. The frontend refuses a
-module whose bytes differ from its SHA-256 in `digests`. -/
+is summarized and uses a stand-in, with concrete rows for a recognized field helper. -/
 def discover (entry : GraphModule) (deps : List String) (root work : System.FilePath)
-    (standIns : Bool) (sources : List String) (digests : List (String × String)) (absentKeys : List String)
+    (standIns : Bool) (sources absentKeys : List String)
     (emptyMap := false) (collectConstructorOffsets := false) :
     IO GraphInput := do
   let mut result : GraphInput := { absentKeys, emptyMap }
@@ -28,7 +27,7 @@ def discover (entry : GraphModule) (deps : List String) (root work : System.File
         if standIns && !sources.contains name then summarized := summarized.push name
         else names := names.push name
     let reading ← if names.isEmpty then pure none
-      else some <$> startReadModules root work names digests collectConstructorOffsets
+      else some <$> startReadModules root work names collectConstructorOffsets
     let summarizing ← if summarized.isEmpty then pure none
       else some <$> startSummarizeModules root work summarized
     let cancel := do
