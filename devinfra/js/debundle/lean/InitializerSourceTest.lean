@@ -10,6 +10,9 @@ private def exercise : Except String Unit := do
   let source := "/* 😀 */ var a = 1, item /* = */ = make((x) => /* exact */ x, 2), b = 3;"
   let #[_, original, _] ← units source | throw "expected three declarators"
   let (callerText, providerText) ← render (← ESTree.OutputCheck.original source []) original "makeItem"
+  for invalid in ["default", "item", "call(); extra"] do
+    if (render (← ESTree.OutputCheck.original source []) original invalid).isOk then
+      throw s!"accepted invalid helper name {invalid}"
   let callerModule := "import {makeItem} from './owner.mjs'; " ++ callerText
   let #[_, caller] ← units callerModule | throw "expected import and caller"
   let verify (caller : ESTree.TopLevel) (providerText : String) := do

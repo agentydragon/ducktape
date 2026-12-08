@@ -1,4 +1,5 @@
 import EsmSplit.ESTree.OutputCheck
+import EsmSplit.ESTreeEmit
 import NativeJs.Lexer
 
 /-! Source realization for a same-site initializer call. The linker must separately
@@ -43,7 +44,9 @@ RHS after the lexed assignment token keeps parentheses, comments, and callable
 text even for one declarator of a comma-separated declaration. The module
 planner supplies a fresh helper name and owns the import and export lists. -/
 def render (source : OutputCheck.Original) (original : TopLevel) (helper : String) : Except String (String × String) := do
+  unless EsmSplit.ESTreeEmit.printableBinding helper do throw "invalid initializer helper name"
   let (kind, name, v, rhs) ← readDeclaration original
+  if helper == name.name then throw "initializer helper shadows its destination"
   unless rhs matches .call .. do throw "expected a call initializer"
   let some span := v.span | throw "missing declarator source range"
   let text ← source.renderSlice span (.declarator v)

@@ -238,6 +238,7 @@ lean_library(
     name = "estree_initializer_source",
     srcs = ["EsmSplit/ESTree/InitializerSource.lean"],
     deps = [
+        ":estree_emit",
         ":estree_output_check",
         "//devinfra/js/debundle/lean/native_js:lexer",
     ],
