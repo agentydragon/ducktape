@@ -704,6 +704,7 @@ lean_library(
 lean_library(
     name = "corejs_binding_moves",
     srcs = ["EsmSplit/CoreJS/BindingMoves.lean"],
+    module_system = True,
     deps = [
         ":corejs_binding_certificate",
         ":corejs_binding_footprint",
