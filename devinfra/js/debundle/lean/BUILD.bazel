@@ -2629,6 +2629,7 @@ lean_proof_test(
 lean_library(
     name = "local_export_unit",
     srcs = ["EsmSplit/LocalExportUnit.lean"],
+    module_system = True,
     deps = [":bundle"],
 )
 
