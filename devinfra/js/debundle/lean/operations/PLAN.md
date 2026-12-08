@@ -48,9 +48,15 @@ checks a live zero-parameter arrow with the same body and captured cells. The
 the real links, the private arrow's declaration, the original initializer site,
 and every other statement in schedule order. Erasing the helper's private row
 from each non-fuel candidate outcome gives the full source outcome. The row
-must be reserved in both linked states and empty in the source. To publish this extraction, carry the projected guarantee through
-the graph operation and authenticate the emitted wrapper and call. An appended
-region also needs a padding proof for the source evaluation.
+must be reserved in both linked states and empty in the source. The
+[terminal composition theorem](../EsmSplit/CoreJS/TerminalInitializer.lean)
+combines this check with a preceding layout on the same linked program. It
+compares the complete source state with the candidate state after erasure on
+success. Uncaught throws retain their raw host observations, and a preceding
+up-to-stop or all-outcomes proof also retains the host view at a stop. To
+publish this extraction, carry the terminal guarantee through the graph
+operation and authenticate the emitted wrapper and call. An appended region
+also needs a padding proof for the source evaluation.
 
 Goal from the [contract](../SPEC.md#target), not met yet: evidence that ties a split to the deployment, not just to equal initialization runs. Evidence (supplied by the caller or derived by the CLI) should describe:
 

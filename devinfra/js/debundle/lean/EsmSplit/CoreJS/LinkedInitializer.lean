@@ -294,6 +294,9 @@ structure CheckedInitializer (source candidate : Program) (originalModules : Lis
   originalExports : PreservesOriginalExports source candidate originalModules
   sourceRowEmpty : ∀ w display fuel,
     (runProgram w display fuel source).put q #[] #[] = runProgram w display fuel source
+  /-- The source cannot hand out, throw, or reach the reserved helper row. -/
+  sourceAccessible : ∀ w display fuel,
+    (runProgram w display fuel source).Accessible [] (Outside q) (fun _ => True)
   ends : ∀ w display r, Ends w display source r ↔ EndsWithoutRow w display candidate q r
 
 private def moduleExportsMatch (before after : List (Module × Env)) (name : String) : Bool :=
@@ -356,10 +359,43 @@ def checkLinkedInitializer? {source candidate : Program}
               congrArg (linkState w display) sourceEmpty
             exact (frameUnits nonzero fuel _ safeSource _ (Access.linkState access) #[] #[]).1.symm.trans
               (congrArg (runUnits fuel (unitsOf pair.before.linked)) empty)
+          have kept : KeptPivot pair.before.ready (unitsOf pair.before.linked) [] provider.focus
+              (Outside q) := by
+            refine ⟨access, ?_, ?_, ?_⟩
+            · intro node outside
+              simpa only [provider.identified, q] using (unprotected_away q _).region node outside
+            · intro i
+              exact (Ne.symm nonzero : 0 ≠ q)
+            · intro unit mem
+              obtain ⟨notInRow, captures⟩ := safeSource unit (by simpa using mem)
+              refine ⟨?_, ?_, captures⟩
+              · intro equal
+                exact notInRow (by rw [equal, provider.identified])
+              · intro a region
+                have outside : a.region ≠ q := by rw [region]; exact notInRow
+                exact ⟨outside, outside, fun h => h⟩
+          have sourceAccessible (w : World) (display : Display) (fuel : Nat) :
+              (runProgram w display fuel source).Accessible [] (Outside q) (fun _ => True) := by
+            rw [run_after_link fuel (pair.before.forWorld w display)]
+            let units := unitsOf pair.before.linked
+            let ready := linkState w display pair.before.ready
+            change (runUnits fuel units ready).Accessible [] (Outside q) (fun _ => True)
+            have frame := kept.forWorld w display
+            have mem : ∀ u ∈ units, u ∈ unitsOf pair.before.linked ++ [] := by simp [units]
+            cases result : runUnits fuel units ready with
+            | ok v t =>
+              cases v
+              exact ⟨trivial, (frame.prefix units mem ready t frame.access result).1⟩
+            | throw v t =>
+              obtain ⟨access', v'⟩ := frame.throw units mem ready t v frame.access result
+              exact ⟨v', access'⟩
+            | unknown why t => exact frame.stop units mem ready t why frame.access result
+            | fuel | violated => trivial
           return ⟨{
             sameEntryExports := pair.sameExports sameExports
             originalExports := exports
             sourceRowEmpty := sourceErased
+            sourceAccessible := sourceAccessible
             ends := by
               intro w display r
               simp only [Ends, EndsWithoutRow, run_after_link _ (pair.before.forWorld w display),

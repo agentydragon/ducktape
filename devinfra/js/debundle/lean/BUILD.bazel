@@ -1224,6 +1224,26 @@ executable_test(
 )
 
 lean_library(
+    name = "corejs_terminal_initializer",
+    srcs = ["EsmSplit/CoreJS/TerminalInitializer.lean"],
+    deps = [
+        ":corejs_linked_initializer",
+        ":corejs_throw_equivalent",
+    ],
+)
+
+lean_proof_test(
+    name = "terminal_initializer_axioms_test",
+    modules = ["EsmSplit.CoreJS.TerminalInitializer"],
+    required_theorems = [
+        "CoreJS.InitializerCallBody.CheckedInitializer.compose",
+        "CoreJS.InitializerCallBody.CheckedInitializer.stops",
+        "CoreJS.InitializerCallBody.CheckedInitializer.throws",
+    ],
+    deps = [":corejs_terminal_initializer"],
+)
+
+lean_library(
     name = "corejs_class_binding_access",
     srcs = ["EsmSplit/CoreJS/ClassBindingAccess.lean"],
     deps = [
