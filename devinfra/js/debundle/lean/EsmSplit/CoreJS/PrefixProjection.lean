@@ -1201,10 +1201,8 @@ private theorem localRecord_created {id : Nat} {env : Env} {s t : State w} {c : 
       obtain ⟨value, descriptor, evaluated⟩ := fields k e (lookup_mem found)
       simpa only [evaluated.literal lit] using descriptor
 
-private def ClassBindingAt (base : Option Addr) (s : State w) : Prop :=
-  match base with
-  | none => True
-  | some c => ClassBinding c s
+private def ClassBindingsAt (bases : List Addr) (s : State w) : Prop :=
+  ∀ c ∈ bases, ClassBinding c s
 
 /-- The watched record can have incoming pointers from excluded regions.
 Only the regions reachable by an executing unit need a frame. -/
@@ -1212,12 +1210,13 @@ private inductive Watch where
   | off
   | pending (cell : Addr) (binding : Binding)
   | record (cell : Addr) (fields : List (String × Expr)) (primitives : ∀ f ∈ fields, f.2.literalValue?.isSome)
-      (base : Option Addr)
+      (bases : List Addr)
 
 private def Watch.Holds (allowed : Nat → Bool) (s : State w) : Watch → Prop
   | .off => True
   | .pending c b => Access [] (fun node => allowed node.addr.region = true) s ∧ s.cellAt c = some b
-  | .record c fs _ base => Access [] (fun node => allowed node.addr.region = true) s ∧ LocalRecord c fs s ∧ ClassBindingAt base s
+  | .record c fs _ bases =>
+    Access [] (fun node => allowed node.addr.region = true) s ∧ LocalRecord c fs s ∧ ClassBindingsAt bases s
 
 open LinkedBehavior in
 private def watchRows? (allowed : Nat → Bool) (r : Nat) (u : PreparedUnit) :
@@ -1283,43 +1282,61 @@ private def WatchStep.off : WatchStep p allowed watch u := ⟨.off, fun _ _ _ _ 
 
 /-- Record the constructor in the reached heap when its binding and object are in an excluded region. -/
 private def rememberClass (p : Facts) (allowed : Nat → Bool) (u : LinkedUnit) :
-    (base : Option Addr) × PLift (∀ {w} n (s t : State w) f, Holds p s →
-      runUnit n u.env u.id u.stmt s = .ok f t → ClassBindingAt base t) := Id.run do
+    (bases : List Addr) × PLift (∀ {w} n (s t : State w) f, Holds p s →
+      runUnit n u.env u.id u.stmt s = .ok f t → ClassBindingsAt bases t) := Id.run do
   match hu : u with
   | ⟨id, .decl .let_ x (.cls name self ctor members), env⟩ =>
     if suitable : heritageMembers members = true ∧ ctor.kind = .classCtor ∧
         (Expr.cls name self ctor members).allocOnly = true then
       if let some ⟨c, ⟨bound⟩⟩ := found? (env.vars.lookup x) then
         if watched : p.live c = true ∧ c.region = id + 1 ∧ allowed c.region = false then
-          return ⟨some c, ⟨by
-            intro w n s t f known run
+          return ⟨[c], ⟨by
+            intro w n s t f known run a member
+            have same := List.mem_singleton.mp member
+            subst a
             exact classBinding_origin suitable.1 suitable.2.1 bound watched.2.1 suitable.2.2 (known.live c watched.1)
               (by simpa only [hu, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] using run)⟩⟩
   | _ => pure ()
-  return ⟨none, ⟨fun _ _ _ _ _ _ => trivial⟩⟩
+  return ⟨[], ⟨fun _ _ _ _ _ _ _ member => nomatch member⟩⟩
 
-/-- Keep one constructor fact through the same checked steps that protect
-the record. If this step may replace the constructor's region, use only a
-fact established by the step itself. -/
-private def keepClass (p : Facts) (allowed : Nat → Bool) (base : Option Addr) (u : LinkedBehavior.PreparedUnit) :
-    (after : Option Addr) × PLift (∀ {w} n (s t : State w) f,
+/-- Drop constructor facts whose binding and heap rows cannot be framed. -/
+private def keepClasses (allowed : Nat → Bool) (u : LinkedBehavior.PreparedUnit) (bases : List Addr) :
+    (after : List Addr) × PLift (∀ {w} n (s t : State w) f,
       Access [] (fun node => allowed node.addr.region = true) s →
-      ClassBindingAt base s → Holds p s →
-      runUnit n u.unit.env u.unit.id u.unit.stmt s = .ok f t → ClassBindingAt after t) := Id.run do
-  match known : base with
-  | some c =>
-    if let some ⟨frame⟩ := watchRows? allowed c.region u then
-      return ⟨some c, ⟨by
-        intro w n s t f access before _ run
-        obtain ⟨_, heap, cells⟩ := frame n s t f access run
-        have binding : ClassBinding c s := by simpa only [known, ClassBindingAt] using before
-        exact binding.transfer heap cells⟩⟩
-  | none => pure ()
-  let ⟨after, ⟨origin⟩⟩ := rememberClass p allowed u.unit
-  return ⟨after, ⟨fun n s t f _ _ facts run => origin n s t f facts run⟩⟩
+      ClassBindingsAt bases s →
+      runUnit n u.unit.env u.unit.id u.unit.stmt s = .ok f t → ClassBindingsAt after t) :=
+  match bases with
+  | [] => ⟨[], ⟨fun _ _ _ _ _ _ _ _ member => nomatch member⟩⟩
+  | c :: rest =>
+    let ⟨kept, ⟨keep⟩⟩ := keepClasses allowed u rest
+    match watchRows? allowed c.region u with
+    | none => ⟨kept, ⟨fun n s t f access before run =>
+        keep n s t f access (fun a mem => before a (List.mem_cons_of_mem _ mem)) run⟩⟩
+    | some ⟨frame⟩ => ⟨c :: kept, ⟨by
+        intro w n s t f access before run a member
+        rcases List.mem_cons.mp member with same | mem
+        · subst a
+          obtain ⟨_, heap, cells⟩ := frame n s t f access run
+          exact (before c (List.mem_cons_self)).transfer heap cells
+        · exact keep n s t f access (fun a h => before a (List.mem_cons_of_mem _ h)) run a mem⟩⟩
+
+/-- A recent constructor can be a parent even when an earlier one is still live. -/
+private def updateClasses (limit : Nat) (p : Facts) (allowed : Nat → Bool) (bases : List Addr)
+    (u : LinkedBehavior.PreparedUnit) :
+    (after : List Addr) × PLift (∀ {w} n (s t : State w) f,
+      Access [] (fun node => allowed node.addr.region = true) s →
+      ClassBindingsAt bases s → Holds p s →
+      runUnit n u.unit.env u.unit.id u.unit.stmt s = .ok f t → ClassBindingsAt after t) :=
+  let ⟨old, ⟨keep⟩⟩ := keepClasses allowed u bases
+  let ⟨fresh, ⟨origin⟩⟩ := rememberClass p allowed u.unit
+  ⟨(fresh ++ old).take limit, ⟨by
+    intro w n s t f access before known run a member
+    rcases List.mem_append.mp (List.mem_of_mem_take member) with mem | mem
+    · exact origin n s t f known run a mem
+    · exact keep n s t f access before run a mem⟩⟩
 
 open LinkedBehavior in
-private def watchStep (p : Facts) (allowed : Nat → Bool) (watch : Watch) (u : PreparedUnit) :
+private def watchStep (limit : Nat) (p : Facts) (allowed : Nat → Bool) (watch : Watch) (u : PreparedUnit) :
     WatchStep p allowed watch u.unit := Id.run do
   match hwatch : watch with
   | .off => return .off
@@ -1337,21 +1354,21 @@ private def watchStep (p : Facts) (allowed : Nat → Bool) (watch : Watch) (u : 
           if let some ⟨fs, ⟨eq⟩⟩ := staticRecord? props then
             if valid : (fs.map Prod.fst).Nodup ∧ fs.all (fun p => p.2.literalValue?.isSome) ∧
                 allocOnlyProps props ∧ env.vars.lookup name = some c then
-              return ⟨.record c fs (List.all_eq_true.mp valid.2.1) none, by
+              return ⟨.record c fs (List.all_eq_true.mp valid.2.1) [], by
                 intro w n s t f h _ run
                 rw [hwatch] at h
                 have closed := owns.accessIn h.1 (fun node good equal => by
                   rw [equal, owner.1, owner.2] at good
                   contradiction) run
-                refine ⟨closed, ?_, trivial⟩
+                refine ⟨closed, ?_, fun _ member => nomatch member⟩
                 refine localRecord_created (n := n) (f := f) (kind := kind) (s := s) fs valid.1 (eq ▸ valid.2.2.1)
                   valid.2.2.2 (by simpa [unitEq, LinkedUnit.id] using owner.1) h.2 ?_
                 simpa [unitEq, eq, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] using run⟩
         | _ => pure ()
     return .off
-  | .record c fs primitives base =>
+  | .record c fs primitives bases =>
     if let some ⟨keep⟩ := watchRows? allowed c.region u then
-      let ⟨remembered, ⟨origin⟩⟩ := keepClass p allowed base u
+      let ⟨remembered, ⟨origin⟩⟩ := updateClasses limit p allowed bases u
       return ⟨.record c fs primitives remembered, by
         intro w n s t f h known run
         rw [hwatch] at h
@@ -1363,7 +1380,7 @@ private def watchStep (p : Facts) (allowed : Nat → Bool) (watch : Watch) (u : 
         let reduced : LinkedUnit := (id, .decl kind name (.new (.prim (.globalRef globalName) []) cooked.elems), env)
         let prepared := PreparedUnit.ofUnit reduced
         if let some ⟨keep⟩ := watchRows? allowed c.region prepared then
-          let ⟨remembered, ⟨origin⟩⟩ := keepClass p allowed base prepared
+          let ⟨remembered, ⟨origin⟩⟩ := updateClasses limit p allowed bases prepared
           return ⟨.record c fs primitives remembered, by
             intro w n s t f h facts run
             rw [hwatch] at h
@@ -1378,27 +1395,30 @@ private def watchStep (p : Facts) (allowed : Nat → Bool) (watch : Watch) (u : 
             obtain ⟨closed, heap, cells⟩ := keep n s t f h.1 cookedRun
             exact ⟨closed, h.2.1.transfer heap cells, origin n s t f h.1 h.2.2 facts cookedRun⟩⟩
     | ⟨id, .decl .let_ dest (.derived name self (.var parent) members ctor), env⟩ =>
-      match baseEq : base with
+      match parentBinding : env.vars.lookup parent with
       | some cell =>
-        if valid : env.vars.lookup parent = some cell ∧ parent ≠ name.spelling ∧
+        if valid : cell ∈ bases ∧ parent ≠ name.spelling ∧
             plainClassMembers members = true ∧ LinkedBehavior.inRegion (id + 1) env dest = true ∧
             allowed (id + 1) = false ∧ c.region ≠ id + 1 ∧ cell.region ≠ id + 1 then
-          return ⟨.record c fs primitives (some cell), by
+          let remaining := bases.filter (fun a => a.region != id + 1)
+          return ⟨.record c fs primitives remaining, by
             intro w n s t f h _ run
             rw [hwatch] at h
-            have baseFact : ClassBinding cell s := by
-              simpa only [baseEq, ClassBindingAt] using h.2.2
+            have baseFact := h.2.2 cell valid.1
             have raw : runUnit n env id (.decl .let_ dest (.derived name self (.var parent) members ctor)) s = .ok f t := by
               simpa only [unitEq, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] using run
             obtain ⟨action, frame, ran⟩ :=
-              derivedHeritageLocal valid.2.1 valid.1 baseFact valid.2.2.1
+              derivedHeritageLocal valid.2.1 parentBinding baseFact valid.2.2.1
                 (fun _ => inRegion_owns valid.2.2.2.1) raw
             have rows := localRowsIn frame h.1 (fun node safe eq => by
               rw [eq, valid.2.2.2.2.1] at safe
               contradiction) ran
             obtain ⟨heap, cells⟩ := rows.2 c.region valid.2.2.2.2.2.1
-            obtain ⟨baseHeap, baseCells⟩ := rows.2 cell.region valid.2.2.2.2.2.2
-            exact ⟨rows.1, h.2.1.transfer heap cells, baseFact.transfer baseHeap baseCells⟩⟩
+            refine ⟨rows.1, h.2.1.transfer heap cells, ?_⟩
+            intro a mem
+            have kept := List.mem_filter.mp mem
+            obtain ⟨hheap, hcells⟩ := rows.2 a.region (by simpa using kept.2)
+            exact (h.2.2 a kept.1).transfer hheap hcells⟩
       | none => pure ()
     | _ => pure ()
     return .off
@@ -1493,7 +1513,7 @@ private def normalize (allowed : Nat → Bool) (watch : Watch) (bounded : Bool) 
       { inferred with stmt := u.stmt, same := fun _ _ _ _ => rfl }
       else inferred
     let watched : LinkedUnit := (u.id, inferred.stmt, u.env)
-    let region := watchStep p allowed watch (PreparedUnit.ofUnit watched)
+    let region := watchStep limit p allowed watch (PreparedUnit.ofUnit watched)
     let ⟨next, ⟨restore⟩⟩ := restoreWatch limit allowed region.after p a.after
     let ⟨tail, tailBound, ⟨ih⟩⟩ := normalize allowed region.after bounded limit recordPivots keepOriginal next rest
     ⟨(u.id, a.stmt, u.env) :: tail, max firstBound tailBound,

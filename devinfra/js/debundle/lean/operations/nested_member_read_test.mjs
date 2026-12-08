@@ -301,6 +301,36 @@ test("subclasses can read the base class's own prototype across calls isolated f
   assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);
 });
 
+const fieldReaderClass = "class FieldReader { value = table.second; }";
+
+test("retain both parent constructors when one has a deferred instance field", () => {
+  const source = `${flatTable} ${readerClass} ${fieldReaderClass}
+    report(0); class Child extends FieldReader {}
+    class OtherChild extends Reader {}
+    report(1); ${readRows}
+    const values = [new Child().value, new OtherChild().read()];
+    export { values };`;
+  const { entry, operation, out } = stageMove(source, [0, 7]);
+  assert.equal(run([entry, operation, out], 0).status, "accepted");
+  const original = observeModule(entry, host);
+  assert.deepEqual(original, {
+    output: "[0]\n[1]\n",
+    exports: { rows: [["one"], ["two"]], values: ["two", "two"] },
+  });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);
+});
+
+test("refuse to move a read across an eager static field write", () => {
+  const source = `${flatTable}
+    class Reader { static value = (table.second = "changed"); }
+    class Child extends Reader {}
+    report(0); ${readRows} export { Child };`;
+  const { entry, operation, out } = stageMove(source, [0, 4]);
+  assert.deepEqual(observeModule(entry, host), { output: "[0]\n", exports: { rows: [["one"], ["changed"]] } });
+  assert.equal(run([entry, operation, out], 1).status, "rejected");
+  assert.equal(existsSync(out), false);
+});
+
 test("heritage cannot reuse a constructor fact after the binding is replaced", () => {
   const source = `${flatTable} ${readerClass}
     Reader = new Proxy(Reader, { get(target, key) {
