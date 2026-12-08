@@ -20,6 +20,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
 	"github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/sethvargo/go-retry"
+	"golang.org/x/sys/unix"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -90,6 +91,31 @@ type Shell struct {
 	Path string `json:"path"`
 }
 
+func (s Shell) validate() error {
+	if !filepath.IsAbs(s.Path) || (s.Name != "bash" && s.Name != "sh" && s.Name != "zsh") {
+		return errors.New("executor shell requires a supported name and absolute path")
+	}
+	return nil
+}
+
+// ValidateExecutable verifies a configured shell from the executor's filesystem and identity.
+func (s Shell) ValidateExecutable() error {
+	if err := s.validate(); err != nil {
+		return err
+	}
+	info, err := os.Stat(s.Path)
+	if err != nil {
+		return fmt.Errorf("executor shell: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("executor shell %q is not a regular file", s.Path)
+	}
+	if err := unix.Faccessat(unix.AT_FDCWD, s.Path, unix.X_OK, unix.AT_EACCESS); err != nil {
+		return fmt.Errorf("executor shell %q is not executable: %w", s.Path, err)
+	}
+	return nil
+}
+
 // Config describes the executor's process owner separately from command placement.
 type Config struct {
 	Shell            *Shell
@@ -105,8 +131,10 @@ type Config struct {
 }
 
 func (c Config) Validate(harnessLauncher *supervision.SystemdLauncher) error {
-	if c.Shell != nil && (!filepath.IsAbs(c.Shell.Path) || (c.Shell.Name != "bash" && c.Shell.Name != "sh" && c.Shell.Name != "zsh")) {
-		return errors.New("executor shell requires a supported name and absolute path")
+	if c.Shell != nil {
+		if err := c.Shell.validate(); err != nil {
+			return err
+		}
 	}
 	if c.Placement != PlacementDirect && c.Placement != PlacementSystemd {
 		return errors.New("unknown command placement")

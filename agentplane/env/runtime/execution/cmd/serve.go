@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 
@@ -72,9 +71,21 @@ func runServer(args []string) int {
 			return 64
 		}
 	}
-	if !filepath.IsAbs(*shellPath) || (*shellName != "bash" && *shellName != "sh" && *shellName != "zsh") {
-		fmt.Fprintln(os.Stderr, "invalid executor shell name or path")
+	shellFlags := 0
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "shell-name" || f.Name == "shell-path" {
+			shellFlags++
+		}
+	})
+	if shellFlags == 1 {
+		fmt.Fprintln(os.Stderr, "executor shell name and path must be supplied together")
 		return 64
+	}
+	if shellFlags > 0 {
+		if err := (backend.Shell{Name: *shellName, Path: *shellPath}).ValidateExecutable(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 64
+		}
 	}
 	limits, err := settings.Parse(*limitsJSON)
 	if err != nil {
@@ -103,11 +114,9 @@ func runServer(args []string) int {
 	healthService.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
 	healthpb.RegisterHealthServer(rpc, healthService)
 	shim := codexshim.Handler{Server: core, Limits: limits.Codex}
-	flags.Visit(func(f *flag.Flag) {
-		if f.Name == "shell-name" || f.Name == "shell-path" {
-			shim.ShellName, shim.ShellPath = *shellName, *shellPath
-		}
-	})
+	if shellFlags > 0 {
+		shim.ShellName, shim.ShellPath = *shellName, *shellPath
+	}
 	web := &http.Server{Handler: h2c.NewHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.ProtoMajor == 2 && strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc") {
 			rpc.ServeHTTP(w, r)

@@ -243,6 +243,16 @@ func (config *ExecutorConfiguration) resolve(vm *SystemdEnvironmentConfiguration
 	if config == nil {
 		return nil, nil
 	}
+	implementation, err := backend.ResolveImplementation(config.Implementation)
+	if err != nil {
+		return nil, err
+	}
+	if implementation == backend.ImplementationNative && config.Shell == nil {
+		return nil, errors.New("executor shell is required for the native implementation")
+	}
+	if implementation == backend.ImplementationCodex && config.Shell != nil {
+		return nil, errors.New("executor shell is configurable only for the native implementation")
+	}
 	out := &backend.Config{
 		URL: config.URL, Owner: config.Owner.Kind, Implementation: config.Implementation, Placement: config.Placement, Shell: config.Shell,
 	}

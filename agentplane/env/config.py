@@ -287,6 +287,10 @@ class Executor(_RuntimeConfigModel):
 
     @model_validator(mode="after")
     def valid_execution(self) -> Self:
+        if self.implementation == "native" and self.shell is None:
+            raise ValueError("executor shell is required for the native implementation")
+        if self.implementation == "codex" and self.shell is not None:
+            raise ValueError("executor shell is configurable only for the native implementation")
         if self.implementation == "codex" and self.limits is not None:
             raise ValueError("execution limits require the native implementation")
         if self.placement == "systemd":

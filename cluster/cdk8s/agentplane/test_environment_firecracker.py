@@ -62,6 +62,7 @@ def test_firecracker_preserves_host_guest_isolation(
     guest_volume = one(volume for volume in pod["volumes"] if volume["name"] == "guest-config")
     assert guest_volume["configMap"]["name"] == firecracker.configuration.name
     assert runtime["environment"]["block_devices"] == ["/dev/vdd"]
+    assert runtime["environment"]["executor"]["shell"] == {"name": "bash", "path": "/run/current-system/sw/bin/bash"}
     policy = one(child for child in firecracker.node.find_all() if isinstance(child, NetworkPolicy))
     ingress = one(policy.to_json()["spec"]["ingress"])
     assert set(ingress["fromEntities"]) == {"kube-apiserver", "host"}

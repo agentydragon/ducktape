@@ -109,6 +109,7 @@ def test_runner_pod_gives_codex_a_private_executor_with_shared_paths(
     config = _runner_configuration(staging_manifests, pod)
     assert config["environment"]["supervision"] == "pid1"
     assert config["environment"]["executor"]["implementation"] == "native"
+    assert config["environment"]["executor"]["shell"] == {"name": "bash", "path": "/bin/bash"}
     assert config["environment"]["executor"]["placement"] == "direct"
     assert config["environment"]["executor"]["owner"]["kind"] == "companion"
     assert executor["command"] == ["/run/agentplane/environment/bin/agentplane-execution-service"]
