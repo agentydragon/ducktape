@@ -6,7 +6,6 @@ import { create, fromJson } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 
 import {
-  ActionState,
   ExecutionProfileSchema,
   ExecutionProfileMode,
   Verdict as ProtoVerdict,
