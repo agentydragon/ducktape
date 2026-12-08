@@ -109,6 +109,7 @@ lean_library(
 lean_library(
     name = "split",
     srcs = ["EsmSplit/Split.lean"],
+    module_system = True,
     visibility = [
         "//devinfra/js/debundle/lean/mutants:__subpackages__",
         "//devinfra/js/debundle/lean/x/corejs_research:__pkg__",
@@ -137,6 +138,7 @@ lean_library(
 lean_library(
     name = "plan_glue",
     srcs = ["EsmSplit/PlanGlue.lean"],
+    module_system = True,
     deps = [":split"],
 )
 

@@ -1,4 +1,8 @@
-import EsmSplit.Fast
+module
+
+public import EsmSplit.Fast
+
+@[expose] public section
 
 /-!
 # The splitter (untrusted)
@@ -90,7 +94,7 @@ def nest (seq : List ModName) (need : Std.TreeMap Nat Nat) :
 def Spec.moduleOf (S : Spec) (B : Bundle) (i : Nat) : Option ModName :=
   (S.modules.find? fun (_, sels) => sels.any (·.claims B i)).map (·.1)
 
-private def Spec.pickedWithIndex (S : Spec) (decl : Std.TreeMap Name (List Nat)) (unitCount : Nat) :
+def Spec.pickedWithIndex (S : Spec) (decl : Std.TreeMap Name (List Nat)) (unitCount : Nat) :
     List (ModName × List Nat) :=
   S.modules.map fun (m, sels) =>
     (m, ((sels.flatMap (·.picks decl unitCount)).foldl (·.insert ·) (∅ : Std.TreeSet Nat)).toList)
@@ -194,3 +198,5 @@ def mkPlan (B : Bundle) (S : Spec) : Plan :=
   (mkPlanWithImports B S).1
 
 end EsmSplit
+
+end
