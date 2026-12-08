@@ -568,8 +568,8 @@ theorem Mono.fields_succ (env : Env) (a : Addr) (fs : List (PropertyKey × Expr)
 theorem Mono.call_succ (callee this : Val) (args : List Val) :
     (callFn (n + 1) callee this args : M W _) ⊑ callFn (m + 1) callee this args := by
   have regular (callee : Val) :
-      (dispatchCall (fun run => run) (runLocalCall (execStmts n)) (converse n) callee this args : M W Val) ⊑
-        dispatchCall (fun run => run) (runLocalCall (execStmts m)) (converse m) callee this args := by
+      (dispatchCall (fun run => run) (runLocalCall (execStmts n)) (CoreJS.converse n) callee this args : M W Val) ⊑
+        dispatchCall (fun run => run) (runLocalCall (execStmts m)) (CoreJS.converse m) callee this args := by
     unfold dispatchCall dispatchCallWithDeferred runLocalCall hostInvoke
     mono ih
     apply AsyncPrefix.invokeBody_le
