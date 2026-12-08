@@ -832,6 +832,7 @@ lean_library(
 lean_library(
     name = "corejs_string_code_units",
     srcs = ["EsmSplit/CoreJS/StringCodeUnits.lean"],
+    module_system = True,
     deps = [":corejs_value"],
 )
 
@@ -2012,12 +2013,14 @@ lean_library(
 lean_library(
     name = "corejs_message_channels",
     srcs = ["EsmSplit/CoreJS/MessageChannels.lean"],
+    module_system = True,
     deps = [":corejs_value"],
 )
 
 lean_library(
     name = "corejs_set_methods",
     srcs = ["EsmSplit/CoreJS/SetMethods.lean"],
+    module_system = True,
     deps = [":corejs_value"],
 )
 
@@ -2036,18 +2039,21 @@ lean_library(
 lean_library(
     name = "corejs_own_enumeration",
     srcs = ["EsmSplit/CoreJS/OwnEnumeration.lean"],
+    module_system = True,
     deps = [":corejs_value"],
 )
 
 lean_library(
     name = "corejs_typed_arrays",
     srcs = ["EsmSplit/CoreJS/TypedArrays.lean"],
+    module_system = True,
     deps = [":corejs_value"],
 )
 
 lean_library(
     name = "corejs_object_assign",
     srcs = ["EsmSplit/CoreJS/ObjectAssign.lean"],
+    module_system = True,
     deps = [":corejs_value"],
 )
 
@@ -2060,6 +2066,7 @@ lean_library(
 lean_library(
     name = "corejs_detached_canvas_image",
     srcs = ["EsmSplit/CoreJS/DetachedCanvasImage.lean"],
+    module_system = True,
     deps = [":corejs_value"],
 )
 

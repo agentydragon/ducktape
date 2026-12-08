@@ -1,8 +1,12 @@
-import EsmSplit.CoreJS.Value
+module
+
+public import EsmSplit.CoreJS.Value
+
+@[expose] public section
 
 namespace CoreJS
 
-private def sliceBound (length : Nat) (arg : Primitive) : Except Abort Nat := do
+def sliceBound (length : Nat) (arg : Primitive) : Except Abort Nat := do
   let n ← toNumber arg.val
   if n.isInf then return if n < 0 then 0 else length
   let index := Num.truncInt n
@@ -26,3 +30,5 @@ def stringFromCharCode (args : List Primitive) : Except Abort JSString := do
   return JSString.ofUnits units
 
 end CoreJS
+
+end
