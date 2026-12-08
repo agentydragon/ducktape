@@ -152,7 +152,10 @@ _OPERATIONS_HOST_PROMISES = [
 ]
 
 exports_files(
-    ["fixtures/plus_promo_initializer.yaml"],
+    [
+        "fixtures/library_icon_initializer.yaml",
+        "fixtures/plus_promo_initializer.yaml",
+    ],
     visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
 )
 
@@ -160,7 +163,10 @@ lean_debundle(
     name = "operations_split",
     chunk_modules = _OPERATIONS_CHUNK_MODULES,
     entry_path = "main.js",
-    factor_initializers = ["fixtures/plus_promo_initializer.yaml"],
+    factor_initializers = [
+        "fixtures/plus_promo_initializer.yaml",
+        "fixtures/library_icon_initializer.yaml",
+    ],
     host_promises = _OPERATIONS_HOST_PROMISES,
     modules = _OPERATIONS_MODULES,
     modules_root = "spec/modules",

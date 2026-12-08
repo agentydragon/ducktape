@@ -1,0 +1,7 @@
+# Upstream owner: packages/excalidraw/components/icons.tsx (Excalidraw v0.18.1).
+chunk: editor
+owner: packages/excalidraw/components/icons
+helper: initializeLibraryIcon
+match: |
+  var LibraryIcon = AST_CONTAINS_STRING("M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0");
+binding: LibraryIcon

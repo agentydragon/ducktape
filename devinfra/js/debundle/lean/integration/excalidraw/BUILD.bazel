@@ -656,6 +656,7 @@ py_test(
     data = _EXCALIDRAW_BROWSER_DATA + [
         "operations_accepted_placements.json",
         ":editor_init_runner",
+        "//devinfra/js/debundle/excalidraw:fixtures/library_icon_initializer.yaml",
         "//devinfra/js/debundle/excalidraw:fixtures/plus_promo_initializer.yaml",
         "//devinfra/js/debundle/excalidraw:operations_report.json",
         "//devinfra/js/debundle/excalidraw:operations_split",
@@ -665,7 +666,7 @@ py_test(
         _EXCALIDRAW_OPERATIONS_ENV,
         EDITOR_INIT_RUNNER = "$(rlocationpath :editor_init_runner)",
         EXCALIDRAW_ACCEPTED_PLACEMENTS = "$(rlocationpath operations_accepted_placements.json)",
-        EXCALIDRAW_FACTOR_INITIALIZER = "$(rlocationpath //devinfra/js/debundle/excalidraw:fixtures/plus_promo_initializer.yaml)",
+        EXCALIDRAW_FACTOR_INITIALIZERS = "$(rlocationpath //devinfra/js/debundle/excalidraw:fixtures/plus_promo_initializer.yaml) $(rlocationpath //devinfra/js/debundle/excalidraw:fixtures/library_icon_initializer.yaml)",
         EXCALIDRAW_OPERATIONS_REPORT = "$(rlocationpath //devinfra/js/debundle/excalidraw:operations_report.json)",
         EXCALIDRAW_OPERATIONS_TREE = "$(rlocationpath //devinfra/js/debundle/excalidraw:operations_split)",
         EXCALIDRAW_STOCK_OPERATIONS_REPORT = "$(rlocationpath //devinfra/js/debundle/excalidraw:operations_stock_report.json)",
