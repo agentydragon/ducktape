@@ -130,26 +130,6 @@ The browser comparison covers the recorded effects through synchronous module re
 bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_operations_split_browser_smoke
 ```
 
-### Experimental same-site icon initializer
-
-Upstream defines `PlusPromoIcon` as a single `export const PlusPromoIcon = createIcon(…)` in `components/icons.tsx`. The production split retains the complete declaration in the editor until the checker can place it in the icons module with the same observable initialization order. [Upstream icon definitions](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/excalidraw/components/icons.tsx) · [Whole-declaration placement trials](../../../excalidraw/debug/ordered_initializer_phases/README.md#pluspromoicon-in-its-upstream-module)
-
-The [fixture runner](IconInitializerSource.lean) selects the private
-`PlusPromoIcon` declaration in the stock split editor. It uses the Lean source
-renderer to put its body in the existing icons module and call it at the
-original editor site. The runner checks both full modules after reparsing them
-and writes the candidate files after those checks succeed.
-
-The separate Chromium test serves the candidate at the stock split's URLs and
-replays the recorded split startup inputs. It compares startup observations,
-fetched routes, the editor namespace, and drawing probes. These results cover
-the rendered candidate's source shape and browser behavior. The candidate has
-experimental status.
-
-```sh
-bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_icon_same_site_initializer_browser_test
-```
-
 ### Synchronous editor page
 
 `EditorInit.page` combines the recorded deployment inputs, DOM, React root,
