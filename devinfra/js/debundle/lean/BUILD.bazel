@@ -2892,6 +2892,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_interior_export_names",
     srcs = ["EsmSplit/CoreJS/InteriorExportNames.lean"],
+    module_system = True,
     deps = [
         ":corejs_declaring_owner",
         ":corejs_export_rows",
