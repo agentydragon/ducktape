@@ -3014,6 +3014,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_indexed_entry_link",
     srcs = ["EsmSplit/CoreJS/IndexedEntryLink.lean"],
+    module_system = True,
     deps = [
         ":corejs_entry_exports",
         ":corejs_indexed_allocated_cells",
