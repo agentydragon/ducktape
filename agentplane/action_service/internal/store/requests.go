@@ -1,7 +1,6 @@
 package store
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/base64"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionstate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -165,14 +165,15 @@ func scanRequest(row rowScanner) (requestRow, error) {
 		return requestRow{}, fmt.Errorf("request %s attribution: %w", r.ID, err)
 	}
 	if profileJSON := jsonValue(executionProfileJSON); profileJSON != nil {
-		var profile ExecutionProfile
-		decoder := json.NewDecoder(bytes.NewReader(profileJSON))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&profile); err != nil {
+		var profile executionprofile.Profile
+		if err := json.Unmarshal(profileJSON, &profile); err != nil {
 			return requestRow{}, fmt.Errorf("request %s execution profile: %w", r.ID, err)
 		}
-		if err := profile.validate(); err != nil {
+		if err := validateExecutionProfile(profile, false); err != nil {
 			return requestRow{}, fmt.Errorf("request %s execution profile: %w", r.ID, err)
+		}
+		if !profile.Mode.Known() {
+			profile.Mode = executionprofile.Unknown
 		}
 		r.ExecutionProfile = &profile
 	}

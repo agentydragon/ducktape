@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/grpcgate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
@@ -124,7 +125,7 @@ func submission(request *action_servicepb.SubmitActionRequestRequest) (store.Act
 	return input, arguments.(map[string]any), nil
 }
 
-func (s *Service) executionProfile(definition catalog.ActionDefinition, requestedID *string) (*store.ExecutionProfile, error) {
+func (s *Service) executionProfile(definition catalog.ActionDefinition, requestedID *string) (*executionprofile.Profile, error) {
 	if definition.AllowedProfiles == nil {
 		if requestedID != nil {
 			return nil, invalidRequest("this Action does not accept an execution profile")
@@ -147,11 +148,7 @@ func (s *Service) executionProfile(definition catalog.ActionDefinition, requeste
 	if !found {
 		return nil, status.Error(codes.Unavailable, "the selected execution profile is no longer configured")
 	}
-	mode := store.ExecutionProfileMode(profile.Mode)
-	return &store.ExecutionProfile{
-		ID: profile.ID, Mode: mode, Title: profile.Title, Description: profile.Description,
-		RequiresOperatorDecision: profile.RequiresOperatorDecision,
-	}, nil
+	return &profile, nil
 }
 
 // runnable is the definition of an Action this service runs. One the catalog does not offer, or of a group no

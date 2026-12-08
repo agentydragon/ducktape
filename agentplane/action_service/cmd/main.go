@@ -29,6 +29,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/grpcgate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/informer"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/mcpexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/push"
@@ -203,7 +204,7 @@ func sandboxExecutors(
 }
 
 type executionProfileSupport interface {
-	SupportsExecutionProfile(action string, mode catalog.ProfileMode) bool
+	SupportsExecutionProfile(action string, mode executionprofile.Mode) bool
 }
 
 // offer gives a group the Actions its executor declares, checks its profile modes, and catches a direct tool the

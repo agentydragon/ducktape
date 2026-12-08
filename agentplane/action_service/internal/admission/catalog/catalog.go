@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/executionprofile"
 	"gopkg.in/yaml.v3"
 )
 
@@ -133,37 +134,13 @@ type Catalog struct {
 	// mu guards which group each key holds, and changed.
 	mu       sync.RWMutex
 	groups   map[string]*Group
-	profiles map[string]ExecutionProfile
+	profiles map[string]executionprofile.Profile
 	// changed is closed by the next Update; nil in the zero Catalog, which never changes.
 	changed chan struct{}
 }
 
-// ProfileMode names the server-side principal context an execution profile uses.
-type ProfileMode string
-
-const (
-	ProfileCallerIdentity ProfileMode = "caller_identity"
-	ProfileActionService  ProfileMode = "action_service"
-)
-
-// ExecutionProfile is one configured authority context. It contains descriptions only, never credentials.
-type ExecutionProfile struct {
-	ID                       string
-	Mode                     ProfileMode
-	Title                    string
-	Description              string
-	RequiresOperatorDecision bool
-}
-
 // ExecutionProfiles are the server-configured profiles keyed by stable ID.
-type ExecutionProfiles map[string]executionProfileSettings
-
-type executionProfileSettings struct {
-	Mode                     string `yaml:"mode"`
-	Title                    string `yaml:"title"`
-	Description              string `yaml:"description"`
-	RequiresOperatorDecision bool   `yaml:"requires_operator_decision"`
-}
+type ExecutionProfiles map[string]executionprofile.Profile
 
 // Groups are the catalog's groups in key order, as they stood when the iteration began.
 func (c *Catalog) Groups() iter.Seq2[string, *Group] {
@@ -200,8 +177,8 @@ func (c *Catalog) Changed() <-chan struct{} {
 }
 
 // Profiles are the configured execution profiles in stable ID order.
-func (c *Catalog) Profiles() iter.Seq2[string, ExecutionProfile] {
-	return func(yield func(string, ExecutionProfile) bool) {
+func (c *Catalog) Profiles() iter.Seq2[string, executionprofile.Profile] {
+	return func(yield func(string, executionprofile.Profile) bool) {
 		for _, id := range slices.Sorted(maps.Keys(c.profiles)) {
 			if !yield(id, c.profiles[id]) {
 				return
@@ -211,7 +188,7 @@ func (c *Catalog) Profiles() iter.Seq2[string, ExecutionProfile] {
 }
 
 // Profile reads one configured profile by ID.
-func (c *Catalog) Profile(id string) (ExecutionProfile, bool) {
+func (c *Catalog) Profile(id string) (executionprofile.Profile, bool) {
 	profile, found := c.profiles[id]
 	return profile, found
 }
@@ -405,23 +382,22 @@ type annotationSettings struct {
 // patternBudget bounds each Action input schema's regex matches, as CompileSchema takes it.
 func New(settings Settings, profiles ExecutionProfiles, patternBudget time.Duration) (*Catalog, error) {
 	c := &Catalog{
-		groups: make(map[string]*Group, len(settings)), profiles: make(map[string]ExecutionProfile, len(profiles)),
+		groups: make(map[string]*Group, len(settings)), profiles: make(map[string]executionprofile.Profile, len(profiles)),
 		changed: make(chan struct{}),
 	}
 	for _, id := range slices.Sorted(maps.Keys(profiles)) {
 		if !IsKey(id) {
 			return nil, fmt.Errorf("execution profile ID %q is not a lowercase identifier of at most %d characters", id, maxKeyLength)
 		}
-		setting := profiles[id]
-		mode := ProfileMode(setting.Mode)
-		if mode != ProfileCallerIdentity && mode != ProfileActionService {
+		profile := profiles[id]
+		if !profile.Mode.Known() {
 			return nil, fmt.Errorf("execution_profiles.%s.mode must be caller_identity or action_service", id)
 		}
-		if mode == ProfileActionService && !setting.RequiresOperatorDecision {
+		if profile.Mode == executionprofile.ActionService && !profile.RequiresOperatorDecision {
 			return nil, fmt.Errorf("execution_profiles.%s requires_operator_decision must be true for action_service mode", id)
 		}
 		for field, value := range map[string]string{
-			"title": setting.Title, "description": setting.Description,
+			"title": profile.Title, "description": profile.Description,
 		} {
 			maximum := 2000
 			if field == "title" {
@@ -431,10 +407,8 @@ func New(settings Settings, profiles ExecutionProfiles, patternBudget time.Durat
 				return nil, fmt.Errorf("execution_profiles.%s: %w", id, err)
 			}
 		}
-		c.profiles[id] = ExecutionProfile{
-			ID: id, Mode: mode, Title: setting.Title, Description: setting.Description,
-			RequiresOperatorDecision: setting.RequiresOperatorDecision,
-		}
+		profile.ID = id
+		c.profiles[id] = profile
 	}
 	for _, key := range slices.Sorted(maps.Keys(settings)) {
 		if !IsKey(key) {
@@ -449,7 +423,7 @@ func New(settings Settings, profiles ExecutionProfiles, patternBudget time.Durat
 	return c, nil
 }
 
-func newGroup(key string, s groupSettings, profiles map[string]ExecutionProfile, patternBudget time.Duration) (*Group, error) {
+func newGroup(key string, s groupSettings, profiles map[string]executionprofile.Profile, patternBudget time.Duration) (*Group, error) {
 	if err := checkLength("title", s.Title, 1, 200); err != nil {
 		return nil, err
 	}
@@ -590,7 +564,7 @@ func (s *sessionDelegationExecutorSettings) binding() (Binding, error) {
 	return SessionDelegationBinding{Description: s.Description}, nil
 }
 
-func newAction(s actionSettings, profiles map[string]ExecutionProfile, patternBudget time.Duration) (ActionDefinition, error) {
+func newAction(s actionSettings, profiles map[string]executionprofile.Profile, patternBudget time.Duration) (ActionDefinition, error) {
 	var allowedProfiles []string
 	if s.AllowedProfiles != nil {
 		if len(*s.AllowedProfiles) == 0 {

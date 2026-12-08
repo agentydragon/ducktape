@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/executionprofile"
 	"github.com/google/uuid"
 )
 
@@ -198,36 +199,18 @@ type ActionRequestInput struct {
 	IdempotencyKey string
 	Action         ActionIdentity
 	// ExecutionProfile is nil for unprofiled Actions and a non-secret snapshot for profiled Actions.
-	ExecutionProfile *ExecutionProfile
+	ExecutionProfile *executionprofile.Profile
 	// Arguments is a JSON object.
 	Arguments   json.RawMessage
 	Title       string
 	Description *string
 }
 
-// ExecutionProfileMode is the server-side principal context a request selected.
-type ExecutionProfileMode string
-
-const (
-	ExecutionProfileCallerIdentity ExecutionProfileMode = "caller_identity"
-	ExecutionProfileActionService  ExecutionProfileMode = "action_service"
-)
-
-// ExecutionProfile is the non-secret snapshot of the selected profile. It is stored with the request so pending work
-// keeps the principal and approval semantics admitted for it.
-type ExecutionProfile struct {
-	ID                       string               `json:"id"`
-	Mode                     ExecutionProfileMode `json:"mode"`
-	Title                    string               `json:"title"`
-	Description              string               `json:"description"`
-	RequiresOperatorDecision bool                 `json:"requires_operator_decision"`
-}
-
-func (p ExecutionProfile) validate() error {
+func validateExecutionProfile(p executionprofile.Profile, requireKnownMode bool) error {
 	if err := validateKey("execution profile ID", p.ID); err != nil {
 		return err
 	}
-	if p.Mode != ExecutionProfileCallerIdentity && p.Mode != ExecutionProfileActionService {
+	if p.Mode == "" || requireKnownMode && !p.Mode.Known() {
 		return invalid("unknown execution profile mode %q", p.Mode)
 	}
 	for field, value := range map[string]string{
@@ -296,7 +279,7 @@ type ActionRequest struct {
 	IdempotencyKey string
 	Action         ActionIdentity
 	// ExecutionProfile is nil for unprofiled Actions and otherwise pins the selected authority context.
-	ExecutionProfile *ExecutionProfile
+	ExecutionProfile *executionprofile.Profile
 	// Arguments is a JSON object, as submitted.
 	Arguments   json.RawMessage
 	Title       string
@@ -398,7 +381,7 @@ type ExecutionRequest struct {
 	// ExecutionID is the UUID of the durable action_execution row, not its lease token.
 	ExecutionID      uuid.UUID
 	Action           ActionIdentity
-	ExecutionProfile *ExecutionProfile
+	ExecutionProfile *executionprofile.Profile
 	// Arguments is a JSON object.
 	Arguments json.RawMessage
 	Caller    Caller
@@ -517,7 +500,7 @@ func (i ActionRequestInput) Validate() error {
 		return invalid("arguments must be a JSON object")
 	}
 	if i.ExecutionProfile != nil {
-		if err := i.ExecutionProfile.validate(); err != nil {
+		if err := validateExecutionProfile(*i.ExecutionProfile, true); err != nil {
 			return err
 		}
 	}

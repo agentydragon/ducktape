@@ -59,6 +59,26 @@ func TestWhatADeploymentLeavesUnsetTakesItsDefault(t *testing.T) {
 	}
 }
 
+func TestExecutionProfileSettingsTakeTheIDFromTheMapKey(t *testing.T) {
+	const settings = requiredFile + `execution_profiles:
+  broker:
+    mode: action_service
+    title: Broker
+    description: Use service authority.
+    requires_operator_decision: true
+`
+	c, err := loadTestConfig(t, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if profile, found := c.ActionGroups.Profile("broker"); !found || profile.ID != "broker" || !profile.RequiresOperatorDecision {
+		t.Fatalf("profile = %+v, found = %v", profile, found)
+	}
+	if _, err := loadTestConfig(t, settings+"    id: override\n"); err == nil {
+		t.Fatal("accepted an embedded execution profile ID")
+	}
+}
+
 func TestRetiredWorkloadResolutionSelectorIsRejected(t *testing.T) {
 	if _, err := loadTestConfig(t, requiredFile+"resolve_workloads_via_policy_service: true\n"); err == nil {
 		t.Fatal("accepted retired workload resolution selector")

@@ -99,20 +99,7 @@ func requestView(request store.ActionRequest) (*action_servicepb.ActionRequest, 
 		Arguments: arguments, Title: request.Title, Description: request.Description,
 		State: request.State, Version: request.Version,
 		CreatedAt: timestamppb.New(request.CreatedAt), UpdatedAt: timestamppb.New(request.UpdatedAt),
-		Decision: decision, Execution: execution,
-	}
-	if profile := request.ExecutionProfile; profile != nil {
-		mode := action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_UNSPECIFIED
-		switch profile.Mode {
-		case store.ExecutionProfileCallerIdentity:
-			mode = action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY
-		case store.ExecutionProfileActionService:
-			mode = action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE
-		}
-		view.ExecutionProfile = &action_servicepb.ExecutionProfile{
-			Id: profile.ID, Title: profile.Title, Description: profile.Description, Mode: mode,
-			RequiresOperatorDecision: profile.RequiresOperatorDecision,
-		}
+		Decision: decision, Execution: execution, ExecutionProfile: request.ExecutionProfile.Proto(),
 	}
 	if attribution := request.Attribution; attribution != nil {
 		view.DelegatingActor = &attribution.Actor

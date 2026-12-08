@@ -136,11 +136,17 @@ test-group:
 	wantCode(t, "operator-only profile despite matching policy", err, codes.PermissionDenied)
 	request.DecidedOnly = false
 	got, err := s.submitAs(t, callerCertificate, request)
-	if err != nil || got.GetState() != pending || !got.GetExecutionProfile().GetRequiresOperatorDecision() {
+	profile := got.GetExecutionProfile()
+	if err != nil || got.GetState() != pending || !profile.GetRequiresOperatorDecision() ||
+		profile.GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE {
 		t.Fatalf("service profile submission = %v, %v", got, err)
 	}
+	discovered, err := s.client.GetExecutionProfile(as(t, callerCertificate), &action_servicepb.GetExecutionProfileRequest{ProfileId: "service"})
+	if err != nil || !proto.Equal(discovered.GetExecutionProfile(), profile) {
+		t.Fatalf("discovered profile = %v, %v, want %v", discovered, err, profile)
+	}
 	read, err := s.client.GetActionRequest(as(t, callerCertificate), &action_servicepb.GetActionRequestRequest{RequestId: got.GetId()})
-	if err != nil || !proto.Equal(read.GetActionRequest().GetExecutionProfile(), got.GetExecutionProfile()) {
+	if err != nil || !proto.Equal(read.GetActionRequest().GetExecutionProfile(), profile) {
 		t.Fatalf("stored profile = %v, %v", read, err)
 	}
 	request.IdempotencyKey = "caller-profile"

@@ -13,6 +13,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/executionprofile"
 	sessionclient "github.com/agentydragon/ducktape/agentplane/action_service/internal/sessionclient"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
@@ -78,14 +79,14 @@ func NewExecutorWithProfiles(
 
 // SupportsExecutionProfile reports the profile modes this executor actually applies. Refuse other configurations
 // at startup so a catalog cannot advertise a profile whose executor ignores it.
-func (e *Executor) SupportsExecutionProfile(action string, mode catalog.ProfileMode) bool {
+func (e *Executor) SupportsExecutionProfile(action string, mode executionprofile.Mode) bool {
 	if e.group != contract.GroupSessions || action != contract.ActionChangeModel && action != contract.ActionChangeEffort {
 		return false
 	}
 	switch mode {
-	case catalog.ProfileCallerIdentity:
+	case executionprofile.CallerIdentity:
 		return true
-	case catalog.ProfileActionService:
+	case executionprofile.ActionService:
 		return e.serviceEnvironment != nil && e.serviceDispatcher != nil
 	default:
 		return false
@@ -149,9 +150,9 @@ func (e *Executor) executionContext(ctx context.Context, request store.Execution
 		return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "this Action does not support execution profiles")
 	}
 	switch request.ExecutionProfile.Mode {
-	case store.ExecutionProfileCallerIdentity:
+	case executionprofile.CallerIdentity:
 		return e.delegatedContext(ctx, request)
-	case store.ExecutionProfileActionService:
+	case executionprofile.ActionService:
 		if e.serviceEnvironment == nil || e.serviceDispatcher == nil {
 			return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE, "the selected service profile is not configured")
 		}
@@ -396,7 +397,7 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 }
 
 func (e *Executor) profileDispatcher(request store.ExecutionRequest) dispatcherpb.SessionDispatcherClient {
-	if request.ExecutionProfile != nil && request.ExecutionProfile.Mode == store.ExecutionProfileActionService {
+	if request.ExecutionProfile != nil && request.ExecutionProfile.Mode == executionprofile.ActionService {
 		return e.serviceDispatcher
 	}
 	return e.dispatcher
@@ -407,7 +408,7 @@ func (e *Executor) profileDispatcher(request store.ExecutionRequest) dispatcherp
 func (e *Executor) checkBrokeredTarget(
 	ctx context.Context, request store.ExecutionRequest, target contract.TargetRef,
 ) error {
-	if request.ExecutionProfile == nil || request.ExecutionProfile.Mode != store.ExecutionProfileActionService {
+	if request.ExecutionProfile == nil || request.ExecutionProfile.Mode != executionprofile.ActionService {
 		return nil
 	}
 	response, err := e.serviceEnvironment.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Target: &identitypb.EnvironmentTarget{

@@ -132,24 +132,10 @@ func (s *Service) GetAction(_ context.Context, request *action_servicepb.GetActi
 	return &action_servicepb.GetActionResponse{Action: view}, nil
 }
 
-func executionProfileView(profile catalog.ExecutionProfile) *action_servicepb.ExecutionProfile {
-	mode := action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_UNSPECIFIED
-	switch profile.Mode {
-	case catalog.ProfileCallerIdentity:
-		mode = action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY
-	case catalog.ProfileActionService:
-		mode = action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE
-	}
-	return &action_servicepb.ExecutionProfile{
-		Id: profile.ID, Title: profile.Title, Description: profile.Description, Mode: mode,
-		RequiresOperatorDecision: profile.RequiresOperatorDecision,
-	}
-}
-
 func (s *Service) ListExecutionProfiles(context.Context, *action_servicepb.ListExecutionProfilesRequest) (*action_servicepb.ListExecutionProfilesResponse, error) {
 	response := &action_servicepb.ListExecutionProfilesResponse{}
 	for _, profile := range s.catalog.Profiles() {
-		response.ExecutionProfiles = append(response.ExecutionProfiles, executionProfileView(profile))
+		response.ExecutionProfiles = append(response.ExecutionProfiles, profile.Proto())
 	}
 	return response, nil
 }
@@ -159,7 +145,7 @@ func (s *Service) GetExecutionProfile(_ context.Context, request *action_service
 	if !found {
 		return nil, status.Error(codes.NotFound, "unknown execution profile")
 	}
-	return &action_servicepb.GetExecutionProfileResponse{ExecutionProfile: executionProfileView(profile)}, nil
+	return &action_servicepb.GetExecutionProfileResponse{ExecutionProfile: profile.Proto()}, nil
 }
 
 // WatchActionGroups sends the MCP groups, then an upsert of each whose view changes. A change to what the caller does

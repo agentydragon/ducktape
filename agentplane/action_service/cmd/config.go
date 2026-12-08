@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/push"
 	"github.com/agentydragon/ducktape/agentplane/configfile"
@@ -232,7 +233,7 @@ func (c *config) validateExecutionProfilePeers() error {
 		for _, profileIDs := range group.ActionProfileOverrides {
 			for _, id := range profileIDs {
 				profile, found := c.ActionGroups.Profile(id)
-				if found && profile.Mode == catalog.ProfileActionService {
+				if found && profile.Mode == executionprofile.ActionService {
 					needsActionService = true
 				}
 			}

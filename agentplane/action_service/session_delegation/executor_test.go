@@ -16,6 +16,7 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/action_service/session_delegation/contract"
@@ -783,7 +784,7 @@ func TestServiceProfileConfirmsTargetBeforeDispatch(t *testing.T) {
 				"target":     contract.TargetRef{Namespace: target.Namespace, Name: target.Name, UID: target.Uid},
 				"session_id": testSessionID, "command_id": testCommandID, "model": "test-model",
 			})
-			request.ExecutionProfile = &store.ExecutionProfile{Mode: store.ExecutionProfileActionService, RequiresOperatorDecision: true}
+			request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService, RequiresOperatorDecision: true}
 			outcome, err := executor.attempt(t.Context(), request)
 			if err != nil || !proto.Equal(backend.target, target) {
 				t.Fatalf("environment read = %v, outcome = %v, err = %v", backend.target, outcome, err)
