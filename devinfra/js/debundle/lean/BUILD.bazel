@@ -348,6 +348,7 @@ lean_library(
 lean_library(
     name = "intrinsics",
     srcs = ["EsmSplit/Intrinsics.lean"],
+    module_system = True,
     visibility = ["//devinfra/js/debundle/lean/mutants:__subpackages__"],
     deps = [":intrinsic_members"],
 )
