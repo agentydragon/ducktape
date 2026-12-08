@@ -434,12 +434,17 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/renderer/staticsvgscene",
-    "units": [1497, 1498]
+    "units": [1497, 1498, 1499, 1500]
   },
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/fonts/fontmetadata",
-    "units": [862, 863]
+    "units": [861, 862, 863]
+  },
+  {
+    "chunk": "editor",
+    "owner": "packages/excalidraw/fonts/fonts",
+    "units": [1127]
   },
   {
     "chunk": "editor",
@@ -1431,7 +1436,7 @@
   {
     "chunk": "editor",
     "owner": "packages/excalidraw/element/index",
-    "units": [1745, 1746, 1747, 1748, 1749, 1750]
+    "units": [1744, 1745, 1746, 1747, 1748, 1749, 1750]
   },
   {
     "chunk": "editor",
