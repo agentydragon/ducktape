@@ -25,7 +25,7 @@ private theorem noStatic {ms : List ClassMember} (hm : literalMethods ms = true)
       cases k <;> simp only [literalMethods, Bool.false_eq_true, Bool.and_eq_true] at hm
       exact ih hm.2
 
-private theorem methodsFrame {r source} (nz : r ≠ 0) (env : Env) (safe : ∀ node ∈ env.nodes, ArgumentEnvelope r source node)
+private theorem methodsFrame {r source} (nz : r ≠ 0) (env : Env) (safe : Env.Safe (ArgumentEnvelope r source) env)
     (c p : Addr) (hc : ArgumentEnvelope r source (.obj c)) (hp : ArgumentEnvelope r source (.obj p)) :
     ∀ n ms, literalMethods ms = true →
       ReachFrame (fun _ => True) r (· = source) [] (ArgumentEnvelope r source) (fun _ => True)
@@ -76,10 +76,10 @@ private theorem methodsFrame {r source} (nz : r ≠ 0) (env : Env) (safe : ∀ n
         · exact ⟨by simpa using hv, by simp, by simp⟩
 
 private theorem selfScope_access {r source} {env localEnv : Env} {name : Name} {self : Bool} {s t : State W}
-    (safe : ∀ node ∈ env.nodes, ArgumentEnvelope r source node) (access : Access [] (ArgumentEnvelope r source) s)
+    (safe : Env.Safe (ArgumentEnvelope r source) env) (access : Access [] (ArgumentEnvelope r source) s)
     (allocated : (s.cellAt source).isSome) (hr : s.region ≠ r)
     (run : selfScope env self name s = .ok localEnv t) :
-    (∀ node ∈ localEnv.nodes, ArgumentEnvelope r source node) ∧ Access [] (ArgumentEnvelope r source) t ∧ t.region = s.region := by
+    (Env.Safe (ArgumentEnvelope r source) localEnv) ∧ Access [] (ArgumentEnvelope r source) t ∧ t.region = s.region := by
   cases self with
   | false => cases run; exact ⟨safe, access, rfl⟩
   | true =>
@@ -109,7 +109,7 @@ private theorem selfScope_access {r source} {env localEnv : Env} {name : Name} {
 creation returns an admissible object and preserves the closed envelope. -/
 theorem classBinding_access {r source} {s t : State W} {v : Val} (nz : r ≠ 0)
     (env : Env) (name : DisplayName) (self : Bool) (ctor : Func) (ms : List ClassMember)
-    (hm : literalMethods ms = true) (safe : ∀ node ∈ env.nodes, ArgumentEnvelope r source node)
+    (hm : literalMethods ms = true) (safe : Env.Safe (ArgumentEnvelope r source) env)
     (access : Access [] (ArgumentEnvelope r source) s) (allocated : (s.cellAt source).isSome) (hr : s.region ≠ r)
     (n : Nat) (run : evalExpr n env (.cls name self ctor ms) s = .ok v t) :
     SafeVal (ArgumentEnvelope r source) v ∧ Access [] (ArgumentEnvelope r source) t := by
