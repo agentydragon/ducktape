@@ -1,6 +1,10 @@
+module
+
 import EsmSplit.CoreJS.HostPromise
 import EsmSplit.CoreJS.DetachedCanvasImage
 import EsmSplit.CoreJS.Eval
+
+public section
 
 open CoreJS
 
@@ -125,3 +129,5 @@ def main : IO Unit := do
   expectUnknownWithState "unsupported image source" unsupportedImageSource
     { images := #[none] }
   expectUnknownWithState "unmodeled image identity" unmodeledImageWrite {}
+
+end

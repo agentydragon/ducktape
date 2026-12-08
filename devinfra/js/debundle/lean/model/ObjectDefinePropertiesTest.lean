@@ -1,5 +1,9 @@
+module
+
 import EsmSplit.CoreJS.ECMAScriptPremises
 import EsmSplit.CoreJS.Eval
+
+public section
 
 open CoreJS
 
@@ -75,3 +79,5 @@ def main : IO Unit := do
   checkAlias
   checkFailures
   checkUnobservedMethod
+
+end
