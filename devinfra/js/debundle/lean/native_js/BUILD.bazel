@@ -13,11 +13,15 @@ js_binary(
 js_test(
     name = "unicode_tables_test",
     data = [
+        "NativeJs/RegExp.lean",
         "NativeJs/Unicode.lean",
         "//devinfra/js/debundle/lean/translation:parser",
     ],
     entry_point = "unicode_tables.mjs",
-    env = {"UNICODE_FILE": "$(rootpath NativeJs/Unicode.lean)"},
+    env = {
+        "REGEXP_FILE": "$(rootpath NativeJs/RegExp.lean)",
+        "UNICODE_FILE": "$(rootpath NativeJs/Unicode.lean)",
+    },
 )
 
 lean_library(
@@ -30,7 +34,11 @@ lean_library(
     name = "regexp",
     srcs = ["NativeJs/RegExp.lean"],
     module_system = True,
-    deps = [":unicode"],
+    deps = [
+        ":unicode",
+        "//devinfra/js/debundle/lean:corejs_jsstring",
+        "//devinfra/js/debundle/lean:corejs_number",
+    ],
 )
 
 lean_library(
@@ -40,6 +48,7 @@ lean_library(
     deps = [
         ":regexp",
         ":unicode",
+        "//devinfra/js/debundle/lean:corejs_jsstring",
         "//devinfra/js/debundle/lean:corejs_number",
         "//devinfra/js/debundle/lean:estree_syntax",
     ],
