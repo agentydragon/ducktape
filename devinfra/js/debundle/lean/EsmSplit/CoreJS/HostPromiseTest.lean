@@ -162,6 +162,26 @@ def main : IO Unit := do
   match readHostRef (.binding "console") (initialState World.probe 0 []) with
   | .unknown (.unansweredHostRef (.binding "console")) _ => pure ()
   | _ => throw (IO.userError "an unanswered global read lost its host reference")
+  -- The binding and method reads are independently selectable from their
+  -- typeof observations. Neither a missing fact nor an unrelated browser
+  -- capability becomes JavaScript undefined.
+  let symbol := HostRef.property "intrinsic.Symbol" "for"
+  let language := HostPromise.premisesFor [.standardGlobals]
+  let typed := HostPromise.premisesFor [HostPromise.ecmascriptStartup]
+  require (language.refs.lookup symbol == some (.identity "intrinsic.Symbol.for") &&
+    language.typeofIdentities.lookup "intrinsic.Symbol.for" == none &&
+    typed.refs.lookup symbol == none && typed.typeofIdentities.lookup "intrinsic.Symbol.for" == some "function" &&
+    typed.typeofBindings.lookup "Symbol" == some "function") "independent Symbol promises"
+  let window := HostPromise.premisesFor [HostPromise.windowStartup]
+  require (window.refs.lookup (.binding "document") == some (.identity "document") &&
+    window.refs.lookup (.property "document" "nodeType") == some (.number 0x4022000000000000) &&
+    (window.typeofBindings.lookup "Worker").isNone && (window.refs.lookup symbol).isNone)
+    "selecting Window described an undeclared capability"
+  let given ← IO.ofExcept (({} : HostPromises).add HostPromise.ecmascriptStartup)
+  refuses (given.add (.observations "other" { typeofIdentities := [("intrinsic.Symbol.for", "object")] }))
+    "same typeof observation" "conflicting host identity types"
+  refuses (given.add (.observations "other" { typeofBindings := [("Symbol", "undefined")] }))
+    "same typeof observation" "conflicting global types"
   let some base := (({} : HostPromises).add .standardGlobals).toOption | throw (IO.userError "bundle refused")
   require (base.entries.map (fun (p, by_) => (p.id, by_)) ==
       [("standard-globals", none), (StableIntrinsic.standardMathPI.id, some "standard-globals"),

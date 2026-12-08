@@ -116,3 +116,17 @@ test("a loop nest beyond the budget is given up", () => {
   assert.equal(verdict.reference.end, "budget");
   assert.equal(verdict.guarantees[0].coverage, "unknown");
 });
+
+test("the stock CLI uses only the selected startup type observations", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      if (typeof Symbol !== "function" || typeof Symbol.for !== "function") throw 1;
+      if (typeof document !== "object") throw 2;
+      export { marker };`,
+  };
+  const language = ["--host-promise", "standard-globals"];
+  const typed = [...language, "--host-promise", "ecmascript-startup"];
+  assert.match(split(files, [0], language).reference.reason, /typeof Symbol/);
+  assert.match(split(files, [0], typed).reference.reason, /typeof document/);
+  assert.equal(split(files, [0], [...typed, "--host-promise", "window-startup"]).reference.end, "normal");
+});

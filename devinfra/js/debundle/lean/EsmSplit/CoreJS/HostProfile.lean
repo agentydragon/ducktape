@@ -155,7 +155,8 @@ abbrev World.StableRead (w : World) (ref : HostRef) (value : HostValue) : Prop :
 /-- The observations used by a certificate, independent of the selected decoding profile. -/
 structure HostPremises where
   typeofBindings : List (String × String) := []
-  refs : List (HostRef × String) := []
+  refs : List (HostRef × HostValue) := []
+  typeofIdentities : List (String × String) := []
   deriving DecidableEq
 
 namespace HostPremises
@@ -163,29 +164,26 @@ namespace HostPremises
 def assumptions (p : HostPremises) : List String :=
   (p.typeofBindings.map fun (name, value) =>
       s!"typeof {name} is {value} without observable effects throughout initialization") ++
-    (p.refs.map fun (ref, identity) =>
-      let read :=
-        match ref with
+    (p.typeofIdentities.map fun (id, t) => s!"typeof the host value {id} is {t}") ++
+    (p.refs.map fun (ref, value) =>
+      let read := match ref with
         | .binding name => name
         | .property receiver key => receiver ++ "." ++ key
         | .importMeta key => "import.meta." ++ key
-      let wellKnown :=
-        match ref with
-        | .property "Symbol" key =>
-          (WellKnownSymbol.ofMember? key).filter fun (sym : WellKnownSymbol) => sym.description == identity
-        | _ => none
-      let result :=
-        match wellKnown with
-        | some sym => s!"the well-known {sym.member} symbol"
-        | none =>
-          if identity == "intrinsic.Array" then "the intrinsic Array constructor"
-          else
-            if identity == "intrinsic.Array.from" then "the intrinsic Array.from function"
-            else
-              if identity == "intrinsic.Symbol" then "the intrinsic Symbol function"
-              else
-                if identity == "window" then "the same page object"
-                else s!"the stable host reference {identity}"
+      let result := match value with
+        | .undef => "undefined"
+        | .number bits => s!"the Number with binary64 bits {bits.toNat}"
+        | .identity id =>
+          match ref with
+          | .property "Symbol" k =>
+            if (WellKnownSymbol.ofMember? k).any (fun (sym : WellKnownSymbol) => sym.description == id) then s!"the well-known {k} symbol"
+            else s!"the stable host reference {id}"
+          | _ => match id with
+            | "intrinsic.Array" => "the intrinsic Array constructor"
+            | "intrinsic.Array.from" => "the intrinsic Array.from function"
+            | "intrinsic.Symbol" => "the intrinsic Symbol function"
+            | "window" => "the same page object"
+            | _ => s!"the stable host reference {id}"
       s!"{read} returns {result} without observable effects throughout initialization")
 
 /-- This world selects candidate premises. The certificate independently checks execution
@@ -200,14 +198,15 @@ def observations (profile : HostProfile) : World where
     return (.ret (.str value), { st with typeofBindings := st.typeofBindings.insert (name, value) })
   hostRef := fun ref st => do
     let identity ← profile.identity ref
-    return (.identity identity, { st with refs := st.refs.insert (ref, identity) })
+    return (.identity identity, { st with refs := st.refs.insert (ref, .identity identity) })
 
 /-- Each used observation returns the specified result and preserves every host state. -/
 def Satisfied (p : HostPremises) (w : World) : Prop :=
   (∀ name value,
       p.typeofBindings.lookup name = some value →
         ∀ s, w.globalTypeof name s = some (.ret (.str value), s)) ∧
-    (∀ ref identity, p.refs.lookup ref = some identity → w.StableRead ref (.identity identity))
+    (∀ ref value, p.refs.lookup ref = some value → w.StableRead ref value) ∧
+    (∀ id t, p.typeofIdentities.lookup id = some t → w.hostTypeof id = some t)
 
 def specialize (p : HostPremises) (w : World) : World :=
   { w with
@@ -217,8 +216,9 @@ def specialize (p : HostPremises) (w : World) : World :=
       | none => w.globalTypeof name s
     hostRef := fun ref s =>
       match p.refs.lookup ref with
-      | some identity => some (.identity identity, s)
-      | none => w.hostRef ref s }
+      | some value => some (value, s)
+      | none => w.hostRef ref s
+    hostTypeof := fun id => (p.typeofIdentities.lookup id).orElse fun _ => w.hostTypeof id }
 
 theorem specialize_eq (p : HostPremises) (w : World) (h : p.Satisfied w) : p.specialize w = w := by
   have typeObs : (p.specialize w).globalTypeof = w.globalTypeof := by
@@ -230,8 +230,37 @@ theorem specialize_eq (p : HostPremises) (w : World) (h : p.Satisfied w) : p.spe
     funext ref s
     cases he : p.refs.lookup ref with
     | none => simp [specialize, he]
-    | some identity => simpa [specialize, he] using (h.2 ref identity he s).symm
-  exact congr (congrArg (fun f g => {w with globalTypeof := f, hostRef := g}) typeObs) refObs
+    | some identity => simpa [specialize, he] using (h.2.1 ref identity he s).symm
+  have hostObs : (p.specialize w).hostTypeof = w.hostTypeof := by
+    funext id
+    cases he : p.typeofIdentities.lookup id with
+    | none => simp [specialize, he]
+    | some t => simpa [specialize, he] using (h.2.2 id t he).symm
+  exact congr (congr (congrArg (fun f g h => {w with globalTypeof := f, hostRef := g, hostTypeof := h})
+    typeObs) refObs) hostObs
+
+theorem satisfied_specialize (p : HostPremises) (w : World) : p.Satisfied (p.specialize w) := by
+  exact ⟨fun _ _ h _ => by simp [specialize, h], fun _ _ h _ => by simp [specialize, h],
+    fun _ _ h => by simp [specialize, h]⟩
+
+private theorem lookup_subset [BEq α] [LawfulBEq α] [BEq β] [LawfulBEq β]
+    {a b : List (α × β)} (rows : a.all (fun (k,v) => b.lookup k == some v) = true)
+    {k v} (found : a.lookup k = some v) : b.lookup k = some v := by
+  obtain ⟨pre, post, rfl, _⟩ := List.lookup_eq_some_iff.mp found
+  exact eq_of_beq (List.all_eq_true.mp rows (k,v) (by simp))
+
+def covers (p q : HostPremises) : Bool :=
+  q.typeofBindings.all (fun (n,t) => p.typeofBindings.lookup n == some t) &&
+  q.refs.all (fun (r,v) => p.refs.lookup r == some v) &&
+  q.typeofIdentities.all (fun (n,t) => p.typeofIdentities.lookup n == some t)
+
+theorem Satisfied.of_covers {p q : HostPremises} {w : World} (h : p.Satisfied w)
+    (sub : p.covers q = true) : q.Satisfied w := by
+  obtain ⟨⟨g,r⟩,t⟩ := (by simpa only [covers, Bool.and_eq_true] using sub :
+    (_ ∧ _) ∧ _)
+  exact ⟨fun n v hv => h.1 n v (lookup_subset g hv),
+    fun n v hv => h.2.1 n v (lookup_subset r hv),
+    fun n v hv => h.2.2 n v (lookup_subset t hv)⟩
 
 end HostPremises
 

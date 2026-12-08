@@ -27,7 +27,8 @@ private def traceGraph (origin : String) (deployment : Deployment) (state : Grap
     (checkCertificate := false) : IO Json := do
   let world := page origin deployment
   let certificate ← if checkCertificate then do
-    some <$> IO.ofExcept (startupCertificate state promises (page_satisfies origin deployment))
+    let ⟨admitted⟩ ← IO.ofExcept (pageEvidence origin deployment)
+    some <$> IO.ofExcept (startupCertificate state promises admitted)
   else pure none
   let original ← IO.ofExcept state.originalLink
   let link := original.link.forWorld world []

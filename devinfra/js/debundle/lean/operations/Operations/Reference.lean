@@ -1,3 +1,4 @@
+import EsmSplit.CoreJS.HostPromise
 import EsmSplit.CoreJS.LinkWorld
 import Lean.Data.Json
 
@@ -67,10 +68,11 @@ def referenceFuel : Nat :=
   100000
 
 /-- Run the linked units of `link` in the reference world, unit by unit. -/
-def ReferenceRun.of {p : Program} (link : CheckedLink p World.probe []) : ReferenceRun :=
+def ReferenceRun.of {p : Program} (link : CheckedLink p World.probe []) (promises : List HostPromise) : ReferenceRun :=
+  let world := (HostPromise.premisesFor promises).specialize referenceWorld
   let units := unitsOf link.linked
   let positions := units.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
-  let rec go (s : State referenceWorld) : List (LinkedUnit × Nat) → Ending
+  let rec go (s : State world) : List (LinkedUnit × Nat) → Ending
     | [] => .normal
     | ((id, stmt, env), i) :: rest =>
       match runUnit referenceFuel env id stmt s with
@@ -79,7 +81,7 @@ def ReferenceRun.of {p : Program} (link : CheckedLink p World.probe []) : Refere
       | .unknown reason _ => .stopped (.unknown reason) id i
       | .fuel => .stopped .fuel id i
       | .violated promise => .stopped (.violated promise) id i
-  { ending := go (linkState referenceWorld [] link.ready) units.zipIdx, positions, units := units.length }
+  { ending := go (linkState world [] link.ready) units.zipIdx, positions, units := units.length }
 
 /-- `ReferenceRun.of` on a dedicated thread, given up after `budgetMs`
 milliseconds. Fuel bounds each loop's turns and the call depth, but not the
@@ -87,9 +89,9 @@ total work of nested finite loops (a 1000 × 1000 nest takes about 10 s), so
 the wall-clock budget keeps an initialization-time loop from hanging the CLI.
 A run given up keeps computing until the process exits (`main` exits
 explicitly). The verdict then depends on timing only for runs near the budget. -/
-def ReferenceRun.bounded {p : Program} (link : CheckedLink p World.probe []) (budgetMs : Nat) :
-    IO ReferenceRun := do
-  let run := Task.spawn (prio := .dedicated) fun _ => some (ReferenceRun.of link)
+def ReferenceRun.bounded {p : Program} (link : CheckedLink p World.probe []) (budgetMs : Nat)
+    (promises : List HostPromise) : IO ReferenceRun := do
+  let run := Task.spawn (prio := .dedicated) fun _ => some (ReferenceRun.of link promises)
   let timer ← IO.asTask (prio := .dedicated) (IO.sleep budgetMs.toUInt32)
   match ← IO.waitAny [run, timer.map fun _ => none] with
   | some finished => return finished

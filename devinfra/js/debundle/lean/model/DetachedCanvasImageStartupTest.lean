@@ -1,15 +1,15 @@
-import EsmSplit.CoreJS.BrowserWindowRealm
+import EsmSplit.CoreJS.HostPromise
 import EsmSplit.CoreJS.DetachedCanvasImage
 import EsmSplit.CoreJS.Eval
 
 open CoreJS
 
-private def startupWorld : World where
+private def canvasWorld : World where
   σ := DetachedCanvasImage.State
   init := {}
   step := fun _ _ _ state => (.unknown "unexpected primitive world step", state)
   hostRef := fun ref state =>
-    ((BrowserWindowRealm.observations.read ref).orElse fun _ => DetachedCanvasImage.read state ref).map (·, state)
+    (DetachedCanvasImage.read state ref).map (·, state)
   hostObject := DetachedCanvasImage.hostObject
   hostSet := fun owner key value state =>
     DetachedCanvasImage.write state owner key value
@@ -20,6 +20,8 @@ private def startupWorld : World where
   talk := fun message state =>
     (DetachedCanvasImage.talk message state).getD
       (.unknown "unmodeled page operation", state)
+
+private def startupWorld := (HostPromise.premisesFor [HostPromise.windowStartup]).specialize canvasWorld
 
 private def createElement (call : Call startupWorld) (document : Val) (tag : String) :
     M startupWorld Val := do

@@ -186,7 +186,7 @@ private def GraphState.report (state : GraphState) (sink : ReportSink) (levels :
     IO Unit := do
   match state.originalLink with
   | .ok link =>
-    sink.report.set (some (guaranteeReport (← ReferenceRun.bounded link.link sink.budgetMs) state.locate
+    sink.report.set (some (guaranteeReport (← ReferenceRun.bounded link.link sink.budgetMs state.promises) state.locate
       state.unitIds levels))
   | .error _ => sink.report.set none
 
@@ -222,7 +222,7 @@ private def checked (promises : List CoreJS.HostPromise) (emptyMap : Bool)
   -- One module: a move's units are the linked unit ids.
   match CoreJS.LinkedBehavior.checkLink state.baseline with
   | .ok link =>
-    guarantees.report.set (some (guaranteeReport (← ReferenceRun.bounded link guarantees.budgetMs)
+    guarantees.report.set (some (guaranteeReport (← ReferenceRun.bounded link guarantees.budgetMs promises)
       (fun id => some (state.baseline.entry, id)) (·.units)
       (numberLevels (acceptedNumbers requests.length refused) found)))
   | .error _ => guarantees.report.set none

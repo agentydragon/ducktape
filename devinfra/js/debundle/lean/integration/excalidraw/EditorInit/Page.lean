@@ -159,12 +159,12 @@ private def deploymentCall (deployment : Deployment) (fn : String) (self : Primi
     let result := ((numericCall fn args).orElse fun _ => stringSearch fn self args).orElse fun _ => asciiCase fn self args
     (result.getD (.unknown s!"unimplemented host function {fn}"), s)
 
-def page (origin : String) (deployment : Deployment) : World where
+private def basePage (origin : String) (deployment : Deployment) : World where
   σ := PageState
   init := {}
   errorRealm := some .chromium
   hostRef := fun r s =>
-    ((pageRead deployment r).map (·, s)).orElse fun _ => do
+    ((embeddingRead deployment r).map (·, s)).orElse fun _ => do
       if let .property owner key := r then
         if let some value := TypedArrays.read s.memory owner key then return (value, s)
         if let some value := MessageChannels.portRef s.channels owner key then
@@ -196,7 +196,7 @@ def page (origin : String) (deployment : Deployment) : World where
       ((MessageChannels.getHandler s.channels owner key).orElse fun _ => ReactRoot.getExpando deployment s.reactRoot owner key).orElse
         fun _ => HostErrors.read s.errorMessages owner key).map (·, s)
   globalTypeof := fun n s =>
-    let type := (startupRealm.globalTypeof n).orElse fun _ =>
+    let type :=
       if n == "Worker" then deployment.workerType
       else if ["require", "DO_NOT_EXPORT_CRC", "Buffer", "define", "exports", "module", "global",
           "setImmediate", "__REACT_DEVTOOLS_GLOBAL_HOOK__"].contains n then some "undefined"
@@ -209,7 +209,6 @@ def page (origin : String) (deployment : Deployment) : World where
       some { identity := name }
     else ((MessageChannels.identity? name).orElse fun _ => Dom.hostObject name).orElse fun _ => HostErrors.identity? name
   hostTypeof := fun n =>
-    (startupRealm.hostTypeof n).orElse fun _ =>
       if BoundFunctions.isIdentity n || n.startsWith "callable proxy " || n == "Error.captureStackTrace" then some "function"
       else if n == "root" || n.startsWith "object proxy " ||
           ((MessageChannels.identity? n).isSome || (HostErrors.identity? n).isSome) then some "object"
@@ -421,24 +420,11 @@ def page (origin : String) (deployment : Deployment) : World where
     | .run code part .. => (.unknown s!"opaque unit {code}, part {part}", s)
     | .host fn .. => (.unknown s!"unimplemented host constructor {fn}", s)
 
-private theorem stable {origin deployment ref value} (read : pageRead deployment ref = some value) :
-    (page origin deployment).StableRead ref value := by
-  intro s
-  simp [page, read]
+def page (origin : String) (deployment : Deployment) : World :=
+  startupFacts.specialize (basePage origin deployment)
 
-theorem page_satisfies_realm (origin : String) (deployment : Deployment) :
-    startupRealm.Satisfied (page origin deployment) := by
-  constructor
-  · intro ref value h
-    exact stable (by simp [pageRead, h])
-  · intro n t h s
-    simp [page, h]
-  · intro n t h
-    simp [page, h]
-
-/-- The evaluated page is among the worlds admitted by the two CLI promises.
-In particular these host reads stay stable across every host continuation. -/
-theorem page_satisfies (origin : String) (deployment : Deployment) : HostPromise.Worlds promises (page origin deployment) :=
-  promises_of_pageReads (fun h => stable h)
+def pageEvidence (origin : String) (deployment : Deployment) :
+    Except String (PLift (HostPromise.Worlds promises (page origin deployment))) :=
+  HostPromise.admitObservations (startupFacts.satisfied_specialize (basePage origin deployment)) promises
 
 end EditorInit

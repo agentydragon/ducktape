@@ -149,6 +149,8 @@ _OPERATIONS_MODULES = glob(["spec/modules/**/*.yaml"])
 _OPERATIONS_HOST_PROMISES = [
     "standard-globals",
     "import-meta-absent-env",
+    "ecmascript-startup",
+    "window-startup",
 ]
 
 exports_files(
