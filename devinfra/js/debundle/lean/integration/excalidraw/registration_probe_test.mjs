@@ -92,3 +92,19 @@ native(source);
 const loop = run(source);
 assert.equal(loop.status, 0, loop.stderr);
 assert.equal(JSON.parse(loop.stdout).ending, "normal", loop.stdout);
+
+// Some vendor initializers branch on the callable global and static method
+// before storing a registered symbol. Compare the reached path with V8.
+const symbolBranch =
+  body("", "") +
+  `
+const factory = Symbol;
+const key = typeof Symbol === "function" && typeof factory === "function" && typeof Symbol.for === "function"
+  ? Symbol.for("fixture.inspection")
+  : null;
+if (typeof key !== "symbol" || key !== Symbol.for("fixture.inspection")) throw 4;
+`;
+native(symbolBranch);
+const symbolReport = run(symbolBranch);
+assert.equal(symbolReport.status, 0, symbolReport.stderr);
+assert.equal(JSON.parse(symbolReport.stdout).ending, "normal", symbolReport.stdout);
