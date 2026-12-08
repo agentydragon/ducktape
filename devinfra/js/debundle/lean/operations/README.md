@@ -1344,8 +1344,10 @@ different results.
 the global binding `Object` returns the intrinsic and its own data property
 `defineProperty` returns the native method. Both reads have no observable
 effects. The property is writable, so both reads are part of the promise.
-This admits snapshotting the method into a local binding. It does not classify
-calls of the method as effect-free.
+For a declaration that captures the method, Operations also checks its order in
+both linked schedules: only inert declarations, literal initializers and closure
+creation can cross it. A call or write through an alias may replace the method.
+See the [runnable example](fixtures/writable_intrinsic/README.md).
 
 The value of `%Math%.PI` is not a premise. ECMAScript defines it as a
 non-writable, non-configurable data property holding π, so CoreJS defines that

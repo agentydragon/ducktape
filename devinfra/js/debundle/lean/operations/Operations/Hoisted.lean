@@ -316,6 +316,41 @@ abbrev Checked (promises : List HostPromise) (source candidate : Program) :=
   (strength : Strength) ×
     PLift (SameExports source candidate ∧ strength.Holds (HostPromise.Worlds promises) source candidate)
 
+/-- A declaration that captures the writable method via the stable-read rule.
+Match linked syntax, where a shadowed Object is a lexical read, not a globalRef. -/
+private def capturesDefiner : CoreJS.Stmt → Bool
+  | .decl _ _ (.get (.prim (.globalRef name) []) (.str key)) =>
+    name == StableIntrinsic.objectDefineProperty.binding && key == (StableIntrinsic.objectDefineProperty.key : JSString)
+  | _ => false
+
+/-- An inert unit, literal initializer or closure creation cannot replace a
+realm method or invoke a setter. Do not extend this to arbitrary computed
+keys or property reads: their coercions and getters can run supplied code. -/
+private def transparentToCapture (stmt : CoreJS.Stmt) : Bool :=
+  stmt.inert || match stmt with
+    | .decl _ _ e => e.isLiteral || (e matches .func _)
+    | _ => false
+
+/-- Record the preceding capture for each potentially effectful unit, including
+captures themselves. An exchange inside one interval is left to the normal
+checker. Crossing a capture in either direction changes at least one pair. -/
+private def captureIntervals (units : List LinkedUnit) : List (Nat × Option Nat) := Id.run do
+  let mut previous := none
+  let mut result := []
+  for u in units do
+    unless transparentToCapture u.stmt do
+      result := (u.id, previous) :: result
+      if capturesDefiner u.stmt then previous := some u.id
+  return result
+
+private def captureConflict? (source candidate : List LinkedUnit) : Option Nat := Id.run do
+  unless source.any (fun u => capturesDefiner u.stmt) do return none
+  let intervals := Std.HashMap.ofList (captureIntervals source)
+  for (id, previous) in captureIntervals candidate do
+    unless intervals[id]? == some previous do
+      return some id
+  return none
+
 /-- Prove the move by exact adjacent exchanges when possible. Otherwise run
 allocation-only declarations ahead of crossed units by the linked pivot rule:
 each moved initializer writes only its own region, the linked heap holds no
@@ -335,7 +370,11 @@ def checkLinkedMoveNaming (promises : List HostPromise) {source candidate : Prog
     (pair : CheckedProbePair source candidate) (allowInitializerSwap := false)
     (incoming : Thunk (Option (IncomingRegions pair.before.ready)) :=
       Thunk.mk fun _ => IncomingRegions.prepare? pair.before.ready) :
-    Except MoveRefusal (Checked promises source candidate) :=
+    Except MoveRefusal (Checked promises source candidate) := do
+  let before := unitsOf pair.before.linked
+  let after := unitsOf pair.after.linked
+  if let some id := captureConflict? before after then
+    throw { reason := s!"unit {id} changes order across an Object.defineProperty capture and a potentially effectful unit ({describeUnits source candidate before after [id]})", units := [id] }
   -- Both checks compare the two linked heaps, whose closures carry their whole
   -- function bodies: compare them once.
   let initial := Thunk.mk fun _ => StateMatch.probe pair.before.ready pair.after.ready
@@ -343,8 +382,6 @@ def checkLinkedMoveNaming (promises : List HostPromise) {source candidate : Prog
   | .ok ⟨exports, runs⟩ =>
     return ⟨.runs, exports, fun w _ display n => runs w display n⟩
   | .error refusal => do
-    let before := unitsOf pair.before.linked
-    let after := unitsOf pair.after.linked
     let exact := refusal.reason
     -- Names the units in each refusal's schedules (a diagnostic suffix only).
     let located (ids : List Nat) (why obligation exactExchange : String)
