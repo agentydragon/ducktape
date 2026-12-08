@@ -629,6 +629,7 @@ lean_library(
 lean_library(
     name = "corejs_property_read_footprint",
     srcs = ["EsmSplit/CoreJS/PropertyReadFootprint.lean"],
+    module_system = True,
     deps = [
         ":corejs_class_parents",
         ":corejs_move",
@@ -1384,6 +1385,7 @@ lean_library(
 lean_library(
     name = "corejs_quiet_ahead",
     srcs = ["EsmSplit/CoreJS/QuietAhead.lean"],
+    module_system = True,
     deps = [":corejs_ready_initializer"],
 )
 
@@ -1402,6 +1404,7 @@ lean_library(
 lean_library(
     name = "corejs_guarded_property_write",
     srcs = ["EsmSplit/CoreJS/GuardedPropertyWrite.lean"],
+    module_system = True,
     deps = [":corejs_class_parents"],
 )
 
