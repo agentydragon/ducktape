@@ -80,6 +80,8 @@ var methodPolicies = map[string]methodPolicy{
 	action_servicepb.ActionService_ListActionGroups_FullMethodName:                            methodServiceReaderAction,
 	action_servicepb.ActionService_WatchActionGroups_FullMethodName:                           methodServiceReaderAction,
 	action_servicepb.ActionService_GetAction_FullMethodName:                                   methodServiceReaderAction,
+	action_servicepb.ActionService_ListExecutionProfiles_FullMethodName:                       methodServiceReaderAction,
+	action_servicepb.ActionService_GetExecutionProfile_FullMethodName:                         methodServiceReaderAction,
 	action_servicepb.ActionService_GetActionPolicy_FullMethodName:                             methodAction,
 	action_servicepb.ActionService_WatchActionPolicy_FullMethodName:                           methodAction,
 	operator_action_servicepb.OperatorActionService_DecideActionRequest_FullMethodName:        methodOperator,

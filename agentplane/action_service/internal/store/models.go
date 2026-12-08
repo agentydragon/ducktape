@@ -197,10 +197,50 @@ type MatchedRepository struct {
 type ActionRequestInput struct {
 	IdempotencyKey string
 	Action         ActionIdentity
+	// ExecutionProfile is nil for legacy Actions and a non-secret snapshot for profiled Actions.
+	ExecutionProfile *ExecutionProfile
 	// Arguments is a JSON object.
 	Arguments   json.RawMessage
 	Title       string
 	Description *string
+}
+
+// ExecutionProfileMode is the server-side principal context a request selected.
+type ExecutionProfileMode string
+
+const (
+	ExecutionProfileCallerIdentity ExecutionProfileMode = "caller_identity"
+	ExecutionProfileActionService  ExecutionProfileMode = "action_service"
+)
+
+// ExecutionProfile is the non-secret snapshot of the selected profile. It is stored with the request so pending work
+// keeps the principal and approval semantics admitted for it.
+type ExecutionProfile struct {
+	ID                       string               `json:"id"`
+	Mode                     ExecutionProfileMode `json:"mode"`
+	Title                    string               `json:"title"`
+	Description              string               `json:"description"`
+	PrincipalDescription     string               `json:"principal_description"`
+	AuthorizationBasis       string               `json:"authorization_basis"`
+	RequiresOperatorDecision bool                 `json:"requires_operator_decision"`
+}
+
+func (p ExecutionProfile) validate() error {
+	if err := validateKey("execution profile ID", p.ID); err != nil {
+		return err
+	}
+	if p.Mode != ExecutionProfileCallerIdentity && p.Mode != ExecutionProfileActionService {
+		return invalid("unknown execution profile mode %q", p.Mode)
+	}
+	for field, value := range map[string]string{
+		"profile title": p.Title, "profile description": p.Description,
+		"profile principal description": p.PrincipalDescription, "profile authorization basis": p.AuthorizationBasis,
+	} {
+		if value == "" {
+			return invalid("%s is required", field)
+		}
+	}
+	return nil
 }
 
 // ProviderVote is the decisive outcome of admission's policy evaluation.
@@ -258,6 +298,8 @@ type ActionRequest struct {
 	ID             uuid.UUID
 	IdempotencyKey string
 	Action         ActionIdentity
+	// ExecutionProfile is nil for legacy Actions and otherwise pins the selected authority context.
+	ExecutionProfile *ExecutionProfile
 	// Arguments is a JSON object, as submitted.
 	Arguments   json.RawMessage
 	Title       string
@@ -357,8 +399,9 @@ type ExecutionClaim struct {
 type ExecutionRequest struct {
 	RequestID uuid.UUID
 	// ExecutionID is the UUID of the durable action_execution row, not its lease token.
-	ExecutionID uuid.UUID
-	Action      ActionIdentity
+	ExecutionID      uuid.UUID
+	Action           ActionIdentity
+	ExecutionProfile *ExecutionProfile
 	// Arguments is a JSON object.
 	Arguments json.RawMessage
 	Caller    Caller
@@ -475,6 +518,11 @@ func (i ActionRequestInput) Validate() error {
 	}
 	if !isObject(i.Arguments) {
 		return invalid("arguments must be a JSON object")
+	}
+	if i.ExecutionProfile != nil {
+		if err := i.ExecutionProfile.validate(); err != nil {
+			return err
+		}
 	}
 	return i.Action.Validate()
 }

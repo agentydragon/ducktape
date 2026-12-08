@@ -20,7 +20,7 @@ import (
 // lower-case enum values. Free-form values (arguments, schemas) stay structpb values, which marshal
 // themselves; an Execution's error is its ProtoJSON.
 
-var defaultReceiptFields = []string{"id", "state", "version", "created_at", "updated_at"}
+var defaultReceiptFields = []string{"id", "state", "version", "created_at", "updated_at", "execution_profile"}
 
 // shown is a field include_fields selects: one left unselected is omitted, and one selected but absent reads null.
 type shown[T any] struct {
@@ -35,24 +35,26 @@ func (s shown[T]) IsZero() bool { return !s.ok }
 func (s shown[T]) MarshalJSON() ([]byte, error) { return json.Marshal(s.value) }
 
 type receipt struct {
-	ID        shown[uuid.UUID]      `json:"id,omitzero"`
-	State     shown[string]         `json:"state,omitzero"`
-	Version   shown[int64]          `json:"version,omitzero"`
-	CreatedAt shown[time.Time]      `json:"created_at,omitzero"`
-	UpdatedAt shown[time.Time]      `json:"updated_at,omitzero"`
-	Input     shown[requestInput]   `json:"input,omitzero"`
-	Caller    shown[serviceAccount] `json:"caller,omitzero"`
-	CallerUID shown[*string]        `json:"caller_uid,omitzero"`
-	Decision  shown[*decision]      `json:"decision,omitzero"`
-	Execution shown[*execution]     `json:"execution,omitzero"`
+	ID               shown[uuid.UUID]             `json:"id,omitzero"`
+	State            shown[string]                `json:"state,omitzero"`
+	Version          shown[int64]                 `json:"version,omitzero"`
+	CreatedAt        shown[time.Time]             `json:"created_at,omitzero"`
+	UpdatedAt        shown[time.Time]             `json:"updated_at,omitzero"`
+	Input            shown[requestInput]          `json:"input,omitzero"`
+	Caller           shown[serviceAccount]        `json:"caller,omitzero"`
+	CallerUID        shown[*string]               `json:"caller_uid,omitzero"`
+	Decision         shown[*decision]             `json:"decision,omitzero"`
+	Execution        shown[*execution]            `json:"execution,omitzero"`
+	ExecutionProfile shown[*executionProfileView] `json:"execution_profile,omitzero"`
 }
 
 type requestInput struct {
-	IdempotencyKey string           `json:"idempotency_key"`
-	Action         actionIdentity   `json:"action"`
-	Arguments      *structpb.Struct `json:"arguments"`
-	Title          string           `json:"title"`
-	Description    *string          `json:"description"`
+	IdempotencyKey     string           `json:"idempotency_key"`
+	Action             actionIdentity   `json:"action"`
+	Arguments          *structpb.Struct `json:"arguments"`
+	Title              string           `json:"title"`
+	Description        *string          `json:"description"`
+	ExecutionProfileID *string          `json:"execution_profile_id"`
 }
 
 type serviceAccount struct {
@@ -276,12 +278,17 @@ func (d *viewDecoder) receiptView(request *pb.ActionRequest, fields []string) re
 		case "updated_at":
 			view.UpdatedAt = show(d.time(request.GetUpdatedAt()))
 		case "input":
+			var profileID *string
+			if profile := request.GetExecutionProfile(); profile != nil {
+				profileID = &profile.Id
+			}
 			view.Input = show(requestInput{
-				IdempotencyKey: request.GetIdempotencyKey(),
-				Action:         actionIdentity{Group: request.GetAction().GetGroup(), Name: request.GetAction().GetName()},
-				Arguments:      object(request.GetArguments()),
-				Title:          request.GetTitle(),
-				Description:    request.Description,
+				IdempotencyKey:     request.GetIdempotencyKey(),
+				Action:             actionIdentity{Group: request.GetAction().GetGroup(), Name: request.GetAction().GetName()},
+				Arguments:          object(request.GetArguments()),
+				Title:              request.GetTitle(),
+				Description:        request.Description,
+				ExecutionProfileID: profileID,
 			})
 		case "caller":
 			view.Caller = show(accountView(request.GetCaller()))
@@ -291,6 +298,13 @@ func (d *viewDecoder) receiptView(request *pb.ActionRequest, fields []string) re
 			view.Decision = show(d.decisionView(request.GetDecision()))
 		case "execution":
 			view.Execution = show(d.executionView(request.GetExecution()))
+		case "execution_profile":
+			var profile *executionProfileView
+			if from := request.GetExecutionProfile(); from != nil {
+				decoded := profileView(from)
+				profile = &decoded
+			}
+			view.ExecutionProfile = show(profile)
 		default:
 			d.fail("receipt field %q", field)
 		}

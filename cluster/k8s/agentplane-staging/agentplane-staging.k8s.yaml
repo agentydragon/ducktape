@@ -8336,7 +8336,7 @@ data:
         actions: {}
       orchestration_v1:
         title: Orchestration
-        description: "Launch Session Sandboxes and drive their Sessions: create them, send input, interrupt, change model or effort, and read their state. A launch waits for the operator and grants its caller what it names on the new Sandbox."
+        description: "Launch Session Sandboxes and drive their Sessions: create them, send input, interrupt, and read their state. A launch waits for the operator and grants its caller what it names on the new Sandbox."
         executor:
           kind: orchestration_v1
           description: Run by this service, on each request's Decision, with its own authority.
@@ -8997,8 +8997,6 @@ data:
         available: true
         actions: {}
         direct_tools:
-          - change_model
-          - change_reasoning_effort
           - create_session
           - get_session
           - interrupt_turn
@@ -9007,6 +9005,9 @@ data:
           - read_turns
           - submit_input
           - wait_for_turn
+        hidden_actions:
+          - change_model
+          - change_reasoning_effort
       environments:
         title: Environments
         description: Find, refresh, and resume existing environments that the authenticated caller may use for Sessions.
@@ -9026,7 +9027,15 @@ data:
           kind: session_delegation
           description: Forwards the authenticated caller's ServiceAccount identity to same-principal Session APIs.
         available: true
-        actions: {}
+        actions:
+          change_model:
+            allowed_profiles:
+              - action_service
+              - caller_identity
+          change_reasoning_effort:
+            allowed_profiles:
+              - action_service
+              - caller_identity
         direct_tools:
           - cancel_input
           - create
@@ -9035,6 +9044,21 @@ data:
           - observe_input
           - read_turns
           - submit_input
+    execution_profiles:
+      caller_identity:
+        mode: caller_identity
+        title: Calling identity
+        description: Use the identity that submitted this Action request.
+        principal_description: The Identity that submitted the Action request.
+        authorization_basis: The Session Dispatcher checks the caller's Session and Environment access; normal Action policy applies.
+        requires_operator_decision: false
+      action_service:
+        mode: action_service
+        title: Action Service
+        description: Use the Agentplane Action Service identity for this Session change.
+        principal_description: The Agentplane Action Service workload SVID.
+        authorization_basis: Requires an operator decision; Actions confirms the exact Environment UID before dispatch.
+        requires_operator_decision: true
     mcp_servers:
       github:
         server_id: github
@@ -9090,6 +9114,16 @@ data:
       target: sessions.agentplane-staging.svc.cluster.local:8080
       token_file: ""
       request_timeout_s: 40
+      tls:
+        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+        server_uri: spiffe://agentplane/session-dispatcher
+        cert_file: /run/agentplane/workload-tls/tls.crt
+        key_file: /run/agentplane/workload-tls/tls.key
+        client_uri: spiffe://agentplane/actions
+    session_service_dispatcher:
+      target: sessions.agentplane-staging.svc.cluster.local:8080
+      token_file: ""
+      request_timeout_s: 15
       tls:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
         server_uri: spiffe://agentplane/session-dispatcher

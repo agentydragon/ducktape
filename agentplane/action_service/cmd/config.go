@@ -64,6 +64,8 @@ type config struct {
 	// caller identity; SessionDelegationHistory is the History Service listener with its own audience token.
 	SessionDelegationDispatcher *peer `mapstructure:"session_delegation_dispatcher"`
 	SessionDelegationHistory    *peer `mapstructure:"session_delegation_history"`
+	// SessionServiceDispatcher is the Actions service's direct SVID peer for brokered Session commands.
+	SessionServiceDispatcher *peer `mapstructure:"session_service_dispatcher"`
 	// EnvironmentService optionally overrides the EnvironmentService target while Dispatcher methods keep their
 	// direct or delegated peer. It must use the Action Service SVID against the Controller identity.
 	EnvironmentService *peer `mapstructure:"environment_service"`
@@ -105,7 +107,7 @@ func loadConfig() (config, error) {
 		return config{}, errors.New("argument_pattern_budget_seconds must be finite and positive")
 	}
 	// The catalog compiles its Action input schemas within the pattern budget the settings give.
-	if c.ActionGroups, err = catalog.New(file.ActionGroups, c.argumentPatternBudget()); err != nil {
+	if c.ActionGroups, err = catalog.New(file.ActionGroups, file.ExecutionProfiles, c.argumentPatternBudget()); err != nil {
 		return config{}, fmt.Errorf("action_groups: %w", err)
 	}
 	c.DatabaseURL = os.Getenv(databaseURLSecretEnv)
@@ -193,6 +195,9 @@ func (c *config) validate() error {
 	if err := c.validateEnvironmentService(); err != nil {
 		return err
 	}
+	if err := c.validateExecutionProfilePeers(); err != nil {
+		return err
+	}
 	if c.operatorsEnabled() {
 		return c.OperatorOIDC.Validate()
 	}
@@ -215,6 +220,48 @@ func (c *config) validateEnvironmentService() error {
 	}
 	if err := p.TLS.ValidateCaller(p.TokenFile, peertls.ActionsURI); err != nil {
 		return fmt.Errorf("environment_service authentication: %w", err)
+	}
+	return nil
+}
+
+// validateExecutionProfilePeers requires the distinct service-principal peers exactly when a configured Action
+// accepts an action_service profile. Caller-identity profiles continue to use the delegated peers above.
+func (c *config) validateExecutionProfilePeers() error {
+	var needsActionService bool
+	for _, group := range c.ActionGroups.Groups() {
+		for _, profileIDs := range group.ActionProfileOverrides {
+			for _, id := range profileIDs {
+				profile, found := c.ActionGroups.Profile(id)
+				if found && profile.Mode == catalog.ProfileActionService {
+					needsActionService = true
+				}
+			}
+		}
+	}
+	if !needsActionService {
+		if c.SessionServiceDispatcher != nil {
+			return errors.New("session_service_dispatcher is set, but no Action accepts an action_service profile")
+		}
+		return nil
+	}
+	if c.SessionServiceDispatcher == nil {
+		return errors.New("session_service_dispatcher is required by action_service execution profiles")
+	}
+	if c.EnvironmentService == nil {
+		return errors.New("environment_service is required by action_service execution profiles")
+	}
+	p := c.SessionServiceDispatcher
+	if p.Target == "" || !(p.RequestTimeoutSeconds > 0) || math.IsInf(p.RequestTimeoutSeconds, 0) {
+		return errors.New("session_service_dispatcher requires target and a finite positive request_timeout_s")
+	}
+	if p.TLS == nil || p.TLS.ServerURI != peertls.SessionDispatcherURI {
+		return fmt.Errorf("session_service_dispatcher.tls.server_uri must identify %s", peertls.SessionDispatcherURI)
+	}
+	if !p.TLS.UsesSVID() {
+		return errors.New("session_service_dispatcher must present the Actions service SVID")
+	}
+	if err := p.TLS.ValidateCaller(p.TokenFile, peertls.ActionsURI); err != nil {
+		return fmt.Errorf("session_service_dispatcher authentication: %w", err)
 	}
 	return nil
 }
@@ -286,6 +333,8 @@ func (c *config) validateOrchestration() error {
 type settingsFile struct {
 	// ActionGroups has its own strict decoder; input schema and MCP server keys retain their spelling.
 	ActionGroups catalog.Settings `yaml:"action_groups"`
+	// ExecutionProfiles are the server-managed authority contexts Actions may accept.
+	ExecutionProfiles catalog.ExecutionProfiles `yaml:"execution_profiles"`
 	// Others are decoded with mapstructure so unknown service settings fail startup.
 	Others map[string]any `yaml:",inline"`
 }

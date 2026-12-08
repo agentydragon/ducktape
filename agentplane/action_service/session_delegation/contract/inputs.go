@@ -25,6 +25,8 @@ const (
 	ActionReadTurns     = "read_turns"
 	ActionCancelInput   = "cancel_input"
 	ActionInterruptTurn = "interrupt_turn"
+	ActionChangeModel   = "change_model"
+	ActionChangeEffort  = "change_reasoning_effort"
 )
 
 // Harness is a named protobuf Harness enum value, as JSON Schema exposes it to a tool caller.
@@ -120,6 +122,20 @@ type InterruptTurnArgs struct {
 	TurnID    string    `json:"turn_id" jsonschema_description:"The exact active turn returned by a Session observation." jsonschema:"minLength=1"`
 }
 
+type ChangeModelArgs struct {
+	Target    TargetRef `json:"target"`
+	SessionID string    `json:"session_id" jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
+	CommandID string    `json:"command_id" jsonschema_description:"Caller-minted UUID. Reuse it only to recover this exact command." jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
+	Model     string    `json:"model" jsonschema:"minLength=1"`
+}
+
+type ChangeReasoningEffortArgs struct {
+	Target    TargetRef `json:"target"`
+	SessionID string    `json:"session_id" jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
+	CommandID string    `json:"command_id" jsonschema_description:"Caller-minted UUID. Reuse it only to recover this exact command." jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
+	Effort    string    `json:"effort" jsonschema:"minLength=1"`
+}
+
 type Inputs struct {
 	ListEnvironments  catalog.Input[ListEnvironmentsArgs]
 	GetEnvironment    catalog.Input[GetEnvironmentArgs]
@@ -131,6 +147,8 @@ type Inputs struct {
 	ReadTurns         catalog.Input[ReadTurnsArgs]
 	CancelInput       catalog.Input[CancelInputArgs]
 	InterruptTurn     catalog.Input[InterruptTurnArgs]
+	ChangeModel       catalog.Input[ChangeModelArgs]
+	ChangeEffort      catalog.Input[ChangeReasoningEffortArgs]
 }
 
 // patternBudget bounds each input schema's regex matches, as catalog.CompileSchema takes it.
@@ -187,6 +205,16 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 		"Interrupt session turn", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(true), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}
+	if inputs.ChangeModel, err = newInput[ChangeModelArgs](patternBudget, ActionChangeModel,
+		"Queue a model change for the Session's next turns. Supply the exact target environment, Session UUID, a caller-minted command UUID, and model. Choose an execution profile: the caller Identity uses the Dispatcher's normal caller checks; the Agentplane Actions service profile requires an operator decision and uses the service's authority. The result is a Dispatcher receipt, not proof that the change was applied.",
+		"Change session model", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
+		return Inputs{}, err
+	}
+	if inputs.ChangeEffort, err = newInput[ChangeReasoningEffortArgs](patternBudget, ActionChangeEffort,
+		"Queue a reasoning-effort change for the Session's next turns. Supply the exact target environment, Session UUID, a caller-minted command UUID, and effort. Choose an execution profile: the caller Identity uses the Dispatcher's normal caller checks; the Agentplane Actions service profile requires an operator decision and uses the service's authority. The result is a Dispatcher receipt, not proof that the change was applied.",
+		"Change session reasoning effort", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
+		return Inputs{}, err
+	}
 	return inputs, nil
 }
 
@@ -218,5 +246,7 @@ func (inputs Inputs) SessionActions() map[string]catalog.ActionDefinition {
 		inputs.ReadTurns.Name():     inputs.ReadTurns.Definition(),
 		inputs.CancelInput.Name():   inputs.CancelInput.Definition(),
 		inputs.InterruptTurn.Name(): inputs.InterruptTurn.Definition(),
+		inputs.ChangeModel.Name():   inputs.ChangeModel.Definition(),
+		inputs.ChangeEffort.Name():  inputs.ChangeEffort.Definition(),
 	}
 }

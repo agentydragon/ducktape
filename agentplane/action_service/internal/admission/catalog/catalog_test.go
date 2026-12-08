@@ -16,7 +16,7 @@ func parse(document string) (*Catalog, error) {
 	if err := decoder.Decode(&settings); err != nil {
 		return nil, err
 	}
-	return New(settings, testPatternBudget)
+	return New(settings, nil, testPatternBudget)
 }
 
 func TestResolveFindsOnlyTheActionsOfAvailableGroups(t *testing.T) {
@@ -81,7 +81,7 @@ func TestRefusalsDoNotEchoValues(t *testing.T) {
 			if err := yaml.Unmarshal([]byte(document), &settings); err != nil {
 				t.Fatal(err)
 			}
-			_, err := New(settings, testPatternBudget)
+			_, err := New(settings, nil, testPatternBudget)
 			if err == nil {
 				t.Fatal("accepted")
 			}

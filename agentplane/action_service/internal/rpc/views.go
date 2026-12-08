@@ -101,6 +101,20 @@ func requestView(request store.ActionRequest) (*action_servicepb.ActionRequest, 
 		CreatedAt: timestamppb.New(request.CreatedAt), UpdatedAt: timestamppb.New(request.UpdatedAt),
 		Decision: decision, Execution: execution,
 	}
+	if profile := request.ExecutionProfile; profile != nil {
+		mode := action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_UNSPECIFIED
+		switch profile.Mode {
+		case store.ExecutionProfileCallerIdentity:
+			mode = action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY
+		case store.ExecutionProfileActionService:
+			mode = action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE
+		}
+		view.ExecutionProfile = &action_servicepb.ExecutionProfile{
+			Id: profile.ID, Title: profile.Title, Description: profile.Description, Mode: mode,
+			PrincipalDescription: profile.PrincipalDescription, AuthorizationBasis: profile.AuthorizationBasis,
+			RequiresOperatorDecision: profile.RequiresOperatorDecision,
+		}
+	}
 	if attribution := request.Attribution; attribution != nil {
 		view.DelegatingActor = &attribution.Actor
 		switch provenance := attribution.Provenance.(type) {

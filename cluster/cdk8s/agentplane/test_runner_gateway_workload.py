@@ -167,8 +167,10 @@ def test_session_delegation_is_a_dispatcher_caller_without_wake_authority(scratc
         actions=replace(
             staging.ENV.actions,
             orchestration_v1=None,
+            execution_profiles={},
             session_delegation=SessionDelegationProps(
-                direct_tools_by_group={actions.ENVIRONMENTS_GROUP: frozenset(), actions.SESSIONS_GROUP: frozenset()}
+                direct_tools_by_group={actions.ENVIRONMENTS_GROUP: frozenset(), actions.SESSIONS_GROUP: frozenset()},
+                profiled_actions_by_group={},
             ),
         ),
     )

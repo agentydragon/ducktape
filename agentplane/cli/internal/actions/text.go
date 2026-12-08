@@ -53,6 +53,9 @@ func groupLine(group *action_servicepb.ActionGroup) (string, error) {
 
 func actionLine(action *action_servicepb.Action) (string, error) {
 	line := invocation.Fields(action.GetGroup()+"/"+action.GetName(), invocation.FirstLine(action.GetDescription()))
+	if action.GetProfileMode() == action_servicepb.ActionProfileMode_ACTION_PROFILE_MODE_PROFILED {
+		line += "  [profiles: " + strings.Join(action.GetAllowedProfileIds(), ",") + "]"
+	}
 	if action.GetInputSchemaValidation().GetStatus() == action_servicepb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_NOT_ENFORCED {
 		line += "  [input schema not enforced]"
 	}
@@ -69,7 +72,24 @@ func actionDetail(action *action_servicepb.Action) (string, error) {
 	if validation.GetDetail() != "" {
 		status += ": " + validation.GetDetail()
 	}
-	return fmt.Sprintf("%s/%s\n%s\ninput schema validation: %s\ninput schema:\n%s", action.GetGroup(), action.GetName(), action.GetDescription(), status, formatted), nil
+	profileMode := actionEnumText(action.GetProfileMode().String(), "ACTION_PROFILE_MODE_")
+	profiles := "none (legacy executor behavior)"
+	if len(action.GetAllowedProfileIds()) > 0 {
+		profiles = strings.Join(action.GetAllowedProfileIds(), ", ")
+	}
+	return fmt.Sprintf("%s/%s\n%s\nprofile mode: %s\nallowed profiles: %s\ninput schema validation: %s\ninput schema:\n%s",
+		action.GetGroup(), action.GetName(), action.GetDescription(), profileMode, profiles, status, formatted), nil
+}
+
+func executionProfileLine(profile *action_servicepb.ExecutionProfile) (string, error) {
+	mode := actionEnumText(profile.GetMode().String(), "EXECUTION_PROFILE_MODE_")
+	return invocation.Fields(profile.GetId(), mode, invocation.FirstLine(profile.GetDescription())), nil
+}
+
+func executionProfileDetail(profile *action_servicepb.ExecutionProfile) (string, error) {
+	mode := actionEnumText(profile.GetMode().String(), "EXECUTION_PROFILE_MODE_")
+	return fmt.Sprintf("%s\n%s\nmode: %s\nprincipal: %s\nauthorization: %s\noperator decision required: %t",
+		profile.GetId(), profile.GetTitle(), mode, profile.GetPrincipalDescription(), profile.GetAuthorizationBasis(), profile.GetRequiresOperatorDecision()), nil
 }
 
 func policyText(policy *action_servicepb.CallerActionPolicy) (string, error) {
@@ -122,6 +142,9 @@ func receiptLine(r *action_servicepb.ActionRequest) (string, error) {
 	}
 	state := actionEnumText(r.GetState().String(), "ACTION_STATE_")
 	line := invocation.Fields(r.GetId(), state, r.GetAction().GetGroup()+"/"+r.GetAction().GetName(), strconv.Quote(r.GetTitle()))
+	if profile := r.GetExecutionProfile(); profile != nil {
+		line += "  profile: " + profile.GetId() + " (" + profile.GetPrincipalDescription() + ")"
+	}
 	if decision := r.GetDecision(); decision != nil {
 		var reason *string
 		switch decider := decision.GetDecider().(type) {

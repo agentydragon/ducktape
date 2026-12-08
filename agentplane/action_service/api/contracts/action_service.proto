@@ -150,6 +150,17 @@ service ActionService {
     option (google.api.http) = {get: "/v1/action-groups/{group_key}/actions/{action_key}"};
   }
 
+  // The caller-visible execution profiles. This service's configured profiles are global to its callers; profile IDs
+  // are references, and no credential material is returned.
+  rpc ListExecutionProfiles(ListExecutionProfilesRequest) returns (ListExecutionProfilesResponse) {
+    option (google.api.http) = {get: "/v1/execution-profiles"};
+  }
+
+  // One execution profile's current description. An unknown profile fails `NOT_FOUND`.
+  rpc GetExecutionProfile(GetExecutionProfileRequest) returns (GetExecutionProfileResponse) {
+    option (google.api.http) = {get: "/v1/execution-profiles/{profile_id}"};
+  }
+
   // What an account's bindings auto-decide, resolved as admission would resolve them now: the caller's own (an
   // Identity caller's are its Identity incarnation's), or those of the `subject` it names. Any caller may name any
   // ServiceAccount, in any namespace; an account no binding names reads as having none. A service reader's exception
@@ -184,6 +195,9 @@ message SubmitActionRequestRequest {
   optional string description = 5;
   // Refuse a request no policy decides instead of leaving it for an operator.
   bool decided_only = 6;
+  // Selects an allowed execution profile. One-profile Actions select it implicitly; multi-profile Actions require
+  // this field. It is part of the envelope, not Action arguments.
+  optional string execution_profile_id = 7;
 }
 
 message SubmitActionRequestResponse {
@@ -344,6 +358,38 @@ message GetActionResponse {
   Action action = 1;
 }
 
+message ListExecutionProfilesRequest {}
+
+message ListExecutionProfilesResponse {
+  repeated ExecutionProfile execution_profiles = 1;
+}
+
+message GetExecutionProfileRequest {
+  string profile_id = 1;
+}
+
+message GetExecutionProfileResponse {
+  ExecutionProfile execution_profile = 1;
+}
+
+// One server-configured authority context. Descriptions identify the effective principal and authorization basis;
+// credentials are never returned.
+message ExecutionProfile {
+  string id = 1;
+  string title = 2;
+  string description = 3;
+  ExecutionProfileMode mode = 4;
+  string principal_description = 5;
+  string authorization_basis = 6;
+  bool requires_operator_decision = 7;
+}
+
+enum ExecutionProfileMode {
+  EXECUTION_PROFILE_MODE_UNSPECIFIED = 0;
+  EXECUTION_PROFILE_MODE_CALLER_IDENTITY = 1;
+  EXECUTION_PROFILE_MODE_ACTION_SERVICE = 2;
+}
+
 message GetActionPolicyRequest {
   // The ServiceAccount whose policy to read, with both `namespace` and `name` set; absent reads the caller's own.
   agentplane.proto.ServiceAccount subject = 1;
@@ -394,6 +440,9 @@ message ActionRequest {
     agentplane.proto.SessionProvenance session_provenance = 18;
     agentplane.proto.ConnectionProvenance connection_provenance = 19;
   }
+  // The effective profile selected at admission, including a non-secret snapshot used to explain the request and
+  // preserve its execution context if configuration changes while it is pending. Absent for legacy Actions.
+  ExecutionProfile execution_profile = 20;
 }
 
 // The authenticated component that submitted a delegated Action request.
@@ -775,6 +824,17 @@ message Action {
   ToolAnnotations annotations = 6;
   // Status of Agentplane's tool-schema check. Missing or UNKNOWN never implies enforcement.
   InputSchemaValidation input_schema_validation = 7;
+  // LEGACY means no profile declaration and preserves the Action's existing executor behavior. PROFILED means the
+  // caller must select one of allowed_profile_ids, except a sole option is selected implicitly.
+  ActionProfileMode profile_mode = 8;
+  // Sorted IDs returned by ListExecutionProfiles. Empty only for LEGACY Actions.
+  repeated string allowed_profile_ids = 9;
+}
+
+enum ActionProfileMode {
+  ACTION_PROFILE_MODE_UNSPECIFIED = 0;
+  ACTION_PROFILE_MODE_LEGACY = 1;
+  ACTION_PROFILE_MODE_PROFILED = 2;
 }
 
 // Whether Agentplane can enforce the tool's input schema; this does not describe policy validation.

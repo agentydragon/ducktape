@@ -7,7 +7,7 @@ from typing import ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
 
-from agentplane.action_service.catalog import ActionGroup, Key
+from agentplane.action_service.catalog import ActionGroup, ExecutionProfile, Key
 from agentplane.action_service.mcp_settings import McpClientMetadataSettings, McpOAuthServer
 from agentplane.action_service.orchestration_v1.binding import OrchestrationExecutorBinding
 from agentplane.action_service.push_settings import WebPushSettings
@@ -18,6 +18,7 @@ from agentplane.net.peertls.config import (
     ACTIONS_URI,
     CENTRAL_SAMPLER_URI,
     SANDBOX_CONTROLLER_URI,
+    SESSION_DISPATCHER_URI,
     ClientTLS,
     PolicyServicePeer,
     ServiceSPIFFEID,
@@ -120,6 +121,10 @@ class Settings(BaseModel):
     action_groups: dict[Key, ActionGroup] = Field(
         default_factory=dict, description="Reviewed ActionGroup catalog, keyed by stable namespaced group key."
     )
+    execution_profiles: dict[Key, ExecutionProfile] = Field(
+        default_factory=dict,
+        description="Service-configured authority contexts, keyed by the stable IDs Actions reference.",
+    )
     mcp_servers: dict[Key, McpOAuthServer] = Field(default_factory=dict)
     mcp_client_metadata: McpClientMetadataSettings | None = None
     web_push: WebPushSettings | None = Field(default=None, description="Optional Web Push delivery identity.")
@@ -133,6 +138,10 @@ class Settings(BaseModel):
         default=None,
         description="Delegated Discovery and Session Dispatcher endpoint/audience for session_delegation groups.",
     )
+    session_service_dispatcher: ServicePeer | None = Field(
+        default=None,
+        description="Session Dispatcher peer called with the Actions service SVID for action_service profiles.",
+    )
     environment_service: EnvironmentServicePeer | None = Field(
         default=None,
         description="Optional separate Sandbox Controller EnvironmentService endpoint; omission uses the configured Dispatcher peer.",
@@ -142,6 +151,55 @@ class Settings(BaseModel):
     )
 
     _serialize_namespaces = field_serializer("caller_service_account_namespaces", return_type=list[str])(sorted)
+
+    @model_validator(mode="after")
+    def action_profiles_are_configured(self) -> Self:
+        profiles = self.execution_profiles
+        for group_key, group in self.action_groups.items():
+            for action_key, action in group.actions.items():
+                if action.allowed_profiles is None:
+                    continue
+                unknown = action.allowed_profiles.difference(profiles)
+                if unknown:
+                    raise ValueError(
+                        f"action_groups.{group_key}.actions.{action_key}.allowed_profiles names unconfigured "
+                        f"profiles: {sorted(unknown)}"
+                    )
+                if (
+                    group_key != "sessions"
+                    or not isinstance(group.executor, SessionDelegationExecutorBinding)
+                    or action_key not in {"change_model", "change_reasoning_effort"}
+                ):
+                    raise ValueError(
+                        f"action_groups.{group_key}.actions.{action_key} does not have a profile-aware executor"
+                    )
+        return self
+
+    @model_validator(mode="after")
+    def action_service_profile_peers(self) -> Self:
+        profiles = self.execution_profiles
+        needs_action_service = any(
+            profiles[profile_id].mode == "action_service"
+            for group in self.action_groups.values()
+            for action in group.actions.values()
+            for profile_id in action.allowed_profiles or ()
+        )
+        if (self.session_service_dispatcher is not None) != needs_action_service:
+            raise ValueError(
+                "configure session_service_dispatcher exactly when an Action accepts an action_service profile"
+            )
+        if needs_action_service:
+            if self.environment_service is None:
+                raise ValueError("configure environment_service when an Action accepts an action_service profile")
+            peer = self.session_service_dispatcher
+            if (
+                peer is None
+                or peer.tls is None
+                or peer.tls.server_uri != SESSION_DISPATCHER_URI
+                or not peer.tls.uses_svid
+            ):
+                raise ValueError("session_service_dispatcher must present the Actions SVID to the Session Dispatcher")
+        return self
 
     @model_validator(mode="after")
     def validate_service_trust(self) -> Settings:

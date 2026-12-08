@@ -720,74 +720,56 @@ account or an Agentplane service role. An Action may also have multiple linked a
 that a caller needs to choose between. A binary “caller or brokered” label does not describe that
 choice or the authority that permits it.
 
-An **execution profile** could represent the authority context under which an Action runs. It would
-be orthogonal to Actions and Action Groups: Actions describe operations, groups organize them, and a
-profile identifies a server-managed principal and credential context. That separation looks useful,
-but the object model and its ownership are undecided. A profile might be a durable record, a
-caller-specific handle to an existing linked account, or another view over credentials owned by
-their existing services. The design needs to establish how profiles are created, scoped, discovered,
-revoked and audited before choosing a representation.
+**Decision for the first implementation:** an execution profile is a service-configured authority
+context, orthogonal to Actions and Action Groups. Actions describe operations, groups organize them,
+and a profile ID resolves to a configured principal mode and non-secret descriptions of its principal
+and authorization basis. The Action Service does not return credentials. The initial modes are
+`caller_identity` and `action_service`; profile IDs are global to the service, and each Action names
+its own nonempty `allowed_profiles` set when it supports profiles.
 
 Keep these facts distinct:
 
-| Fact                | Example                                                                                                                                                                                    |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Requester           | The authenticated workload Identity or the Identity bound to an MCP Connection.                                                                                                            |
-| Execution profile   | A candidate authority context: the caller Identity, a linked external account, or a configured Agentplane service role. It may identify a principal, credential binding and allowed scope. |
-| Authorization basis | The owning backend's caller check, a typed grant such as a launcher grant, or an explicit user Decision.                                                                                   |
+| Fact                | Example                                                                                                                                                              |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Requester           | The authenticated workload Identity or the Identity bound to an MCP Connection.                                                                                      |
+| Execution profile   | In the first implementation, a configured caller Identity mode or Action Service workload role; future profiles may reference linked credentials or narrower scopes. |
+| Authorization basis | The owning backend's caller check, a typed grant such as a launcher grant, or an explicit user Decision.                                                             |
 
-One possible shape is for each Action to declare which profile types and scopes it accepts, while
-profile instances remain separate from Action Groups. Groups could provide executor or provider
-defaults, but different Actions in one group may need different principals or approval rules. The
-design should decide whether a single profile can contain multiple credential bindings, whether a
-caller selects a profile or a credential within it, and when selection can be inferred from the
-target. Any caller-visible reference should resolve server-side; callers should not submit arbitrary
-Identity names or secret material.
+The compatibility contract is settled: omit `allowed_profiles` to keep an Action on its legacy
+executor and authorization path, with no profile in the request. An empty declared list is invalid.
+An explicit profile on an unprofiled Action is refused. Action introspection returns the accepted
+profile IDs and identifies legacy Actions. A single allowed profile is implicit; an Action with
+multiple profiles requires `execution_profile_id` in the request envelope, outside Action arguments.
+Invalid or disallowed selections fail closed and never fall back. The service snapshots the resolved
+profile with the durable request so approval displays and execution retain the selected context.
 
-A useful compatibility rule is to leave `allowed_profiles` unset on an unprofiled Action. It keeps
-its current executor and authorization behavior and receives no execution profile. An empty declared
-list should be invalid, so unset has one meaning. Action introspection should identify the legacy
-profile mode explicitly; an explicit profile selection on an unprofiled Action should be refused.
-Do not route an old request through a newly introduced profile implicitly; pending requests need to
-retain the authority behavior under which they were admitted.
+Profile discovery is global to this Action Service instance in the first implementation. The Action's
+`allowed_profiles` list is the selection boundary; profiles not in that list cannot be selected even
+though `list_execution_profiles` may describe them.
 
-For a profile-aware Action, a single allowed profile can be selected implicitly. If the Action allows
-several profiles, require the caller to select one from the caller-authorized options. If no allowed
-profile is available to that caller, refuse the request rather than falling back to legacy behavior.
+Agents discover profiles with `list_execution_profiles` and `get_execution_profile`; Action
+introspection shows which IDs each operation accepts. MCP Edge's generic `request_action` and the
+CLI submit command carry the selection in the request envelope. The Action Service validates it.
+Approval requests and receipts show the profile, principal description and authorization basis without
+returning credentials. `caller_identity` forwards the authenticated Identity for normal backend
+authorization. `action_service` uses the Action Service workload SVID and always requires an
+operator decision, even if ordinary Action policy would auto-approve it. No profile may be tried as
+a fallback after a refusal under another profile.
 
-The current discovery preference is to have Action introspection return the profile IDs that Action
-accepts, and to provide `list_execution_profiles` and `get_execution_profile` for profile discovery
-and detail. MCP Edge's generic `request_action` tool should be able to submit any profile-aware
-Action with the selected profile reference in its request envelope. That supplies a fallback for
-profile selection and approval even if a direct tool does not support it. The Action Service validates
-the reference. The approval request and receipt should make the effective profile, resolved principal,
-target and authorization basis clear without returning credentials. The profile resource shape,
-caller filtering and exact request contract still need design.
+Two questions remain open: how direct MCP tools should expose profile selection, and how future
+caller-specific or linked-credential profiles should be owned, scoped, revoked and audited. Until the
+direct-tool contract is reviewed, multi-profile Actions use generic `request_action` as their MCP
+route. Profile availability remains separate from approval; a service-role profile that grants
+authority beyond the caller requires an explicit operator decision.
 
-The direct MCP tool surface remains undecided as a convenience on top of that fallback. Options
-include exposing a profile selector on each tool, binding a tool to one profile, or limiting direct
-tools to an implicit caller profile. Decide how those choices interact with approval and the current
-direct-tool behavior.
-
-The migration question is how to keep that legacy path safe through deployment and configuration
-changes, including how approvals and receipts represent it. An absent profile must not select broader
-authority accidentally.
-
-The authorization model should keep profile availability separate from approval: approval policy
-must not make an otherwise unavailable profile selectable, and denial under one profile must not
-silently retry under a more privileged profile. A service-role profile that grants authority beyond
-the caller likely needs an explicit user Decision or a reviewed typed grant scoped to the Action,
-profile and target.
-
-The likely home for converged Session operations is the `sessions` group, with profile allowlists on
-individual Actions rather than on the group. `change_model` and `change_reasoning_effort` are clear
-multi-profile candidates: both request the same Dispatcher changes, while `sessions` forwards the
-caller's Identity and `orchestration_v1` uses broker and launcher authority to reach a worker
-Session. `submit_input`, `interrupt_turn`, Session reads and creation need an operation-by-operation
-contract and target-scope review before deciding whether they accept both profiles. Unique brokered
-operations such as `launch_sandbox` need no caller profile. The [Session tool surface
-review](task_dag.md#session_tool_surface_convergence_design--review-a-common-agentplane-tool-surface)
-tracks the migration and final per-Action profile matrix.
+The first multi-profile Actions are `sessions/change_model` and
+`sessions/change_reasoning_effort`. Each accepts `caller_identity` or `action_service`; the
+Action Service confirms the exact Environment UID before making a brokered Dispatcher call. Their
+old `orchestration_v1` names are hidden from new discovery and submission while the executor route
+remains for already-admitted requests. `launch_sandbox` stays in `orchestration_v1`. Other Session
+operations need an operation-by-operation contract and target-scope review before they accept either
+profile. The [Session tool surface review](task_dag.md#session_tool_surface_convergence_design--review-a-common-agentplane-tool-surface)
+tracks that remaining matrix and the two open questions above.
 
 ### What does an Identity reference mean after deletion and recreation?
 

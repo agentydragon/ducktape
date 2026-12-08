@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
@@ -47,11 +48,15 @@ func (s *Service) SubmitActionRequest(ctx context.Context, request *action_servi
 		// A service reader acts as no caller.
 		return nil, grpcgate.ErrUnauthenticated
 	}
-	input, arguments, err := submission(request)
+	input, arguments, requestedProfileID, err := submission(request)
 	if err != nil {
 		return nil, err
 	}
 	definition, err := s.runnable(input.Action)
+	if err != nil {
+		return nil, err
+	}
+	input.ExecutionProfile, err = s.executionProfile(definition, requestedProfileID)
 	if err != nil {
 		return nil, err
 	}
@@ -68,14 +73,18 @@ func (s *Service) SubmitActionRequest(ctx context.Context, request *action_servi
 		return nil, status.Error(codes.Internal, "the Action's input schema cannot be used")
 	}
 	admission := store.Admission{RequestID: uuid.New(), Attribution: grpcgate.Admitted(ctx).Attribution}
-	switch decision := s.decide(ctx, caller, input.Action, arguments).(type) {
-	case policies.Allow:
-		admission.Vote = &decision.Vote
-	case policies.NoOpinion:
-		if request.GetDecidedOnly() {
-			// Nothing is stored, so no operator is asked and the key stays unused.
-			return nil, status.Error(codes.PermissionDenied, decision.ReasonDescription)
+	if input.ExecutionProfile == nil || !input.ExecutionProfile.RequiresOperatorDecision {
+		switch decision := s.decide(ctx, caller, input.Action, arguments).(type) {
+		case policies.Allow:
+			admission.Vote = &decision.Vote
+		case policies.NoOpinion:
+			if request.GetDecidedOnly() {
+				// Nothing is stored, so no operator is asked and the key stays unused.
+				return nil, status.Error(codes.PermissionDenied, decision.ReasonDescription)
+			}
 		}
+	} else if request.GetDecidedOnly() {
+		return nil, status.Error(codes.PermissionDenied, "the selected execution profile requires an operator decision")
 	}
 	submitted, err := s.store.Submit(ctx, caller, input, admission)
 	if err != nil {
@@ -90,13 +99,13 @@ func (s *Service) SubmitActionRequest(ctx context.Context, request *action_servi
 
 // submission reads a submission's envelope, and its arguments as jsonschema.UnmarshalJSON decodes them, which is how
 // the input schema and the policies read them.
-func submission(request *action_servicepb.SubmitActionRequestRequest) (store.ActionRequestInput, map[string]any, error) {
+func submission(request *action_servicepb.SubmitActionRequestRequest) (store.ActionRequestInput, map[string]any, *string, error) {
 	if request.GetArguments() == nil {
-		return store.ActionRequestInput{}, nil, invalidRequest("arguments are required: {} for an Action without arguments")
+		return store.ActionRequestInput{}, nil, nil, invalidRequest("arguments are required: {} for an Action without arguments")
 	}
 	document, err := protojson.Marshal(request.GetArguments())
 	if err != nil {
-		return store.ActionRequestInput{}, nil, invalidRequest("arguments are not JSON: %v", err)
+		return store.ActionRequestInput{}, nil, nil, invalidRequest("arguments are not JSON: %v", err)
 	}
 	input := store.ActionRequestInput{
 		IdempotencyKey: request.GetIdempotencyKey(),
@@ -104,14 +113,45 @@ func submission(request *action_servicepb.SubmitActionRequestRequest) (store.Act
 		Arguments:      document, Title: request.GetTitle(), Description: request.Description,
 	}
 	if err := input.Validate(); err != nil {
-		return store.ActionRequestInput{}, nil, err
+		return store.ActionRequestInput{}, nil, nil, err
 	}
 	arguments, err := jsonschema.UnmarshalJSON(bytes.NewReader(document))
 	if err != nil {
-		return store.ActionRequestInput{}, nil, invalidRequest("arguments are not JSON: %v", err)
+		return store.ActionRequestInput{}, nil, nil, invalidRequest("arguments are not JSON: %v", err)
 	}
 	// Validate held them to a JSON object.
-	return input, arguments.(map[string]any), nil
+	return input, arguments.(map[string]any), request.ExecutionProfileId, nil
+}
+
+func (s *Service) executionProfile(definition catalog.ActionDefinition, requestedID *string) (*store.ExecutionProfile, error) {
+	if definition.AllowedProfiles == nil {
+		if requestedID != nil {
+			return nil, invalidRequest("this Action does not accept an execution profile")
+		}
+		return nil, nil
+	}
+	if requestedID == nil {
+		if len(definition.AllowedProfiles) != 1 {
+			return nil, invalidRequest("execution_profile_id is required when the Action accepts multiple profiles")
+		}
+		requestedID = &definition.AllowedProfiles[0]
+	}
+	if *requestedID == "" {
+		return nil, invalidRequest("execution_profile_id must not be empty")
+	}
+	if !slices.Contains(definition.AllowedProfiles, *requestedID) {
+		return nil, invalidRequest("the selected execution profile is not allowed for this Action")
+	}
+	profile, found := s.catalog.Profile(*requestedID)
+	if !found {
+		return nil, status.Error(codes.Unavailable, "the selected execution profile is no longer configured")
+	}
+	mode := store.ExecutionProfileMode(profile.Mode)
+	return &store.ExecutionProfile{
+		ID: profile.ID, Mode: mode, Title: profile.Title, Description: profile.Description,
+		PrincipalDescription: profile.PrincipalDescription, AuthorizationBasis: profile.AuthorizationBasis,
+		RequiresOperatorDecision: profile.RequiresOperatorDecision,
+	}, nil
 }
 
 // runnable is the definition of an Action this service runs. One the catalog does not offer, or of a group no

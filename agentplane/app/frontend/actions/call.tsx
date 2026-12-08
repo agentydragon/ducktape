@@ -1,4 +1,4 @@
-import { Box, Code, Group, Stack, Text } from "@mantine/core";
+import { Alert, Box, Code, Group, Stack, Text } from "@mantine/core";
 import type { JSX, ReactNode } from "react";
 
 import { serviceAccountKey } from "../connections/service_accounts";
@@ -173,6 +173,24 @@ export function ActionCall({
               </Text>
             </ClampedBlock>
           </Box>
+        )}
+        {request.executionProfile && (
+          <Stack gap={2} data-testid="action-execution-profile">
+            <Text size="sm" fw={600}>
+              Execution profile · {request.executionProfile.title} <Code>{request.executionProfile.id}</Code>
+            </Text>
+            <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
+              Principal: {request.executionProfile.principalDescription}
+            </Text>
+            <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
+              Authorization: {request.executionProfile.authorizationBasis}
+            </Text>
+            {request.executionProfile.requiresOperatorDecision && (
+              <Alert color="orange" p="xs" title="Operator decision required">
+                This profile cannot be auto-approved by the caller’s Action policies.
+              </Alert>
+            )}
+          </Stack>
         )}
         <RequestAuditDetails request={request} />
       </Stack>

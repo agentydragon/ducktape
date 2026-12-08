@@ -23,7 +23,7 @@ from cdk8s_plus_34 import (
 from constructs import Construct
 from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
 
-from agentplane.action_service.catalog import ActionGroup
+from agentplane.action_service.catalog import ActionDefinition, ActionGroup
 from agentplane.action_service.orchestration_v1.binding import OrchestrationExecutorBinding
 from agentplane.action_service.push_settings import WebPushSettings
 from agentplane.action_service.session_delegation.binding import SessionDelegationExecutorBinding
@@ -65,6 +65,7 @@ MCP_OAUTH_DIR = "/etc/agentplane-mcp"
 ORCHESTRATION_GROUP = "orchestration_v1"
 ENVIRONMENTS_GROUP = "environments"
 SESSIONS_GROUP = "sessions"
+_PROFILED_SESSION_ACTIONS = frozenset({"change_model", "change_reasoning_effort"})
 SANDBOX_GROUP = "sandbox"
 _PEER_TIMEOUT_SECONDS = 15
 _DELEGATED_PEER_TIMEOUT_SECONDS = 40
@@ -94,6 +95,23 @@ def session_delegation_callers(env: Environment) -> dict[ServiceAccountRef, Pods
     return {ServiceAccountRef(namespace=env.namespace, name=NAME): service(env.namespace).pods}
 
 
+def action_service_profile_enabled(env: Environment) -> bool:
+    """Whether a configured Action can use the Action Service SVID as its execution principal."""
+    service_profiles = {
+        profile_id for profile_id, profile in env.actions.execution_profiles.items() if profile.mode == "action_service"
+    }
+    for action_group in env.actions.action_groups.values():
+        if any(
+            action.allowed_profiles and action.allowed_profiles & service_profiles
+            for action in action_group.actions.values()
+        ):
+            return True
+    props = env.actions.session_delegation
+    return props is not None and any(
+        profiles & service_profiles for group in props.profiled_actions_by_group.values() for profiles in group.values()
+    )
+
+
 def _session_delegation_groups(props: SessionDelegationProps) -> dict[str, ActionGroup]:
     """Build only the existing-environment delegation groups, with their approved direct tools."""
     executor = SessionDelegationExecutorBinding(
@@ -115,16 +133,30 @@ def _session_delegation_groups(props: SessionDelegationProps) -> dict[str, Actio
             ),
             executor=executor,
             direct_tools=props.direct_tools_by_group.get(SESSIONS_GROUP),
+            actions={
+                action: ActionDefinition(allowed_profiles=profiles)
+                for action, profiles in props.profiled_actions_by_group.get(SESSIONS_GROUP, {}).items()
+            },
         ),
     }
 
 
 def _orchestration_group(env: Environment, props: OrchestrationProps) -> ActionGroup:
+    profiled_sessions = (
+        env.actions.session_delegation.profiled_actions_by_group.get(SESSIONS_GROUP, {})
+        if env.actions.session_delegation is not None
+        else {}
+    )
+    hidden_actions = frozenset(_PROFILED_SESSION_ACTIONS & profiled_sessions.keys())
+    operation_scope = (
+        "create them, send input, interrupt, and read their state"
+        if hidden_actions == _PROFILED_SESSION_ACTIONS
+        else "create them, send input, interrupt, change model or effort, and read their state"
+    )
     return ActionGroup(
         title="Orchestration",
         description=(
-            "Launch Session Sandboxes and drive their Sessions: create them, send input, interrupt, change "
-            "model or effort, and read their state. A launch waits for the operator and grants its caller "
+            f"Launch Session Sandboxes and drive their Sessions: {operation_scope}. A launch waits for the operator and grants its caller "
             "what it names on the new Sandbox."
         ),
         executor=OrchestrationExecutorBinding(
@@ -134,6 +166,7 @@ def _orchestration_group(env: Environment, props: OrchestrationProps) -> ActionG
             presets=dict(props.presets),
         ),
         direct_tools=props.direct_tools,
+        hidden_actions=hidden_actions or None,
     )
 
 
@@ -230,6 +263,7 @@ class Actions(Construct):
                     mcp_client_metadata=props.mcp_client_metadata,
                     mcp_servers=dict(props.mcp_servers),
                     action_groups=groups,
+                    execution_profiles=dict(props.execution_profiles),
                     environment_service=(
                         EnvironmentServicePeer(
                             target=environment_service_endpoint.authority,
@@ -247,6 +281,15 @@ class Actions(Construct):
                     history_service=history_peer,
                     session_delegation_dispatcher=delegated_dispatcher_peer,
                     session_delegation_history=delegated_history_peer,
+                    session_service_dispatcher=(
+                        ServicePeer(
+                            target=self.dispatcher.authority,
+                            request_timeout_s=_PEER_TIMEOUT_SECONDS,
+                            tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=ACTIONS_URI),
+                        )
+                        if action_service_profile_enabled(env)
+                        else None
+                    ),
                 )
             ),
             path="/etc/agentplane-actions/settings.yaml",

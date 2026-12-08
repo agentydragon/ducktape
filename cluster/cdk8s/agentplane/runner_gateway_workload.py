@@ -157,12 +157,12 @@ class RunnerGateway(Construct):
         self.env = env
         self.dispatcher_callers = dispatcher_callers
         endpoint = runner_gateway.sessions_service(namespace)
-        # Only orchestration_v1 grants direct Actions Dispatcher authority.
-        # The direct Actions SVID roles follow that exact feature gate; delegated session tools
-        # do not make the Actions service a direct component caller.
-        actions_orchestration_svids = (
+        # orchestration_v1 and explicit action_service profiles use the direct Actions SVID. Same-principal
+        # session_delegation calls keep their typed caller envelope and do not grant component authority.
+        actions_component_svids = (
             frozenset({ACTIONS_URI})
             if ServiceAccountRef(namespace=namespace, name=actions.NAME) in orchestration_callers
+            or actions.action_service_profile_enabled(env)
             else frozenset()
         )
         prerequisites = Construct(self, "sessions-prerequisites")
@@ -248,7 +248,7 @@ class RunnerGateway(Construct):
             rpc=serving_tls.spiffe_listener(endpoint.pod_port),
             gateway_tls=client.client_tls(SANDBOX_CONTROLLER_URI, client_uri=GATEWAY_SESSIONS_URI),
             runner_control_target_template=environment_service.environments_service(namespace).authority,
-            dispatcher_service_callers=frozenset({APP_URI, NOTIFICATIONS_URI}) | actions_orchestration_svids,
+            dispatcher_service_callers=frozenset({APP_URI, NOTIFICATIONS_URI}) | actions_component_svids,
             dispatcher_service_delegation=dispatcher_service_delegation,
             central_sampler=central_sampler_target,
         )
