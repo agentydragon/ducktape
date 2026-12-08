@@ -2826,6 +2826,7 @@ lean_proof_test(
 lean_library(
     name = "literal_swap_check",
     srcs = ["EsmSplit/CoreJS/LiteralSwapCheck.lean"],
+    module_system = True,
     deps = [":exact_literal_move"],
 )
 

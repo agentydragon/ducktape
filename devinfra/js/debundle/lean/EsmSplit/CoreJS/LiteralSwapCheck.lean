@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.ExactLiteralMove
+module
+
+public import EsmSplit.CoreJS.ExactLiteralMove
+
+@[expose] public section
 
 /-! Check a finite sequence of adjacent literal swaps against actual linked
 units. This is a schedule lemma; construction of a plan and its links is a
@@ -180,3 +184,5 @@ theorem throw_order (w : World) (display : Display) :
   constructor <;> cbv
 
 end CoreJS.LiteralSwapCheck
+
+end
