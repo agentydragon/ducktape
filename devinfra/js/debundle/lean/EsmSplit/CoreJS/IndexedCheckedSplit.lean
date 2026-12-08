@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.ExportRowsOrder
-import EsmSplit.CoreJS.IndexedConstLink
-import EsmSplit.CoreJS.IndexedInputChecks
+module
+
+public import EsmSplit.CoreJS.ExportRowsOrder
+public import EsmSplit.CoreJS.IndexedConstLink
+public import EsmSplit.CoreJS.IndexedInputChecks
+
+@[expose] public section
 
 /-! A checked original-ID constructor. All checks inspect source and plan; the
 returned CoreJS program is the indexed constructor, not a replayed pair. -/
@@ -24,11 +28,11 @@ instance (B : EsmSplit.Bundle) (S : EsmSplit.Spec) (rows : List EsmSplit.LocalEx
   unfold MetadataSelectorsOnce
   infer_instance
 
-private def isConst : Stmt → Bool
+def isConst : Stmt → Bool
   | .decl .const _ _ => true
   | _ => false
 
-private theorem isConst_sound {stmt : Stmt} (accepted : isConst stmt = true) :
+theorem isConst_sound {stmt : Stmt} (accepted : isConst stmt = true) :
     ∃ name init, stmt = .decl .const name init := by
   cases stmt <;> simp [isConst] at accepted ⊢
   case decl kind name init => cases kind <;> simp at accepted ⊢
@@ -144,7 +148,7 @@ structure Construction (source : Program) (B : EsmSplit.Bundle) (S : EsmSplit.Sp
   allOutcomes : ∀ w display fuel, runProgram w display fuel source = runProgram w display fuel program
   behavior : ScheduleEquivalent requested (fun _ => True) source program
 
-private theorem forRequest {source output : Program} (requested : Guarantee)
+theorem forRequest {source output : Program} (requested : Guarantee)
     (runs : ∀ w display n, runProgram w display n source = runProgram w display n output) :
     ScheduleEquivalent requested (fun _ => True) source output := by
   cases requested with
@@ -344,3 +348,5 @@ theorem construct_sound {source B S rows requested}
   ⟨built.placement, built.sameExports, built.behavior⟩
 
 end CoreJS.IndexedCheckedSplit
+
+end
