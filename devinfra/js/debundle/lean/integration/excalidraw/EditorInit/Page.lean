@@ -432,6 +432,15 @@ private def basePage (origin : String) (deployment : Deployment) : World where
 def page (origin : String) (deployment : Deployment) : World :=
   startupFacts.specialize (basePage origin deployment)
 
+/-- Discharge a single lookup in this deployment model. This uses the page's
+declared binding data; the browser integration checks it independently. -/
+def nativeCollectionAt? (origin : String) (deployment : Deployment) (k : CollectionKind)
+    (t : (page origin deployment).σ) :
+    Option (PLift ((page origin deployment).hostRef (.binding k.global) t = some (.identity k.identity, t))) :=
+  if h : startupFacts.refs.lookup (.binding k.global) = some (.identity k.identity) then
+    some ⟨by simp [page, HostPremises.specialize, h]⟩
+  else none
+
 def pageEvidence (origin : String) (deployment : Deployment) :
     Except String (PLift (HostPromise.Worlds promises (page origin deployment))) :=
   HostPromise.admitObservations (startupFacts.satisfied_specialize (basePage origin deployment)) promises

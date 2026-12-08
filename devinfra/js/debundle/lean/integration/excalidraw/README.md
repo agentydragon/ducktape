@@ -130,6 +130,26 @@ The browser comparison covers the recorded effects through synchronous module re
 bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_operations_split_browser_smoke
 ```
 
+### Empty collection constructors
+
+`certificateStartup.collectionSites` records the original source location,
+constructor and schedule position of each direct zero-argument collection
+declaration on both replays. At that point in the run, the host lookup must
+return the intrinsic constructor and leave the host state unchanged. Lean then
+executes an allocation in the declaration's own region and proves it has the
+same result and state as the linked statement. The replay rejects a recognized
+site for which it cannot establish that lookup. Other placement obligations,
+including visibility of the initialized binding, still apply.
+
+For pinned main unit 1560 (`YOUTUBE_VIDEO_STATES = new Map()`), run
+`bbr test //devinfra/js/debundle/lean/integration/excalidraw:video_state_map_site_test`.
+It instruments the original and emitted initializer in fresh Chromium contexts.
+At each site it checks the global's own data property, the actual lexical
+constructor, and the native map size. A getter returning native Map and a
+replacement constructor exercise the two ways that check can fail. The browser
+observations cover those two executions; the page model supplies its binding
+data independently.
+
 ### Synchronous editor page
 
 `EditorInit.page` combines the recorded deployment inputs, DOM, React root,

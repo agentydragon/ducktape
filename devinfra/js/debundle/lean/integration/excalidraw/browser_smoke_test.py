@@ -5,6 +5,7 @@
 import asyncio
 import json
 import os
+import re
 import subprocess
 from pathlib import Path, PurePosixPath
 from typing import NotRequired, TypedDict, cast
@@ -802,6 +803,14 @@ def check_corejs_startup(
         trace = certificate.copy()
         assert trace.pop("candidateCertifiedNormal", None) is True, "missing certified candidate completion"
         assert trace.pop("candidateReplayMatched", None) is True, "missing candidate replay"
+        sites = trace.pop("collectionSites")
+        assert isinstance(sites, dict)
+        positions = {}
+        for layout in ("original", "candidate"):
+            (site,) = (row for row in sites[layout] if row["module"] == "main.js" and row["ordinal"] == 1560)
+            assert site["constructor"] == "Map"
+            positions[layout] = site["position"]
+        assert positions["candidate"] < positions["original"]
         assert trace == model, "the fully lowered CLI traced a different baseline"
     assert isinstance(startup, dict)
     registrations = startup["registrations"]
@@ -1119,6 +1128,79 @@ async def test_operations_split_editor(
             assert move["members"].get(str(source_unit), {}).keys() <= set(names)
             expected_names = [placement["renames"].get((target, name), name) for name in names]
             assert emitted_model["declarations"][target][str(target_unit)] == expected_names, (target, source_unit)
+
+
+# Capture these methods in a fresh Chromium realm, before any application code.
+# The thunk performs the original lexical lookup once, including any getter.
+_MAP_SITE_PROBE = """(() => {
+    const native = Map;
+    const own = Object.getOwnPropertyDescriptor;
+    const size = own(native.prototype, 'size').get;
+    const apply = Reflect.apply;
+    const records = [];
+    globalThis.__mapSiteRecords = records;
+    globalThis.__observeEmptyMap = read => {
+        const descriptor = own(globalThis, 'Map');
+        const ctor = read();
+        const map = new ctor();
+        records.push([descriptor?.value === native, ctor === native, ctor === native ? apply(size, map, []) : null]);
+        return map;
+    };
+})()"""
+
+
+async def test_video_state_map_constructor_site(
+    playwright_driver: Playwright, editor_app: Starlette, editor_source: Path, runfiles: Runfiles, tmp_path: Path
+) -> None:
+    report = json.loads(resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_REPORT"]).read_text())
+    (move,) = (m for m in report["moves"] if m["chunk"] == "main" and 1560 in m["units"])
+    ((original_name, emitted_name),) = move["members"]["1560"].items()
+    assert emitted_name == "YOUTUBE_VIDEO_STATES"
+    stock = output_files(resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_TREE"]))
+    _, _, sources = operations_inputs(runfiles)
+    split = operations_overlay(editor_source.parent, stock, set(sources.values()))
+    records = {}
+    async with serve_app_in_loop(editor_app) as origin:
+        for label, file, name, overlay in [
+            ("original", move["source"], original_name, {}),
+            ("split", move["target"], emitted_name, split),
+        ]:
+            source = overlay.get(file, editor_source.parent / file).read_text()
+            pattern = rf"(?<![\w$])({re.escape(name)}\s*=\s*)new\s+Map(?:\s*\(\s*\))?(?=\s*[,;])"
+            observed, count = re.subn(pattern, r"\1globalThis.__observeEmptyMap(() => Map)", source)
+            assert count == 1, (file, name, count)
+            instrumented = tmp_path / f"{label}.js"
+            instrumented.write_text(observed)
+            install_editor_overlay(
+                editor_app, editor_source, {**overlay, file: instrumented}, replacements=set(sources.values())
+            )
+            async with deterministic_browser_context(
+                playwright_driver, viewport={"width": 1280, "height": 800}, frozen_now_ms=None
+            ) as context:
+                page = await context.new_page()
+                await page.add_init_script(_MAP_SITE_PROBE)
+                await page.goto(origin)
+                await expect(page.locator(".App-toolbar")).to_be_visible()
+                records[label] = await page.evaluate("globalThis.__mapSiteRecords")
+                assert records[label] == [[True, True, 0]], (label, records[label])
+                # Exercise both reasons a lookup at the other site could matter.
+                controls = await page.evaluate("""() => {
+                    const saved = Object.getOwnPropertyDescriptor(globalThis, 'Map');
+                    const native = saved.value;
+                    let reads = 0;
+                    try {
+                        class Replacement {}
+                        globalThis.Map = Replacement;
+                        const replaced = __observeEmptyMap(() => Map);
+                        Object.defineProperty(globalThis, 'Map', {get() { reads++; return native; }});
+                        __observeEmptyMap(() => Map);
+                        return [replaced instanceof Replacement, reads, __mapSiteRecords.slice(-2)];
+                    } finally {
+                        Object.defineProperty(globalThis, 'Map', saved);
+                    }
+                }""")
+                assert controls == [True, 1, [[False, False, None], [False, True, 0]]]
+    (undeclared_outputs_dir() / "map-site.json").write_text(json.dumps(records) + "\n")
 
 
 @pytest.fixture

@@ -1,6 +1,7 @@
 import EditorInit.Certificate
 import EditorInit.RegistrationProbe
 import EditorInit.Page
+import EsmSplit.CoreJS.IntrinsicInitializer
 import EsmSplit.CoreJS.MessageChannels
 import EsmSplit.CoreJS.Run
 import Operations.Discover
@@ -57,7 +58,10 @@ private def traceGraph (origin : String) (deployment : Deployment) (state : Grap
   let original ← IO.ofExcept state.originalLink
   let link := original.link.forWorld world []
   let units := unitsOf link.linked
-  let traced := traceUnits referenceFuel 0 units link.ready
+  let step := CollectionKind.replayStep (referenceFuel - 4) (nativeCollectionAt? origin deployment)
+  let ⟨traced, originalSites, ⟨originalRun⟩⟩ ← if checkCertificate then
+      IO.ofExcept (replayUnits referenceFuel step 0 units link.ready #[])
+    else pure ⟨traceUnits referenceFuel 0 units link.ready, #[], ⟨rfl⟩⟩
   let report ← IO.ofExcept (state.reportTrace units traced)
   -- Diagnostic runs report a prefix. A request for a certificate may publish
   -- only on the path that constructs normalEvidence below.
@@ -76,7 +80,8 @@ private def traceGraph (origin : String) (deployment : Deployment) (state : Grap
         if let some checked := certificate then
           let candidate ← IO.ofExcept (CoreJS.LinkedBehavior.checkLink checked.candidate)
           let split := candidate.forWorld world []
-          let replay := traceUnits referenceFuel 0 (unitsOf split.linked) split.ready
+          let ⟨replay, candidateSites, _⟩ ← IO.ofExcept
+            (replayUnits referenceFuel step 0 (unitsOf split.linked) split.ready #[])
           match replay with
           | .stopped _ _ unit _ => throw (IO.userError s!"candidate startup did not finish at unit {unit.id}")
           | .normal _ final =>
@@ -84,7 +89,14 @@ private def traceGraph (origin : String) (deployment : Deployment) (state : Grap
             let actual := observations origin deployment final
             for ((key, a), (_, b)) in expected.zip actual do
               unless a == b do throw (IO.userError s!"candidate startup differs from original: {key}")
-            evidence := [normalEvidence (certified_normal_of_trace checked.holds checked.admitted link trace),
+            let describe := fun (sites : Array (Nat × Nat × String)) => sites.mapM fun (position, id, binding) => do
+              let source ← state.locateUnitSource (GraphUnitId.ofNat id)
+              return Json.mkObj [("position", Lean.toJson position), ("module", Lean.toJson source.module),
+                ("ordinal", Lean.toJson source.ordinal.toNat), ("constructor", Lean.toJson binding)]
+            let left ← IO.ofExcept (describe originalSites)
+            let right ← IO.ofExcept (describe candidateSites)
+            evidence := [normalEvidence (certified_normal_of_trace checked.holds checked.admitted link (originalRun.trans trace)),
+              ("collectionSites", Json.mkObj [("original", .arr left), ("candidate", .arr right)]),
               ("candidateReplayMatched", .bool true)]
         pure (s, ("end", Json.str "normal") :: evidence)
       else
