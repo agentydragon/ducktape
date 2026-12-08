@@ -136,7 +136,7 @@ private def aliasAndBounds : Except String (List String) := do
   let unsupportedRead := (TypedArrays.read memory "ordinary object" "0").isNone
   let unsupportedWrite := (TypedArrays.write "ordinary object" "0" (.num 1) memory).isNone
   lines := lines ++ [s!"bounds:{← before}:{← after}:{outOfBounds}:{misaligned}:{beyondEnd}",
-    s!"unsupported:{unsupportedRead}:{unsupportedWrite}:{(TypedArrays.Kind.ofName? "Uint8ClampedArray").isNone}"]
+    s!"unsupported:{unsupportedRead}:{unsupportedWrite}:{(IntegerViewKind.ofName? "Uint8ClampedArray").isNone}"]
   pure lines
 
 def main : IO Unit := do
