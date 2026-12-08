@@ -34,16 +34,6 @@ arbitrary code because those bodies are deferred. -/
 def hoistedOnly (stmt : Stmt) : Prop :=
   (∃ names, stmt = .varDecl names) ∨ (∃ f, stmt = .funDecl f)
 
-def primitiveLiteral : Expr → Prop
-  | .undef | .null | .bool _ | .num _ | .str _ => True
-  | _ => False
-
-/-- The first executable replay rules: declarations initialized by a primitive
-literal. The declaration may be `var`, `let`, or `const`; link has already
-allocated the corresponding cell. -/
-def literalDeclaration (stmt : Stmt) : Prop :=
-  ∃ kind name init, stmt = .decl kind name init ∧ primitiveLiteral init
-
 mutual
 def replayExprShape : Expr → Prop
   | .cls .. => False
@@ -1779,55 +1769,6 @@ private def checkReplayUnits {source : World} (allowLogical : Bool) (fuel : Nat)
     have result' : ReplaySuccess (fun w => runUnits (W := w) fuel ((id, stmt, env) :: rest)) s := by
       simpa only [runUnits] using result
     pure result'
-
-private theorem replay_evalLiteral {source target : World} (fuel : Nat) (env : Env) (expr : Expr)
-    (literal : primitiveLiteral expr) :
-    ReplayEquivalent (evalExpr fuel env expr : M source Val)
-      (evalExpr fuel env expr : M target Val) := by
-  cases fuel with
-  | zero => exact replay_outOfFuel
-  | succ n =>
-    cases expr with
-    | undef
-    | null
-    | bool _
-    | num _
-    | str _ => exact replay_pure _
-    | _ => cases literal
-
-private theorem replay_execLiteralDeclaration {source target : World} (fuel : Nat) (env : Env)
-    (stmt : Stmt) (literal : literalDeclaration stmt) :
-    ReplayEquivalent (execStmt fuel env stmt : M source Flow)
-      (execStmt fuel env stmt : M target Flow) := by
-  rcases literal with ⟨kind, name, init, rfl, initLiteral⟩
-  cases fuel with
-  | zero => exact replay_outOfFuel
-  | succ fuel =>
-    cases kind with
-    | var =>
-      unfold execStmt
-      apply replay_bind (replay_evalLiteral fuel env init initLiteral)
-      intro value
-      apply replay_bind (replay_writeVar env name value)
-      intro _
-      exact replay_pure Flow.normal
-    | let_
-    | const =>
-      unfold execStmt
-      apply replay_bind (replay_evalLiteral fuel env init initLiteral)
-      intro value
-      apply replay_bind (replay_initVar env name value)
-      intro _
-      exact replay_pure Flow.normal
-
-/-- Transport a primitive-literal declaration across worlds. Its expression
-does not inspect the world, and writing the already-linked cell preserves the
-world component. -/
-private theorem runUnit_literalDeclaration {source target : World} (fuel : Nat) (env : Env)
-    (id : Nat) (stmt : Stmt) (literal : literalDeclaration stmt) (s : State source) :
-    runUnit (W := target) fuel env id stmt (replaceWorld target display s) =
-      transportResult target display (runUnit (W := source) fuel env id stmt s) := by
-  exact (replay_inRegion id (replay_execLiteralDeclaration fuel env stmt literal).toIn) display s
 
 private theorem runUnit_replayable {source target : World} (fuel : Nat) (env : Env) (id : Nat)
     (stmt : Stmt) (supported : replayableStmt env stmt) (s : State source) :

@@ -26,12 +26,6 @@ private structure CheckedSchedule (promises : List HostPromise) (ready : State W
   stops : Bool
   equivalent : Agrees stops promises ready (source.map (·.unit)) units
 
-private abbrev MoveEquivalent (promises : List HostPromise) (ready : State World.probe)
-    (pre crossed : List PreparedUnit) (pivot : PreparedUnit) :=
-  ∀ suffix : List LinkedUnit,
-    RunsAgree promises ready (original pre ++ original crossed ++ [pivot.unit] ++ suffix)
-      (original pre ++ [pivot.unit] ++ original crossed ++ suffix)
-
 /-- A completing pivot preserves all three observations when its read window is framed. -/
 private theorem readsAgree {promises : List HostPromise} {ready : State World.probe}
     {pre crossed suffix : List LinkedUnit} {pivot : LinkedUnit} {reads : List Addr}

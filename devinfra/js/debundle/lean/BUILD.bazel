@@ -128,12 +128,9 @@ lean_library(
 lean_library(
     name = "cli",
     srcs = ["EsmSplit/Cli.lean"],
+    module_system = True,
     visibility = ["//devinfra/js/debundle/lean/mutants:__subpackages__"],
-    deps = [
-        ":module_path",
-        ":resolver_export",
-        ":split",
-    ],
+    deps = [":fast"],
 )
 
 lean_library(
@@ -236,17 +233,6 @@ lean_library(
         ":estree_emit",
         ":estree_output_check",
         "//devinfra/js/debundle/lean/native_js:lexer",
-    ],
-)
-
-lean_library(
-    name = "estree_initializer_modules",
-    srcs = ["EsmSplit/ESTree/InitializerModules.lean"],
-    deps = [
-        ":estree_initializer_source",
-        ":estree_output_check",
-        ":estree_source",
-        "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
 
