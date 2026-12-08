@@ -618,6 +618,36 @@ async def test_original_editor(
         await smoke(playwright_driver, origin, editor_source, editor_providers)
 
 
+def operations_inputs(runfiles: Runfiles) -> tuple[Path, dict[str, str], dict[str, str]]:
+    spec = bundled_file(runfiles, "EXCALIDRAW_SPEC_FILES", "spec/config_template.yaml").parent
+    module_roots = yaml.safe_load((spec / "config_template.yaml").read_text())["module_roots"]
+    js_list = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "js-files.txt")
+    source_paths = {}
+    for line in js_list.read_text().splitlines():
+        staged, _, original = line.partition("\t")
+        source_paths[staged.removesuffix(".js")] = original or staged
+    return spec, module_roots, {chunk: source_paths[chunk] for chunk in dict.fromkeys(module_roots.values())}
+
+
+def output_files(tree: Path) -> dict[str, Path]:
+    return {file.relative_to(tree).as_posix(): file for file in tree.rglob("*") if file.is_file()}
+
+
+def operations_overlay(bundle: Path, files: dict[str, Path], replacement_inputs: set[str]) -> dict[str, Path]:
+    # Keep unchanged original providers on their static routes.
+    overlay = {
+        name: file
+        for name, file in files.items()
+        if file.suffix in {".js", ".mjs"}
+        and (not (bundle / name).exists() or file.read_bytes() != (bundle / name).read_bytes())
+    }
+    assert replacement_inputs <= overlay.keys()
+    for name in overlay:
+        if name not in replacement_inputs:
+            assert not (bundle / name).exists(), name
+    return overlay
+
+
 def build_operations_split(
     editor_source: Path, runfiles: Runfiles, tmp_path: Path, runner: Path, origin: str, deployment: Path
 ) -> tuple[dict[str, Path], set[str], Placement, object]:
@@ -625,15 +655,8 @@ def build_operations_split(
     bundle = editor_source.parent
     output = tmp_path / "full"
     config = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "config.yaml")
-    spec = bundled_file(runfiles, "EXCALIDRAW_SPEC_FILES", "spec/config_template.yaml").parent
-    module_roots = yaml.safe_load((spec / "config_template.yaml").read_text())["module_roots"]
-    chunks = list(dict.fromkeys(module_roots.values()))
-    js_list = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "js-files.txt")
-    source_paths = {}
-    for line in js_list.read_text().splitlines():
-        staged, _, original = line.partition("\t")
-        source_paths[staged.removesuffix(".js")] = original or staged
-    replacement_inputs = {source_paths[chunk] for chunk in chunks}
+    spec, module_roots, source_paths = operations_inputs(runfiles)
+    replacement_inputs = set(source_paths.values())
     result = subprocess.run(
         [
             runner,
@@ -650,7 +673,7 @@ def build_operations_split(
             config,
             "--modules-root",
             spec / "modules",
-            *(arg for chunk in chunks for arg in ("--chunk", f"{chunk}={source_paths[chunk]}")),
+            *(arg for chunk, filename in source_paths.items() for arg in ("--chunk", f"{chunk}={filename}")),
             bundle / "main.js",
             output,
         ],
@@ -692,28 +715,13 @@ def build_operations_split(
     pinned = {(row["chunk"], row["owner"]): set(row["units"]) for row in json.loads(fixture.read_text())}
     assert actual == pinned, "update the placement pin for every change to an accepted owner or its source units"
 
-    def output_files(tree: Path) -> dict[str, Path]:
-        return {file.relative_to(tree).as_posix(): file for file in tree.rglob("*") if file.is_file()}
-
     materialized = output_files(resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_TREE"]))
     full = output_files(output)
     assert materialized.keys() == full.keys()
     for name, published in materialized.items():
         assert published.read_bytes() == full[name].read_bytes(), f"runtime deployment changed emitted {name}"
-    assert replacement_inputs <= full.keys()
     assert full[editor_source.name].read_bytes() != editor_source.read_bytes()
-    # The CLI publishes a complete graph; unchanged original providers can stay
-    # on the original static routes. Every changed route is served from its output.
-    overlay = {
-        name: file
-        for name, file in full.items()
-        if file.suffix in {".js", ".mjs"}
-        and (not (bundle / name).exists() or file.read_bytes() != (bundle / name).read_bytes())
-    }
-    assert replacement_inputs <= overlay.keys()
-    for name in overlay:
-        if name not in replacement_inputs:
-            assert not (bundle / name).exists(), name
+    overlay = operations_overlay(bundle, full, replacement_inputs)
     return overlay, replacement_inputs, Placement(moves=moves, renames=renames), verdict["certificateStartup"]
 
 
@@ -1068,6 +1076,73 @@ async def test_operations_split_editor(
             assert move["members"].get(str(source_unit), {}).keys() <= set(names)
             expected_names = [placement["renames"].get((target, name), name) for name in names]
             assert emitted_model["declarations"][target][str(target_unit)] == expected_names, (target, source_unit)
+
+
+async def test_icon_same_site_initializer_browser(
+    playwright_driver: Playwright,
+    editor_app: Starlette,
+    editor_source: Path,
+    editor_providers: list[str],
+    runfiles: Runfiles,
+    tmp_path: Path,
+) -> None:
+    """Replay stock split startup on the source-rendered candidate."""
+    _, _, source_paths = operations_inputs(runfiles)
+    replacements = set(source_paths.values())
+    stock = output_files(resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_TREE"]))
+    baseline_overlay = operations_overlay(editor_source.parent, stock, replacements)
+    editor_name = editor_source.name
+    icons_name = "editor/packages/excalidraw/components/icons.mjs"
+    candidate_editor = tmp_path / "candidate" / editor_name
+    candidate_icons = tmp_path / "candidate" / icons_name
+    candidate_icons.parent.mkdir(parents=True)
+    renderer = resolve(runfiles, os.environ["ICON_INITIALIZER_SOURCE_RUNNER"])
+    rendered = await asyncio.to_thread(
+        subprocess.run,
+        [renderer, baseline_overlay[editor_name], baseline_overlay[icons_name], candidate_editor, candidate_icons],
+        capture_output=True,
+        text=True,
+        timeout=90,
+        check=False,
+    )
+    assert rendered.returncode == 0, rendered.stderr + rendered.stdout
+
+    install_startup_wrapper(editor_app, runfiles, tmp_path)
+    install_editor_overlay(editor_app, editor_source, baseline_overlay, replacements=replacements)
+    async with serve_app_in_loop(editor_app) as origin:
+        baseline = await smoke(
+            playwright_driver,
+            origin,
+            editor_source,
+            editor_providers,
+            served_files=baseline_overlay,
+            trace_startup=True,
+        )
+        startup = baseline["startup"]
+        assert isinstance(startup, dict)
+        startup_inputs = cast(StartupInputs, startup["inputs"])
+        assert startup_inputs["random"]
+        assert startup_inputs["now"]
+        candidate_files = {editor_name: candidate_editor, icons_name: candidate_icons}
+        candidate_overlay = baseline_overlay | candidate_files
+        install_editor_overlay(editor_app, editor_source, candidate_files, replacements=replacements)
+        candidate = await smoke(
+            playwright_driver,
+            origin,
+            editor_source,
+            editor_providers,
+            served_files=candidate_overlay,
+            trace_startup=True,
+            replay_startup_inputs=startup_inputs,
+        )
+        requested = candidate["fetched"]
+        assert isinstance(requested, list)
+        assert f"{origin}/{icons_name}" in requested
+
+    (undeclared_outputs_dir() / "same-site-startup.json").write_text(
+        json.dumps({"baseline": startup, "candidate": candidate["startup"]}, indent=2) + "\n"
+    )
+    assert candidate == baseline
 
 
 @pytest.fixture
