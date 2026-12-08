@@ -122,10 +122,14 @@ export async function listActionGroups(): Promise<ActionGroup[]> {
   return response.actionGroups;
 }
 
-export async function getAction(requestId: string): Promise<ActionRequest> {
+export async function getAction(requestId: string, fetcher: Fetcher = fetchWithLogin): Promise<ActionRequest> {
   const response = fromJsonString(
     GetActionRequestResponseSchema,
-    await fetchText(`${ACTIONS_PATH}/v1/action-requests/${encodeURIComponent(requestId)}`)
+    await fetchText(
+      `${ACTIONS_PATH}/v1/action-requests/${encodeURIComponent(requestId)}`,
+      { cache: "no-store" },
+      fetcher
+    )
   );
   return validateActionRequest(required(response.actionRequest, "request"));
 }

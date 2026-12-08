@@ -65,6 +65,7 @@ export function PendingActionList({
         const expanded = expands && expandedId === request.id;
         // A card without an expanded version shows all it has at once.
         const unclamped = expanded || !expands;
+        const profileReviewRequired = request.executionProfile !== undefined;
         const actionLabel = rendering.renderActionLabel(action, args, request.id);
         const collapsedPreview = rendering.renderPaneCollapsed(action, args, request.id);
         const openedPreview = rendering.renderPaneOpened(action, args, request.id);
@@ -77,7 +78,8 @@ export function PendingActionList({
             onDecide={(verdict) => actions.decide(request, verdict)}
           />
         );
-        const decision = rendering.actionOffersCardDecisionButtons(action, args) ? buttons : null;
+        const decision =
+          !profileReviewRequired && rendering.actionOffersCardDecisionButtons(action, args) ? buttons : null;
         const detailsPath = `/actions/${encodeURIComponent(request.id)}`;
         const navigationState = {
           returnTo: {
@@ -99,6 +101,11 @@ export function PendingActionList({
             )}
             {!expanded && collapsedPreview !== null && collapsedPreview !== undefined && (
               <div className="agentplane-actions-sidebar-collapsed-preview">{collapsedPreview}</div>
+            )}
+            {!expanded && profileReviewRequired && (
+              <Text size="xs" c="dimmed">
+                Execution profile selected · review full details before deciding.
+              </Text>
             )}
           </div>
         );
@@ -132,7 +139,7 @@ export function PendingActionList({
               </Tooltip>
             </div>
             {!expanded &&
-              (decision !== null ? (
+              (profileReviewRequired ? null : decision !== null ? (
                 <div className="agentplane-actions-sidebar-decision">{decision}</div>
               ) : (
                 rendering.renderLiveCardDecision(
@@ -158,8 +165,19 @@ export function PendingActionList({
                 ) : (
                   openedPreview
                 )}
+                {profileReviewRequired && (
+                  <Text size="xs" c="dimmed">
+                    Execution profile · {request.executionProfile?.title}. Decisions require full review of the selected
+                    principal.
+                  </Text>
+                )}
                 <Group justify="space-between" wrap="nowrap" gap="xs">
-                  {decision ??
+                  {profileReviewRequired ? (
+                    <Text size="xs" c="dimmed">
+                      Review the selected principal on the full details page.
+                    </Text>
+                  ) : (
+                    (decision ??
                     rendering.renderLiveCardDecision(
                       action,
                       {
@@ -173,7 +191,8 @@ export function PendingActionList({
                         ),
                       },
                       true
-                    )}
+                    ))
+                  )}
                   <Tooltip label="View full details" withArrow>
                     <Link
                       className="agentplane-actions-sidebar-details"

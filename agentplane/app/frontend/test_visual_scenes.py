@@ -275,6 +275,29 @@ async def test_actions_sidebar_under_threads(view: VisualPage, app: AgentplaneFi
 
 
 @DESKTOP_AND_MOBILE
+async def test_profiled_action_requires_full_review(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.PROFILED_ACTION)
+    await app.mount_thread(IDLE_THREAD)
+    page = view.page
+    await _open_phone_navigation(page)
+    section = page.locator(".agentplane-actions-sidebar")
+    await page.wait_for_selector('.agentplane-actions-sidebar-toggle[aria-expanded="true"]', state="attached")
+    await expect(
+        section.get_by_text("Execution profile selected · review full details before deciding.")
+    ).to_be_visible()
+    await expect(section.get_by_role("button", name="Approve restart the test backup service")).to_have_count(0)
+    await view.capture("profiled-action-sidebar", target=section)
+
+    await section.get_by_role("link", name="View details for restart the test backup service").click()
+    await expect(
+        page.get_by_text("Selected principal · Agentplane Action Service workload", exact=True)
+    ).to_be_visible()
+    await expect(page.get_by_role("button", name="Approve", exact=True)).to_be_enabled()
+    await expect(page.get_by_role("button", name="Deny", exact=True)).to_be_enabled()
+    await view.capture("profiled-action-details", target=page.locator("#app"))
+
+
+@DESKTOP_AND_MOBILE
 async def test_actions(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.PENDING_ACTIONS)
     await app.mount_app("/actions")

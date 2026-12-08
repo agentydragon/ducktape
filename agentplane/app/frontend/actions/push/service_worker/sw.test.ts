@@ -2,15 +2,23 @@ import { readFileSync } from "node:fs";
 import { TextDecoder, TextEncoder } from "node:util";
 import { URLSearchParams } from "node:url";
 import { runInNewContext } from "node:vm";
-import { fromJson } from "@bufbuild/protobuf";
+import { create, fromJson } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 
 import {
+  ActionState,
+  ExecutionProfileSchema,
+  ExecutionProfileMode,
   Verdict as ProtoVerdict,
   type ActionRequest,
 } from "../../../../../action_service/api/contracts/action_service_pb";
 import { DecideActionRequestRequestSchema } from "../../../../../action_service/api/contracts/operator_action_service_pb";
-import { actionRequest, decideActionRequestProtoJson, listActionRequestsProtoJson } from "../../testing/proto_fixtures";
+import {
+  actionRequest,
+  decideActionRequestProtoJson,
+  getActionRequestProtoJson,
+  listActionRequestsProtoJson,
+} from "../../testing/proto_fixtures";
 
 type PushMessage =
   | {
@@ -92,12 +100,19 @@ function loadWorker(options: { previews?: boolean; lookup?: () => Promise<Respon
     fetch: async (url: string, options?: RequestInit) => {
       requests.push({ url, options });
       if (url.endsWith("-summaries")) return lookup ? lookup() : Response.json({}, { status: 503 });
-      const actionRequest = pending?.[0];
+      if (url.includes("/action-requests/") && options?.method !== "POST") {
+        const requestId = url.split("/").at(-1);
+        const action = pending?.find((request) => request.id === requestId);
+        return action === undefined
+          ? Response.json({}, { status: 404 })
+          : Response.json(getActionRequestProtoJson(action));
+      }
+      const action = pending?.[0];
       const body =
         options?.method === "POST"
-          ? actionRequest === undefined
+          ? action === undefined
             ? {}
-            : decideActionRequestProtoJson(actionRequest)
+            : decideActionRequestProtoJson(action)
           : listActionRequestsProtoJson(pending ?? []);
       return Response.json(body, { status: options?.method === "POST" || pending !== null ? 200 : 403 });
     },
@@ -123,7 +138,7 @@ async function dispatch(worker: TestWorker, kind: string, event: TestEvent): Pro
 
 const showMessage: PushMessage = {
   kind: "show",
-  action_id: "request",
+  action_id: "00000000-0000-4000-8000-000000000001",
   action_group: "finance",
   action_name: "transfer",
   version: "1",
@@ -258,19 +273,25 @@ describe("service worker notifications", () => {
     expect(worker.windows).toEqual(["/#/actions"]);
 
     await dispatch(worker, "notificationclick", { action: "approve", notification });
-    const approved = fromJson(DecideActionRequestRequestSchema, JSON.parse(String(worker.requests[0]?.options?.body)));
+    const approved = fromJson(DecideActionRequestRequestSchema, JSON.parse(String(worker.requests[1]?.options?.body)));
     expect(approved.verdict).toBe(ProtoVerdict.ALLOW);
     expect(approved.expectedVersion).toBe(1n);
-    expect(worker.requests[0]?.url).toBe("/upstream/actions/v1/operator/action-requests/request/decision");
+    expect(worker.requests[0]?.url).toBe(`/upstream/actions/v1/action-requests/${showMessage.action_id}`);
+    expect(worker.requests[1]?.url).toBe(
+      `/upstream/actions/v1/operator/action-requests/${showMessage.action_id}/decision`
+    );
     expect(approved.idempotencyKey).toEqual(expect.any(String));
     expect(approved.decisionNote).toBeUndefined();
-    expect(worker.requests[0]?.options?.credentials).toBeUndefined();
+    expect(worker.requests[1]?.options?.credentials).toBeUndefined();
 
     await dispatch(worker, "notificationclick", { action: "deny", notification });
-    const denied = fromJson(DecideActionRequestRequestSchema, JSON.parse(String(worker.requests[1]?.options?.body)));
+    const denied = fromJson(DecideActionRequestRequestSchema, JSON.parse(String(worker.requests[3]?.options?.body)));
     expect(denied.verdict).toBe(ProtoVerdict.DENY);
     expect(denied.expectedVersion).toBe(1n);
-    expect(worker.requests[1]?.url).toBe("/upstream/actions/v1/operator/action-requests/request/decision");
+    expect(worker.requests[2]?.url).toBe(`/upstream/actions/v1/action-requests/${showMessage.action_id}`);
+    expect(worker.requests[3]?.url).toBe(
+      `/upstream/actions/v1/operator/action-requests/${showMessage.action_id}/decision`
+    );
     expect(denied.idempotencyKey).toEqual(expect.any(String));
     expect(worker.windows).toEqual(["/#/actions"]);
 
@@ -278,14 +299,71 @@ describe("service worker notifications", () => {
     expect(retracted.silent).toBe(true);
   });
 
-  it("opens Actions when a notification version cannot be parsed", async () => {
+  it("opens request details when a notification version cannot be parsed", async () => {
     const worker = loadWorker();
     const notification = { data: { ...showMessage, version: "invalid" }, close: () => {} };
 
     await dispatch(worker, "notificationclick", { action: "approve", notification });
 
-    expect(worker.requests).toHaveLength(0);
-    expect(worker.windows).toEqual(["/#/actions"]);
+    expect(worker.requests).toHaveLength(1);
+    expect(worker.requests[0]?.url).toBe(`/upstream/actions/v1/action-requests/${showMessage.action_id}`);
+    expect(worker.windows).toEqual([`/#/actions/${showMessage.action_id}`]);
+  });
+
+  it("shows profile approvals without push decision buttons and opens that request for full review", async () => {
+    const pending = actionRequest({
+      action: { group: "sessions", name: "change_model" },
+      title: "Use the operator model",
+      description: "Set the Session model for the next turns.",
+      arguments: { session_id: "session-1", model: "model-1" },
+    });
+    pending.executionProfile = create(ExecutionProfileSchema, {
+      id: "action_service",
+      title: "Action Service",
+      description: "Use the Action Service workload authority.",
+      mode: ExecutionProfileMode.ACTION_SERVICE,
+      requiresOperatorDecision: true,
+    });
+    const worker = loadWorker();
+    worker.setPending([pending]);
+
+    const notice = await show(worker);
+    expect(notice.actions).toBeUndefined();
+    expect(notice.body).toContain("Execution profile: Action Service");
+    expect(notice.body).toContain("review the selected principal before deciding");
+    const notification = { data: notice.data, close: () => {} };
+    await dispatch(worker, "notificationclick", { action: "", notification });
+
+    expect(worker.requests).toHaveLength(1);
+    expect(worker.windows).toEqual([`/#/actions/${pending.id}`]);
+  });
+
+  it("routes an old profile notification to full review instead of posting its stale decision", async () => {
+    const pending = actionRequest({
+      action: { group: "sessions", name: "change_model" },
+      title: "Use the operator model",
+      description: "Set the Session model for the next turns.",
+      arguments: { session_id: "session-1", model: "model-1" },
+    });
+    pending.executionProfile = create(ExecutionProfileSchema, {
+      id: "action_service",
+      title: "Action Service",
+      description: "Use the Action Service workload authority.",
+      mode: ExecutionProfileMode.ACTION_SERVICE,
+      requiresOperatorDecision: true,
+    });
+    const worker = loadWorker();
+    worker.setPending([pending]);
+    const notification = {
+      data: { ...showMessage, action_id: pending.id },
+      close: () => {},
+    };
+
+    await dispatch(worker, "notificationclick", { action: "approve", notification });
+
+    expect(worker.requests).toHaveLength(1);
+    expect(worker.requests[0]?.url).toBe(`/upstream/actions/v1/action-requests/${pending.id}`);
+    expect(worker.windows).toEqual([`/#/actions/${pending.id}`]);
   });
 
   it("keeps one notification for any number of waiting Actions", async () => {

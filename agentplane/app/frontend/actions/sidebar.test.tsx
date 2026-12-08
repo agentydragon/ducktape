@@ -7,6 +7,8 @@ import { create } from "@bufbuild/protobuf";
 
 import {
   ActionIdentitySchema,
+  ExecutionProfileSchema,
+  ExecutionProfileMode,
   ActionState,
   type ActionRequest,
 } from "../../../action_service/api/contracts/action_service_pb";
@@ -151,6 +153,40 @@ it("expands a compact action preview and only offers a decision on the compact c
   if (!podDetails) throw new Error("missing separate action-details arrow");
   await act(async () => podDetails.click());
   expect(container.querySelector('[data-testid="current-path"]')?.textContent).toBe(`/actions/${pod.id}`);
+});
+
+it("requires full details before deciding on a profiled Action", async () => {
+  const container = await mount(
+    <ActionsTestApp>
+      <CurrentPath />
+      <ActionsSidebarSection />
+    </ActionsTestApp>
+  );
+  const profiled = {
+    ...request(ActionState.DECISION_PENDING, 22),
+    action: create(ActionIdentitySchema, { group: "sessions", name: "change_model" }),
+    arguments: { session_id: "test-session", model: "test-model" },
+    executionProfile: create(ExecutionProfileSchema, {
+      id: "action_service",
+      title: "Action Service",
+      description: "Use the Action Service workload authority.",
+      mode: ExecutionProfileMode.ACTION_SERVICE,
+      requiresOperatorDecision: true,
+    }),
+  };
+
+  await send([profiled]);
+
+  expect(container.textContent).toContain("Execution profile selected · review full details before deciding.");
+  expect(container.querySelector(`button[aria-label="Approve ${profiled.title}"]`)).toBeNull();
+  expect(container.querySelector(`button[aria-label="Deny ${profiled.title}"]`)).toBeNull();
+  const expand = container.querySelector<HTMLButtonElement>(`button[aria-label="Expand ${profiled.title}"]`);
+  if (!expand) throw new Error("missing profiled Action disclosure");
+  await act(async () => expand.click());
+  expect(container.textContent).toContain("Decisions require full review of the selected principal.");
+  expect(container.textContent).toContain("Review the selected principal on the full details page.");
+  expect(container.querySelector(`button[aria-label="Approve ${profiled.title}"]`)).toBeNull();
+  expect(container.querySelector(`a[aria-label="View details for ${profiled.title}"]`)).not.toBeNull();
 });
 
 it("shows approval widgets for Kubernetes resource, pod-list, and log reads", async () => {

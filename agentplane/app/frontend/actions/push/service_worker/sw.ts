@@ -3,7 +3,7 @@ import {
   Verdict,
   type ActionRequest,
 } from "../../../../../action_service/api/contracts/action_service_pb";
-import { decideActionById, getIntegrationPreviewNames, listActionRequests } from "../../client";
+import { decideActionById, getAction, getIntegrationPreviewNames, listActionRequests } from "../../client";
 import { actionIdentity } from "../../presentation";
 import { formatActionNotification, notificationPreviewKind } from "../../notifications";
 import { notificationPreviewsEnabled } from "../preview_preference";
@@ -23,6 +23,10 @@ interface PushRetract {
 }
 
 type PushMessage = PushShow | PushRetract;
+interface PushReview {
+  kind: "review";
+  url: string;
+}
 
 // The worker is checked against WebWorker globals, not the frontend's document globals.
 declare const self: ServiceWorkerGlobalScope;
@@ -88,6 +92,16 @@ async function showPending(message: PushMessage): Promise<void> {
     const includeNames = names && (await notificationPreviewsEnabled());
     if (revision !== pendingRevision) return;
     const content = formatActionNotification(request, includeNames ? names : undefined);
+    if (request.executionProfile !== undefined) {
+      await self.registration.showNotification(content.title, {
+        ...options,
+        body: `${content.text}\nExecution profile: ${request.executionProfile.title}. Open Agentplane to review the selected principal before deciding.`,
+        renotify: message.kind === "show",
+        silent: message.kind === "retract",
+        data: { kind: "review", url: `/#/actions/${encodeURIComponent(request.id)}` } satisfies PushReview,
+      });
+      return;
+    }
     await self.registration.showNotification(content.title, {
       ...options,
       body: content.text,
@@ -127,22 +141,42 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const message = event.notification.data as PushShow | PendingSummary | null;
+  const message = event.notification.data as PushShow | PushReview | PendingSummary | null;
+  if (message?.kind === "review") {
+    event.waitUntil(self.clients.openWindow(message.url));
+    return;
+  }
   if (!message || message.kind !== "show" || (event.action !== "approve" && event.action !== "deny")) {
     event.waitUntil(self.clients.openWindow("/#/actions"));
     return;
   }
   event.waitUntil(
-    Promise.resolve()
-      .then(() =>
-        decideActionById(
+    (async () => {
+      const detailsUrl = `/#/actions/${encodeURIComponent(message.action_id)}`;
+      try {
+        // An older installed worker may leave a decision notification behind after a request gains
+        // a review-only profile. Re-read the receipt before acting; stale or profiled notifications
+        // now open full details instead.
+        const current = await getAction(message.action_id, fetch);
+        if (
+          current.id !== message.action_id ||
+          current.state !== ActionState.DECISION_PENDING ||
+          current.version !== BigInt(message.version) ||
+          current.executionProfile !== undefined
+        ) {
+          await self.clients.openWindow(detailsUrl);
+          return;
+        }
+        await decideActionById(
           message.action_id,
           BigInt(message.version),
           event.action === "approve" ? Verdict.ALLOW : Verdict.DENY,
           fetch
-        )
-      )
-      .catch(() => self.clients.openWindow("/#/actions"))
+        );
+      } catch {
+        await self.clients.openWindow(detailsUrl);
+      }
+    })()
   );
 });
 

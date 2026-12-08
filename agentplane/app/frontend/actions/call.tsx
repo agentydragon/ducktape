@@ -9,7 +9,7 @@ import { JsonBlock } from "../ui/text_block";
 import { RawSwitch } from "../ui/raw_switch";
 import { ActionState, type ActionRequest } from "../../../action_service/api/contracts/action_service_pb";
 import { timestampText } from "../transport/response_fields";
-import { actionArguments, actionCaller, actionIdentity, type ActionCaller } from "./presentation";
+import { actionArguments, actionCaller, actionIdentity, executionPrincipal, type ActionCaller } from "./presentation";
 import { useActionRendering, type RenderedActionCall } from "./rendering/dispatch";
 
 /** Who asked and when, on one summary line ("claude-ai · 2 min ago"), over the request's own
@@ -119,6 +119,7 @@ export function ActionCall({
   const action = actionIdentity(request);
   const args = actionArguments(request);
   const actionLabel = rendering.renderActionLabel(action, args, request.id);
+  const principal = executionPrincipal(request);
   const prettyArguments = rendering.renderDetailsArguments(
     action,
     args,
@@ -182,6 +183,18 @@ export function ActionCall({
             <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
               {request.executionProfile.description}
             </Text>
+            {principal && (
+              <Text size="xs" style={{ overflowWrap: "anywhere" }}>
+                Selected principal · {principal.label}
+              </Text>
+            )}
+            {principal?.unavailableReason && (
+              <Alert color="red" p="xs" title="Principal could not be verified">
+                {principal.unavailableReason}
+                {request.state === ActionState.DECISION_PENDING &&
+                  " This request cannot be approved until its execution context is clear."}
+              </Alert>
+            )}
             {request.executionProfile.requiresOperatorDecision && (
               <Alert color="orange" p="xs" title="Operator decision required">
                 This profile cannot be auto-approved by the caller’s Action policies.
