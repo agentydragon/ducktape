@@ -5,7 +5,7 @@ import EsmSplit.CoreJS.MessageChannels
 import EsmSplit.CoreJS.Run
 import Operations.Discover
 import Operations.GraphTrace
-import Operations.Main
+import EsmSplit.ModuleFiles
 import Operations.Reference
 
 /-! Synchronous initialization of one deployment, through the operations CLI's

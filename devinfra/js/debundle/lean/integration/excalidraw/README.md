@@ -122,7 +122,7 @@ predicates in Node.
 
 The smoke records the pinned original bundle’s Chromium startup inputs, runs the authored placement with full lowering in the page model, and verifies that the moves, renames, and emitted bytes match the test-only placement preview. Chromium loads those emitted bytes at the original routes. The test checks editor startup, drawing, namespace, and geometry. [Pinned placements](operations_accepted_placements.json)
 
-The pinned original must complete 3,531 CoreJS initialization units, and the emitted trace must match that count. The published owner set must equal the active module YAMLs. The pinned unit ordinals also set a regression floor. The test checks each emitted move at its original source ordinal and in its published owner. The fully lowered verdict must record `certificateStartup.candidateCertifiedNormal = true` for the reconstructed candidate. Before publishing, the runner also executes the reconstructed candidate in a fresh instance of the same modeled page and requires the reported startup observations to match the original (`candidateReplayMatched`). These include the ordered host calls, listener changes, output and deployment inputs consumed. This compares one deployment through synchronous module return. The theorem applies in the modeled page world under the `ecmascript`, `import-meta-absent-env`, and `window-startup` promises. [Runner](EditorInit/Runner.lean) · [Page world](EditorInit/Page.lean)
+The pinned original must complete 3,531 CoreJS initialization units, and the emitted trace must match that count. The published owner set must equal the active module YAMLs. The pinned unit ordinals also set a regression floor. The test checks each emitted move at its original source ordinal and in its published owner. The fully lowered verdict must record `certificateStartup.candidateCertifiedNormal = true` for the reconstructed candidate. Before publishing, Operations also executes the reconstructed candidate in a fresh instance of the same modeled page and requires the reported startup observations to match the original (`candidateReplayMatched`). These include the ordered host calls, listener changes, output and deployment inputs consumed. This compares one deployment through synchronous module return. The theorem applies in the modeled page world under the `ecmascript`, `import-meta-absent-env`, and `window-startup` promises. [Startup](EditorInit/Startup.lean) · [Page world](EditorInit/Page.lean)
 
 The browser comparison covers the recorded effects through synchronous module return, including listener registration and removal, clock and random inputs, scheduler calls, DOM markers, and detached image sources. Separate browser checks exercise the rendered editor after that return. Test outputs retain the deployment inputs, paired startup observations and CoreJS traces, and the fully lowered certificate verdict.
 
@@ -165,14 +165,13 @@ data independently.
 
 `EditorInit.page` combines the recorded deployment inputs, DOM, React root,
 message channels and listener state into a CoreJS world. Its stable property
-reads satisfy the two host promises used for editor placement. The page test
+reads satisfy the host promises used for editor placement. The page test
 runs a React-style listener through bind, apply and registration.
 [Page](EditorInit/Page.lean) · [Listener test](FunctionBindTest.lean)
 
-The [EditorInit runner](EditorInit/Runner.lean) applies that page world to the
-actual Operations CLI and reports the completed source prefix and first failed
-unit through [Operations GraphTrace](../../operations/Operations/GraphTrace.lean).
-`editor_init_runner_certificate_test` runs a one-module JavaScript fixture
+The public CLI accepts the captured page inputs with `--deployment FILE.json`. Use `--trace-startup ENTRY.js` with the same capture to inspect the completed prefix and first failed unit. [Implementation](EditorInit/Startup.lean)
+
+`operations_deployment_certificate_test` runs a one-module JavaScript fixture
 through the CLI, checks its candidate-normal certificate and emitted module,
 then confirms that omitting a required page promise rejects output publication.
 

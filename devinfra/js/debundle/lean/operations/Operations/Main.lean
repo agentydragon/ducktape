@@ -677,6 +677,7 @@ private def usage : String :=
     "operations [FLAGS] AST.json OPERATION.json, or operations [FLAGS] [--renames=on|off] " ++
     "((--placements RESOLVED.json)+ | --spec-config CONFIG.yaml --modules-root DIR) " ++
     "(--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--sequential] ENTRY.js OUT; " ++
+    "use operations --deployment FILE --trace-startup ENTRY.js for a diagnostic trace. " ++
     "FLAGS are --deployment FILE, --placement-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
       "--max-import-depth N and --reference-budget-ms N"
 

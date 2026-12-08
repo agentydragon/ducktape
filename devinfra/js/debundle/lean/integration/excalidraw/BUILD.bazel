@@ -757,9 +757,9 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_intrinsic_initializer",
         "//devinfra/js/debundle/lean:corejs_message_channels",
         "//devinfra/js/debundle/lean:corejs_run",
+        "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean/operations:operations_discover",
         "//devinfra/js/debundle/lean/operations:operations_graph_trace",
-        "//devinfra/js/debundle/lean/operations:operations_main",
         "//devinfra/js/debundle/lean/operations:operations_reference",
     ],
 )
@@ -779,9 +779,9 @@ lean_binary(
 )
 
 js_test(
-    name = "editor_init_runner_certificate_test",
+    name = "operations_deployment_certificate_test",
     data = ["//devinfra/js/debundle/lean:operations"],
-    entry_point = "editor_init_runner_certificate_test.mjs",
+    entry_point = "operations_deployment_certificate_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
