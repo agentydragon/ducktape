@@ -29,9 +29,11 @@ type rpcError struct {
 func (e rpcError) Error() string { return e.message }
 
 type Handler struct {
-	Server  *native.Server
-	Limits  Limits
-	observe func(string)
+	Server    *native.Server
+	ShellName string
+	ShellPath string
+	Limits    Limits
+	observe   func(string)
 }
 
 // Limits bounds resources consumed by each Codex connection.
@@ -235,7 +237,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				reply(ctx, ws, q.ID, nil, err)
 				continue
 			}
-			reply(ctx, ws, q.ID, map[string]any{"sessionId": session.ID(), "environmentInfo": environmentInfo()}, nil)
+			reply(ctx, ws, q.ID, map[string]any{"sessionId": session.ID(), "environmentInfo": h.environmentInfo()}, nil)
 			continue
 		}
 		if session == nil {
@@ -343,7 +345,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			case q.Method == "fs/readBlock" && writeHandles[p.HandleID] != nil:
 				err = errors.New("handle is not readable")
 			default:
-				result, err = dispatch(ctx, s, q.Method, p)
+				result, err = h.dispatch(ctx, s, q.Method, p)
 			}
 			if err == nil && q.Method == "fs/open" {
 				handles[p.HandleID] = true
@@ -384,7 +386,7 @@ func reply(ctx context.Context, ws *websocket.Conn, id json.RawMessage, result a
 	}
 }
 
-func dispatch(ctx context.Context, s *native.Session, method string, p params) (any, error) {
+func (h Handler) dispatch(ctx context.Context, s *native.Session, method string, p params) (any, error) {
 	if nonnull(p.Sandbox) || nonnull(p.ManagedNetwork) || nonnull(p.NetworkProxy) || nonnull(p.ShellSnapshot) || p.EnforceManagedNetwork {
 		return nil, errors.New("sandbox, managed network and shell snapshots are not supported")
 	}
@@ -394,7 +396,7 @@ func dispatch(ctx context.Context, s *native.Session, method string, p params) (
 	case "capabilityRoots/discoverV1":
 		return discover(p)
 	case "environment/info":
-		return environmentInfo(), nil
+		return h.environmentInfo(), nil
 	case "environment/status":
 		return map[string]any{"status": "ready"}, nil
 	case "process/start":
@@ -499,13 +501,20 @@ func streamProcess(ctx context.Context, ws *websocket.Conn, s *native.Session, i
 	}
 }
 
-func environmentInfo() map[string]any {
-	shell := os.Getenv("SHELL")
+func (h Handler) environmentInfo() map[string]any {
+	shell := h.ShellPath
+	name := h.ShellName
+	if shell == "" {
+		shell = os.Getenv("SHELL")
+	}
 	if shell == "" {
 		shell = "/bin/sh"
+	}
+	if name == "" {
+		name = filepath.Base(shell)
 	}
 	cwd, _ := os.Getwd()
 	home, _ := os.UserHomeDir()
 	uri := func(p string) string { return (&url.URL{Scheme: "file", Path: p}).String() }
-	return map[string]any{"shell": map[string]any{"name": filepath.Base(shell), "path": shell}, "cwd": uri(cwd), "userHomeDir": uri(home), "platformOs": "linux", "executorVersion": "0.0.0", "capabilities": map[string]any{"httpHeaderEnvVars": true, "fileWriteStreaming": true}}
+	return map[string]any{"shell": map[string]any{"name": name, "path": shell}, "cwd": uri(cwd), "userHomeDir": uri(home), "platformOs": "linux", "executorVersion": "0.0.0", "capabilities": map[string]any{"httpHeaderEnvVars": true, "fileWriteStreaming": true}}
 }

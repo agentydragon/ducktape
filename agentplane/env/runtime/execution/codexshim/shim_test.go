@@ -299,3 +299,12 @@ func TestNoFollowDirectoryAndRemoval(t *testing.T) {
 		t.Fatalf("directory remained: %v", err)
 	}
 }
+
+func TestEnvironmentInfoUsesConfiguredShell(t *testing.T) {
+	h := Handler{ShellName: "bash", ShellPath: "/run/current-system/sw/bin/bash"}
+	info := h.environmentInfo()
+	shell := info["shell"].(map[string]any)
+	if shell["name"] != "bash" || shell["path"] != "/run/current-system/sw/bin/bash" {
+		t.Fatalf("shell = %v", shell)
+	}
+}
