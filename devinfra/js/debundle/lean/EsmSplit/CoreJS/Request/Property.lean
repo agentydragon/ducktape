@@ -1342,6 +1342,20 @@ theorem reachFrame_readOwnProperty {r R cells A} (away : Away r R A)
       subst hit
       exact safeObj n (propertyAt_nodes h edge)
 
+private theorem reachFrame_readStringOwnProperty {r R cells A} (s : JSString) (k : PropertyKey) :
+    ReachFrame G r R cells A (fun result =>
+      ∀ p, result = some p → ∀ n ∈ p.nodes, A n) (readStringOwnProperty s k : M W (Option Property)) := by
+  unfold readStringOwnProperty
+  split
+  · rename_i value found
+    apply (reachFrame_lift value (fun v hv => stringOwn_safe (hv ▸ found))).bind
+    intro v hv
+    apply reachFrame_pure
+    intro p found n edge
+    cases found
+    exact hv n edge
+  · exact reachFrame_pure r R cells A none (by simp)
+
 /-- A fresh descriptor exposes only edges already reachable from the receiver. -/
 theorem reachFrame_getOwnPropertyDescriptor {r R cells A} (away : Away r R A)
     (objects : ∀ a : Addr, Runs G r a.region → A (.obj a)) (root : A (.obj objectProto))
@@ -1358,16 +1372,72 @@ theorem reachFrame_getOwnPropertyDescriptor {r R cells A} (away : Away r R A)
       reachFrame_fromPropertyDescriptor objects root _ h
   case str s =>
     intro k _
-    split
-    · rename_i value found
-      apply (reachFrame_lift value (fun v hv => stringOwn_safe (hv ▸ found))).bind
-      intro v hv
-      apply reachFrame_fromPropertyDescriptor objects root
-      intro p found n edge
-      cases found
-      exact hv n edge
-    · exact reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
+    exact (reachFrame_readStringOwnProperty s k).bind fun _ h =>
+      reachFrame_fromPropertyDescriptor objects root _ h
   all_goals intro k _; exact reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
+
+private theorem reachFrame_ownDescriptorEntries {r R cells A}
+    (objects : ∀ a : Addr, Runs G r a.region → A (.obj a)) (root : A (.obj objectProto))
+    (read : PropertyKey → M W (Option Property))
+    (safeRead : ∀ key, ReachFrame G r R cells A
+      (fun found => ∀ p, found = some p → ∀ n ∈ p.nodes, A n) (read key))
+    (keys : List PropertyKey) :
+    ReachFrame G r R cells A (fun entries => ∀ entry ∈ entries, ∀ n ∈ entry.2.nodes, A n)
+      (ownDescriptorEntries read keys) := by
+  induction keys with
+  | nil => exact reachFrame_pure r R cells A [] (by simp)
+  | cons key rest ih =>
+    unfold ownDescriptorEntries
+    apply (safeRead key).bind
+    intro found safe
+    cases found with
+    | none => exact ih
+    | some property =>
+      have propSafe : ∀ p ∈ some property, ∀ n ∈ p.nodes, A n := fun p h => safe p h
+      apply (reachFrame_fromPropertyDescriptor objects root (some property) propSafe).bind
+      intro descriptor descriptorSafe
+      apply ih.bind
+      intro tail tailSafe
+      apply reachFrame_pure
+      intro entry member n edge
+      simp only [List.mem_cons] at member
+      rcases member with rfl | member
+      · exact descriptorSafe n edge
+      · exact tailSafe entry member n edge
+
+/-- The result and its descriptor objects contain only accessible heap edges. -/
+theorem reachFrame_getOwnPropertyDescriptors {r R cells A} (away : Away r R A)
+    (objects : ∀ a : Addr, Runs G r a.region → A (.obj a)) (root : A (.obj objectProto))
+    (receiver : Val) (safe : SafeVal A receiver) :
+    ReachFrame G r R cells A (SafeVal A) (getOwnPropertyDescriptors receiver : M W Val) := by
+  have prepare : ReachFrame G r R cells A
+      (fun props => ∀ entry ∈ props, ∀ n ∈ entry.2.nodes, A n)
+      (ownDescriptors receiver : M W (List (PropertyKey × Property))) := by
+    cases receiver <;> simp only [ownDescriptors] <;>
+      try
+        first
+        | exact reachFrame_throwErr r R cells A _ _ _
+        | exact reachFrame_unknown r R cells A _ _
+        | exact reachFrame_pure r R cells A [] (by simp)
+    case obj a =>
+      apply (reachFrame_ownKeys away (.obj a) safe).bind
+      intro keys _
+      exact reachFrame_ownDescriptorEntries objects root (readOwnProperty a)
+        (reachFrame_readOwnProperty away (safeVal_obj.1 safe)) keys
+    case str s =>
+      exact reachFrame_ownDescriptorEntries objects root (readStringOwnProperty s)
+        (reachFrame_readStringOwnProperty s) _
+  unfold getOwnPropertyDescriptors
+  apply prepare.bind
+  intro props h
+  have edges : ∀ n ∈ ({ proto := some objectProto, props } : Obj).nodes, A n := by
+    intro n edge
+    simp [Obj.nodes] at edge
+    rcases edge with rfl | ⟨key, property, member, node⟩
+    · exact root
+    · exact h (key, property) member n node
+  exact (reachFrame_alloc _ edges objects).bind fun a ha =>
+    reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
 
 private theorem reachFrame_prototypeArg {r R cells A} (v : Val) (safe : SafeVal A v) :
     ReachFrame G r R cells A (fun parent => ∀ a ∈ parent, A (.obj a))

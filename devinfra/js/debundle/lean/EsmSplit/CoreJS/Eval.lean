@@ -571,7 +571,9 @@ def hostCode : Nat := 0
 handed the receiver and the arguments. -/
 abbrev hostInvoke {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
     (opaqueBody : Nat → List (Option Addr) → Told → m Val) (name : String) (this : Val) (args : List Val) : m Val :=
-  do
+  if name == IntrinsicName.objectGetOwnPropertyDescriptors then
+    sync (getOwnPropertyDescriptors (args.headD .undef))
+  else do
     let state ← sync getState
     if hostAnswers state name this args then sync (hostCall name this args)
     else
