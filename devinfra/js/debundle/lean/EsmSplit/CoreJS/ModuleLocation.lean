@@ -72,16 +72,8 @@ partial def importMetaSealed (keys : List String) (n : ESTree.Node) : Bool :=
 def absentImportMetaKeys (keys : List String) (nodes : Array ESTree.TopLevel) : List String :=
   if nodes.all (importMetaSealed keys ∘ ESTree.Node.ofModuleItem ∘ (·.item)) then keys else []
 
-/-- The same value from every module of the deployment: `ModuleInput.baseIndependentUrl`, or a read
-`import.meta.<key>` for a key a host promise makes absent there (`absent`). -/
-def locationFree (absent : List String) (e : ESTree.Expr) : Bool :=
-  ModuleInput.baseIndependentUrl e || absent.any (ModuleInput.isImportMetaKey · e)
-
-/-- Whether a parsed node contains `import()` or `import.meta`, including in nested function bodies by default.
-`includeFunctionBodies := false` ignores reads deferred until a function is called. A `new URL("<origin-relative
-URL>", import.meta.url)` does not count: it is the same from every module of the deployment
-(`ModuleInput.baseIndependentUrl`), and neither does a read `import.meta.<key>` for a key in `absent`
-(`FromESTree`'s `Lowering.absent`). -/
+/-- Whether a parsed node contains `import()` or `import.meta` outside a read of a known-absent key.
+By default this includes function bodies. Set `includeFunctionBodies := false` to inspect eager uses. -/
 partial def dependent (absent : List String) (n : ESTree.Node) (includeFunctionBodies := true) : Bool :=
   let below := fun c => dependent absent c includeFunctionBodies
   match n with
@@ -89,7 +81,7 @@ partial def dependent (absent : List String) (n : ESTree.Node) (includeFunctionB
     includeFunctionBodies && n.children.any below
   | .expr (.importCall ..) => true
   | .expr e =>
-    !locationFree absent e && (importMeta e || n.children.any below)
+    (ModuleInput.absentImportMetaKey? absent e).isNone && (importMeta e || n.children.any below)
   | _ => n.children.any below
 
 /-- Whether concrete lowering cannot resolve a location use. It resolves option-free relative literal
@@ -102,15 +94,16 @@ partial def unresolved (absent : List String) (location : ModuleInput.Location) 
   | .expr e =>
     if (ModuleInput.literalImportTarget location.path e).isSome ||
         (ModuleInput.literalImportSpecifier e).any location.rejects || ModuleInput.isImportMetaUrl e ||
-        (stopAtUnresolvedLiterals && (ModuleInput.literalImportSpecifier e).isSome) || locationFree absent e then false
+        (stopAtUnresolvedLiterals && (ModuleInput.literalImportSpecifier e).isSome) ||
+        (ModuleInput.absentImportMetaKey? absent e).isSome then false
     else e matches .importCall .. || importMeta e || n.children.any (fun c => unresolved absent location c stopAtUnresolvedLiterals)
   | _ => n.children.any (fun c => unresolved absent location c stopAtUnresolvedLiterals)
 
-/-- Whether a parsed node contains `import.meta` other than in a `locationFree` expression, including in
-nested function bodies. -/
+/-- Whether a parsed node contains `import.meta` outside a read of a known-absent key, including in nested functions. -/
 partial def readsImportMeta (absent : List String) (n : ESTree.Node) : Bool :=
   match n with
-  | .expr e => !locationFree absent e && (importMeta e || n.children.any (readsImportMeta absent))
+  | .expr e =>
+    (ModuleInput.absentImportMetaKey? absent e).isNone && (importMeta e || n.children.any (readsImportMeta absent))
   | _ => n.children.any (readsImportMeta absent)
 
 /-- A unit whose location-sensitive uses are all literal `import()` requests without options. It can move

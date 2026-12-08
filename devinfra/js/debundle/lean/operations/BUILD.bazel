@@ -142,13 +142,13 @@ js_test(
 )
 
 js_test(
-    name = "base_independent_url_test",
+    name = "module_url_test",
     data = [
-        "fixtures/base_independent_url/entry.mjs",
-        "fixtures/base_independent_url/operations.json",
+        "fixtures/module_url/entry.mjs",
+        "fixtures/module_url/operations.json",
         "//devinfra/js/debundle/lean:operations",
     ],
-    entry_point = "base_independent_url_test.mjs",
+    entry_point = "module_url_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
