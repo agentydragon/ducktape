@@ -1202,6 +1202,7 @@ lean_library(
     name = "operations_reference",
     testonly = False,
     srcs = ["Operations/Reference.lean"],
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_link_world",
