@@ -720,7 +720,7 @@ fields, static blocks and computed keys have no such function. -/
 private partial def opaqueContext? (q : ContextQuery) (newTarget derived owned : Bool) (ctor : CtorState)
     (site : SuperSite) (n : Node) : Option ContextFailure := Id.run do
   if let .expr e := n then
-    if ModuleInput.baseIndependentUrl e || q.absent.any (ModuleInput.isImportMetaKey · e) then return none
+    if (ModuleInput.absentImportMetaKey? q.absent e).isSome then return none
   if let (some _, .expr e) := (q.location, n) then
     if (ModuleInput.literalImportSpecifier e).isSome || ModuleInput.isImportMetaUrl e then
       return none
@@ -995,7 +995,7 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
   | .this_ =>
     return if cx.derivedThis || cx.beforeSuper then .var derivedReceiverName else .this
   | .member m =>
-    if let some key := cx.absent.find? (ModuleInput.isImportMetaKey · e) then
+    if let some key := ModuleInput.absentImportMetaKey? cx.absent e then
       -- The same host read in every module (`HostRef.importMeta`); a promise fixes its result.
       return .prim (.importMeta key) []
     if let some location := cx.location then
@@ -1221,13 +1221,6 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
     linkedClassScoped cx scope nameHint c
   | .new callee arguments =>
     let lower := linkedExprScoped cx scope (.fixed "")
-    if ModuleInput.baseIndependentUrl e then
-      -- Its `import.meta.url` contributes only the deployment origin, the same from every
-      -- module (README premise), so moving the expression keeps its value.
-      let #[.expr specifier, _] := arguments | throw "expected new URL(specifier, import.meta.url)"
-      let constructor ←
-        if profile.opaqueConstructor "URL" then pure (.prim (.opaqueConstructorRef "URL") []) else lower callee
-      return .new constructor [← lower specifier, .host "import.meta.url origin"]
     let args := arguments.toList.map some
     if let .identifier id := callee then
       if id.binding == some .global then

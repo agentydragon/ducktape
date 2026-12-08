@@ -141,8 +141,7 @@ Handling ideas below are untested sketches, not decisions.
   - Units containing `import()`: 42/9,709 in the entry (15 function
     declarations, 21 variable declarations, 6 classes; ~1% of its bytes),
     31/20,033 in the vendor chunk.
-  - `import.meta`: `new URL("/static/x.js", import.meta.url)` (absolute path,
-    base irrelevant) in the entry, `new URL(path, import.meta.url)` with a
+  - `import.meta`: `new URL("/static/x.js", import.meta.url)` in the entry, `new URL(path, import.meta.url)` with a
     runtime path in a wasm loader.
 
   What the model already has:
