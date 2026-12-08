@@ -42,6 +42,7 @@ lean_proof_test(
 lean_library(
     name = "shared_provider_boundary",
     srcs = ["CoreJSResearch/SharedProviderBoundary.lean"],
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_move",
@@ -308,6 +309,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_hoisted_adjacent_swap",
     srcs = ["CoreJSResearch/HoistedAdjacentSwap.lean"],
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_split",
