@@ -1,4 +1,8 @@
+module
+
 import EsmSplit.CoreJS.Eval
+
+public section
 
 open CoreJS
 
@@ -221,3 +225,5 @@ def main : IO Unit := do
   printScenario arrayBrandScenario
   printScenario observedObjectPrototypeScenario
   printScenario constructorScenario
+
+end

@@ -1,4 +1,8 @@
+module
+
 import EsmSplit.CoreJS.TypedArrays
+
+public section
 
 open CoreJS
 
@@ -150,3 +154,5 @@ def main : IO Unit := do
     | .ok values => pure values
     | .error reason => throw (IO.userError reason)
   IO.println (String.intercalate "\n" (lines ++ metadata ++ aliases))
+
+end
