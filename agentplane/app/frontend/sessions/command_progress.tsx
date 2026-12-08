@@ -1,3 +1,4 @@
+import { DeliveryState } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { FocusTrap, Popover, Stack, Text } from "@mantine/core";
 import { IconCheck } from "../ui/icons";
 import { type JSX, type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
@@ -46,12 +47,24 @@ const stageLights: Record<CommandStage, readonly [step: number, state: LightStat
 const deliveryAttemptError =
   /^runner (?:Canceled|Unknown|InvalidArgument|NotFound|AlreadyExists|PermissionDenied|ResourceExhausted|FailedPrecondition|OutOfRange|Unimplemented|Internal|DataLoss|Unauthenticated): /;
 
-export function unknownDeliveryStage(
+const receiptStage: Partial<Record<DeliveryState, CommandStage>> = {
+  [DeliveryState.QUEUED_IN_DISPATCHER]: "queued",
+  [DeliveryState.DELIVERING_TO_RUNNER]: "delivering",
+  [DeliveryState.RUNNER_ADMITTED]: "admitted",
+  [DeliveryState.FAILED]: "dispatch_failed",
+  [DeliveryState.CANCELLED_IN_DISPATCHER]: "cancelled",
+};
+
+export function receiptProgressStage(
+  state: DeliveryState | undefined,
   reason: string | undefined,
   admitted: boolean
-): "unknown" | "delivery_error_unknown" | "admitted_unknown" {
-  if (admitted) return "admitted_unknown";
-  return reason && deliveryAttemptError.test(reason) ? "delivery_error_unknown" : "unknown";
+): CommandStage {
+  if (state === DeliveryState.UNKNOWN) {
+    if (admitted) return "admitted_unknown";
+    return reason && deliveryAttemptError.test(reason) ? "delivery_error_unknown" : "unknown";
+  }
+  return state === undefined ? "unknown" : (receiptStage[state] ?? "unknown");
 }
 
 /** Reasons the Dispatcher gives as `<reason>: <detail>`, where the detail names the failure it met. */
