@@ -1,0 +1,117 @@
+# Source-order layout for the pinned editor, main entry, and supporting chunks.
+main_chunk_id: main
+module_roots:
+  main: main
+  editor: editor
+  vendor/clsx_lib: vendor/clsx_lib
+  vendor/roughjs_lib: vendor/roughjs_lib
+  locale_percentages: locale_percentages
+  locale_en: locale_en
+  build_environment: build_environment
+  package_runtime: package_runtime
+  bundle_runtime: chunk-BLPUKQJE
+write_js_tree: true
+import_order:
+  main:
+    - vendor/react-dom/cjs/react-dom.production
+    - vendor/react-dom/index
+    - vendor/fuzzy/lib/fuzzy
+    - vendor/use_sync_external_store/cjs/use_sync_external_store_shim.production
+    - vendor/use_sync_external_store/shim/index
+    - vendor/use_sync_external_store/cjs/use_sync_external_store_shim/with_selector.production
+    - vendor/use_sync_external_store/shim/with_selector
+    - vendor/lodash.debounce/index
+    - vendor/scheduler/cjs/scheduler.production
+    - vendor/scheduler/index
+    - vendor/react-dom/cjs/react-dom-client.production
+    - vendor/react-dom/client
+  editor:
+    - vendor/react/cjs/react.production
+    - vendor/react/index
+    - vendor/crc_32/crc32
+    - vendor/png_chunks_extract/index
+    - vendor/png_chunk_text/encode
+    - vendor/png_chunk_text/decode
+    - vendor/png_chunk_text/index
+    - vendor/sliced/index
+    - vendor/png_chunks_encode/index
+    - vendor/lodash.throttle/index
+    - vendor/es6_promise_pool/es6_promise_pool
+    - vendor/react/cjs/react_jsx_runtime.production
+    - vendor/react/jsx_runtime
+    - vendor/braintree/sanitize_url/dist/index
+    - packages/excalidraw/data/image
+    - vendor/pako/dist/pako.esm
+    - vendor/open-color/open-color
+    - vendor/nanoid/index.browser
+    - generated/interop/editor_utilities
+    - vendor/perfect-freehand/dist/esm/index
+    - generated/interop/editor_react
+    - vendor/points_on_curve/lib/index
+    - generated/interop/editor_url
+    - vendor/fractional-indexing/src/index
+    - vendor/browser_fs_access/dist/index
+    - packages/excalidraw/colors
+    - packages/excalidraw/constants
+    - packages/excalidraw/appstate
+    - packages/math/utils
+    - packages/math/angle
+    - packages/math/vector
+    - packages/math/point
+    - packages/math/line
+    - packages/math/segment
+    - packages/math/rectangle
+    - packages/math/curve
+    - packages/math/polygon
+    - packages/math/range
+    - packages/math/triangle
+    - packages/excalidraw/utils
+  vendor/clsx_lib:
+    - clsx
+  vendor/roughjs_lib:
+    - hachure_fill/bin/hachure
+    - roughjs/bin/fillers/scan_line_hachure
+    - roughjs/bin/fillers/hachure_filler
+    - roughjs/bin/geometry
+    - roughjs/bin/fillers/zigzag_filler
+    - roughjs/bin/fillers/hatch_filler
+    - roughjs/bin/fillers/dot_filler
+    - roughjs/bin/fillers/dashed_filler
+    - roughjs/bin/fillers/zigzag_line_filler
+    - roughjs/bin/fillers/filler
+    - roughjs/bin/math
+    - path_data_parser/lib/parser
+    - path_data_parser/lib/absolutize
+    - path_data_parser/lib/normalize
+    - roughjs/bin/renderer
+    - points_on_curve/lib/curve_to_bezier
+    - points_on_curve/lib/index
+    - points_on_path/lib/index
+    - roughjs/bin/generator
+    - roughjs/bin/canvas
+    - roughjs/bin/core
+    - roughjs/bin/svg
+    - roughjs/bin/rough
+  locale_percentages:
+    - packages/excalidraw/locales/percentages
+  locale_en:
+    - packages/excalidraw/locales/en
+  build_environment:
+    - generated/environment
+  package_runtime:
+    - generated/package_runtime
+  chunk-BLPUKQJE:
+    - generated/esbuild_runtime
+inputs:
+  root: devinfra/js/debundle/excalidraw/chunks
+  js_list_path: devinfra/js/debundle/excalidraw/js-files.txt
+unassigned_mode:
+  main: { kind: inline_in_entry }
+  editor: { kind: inline_in_entry }
+  vendor/clsx_lib: { kind: inline_in_entry }
+  vendor/roughjs_lib: { kind: inline_in_entry }
+  locale_percentages: { kind: inline_in_entry }
+  locale_en: { kind: inline_in_entry }
+  build_environment: { kind: inline_in_entry }
+  package_runtime: { kind: inline_in_entry }
+  chunk-BLPUKQJE: { kind: inline_in_entry }

@@ -21,7 +21,16 @@ def _relative_path(path):
 
 def _lean_debundle_impl(ctx):
     entry = _entry_path(ctx)
-    modules = paths.join(ctx.label.workspace_root, ctx.label.package, _relative_path(ctx.attr.modules_root))
+    if ctx.file.modules_tree:
+        if ctx.attr.modules or ctx.attr.modules_root:
+            fail("modules_tree cannot be combined with modules or modules_root")
+        if not ctx.file.modules_tree.is_directory:
+            fail("modules_tree must supply a directory artifact")
+        modules = ctx.file.modules_tree.path
+    else:
+        if not ctx.attr.modules_root:
+            fail("pass modules_tree, or modules and modules_root")
+        modules = paths.join(ctx.label.workspace_root, ctx.label.package, _relative_path(ctx.attr.modules_root))
     tree = ctx.actions.declare_directory(ctx.label.name)
     operations = ctx.attr._operations[DefaultInfo].files_to_run
     args = ctx.actions.args()
@@ -50,7 +59,7 @@ def _lean_debundle_impl(ctx):
         arguments = [args],
         # Match the CLI launcher and avoid stalls in transparent huge page compaction.
         env = {"MIMALLOC_ALLOW_THP": "0"},
-        inputs = depset(ctx.files.deployment + ctx.files.srcs + ctx.files.source_tree + ctx.files.entry + ctx.files.source_aliases + ctx.files.modules + [ctx.file.spec_config]),
+        inputs = depset(ctx.files.deployment + ctx.files.srcs + ctx.files.source_tree + ctx.files.entry + ctx.files.source_aliases + ctx.files.modules + ctx.files.modules_tree + [ctx.file.spec_config]),
         tools = [operations],
         outputs = [tree, ctx.outputs.report],
         mnemonic = "LeanDebundle",
@@ -67,7 +76,7 @@ lean_debundle = rule(
 
 For ordinary sources, set `entry` and include its source graph in `srcs`.
 For a generated bundle, set `source_tree` and an `entry_path` within it.
-The module root is relative to the calling BUILD package.
+Pass module files and their package-relative modules_root, or a generated modules_tree directory.
 The `report` output group contains the verdict JSON. By default, publication
 requires exact CoreJS equivalence and normal startup in the model. Use
 `placement_only = True` for materializing a layout under investigation.
@@ -80,8 +89,9 @@ requires exact CoreJS equivalence and normal startup in the model. Use
         "frame_map": attr.bool(doc = "Include checked constructor locations and artifact digests in the verdict."),
         "host_promises": attr.string_list(doc = "Deployment host promises accepted by Operations."),
         "keep_going": attr.bool(doc = "Publish the accepted moves when Operations reports partial success."),
-        "modules": attr.label_list(allow_files = [".yaml", ".yml"], mandatory = True, doc = "Authored module YAML files."),
-        "modules_root": attr.string(mandatory = True, doc = "Directory containing modules, relative to this BUILD package."),
+        "modules": attr.label_list(allow_files = [".yaml", ".yml"], doc = "Authored module YAML files."),
+        "modules_root": attr.string(doc = "Directory containing modules, relative to this BUILD package."),
+        "modules_tree": attr.label(allow_single_file = True, doc = "Generated directory containing the authored module files."),
         "placement_only": attr.bool(doc = "Materialize a placement experiment without requiring the startup certificate."),
         "rename_members": attr.bool(doc = "Apply authored member renames."),
         "report": attr.output(mandatory = True, doc = "Operations verdict JSON from the same run that emitted the tree."),

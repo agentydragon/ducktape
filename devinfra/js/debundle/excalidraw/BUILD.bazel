@@ -1,3 +1,4 @@
+load("@aspect_bazel_lib//lib:copy_to_directory.bzl", "copy_to_directory")
 load("@aspect_bazel_lib//lib:run_binary.bzl", "run_binary")
 load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("@aspect_rules_js//js:defs.bzl", "js_library")
@@ -151,6 +152,66 @@ _OPERATIONS_HOST_PROMISES = [
 _OPERATIONS_MODULES = glob(["spec/modules/**/*.yaml"])
 
 _OPERATIONS_VISIBILITY = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"]
+
+exports_files(
+    ["spec/startup.yaml"],
+    visibility = _OPERATIONS_VISIBILITY,
+)
+
+# Share the production selectors between the complete placement and this startup layout.
+copy_to_directory(
+    name = "startup_modules",
+    srcs = [
+        "spec/modules/editor/packages/excalidraw/appState.yaml",
+        "spec/modules/editor/packages/excalidraw/colors.yaml",
+        "spec/modules/editor/packages/excalidraw/constants.yaml",
+        "spec/modules/editor/packages/excalidraw/data/image.yaml",
+        "spec/modules/editor/packages/excalidraw/utils.yaml",
+        "spec/modules/editor/packages/math/angle.yaml",
+        "spec/modules/editor/packages/math/curve.yaml",
+        "spec/modules/editor/packages/math/line.yaml",
+        "spec/modules/editor/packages/math/point.yaml",
+        "spec/modules/editor/packages/math/polygon.yaml",
+        "spec/modules/editor/packages/math/range.yaml",
+        "spec/modules/editor/packages/math/rectangle.yaml",
+        "spec/modules/editor/packages/math/segment.yaml",
+        "spec/modules/editor/packages/math/triangle.yaml",
+        "spec/modules/editor/packages/math/utils.yaml",
+        "spec/modules/editor/packages/math/vector.yaml",
+    ] + glob([
+        "spec/modules/build_environment/**/*.yaml",
+        "spec/modules/bundle_runtime/**/*.yaml",
+        "spec/modules/editor/generated/**/*.yaml",
+        "spec/modules/editor/vendor/**/*.yaml",
+        "spec/modules/locale_en/**/*.yaml",
+        "spec/modules/locale_percentages/**/*.yaml",
+        "spec/modules/main/vendor/fuzzy/**/*.yaml",
+        "spec/modules/main/vendor/lodash.debounce/**/*.yaml",
+        "spec/modules/main/vendor/react-dom/**/*.yaml",
+        "spec/modules/main/vendor/scheduler/**/*.yaml",
+        "spec/modules/main/vendor/use_sync_external_store/**/*.yaml",
+        "spec/modules/package_runtime/**/*.yaml",
+        "spec/modules/vendor/clsx_lib/**/*.yaml",
+        "spec/modules/vendor/roughjs_lib/**/*.yaml",
+    ]),
+    root_paths = [package_name() + "/spec/modules"],
+    visibility = _OPERATIONS_VISIBILITY,
+)
+
+lean_debundle(
+    name = "certified_startup_split",
+    chunk_modules = {chunk: chunk + ".js" for chunk in _ACTIVE_CHUNKS},
+    deployment = ":startup-page.json",
+    entry_path = "main.js",
+    host_promises = _OPERATIONS_HOST_PROMISES,
+    modules_tree = ":startup_modules",
+    rename_members = True,
+    report = "certified_startup_report.json",
+    source_aliases = "js-files.txt",
+    source_tree = ":bundle",
+    spec_config = "spec/startup.yaml",
+    visibility = _OPERATIONS_VISIBILITY,
+)
 
 lean_debundle(
     name = "operations_split",

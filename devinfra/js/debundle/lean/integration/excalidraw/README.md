@@ -132,7 +132,15 @@ bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_operation
 
 ### Certified source-order prefixes
 
-`certified_startup_prefix_test` reads the owner/ordinal pin and selects complete main owners through ordinal 19, complete editor owners through the indicated ordinal, and all seven supporting chunks. It uses the production selectors and original chunk requests.
+Build the 81-owner split from the repository root:
+
+```sh
+bbr build //devinfra/js/debundle/excalidraw:certified_startup_split
+```
+
+The target runs Operations in strict mode on the pinned bundle and deployment. The [authored startup config](../../../excalidraw/spec/startup.yaml) sets the module order. The `startup_modules` target supplies the production selector files for those owners. To use the same inputs with Operations directly, pass `--spec-config devinfra/js/debundle/excalidraw/spec/startup.yaml` and `--modules-root bazel-bin/devinfra/js/debundle/excalidraw/startup_modules`. For the 80-owner layout add `--exclude editor::packages/excalidraw/utils`.
+
+`certified_startup_prefix_test` checks both layouts against the owner/ordinal pin independently. Each includes the complete main owners through ordinal 19, the complete editor owners through the indicated ordinal, and all seven supporting chunks.
 
 | Last editor ordinal | Owners | Moved source units | Renames |
 | ------------------: | -----: | -----------------: | ------: |

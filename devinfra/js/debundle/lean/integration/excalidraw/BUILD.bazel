@@ -512,13 +512,15 @@ py_test(
     ],
     data = _EXCALIDRAW_BROWSER_DATA + [
         "operations_accepted_placements.json",
-        "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
+        "//devinfra/js/debundle/excalidraw:spec/startup.yaml",
+        "//devinfra/js/debundle/excalidraw:startup_modules",
         "//devinfra/js/debundle/lean:operations",
     ],
     env = dict(
         _EXCALIDRAW_BROWSER_ENV,
         EXCALIDRAW_ACCEPTED_PLACEMENTS = "$(rlocationpath operations_accepted_placements.json)",
-        EXCALIDRAW_SPEC_FILES = "$(rlocationpaths //devinfra/js/debundle/excalidraw:selector_spec_inputs)",
+        EXCALIDRAW_STARTUP_CONFIG = "$(rlocationpath //devinfra/js/debundle/excalidraw:spec/startup.yaml)",
+        EXCALIDRAW_STARTUP_MODULES = "$(rlocationpath //devinfra/js/debundle/excalidraw:startup_modules)",
         OPERATIONS = "$(rlocationpath //devinfra/js/debundle/lean:operations)",
     ),
     main = _EXCALIDRAW_BROWSER_PY,

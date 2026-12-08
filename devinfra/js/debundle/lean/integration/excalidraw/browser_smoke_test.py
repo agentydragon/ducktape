@@ -6,7 +6,6 @@ import asyncio
 import json
 import os
 import re
-import shutil
 import subprocess
 from pathlib import Path, PurePosixPath
 from typing import NotRequired, TypedDict, cast
@@ -676,15 +675,15 @@ async def test_original_editor(
         await smoke(playwright_driver, origin, editor_source, editor_providers)
 
 
-def operations_inputs(runfiles: Runfiles) -> tuple[Path, dict[str, str], dict[str, str]]:
-    spec = bundled_file(runfiles, "EXCALIDRAW_SPEC_FILES", "spec/config_template.yaml").parent
-    module_roots = yaml.safe_load((spec / "config_template.yaml").read_text())["module_roots"]
+def operations_inputs(runfiles: Runfiles, config: Path | None = None) -> tuple[Path, dict[str, str], dict[str, str]]:
+    config = config or bundled_file(runfiles, "EXCALIDRAW_SPEC_FILES", "spec/config_template.yaml")
+    module_roots = yaml.safe_load(config.read_text())["module_roots"]
     js_list = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "js-files.txt")
     source_paths = {}
     for line in js_list.read_text().splitlines():
         staged, _, original = line.partition("\t")
         source_paths[staged.removesuffix(".js")] = original or staged
-    return spec, module_roots, {chunk: source_paths[chunk] for chunk in dict.fromkeys(module_roots.values())}
+    return config.parent, module_roots, {chunk: source_paths[chunk] for chunk in dict.fromkeys(module_roots.values())}
 
 
 def output_files(tree: Path) -> dict[str, Path]:
@@ -707,7 +706,14 @@ def operations_overlay(bundle: Path, files: dict[str, Path], replacement_inputs:
 
 
 def run_authored_page(
-    command: list[str | Path], config: Path, modules: Path, source_paths: dict[str, str], entry: Path, output: Path
+    command: list[str | Path],
+    config: Path,
+    modules: Path,
+    source_paths: dict[str, str],
+    entry: Path,
+    output: Path,
+    *,
+    exclude: str | None = None,
 ) -> dict:
     result = subprocess.run(
         [
@@ -722,6 +728,7 @@ def run_authored_page(
             config,
             "--modules-root",
             modules,
+            *(["--exclude", exclude] if exclude else []),
             *(arg for chunk, filename in source_paths.items() for arg in ("--chunk", f"{chunk}={filename}")),
             entry,
             output,
@@ -1039,9 +1046,11 @@ def save_browser_deployment(
 
 
 @pytest.mark.parametrize(
-    ("last_editor_unit", "owner_count", "moved_units", "rename_count"), [(540, 80, 678, 663), (606, 81, 744, 729)]
+    ("exclude", "last_editor_unit", "owner_count", "moved_units", "rename_count"),
+    [("editor::packages/excalidraw/utils", 540, 80, 678, 663), (None, 606, 81, 744, 729)],
 )
 async def test_certified_startup_prefix(
+    exclude: str | None,
     last_editor_unit: int,
     owner_count: int,
     moved_units: int,
@@ -1053,8 +1062,8 @@ async def test_certified_startup_prefix(
     runfiles: Runfiles,
     tmp_path: Path,
 ) -> None:
-    spec, module_roots, source_paths = operations_inputs(runfiles)
-    config = yaml.safe_load(bundled_file(runfiles, "EXCALIDRAW_INPUTS", "config.yaml").read_text())
+    config = resolve(runfiles, os.environ["EXCALIDRAW_STARTUP_CONFIG"])
+    _, _, source_paths = operations_inputs(runfiles, config)
     pin = resolve(runfiles, os.environ["EXCALIDRAW_ACCEPTED_PLACEMENTS"])
     limits = {"editor": last_editor_unit, "main": 19}
     expected = {
@@ -1065,23 +1074,6 @@ async def test_certified_startup_prefix(
     assert len(expected) == owner_count
     assert sum(map(len, expected.values())) == moved_units
 
-    # Use the original chunk requests and retain complete owners in source order.
-    del config["chunk_imports"]
-    modules = tmp_path / "modules"
-    for root, chunk in module_roots.items():
-        if chunk in limits:
-            config["import_order"][chunk] = sorted(
-                (owner for src, owner in expected if src == chunk), key=lambda owner: min(expected[chunk, owner])
-            )
-        for file in (spec / "modules" / root).rglob("*.yaml"):
-            rel = file.relative_to(spec / "modules" / root)
-            if (chunk, rel.with_suffix("").as_posix().lower()) in expected:
-                dst = modules / root / rel
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(file, dst)
-    config_path = tmp_path / "config.yaml"
-    config_path.write_text(yaml.safe_dump(config, sort_keys=False))
-
     install_startup_wrapper(editor_app, runfiles, tmp_path)
     async with serve_app_in_loop(editor_app) as origin:
         original = await smoke(playwright_driver, origin, editor_source, editor_providers, trace_startup=True)
@@ -1091,11 +1083,12 @@ async def test_certified_startup_prefix(
         verdict = await asyncio.to_thread(
             run_authored_page,
             [resolve(runfiles, os.environ["OPERATIONS"]), "--deployment", deployment, "--renames=on", "--lower-all"],
-            config_path,
-            modules,
+            config,
+            resolve(runfiles, os.environ["EXCALIDRAW_STARTUP_MODULES"]),
             source_paths,
             editor_source.parent / "main.js",
             tmp_path / f"certified-{owner_count}",
+            exclude=exclude,
         )
     assert verdict["guarantee"] == "all-outcomes"
     assert len(verdict["moves"]) == len(expected)
