@@ -570,6 +570,29 @@ async def smoke(
             f"/{editor}",
         )
         assert probe == [True, True, True, 8, 8, "nw", True, True, "nw", False, "e", "e", True]
+
+        # App writes the space state on keydown and reads it before panning.
+        await page.keyboard.down("Space")
+        await expect(canvas).to_have_css("cursor", "grab")
+        await page.mouse.down()
+        await expect(canvas).to_have_css("cursor", "grabbing")
+        await page.mouse.up()
+        await page.keyboard.up("Space")
+        await expect(canvas).not_to_have_css("cursor", "grabbing")
+        assert errors == []
+
+        # A paste reaches App's own bare import, separate from the Mermaid dialog.
+        async with page.expect_event("pageerror", timeout=5000) as rejection:
+            await page.evaluate(
+                """() => {
+                    const clipboardData = new DataTransfer();
+                    clipboardData.setData("text/plain", "graph TD; A-->B");
+                    document.activeElement.dispatchEvent(new ClipboardEvent("paste", {bubbles: true, clipboardData}));
+                }"""
+            )
+        error = await rejection.value
+        assert error.name == "TypeError"
+        assert "Failed to resolve module specifier '@excalidraw/mermaid-to-excalidraw'" in error.message
         return {"startup": startup, "namespace": namespace, "probe": probe, "fetched": sorted(responses)}
 
 
