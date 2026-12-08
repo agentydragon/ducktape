@@ -1,11 +1,15 @@
-import EsmSplit.CoreJS.ESTreeName
-import EsmSplit.ModulePath
+module
+
+public import EsmSplit.CoreJS.ESTreeName
+public import EsmSplit.ModulePath
+
+@[expose] public section
 
 /-! Static module requests in parsed ESTree and emitted glue. -/
 
 namespace CoreJS.ModuleInput
 
-private def fileSegment (s : String) : Bool :=
+def fileSegment (s : String) : Bool :=
   !s.isEmpty && s != "." && s != ".." &&
     s.toList.all fun c => c.isAlphanum || ['.', '_', '-', '~'].contains c
 
@@ -77,7 +81,7 @@ def isImportMetaUrl : ESTree.Expr → Bool
       (ESTreeName.identifier url).toOption == some "url"
   | _ => false
 
-private def isImportMeta : ESTree.Expr → Bool
+def isImportMeta : ESTree.Expr → Bool
   | .metaProperty { name := "import", .. } { name := "meta", .. } => true
   | _ => false
 
@@ -108,3 +112,5 @@ def importDecl (importer : String) (d : ESTree.ImportDeclaration) : Except Strin
   return { source, names }
 
 end CoreJS.ModuleInput
+
+end
