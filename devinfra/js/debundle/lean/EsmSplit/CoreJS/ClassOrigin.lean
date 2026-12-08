@@ -2,9 +2,9 @@ import EsmSplit.CoreJS.Reachability
 
 /-! # Heritage established by a class declaration
 
-A class with literal methods and accessors gives its binding a constructor
-with an own data property `prototype`. Installing instance and static members
-preserves that descriptor when static members use other keys.
+A class with literal methods, accessors, and deferred instance fields gives
+its binding a constructor with an own data property `prototype`. Installing
+members preserves that descriptor when static methods and accessors use other keys.
 -/
 
 namespace CoreJS
@@ -17,18 +17,23 @@ def heritageMembers : List ClassMember → Bool
   | .method static (.str key) _ :: rest | .getter static (.str key) _ :: rest |
     .setter static (.str key) _ :: rest =>
     (!static || key.toString? != some "prototype") && heritageMembers rest
+  | .field false (.str _) _ :: rest => heritageMembers rest
   | _ :: _ => false
 
-theorem heritageMembers_plain {ms : List ClassMember}
-    (h : heritageMembers ms = true) : plainClassMembers ms = true := by
-  induction ms with
+private theorem heritageMembers_noStaticInitializers {ms : List ClassMember}
+    (h : heritageMembers ms = true) (keys : List (Bool × PropertyKey)) :
+    staticInitializers ms keys = [] := by
+  induction ms generalizing keys with
   | nil => rfl
   | cons m ms ih =>
-    cases m <;> try simp only [heritageMembers, Bool.false_eq_true] at h
-    all_goals
-      rename_i static k f
-      cases k <;> simp only [heritageMembers, Bool.false_eq_true, Bool.and_eq_true] at h
-    all_goals exact ih h.2
+    cases m with
+    | field static key init =>
+      cases static <;> cases key <;> simp only [heritageMembers, Bool.false_eq_true] at h
+      cases keys <;> simp [staticInitializers, ih h]
+    | staticBlock _ => simp [heritageMembers] at h
+    | method static key f | getter static key f | setter static key f =>
+      cases key <;> simp only [heritageMembers, Bool.false_eq_true, Bool.and_eq_true] at h
+      exact ih h.2 keys
 
 /-- The parts of a constructor used by the heritage lookup. -/
 def OwnClassPrototype (s : State W) (a p : Addr) (code : Code) : Prop :=
@@ -150,11 +155,24 @@ private theorem evalMembers_preserves_heritage (n : Nat) (env : Env) (proto ctor
     | nil =>
       cases h; exact ho
     | cons m ms =>
-      cases m <;> try simp only [heritageMembers, Bool.false_eq_true] at hm
-      all_goals
-        rename_i static k f
+      cases m with
+      | field static k init =>
+        cases static <;> cases k <;> simp only [heritageMembers, Bool.false_eq_true] at hm
+        unfold evalMembers at h
+        obtain ⟨key, s1, hk, h1⟩ := bind_ok h
+        have hs1 := (evalExpr_str_inert n env _).ok hk
+        subst s1
+        obtain ⟨name, s2, hn, h2⟩ := bind_ok h1
+        have hs2 := (inert_lift _).ok hn
+        subst s2
+        obtain ⟨field, s3, hfield, h3⟩ := bind_ok h2
+        cases hfield
+        obtain ⟨rest, s4, hrest, hresult⟩ := bind_ok h3
+        cases hresult
+        exact ih ms hm ho hrest
+      | staticBlock _ => simp [heritageMembers] at hm
+      | method static k f | getter static k f | setter static k f =>
         cases k <;> simp only [heritageMembers, Bool.false_eq_true, Bool.and_eq_true] at hm
-      all_goals
         rename_i text
         unfold evalMembers at h
         obtain ⟨key, s1, hk, h1⟩ := bind_ok h
@@ -193,7 +211,8 @@ private theorem evalMembers_preserves_heritage (n : Nat) (env : Env) (proto ctor
 private theorem evalExpr_class_origin {n : Nat} {env : Env} {name : DisplayName} {self : Bool} {ctor : Func}
     {ms : List ClassMember} (hm : heritageMembers ms = true) {s t : State W} {v : Val}
     (h : evalExpr n env (.cls name self ctor ms) s = .ok v t) :
-    ∃ a p closed, v = .obj a ∧ a.region = s.region ∧ OwnClassPrototype t a p (.closure ctor closed []) := by
+    ∃ a p closed fields, v = .obj a ∧ a.region = s.region ∧
+      OwnClassPrototype t a p (.closure ctor closed fields) := by
   cases n with
   | zero => cases h
   | succ n =>
@@ -222,10 +241,9 @@ private theorem evalExpr_class_origin {n : Nat} {env : Env} {name : DisplayName}
       ⟨_, hsame.trans hcObj, rfl, rfl⟩
     obtain ⟨o, ho, _, desc⟩ :=
       evalMembers_preserves_heritage n env' proto c hne ms hm currentCtor hmRun
-    rw [plainClassMembers_fieldInits (heritageMembers_plain hm)] at hfinish
-    have hz : keys.zip ([] : List Expr) = [] := by cases keys <;> rfl
-    rw [hz] at hfinish
-    simp only [List.filterMap_nil, staticInitializers_plain (heritageMembers_plain hm)] at hfinish
+    let fields := (keys.zip (fieldInits ms)).filterMap fun ((static, k), init) =>
+      if static then none else some (k, init)
+    rw [heritageMembers_noStaticInitializers hm keys] at hfinish
     obtain ⟨_, s5, hu, hinit⟩ := bind_ok hfinish
     have hfound := modifyObj_self ho hu
     obtain ⟨_, s6, hi, hfields⟩ := bind_ok hinit
@@ -239,7 +257,7 @@ private theorem evalExpr_class_origin {n : Nat} {env : Env} {name : DisplayName}
     cases he
     cases hresult
     have region := (alloc_region hc).trans ((alloc_ok hp).2.region.trans scopeExt.region)
-    refine ⟨c, proto, closed, rfl, region, { o with code := some (.closure ctor closed []) }, ?_, rfl, desc⟩
+    refine ⟨c, proto, closed, fields, rfl, region, { o with code := some (.closure ctor closed fields) }, ?_, rfl, desc⟩
     simpa only [State.objAt, heap] using hfound
 
 theorem writeVar_origin {env : Env} {x : Name} {v : Val} {s t : State W}
@@ -301,9 +319,9 @@ theorem classVar_origin {n id : Nat} {env : Env} {x : Name} {name : DisplayName}
     obtain ⟨v, mid, hc, hwrite⟩ := bind_ok hexec
     obtain ⟨_, _, hw, hresult⟩ := bind_ok hwrite
     cases hresult
-    obtain ⟨a, p, closed, rfl, region, o, atObj, code, descriptor⟩ := evalExpr_class_origin hm hc
+    obtain ⟨a, p, closed, fields, rfl, region, o, atObj, code, descriptor⟩ := evalExpr_class_origin hm hc
     obtain ⟨cell, hl, binding, heap⟩ := writeVar_origin hw
-    exact ⟨cell, hl, home _ hl, a, p, ctor, closed, [], true, binding, region.trans (home _ hl).symm,
+    exact ⟨cell, hl, home _ hl, a, p, ctor, closed, fields, true, binding, region.trans (home _ hl).symm,
       kind, o, by simpa only [State.objAt, heap] using atObj, code, descriptor⟩
 
 /-- A successful class initializer certifies the descriptor in the reached heap. -/
@@ -322,14 +340,14 @@ theorem classBinding_origin {n id : Nat} {env : Env} {x : Name} {name : DisplayN
     obtain ⟨v, mid, hc, hwrite⟩ := bind_ok hexec
     obtain ⟨_, _, hw, hresult⟩ := bind_ok hwrite
     cases hresult
-    obtain ⟨a, p, closed, rfl, region, o, atObj, code, descriptor⟩ := evalExpr_class_origin hm hc
+    obtain ⟨a, p, closed, fields, rfl, region, o, atObj, code, descriptor⟩ := evalExpr_class_origin hm hc
     obtain ⟨binding, hb⟩ := Option.isSome_iff_exists.mp present
     have ext := allocOnly_extends allocates n env { s with region := id + 1 }
     rw [hc] at ext
     have midBound := ext.cells cell binding hb
     simp only [initVar, dest] at hw
     cases hw
-    refine ⟨a, p, ctor, closed, [], binding.mutable, ?_, region.trans home.symm, kind, o, atObj, code, descriptor⟩
+    refine ⟨a, p, ctor, closed, fields, binding.mutable, ?_, region.trans home.symm, kind, o, atObj, code, descriptor⟩
     change (mid.assign cell (.obj a)).cellAt cell = _
     simp [State.cellAt_assign_self, midBound]
 
