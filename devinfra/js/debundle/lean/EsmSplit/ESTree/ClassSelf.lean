@@ -57,9 +57,9 @@ def declaredClass : ModuleItem → Option Class
 
 /-- References to the inner binding of the class a top-level unit declares. -/
 structure Binding where
-  private name : String
-  private refs : Std.HashSet Nat
-  private decls : Std.HashSet Nat
+  name : String
+  refs : Std.HashSet Nat
+  decls : Std.HashSet Nat
 
 /-- Materialize the binder sets once per unit. Returning an identifier predicate here would let
 Lean defer the class walk until each predicate application. -/
