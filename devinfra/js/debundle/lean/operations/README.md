@@ -1128,6 +1128,9 @@ literal arithmetic, or a read of a binding that holds a primitive other than a
 symbol: as linked, or from its declarer's literal initializer. `ToPropertyKey`
 on an object runs user code, so a key binding holding an object is refused.
 Key reads count as reads, so the crossed units cannot write them.
+The linked projection also handles a computed key whose own record property
+has a known string value. Its proof preserves the cost of evaluating the read
+and the order of the property's key evaluation and value evaluation.
 
 The [opaque-initializer fixture](fixtures/opaque_initializer/) extracts a call
 to `registry.make(seed)` and a read of `registry.current`. The host records
