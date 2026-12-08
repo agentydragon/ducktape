@@ -299,12 +299,14 @@ test_runner(
 lean_library(
     name = "estree_source",
     srcs = ["EsmSplit/ESTreeSource.lean"],
+    module_system = True,
     deps = [":estree_syntax"],
 )
 
 lean_library(
     name = "estree_units",
     srcs = ["EsmSplit/ESTreeUnits.lean"],
+    module_system = True,
     deps = [":estree_source"],
 )
 
