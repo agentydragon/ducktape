@@ -1568,6 +1568,7 @@ lean_library(
 executable_test(
     name = "corejs_projected_order_test",
     src = "ProjectedOrderTest.lean",
+    module_system = True,
     deps = [
         ":corejs_projected_order",
         ":split",
@@ -1721,6 +1722,7 @@ lean_library(
 executable_test(
     name = "ordered_region_test",
     src = "OrderedRegionTest.lean",
+    module_system = True,
     deps = [
         ":corejs_state_match",
         ":ordered_region",
@@ -1797,6 +1799,7 @@ lean_library(
 executable_test(
     name = "corejs_plan_placement_test",
     src = "PlanPlacementTest.lean",
+    module_system = True,
     deps = [":corejs_plan_placement"],
 )
 
@@ -1928,6 +1931,7 @@ lean_binary(
 executable_test(
     name = "stand_in_test",
     src = "StandInTest.lean",
+    module_system = True,
     deps = [
         ":corejs_stand_in",
         ":estree_stand_in_summary",
@@ -2676,6 +2680,7 @@ lean_library(
 executable_test(
     name = "local_export_unit_test",
     src = "LocalExportUnitTest.lean",
+    module_system = True,
     deps = [
         ":local_export_unit",
         ":split",
@@ -2714,6 +2719,7 @@ lean_library(
 executable_test(
     name = "metadata_imports_test",
     src = "MetadataImportsTest.lean",
+    module_system = True,
     deps = [
         ":metadata_imports",
         ":split",
