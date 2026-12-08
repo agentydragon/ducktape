@@ -1260,6 +1260,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_primitive_await_correspondence",
     srcs = ["CoreJSResearch/PrimitiveAwaitCorrespondence.lean"],
+    module_system = True,
     deps = [
         ":corejs_primitive_await",
         "//devinfra/js/debundle/lean:corejs_scope",
