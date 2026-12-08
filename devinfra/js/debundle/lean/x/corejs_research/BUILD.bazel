@@ -678,6 +678,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_terminal_entry_names",
     srcs = ["CoreJSResearch/TerminalEntryNames.lean"],
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_interior_export_names"],
 )
 
@@ -822,6 +823,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_terminal_plan_scope",
     srcs = ["CoreJSResearch/TerminalPlanScope.lean"],
+    module_system = True,
     deps = [
         ":corejs_metadata_cells",
         ":corejs_terminal_plan_link",
