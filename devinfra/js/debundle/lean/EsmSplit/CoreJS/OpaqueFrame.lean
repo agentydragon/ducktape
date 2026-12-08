@@ -29,6 +29,21 @@ def Res.put (result : Res W α) (r : Nat) (H : Array Obj) (C : Array Binding) : 
 def Writable (s : State W) (a : Addr) : Prop :=
   ∃ old, s.cellAt a = some { value := some old, mutable := true }
 
+/-- The binding at `a` is initialized and mutable in `s`. -/
+def writableAt {w : World} (s : State w) (a : Addr) : Bool :=
+  (s.cellAt a).any fun b => b.value.isSome && b.mutable
+
+theorem writable_of_writableAt {w : World} {s : State w} {a : Addr} (h : writableAt s a = true) :
+    Writable s a := by
+  unfold writableAt at h
+  cases hc : s.cellAt a with
+  | none => simp [hc] at h
+  | some b =>
+    obtain ⟨value, mutable⟩ := b
+    simp only [hc, Option.any_some, Bool.and_eq_true] at h
+    obtain ⟨⟨old, rfl⟩, rfl⟩ := And.intro (Option.isSome_iff_exists.mp h.1) h.2
+    exact ⟨old, hc⟩
+
 /-- The protected region and read bindings are unchanged; allocation stays in the current region. -/
 structure Preserves (r : Nat) (R : Addr → Prop) (s t : State W) : Prop where
   heap : t.heap[r]? = s.heap[r]?

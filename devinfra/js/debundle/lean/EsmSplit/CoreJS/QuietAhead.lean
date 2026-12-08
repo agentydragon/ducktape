@@ -23,12 +23,8 @@ theorem neverThrows_makeOpaque (code part : Nat) (cells : List (Option Addr)) (n
 
 theorem setCell_writable {s t : State W} {a c : Addr} {v : Val} (h : Writable s a)
     (run : setCell c v s = .ok () t) : Writable t a := by
-  obtain ⟨old, hc⟩ := h
-  by_cases same : a = c
-  · subst same
-    exact ⟨v, setCell_self hc run⟩
-  · cases run
-    exact ⟨old, (cellAt_modify s c _ a same).trans hc⟩
+  cases run
+  exact State.assign_writable s c v a h
 
 theorem makeOpaque_cells {code part : Nat} {cells : List (Option Addr)} {name : DisplayName}
     {length : Nat} {constructor : Bool} {proto : Addr} {s t : State W} {v : Val}
