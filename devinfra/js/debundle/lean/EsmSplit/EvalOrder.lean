@@ -1,5 +1,9 @@
+module
+
 import EsmSplit.Plan
 import Lean.Data.Json
+
+public section
 
 /-!
 # The model's ES module evaluation order, on a bare import graph
@@ -33,3 +37,5 @@ def main (args : List String) : IO Unit := do
       IO.println name
   | _ =>
     throw (IO.userError "usage: evalorder [--batch] <graph.json>")
+
+end

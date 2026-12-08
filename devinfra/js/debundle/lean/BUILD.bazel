@@ -108,6 +108,7 @@ lean_library(
 lean_library(
     name = "correct",
     srcs = ["EsmSplit/Correct.lean"],
+    module_system = True,
     visibility = ["//devinfra/js/debundle/lean/mutants:__subpackages__"],
     deps = [
         ":plan",
@@ -311,6 +312,7 @@ lean_library(
 lean_library(
     name = "effects_domain",
     srcs = ["EsmSplit/Effects/Domain.lean"],
+    module_system = True,
     deps = [":estree_syntax"],
 )
 
@@ -1948,6 +1950,7 @@ lean_library(
     srcs = [
         "EsmSplit/EvalOrder.lean",
     ],
+    module_system = True,
     visibility = ["//visibility:private"],
     deps = [":plan"],
 )
