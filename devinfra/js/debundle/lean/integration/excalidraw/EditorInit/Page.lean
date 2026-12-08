@@ -146,6 +146,14 @@ private def deploymentCall (deployment : Deployment) (fn : String) (self : Primi
       | some draw => (.ret (.str draw.radix36), s)
       | none => (.unknown "no radix-36 observation for these Number bits", s)
     else (.unknown "unsupported Number.toString radix", s)
+  | "String.prototype.charCodeAt", .str text, args =>
+    match toNumber (args.headD .undef).val with
+    | .ok n =>
+      let i := Num.truncInt n
+      let unit := if n.isInf || i < 0 then none else text.units[i.toNat]?
+      (.ret (.num (unit.map (fun c => Float.ofNat c.toNat) |>.getD Num.nan)), s)
+    | .error (.error k msg) => (.error k msg, s)
+    | .error (.unknown why) => (.unknown why, s)
   | "String.prototype.slice", .str text, args => (stringResult (stringSlice text args), s)
   | _, _, _ =>
     let result := ((numericCall fn args).orElse fun _ => stringSearch fn self args).orElse fun _ => asciiCase fn self args

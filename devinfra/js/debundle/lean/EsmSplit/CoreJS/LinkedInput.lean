@@ -391,11 +391,14 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
         if let .ok stmt := FromESTree.linkedUnit imports declaring ast profile none format.absent then
           return (stmt, [], [])
       return ← retain none
-    -- An if, try or for without a module-scoped var uses the module block scope.
-    -- Other compound units retain their module-scoped var declarations.
-    let simpleControl := located.isNone &&
-      (match j with | .if_ .. | .try_ .. | .for_ .. => true | _ => false) &&
-      (Lower.topDefs (.statement j)).isEmpty
+    -- For a var header, linkedBlockDeclarations uses module bindings and
+    -- Stmt.bindings hoists the initializer's vars. Keep compound body vars
+    -- on the existing retained path.
+    let simpleControl := located.isNone && (match j with
+      | .for_ (some (.variable { kind := .var, .. })) _ _ body =>
+        (Lower.topDefs (.statement body)).isEmpty
+      | .if_ .. | .try_ .. | .for_ .. => (Lower.topDefs (.statement j)).isEmpty
+      | _ => false)
     if !exported && (simpleControl || (j matches .switch .. | .labeled .. | .throw _)) then
       let contextCheck := checkOperationsDeclarationContext (.stmt j) (ESTree.Node.stmt j).type located format.absent
       if let .error refusal := contextCheck then

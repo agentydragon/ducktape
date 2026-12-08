@@ -1873,8 +1873,8 @@ def arrayIndex? (key : String) : Option Nat := do
     none
 
 /-- An existing index can be redefined in place. A new index below length
-fills a hole without changing length. An append grows a writable length.
-Changing length itself and skipping past it remain outside this fragment. -/
+fills a hole without changing length. An index at or above a writable length
+grows it to index + 1 without creating properties for the skipped indices. -/
 def arrayIndexWrite (o : Obj) (k : PropertyKey) : Option (Option Nat) := do
   let i ← k.string? >>= arrayIndex?
   let .data (.num n) writable false false ← o.props.lookup (.str "length") | none
@@ -1883,12 +1883,12 @@ def arrayIndexWrite (o : Obj) (k : PropertyKey) : Option (Option Nat) := do
     none
   else if i < len then
     some none
-  else if i == len && writable && (o.props.lookup k).isNone then
-    some (some (len + 1))
+  else if writable && (o.props.lookup k).isNone then
+    some (some (i + 1))
   else
     none
 
-/-- Only a successful indexed append also replaces the length property. -/
+/-- Only a successful index write beyond the previous last element grows length. -/
 def defineOwnProps (growth : Option Nat) (o : Obj) (k : PropertyKey) (p : Property) :
     List (PropertyKey × Property) :=
   let props := setOwn o.props k p

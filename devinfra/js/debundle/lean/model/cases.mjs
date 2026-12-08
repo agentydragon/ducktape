@@ -1368,9 +1368,10 @@ export const cases = [
     end: "unknown",
   },
   {
-    name: "an array write that creates a hole is not modelled",
-    source: `const a = [1]; console.log(a[0]); a[2] = 2;`,
-    end: "unknown",
+    name: "a sparse index write grows length and leaves intermediate properties absent",
+    source: `const a = [1]; a[3] = 9; console.log(a.length, 1 in a, 2 in a, a[3]);
+      a[1] = undefined; console.log(a.length, 1 in a, 2 in a);`,
+    end: "normal",
   },
 ];
 
