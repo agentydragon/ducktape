@@ -1,6 +1,10 @@
-import EsmSplit.ESTree.OutputCheck
-import EsmSplit.ESTreeEmit
-import NativeJs.Lexer
+module
+
+public import EsmSplit.ESTree.OutputCheck
+public import EsmSplit.ESTreeEmit
+public import NativeJs.Lexer
+
+public section
 
 /-! Source realization for a same-site initializer call. The linker must separately
 check the provider, captures, schedule, and destination cell before publication. -/
@@ -57,3 +61,5 @@ def render (source : OutputCheck.Original) (original : TopLevel) (helper : Strin
   return (s!"{kind.toString} {name.name} = {helper}();", s!"const {helper} = () => ({value});")
 
 end ESTree.InitializerSource
+
+end

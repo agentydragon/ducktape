@@ -1,4 +1,8 @@
-import EsmSplit.ESTree.OutputCheck
+module
+
+public import EsmSplit.ESTree.OutputCheck
+
+public section
 
 /-! Print the modules constructed by Operations. The plan supplies the import and export glue.
 Original statement and declarator ranges supply the executable syntax, including the exact text of callables. -/
@@ -88,3 +92,5 @@ def program (original : Original) (program : Program) : Except String String := 
   return header ++ String.join (body.map (· ++ "\n"))
 
 end ESTree.Print
+
+end
