@@ -20,7 +20,7 @@ for (const node of imports) {
 }
 
 const jsx = decl(332).id.name;
-const createIcon = decl(680).id.name;
+const createIcon = decl(679).id.name;
 const plusPromoIcon = decl(682).id.name;
 const initializer = decl(682).init;
 assert.equal(initializer.callee.name, createIcon);
