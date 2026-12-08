@@ -841,6 +841,18 @@ and an async function building `new URL("/static/", import.meta.url)` into
 `assets/urls.mjs`; both trees give the same URLs. Moving the
 `new URL("./a.js", import.meta.url)` reader is refused.
 
+### Optional chains
+
+CoreJS evaluates ordinary and optional property accesses and calls in source order.
+In `obj?.[key()]?.(arg()).value`, a nullish `obj` skips both functions. A nullish
+method skips `arg()` and `.value`. Otherwise the getter and the call both receive
+`obj` as `this`. Parentheses end the short circuit and preserve a selected method's
+receiver: `(obj?.method)(arg())` evaluates the argument even when `obj` is nullish,
+then throws when it tries to call `undefined`.
+The evaluator follows ECMA-262's [ChainEvaluation](https://tc39.es/ecma262/#sec-optional-chains-runtime-semantics-chainevaluation),
+[GetValue](https://tc39.es/ecma262/#sec-getvalue), [EvaluateCall](https://tc39.es/ecma262/#sec-evaluatecall)
+and [GetThisValue](https://tc39.es/ecma262/#sec-getthisvalue).
+
 ### Tagged templates
 
 Each tagged template site reads its own template object (ECMA-262

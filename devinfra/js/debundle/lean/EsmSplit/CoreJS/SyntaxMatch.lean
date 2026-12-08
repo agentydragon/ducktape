@@ -76,15 +76,11 @@ partial def exprEq : MatchEq Expr
   | .getSuper k, .getSuper k' => do
     let ⟨key⟩ ← exprEq k k'
     return ⟨key ▸ rfl⟩
-  | .getOptional o k, .getOptional o' k' => do
-    let ⟨base⟩ ← exprEq o o'
-    let ⟨key⟩ ← exprEq k k'
-    return ⟨base ▸ key ▸ rfl⟩
-  | .getOptionalThen o k p, .getOptionalThen o' k' p' => do
-    let ⟨base⟩ ← exprEq o o'
-    let ⟨key⟩ ← exprEq k k'
-    let ⟨property⟩ ← exprEq p p'
-    return ⟨base ▸ key ▸ property ▸ rfl⟩
+  | .chain base steps superRef, .chain base' steps' superRef' => do
+    let ⟨b⟩ ← exprEq base base'
+    let ⟨s⟩ ← listEq chainStepEq steps steps'
+    let ⟨r⟩ ← scalarEq superRef superRef'
+    return ⟨b ▸ s ▸ r ▸ rfl⟩
   | .delete o k, .delete o' k' => do
     let ⟨base⟩ ← exprEq o o'
     let ⟨key⟩ ← exprEq k k'
@@ -113,27 +109,10 @@ partial def exprEq : MatchEq Expr
     let ⟨key⟩ ← exprEq k k'
     let ⟨arguments⟩ ← listEq exprEq args args'
     return ⟨base ▸ key ▸ arguments ▸ rfl⟩
-  | .callSuper k args optional, .callSuper k' args' optional' => do
+  | .callSuper k args, .callSuper k' args' => do
     let ⟨key⟩ ← exprEq k k'
     let ⟨xs⟩ ← listEq exprEq args args'
-    let ⟨opt⟩ ← scalarEq optional optional'
-    return ⟨key ▸ xs ▸ opt ▸ rfl⟩
-  | .callOptionalReceiver o k args, .callOptionalReceiver o' k' args' => do
-    let ⟨base⟩ ← exprEq o o'
-    let ⟨key⟩ ← exprEq k k'
-    let ⟨arguments⟩ ← listEq exprEq args args'
-    return ⟨base ▸ key ▸ arguments ▸ rfl⟩
-  | .callOptionalCallee o k args p, .callOptionalCallee o' k' args' p' => do
-    let ⟨base⟩ ← exprEq o o'
-    let ⟨key⟩ ← exprEq k k'
-    let ⟨arguments⟩ ← listEq exprEq args args'
-    let property : Option (PLift (p = p')) :=
-      match p, p' with
-      | none, none => some ⟨rfl⟩
-      | some prop, some prop' => (exprEq prop prop').map fun h => ⟨congrArg some h.down⟩
-      | _, _ => none
-    let ⟨tail⟩ ← property
-    return ⟨base ▸ key ▸ arguments ▸ tail ▸ rfl⟩
+    return ⟨key ▸ xs ▸ rfl⟩
   | .cls n self ctor ms, .cls n' self' ctor' ms' => do
     let ⟨k⟩ ← scalarEq n n'
     let ⟨s⟩ ← scalarEq self self'
@@ -168,6 +147,12 @@ partial def targetEq : MatchEq Target
     let ⟨key⟩ ← exprEq k k'
     return ⟨key ▸ rfl⟩
   | _, _ => none
+partial def chainStepEq : MatchEq (ChainStep Expr)
+  | .guard, .guard | .boundary, .boundary => some ⟨rfl⟩
+  | .get a, .get b => (exprEq a b).map fun h => ⟨congrArg ChainStep.get h.down⟩
+  | .call a, .call b => (listEq exprEq a b).map fun h => ⟨congrArg ChainStep.call h.down⟩
+  | _, _ => none
+
 partial def superCallEq : MatchEq SuperCall
   | .forward, .forward => some ⟨rfl⟩
   | .explicit args, .explicit args' =>

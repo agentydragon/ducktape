@@ -3312,8 +3312,8 @@ lean_proof_test(
     allow_empty = True,
     modules = ["EsmSplit.CoreJS.Eval"],
     required_theorems = [
-        "CoreJS.evalExpr_getOptionalThen_skip",
-        "CoreJS.evalExpr_getOptionalThen_throw",
+        "CoreJS.evalExpr_chain_skip",
+        "CoreJS.evalExpr_chain_get_throw",
     ],
     deps = [":corejs_eval"],
 )

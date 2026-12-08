@@ -496,9 +496,22 @@ variable {n m : Nat} (ih : Mono W n m)
 
 include ih
 
+private theorem Mono.chain (env : Env) (steps : List (ChainStep Expr)) (value receiver : Val)
+    (skipped : Bool) :
+    (evalChain (evalExpr n env) (evalArgs n env) (callFn n) steps value receiver skipped : M W _) ⊑
+      evalChain (evalExpr m env) (evalArgs m env) (callFn m) steps value receiver skipped := by
+  induction steps generalizing value receiver skipped with
+  | nil => exact M.le_refl _
+  | cons step rest next =>
+    cases step <;> cases skipped <;> simp only [evalChain]
+    all_goals repeat' first | exact next _ _ _ | mono_part ih | mono_step
+
 theorem Mono.expr_succ (env : Env) (e : Expr) :
     (evalExpr (n + 1) env e : M W _) ⊑ evalExpr (m + 1) env e := by
-  cases e <;> unfold evalExpr <;> try unfold finishDerived <;> mono ih
+  cases e <;> unfold evalExpr <;> try unfold finishDerived
+  case chain =>
+    exact M.le_bind (ih.expr _ _) fun value => ih.chain _ _ _ _ _
+  all_goals mono ih <;> contradiction
 
 theorem Mono.args_succ (hFuel : n ≤ m) (env : Env) (es : List Expr) :
     (evalArgs (n + 1) env es : M W _) ⊑ evalArgs (m + 1) env es := by

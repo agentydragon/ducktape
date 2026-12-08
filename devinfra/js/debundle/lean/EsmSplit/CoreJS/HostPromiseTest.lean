@@ -118,7 +118,7 @@ private def checkHostTruthiness : IO Unit := do
     ("document.all ?? true", .binary .strictEq (.logical .nullish all (.bool true)) all),
     ("!document.all", .unary .not all),
     ("window ? true : false", .cond window (.bool true) (.bool false)),
-    ("window?.self", .binary .strictEq (.getOptional window (.str "self")) window)]
+    ("window?.self", .binary .strictEq (.chain window [.guard, .get (.str "self")]) window)]
   for (name, expr) in examples do
     match runProgram comparisonWorld [] 1000 (.single [.ite expr (.block []) (.throw (.str name))]) with
     | .ok .. => pure ()
