@@ -37,13 +37,13 @@ private def arrayReadShape : List Expr → Bool
   | e :: rest => (e.allocOnly || memberRead e) && arrayReadShape rest
 termination_by es => sizeOf es
 
-/-- An object or array literal with member reads among values that otherwise
+/-- An object or array literal with member reads among keys and values that otherwise
 only allocate: the projection may replace each read. -/
 def nestedReads : Expr → Bool
   | .obj ps =>
-    ps.any (fun | .init _ v => memberRead v | _ => false) &&
+    ps.any (fun | .init k v => memberRead k || memberRead v | _ => false) &&
       ps.all fun
-        | .init k v => k.propertyKey && (v.allocOnly || memberRead v)
+        | .init k v => (k.propertyKey || memberRead k) && (v.allocOnly || memberRead v)
         | p => allocOnlyProps [p]
   | .arr es => !(Expr.arr es).allocOnly && arrayReadShape es
   | _ => false
@@ -436,34 +436,35 @@ private structure Cooked (p : Facts) (env : Env) (raw : List PropDef) where
 private def cooked? (p : Facts) (env : Env) : (raw : List PropDef) → Option (Cooked p env raw)
   | [] => some ⟨[], rfl, fun _ _ _ _ _ _ _ => rfl⟩
   | .init k v :: raw => do
-    let key ← key? p env k
+    let key ← leaf? p env k
+    let ⟨.str (.text text), ⟨keyValue⟩⟩ ← found? (some key.value) | none
     let value ← leaf? p env v
     let tail ← cooked? p env raw
-    return ⟨.init (.str key.text) value.literal :: tail.fields, by
-        simp only [allocOnlyProps, Expr.propertyKey, value.allocs, tail.allocs, Bool.true_and], by
-        intro w fuel a base s hb ext fresh
-        have hs := hb.extend ext
-        cases fuel with
-        | zero => rfl
-        | succ n =>
-          cases n with
+    if keyAlloc : key.literal.propertyKey = true then
+      return ⟨.init key.literal value.literal :: tail.fields, by
+          simp only [allocOnlyProps, keyAlloc, value.allocs, tail.allocs, Bool.true_and], by
+          intro w fuel a base s hb ext fresh
+          have hs := hb.extend ext
+          cases fuel with
           | zero => rfl
           | succ n =>
-            have evalKey := key.run n s hs
-            have literalKey : evalExpr (n + 1) env (.str key.text) s = .ok (.str key.text) s := rfl
-            have keyAsString : toKey (.str key.text) s = .ok (.str key.text) s := rfl
+            have keyAsString : toKey (.str (.text text)) s = .ok (.str text) s := rfl
             rw [evalProps, evalProps]
-            simp only [M.bind_apply, evalKey, literalKey, keyAsString, value.same (n + 1) s hs]
-            rcases value.fixed (n + 1) s with hf | hv
+            simp only [M.bind_apply, key.same n s hs]
+            rcases key.fixed n s with hf | hk
             · simp only [hf]
-            · simp only [hv]
-              cases h : createData (W := w) a (.str key.text) value.value s with
-              | ok _ mid =>
-                have keeps : (createData (W := w) a (.str key.text) value.value s).Keeps base :=
-                  defineOwn_keeps _ _ _ ext fresh
-                rw [h] at keeps
-                exact tail.same _ _ _ _ hb keeps fresh
-              | _ => rfl⟩
+            · simp only [hk, Option.some.inj keyValue, keyAsString, value.same n s hs]
+              rcases value.fixed n s with hf | hv
+              · simp only [hf]
+              · simp only [hv]
+                cases h : createData (W := w) a (.str text) value.value s with
+                | ok _ mid =>
+                  have keeps : (createData (W := w) a (.str text) value.value s).Keeps base :=
+                    defineOwn_keeps _ _ _ ext fresh
+                  rw [h] at keeps
+                  exact tail.same _ _ _ _ hb keeps fresh
+                | _ => rfl⟩
+    else none
   | _ => none
 
 private theorem cookedObject {s : State w} (c : Cooked p env ps) (hs : Holds p s) (n : Nat) :
