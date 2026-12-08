@@ -64,6 +64,35 @@ Replaying unit 0 from the entry on step two fails because it now belongs to
 `a.mjs`. A refusal identifies the failing operation (starting at 1) and
 prevents publication of the output directory.
 
+### Factoring a retained initializer
+
+Pass `--factor-initializer PLAN.yaml` alongside the placement options to put
+a call expression in an existing generated owner. Its caller keeps the original
+variable declaration and runs the helper at the original initialization point.
+
+```yaml
+chunk: main
+owner: logic
+helper: initialize
+match: "var selected = make();"
+binding: selected
+```
+
+The selector resolves against the original chunk. After placement, the output
+checker locates the retained declaration by its original ordinal, adds the
+helper to the caller's existing named import, and exports it from the owner.
+The current renderer supports a standalone variable declaration with a call
+initializer and a preceding named import. The helper needs a fresh binding
+and an unused unit ID. Both changed files are reread before publication.
+
+The verdict's `initializer` records the source, unit, binding, target, helper
+and private heap row. Normal completion agrees after erasing that row. Throws
+retain their observable host state. A placement proof covering stops or all
+non-fuel results carries that guarantee through the extraction as well. The
+`moves` array continues to count whole declaration moves. A requested startup
+inspection appears under `placementCertificateStartup` for the intermediate
+layout. Constructor frame maps currently require running without extraction.
+
 ### Startup phases
 
 Use `phases` when an initializer must run at its current point in startup.

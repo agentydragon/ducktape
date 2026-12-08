@@ -671,12 +671,7 @@ py_test(
 test_runner(
     name = "icon_initializer_source_runner",
     src = "IconInitializerSource.lean",
-    deps = [
-        "//devinfra/js/debundle/lean:estree_initializer_source",
-        "//devinfra/js/debundle/lean:estree_output_check",
-        "//devinfra/js/debundle/lean:estree_source",
-        "//devinfra/js/debundle/lean/native_js:input",
-    ],
+    deps = ["//devinfra/js/debundle/lean:estree_initializer_modules"],
 )
 
 py_test(
