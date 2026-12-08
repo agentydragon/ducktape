@@ -1,5 +1,9 @@
-import EsmSplit.ESTree.Node
-import Std.Data.HashSet
+module
+
+public import EsmSplit.ESTree.Node
+public import Std.Data.HashSet
+
+@[expose] public section
 
 /-!
 # A class declaration's references to itself
@@ -74,3 +78,5 @@ def references (binding : Option Binding) (id : Identifier) : Bool :=
       id.binder.any fun b => self.refs.contains b && !self.decls.contains b
 
 end ESTree.ClassSelf
+
+end

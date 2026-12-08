@@ -1,4 +1,8 @@
-import EsmSplit.ESTree.Syntax
+module
+
+public import EsmSplit.ESTree.Syntax
+
+@[expose] public section
 
 /-!
 # Any ESTree node, for walks that visit every node
@@ -288,3 +292,5 @@ def type : Node → String
 end Node
 
 end ESTree
+
+end

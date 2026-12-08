@@ -1,5 +1,9 @@
-import EsmSplit.ESTree.Decode
-import EsmSplit.ESTree.Node
+module
+
+public import EsmSplit.ESTree.Decode
+public import EsmSplit.ESTree.Node
+
+@[expose] public section
 
 /-! An opaque module's interface, collected from a resolved program without lowering its body. -/
 
@@ -216,3 +220,5 @@ def summarize (program : Program) (writtenImports : List String) : Except String
   }
 
 end ESTree.StandInSummary
+
+end

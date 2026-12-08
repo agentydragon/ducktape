@@ -1,4 +1,8 @@
-import EsmSplit.ESTree.Syntax
+module
+
+public import EsmSplit.ESTree.Syntax
+
+@[expose] public section
 
 /-!
 # Writing the annotated ESTree
@@ -282,3 +286,5 @@ def files (f : Files) : Json :=
   Json.mkObj (f.toList.map fun (path, p) => (path, program p))
 
 end ESTree.Encode
+
+end

@@ -1,4 +1,8 @@
-import EsmSplit.ESTree.Syntax
+module
+
+public import EsmSplit.ESTree.Syntax
+
+@[expose] public section
 
 /-!
 # Reading the annotated ESTree
@@ -568,12 +572,12 @@ private def moduleItemOf (t : String) (j : Json) : D ModuleItem := do
       attributes := ← attributes j }
   | _ => .statement <$> stmtOf t j
 
-private def topLevelD (j : Json) : D TopLevel := do
+def topLevelD (j : Json) : D TopLevel := do
   let t ← typeOf j
   let item ← (moduleItemOf t j).mapError (addNodeContext t)
   return { span := ← span j, item }
 
-private def programD (j : Json) : D Program := do
+def programD (j : Json) : D Program := do
   let t ← typeOf j
   unless t == "Program" do fail s!"expected a Program, found {t}"
   let sourceType ←
@@ -592,7 +596,7 @@ def program (j : Json) : Except String Program :=
   (programD j).mapError renderError
 
 /-- A JSON object of annotated Programs by path. -/
-private def filesD (j : Json) : D Files := do
+def filesD (j : Json) : D Files := do
   let .obj kvs := j | fail "expected an object of programs by path"
   kvs.foldlM (init := {}) fun acc path p =>
     return acc.insert path (← (programD p).mapError (addSourceFile path))
@@ -601,3 +605,5 @@ def files (j : Json) : Except String Files :=
   (filesD j).mapError renderError
 
 end ESTree.Decode
+
+end
