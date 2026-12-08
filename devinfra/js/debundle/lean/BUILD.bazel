@@ -742,6 +742,7 @@ lean_library(
 lean_library(
     name = "corejs_linked_deployment",
     srcs = ["EsmSplit/CoreJS/LinkedDeployment.lean"],
+    module_system = True,
     deps = [
         ":corejs_dynamic_imports",
         ":corejs_native_record",
