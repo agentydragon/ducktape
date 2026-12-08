@@ -7,8 +7,8 @@ import { pathToFileURL } from "node:url";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 import { dump } from "../frontend/parser.mjs";
 
-function move(source, operations, out, expectedExit) {
-  const run = spawnSync(process.env.OPERATIONS, [source, operations, out], { encoding: "utf8" });
+function move(source, operations, out, expectedExit, flags = []) {
+  const run = spawnSync(process.env.OPERATIONS, [...flags, source, operations, out], { encoding: "utf8" });
   assert.ifError(run.error);
   assert.equal(run.status, expectedExit, run.stdout + run.stderr);
   return JSON.parse(run.stdout);
@@ -36,11 +36,11 @@ function invokeExport(file) {
   return run.stdout;
 }
 
-function compareClosures(fixture, expectedOutput) {
+function compareClosures(fixture, expectedOutput, flags = []) {
   const root = path.join(import.meta.dirname, "fixtures", fixture);
   const source = path.join(root, "entry.mjs");
   const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, fixture + "-")), "out");
-  const verdict = move(source, path.join(root, "operations.json"), out, 0);
+  const verdict = move(source, path.join(root, "operations.json"), out, 0, flags);
   assert.equal(verdict.status, "accepted");
   const entry = path.join(out, "entry.mjs");
   assert.deepEqual(namedImports(entry), [["./worker.mjs", ["mul"]]]);
@@ -57,7 +57,7 @@ test("move an initializer across a deferred closure only when it runs after init
   const root = path.join(import.meta.dirname, "fixtures", "deferred_capture");
   const source = path.join(root, "entry.mjs");
   const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "deferred-capture-")), "out");
-  const verdict = move(source, path.join(root, "operations.json"), out, 0);
+  const verdict = move(source, path.join(root, "operations.json"), out, 0, ["--placement-only"]);
   assert.equal(verdict.status, "accepted");
 
   const consumer = path.join(root, "consumer.mjs");
@@ -75,7 +75,7 @@ const crossedCapture = path.join(import.meta.dirname, "fixtures", "crossed_captu
 test("advance a var initializer past a deferred reader and independent startup effects", () => {
   const source = path.join(crossedCapture, "entry.mjs");
   const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "crossed-capture-")), "out");
-  const verdict = move(source, path.join(crossedCapture, "operations.json"), out, 0);
+  const verdict = move(source, path.join(crossedCapture, "operations.json"), out, 0, ["--placement-only"]);
   assert.equal(verdict.status, "accepted");
   assert.equal(verdict.guarantee, "up-to-stop");
   assert.deepEqual(namedImports(path.join(out, "entry.mjs")), [["./helper.mjs", ["helper"]]]);
@@ -114,7 +114,7 @@ test("advance a var initializer past a deferred reader and its immediate alias",
   writeFileSync(source, crossedAliasProgram('console.log("between");'));
   writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "helper.mjs", units: [4] }]));
 
-  const verdict = move(source, operations, out, 0);
+  const verdict = move(source, operations, out, 0, ["--placement-only"]);
   assert.equal(verdict.status, "accepted");
   assert.equal(verdict.guarantee, "up-to-stop");
   const original = observeModule(source);
@@ -129,7 +129,7 @@ for (const interaction of ["alias(4);", "register(alias);"]) {
 }
 
 test("move a function declaration whose first call precedes it in the source", () => {
-  compareClosures("hoisted_function", '42\n["mul",30]\n');
+  compareClosures("hoisted_function", '42\n["mul",30]\n', ["--placement-only"]);
 });
 
 test("retain a function with a deferred body and link its moved capture", () => {

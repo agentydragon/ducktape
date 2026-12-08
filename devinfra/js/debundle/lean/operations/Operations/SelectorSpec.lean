@@ -1,4 +1,8 @@
-import Lean.Data.Json
+module
+
+public import Lean.Data.Json
+
+public section
 
 /-!
 # Authored Debundle spec input
@@ -902,3 +906,5 @@ def readAuthoringConfig (path : System.FilePath) : IO AuthoringConfig := do
   IO.ofExcept ((parseAuthoringConfig source).mapError fun why => s!"{path}: {why}")
 
 end EsmSplit.Approaches.Operations.AuthoredSpec
+
+end

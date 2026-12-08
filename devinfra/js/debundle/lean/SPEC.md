@@ -14,7 +14,9 @@ Target for both the Operations CLI and the Bazel action: exit zero and publish t
 
 A prefix ending at an unmodeled operation is useful as a diagnostic, but is **insufficient for success**. Even `all-outcomes` can relate two identical `unknown` results. An exhausted bound or a declined host request supplies no evidence about what follows. For a contract that promises normal startup in one deployment, establish a normal source ending in that modeled deployment and use preservation to prove the same ending and state for the published candidate. For a claim over a class of worlds or client calls, discharge the obligation over that class; one successful replay does not suffice. A modeled JavaScript exception can be a specified observable outcome; it cannot witness a promise of normal startup.
 
-**Migration status:** the ordinary CLI still accepts the [levels below](#acceptance), and the materialization action still publishes those acceptances. Until the [publication gates](operations/PLAN.md#publication-gates) are in place, read their success as placement acceptance, not as the target guarantee.
+**Default publication gate.** The CLI requires `all-outcomes` for the final layout and a typed witness that the original entry returns normally in a modeled world satisfying the selected host premises. Exact equivalence transfers that execution, including its final state, to the candidate. The stock CLI executes the static dependency graph in the reference world. A deployment runner can supply its own admitted world and execution witness. An unsupported operation, an uncaught throw, exhausted fuel, a wall-clock timeout or missing host evidence prevents certification. File-output mode also reparses the emitted tree before publication. The verdict records the mode, final proof strength and successful startup certificate.
+
+`--placement-only` explicitly requests the exploratory contract described below. It can publish a placement preview with a weaker guarantee or an incomplete reference execution. The Bazel rule defaults to certified publication. [Publication gates](operations/PLAN.md#publication-gates)
 
 ### Contiguous modules are not a requirement
 

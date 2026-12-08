@@ -18,7 +18,7 @@ for (const [entry, trace, modules] of [
     const input = path.join(fixture, entry);
     const out = path.join(process.env.TEST_TMPDIR, entry);
     const verdict = JSON.parse(
-      execFileSync(process.env.OPERATIONS, [input, path.join(fixture, "operations.json"), out])
+      execFileSync(process.env.OPERATIONS, ["--placement-only", input, path.join(fixture, "operations.json"), out])
     );
     assert.deepEqual(verdict.modules.toSorted(), modules);
     const original = observeModule(input);

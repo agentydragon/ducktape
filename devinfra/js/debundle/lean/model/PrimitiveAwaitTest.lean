@@ -1,6 +1,10 @@
+module
+
 import EsmSplit.CoreJS.Eval
 import CoreJSResearch.PrimitiveAwait
 import Lean.Data.Json
+
+public section
 
 open CoreJS Lean
 open CoreJS.PrimitiveAwait
@@ -167,3 +171,5 @@ def main : IO Unit := do
   let single ← runSingle
   let pair ← runPair
   IO.println (Json.mkObj [("single", single), ("pair", pair)]).compress
+
+end

@@ -49,7 +49,7 @@ private def observations (origin : String) (deployment : Deployment) (s : State 
       ("startedPorts", Lean.toJson (MessageChannels.started s.world.state.channels))])]
 
 private def traceGraph (origin : String) (deployment : Deployment) (state : GraphState)
-    (checkCertificate := false) : IO Json := do
+    (checkCertificate := false) : IO (Json × Option (PLift (StartupCompletes state.promises state.installed))) := do
   let world := page origin deployment
   let certificate ← if checkCertificate then do
     let ⟨admitted⟩ ← IO.ofExcept (pageEvidence origin deployment)
@@ -65,11 +65,12 @@ private def traceGraph (origin : String) (deployment : Deployment) (state : Grap
   let report ← IO.ofExcept (state.reportTrace units traced)
   -- Diagnostic runs report a prefix. A request for a certificate may publish
   -- only on the path that constructs normalEvidence below.
-  let incomplete (s : State world) (fields : List (String × Json)) : IO (State world × List (String × Json)) := do
+  let incomplete (s : State world) (fields : List (String × Json)) :
+      IO (State world × List (String × Json) × Option (PLift (StartupCompletes state.promises state.installed))) := do
     if checkCertificate then
       throw (IO.userError s!"startup did not certify normal completion: {(Json.mkObj fields).compress}")
-    pure (s, fields)
-  let (s, ending) ← match trace : traced with
+    pure (s, fields, none)
+  let (s, ending, startup) ← match trace : traced with
     | .normal _ s =>
       if s.world.state.nowConsumed != deployment.now.size then
         incomplete s [("end", Json.str "unknown"), ("reason", Json.str "unused Date.now deployment inputs")]
@@ -77,6 +78,7 @@ private def traceGraph (origin : String) (deployment : Deployment) (state : Grap
         incomplete s [("end", Json.str "unknown"), ("reason", Json.str "unused Array.sort deployment inputs")]
       else if s.world.state.randomConsumed == deployment.random.size then do
         let mut evidence := []
+        let mut startup := none
         if let some checked := certificate then
           let candidate ← IO.ofExcept (CoreJS.LinkedBehavior.checkLink checked.candidate)
           let split := candidate.forWorld world []
@@ -95,10 +97,12 @@ private def traceGraph (origin : String) (deployment : Deployment) (state : Grap
                 ("ordinal", Lean.toJson source.ordinal.toNat), ("constructor", Lean.toJson binding)]
             let left ← IO.ofExcept (describe originalSites)
             let right ← IO.ofExcept (describe candidateSites)
+            startup := some ⟨⟨world, referenceFuel, s, checked.admitted,
+              traceProgram_normal link (originalRun.trans trace)⟩⟩
             evidence := [normalEvidence (certified_normal_of_trace checked.holds checked.admitted link (originalRun.trans trace)),
               ("collectionSites", Json.mkObj [("original", .arr left), ("candidate", .arr right)]),
               ("candidateReplayMatched", .bool true)]
-        pure (s, ("end", Json.str "normal") :: evidence)
+        pure (s, ("end", Json.str "normal") :: evidence, startup)
       else
         incomplete s [("end", Json.str "unknown"), ("reason", Json.str "unused Math.random deployment inputs")]
     | .stopped _ s _ stop => do
@@ -118,10 +122,11 @@ private def traceGraph (origin : String) (deployment : Deployment) (state : Grap
     declarations := declarations.insert unit.module
       ((toString ordinal, Lean.toJson unit.declarations) :: declarations.getD unit.module [])
     evaluated := evaluated.insert unit.module ((evaluated.getD unit.module #[]).push ordinal)
-  return Json.mkObj (ending ++ observations origin deployment s ++ [
+  let json := Json.mkObj (ending ++ observations origin deployment s ++ [
     ("units", Lean.toJson report.count),
     ("declarations", Json.mkObj (declarations.toList.map fun (name, entries) => (name, Json.mkObj entries))),
     ("evaluated", Json.mkObj (evaluated.toList.map fun (m, ords) => (m, Lean.toJson ords)))])
+  return (json, startup)
 
 def run (origin : String) (deployment : Deployment) (path : System.FilePath)
     (registrationSlot : Option String := none) : IO Json := IO.FS.withTempDir fun work => do
@@ -132,13 +137,16 @@ def run (origin : String) (deployment : Deployment) (path : System.FilePath)
     (HostPromise.importMetaAbsentKeys promises)
   let state ← IO.ofExcept (GraphState.init promises name files)
   if let some slot := registrationSlot then return ← Registration.probe origin slot state
-  traceGraph origin deployment state
+  return (← traceGraph origin deployment state).1
 
 /-- Observe the baseline of the actual authored CLI invocation. The observation
 is included in its verdict only once the independently read output has passed
 the CLI's existing identity check and been published. -/
 def withOperations (origin : String) (deployment : Deployment) (args : List String) : IO UInt32 :=
-  EsmSplit.Approaches.Operations.main args (some fun state => traceGraph origin deployment state true)
+  EsmSplit.Approaches.Operations.main args (some fun state => do
+    let (json, some startup) ← traceGraph origin deployment state true |
+      throw (IO.userError "startup completion certificate missing")
+    return (json, startup))
 
 end EditorInit
 

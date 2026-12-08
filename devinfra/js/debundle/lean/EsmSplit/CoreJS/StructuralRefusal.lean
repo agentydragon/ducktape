@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.HostPromise
-import EsmSplit.CoreJS.Reachability
+module
+
+public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.Reachability
+
+@[expose] public section
 
 namespace CoreJS
 
@@ -224,3 +228,5 @@ def StructuralRefusal.mapReason (f : String → String) : StructuralRefusal → 
   | .concreteLowering error => .concreteLowering (error.mapReason f)
 
 end CoreJS.LinkedBehavior
+
+end

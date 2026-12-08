@@ -391,7 +391,10 @@ test_runner(
     name = "error_realm_test_runner",
     src = "ErrorRealmTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_ecmascript_premises",
+        "//devinfra/js/debundle/lean:corejs_eval",
+    ],
 )
 
 test_runner(
@@ -540,6 +543,7 @@ js_test(
 test_runner(
     name = "primitive_await_test_runner",
     src = "PrimitiveAwaitTest.lean",
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean/x/corejs_research:corejs_primitive_await",

@@ -64,7 +64,7 @@ for (const [kind, unit, target] of [
       assert.equal(refused.verdict.hostPromises, undefined);
       assert.equal(existsSync(refused.out), false);
 
-      const { verdict, out } = run(flags, operations, 0);
+      const { verdict, out } = run(["--placement-only", ...flags], operations, 0);
       assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", target].toSorted());
       assert.deepEqual(promises(verdict), expected);
       copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));

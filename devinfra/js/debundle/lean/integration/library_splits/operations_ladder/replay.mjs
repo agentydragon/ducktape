@@ -15,7 +15,7 @@ export async function replay(output, name, source, expectedHash, observe, output
   const original = observe(await import(pathToFileURL(entry)));
   const operations = fileURLToPath(new URL(name + ".json", import.meta.url));
   const out = path.join(dir, "split");
-  const run = spawnSync(process.env.OPERATIONS, [entry, operations, out], { encoding: "utf8" });
+  const run = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, operations, out], { encoding: "utf8" });
   assert.ifError(run.error);
   const verdict = JSON.parse(run.stdout);
   if (verdict.status === "rejected") {

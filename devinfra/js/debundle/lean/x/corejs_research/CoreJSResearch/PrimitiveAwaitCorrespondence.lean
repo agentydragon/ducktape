@@ -1,5 +1,9 @@
-import CoreJSResearch.PrimitiveAwait
-import EsmSplit.CoreJS.Scope
+module
+
+public import CoreJSResearch.PrimitiveAwait
+public import EsmSplit.CoreJS.Scope
+
+@[expose] public section
 
 /-! Drain preservation for the shared evaluator's exact-address state
 comparison. This uses the same scope agreement as the ordered split proof:
@@ -114,3 +118,5 @@ theorem drain_corresponds (fuel quota : Nat) {left right : Turn W} (h : left.Cor
         | exact ih step.2
 
 end CoreJS.PrimitiveAwait
+
+end

@@ -7,29 +7,41 @@ import { observeModule } from "../TestSupport/observe_module.mjs";
 
 // Top-level statements that are neither declarations nor expression statements
 // stay in place while a neighbouring unit moves.
-function split(source, units) {
+function split(source, units, flags = []) {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "retained-statement-"));
   const entry = path.join(tmp, "entry.mjs");
   const ops = path.join(tmp, "operations.json");
   const out = path.join(tmp, "split");
   writeFileSync(entry, source);
   writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
-  const run = spawnSync(process.env.OPERATIONS, [entry, ops, out], { encoding: "utf8" });
+  const run = spawnSync(process.env.OPERATIONS, [...flags, entry, ops, out], { encoding: "utf8" });
   assert.ifError(run.error);
   return { entry, out, run };
 }
 
-for (const [kind, statement] of [
-  ["`switch`", 'switch (a) { case 2: console.log("two", a); break; default: console.log("other"); }'],
-  ["labeled block", 'done: { if (a > 1) break done; console.log("unreached"); } console.log("after");'],
+for (const [kind, statement, flags = []] of [
+  [
+    "`switch`",
+    'switch (a) { case 2: console.log("two", a); break; default: console.log("other"); }',
+    ["--placement-only"],
+  ],
+  [
+    "labeled block",
+    'done: { if (a > 1) break done; console.log("unreached"); } console.log("after");',
+    ["--placement-only"],
+  ],
   ["labeled loop", "outer: for (let i = 0; ; i++) { for (;;) { if (i < a) continue outer; break outer; } }"],
   // Lexical case declarations do not lower concretely; the switch runs as a world request.
-  ["`switch` with a lexical case declaration", "switch (a) { case 2: let q = a + 1; console.log(q); }"],
+  [
+    "`switch` with a lexical case declaration",
+    "switch (a) { case 2: let q = a + 1; console.log(q); }",
+    ["--placement-only"],
+  ],
   ["empty and `debugger` statements", "; debugger;"],
-  ["`throw`", "throw new TypeError(String(a));"],
+  ["`throw`", "throw new TypeError(String(a));", ["--placement-only"]],
 ]) {
   test(`move a constant past a retained ${kind}`, () => {
-    const { entry, out, run } = split(`const a = 2; ${statement} export { a };`, [0]);
+    const { entry, out, run } = split(`const a = 2; ${statement} export { a };`, [0], flags);
     assert.equal(run.status, 0, run.stdout + run.stderr);
     assert.deepEqual(JSON.parse(run.stdout).modules.toSorted(), ["entry.mjs", "worker.mjs"]);
     assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));

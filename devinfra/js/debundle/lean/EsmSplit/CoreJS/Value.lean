@@ -1017,10 +1017,10 @@ def regexpObject (data : RegExpData) : Obj :=
   { proto := some regexpProto, regexp := some data,
     props := [("lastIndex", .data (.num 0) true false false)] }
 
-def errorPrototypeFor (constructor : Addr) : Obj :=
+def errorPrototypeFor (constructor : Val) : Obj :=
   { proto := some objectProto,
     props :=
-      [("constructor", .data (.obj constructor) true false true),
+      [("constructor", .data constructor true false true),
         ("name", .data (.str "Error") true false true),
         ("message", .data (.str "") true false true),
         ("toString", .data (.host "Error.prototype.toString") true false true)] }
@@ -1031,8 +1031,9 @@ def errorConstructorFor (prototype : Addr) : Obj :=
       [(.str "length", .data (.num 1) false false true), (.str "name", .data (.str "Error") false false true),
         (.str "prototype", .data (.obj prototype) false false false)] }
 
-/-- The standard own properties of %Error.prototype%. `toString` is opaque. -/
-def errorPrototype : Obj := errorPrototypeFor errorConstructor
+/-- The standard own properties of %Error.prototype%. Outside a pinned realm,
+its constructor and `toString` remain opaque host functions. -/
+def errorPrototype : Obj := errorPrototypeFor (.host "%Error%")
 
 /-- The standard own properties of %Error%. Calling or constructing it uses its opaque host function. -/
 def errorConstructorObject : Obj := errorConstructorFor errorProto
@@ -1132,7 +1133,7 @@ def realmSlotObject : RealmSlot → Obj
   | .globalObject => { proto := none, props := [] }
   | .promisePrototype => promisePrototype
   | .collectionPrototype k => collectionPrototype k
-  | .chromiumErrorPrototype => errorPrototypeFor chromiumErrorConstructor
+  | .chromiumErrorPrototype => errorPrototypeFor (.obj chromiumErrorConstructor)
   | .chromiumErrorConstructor => chromiumErrorConstructorObject
   | .domExceptionPrototype => domExceptionPrototype
   | .domExceptionConstructor => domExceptionConstructorObject
@@ -2465,6 +2466,8 @@ def hostMember (name k : String) : M W Val :=
           readIntrinsicPrototype "Object" objectProto
         else if name == IntrinsicName.array && k == "prototype" then
           readIntrinsicPrototype "Array" arrayProto
+        else if name == "%Error%" && k == "prototype" then
+          readIntrinsicPrototype "Error" errorProto
         else if k == "apply" && (name == "%Object.assign%" || name == "%String.fromCharCode%") then
           readHostApply name
         else readObservedRef (.property name k)

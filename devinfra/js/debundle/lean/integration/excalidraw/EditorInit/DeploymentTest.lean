@@ -1,4 +1,8 @@
+module
+
 import EditorInit.Deployment
+
+public section
 
 open EditorInit Lean
 
@@ -28,3 +32,5 @@ def main : IO Unit := do
       input [half, draw "3fe0000000000000" "0.j"],
       input [] [("now", toJson [8640000000000001])], input [] [("workerType", .str "Worker")]] do
     if (Deployment.parse invalid).isOk then throw (IO.userError s!"accepted invalid deployment: {invalid}")
+
+end

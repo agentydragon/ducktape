@@ -47,11 +47,11 @@ bazelisk build --remote_download_outputs=toplevel \
   //devinfra/js/debundle/lean:operations_core \
   //devinfra/js/debundle/excalidraw:bundle \
   //devinfra/js/debundle/excalidraw:spec_placements \
-  //devinfra/js/debundle/excalidraw:operations_report.json
+  //devinfra/js/debundle/excalidraw:operations_placement_preview.json
 bin="$(bazelisk info bazel-bin)"
 corpus="$bin/devinfra/js/debundle/excalidraw"
 trial=devinfra/js/debundle/excalidraw/debug/context_placements
 python3 "$trial/replay.py" "$bin/devinfra/js/debundle/lean/operations_core" \
-  "$corpus/bundle" "$corpus/spec_placements.json" "$corpus/operations_report.json" \
+  "$corpus/bundle" "$corpus/spec_placements.json" "$corpus/operations_placement_preview.json" \
   "$trial/trials.tsv" "$(mktemp -d "$scratch/run.XXXXXXXX")" "$BUILDBUDDY_ARTIFACTS_DIRECTORY" --jobs 4'
 ```

@@ -1,8 +1,12 @@
-import EsmSplit.ESTree.ClassSelf
-import EsmSplit.ESTree.Map
-import EsmSplit.ESTree.Node
-import EsmSplit.ESTreeUnits
-import NativeJs.Input
+module
+
+public import EsmSplit.ESTree.ClassSelf
+public import EsmSplit.ESTree.Map
+public import EsmSplit.ESTree.Node
+public import EsmSplit.ESTreeUnits
+public import NativeJs.Input
+
+public section
 
 /-! Compare the planned and reread JavaScript without encoding either tree as JSON.
 Check nested binding identities here and resolve module bindings when the reread tree is lowered. -/
@@ -191,3 +195,5 @@ def compare (source : Original) (planned observed : Program) : Except String Uni
   compareNestedBindings planned observed
 
 end ESTree.OutputCheck
+
+end

@@ -1,5 +1,9 @@
-import CoreJSResearch.CallTurn
-import EsmSplit.CoreJS.Scope
+module
+
+public import CoreJSResearch.CallTurn
+public import EsmSplit.CoreJS.Scope
+
+@[expose] public section
 
 namespace CoreJS
 
@@ -24,7 +28,7 @@ private theorem getOrdinaryFrom_projects (h : ∀ f r args, TurnM.Projects (call
         | exact .pure _
         | exact h _ _ _
 
-private theorem getFrom_projects
+theorem getFrom_projects
     (h : ∀ f r args, TurnM.Projects (call f r args) (legacy f r args))
     (a : Addr) (base : Val) (key : PropertyKey) :
     TurnM.Projects (getFromWith TurnM.lift call a base key) (getFrom legacy a base key) := by
@@ -40,7 +44,7 @@ private theorem getFrom_projects
       | exact getOrdinaryFrom_projects h _ _ _
       | exact (h _ _ _).bind (fun result => .lift (proxyCheckGet proxy.target key result))
 
-private theorem protoProp_projects
+theorem protoProp_projects
     (h : ∀ f r args, TurnM.Projects (call f r args) (legacy f r args)) (owner : String)
     (names : List String) (base : Val) (key : PropertyKey) :
     TurnM.Projects (protoPropWith TurnM.lift call owner names base key)
@@ -127,3 +131,5 @@ theorem performGet_projects (n code : Nat) (cells : List (Option Addr)) (receive
           (TurnM.Projects.lift (toW value)).bind fun reply => .pure (Told.value reply)
 
 end CoreJS
+
+end
