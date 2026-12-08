@@ -57,10 +57,10 @@ def renderError (error : DecodeError) : String := Id.run do
     | none => renderedPath
 
 /-- Prefix an error from a child with the field that holds it. -/
-@[inline] private def inField (key : String) (x : D α) : D α :=
+@[inline] def inField (key : String) (x : D α) : D α :=
   x.mapError (addPathSegment (.field key))
 
-@[inline] private def inIndex (i : Nat) (x : D α) : D α :=
+@[inline] def inIndex (i : Nat) (x : D α) : D α :=
   x.mapError (addPathSegment (.index i))
 
 def typeOf (j : Json) : D String := do
@@ -69,13 +69,13 @@ def typeOf (j : Json) : D String := do
   return t
 
 /-- A field the producer always writes, possibly `null`. -/
-@[inline] private def field (j : Json) (key : String) : D Json :=
+@[inline] def field (j : Json) (key : String) : D Json :=
   match j.getObjVal? key with
   | .ok v => pure v
   | .error _ => fail s!"missing field \"{key}\""
 
 /-- A field the producer writes only sometimes. -/
-@[inline] private def optional (j : Json) (key : String) : Option Json :=
+@[inline] def optional (j : Json) (key : String) : Option Json :=
   (j.getObjVal? key).toOption
 
 def string (j : Json) (key : String) : D String := do
@@ -106,7 +106,7 @@ def optNat (j : Json) (key : String) : D (Option Nat) :=
     { message := s!"field \"{key}\" is not a natural number" }
 
 /-- Map an array field, naming the index of a failing element. -/
-@[inline] private def elements (j : Json) (key : String) (f : Json → D α) : D (Array α) := do
+@[inline] def elements (j : Json) (key : String) (f : Json → D α) : D (Array α) := do
   let items ← array j key
   inField key do
     let mut out := Array.mkEmpty items.size
@@ -115,12 +115,12 @@ def optNat (j : Json) (key : String) : D (Option Nat) :=
     return out
 
 /-- A nullable child. -/
-@[inline] private def nullable (j : Json) (key : String) (f : Json → D α) : D (Option α) := do
+@[inline] def nullable (j : Json) (key : String) (f : Json → D α) : D (Option α) := do
   match ← field j key with
   | .null => pure none
   | v => inField key (some <$> f v)
 
-@[inline] private def child (j : Json) (key : String) (f : Json → D α) : D α := do
+@[inline] def child (j : Json) (key : String) (f : Json → D α) : D α := do
   let v ← field j key
   inField key (f v)
 
