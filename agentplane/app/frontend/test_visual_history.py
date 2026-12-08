@@ -752,6 +752,17 @@ async def test_dispatcher_queued_while_sandbox_wakes(
 
 
 @DESKTOP_AND_MOBILE
+async def test_history_sync_unavailable(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.ENTITY_STREAM_DISCONNECTED)
+    await app.mount_thread(RUNNING_THREAD)
+    status = view.page.get_by_role("status").filter(has_text="History sync failed: HTTP 503; retrying")
+    await expect(status).to_be_visible()
+    await view.capture()
+    await app.set_flag(Flag.ENTITY_STREAM_DISCONNECTED, on=False)
+    await expect(status).to_have_count(0, timeout=15000)
+
+
+@DESKTOP_AND_MOBILE
 async def test_dispatch_watch_interruption_and_recovery(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.remember_dispatch()
     await app.set_flag(Flag.DISPATCH_WATCH_UNAVAILABLE)

@@ -508,7 +508,7 @@ function ConversationBody({
         items={inline.filter((item) => !historyIds.has(item.commandId) && !localIds.has(item.commandId))}
         onOpenDeliveryHistory={onOpenDeliveryHistory}
       />
-      {!history.caughtUp && !history.error && (
+      {!history.caughtUp && !history.error && history.connection.phase !== "reconnecting" && (
         <Text role="status" size="sm" c="dimmed" data-thread-catchup="true">
           {entities.length > 0 ? "Showing saved messages. Checking for updates…" : "Catching up thread…"}
         </Text>
@@ -771,6 +771,11 @@ export function ThreadConversation({
   return (
     <>
       {error && <p role="alert">Thread sync failed: {error}; showing the current window and retrying.</p>}
+      {shown.connection.phase === "reconnecting" && !shown.error && (
+        <Text role="status" size="sm" c="red">
+          History sync failed{shown.connection.lastError ? `: ${shown.connection.lastError}` : ""}; retrying…
+        </Text>
+      )}
       {shown.error && (
         <p role="alert">
           Thread synchronization stopped: {shown.error}. Retrying automatically; the rows shown may be out of date.{" "}

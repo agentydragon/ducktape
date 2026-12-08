@@ -199,6 +199,10 @@ timing as unavailable; a Sandbox that has not appeared yet shows no autosuspend 
 and turn completion remain separate signals; when Dispatcher confirms idle and their relative ages
 match within a minute, the composer combines them while keeping the exact idle timestamp on hover.
 
+History sync failures appear in the conversation with the error and automatic retry status. Saved
+messages remain visible while synchronization recovers. The warning clears when the failed sync
+requests succeed.
+
 ## Command delivery updates
 
 When the Dispatch watch disconnects, the thread warns that queued and delivering states may
