@@ -26,12 +26,17 @@ private def withProxy (body : List Stmt) : List Stmt :=
 
 private def checkResults : IO Unit := do
   let receiver := Expr.var "receiver"
+  let readThis := Func.mk (.fixed "") .normal true [] [.ret .this]
+  let targetWithGetter := Expr.obj [.getter (.str "self") readThis]
+  let withoutTrap := Expr.var "withoutTrap"
   let program := withProxy [
     expect "proxy has a fresh identity" (.binary .strictEq wrapper target) (.bool false),
     expect "proxy preserves callable brand" (.unary .typeof wrapper) (.str "function"),
     expect "proxy property read" (.get wrapper (.str "answer")) (.num 42),
     .decl .const "receiver" (.obj [.init (.str "run") wrapper, .init (.str "tag") (.num 10)]),
-    expect "call keeps receiver and argument" (.callMethod receiver (.str "run") [.num 2]) (.num 12)]
+    expect "call keeps receiver and argument" (.callMethod receiver (.str "run") [.num 2]) (.num 12),
+    .decl .const "withoutTrap" (.new constructor [targetWithGetter, .obj []]),
+    expect "forwarded getter keeps the proxy receiver" (.get withoutTrap (.str "self")) withoutTrap]
   match runProgram world [] 1000 (.single program) with
   | .ok .. => pure ()
   | .throw (.str reason) _ => throw (IO.userError s!"{reason}")

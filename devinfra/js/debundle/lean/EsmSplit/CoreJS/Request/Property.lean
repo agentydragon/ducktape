@@ -1266,7 +1266,7 @@ private theorem reachFrame_setPrototype {r R cells A} (away : Away r R A) {targe
   apply (reachFrame_getObj away safeTarget).bind
   intro o _
   have keep : ReachFrame G r R cells A (SafeVal A) (pure (.obj target) : M W Val) :=
-    reachFrame_pure r R cells A (.obj target) (safeVal_obj.2 safeTarget)
+    reachFrame_pure r R cells A (Val.obj target) (safeVal_obj.2 safeTarget)
   split
   · exact keep
   split
@@ -1279,10 +1279,12 @@ private theorem reachFrame_setPrototype {r R cells A} (away : Away r R A) {targe
     · exact fun _ _ => keep
     · intro old node edge
       simp only [Obj.nodes, List.mem_append] at edge
-      rcases edge with fromParent | fromOld
+      rcases edge with ((fromParent | fromProps) | fromCode) | fromRest
       · obtain ⟨a, ha, rfl⟩ := List.mem_map.mp fromParent
         exact Or.inr (safeParent a (by simpa using ha))
-      · exact Or.inl (by simp only [Obj.nodes, List.mem_append]; exact Or.inr fromOld)
+      · exact Or.inl (by simp [Obj.nodes, fromProps])
+      · exact Or.inl (by simp [Obj.nodes, fromCode])
+      · exact Or.inl (by simp only [Obj.nodes, List.mem_append]; exact Or.inr fromRest)
 
 theorem reachFrame_prim_getPrototypeOf {r R cells A} (away : Away r R A) (call : Call W)
     (args : List Val) (safe : ∀ x ∈ args, SafeVal A x) :

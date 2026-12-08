@@ -24,7 +24,8 @@ private theorem constructEmpty (k : CollectionKind) (fallback : M w Val) :
   unfold constructHost
   have notArray : (k.identity == IntrinsicName.array) = false := by cases k <;> decide
   have notRegExp : (k.identity == IntrinsicName.regExp) = false := by cases k <;> decide
-  simp only [notArray, notRegExp, Bool.false_and]
+  have notProxy : (k.identity == "Proxy") = false := by cases k <;> decide
+  simp only [notArray, notRegExp, notProxy, Bool.false_and]
   rw [ofIdentity?_identity]
   simp
 
