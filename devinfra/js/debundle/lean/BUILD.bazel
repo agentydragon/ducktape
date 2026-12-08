@@ -2938,6 +2938,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_interior_plan_exports",
     srcs = ["EsmSplit/CoreJS/InteriorPlanExports.lean"],
+    module_system = True,
     deps = [
         ":corejs_indexed_plan_cells",
         ":corejs_interior_export_names",
