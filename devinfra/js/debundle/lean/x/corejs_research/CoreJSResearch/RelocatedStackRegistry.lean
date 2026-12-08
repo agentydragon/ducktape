@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Value
+module
+
+public import EsmSplit.CoreJS.Value
+
+@[expose] public section
 
 /-! A one-frame stack registry on an ordinary null-prototype object. The caller must
 establish the rendered strings, the genuine property accesses, and that enumerable
@@ -14,7 +18,7 @@ structure Presentation (Site : Type) where
   file : Site → String
 
 /-- One own, enumerable, writable and configurable registry entry. -/
-private def data (id : String) : Property :=
+def data (id : String) : Property :=
   .data (.str id) true true true
 
 /-- Execute a registration using the evaluator's own property update. -/
@@ -22,12 +26,12 @@ def register (p : Presentation Site) (props : List (PropertyKey × Property)) (r
   setOwn props (.str (p.stack row.1)) (data row.2)
 
 /-- Insertion order of logical sites with the latest ID at each. -/
-private def put [DecidableEq Site] (rows : List (Site × String)) (row : Site × String) :=
+def put [DecidableEq Site] (rows : List (Site × String)) (row : Site × String) :=
   if rows.any (fun old => decide (old.1 = row.1)) then
     rows.map fun old => if old.1 = row.1 then (old.1, row.2) else old
   else rows ++ [row]
 
-private def render (p : Presentation Site) (row : Site × String) : PropertyKey × Property :=
+def render (p : Presentation Site) (row : Site × String) : PropertyKey × Property :=
   (.str (p.stack row.1), data row.2)
 
 private theorem register_render [DecidableEq Site] (p : Presentation Site) (rows : List (Site × String))
@@ -89,7 +93,7 @@ def readRegistry (parse : String → Option String) (sample : String) (props : L
   (ownPropertyKeys props).foldl (fun acc key =>
     if key.string?.bind parse = some sample then props.lookup key else acc) none
 
-private def attachment [DecidableEq Site] (p : Presentation Site) (sample : Site)
+def attachment [DecidableEq Site] (p : Presentation Site) (sample : Site)
     (table rows : List (Site × String)) (previous : Option Property) :=
   rows.foldl (fun acc row =>
     if p.file row.1 = p.file sample then (table.lookup row.1).map data else acc) previous
@@ -129,6 +133,9 @@ theorem split_file_counterexample :
       fun i => if i = 2 then "worker" else "entry"⟩
     let rows := [(0, "updated"), (1, "second")]
     rows.map (render src) = rows.map (render dst) ∧
-      attachment src 2 rows rows none = some (data "second") ∧ attachment dst 2 rows rows none = none := by decide
+      attachment src 2 rows rows none = some (data "second") ∧ attachment dst 2 rows rows none = none := by
+  simp [render, attachment, data, List.lookup]
 
 end CoreJS.RelocatedStackRegistry
+
+end

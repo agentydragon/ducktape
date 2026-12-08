@@ -7,7 +7,7 @@ import { observeModule } from "../TestSupport/observe_module.mjs";
 
 function run(entry, ops) {
   const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "destructuring-")), "split");
-  const result = spawnSync(process.env.OPERATIONS, [entry, ops, out], { encoding: "utf8" });
+  const result = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, ops, out], { encoding: "utf8" });
   assert.ifError(result.error);
   return { out, result };
 }

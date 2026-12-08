@@ -7,8 +7,8 @@ import { observeModule } from "../TestSupport/observe_module.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "super_members");
 
-function move(source, operations, out, expectedExit) {
-  const run = spawnSync(process.env.OPERATIONS, [source, operations, out], { encoding: "utf8" });
+function move(source, operations, out, expectedExit, flags = []) {
+  const run = spawnSync(process.env.OPERATIONS, [...flags, source, operations, out], { encoding: "utf8" });
   assert.ifError(run.error);
   assert.equal(run.status, expectedExit, run.stdout + run.stderr);
   return JSON.parse(run.stdout);
@@ -19,7 +19,7 @@ function splitAndObserve(operations) {
   const log = path.join(root, "operations.json");
   writeFileSync(log, JSON.stringify(operations));
   const out = path.join(root, "out");
-  const verdict = move(path.join(fixture, "entry.mjs"), log, out, 0);
+  const verdict = move(path.join(fixture, "entry.mjs"), log, out, 0, ["--placement-only"]);
   copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
   return { modules: verdict.modules.toSorted(), observed: observeModule(path.join(out, "consumer.mjs")) };
 }
@@ -71,13 +71,13 @@ test("refuse moving a super read ahead of the parent patch it observes", () => {
   );
 });
 
-function moveFixture(name, operations) {
+function moveFixture(name, operations, flags = []) {
   const dir = path.join(import.meta.dirname, "fixtures", name);
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, `${name}-`));
   const log = path.join(root, "operations.json");
   writeFileSync(log, JSON.stringify(operations));
   const out = path.join(root, "out");
-  const verdict = move(path.join(dir, "entry.mjs"), log, out, 0);
+  const verdict = move(path.join(dir, "entry.mjs"), log, out, 0, flags);
   copyFileSync(path.join(dir, "consumer.mjs"), path.join(out, "consumer.mjs"));
   return {
     modules: verdict.modules.toSorted(),
@@ -87,18 +87,22 @@ function moveFixture(name, operations) {
 }
 
 test("move a neighbour of an expression statement whose classes use super", () => {
-  const { modules, original, observed } = moveFixture("wrapped_classes", [
-    { source: "entry.mjs", target: "label.mjs", units: [2] },
-  ]);
+  const { modules, original, observed } = moveFixture(
+    "wrapped_classes",
+    [{ source: "entry.mjs", target: "label.mjs", units: [2] }],
+    ["--placement-only"]
+  );
   assert.deepEqual(modules, ["entry.mjs", "label.mjs"]);
   assert.deepEqual(original, { output: "wrapped derived(base 6) true\n", exports: {} });
   assert.deepEqual(observed, original);
 });
 
 test("move an expression statement whose classes use super with the binding it writes", () => {
-  const { modules, original, observed } = moveFixture("wrapped_classes", [
-    { source: "entry.mjs", target: "library.mjs", units: [0, 1] },
-  ]);
+  const { modules, original, observed } = moveFixture(
+    "wrapped_classes",
+    [{ source: "entry.mjs", target: "library.mjs", units: [0, 1] }],
+    ["--placement-only"]
+  );
   assert.deepEqual(modules, ["entry.mjs", "library.mjs"]);
   assert.deepEqual(observed, original);
 });

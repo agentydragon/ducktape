@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Reachability
+module
+
+public import EsmSplit.CoreJS.Reachability
+
+@[expose] public section
 
 /-! # Heritage established by a class declaration
 
@@ -352,3 +356,5 @@ theorem classBinding_origin {n id : Nat} {env : Env} {x : Name} {name : DisplayN
     simp [State.cellAt_assign_self, midBound]
 
 end CoreJS
+
+end

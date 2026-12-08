@@ -1,7 +1,11 @@
-import NativeJs.Parser
-import NativeJs.Resolve
-import Hash.Sha256.Fast
-import Hash.Sha256.Hex
+module
+
+public import NativeJs.Parser
+public import NativeJs.Resolve
+public import Hash.Sha256.Fast
+public import Hash.Sha256.Hex
+
+public section
 
 namespace NativeJs
 
@@ -39,3 +43,5 @@ def readModuleWithConstructorOffsets (path : System.FilePath) (sourceHash : Opti
   IO.ofExcept ((resolveSourceWithConstructorOffsets source).mapError fun why => s!"{path}: {why}")
 
 end NativeJs
+
+end

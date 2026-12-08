@@ -1,7 +1,11 @@
-import EsmSplit.CoreJS.AsyncPrefixFrame
-import EsmSplit.CoreJS.BindingFrame
-import EsmSplit.CoreJS.HostFrame
-import EsmSplit.CoreJS.Request.Property
+module
+
+public import EsmSplit.CoreJS.AsyncPrefixFrame
+public import EsmSplit.CoreJS.BindingFrame
+public import EsmSplit.CoreJS.HostFrame
+public import EsmSplit.CoreJS.Request.Property
+
+@[expose] public section
 
 /-! # Frames for call and constructor dispatch
 
@@ -736,3 +740,5 @@ theorem CallFramed.setter {r R cells A} {call : Call W} (hf : CallFramed G r R c
   hf f base [value] sf sb fun _ h => List.mem_singleton.mp h ▸ sv
 
 end CoreJS
+
+end

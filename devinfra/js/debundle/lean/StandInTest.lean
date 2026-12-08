@@ -1,5 +1,9 @@
+module
+
 import EsmSplit.CoreJS.StandIn
 import EsmSplit.ESTree.StandInSummary
+
+public section
 
 open Lean (Json)
 open CoreJS
@@ -42,3 +46,5 @@ def main : IO Unit := do
     "accepted an export of a missing binding"
   require (decode "lib/vendor.js" (summary "[]" "[\"h\"]") 7 matches .error _)
     "accepted an assignment to an import"
+
+end

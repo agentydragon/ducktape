@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Value
+module
+
+public import EsmSplit.CoreJS.Value
+
+@[expose] public section
 
 /-! Object.keys and Object.values on a modeled object. The own-key request
 captures the ordering once. Each descriptor is read when its key is reached
@@ -31,9 +35,9 @@ def start (kind : Kind) (args : List WVal) : Option Next := do
   let [object@(.handle _)] := args | none
   return (.keys object, some (.snapshot object kind))
 
-private def propertyName (key : String) : WVal := .prim (.str key)
+def propertyName (key : String) : WVal := .prim (.str key)
 
-private def advance (e : Enumeration) : Next :=
+def advance (e : Enumeration) : Next :=
   match e.remaining with
   | [] => (.prim (.sparseArray []) e.reversed.reverse, some .array)
   | key :: rest =>
@@ -59,3 +63,5 @@ def resume (pending : Pending) (reply : Told) : Next :=
   | _, _ => (.unknown "unexpected own enumeration observation", none)
 
 end CoreJS.OwnEnumeration
+
+end

@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Eval
+module
+
+public import EsmSplit.CoreJS.Eval
+
+@[expose] public section
 
 /-!
 # A reached stack-property read
@@ -208,3 +212,5 @@ theorem engineErrorReadUnknown (call : Call W) (state : State W) (message : Stri
   rfl
 
 end CoreJS.StackReadBoundary
+
+end

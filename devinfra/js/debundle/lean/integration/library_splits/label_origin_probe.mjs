@@ -4,8 +4,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import * as acorn from "acorn";
 import * as eslintScope from "eslint-scope";
-import { dumpParsed } from "../../translation/annotated_estree.mjs";
-import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
+import { dumpParsed } from "../../frontend/annotated_estree.mjs";
+import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
 
 for (const [file, ordinal] of process.argv.slice(2).map((s) => s.split(":"))) {
   const text = readFileSync(file, "utf8");

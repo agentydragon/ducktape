@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 // The verdict's `reference`: where a run of the original stops in the
 // reference world, and whether each accepted move's units run before it.
-function split(files, units, flags = []) {
+function split(files, units, flags = ["--placement-only"]) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "reference-stop-"));
   for (const [name, source] of Object.entries(files)) writeFileSync(path.join(root, name), source);
   const ops = path.join(root, "operations.json");
@@ -103,7 +103,12 @@ const nest = (n) =>
   ` for (let k = 0; k < ${n}; k++) s += k; return s; } heavy();`;
 
 test("a finite loop nest within the budget runs to the end", () => {
-  const verdict = split({ "entry.mjs": `const early = { k: 1 }; ${nest(20)} export const result = early;` }, [0]);
+  const verdict = split(
+    { "entry.mjs": `const early = { k: 1 }; ${nest(20)} export const result = early;` },
+    [0],
+    [],
+    []
+  );
   assert.equal(verdict.reference.end, "normal");
 });
 
@@ -111,7 +116,7 @@ test("a loop nest beyond the budget is given up", () => {
   const verdict = split(
     { "entry.mjs": `const early = { k: 1 }; ${nest(1000)} export const result = early;` },
     [0],
-    ["--reference-budget-ms", "300"]
+    ["--placement-only", "--reference-budget-ms", "300"]
   );
   assert.equal(verdict.reference.end, "budget");
   assert.equal(verdict.guarantees[0].coverage, "unknown");
@@ -127,6 +132,6 @@ test("the stock CLI uses only the selected startup type observations", () => {
   };
   const language = ["--host-promise", "ecmascript"];
   assert.match(split(files, [0]).reference.reason, /typeof Object/);
-  assert.match(split(files, [0], language).reference.reason, /typeof document/);
+  assert.match(split(files, [0], ["--placement-only", ...language]).reference.reason, /typeof document/);
   assert.equal(split(files, [0], [...language, "--host-promise", "window-startup"]).reference.end, "normal");
 });

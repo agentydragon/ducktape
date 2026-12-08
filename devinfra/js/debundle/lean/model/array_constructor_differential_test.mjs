@@ -60,8 +60,15 @@ const node = Array.from(
     alias.extraProperty = 42;
     const objectPrototype = [objectProto === Object.getPrototypeOf(instance), alias === objectProto,
       objectProto.extraProperty === 42, instance.extraProperty === 42];
+    const native = Array;
+    globalThis.Array = 0;
+    const array = [];
+    const saved = array.constructor;
+    const inheritedLength = [].constructor(2).length;
+    native.prototype.constructor = 7;
+    const constructors = [saved === native, Array === 0, inheritedLength === 2, array.constructor === 7, saved(3).length === 3];
     [...first, ...filled, ...frozenLength, ...denseOne, ...denseTwo, ...maximum, ...setter,
-      ...ranges, ...prototype, xs.at === undefined, ...brands, ...objectPrototype];
+      ...ranges, ...prototype, xs.at === undefined, ...brands, ...objectPrototype, ...constructors];
   `)
 ).map(String);
 const model = execFileSync(process.env.ARRAY_CONSTRUCTOR_TEST, { encoding: "utf8" }).trimEnd().split("\n");

@@ -6,7 +6,7 @@ The verification frontend parses each module with Acorn and passes its annotated
 
 ## Run it
 
-Use `:fixtures_test` for the checker fixtures and `:translation_fuzz` for the [fuzzer](#fuzzer). For standalone research commands in this directory:
+Use `:fixtures_test` for the checker fixtures and `:translation_fuzz` for the [fuzzer](#fuzzer). For standalone research commands, first set up the [Node frontend](../frontend/README.md), then run these from this directory.
 
 ```bash
 cp package.json.in package.json && npm ci --no-audit --no-fund
@@ -16,7 +16,7 @@ node pair.mjs bundle.json output.json --out cert.json
 ../.lake/build/bin/translate bundle.json output.json cert.json [--premises premises.json] [--table table.json] [--obligations obligations.jsonl]
 ```
 
-For source text, use `dump(source, options)` from `parser.mjs`. If a caller already has an Acorn parse and scope manager, pass that parsed value to `dumpParsed` from `annotated_estree.mjs` instead.
+For source text, use `dump(source, options)` from [the parser](../frontend/parser.mjs). If a caller already has an Acorn parse and scope manager, pass that parsed value to [`dumpParsed`](../frontend/annotated_estree.mjs).
 
 Exit code `0` means accepted. Code `1` means rejection during translation or
 structural checking. Code `4` means structural checks passed and the output

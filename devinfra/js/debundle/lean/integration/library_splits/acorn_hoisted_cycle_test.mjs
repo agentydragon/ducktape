@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import * as acorn from "acorn";
 import * as eslintScope from "eslint-scope";
-import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
+import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
 
 const entry = "entry.mjs";
 const scanner = "scanner.mjs";

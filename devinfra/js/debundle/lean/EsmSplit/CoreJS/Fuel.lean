@@ -519,9 +519,22 @@ variable {n m : Nat} (ih : Mono W n m)
 
 include ih
 
+private theorem Mono.chain (env : Env) (steps : List (ChainStep Expr)) (value receiver : Val)
+    (skipped : Bool) :
+    (evalChain (evalExpr n env) (evalArgs n env) (callFn n) steps value receiver skipped : M W _) ⊑
+      evalChain (evalExpr m env) (evalArgs m env) (callFn m) steps value receiver skipped := by
+  induction steps generalizing value receiver skipped with
+  | nil => exact M.le_refl _
+  | cons step rest next =>
+    cases step <;> cases skipped <;> simp only [evalChain]
+    all_goals repeat' first | exact next _ _ _ | mono_part ih | mono_step
+
 theorem Mono.expr_succ (env : Env) (e : Expr) :
     (evalExpr (n + 1) env e : M W _) ⊑ evalExpr (m + 1) env e := by
-  cases e <;> unfold evalExpr <;> try unfold finishDerived <;> mono ih
+  cases e <;> unfold evalExpr <;> try unfold finishDerived
+  case chain =>
+    exact M.le_bind (ih.expr _ _) fun value => ih.chain _ _ _ _ _
+  all_goals mono ih <;> contradiction
 
 theorem Mono.args_succ (hFuel : n ≤ m) (env : Env) (es : List Expr) :
     (evalArgs (n + 1) env es : M W _) ⊑ evalArgs (m + 1) env es := by
@@ -747,6 +760,24 @@ theorem fuel_mono {n m : Nat} {P : Program} {r : Res W Unit} (h : runProgram W d
   rcases hle with hf | he
   · exact absurd (h ▸ hf) hr
   · exact he ▸ h
+
+/-- An observation of a completed run can be compared at any common sufficient depth.
+The predicate can retain just the part of an abrupt result exposed to the host. -/
+theorem observations_iff_of_agree_above {source candidate : Program} (minimum : Nat)
+    (Q : Res W Unit → Prop) (noFuel : ¬ Q .fuel)
+    (agree : ∀ n, minimum ≤ n →
+      (Q (runProgram W display n source) ↔ Q (runProgram W display n candidate))) :
+    (∃ n, Q (runProgram W display n source)) ↔ ∃ n, Q (runProgram W display n candidate) := by
+  have above (p : Program) (n : Nat) (seen : Q (runProgram W display n p)) :
+      Q (runProgram W display (max n minimum) p) := by
+    have done : runProgram W display n p ≠ .fuel := fun h => noFuel (h ▸ seen)
+    rw [fuel_mono rfl done (Nat.le_max_left n minimum)]
+    exact seen
+  constructor
+  · rintro ⟨n, seen⟩
+    exact ⟨_, (agree _ (Nat.le_max_right n minimum)).mp (above source n seen)⟩
+  · rintro ⟨n, seen⟩
+    exact ⟨_, (agree _ (Nat.le_max_right n minimum)).mpr (above candidate n seen)⟩
 
 /-- The program ends with `r`: some bound on the depth is enough. -/
 def Ends (W : World) (display : Display) (P : Program) (r : Res W Unit) : Prop :=

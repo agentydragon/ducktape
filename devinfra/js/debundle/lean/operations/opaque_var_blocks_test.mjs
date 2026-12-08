@@ -13,7 +13,7 @@ function split(operations, expectedExit) {
   const log = path.join(root, "operations.json");
   writeFileSync(log, JSON.stringify(operations));
   const out = path.join(root, "out");
-  const run = spawnSync(process.env.OPERATIONS, [entry, log, out], { encoding: "utf8" });
+  const run = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, log, out], { encoding: "utf8" });
   assert.ifError(run.error);
   assert.equal(run.status, expectedExit, run.stdout + run.stderr);
   return { out, verdict: JSON.parse(run.stdout) };

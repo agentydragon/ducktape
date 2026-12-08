@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.Eval
-import EsmSplit.CoreJS.Scope
+module
+
+public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.Scope
+
+@[expose] public section
 
 /-! A flat, fixed array parameter is lowered to a binding statement at the
 start of the function. The next body statement runs only after binding and
@@ -42,3 +46,5 @@ theorem flatArrayParameter_throwing_close (fuel : Nat) (env : Env) (slot : Name)
   rfl
 
 end CoreJS
+
+end

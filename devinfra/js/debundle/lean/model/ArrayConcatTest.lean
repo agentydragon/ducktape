@@ -1,5 +1,9 @@
+module
+
 import EsmSplit.CoreJS.ArrayConcat
 import EsmSplit.CoreJS.Eval
+
+public section
 
 open CoreJS
 
@@ -173,3 +177,5 @@ def main : IO Unit := do
   IO.println "true"
   IO.println "true"
   IO.println "true"
+
+end

@@ -11,7 +11,7 @@ source_matches:
       var DECLARATORS_BEFORE = null,
         fileOpen = AST_CONTAINS_STRING(".jpeg"),
         fileSave = (blob, opts) =>
-          save(
+          _fileSave(
             blob,
             {
               fileName: `${opts.name}.${opts.extension}`,

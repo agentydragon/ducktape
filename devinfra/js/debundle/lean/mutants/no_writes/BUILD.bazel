@@ -36,6 +36,7 @@ lean_library(
         "//devinfra/js/debundle/lean:correct",
         "//devinfra/js/debundle/lean:effects",
         "//devinfra/js/debundle/lean:estree_decode",
+        "//devinfra/js/debundle/lean:module_path",
         "//devinfra/js/debundle/lean:translate_input",
     ],
 )

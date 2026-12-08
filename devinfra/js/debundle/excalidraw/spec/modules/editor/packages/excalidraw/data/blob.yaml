@@ -48,7 +48,7 @@ source_matches:
     bindings: [ImageURLToFile]
 
   - match: |
-      var getFileFromEvent = async (event) => { STMT_LIST; return{file:file?await normalizeFile(file):null,fileHandle:fileHandle}; };
+      var getFileFromEvent = async (event) => { STMT_LIST; return{file:droppedFile?await normalizeFile(droppedFile):null,fileHandle:fileHandle}; };
     bindings: [getFileFromEvent]
 
   - match: |
@@ -71,8 +71,9 @@ source_matches:
       var DECLARATORS_BEFORE,
         getDataURL_sync = EXPR,
         dataURLToFile = (arg0, arg1 = EXPR) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.indexOf(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        dataURLToString = dataURL => base64ToString(dataURL.slice(dataURL.indexOf(",") + 1)),
         DECLARATORS_AFTER;
-    bindings: [getDataURL_sync]
+    bindings: [getDataURL_sync, dataURLToString]
 
   - match: |
       var DECLARATORS_BEFORE,

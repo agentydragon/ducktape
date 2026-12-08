@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Request.Frame
+module
+
+public import EsmSplit.CoreJS.Request.Frame
+
+@[expose] public section
 
 /-!
 # Reachability frames for lexical scopes
@@ -532,3 +536,5 @@ theorem reachFrame_enterFunction {r R cells A} (away : Away r R A)
       · cases target
 
 end CoreJS
+
+end

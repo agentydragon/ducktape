@@ -34,16 +34,6 @@ arbitrary code because those bodies are deferred. -/
 def hoistedOnly (stmt : Stmt) : Prop :=
   (∃ names, stmt = .varDecl names) ∨ (∃ f, stmt = .funDecl f)
 
-def primitiveLiteral : Expr → Prop
-  | .undef | .null | .bool _ | .num _ | .str _ => True
-  | _ => False
-
-/-- The first executable replay rules: declarations initialized by a primitive
-literal. The declaration may be `var`, `let`, or `const`; link has already
-allocated the corresponding cell. -/
-def literalDeclaration (stmt : Stmt) : Prop :=
-  ∃ kind name init, stmt = .decl kind name init ∧ primitiveLiteral init
-
 mutual
 def replayExprShape : Expr → Prop
   | .cls .. => False
@@ -100,9 +90,9 @@ private def replayExprShapeDecidable : (expr : Expr) → Decidable (replayExprSh
     andDecidable ((op != .not || expr.isLiteral) = true) (replayExprShape expr)
       inferInstance (replayExprShapeDecidable expr)
   | .undef | .null | .bool _ | .num _ | .str _ | .regexp _ | .var _ | .host _ | .this | .func _ |
-    .spreadArg _ | .derived .. | .get .. | .getSuper _ | .getOptional .. | .getOptionalThen .. |
+    .spreadArg _ | .derived .. | .get .. | .getSuper _ | .chain .. |
     .hasProp .. | .delete .. | .assign .. | .assignOp .. | .assignLogical .. | .update .. |
-    .call .. | .callMethod .. | .callSuper .. | .callOptionalReceiver .. | .callOptionalCallee .. |
+    .call .. | .callMethod .. | .callSuper .. |
     .new .. | .prim .. | .binary .. | .logical .. | .cond .. | .seq .. => isTrue trivial
 private def replayAllShapeDecidable : (exprs : List Expr) → Decidable (replayAllShape exprs)
   | [] => isTrue trivial
@@ -214,12 +204,7 @@ private def replayExprBlockers : Expr → List ReplayBlocker
       | some (prelude, _, f) => replayStmtListBlockers prelude ++ replayFuncBlockers f)
   | .get object key => .propertyRead :: replayExprBlockers object ++ replayExprBlockers key
   | .getSuper key => .other "super-property-read" :: replayExprBlockers key
-  | .getOptional object key =>
-    .other "optional-property-read" :: replayExprBlockers object ++ replayExprBlockers key
-  | .getOptionalThen object key property =>
-    .other "optional-property-continuation" :: replayExprBlockers object ++
-      replayExprBlockers key ++
-      replayExprBlockers property
+  | .chain base steps _ => replayExprBlockers base ++ replayChainBlockers steps
   | .hasProp key object =>
     .other "property-test" :: replayExprBlockers key ++ replayExprBlockers object
   | .delete object key =>
@@ -237,17 +222,8 @@ private def replayExprBlockers : Expr → List ReplayBlocker
   | .callMethod object key args =>
     .other "method-call" :: replayExprBlockers object ++ replayExprBlockers key ++
       replayExprListBlockers args
-  | .callSuper key args _ =>
+  | .callSuper key args =>
     .other "super-call" :: replayExprBlockers key ++ replayExprListBlockers args
-  | .callOptionalReceiver object key args =>
-    .other "optional-method-call" :: replayExprBlockers object ++ replayExprBlockers key ++
-      replayExprListBlockers args
-  | .callOptionalCallee object key args property =>
-    .other "optional-call" :: replayExprBlockers object ++ replayExprBlockers key ++
-      replayExprListBlockers args ++
-      (match property with
-      | none => []
-      | some expr => replayExprBlockers expr)
   | .new fn args => .other "construct" :: replayExprBlockers fn ++ replayExprListBlockers args
   | .prim (.globalTypeof _) args => .other "global-typeof" :: replayExprListBlockers args
   | .prim (.globalRef _) args | .prim (.importMeta _) args | .prim (.opaqueAmbientRef _) args |
@@ -264,6 +240,11 @@ private def replayExprBlockers : Expr → List ReplayBlocker
       replayExprBlockers no
   | .seq left right =>
     .other "sequence-expression" :: replayExprBlockers left ++ replayExprBlockers right
+private def replayChainBlockers : List (ChainStep Expr) → List ReplayBlocker
+  | [] => []
+  | .guard :: tail | .boundary :: tail => replayChainBlockers tail
+  | .get key :: tail => .propertyRead :: replayExprBlockers key ++ replayChainBlockers tail
+  | .call args :: tail => .other "call" :: replayExprListBlockers args ++ replayChainBlockers tail
 private def replayExprListBlockers : List Expr → List ReplayBlocker
   | [] => []
   | expr :: rest => replayExprBlockers expr ++ replayExprListBlockers rest
@@ -1788,55 +1769,6 @@ private def checkReplayUnits {source : World} (allowLogical : Bool) (fuel : Nat)
     have result' : ReplaySuccess (fun w => runUnits (W := w) fuel ((id, stmt, env) :: rest)) s := by
       simpa only [runUnits] using result
     pure result'
-
-private theorem replay_evalLiteral {source target : World} (fuel : Nat) (env : Env) (expr : Expr)
-    (literal : primitiveLiteral expr) :
-    ReplayEquivalent (evalExpr fuel env expr : M source Val)
-      (evalExpr fuel env expr : M target Val) := by
-  cases fuel with
-  | zero => exact replay_outOfFuel
-  | succ n =>
-    cases expr with
-    | undef
-    | null
-    | bool _
-    | num _
-    | str _ => exact replay_pure _
-    | _ => cases literal
-
-private theorem replay_execLiteralDeclaration {source target : World} (fuel : Nat) (env : Env)
-    (stmt : Stmt) (literal : literalDeclaration stmt) :
-    ReplayEquivalent (execStmt fuel env stmt : M source Flow)
-      (execStmt fuel env stmt : M target Flow) := by
-  rcases literal with ⟨kind, name, init, rfl, initLiteral⟩
-  cases fuel with
-  | zero => exact replay_outOfFuel
-  | succ fuel =>
-    cases kind with
-    | var =>
-      unfold execStmt
-      apply replay_bind (replay_evalLiteral fuel env init initLiteral)
-      intro value
-      apply replay_bind (replay_writeVar env name value)
-      intro _
-      exact replay_pure Flow.normal
-    | let_
-    | const =>
-      unfold execStmt
-      apply replay_bind (replay_evalLiteral fuel env init initLiteral)
-      intro value
-      apply replay_bind (replay_initVar env name value)
-      intro _
-      exact replay_pure Flow.normal
-
-/-- Transport a primitive-literal declaration across worlds. Its expression
-does not inspect the world, and writing the already-linked cell preserves the
-world component. -/
-private theorem runUnit_literalDeclaration {source target : World} (fuel : Nat) (env : Env)
-    (id : Nat) (stmt : Stmt) (literal : literalDeclaration stmt) (s : State source) :
-    runUnit (W := target) fuel env id stmt (replaceWorld target display s) =
-      transportResult target display (runUnit (W := source) fuel env id stmt s) := by
-  exact (replay_inRegion id (replay_execLiteralDeclaration fuel env stmt literal).toIn) display s
 
 private theorem runUnit_replayable {source target : World} (fuel : Nat) (env : Env) (id : Nat)
     (stmt : Stmt) (supported : replayableStmt env stmt) (s : State source) :

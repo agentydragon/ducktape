@@ -24,3 +24,10 @@ source_matches:
     bindings:
       - local: selected
         name: maybeWrapNodesInFrameClipPath
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        renderElementToSvg = AST_CONTAINS_STRING("Selection rendering is not supported for SVG"),
+        renderSceneToSvg = (elements, elementsMap, roughSvg, svgRoot, files, renderConfig) => { STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [renderElementToSvg, renderSceneToSvg]

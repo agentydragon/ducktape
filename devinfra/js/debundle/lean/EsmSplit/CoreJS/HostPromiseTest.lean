@@ -118,7 +118,7 @@ private def checkHostTruthiness : IO Unit := do
     ("document.all ?? true", .binary .strictEq (.logical .nullish all (.bool true)) all),
     ("!document.all", .unary .not all),
     ("window ? true : false", .cond window (.bool true) (.bool false)),
-    ("window?.self", .binary .strictEq (.getOptional window (.str "self")) window)]
+    ("window?.self", .binary .strictEq (.chain window [.guard, .get (.str "self")]) window)]
   for (name, expr) in examples do
     match runProgram comparisonWorld [] 1000 (.single [.ite expr (.block []) (.throw (.str name))]) with
     | .ok .. => pure ()
@@ -206,7 +206,7 @@ def main : IO Unit := do
   refuses (base.add (.intrinsic .standardMathPI)) "is given twice (already implied by `ecmascript`)"
     "a promise the bundle implies"
   -- A test-only descriptor reading the binding `Math` as another host value.
-  let other : StableIntrinsic := ⟨"test-other-Math", "Math", "test.otherMath", "PI", .number 0⟩
+  let other : StableIntrinsic := ⟨"test-other-Math", ⟨"Math", ⟨"test.otherMath"⟩⟩, ⟨"PI", .number 0⟩⟩
   refuses (base.add (.intrinsic other)) "contradicts `ecmascript`" "contradiction"
   let some both := (base.add (.importMetaAbsent "env")).toOption | throw (IO.userError "independent promise refused")
   require (both.given == [.ecmascript, .importMetaAbsent "env"]) "independent promises compose"
@@ -225,12 +225,12 @@ def main : IO Unit := do
   require ((HostPromise.ofId StableIntrinsic.objectDefineProperties.id).toOption.isNone)
     "the native defineProperties read is derived from ecmascript"
   -- A test-only descriptor reading the binding `WeakMap` as another host value.
-  let otherWeakMap : StableIntrinsic := ⟨"test-other-WeakMap", "WeakMap", "test.otherWeakMap", "size", .undef⟩
+  let otherWeakMap : StableIntrinsic := ⟨"test-other-WeakMap", ⟨"WeakMap", ⟨"test.otherWeakMap"⟩⟩, ⟨"size", .undef⟩⟩
   refuses (base.add (.intrinsic otherWeakMap)) "contradicts `ecmascript`" "a binding fact contradiction"
-  -- `Math.min` read through the unreplaced `Math` is the method's identity.
   let d := StableIntrinsic.standardMathPI
-  require (d.evalValue? (d.memberExpr "min")).isSome "a Math method read is pure under unreplaced-Math"
-  require (d.evalValue? (d.memberExpr "tau")).isNone "a non-method Math key is not"
+  let method := StableIntrinsic.mathMin
+  require (d.evalValue? method.readExpr).isNone "an unreplaced Math binding establishes no writable method"
+  require (method.evalValue? method.readExpr).isSome "the selected property observation establishes Math.min"
   -- `Symbol.for` of a string literal through the unreplaced `Symbol` is the registered symbol, without effects.
   let symbol := StableIntrinsic.unreplacedSymbol
   require (symbol.evalValue? (symbol.registryExpr "react.element")).isSome

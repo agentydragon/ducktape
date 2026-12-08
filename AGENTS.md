@@ -20,6 +20,7 @@ Default to [level 7](STYLE.md#level-7-for-human-facing-material) when discussing
 - **Remote artifacts:** minimal BEP upload can advertise local generated files absent from CAS. Add `--remote_build_event_upload=all` only on calls that need those regular files downloaded; runfiles and declared directories need separate handling. Details: <devinfra/buildbuddy/docs/remote.md>.
 - RBE and remote cache are the defaults — never disable them (`--remote_executor=""` is never needed; <devinfra/buildbuddy/docs/rbe_workflows.md>). Browser/visual and Docker tests run **only** on RBE; never skip or stub them. `--noremote_cache`/`--noremote_accept_cached` are fine.
 - Can't reach BuildBuddy from outside the sandbox → stop and report (usually a broken session hook or VPN).
+- **Lean modules:** Use Lean's module system for repository Lean code: `module`, explicit `public import` or `meta import` as needed, and `module_system = True` for each `lean_library`. Convert dependencies bottom-up and keep BUILD dependencies aligned with imports. Fix missing build-rule support rather than adding new legacy modules.
 - **Bazel Bash runfiles:** use `rules_shell`'s `sh_binary` or `sh_test` with `use_bash_launcher = True`; declare runtime files in `data`, pass `$(rlocationpath ...)` via `args` or `env`, and resolve with `rlocation` in the script. The launcher initializes the library; don't copy its bootstrap into each script.
 - Refs: <devinfra/buildbuddy/bbr.py> (config layers), `buildbuddy` skill (logs, target history), <devinfra/docs/bazel_configuration.md> (NixOS hosts).
 

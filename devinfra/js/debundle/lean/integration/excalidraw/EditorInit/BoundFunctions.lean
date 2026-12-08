@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Value
+module
+
+public import EsmSplit.CoreJS.Value
+
+public section
 
 /-! The editor's bound callbacks forward ordinary calls to a modeled function
 with the remembered receiver and arguments. Binding requires own prototype,
@@ -100,3 +104,5 @@ def resume (state : State) (pending : Pending) (reply : Told) : Next :=
   | _, _ => (.unknown "unexpected Function.prototype.bind observation", none, state)
 
 end EditorInit.BoundFunctions
+
+end

@@ -1,7 +1,11 @@
-import EsmSplit.CoreJS.LinkedBehavior
-import EsmSplit.CoreJS.OpaqueFrame
-import EsmSplit.CoreJS.Reachability
-import EsmSplit.CoreJS.Schedule
+module
+
+public import EsmSplit.CoreJS.LinkedBehavior
+public import EsmSplit.CoreJS.OpaqueFrame
+public import EsmSplit.CoreJS.Reachability
+public import EsmSplit.CoreJS.Schedule
+
+@[expose] public section
 
 /-! Uncaught exceptions as the host sees them: the thrown value, the output, the
 world state, and the heap reachable from the handed objects and the thrown
@@ -466,3 +470,5 @@ theorem runUnits_pivot_stop (n r : Nat) (pre crossed suffix : List LinkedUnit) (
   exact source.trans candidate.symm
 
 end CoreJS.LinkedBehavior
+
+end

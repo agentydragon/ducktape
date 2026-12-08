@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Value
+module
+
+public import EsmSplit.CoreJS.Value
+
+@[expose] public section
 
 /-! The ordinary-array path through `Array.prototype.push`. Each indexed write
 and the final length check remain CoreJS requests, so inherited setters and
@@ -32,7 +36,7 @@ def start (fn : String) (array : WVal) (args : List WVal) : Option Next := do
   return (.call (.host IntrinsicName.arrayIsArray) (.prim .undef) [array],
     some ⟨{ array, remaining := args }, .brand⟩)
 
-private def next (push : Push) : Next :=
+def next (push : Push) : Next :=
   match push.remaining with
   | value :: remaining =>
     if push.index < 4294967295 then
@@ -67,3 +71,5 @@ def resume (pending : Pending) (value : WVal) : Next :=
   | _, _ => (.unknown "unexpected Array.push observation", none)
 
 end CoreJS.ArrayPush
+
+end

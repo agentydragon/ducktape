@@ -18,7 +18,7 @@ js_test(
         ":node_modules/acorn",
         ":node_modules/eslint-scope",
         ":node_modules/lodash-es",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "lodash_sorted_uniq_test.mjs",
 )
@@ -32,7 +32,7 @@ js_test(
         ":node_modules/acorn",
         ":node_modules/eslint-scope",
         ":node_modules/lodash-es",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "lodash_is_length_test.mjs",
 )
@@ -60,8 +60,8 @@ js_test(
         ":node_modules/eslint-scope",
         ":real_bundles/semver.mjs",
         "//devinfra/js/debundle/lean:opaque_caller_test_runner",
-        "//devinfra/js/debundle/lean/translation:annotated_estree",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/frontend:annotated_estree",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "opaque_caller_test.mjs",
     env = {
@@ -84,8 +84,8 @@ js_binary(
         ":node_modules/semver",
         ":node_modules/zod",
         "//:node_modules/esbuild",
-        "//devinfra/js/debundle/lean/translation:annotated_estree",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/frontend:annotated_estree",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "prepare.mjs",
     visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
@@ -102,8 +102,8 @@ js_test(
         ":node_modules/eslint-scope",
         ":node_modules/semver",
         "//:node_modules/esbuild",
-        "//devinfra/js/debundle/lean/translation:annotated_estree",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/frontend:annotated_estree",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "standalone_parser_dump_test.mjs",
 )
@@ -176,13 +176,13 @@ js_test(
         ":node_modules/acorn",
         ":node_modules/eslint-scope",
         ":real_bundles/semver.mjs",
-        "//devinfra/js/debundle/lean/translation:module_io",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/frontend:module_io",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
         "//devinfra/js/debundle/lean/translation:syntax_inventory",
     ],
     entry_point = "semver_wrapper_node_test.mjs",
     env = {
-        "MODULE_IO": "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
+        "MODULE_IO": "$(rootpath //devinfra/js/debundle/lean/frontend:module_io)",
     },
 )
 
@@ -196,7 +196,7 @@ js_test(
         ":node_modules/acorn",
         ":node_modules/eslint-scope",
         ":real_bundles/acorn.mjs",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "acorn_consumer.mjs",
     tags = ["manual"],
@@ -210,7 +210,7 @@ js_test(
         ":node_modules/acorn",
         ":node_modules/eslint-scope",
         ":real_bundles/acorn.mjs",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "acorn_hoisted_cycle_test.mjs",
 )
@@ -221,7 +221,7 @@ js_test(
     data = [
         ":node_modules/acorn",
         ":node_modules/zod",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "zod_util_cycle_test.mjs",
 )
@@ -250,7 +250,7 @@ js_test(
     data = [
         ":node_modules/acorn",
         ":real_bundles/acorn.mjs",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "acorn_projection.mjs",
     tags = ["manual"],
@@ -264,7 +264,7 @@ js_test(
         ":node_modules/acorn",
         ":node_modules/eslint-scope",
         ":real_bundles/acorn.mjs",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "acorn_line_info.mjs",
 )
@@ -277,7 +277,7 @@ js_test(
         ":node_modules/acorn",
         ":node_modules/eslint-scope",
         ":real_bundles/acorn.mjs",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "acorn_node_location.mjs",
     tags = ["manual"],
@@ -293,7 +293,7 @@ js_test(
     data = [
         ":node_modules/acorn",
         ":node_modules/eslint-scope",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
         "@d3_shape_source//:src/curve/basis.js",
         "@d3_shape_source//:src/curve/bundle.js",
     ],
@@ -313,13 +313,13 @@ js_test(
         ":node_modules/eslint-scope",
         "//:pinned_retrier_package",
         "//devinfra/js/debundle/lean:retrier_pending_runner",
-        "//devinfra/js/debundle/lean/translation:module_io",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/frontend:module_io",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "retrier_pending_test.mjs",
     env = {
         "RETRIER_PENDING": "$(rootpath //devinfra/js/debundle/lean:retrier_pending_runner)",
-        "DEBUNDLE_LEAN_MODULE_IO": "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
+        "DEBUNDLE_LEAN_MODULE_IO": "$(rootpath //devinfra/js/debundle/lean/frontend:module_io)",
     },
 )
 
@@ -344,7 +344,7 @@ js_test(
     args = ["$(rootpath //:pinned_retrier_package)"],
     data = [
         "//:pinned_retrier_package",
-        "//devinfra/js/debundle/lean/translation:parser",
+        "//devinfra/js/debundle/lean/frontend:parser",
     ],
     entry_point = "retrytask_class_test.mjs",
 )
@@ -352,8 +352,6 @@ js_test(
 _OWNERSHIP_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_VARIANTS]
 
 _OWNERSHIP_TEST_DATA = [
-    "acorn_locutil.mjs",
-    "acorn_regexp.mjs",
     "results/acorn-8.19.0-rollup-map.json.gz",
     "results/full-blocker-census.json.gz",
     "smoke.mjs",
@@ -367,7 +365,7 @@ _OWNERSHIP_TEST_DATA = [
     #   with `rust_pipeline/`.
     "//devinfra/js/debundle/rust_pipeline:debundle-run",
     "//devinfra/js/debundle/resolver:debundle_resolve_placement",
-    "//devinfra/js/debundle/lean/translation:scope_metadata",
+    "//devinfra/js/debundle/lean/frontend:scope_metadata",
 ]
 
 _OWNERSHIP_TEST_ENV = {
@@ -394,23 +392,6 @@ js_test(
 )
 
 js_test(
-    name = "acorn_locutil_test",
-    size = "medium",
-    args = [
-        "--acorn-locutil",
-        "$(rootpath :real_bundles/acorn.mjs)",
-    ],
-    data = _OWNERSHIP_TEST_DATA + [
-        "results/source-ownership.json.gz",
-        ":real_bundles/acorn.map",
-        ":real_bundles/acorn.meta.json",
-        ":real_bundles/acorn.mjs",
-    ],
-    entry_point = "source_ownership_test.mjs",
-    env = _OWNERSHIP_TEST_ENV | {"NODE_OPTIONS": "--experimental-vm-modules"},
-)
-
-js_test(
     name = "source_ownership_unit_test",
     size = "small",
     data = ["source_ownership.mjs"],
@@ -427,7 +408,7 @@ js_test(
         ":node_modules/acorn",
         ":node_modules/eslint-scope",
         ":real_bundles/zod.mjs",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "zod_object_spread_test.mjs",
 )
@@ -440,7 +421,7 @@ _LODASH_JOIN_DATA = [
     ":node_modules/acorn",
     ":node_modules/eslint-scope",
     ":node_modules/lodash-es",
-    "//devinfra/js/debundle/lean/translation:scope_metadata",
+    "//devinfra/js/debundle/lean/frontend:scope_metadata",
 ]
 
 js_test(
@@ -458,8 +439,8 @@ js_test(
         ":node_modules/eslint-scope",
         ":real_bundles/acorn.mjs",
         "//devinfra/js/debundle/lean:corejs",
-        "//devinfra/js/debundle/lean/translation:annotated_estree",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/frontend:annotated_estree",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "label_origin_probe.mjs",
     env = {
@@ -499,7 +480,7 @@ _OPERATIONS_D3_SHAPE_ENV = _OPERATIONS_LADDER_ENV | {
 
 js_binary(
     name = "operations_ladder",
-    data = _OPERATIONS_LADDER_DATA + _OPERATIONS_SEMVER_DATA + _OPERATIONS_D3_SHAPE_DATA + ["operations_ladder/acorn.json"],
+    data = _OPERATIONS_LADDER_DATA + _OPERATIONS_SEMVER_DATA + _OPERATIONS_D3_SHAPE_DATA,
     entry_point = "operations_ladder/run.mjs",
     env = _OPERATIONS_D3_SHAPE_ENV,
     no_copy_to_bin = _D3_SHAPE_SOURCES,

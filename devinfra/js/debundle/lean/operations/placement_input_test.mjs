@@ -17,7 +17,7 @@ function split(name, edit = (p) => p, extra = [], flags = [], frontend) {
   const out = path.join(tmp, name);
   const result = spawnSync(
     process.env.OPERATIONS,
-    [...flags, "--placements", file, "--chunk", "main=main.js", ...extra, source, out],
+    ["--placement-only", ...flags, "--placements", file, "--chunk", "main=main.js", ...extra, source, out],
     { encoding: "utf8", env: frontend ? { ...process.env, DEBUNDLE_LEAN_JS_FRONTEND: frontend } : process.env }
   );
   assert.ifError(result.error);
@@ -518,7 +518,7 @@ test("authored selectors resolve in Lean and execute the emitted modules", async
   const modules = path.join(import.meta.dirname, "fixtures/resolved/modules");
   const result = spawnSync(
     process.env.OPERATIONS,
-    ["--spec-config", config, "--modules-root", modules, "--chunk", "main=main.js", source, out],
+    ["--placement-only", "--spec-config", config, "--modules-root", modules, "--chunk", "main=main.js", source, out],
     { encoding: "utf8" }
   );
   assert.ifError(result.error);
@@ -624,7 +624,17 @@ test("a chunk with no moves can request a generated owner from a nested provider
   const out = path.join(dir, "out");
   const run = spawnSync(
     process.env.OPERATIONS,
-    ["--placements", file, "--chunk", "main=main.js", "--chunk", "provider=lib/input.js", main, out],
+    [
+      "--placement-only",
+      "--placements",
+      file,
+      "--chunk",
+      "main=main.js",
+      "--chunk",
+      "provider=lib/input.js",
+      main,
+      out,
+    ],
     { encoding: "utf8" }
   );
   assert.ifError(run.error);
@@ -668,6 +678,7 @@ chunk_imports:
     const result = spawnSync(
       process.env.OPERATIONS,
       [
+        "--placement-only",
         "--spec-config",
         config,
         "--modules-root",

@@ -15,7 +15,7 @@ function split(name, run = name, edit = () => {}, source = "entry.mjs") {
   const out = path.join(tmp, `${run}-out`);
   const result = spawnSync(
     process.env.OPERATIONS,
-    [path.join(input, source), path.join(input, "operations.json"), out],
+    ["--placement-only", path.join(input, source), path.join(input, "operations.json"), out],
     { encoding: "utf8" }
   );
   return { input, out, result };

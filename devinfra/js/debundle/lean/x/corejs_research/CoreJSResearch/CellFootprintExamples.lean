@@ -1,14 +1,18 @@
-import EsmSplit.CoreJS.CellFootprint
+module
+
+public import EsmSplit.CoreJS.CellFootprint
+
+@[expose] public section
 
 namespace CoreJS.CellFootprintExamples
 
-private def first : Addr :=
+def first : Addr :=
   ⟨0, 0⟩
 
-private def second : Addr :=
+def second : Addr :=
   ⟨0, 1⟩
 
-private def store (value : Option Val) (mutable : Bool := true) : State readOnceWorld where
+def store (value : Option Val) (mutable : Bool := true) : State readOnceWorld where
   heap := #[#[]]
   cells := #[#[{ value, mutable }, { value := some .undef, mutable := true }]]
   region := 7
@@ -116,3 +120,5 @@ theorem unit_resets_region :
   rfl
 
 end CoreJS.CellFootprintExamples
+
+end

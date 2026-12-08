@@ -13,7 +13,9 @@ function move(operationList) {
   const log = path.join(root, "operations.json");
   writeFileSync(log, JSON.stringify(operationList));
   const out = path.join(root, "out");
-  const run = spawnSync(process.env.OPERATIONS, [path.join(fixture, "entry.mjs"), log, out], { encoding: "utf8" });
+  const run = spawnSync(process.env.OPERATIONS, ["--placement-only", path.join(fixture, "entry.mjs"), log, out], {
+    encoding: "utf8",
+  });
   assert.ifError(run.error);
   return { out, status: run.status, verdict: JSON.parse(run.stdout), log: run.stdout + run.stderr };
 }

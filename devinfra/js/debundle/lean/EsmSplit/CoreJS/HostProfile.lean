@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.BrowserGlobals
-import EsmSplit.CoreJS.Value
-import Lean.Data.Json
+module
+
+public import EsmSplit.CoreJS.BrowserGlobals
+public import EsmSplit.CoreJS.Value
+public import Lean.Data.Json
+
+@[expose] public section
 
 namespace CoreJS
 
@@ -272,3 +276,5 @@ theorem Satisfied.of_covers {p q : HostPremises} {w : World} (h : p.Satisfied w)
 end HostPremises
 
 end CoreJS
+
+end

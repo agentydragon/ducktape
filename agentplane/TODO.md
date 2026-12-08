@@ -15,9 +15,11 @@
       active-process, live-cell and intent indexes; collect post-index stats before adding more.
 
 - [ ] Add Session model and reasoning-effort changes to the CLI and MCP using the existing
-      caller-authorized Dispatcher RPCs. Decide how callers observe applied, no-op, and failed
-      changes in History; preserve the existing orchestration operations until they are replaced
-      or explicitly retired ([Session tool consolidation](plans/task_dag.md#session_tool_surface_consolidation--consolidate-orchestration-and-session-delegation)).
+      Dispatcher RPCs. Resolve which execution profiles these Actions may use and how each is
+      authorized, and how callers observe applied, no-op, and failed changes in History
+      ([Session tool surface convergence](plans/task_dag.md#session_tool_surface_convergence_design--review-a-common-agentplane-tool-surface)).
+      Preserve the existing orchestration operations until the review explicitly replaces or retires
+      their distinct authority path ([Session tool consolidation](plans/task_dag.md#session_tool_surface_consolidation--consolidate-orchestration-and-session-delegation)).
 - [ ] Consider an entry cap and retention for Session mailboxes; they start unbounded
       ([`DISPATCHER_MAILBOX_LIMITS`](plans/task_dag.md)).
 - [ ] Decide the CI credential boundary before granting agents write access to `gaffer-private`.

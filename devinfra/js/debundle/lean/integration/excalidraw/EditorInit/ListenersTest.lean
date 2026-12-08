@@ -1,4 +1,8 @@
+module
+
 import EditorInit.Listeners
+
+public section
 
 open EditorInit
 open CoreJS
@@ -122,3 +126,5 @@ def main : IO Unit := do
   checkDuplicateAndRemoval
   checkInvalidInputs
   checkAbortSignalRefusal
+
+end

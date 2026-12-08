@@ -1,5 +1,9 @@
+module
+
 import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.SetMethods
+
+public section
 
 open CoreJS
 
@@ -147,3 +151,5 @@ def main : IO Unit := do
   | _, _ => throw (IO.userError "an overridden add or iterator must stop the constructor")
   checkTraversal
   checkTraversalBoundaries
+
+end

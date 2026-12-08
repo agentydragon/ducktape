@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Value
+module
+
+public import EsmSplit.CoreJS.Value
+
+@[expose] public section
 
 /-! A browser capability for detached canvases and images. A world selecting this
 model provides a 2D context with the filter property and supports SVG data URLs.
@@ -18,7 +22,7 @@ def canvasName (id : Nat) : String := s!"dom.canvas.{id}"
 def contextName (id : Nat) : String := s!"dom.context2d.{id}"
 def imageName (id : Nat) : String := s!"dom.img.{id}"
 
-private def hostFunction (name : String) : Bool :=
+def hostFunction (name : String) : Bool :=
   ["Document.prototype.createElement", "HTMLCanvasElement.prototype.getContext"].contains name
 
 def hostObject (name : String) : Option HostObjectIdentity :=
@@ -70,3 +74,5 @@ def talk (message : Told) (state : State) : Option (Request × State) :=
   | _ => none
 
 end CoreJS.DetachedCanvasImage
+
+end

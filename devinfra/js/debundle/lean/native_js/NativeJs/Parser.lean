@@ -1,4 +1,10 @@
+module
+
+public import EsmSplit.ESTree.Syntax
+
 import NativeJs.Lexer
+
+public section
 
 /-! Parse ECMAScript modules directly into the checker’s typed syntax. Source ranges use
 the checker’s UTF-16 convention. The lexer also tracks byte positions for diagnostics. -/
@@ -1213,3 +1219,5 @@ def parseWithConstructorOffsets (source : String) : Except String (Program × Ar
   parseSource source false (fun _ => false) (some #[])
 
 end NativeJs
+
+end

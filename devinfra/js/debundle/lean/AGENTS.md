@@ -20,11 +20,15 @@ generated source). Missing deps fail the compile; extra deps only delay scheduli
 Name a target `corejs_<module>` for `EsmSplit/CoreJS/…`, else `<module>` (snake case). Module names follow file paths
 (`rules_lean` and Lake), so moving a file renames its module.
 
-**Module system.** A `lean_library` with `module_system = True` compiles files with header `module`; it imports only
-dependencies' public `.olean`, so a proof edit upstream does not rebuild it. A `module` file can import only `module`
-files (a non-module file can import either), so convert bottom-up. Recipe: `module`, `public import …`, body in
-`@[expose] public section … end`; a `private def` used by an exposed body becomes public. `#eval`/`#guard`/`native_decide`
-need `meta import`, which `rules_lean` does not wire yet: keep those files non-module.
+**Module system.** Use the Lean module system for every module, with `module` in the source and
+`module_system = True` on its `lean_library`. Ordinary imports use dependencies' public `.olean`, so a proof edit
+upstream does not rebuild it. Migrate imports bottom-up: a `module` file can import only other `module` files.
+Choose `public import` for exported dependencies and use `@[expose] public section … end` when clients need
+definition bodies. A private definition used by an exposed body must be made accessible. For `#eval`, `#guard`,
+or `native_decide` that executes imported code, add `meta import` and put the imported target in `meta_deps`.
+Use `public_meta_deps` for `public meta import` when downstream modules also need the code. If a dependency
+also has a separate `public import`, keep that edge in `deps`. Fix missing build-rule support rather than
+introducing legacy modules. Keep the axiom audits and runtime behavior intact.
 
 ## Agentplane worker handoff
 

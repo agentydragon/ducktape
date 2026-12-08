@@ -1,8 +1,12 @@
-import EsmSplit.CoreJS.ExpressionFrame
-import EsmSplit.CoreJS.IteratorFrame
-import EsmSplit.CoreJS.ObjectFrame
-import EsmSplit.CoreJS.OpaqueClosureFrame
-import EsmSplit.CoreJS.Request.Dispatch
+module
+
+public import EsmSplit.CoreJS.ExpressionFrame
+public import EsmSplit.CoreJS.IteratorFrame
+public import EsmSplit.CoreJS.ObjectFrame
+public import EsmSplit.CoreJS.OpaqueClosureFrame
+public import EsmSplit.CoreJS.Request.Dispatch
+
+@[expose] public section
 
 /-! Prove the reachability frame for the actual mutually recursive CoreJS evaluator by fuel induction. -/
 
@@ -329,3 +333,5 @@ theorem execStmt_preservesRootOwnAbsent (n : Nat) (env : Env) (st : Stmt) (s : S
   all_goals first | exact post.rootOwnAbsent active key promise offered absent | trivial
 
 end CoreJS
+
+end

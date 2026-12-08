@@ -1,7 +1,11 @@
-import EsmSplit.CoreJS.LinkedBehavior
-import EsmSplit.CoreJS.Move
-import EsmSplit.CoreJS.Reachability
-import EsmSplit.CoreJS.Split
+module
+
+public import EsmSplit.CoreJS.LinkedBehavior
+public import EsmSplit.CoreJS.Move
+public import EsmSplit.CoreJS.Reachability
+public import EsmSplit.CoreJS.Split
+
+@[expose] public section
 
 namespace CoreJS
 
@@ -248,3 +252,5 @@ theorem link_singleModuleConst (name : Name) (exports : List (Name × Name)) (ss
   exact ⟨frames, ⟨[(m, env)], ready, equation⟩, allocated, declareTops_names _ allocated, rfl⟩
 
 end CoreJS
+
+end

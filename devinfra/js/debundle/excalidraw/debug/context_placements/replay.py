@@ -92,6 +92,7 @@ def run(trial):
     output_path = options.work / f"out-{name}"
     cmd = [
         str(options.core),
+        "--placement-only",
         "--renames=on",
         "--host-promise",
         "ecmascript",

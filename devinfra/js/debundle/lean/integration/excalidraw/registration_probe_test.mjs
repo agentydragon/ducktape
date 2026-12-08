@@ -58,6 +58,21 @@ native(symbols);
 const registry = run(symbols);
 assert.equal(registry.status, 0, registry.stderr);
 assert.equal(JSON.parse(registry.stdout).ending, "normal", registry.stdout);
+// A feature check inspects the ambient function; a literal has its own type
+// even when the ambient binding is shadowed.
+const bigint =
+  body("", "") +
+  `
+if (typeof BigInt !== "function" || typeof 1n !== "bigint") throw 1;
+(function (BigInt) {
+  if (typeof BigInt !== "number" || typeof 0xffn !== "bigint") throw 2;
+})(0);
+`;
+native(bigint);
+const bigints = run(bigint);
+assert.equal(bigints.status, 0, bigints.stderr);
+assert.equal(JSON.parse(bigints.stdout).ending, "normal", bigints.stdout);
+
 // Template objects are allocated before real source units, even when their
 // tagged literal appears later. They must not supply the capture location.
 const tagged = body("", "") + "\nfunction tag(parts) { return parts[0]; }\nconst label = tag`later`;";

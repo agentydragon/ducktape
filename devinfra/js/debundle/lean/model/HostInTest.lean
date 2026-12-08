@@ -1,4 +1,8 @@
+module
+
 import EsmSplit.CoreJS.Eval
+
+public section
 
 open CoreJS
 
@@ -46,3 +50,5 @@ def main : IO Unit := do
       hasProp (.str "top") (.host "other"),
       hasProp (.host "key with side effects") (.num 3)]
   IO.println (String.intercalate "\n" (checks.map showResult))
+
+end

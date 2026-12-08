@@ -1,20 +1,24 @@
-import EsmSplit.CoreJS.SyntaxMatch
-import EsmSplit.CoreJS.Value
+module
+
+public import EsmSplit.CoreJS.SyntaxMatch
+public import EsmSplit.CoreJS.Value
+
+@[expose] public section
 
 namespace CoreJS.StateMatch
 
 open SyntaxMatch (MatchEq scalarEq listEq optionEq)
 
-private def arrayMatch (element : MatchEq α) : MatchEq (Array α) := fun a b =>
+def arrayMatch (element : MatchEq α) : MatchEq (Array α) := fun a b =>
   (listEq element a.toList b.toList).map fun h => ⟨Array.toList_inj.mp h.down⟩
 
-private def fieldMatch : MatchEq (PropertyKey × Expr)
+def fieldMatch : MatchEq (PropertyKey × Expr)
   | (a, v), (b, w) => do
     let ⟨name⟩ ← scalarEq a b
     let ⟨initial⟩ ← SyntaxMatch.exprEq v w
     return ⟨name ▸ initial ▸ rfl⟩
 
-private def codeMatch : MatchEq Code
+def codeMatch : MatchEq Code
   | .derived, .derived => some ⟨rfl⟩
   | .derivedFields env fields, .derivedFields env' fields' => do
     let ⟨c⟩ ← scalarEq env env'
@@ -41,7 +45,7 @@ private def codeMatch : MatchEq Code
     return ⟨c ▸ p ▸ s ▸ t ▸ rfl⟩
   | _, _ => none
 
-private def objMatch : MatchEq Obj
+def objMatch : MatchEq Obj
   | ⟨proto, props, code, array, view, rx, frozen, promise, setData, mapData, revision, snapshot⟩,
     ⟨proto', props', code', array', view', rx', frozen', promise', setData', mapData', revision', snapshot'⟩ => do
     let ⟨p⟩ ← scalarEq proto proto'
@@ -82,3 +86,5 @@ def probe : MatchEq (State World.probe) := by
   exact state
 
 end CoreJS.StateMatch
+
+end

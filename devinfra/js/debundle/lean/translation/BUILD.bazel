@@ -9,65 +9,6 @@ load(":fuzz_test_rules.bzl", "seed_pair_tests")
 
 npm_link_all_packages(name = "node_modules")
 
-js_library(
-    name = "scope_metadata",
-    srcs = ["scope_metadata.mjs"],
-    visibility = [
-        "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
-        "//devinfra/js/debundle/lean/integration/library_splits:__pkg__",
-        "//devinfra/js/debundle/lean/lowering:__pkg__",
-        "//devinfra/js/debundle/lean/model:__pkg__",
-        "//devinfra/js/debundle/lean/native_js:__pkg__",
-        "//devinfra/js/debundle/lean/translation/testing:__pkg__",
-    ],
-)
-
-js_library(
-    name = "annotated_estree",
-    srcs = ["annotated_estree.mjs"],
-    visibility = [
-        "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
-        "//devinfra/js/debundle/lean/integration/library_splits:__pkg__",
-        "//devinfra/js/debundle/lean/native_js:__pkg__",
-        "//devinfra/js/debundle/lean/translation/testing:__pkg__",
-    ],
-    deps = [":scope_metadata"],
-)
-
-js_library(
-    name = "stand_in_summary",
-    srcs = ["stand_in_summary.mjs"],
-    deps = [
-        ":annotated_estree",
-        ":parser",
-        ":scope_metadata",
-    ],
-)
-
-js_test(
-    name = "stand_in_summary_test",
-    data = [":stand_in_summary"],
-    entry_point = "stand_in_summary_test.mjs",
-)
-
-js_binary(
-    name = "module_io",
-    data = [
-        ":annotated_estree",
-        ":node_modules/astring",
-        ":parser",
-        ":print",
-        ":scope_metadata",
-        ":stand_in_summary",
-    ],
-    entry_point = "module_io.mjs",
-    visibility = [
-        "//devinfra/js/debundle/lean:__pkg__",
-        "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
-        "//devinfra/js/debundle/lean/integration/library_splits:__pkg__",
-    ],
-)
-
 # Include first-party runfile helpers as lint sources.
 js_library(
     name = "lint_sources",
@@ -76,16 +17,6 @@ js_library(
         ["**/*.mjs"],
         exclude = ["fixtures/**"],
     ),
-)
-
-js_test(
-    name = "import_binding_readback_test",
-    data = [
-        ":module_io",
-        ":parser",
-    ],
-    entry_point = "import_binding_readback_test.mjs",
-    env = {"MODULE_IO": "$(rootpath :module_io)"},
 )
 
 eslint_test(
@@ -104,7 +35,7 @@ _TRANSLATE = "//devinfra/js/debundle/lean:translate"
 
 _CHECKER_RUNFILES = [
     ":frontend",
-    ":scope_metadata",
+    "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ":node_modules/acorn",
     ":node_modules/eslint-scope",
     _TRANSLATE,
@@ -139,21 +70,11 @@ js_test(
 )
 
 js_test(
-    name = "annotated_snapshot_test",
-    data = [
-        ":annotated_estree",
-        ":parser",
-        ":scope_metadata",
-    ],
-    entry_point = "annotated_snapshot_test.mjs",
-)
-
-js_test(
     name = "lower_exports_test",
     size = "medium",
     data = [
-        ":parser",
         "//devinfra/js/debundle/lean:lower",
+        "//devinfra/js/debundle/lean/frontend:parser",
     ],
     entry_point = "lower_exports_test.mjs",
     env = {"LOWER": "$(rootpath //devinfra/js/debundle/lean:lower)"},
@@ -361,8 +282,8 @@ js_test(
         ":frontend",
         ":node_modules/acorn",
         ":node_modules/eslint-scope",
-        ":scope_metadata",
         ":syntax_inventory",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
         _ANALYSIS_INVENTORY,
     ],
     entry_point = "coverage_audit_test.mjs",
@@ -386,9 +307,9 @@ js_test(
         ":frontend",
         ":node_modules/acorn",
         ":node_modules/eslint-scope",
-        ":scope_metadata",
         ":syntax_inventory",
         "//devinfra/js/debundle/lean:lower",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "footprint_oracle_test.mjs",
     env = {"LOWER": "$(rootpath //devinfra/js/debundle/lean:lower)"},
@@ -437,8 +358,8 @@ js_test(
         ":frontend",
         ":node_modules/acorn",
         ":node_modules/eslint-scope",
-        ":scope_metadata",
         ":syntax_inventory",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "footprint_reduce_test.mjs",
 )
@@ -447,19 +368,19 @@ js_test(
     name = "corejs_ast_lowering_test",
     timeout = "long",
     data = [
-        ":annotated_estree",
-        ":dump_ast",
         ":frontend",
-        ":parser",
-        ":scope_metadata",
         ":split_dump",
         "//devinfra/js/debundle/lean:corejs",
+        "//devinfra/js/debundle/lean/frontend:annotated_estree",
+        "//devinfra/js/debundle/lean/frontend:dump_ast",
+        "//devinfra/js/debundle/lean/frontend:parser",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
         "//devinfra/js/debundle/lean/model:to_core",
     ],
     entry_point = "corejs_ast_lowering_test.mjs",
     env = {
         "COREJS": "$(rootpath //devinfra/js/debundle/lean:corejs)",
-        "DUMP_AST": "$(rootpath :dump_ast)",
+        "DUMP_AST": "$(rootpath //devinfra/js/debundle/lean/frontend:dump_ast)",
     },
 )
 
@@ -472,57 +393,18 @@ js_binary(
     tags = ["manual"],
 )
 
-# Keep this CLI next to the isolated parser links.
-js_binary(
-    name = "dump_ast",
-    data = [":parser"],
-    entry_point = "dump_ast.mjs",
-    visibility = ["//devinfra/js/debundle/lean:__pkg__"],
-)
-
-js_library(
-    name = "parser",
-    srcs = ["parser.mjs"],
-    visibility = [
-        "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
-        "//devinfra/js/debundle/lean/integration/library_splits:__pkg__",
-        "//devinfra/js/debundle/lean/lowering:__pkg__",
-        "//devinfra/js/debundle/lean/model:__pkg__",
-        "//devinfra/js/debundle/lean/native_js:__pkg__",
-        "//devinfra/js/debundle/lean/operations:__pkg__",
-        "//devinfra/js/debundle/lean/translation/testing:__pkg__",
-    ],
-    deps = [
-        ":annotated_estree",
-        ":node_modules/acorn",
-        ":node_modules/astring",
-        ":node_modules/eslint-scope",
-        ":scope_metadata",
-    ],
-)
-
 js_test(
     name = "estree_round_trip_test",
     data = [
         "testdata/estree_syntax.mjs.txt",
         "testdata/estree_syntax_default.mjs.txt",
         "testdata/estree_syntax_function.mjs.txt",
-        ":parser",
-        ":scope_metadata",
         "//devinfra/js/debundle/lean:estree_round_trip_test_runner",
+        "//devinfra/js/debundle/lean/frontend:parser",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "estree_round_trip_test.mjs",
     env = {"ROUND_TRIP": "$(rootpath //devinfra/js/debundle/lean:estree_round_trip_test_runner)"},
-)
-
-js_test(
-    name = "parser_dump_test",
-    data = [
-        ":annotated_estree",
-        ":parser",
-        ":scope_metadata",
-    ],
-    entry_point = "parser_dump_test.mjs",
 )
 
 js_library(
@@ -532,7 +414,7 @@ js_library(
     deps = [
         ":node_modules/acorn",
         ":node_modules/eslint-scope",
-        ":scope_metadata",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
 )
 
@@ -544,16 +426,6 @@ js_library(
         "//devinfra/js/debundle/lean/translation/testing:__pkg__",
     ],
     deps = [":frontend"],
-)
-
-js_library(
-    name = "print",
-    srcs = ["print.mjs"],
-    deps = [
-        ":node_modules/astring",
-        ":parser",
-        ":scope_metadata",
-    ],
 )
 
 js_library(
@@ -593,8 +465,8 @@ js_library(
     name = "analysis_inventory",
     srcs = ["analysis_inventory.mjs"],
     deps = [
-        ":parser",
         ":syntax_inventory",
+        "//devinfra/js/debundle/lean/frontend:parser",
     ],
 )
 
@@ -652,9 +524,7 @@ js_library(
         "//devinfra/js/debundle/lean/model:__pkg__",
     ],
     deps = [
-        ":annotated_estree",
-        ":parser",
-        ":scope_metadata",
+        "//devinfra/js/debundle/lean/frontend:parser",
         "//devinfra/js/debundle/lean/model:to_core",
     ],
 )

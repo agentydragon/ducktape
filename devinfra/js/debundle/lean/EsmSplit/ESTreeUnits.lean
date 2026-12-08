@@ -1,4 +1,8 @@
-import EsmSplit.ESTreeSource
+module
+
+public import EsmSplit.ESTreeSource
+
+@[expose] public section
 
 open ESTree
 
@@ -6,7 +10,7 @@ namespace ESTreeUnits
 
 /-- One unit per declarator of a `var`, `let` or `const` list with more than one; every other statement is one unit.
 A unit keeps the statement's span; each declarator keeps its own. -/
-private def split (statement : TopLevel) : Array TopLevel :=
+def split (statement : TopLevel) : Array TopLevel :=
   let units (d : VariableDeclaration) (wrap : VariableDeclaration → ModuleItem) :=
     if d.declarations.size > 1 && [VariableKind.var, .let_, .const].contains d.kind then
       d.declarations.map fun v => { statement with item := wrap { d with declarations := #[v] } }
@@ -43,3 +47,5 @@ def checkedNodes (program : Program) (source : String) : Except String (Array To
   return units
 
 end ESTreeUnits
+
+end

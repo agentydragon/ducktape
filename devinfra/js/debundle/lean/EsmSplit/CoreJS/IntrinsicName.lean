@@ -16,10 +16,41 @@ def ofPath (path : String) : String := "%" ++ path ++ "%"
 @[match_pattern] abbrev array : String := "%Array%"
 @[match_pattern] abbrev arrayIsArray : String := "%Array.isArray%"
 @[match_pattern] abbrev regExp : String := "%RegExp%"
+@[match_pattern] abbrev function : String := "%Function%"
 @[match_pattern] abbrev object : String := "%Object%"
 @[match_pattern] abbrev objectDefineProperties : String := "%Object.defineProperties%"
 @[match_pattern] abbrev objectFreeze : String := "%Object.freeze%"
+@[match_pattern] abbrev objectGetOwnPropertySymbols : String := "%Object.getOwnPropertySymbols%"
 @[match_pattern] abbrev throwTypeError : String := "%ThrowTypeError%"
-@[match_pattern] abbrev math : String := "Math"
+@[match_pattern] abbrev math : String := "%Math%"
 
 end CoreJS.IntrinsicName
+
+namespace CoreJS
+
+/-- An identity in the realm, independent of a global binding or a property key.
+`handle` is its encoding at the existing host-value and observation boundary.
+See [ECMA-262, Well-Known Intrinsic Objects](https://tc39.es/ecma262/#sec-well-known-intrinsic-objects). -/
+structure IntrinsicIdentity where
+  handle : String
+  deriving DecidableEq
+
+namespace IntrinsicIdentity
+
+def ofPath (path : String) : IntrinsicIdentity := ⟨IntrinsicName.ofPath path⟩
+def math : IntrinsicIdentity := ⟨IntrinsicName.math⟩
+def mathMin : IntrinsicIdentity := ofPath "Math.min"
+def symbol : IntrinsicIdentity := ⟨IntrinsicName.symbol⟩
+def function : IntrinsicIdentity := ⟨IntrinsicName.function⟩
+def object : IntrinsicIdentity := ⟨IntrinsicName.object⟩
+def array : IntrinsicIdentity := ⟨IntrinsicName.array⟩
+def regExp : IntrinsicIdentity := ⟨IntrinsicName.regExp⟩
+
+/-- Number.parseInt and Number.parseFloat are aliases of the respective global function
+([ECMA-262](https://tc39.es/ecma262/#sec-number.parseint)). -/
+def staticMethod (owner key : String) : IntrinsicIdentity :=
+  if owner == "Number" && (key == "parseInt" || key == "parseFloat") then ⟨key⟩
+  else ofPath s!"{owner}.{key}"
+
+end IntrinsicIdentity
+end CoreJS
