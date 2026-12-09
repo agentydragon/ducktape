@@ -149,9 +149,9 @@ flowchart LR
     hs -->|Identity watches and workload credential resolution: History SVID mTLS| policy
     gw -->|workload resolution, policy watches, mailbox and environment readiness: Sessions SVID mTLS| policy
     sandboxctl -->|policy watches, EnvironmentReady and workload resolution: Sandbox Controller SVID mTLS| policy
-    policy -->|workload registrations, native account resources and RBAC reconciliation| k8s
+    policy -->|workload Certificates, native account resources and RBAC reconciliation| k8s
     policy -->|EnvironmentService GetEnvironment for launcher grants, Sandbox grants and registrations: Policy Controller SVID mTLS via environments:8082| sandboxctl
-    policy -->|PolicySets, PolicyBindings, Identities and claims| policydb
+    policy -->|policy, Identities, claims and workload registrations| policydb
     k8s -->|declared Identities, policy records and EnvironmentTemplates| xprovider
     xprovider -->|PolicyService declarations: provider SVID mTLS| policy
     xprovider -->|EnvironmentService template RPCs: provider SVID mTLS via environments:8082| sandboxctl
@@ -233,9 +233,8 @@ Kubernetes API credentials remain separate.
 Each runner incarnation has one Secret, issued by the Policy Controller for the Sandbox's
 workload registration. The Sandbox Controller projects it to Environment Runtime and the egress
 sidecar only; workload containers have no mount. The KubeVirt launcher relay gets that same Secret
-through the existing Kyverno injection after a live check that the record has accepted the
-launcher's VMI for the VM's credential. Staging
-and testing use the SVID hop; TLS mode never falls back to token mode.
+through Kyverno injection after checking the VM and VMI against the controller's accepted-credential
+annotations. Staging and testing use the SVID hop; TLS mode never falls back to token mode.
 
 Sessions uses its caller SVID (`spiffe://agentplane/sessions`) to reach the Environments proxy
 and sampler. Environments uses `spiffe://agentplane/runtime-proxy` for outbound Runtime control,
@@ -352,7 +351,7 @@ proxy carries the destination TLS bytes opaquely. In staging, Sessions uses its 
 to resolve the live workload credential through PolicyService in `agentplane-staging`, which holds the
 registration in its own database. EnvironmentService resolves the workload credential via
 its own Sandbox Controller service SVID, with the same staging namespace scope. The receiver still
-checks the exact Sandbox UID and current ownership in Kubernetes. The Dispatcher checks the exact
+checks the exact Sandbox UID and current ownership through EnvironmentService. The Dispatcher checks the exact
 Identity UID before applying the Session method rules. No Dispatcher audience token is projected
 into Sandbox Pods. Backend checks of the Sandbox identity and object UID remain authoritative;
 network reachability grants no Session authority. The Action Service
@@ -780,8 +779,8 @@ flowchart LR
     app -->|EgressAdmin mTLS gRPC :8081; App SVID| egress
     actions -->|policy watches, launcher grants, workload credential resolution: Actions SVID mTLS| policy[PolicyService]
     egress -->|policy watches and workload credential resolution: Egress Proxy SVID mTLS| policy
-    policy -->|live workload registration lookup| k8s
-    egress -->|Secret and Sandbox watches, Kubernetes account lookup| k8s
+    policy -->|issue workload Certificates and reconcile native grants| k8s
+    egress -->|credential Secret watches and impersonated API requests| k8s
     egress -->|policy-approved requests| other
     egress -.->|opaque TLS; Rules verifies SVID :8081| rules[Rules and EgressAdmin TLS gRPC :8081]
     egress -.->|opaque TLS to shared SVID RPC listener :8080| llm
@@ -802,7 +801,8 @@ presents its service SVID and admits exact service peers. Its History exporter p
 sampler SVID with typed Session delegation for the effective Identity. Only LLM ingress holds the LiteLLM key.
 The Qwen Chat Completions canary posts to `/v1/chat/completions` over this hop. LiteLLM forwards it
 to TabbyAPI using the same Qwen model as the existing Responses route.
-Kubernetes retains its destination-scoped projected token until the later impersonation cutover.
+The proxy uses its own Kubernetes credential to impersonate the explicitly granted ServiceAccount
+for Kubernetes API requests; runners do not project a destination-scoped token.
 Rules, Notification, ModelConfig and telemetry share the local gRPC listener on port 3130; exact
 service prefixes select independent upstream connections and authentication.
 

@@ -57,7 +57,7 @@ everything else the controller does is unaffected.
 
 A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) controller:
 
-- [`sandboxes/api`](../sandboxes/api/types.go) contains the shared CRD types and scheme. Bazel
+- [`sandboxes/api`](../sandboxes/api/types.go) contains the shared Sandbox types and scheme. Bazel
   generates the controller-gen deep-copy methods; build `//agentplane/sandboxes/api:deepcopy` to
   check them directly. The pinned upstream `controller-gen` binary and Go SDK run with declared
   Bazel inputs, so no generated Go file is committed.

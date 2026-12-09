@@ -56,9 +56,9 @@ Each list requires `grpc_tls.client_ca_file`.
 `claim_owners` (service ID to `sandbox|session|connection`) selects the callers of the
 [claim methods](SPEC.md#policy-resource-watches).
 Sandbox grants, launcher grants and the Sandbox Controller's registrations check the live Sandbox
-through EnvironmentService when `environment_service` names it (`target`, `request_timeout_s`, and `tls`
-presenting the Policy Controller SVID to Environments). Without it, Kubernetes mode reads the Sandbox custom
-resource; that fallback goes once staging sets `environment_service`.
+through EnvironmentService (`target`, `request_timeout_s`, and `tls` presenting the Policy Controller
+SVID to Environments). Kubernetes mode requires `environment_service`. In API-only mode, Sandbox
+checks return `UNAVAILABLE` if it is not configured.
 PolicyService refuses bearer credentials, workload SVIDs and delegation envelopes.
 See the [service contract](SPEC.md#policy-resource-watches).
 
