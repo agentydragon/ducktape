@@ -20,8 +20,8 @@ async def test_policy_rule_renderer_gallery(view: VisualPage, viewport: Viewport
     groups = page.locator("[data-policy-rule-group]")
     await expect(groups).to_have_count(5)
     group_cases = (
-        ("Compact rule previews", 16, "policy_rule_compact_previews"),
-        ("Egress and Action rules", 7, "policy_rule_egress_actions"),
+        ("Compact rule previews", 17, "policy_rule_compact_previews"),
+        ("Egress and Action rules", 8, "policy_rule_egress_actions"),
         ("Session inbox and environment rules", 4, "policy_rule_sessions_environments"),
         ("Kubernetes rules", 2, "policy_rule_kubernetes"),
         ("Git rules", 3, "policy_rule_git"),
