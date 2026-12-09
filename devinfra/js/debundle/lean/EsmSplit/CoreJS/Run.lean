@@ -245,6 +245,7 @@ def errorKind : String → Except String ErrorKind
 def recorded (j : Json) : Except String Recorded := do
   let name ← j.getObjValAs? String "fn"
   let fn := match name.splitOn "." with
+    | [owner, "prototype", key] => IntrinsicName.prototypeMethod (owner ++ ".prototype") key
     | [owner, key] => if ((hostNamespaces.lookup owner).getD []).contains key then
         (IntrinsicIdentity.staticMethod owner key).handle else name
     | _ => name
@@ -426,7 +427,7 @@ def hostRefs (j : Json) : Except String (List (HostRef × String)) := do
           if ((hostNamespaces.lookup receiver).getD []).contains key then
             let owner := if receiver == "Math" then IntrinsicName.math else receiver
             pure (HostRef.property owner key, (IntrinsicIdentity.staticMethod receiver key).handle)
-          else pure (HostRef.property receiver key, s!"{receiver}.{key}")
+          else pure (HostRef.property receiver key, IntrinsicName.prototypeMethod receiver key)
         | _ => throw s!"not a host member: {m.compress}"
     | .error _ => pure []
   -- `"hostBindings": [name, …]`: a global binding that reads as the host value `name`.
