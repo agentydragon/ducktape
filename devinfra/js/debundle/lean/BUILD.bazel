@@ -970,7 +970,12 @@ lean_library(
     name = "corejs_runtime_web_window_premises",
     srcs = ["EsmSplit/CoreJS/Runtime/Web/Window/Premises.lean"],
     module_system = True,
-    deps = [":corejs_runtime_ecmascript_premises"],
+    deps = [
+        ":corejs_runtime_ecmascript_premises",
+        ":corejs_runtime_web_dom_exception",
+        ":corejs_runtime_web_mutation_observer",
+        ":corejs_runtime_web_window_globals",
+    ],
 )
 
 lean_library(
@@ -2570,7 +2575,7 @@ lean_library(
     name = "corejs_runtime_web_mutation_observer",
     srcs = ["EsmSplit/CoreJS/Runtime/Web/MutationObserver.lean"],
     module_system = True,
-    deps = [":corejs_runtime"],
+    deps = [":corejs_world"],
 )
 
 lean_library(

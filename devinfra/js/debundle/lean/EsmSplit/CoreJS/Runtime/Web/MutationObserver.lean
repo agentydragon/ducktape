@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Runtime
+public import EsmSplit.CoreJS.World
 
 @[expose] public section
 
@@ -9,6 +9,9 @@ The observer retains its callback and character-data registrations. Callback
 delivery is outside this model. -/
 
 namespace CoreJS.MutationObserver
+
+@[match_pattern] abbrev identity : String := "MutationObserver"
+@[match_pattern] abbrev observe : String := "MutationObserver.prototype.observe"
 
 structure State where
   callbacks : Array WVal := #[]
@@ -30,21 +33,21 @@ def State.ownsObserver (s : State) (name : String) : Bool :=
 
 def State.ref (s : State) (owner key : String) : Option HostValue := do
   guard (key == "observe" && s.ownsObserver owner)
-  return .identity "MutationObserver.prototype.observe"
+  return .identity observe
 
 def start (isNode : String → Bool) (message : Told) (s : State) : Option Next :=
   match message with
-  | .host "MutationObserver" (.host "MutationObserver") args true =>
+  | .host identity (.host identity) args true =>
     let callback := args.headD (.prim .undef)
     some (.prim .valueTypeof [callback], some (.callback callback), s)
-  | .host "MutationObserver.prototype.observe" (.host observer)
+  | .host observe (.host observer)
       (.host target :: options@(.handle _) :: _) false =>
     if s.ownsObserver observer && isNode target then
       let keys := ["attributeOldValue", "attributes", "characterData", "characterDataOldValue", "childList", "subtree"]
       some (.get options (.prim (.str "attributeFilter")),
         some (.option observer target options "attributeFilter" keys), s)
     else some (.unknown "MutationObserver.observe requires a modeled observer and DOM node", none, s)
-  | .host "MutationObserver.prototype.observe" _ _ _ =>
+  | .host observe _ _ _ =>
     some (.unknown "unsupported MutationObserver.observe arguments", none, s)
   | _ => none
 

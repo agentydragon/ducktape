@@ -78,12 +78,9 @@ def read (j : Lean.Json) : Except String HostProfile := do
     return .browserPage
   throw "unsupported host contract (expected browser-page)"
 
-def aliases :=
-  ["window", "globalThis", "self"]
-
 def bindingType (profile : HostProfile) (name : String) : Option String := do
   guard (profile == .browserPage)
-  if aliases.contains name || BrowserGlobals.objects.contains name then
+  if BrowserGlobals.aliases.contains name || BrowserGlobals.objects.contains name then
     return "object"
   if BrowserGlobals.functions.contains name then
     return "function"
@@ -98,7 +95,7 @@ def opaqueBinding (profile : HostProfile) (name : String) : Bool :=
 def recognizesBinding (profile : HostProfile) (name : String) : Bool :=
   match profile with
   | .ecmascript => name == "Symbol" || name == "Object"
-  | .browserPage => aliases.contains name || BrowserGlobals.functions.contains name ||
+  | .browserPage => BrowserGlobals.aliases.contains name || BrowserGlobals.functions.contains name ||
       BrowserGlobals.objects.contains name
   | _ => false
 

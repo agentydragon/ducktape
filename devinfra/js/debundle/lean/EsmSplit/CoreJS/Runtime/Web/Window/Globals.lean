@@ -8,6 +8,9 @@ The lists describe bindings and data-valued method references, never call result
 
 namespace CoreJS.BrowserGlobals
 
+/-- The names that resolve to the Window global object. -/
+def aliases : List String := ["window", "globalThis", "self"]
+
 def functions : List String :=
   ["AbortController", "AbortSignal", "AggregateError", "Array", "ArrayBuffer", "AudioContext",
     "AudioData", "BigInt", "BigInt64Array", "BigUint64Array", "Blob", "Boolean", "ClipboardEvent",

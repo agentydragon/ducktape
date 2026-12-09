@@ -223,7 +223,7 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
         CoreJS.Promise.identity, "AbortController", "requestAnimationFrame", Array.prototypeAtHandle].contains name ||
         name == Object.setPrototypeOfHandle || (CollectionKind.ofHostHandle? name).isSome then
       some { identity := name }
-    else if MutationObserver.isObserverIdentity name || name == "MutationObserver.prototype.observe" then
+    else if MutationObserver.isObserverIdentity name || name == MutationObserver.observe then
       some { identity := name }
     else ((MessageChannels.identity? name).orElse fun _ => Dom.hostObject name).orElse fun _ => HostErrors.identity? name
   hostTypeof := fun n =>

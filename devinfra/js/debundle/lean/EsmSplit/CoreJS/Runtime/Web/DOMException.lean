@@ -10,6 +10,10 @@ namespace CoreJS
 
 @[match_pattern] abbrev DOMException.identity : String := "%DOMException%"
 
+/-- Accessor keys and the corresponding native getter identities. -/
+def DOMException.getters : List (String × String) :=
+  ["code", "name", "message"].map fun key => (key, s!"get DOMException.prototype.{key}")
+
 /-- Web IDL legacy constants, installed in the same order on both DOMException objects. -/
 def domExceptionConstants : List (PropertyKey × Property) :=
   ["INDEX_SIZE_ERR", "DOMSTRING_SIZE_ERR", "HIERARCHY_REQUEST_ERR", "WRONG_DOCUMENT_ERR",
@@ -21,8 +25,8 @@ def domExceptionConstants : List (PropertyKey × Property) :=
     fun (key, i) => (.str key, .data (.num (Float.ofNat (i + 1))) false true false)
 
 def domExceptionPrototypeFor (errorPrototype domExceptionConstructor : Addr) : Obj :=
-  let getters := ["code", "name", "message"].map fun key =>
-    (PropertyKey.str key, Property.accessor (.host s!"get DOMException.prototype.{key}") .undef true true)
+  let getters := DOMException.getters.map fun (key, identity) =>
+    (PropertyKey.str key, Property.accessor (.host identity) .undef true true)
   { proto := some errorPrototype,
     props := getters ++ domExceptionConstants ++
       [(PropertyKey.str "constructor", .data (.obj domExceptionConstructor) true false true),
