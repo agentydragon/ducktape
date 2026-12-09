@@ -364,6 +364,7 @@ def test_orchestration_caller_profiles_generate_delegated_peers(scratch_app: App
     }
     orchestration = replace(
         staging.ENV.actions.orchestration_v1,
+        direct_tools=None,
         action_profiles={
             "launch_sandbox": frozenset({"broker"}),
             "get_session": frozenset({"caller", "broker"}),
