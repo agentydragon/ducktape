@@ -27,6 +27,7 @@ def ofPath (path : String) : String := "%" ++ path ++ "%"
 @[match_pattern] abbrev objectFreeze : String := "%Object.freeze%"
 @[match_pattern] abbrev objectGetOwnPropertyDescriptors : String := "%Object.getOwnPropertyDescriptors%"
 @[match_pattern] abbrev objectGetOwnPropertySymbols : String := "%Object.getOwnPropertySymbols%"
+@[match_pattern] abbrev objectSetPrototypeOf : String := "%Object.setPrototypeOf%"
 @[match_pattern] abbrev throwTypeError : String := "%ThrowTypeError%"
 @[match_pattern] abbrev math : String := "%Math%"
 

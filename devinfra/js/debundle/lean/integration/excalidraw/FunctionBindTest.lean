@@ -52,6 +52,23 @@ private def boundApply : M (EditorInit.page "https://example.test" {}) Val := do
   let arguments ← eval (.arr [.num 3])
   callFn 200 (.host "Function.prototype.apply") bound [.undef, arguments]
 
+private def bindSetPrototypeOf : M (EditorInit.page "https://example.test" {}) (List Val) := do
+  let eval := evalExpr 200 ⟨[], .undef, none⟩
+  let call := callFn 200
+  let object := Expr.get (.host "window") (.str "Object")
+  let target ← eval (.logical .or (.get object (.str "setPrototypeOf")) .null)
+  let receiver ← eval (.obj [])
+  let parent ← eval (.obj [.init (.str "inherited") (.str "from prototype")])
+  let bind ← getProp call target (.str "bind")
+  let bound ← call bind target [.undef, receiver]
+  let name ← getProp call bound (.str "name")
+  let length ← getProp call bound (.str "length")
+  let result ← call bound .undef [parent]
+  unless result == receiver do
+    unknown "bound Object.setPrototypeOf returned a different receiver"
+  let inherited ← getProp call receiver (.str "inherited")
+  return [name, length, inherited]
+
 def main : IO Unit := do
   let state := {initialState (EditorInit.page "https://example.test" {}) 1 [] with region := 1}
   match boundApply state with
@@ -59,6 +76,13 @@ def main : IO Unit := do
     unless sum == 7 do throw (IO.userError "apply lost the bound or supplied argument")
   | .unknown reason _ => throw (IO.userError s!"bound apply was not modeled: {reason}")
   | _ => throw (IO.userError "expected bound apply to return a number")
+
+  match bindSetPrototypeOf state with
+  | .ok values _ =>
+    unless values == [.str "bound setPrototypeOf", .num 1, .str "from prototype"] do
+      throw (IO.userError "bound Object.setPrototypeOf lost its metadata or forwarded arguments")
+  | .unknown reason _ => throw (IO.userError reason.message)
+  | _ => throw (IO.userError "bound Object.setPrototypeOf did not return normally")
 
   match runProgram (EditorInit.page "https://example.test" {}) [] 1000 program with
   | .ok _ state =>

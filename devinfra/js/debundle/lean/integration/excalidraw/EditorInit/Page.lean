@@ -183,6 +183,7 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       | "location", "origin" => some origin
       | "navigator", "platform" => deployment.navigator.map (·.platform)
       | "navigator", "userAgent" => deployment.navigator.map (·.userAgent)
+      | IntrinsicName.objectSetPrototypeOf, "name" => some "setPrototypeOf"
       | _, _ => none
     ((text.map fun value => WVal.prim (.str value)).orElse fun _ =>
       (Dom.readValue s.dom owner key).orElse fun _ =>
@@ -199,7 +200,7 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
   hostObject := fun name =>
     if HostPremises.mapIteratorFunctions.contains name || name == IntrinsicName.arrayPrototypeSlice || HostPremises.windowFeatureFunctions.contains name || BoundFunctions.isIdentity name || ["window", "document", "root", "location", "navigator", "performance", "%Math.clz32%", "%Object%", "%Object.assign%",
         "%Promise%", "AbortController", "requestAnimationFrame", "Array.prototype.at"].contains name ||
-        (CollectionKind.ofIdentity? name).isSome then
+        name == IntrinsicName.objectSetPrototypeOf || (CollectionKind.ofIdentity? name).isSome then
       some { identity := name }
     else ((MessageChannels.identity? name).orElse fun _ => Dom.hostObject name).orElse fun _ => HostErrors.identity? name
   hostTypeof := fun n =>
@@ -333,7 +334,7 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
               ("%Object.defineProperty%", Prim.defineProperty),
               ("%Object.getOwnPropertyDescriptor%", Prim.getOwnPropertyDescriptor),
               ("%Object.getPrototypeOf%", Prim.getPrototypeOf),
-              ("%Object.setPrototypeOf%", Prim.setPrototypeOf)] : List _).lookup fn with
+              (IntrinsicName.objectSetPrototypeOf, Prim.setPrototypeOf)] : List _).lookup fn with
       | some op => (.prim op args, {s with pending := .forward :: s.pending})
       | none => (.unknown s!"unimplemented host function {fn}", s)
     | .value v =>
