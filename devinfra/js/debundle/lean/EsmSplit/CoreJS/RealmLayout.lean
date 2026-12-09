@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.ObjectModel
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Error
 
 @[expose] public section
 
@@ -51,20 +52,6 @@ def regexpGetters : List (String × RegExpGetter) :=
 
 def arrayIteratorProto : Addr :=
   ⟨0, regexpProto.index + 1 + regexpGetters.length⟩
-
-/-- NativeError constructors observed in the startup realm.
-[NativeError object structure](https://tc39.es/ecma262/#sec-nativeerror-object-structure). -/
-inductive NativeErrorKind where
-  | range | type
-  deriving DecidableEq, BEq, Repr
-
-def NativeErrorKind.all : List NativeErrorKind := [.range, .type]
-
-def NativeErrorKind.name : NativeErrorKind → String
-  | .range => "RangeError"
-  | .type => "TypeError"
-
-def NativeErrorKind.identity (k : NativeErrorKind) : String := "%" ++ k.name ++ "%"
 
 /-- Slots reserved after the existing prototype objects. The global object is host-owned. -/
 inductive RealmSlot where

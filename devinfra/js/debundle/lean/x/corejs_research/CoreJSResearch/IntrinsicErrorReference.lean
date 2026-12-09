@@ -74,7 +74,7 @@ def constructZero (call : Call W) (finish : Addr → M W Unit) (callee newTarget
   if callee = .obj errorConstructor ∧ newTarget = .obj errorConstructor ∧ args = [] then do
     let ctor ← getObj errorConstructor
     match ctor.code with
-    | some (.host "%Error%") =>
+    | some (.host CoreJS.Error.identity) =>
       let p ← getProp call newTarget (.str "prototype")
       if p = .obj errorProto then
         do

@@ -16,14 +16,14 @@ def windowStartup : HostPremises := Id.run do
     "AbortController", "requestAnimationFrame", "HTMLCanvasElement"] ++ windowFeatureFunctions
   let objects := ["document", "location", "navigator", "performance"]
   let aliases := HostProfile.aliases.map fun n => (n, "window")
-  let globals := aliases ++ sameNames (objects ++ functions) ++ [("DOMException", "%DOMException%")]
+  let globals := aliases ++ sameNames (objects ++ functions) ++ [("DOMException", DOMException.identity)]
   let windowMembers := aliases ++ sameNames ["document", "location", "navigator", "queueMicrotask",
-    "AbortController", "requestAnimationFrame"] ++ sameNames windowFeatureFunctions ++ [("DOMException", "%DOMException%")] ++
+    "AbortController", "requestAnimationFrame"] ++ sameNames windowFeatureFunctions ++ [("DOMException", DOMException.identity)] ++
       ecmascriptBindings.filter (fun (name, _) => ["Object", "Error", "Promise"].contains name)
   let typed := fun (t : TypeofTag) (names : List String) => names.map fun n => (n,t.text)
   return {
     typeofBindings := typed .function windowFeatureFunctions
-    typeofIdentities := typed .object ("window" :: objects) ++ typed .function (functions ++ ["%DOMException%",
+    typeofIdentities := typed .object ("window" :: objects) ++ typed .function (functions ++ [DOMException.identity,
       "MutationObserver.prototype.observe", "Performance.prototype.now", "get DOMException.prototype.code", "get DOMException.prototype.name",
       "get DOMException.prototype.message"])
     refs := bindings globals ++ (windowMembers.map fun (k,id) => (.property "window" k, .identity id)) ++

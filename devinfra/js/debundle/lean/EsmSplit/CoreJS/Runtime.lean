@@ -1319,8 +1319,8 @@ def readHostRef (ref : HostRef) : M W Val := fun s =>
 
 /-- Addresses of the modeled realm constructors, keyed by observed identity. -/
 def errorRealmConstructor? : String → Option {a : Addr // a.region = 0}
-  | "%Error%" => some ⟨chromiumErrorConstructor, rfl⟩
-  | "%DOMException%" => some ⟨domExceptionConstructor, rfl⟩
+  | Error.identity => some ⟨chromiumErrorConstructor, rfl⟩
+  | DOMException.identity => some ⟨domExceptionConstructor, rfl⟩
   | name => (NativeErrorKind.all.find? (·.identity == name)).map fun k => ⟨nativeErrorConstructor k, rfl⟩
 
 def errorRealmAddr? : Val → Option Addr
@@ -1438,7 +1438,7 @@ def hostMember (name k : String) : M W Val :=
           readIntrinsicPrototype "Object" objectProto
         else if name == IntrinsicName.array && k == "prototype" then
           readIntrinsicPrototype "Array" arrayProto
-        else if name == "%Error%" && k == "prototype" then
+        else if name == Error.identity && k == "prototype" then
           readIntrinsicPrototype "Error" errorProto
         else if (k == "apply" && (name == "%Object.assign%" || name == "%String.fromCharCode%")) ||
             (k == "bind" && name == IntrinsicName.objectSetPrototypeOf) then

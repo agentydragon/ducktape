@@ -261,7 +261,7 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
     | .host IntrinsicName.object target@(.handle _) _ true =>
       -- A different new target allocates from its prototype without coercing the first argument.
       (.get target (propertyName "prototype"), {s with pending := .objectNewTargetPrototype :: s.pending})
-    | .host "%Error%" _ [.prim (.str message)] false =>
+    | .host Error.identity _ [.prim (.str message)] false =>
       let (request, messages) := HostErrors.call s.errorMessages message
       (request, {s with errorMessages := messages})
     | .host "Function.prototype.bind" target args false =>
