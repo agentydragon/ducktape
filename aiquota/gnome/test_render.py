@@ -564,7 +564,7 @@ def test_binding_summary(session: GnomeSession) -> None:
     assert "Forecasts use average usage since the window started." in _ProviderPopup(session, "claude").details
 
 
-def test_reset_and_forecast_columns_align_across_providers(session: GnomeSession) -> None:
+def test_window_columns_align_across_providers(session: GnomeSession) -> None:
     _reload_fixture(session, "binding_summary")
     session.open_menu()
     try:
@@ -574,7 +574,7 @@ def test_reset_and_forecast_columns_align_across_providers(session: GnomeSession
             for position in json.loads(string_reply(session.call("GetWindowColumnPositions", provider)))
         ]
         assert len(positions) == 6
-        for column in ("reset", "forecast"):
+        for column in ("usage", "reset", "forecast"):
             assert max(row[column] for row in positions) - min(row[column] for row in positions) <= 1
     finally:
         session.close_menu()

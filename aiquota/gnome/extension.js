@@ -55,8 +55,11 @@ function escapeMarkup(value) {
 }
 
 function quotaRowText(row) {
-  return [row._summaryLabel, row._resetLabel, row._forecastLabel]
-    .map((label) => label.get_text())
+  return [
+    `${row._summaryLabel.get_text()} ${row._usageLabel.get_text()}`,
+    row._resetLabel.get_text(),
+    row._forecastLabel.get_text(),
+  ]
     .filter(Boolean)
     .join("  ");
 }
@@ -431,6 +434,7 @@ const QuotaIndicator = GObject.registerClass(
             rows
               .filter((row) => row.visible)
               .map((row) => ({
+                usage: row._usageLabel.get_transformed_position()[0],
                 reset: row._resetLabel.get_transformed_position()[0],
                 forecast: row._forecastLabel.get_transformed_position()[0],
               }))
@@ -821,13 +825,14 @@ const QuotaIndicator = GObject.registerClass(
         x_expand: true,
       });
       item._summaryLabel = new St.Label({
-        text: `${label}: no data`,
+        text: `${label}:`,
         style_class: "quota-popup-row",
         x_expand: false,
       });
       item._summaryLabel.clutter_text.line_wrap = true;
       item._summaryLabel.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
       item._summaryLabel.clutter_text.ellipsize = 0;
+      item._usageLabel = new St.Label({ text: "no data", style_class: "quota-popup-row" });
       item._resetLabel = new St.Label({ text: "", style_class: "quota-popup-row quota-popup-timing" });
       item._forecastLabel = new St.Label({
         text: "",
@@ -841,6 +846,7 @@ const QuotaIndicator = GObject.registerClass(
       }
       item._heading = new St.BoxLayout({ style_class: "quota-popup-window-heading", x_expand: true });
       item._heading.add_child(item._summaryLabel);
+      item._heading.add_child(item._usageLabel);
       item._heading.add_child(item._resetLabel);
       item._heading.add_child(item._forecastLabel);
       item._bars = new St.BoxLayout({
@@ -1137,7 +1143,8 @@ const QuotaIndicator = GObject.registerClass(
       }
       const rows = this._providers.flatMap((p) => p.windowRows.filter((row) => row.visible));
       this._alignColumns(rows, [
-        ["_summaryLabel", 145],
+        ["_summaryLabel", 120],
+        ["_usageLabel", 55],
         ["_resetLabel", 90],
       ]);
       const grants = this._providers.flatMap((p) =>
@@ -1337,8 +1344,8 @@ const QuotaIndicator = GObject.registerClass(
     _renderPopupRow(item, state, staleAgeSeconds) {
       item._bars.visible = true;
       const liveState = withLiveReset(state, staleAgeSeconds != null);
-      const reading = `${escapeMarkup(state.label)}: <b>${escapeMarkup(liveState.used)}%</b>`;
-      item._summaryLabel.clutter_text.set_markup(reading);
+      item._summaryLabel.set_text(`${state.label}:`);
+      item._usageLabel.clutter_text.set_markup(`<b>${escapeMarkup(liveState.used)}%</b>`);
       const reset =
         liveState.reset === "awaiting update"
           ? liveState.reset
