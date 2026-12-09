@@ -25,7 +25,7 @@ func TestInputsUseApprovedActionNamesAndSchemas(t *testing.T) {
 	if got, want := slices.Sorted(maps.Keys(sessions)), []string{"cancel_input", "change_model", "change_reasoning_effort", "create", "get", "interrupt_turn", "observe_input", "read_turns", "submit_input"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("session actions = %v, want %v", got, want)
 	}
-	assertProperties(t, inputs.ListEnvironments.Definition().InputSchema, []string{"after", "limit"}, []string{"limit"})
+	assertProperties(t, inputs.ListEnvironments.Definition().InputSchema, []string{"after", "limit", "page_token"}, []string{"limit"})
 	assertProperties(t, inputs.GetEnvironment.Definition().InputSchema,
 		[]string{"target"}, []string{"target"})
 	assertProperties(t, inputs.ResumeEnvironment.Definition().InputSchema, []string{"resume_token", "target"}, []string{"resume_token", "target"})
@@ -43,6 +43,31 @@ func TestInputsUseApprovedActionNamesAndSchemas(t *testing.T) {
 		[]string{"command_id", "session_id"}, []string{"command_id", "session_id"})
 	assertProperties(t, inputs.InterruptTurn.Definition().InputSchema,
 		[]string{"command_id", "session_id", "target", "turn_id"}, []string{"command_id", "session_id", "target", "turn_id"})
+}
+
+func TestListEnvironmentsInputUsesRPCPageTokenAndBounds(t *testing.T) {
+	inputs, err := NewInputs(time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range []string{
+		`{"limit":1}`,
+		`{"limit":100,"page_token":"cursor-1"}`,
+		`{"limit":100,"after":"historical-cursor"}`,
+	} {
+		if _, err := inputs.ListEnvironments.Decode(t.Context(), json.RawMessage(raw)); err != nil {
+			t.Errorf("ListEnvironments.Decode(%s) = %v", raw, err)
+		}
+	}
+	for _, raw := range []string{
+		`{"limit":0}`,
+		`{"limit":101}`,
+		`{"limit":1,"page_token":""}`,
+	} {
+		if _, err := inputs.ListEnvironments.Decode(t.Context(), json.RawMessage(raw)); err == nil {
+			t.Errorf("ListEnvironments.Decode(%s) unexpectedly succeeded", raw)
+		}
+	}
 }
 
 func TestInputDecoderRejectsUnknownFieldsAndInvalidEnums(t *testing.T) {

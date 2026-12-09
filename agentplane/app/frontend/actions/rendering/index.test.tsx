@@ -47,6 +47,25 @@ describe("Action presentation slots", () => {
     }
   });
 
+  it("shows the Environment page token without exposing its opaque cursor", async () => {
+    const action = identity("environments", "list");
+    for (const args of [
+      { limit: 10, page_token: "cursor-1" },
+      { limit: 10, after: "historical-cursor" },
+    ]) {
+      const preview = await mount(appActionRendering.renderPaneOpened(action, args));
+      expect(preview.textContent).toContain("next page");
+      expect(preview.textContent).not.toContain("cursor");
+    }
+
+    const renderedResult = await mount(
+      appActionRendering.renderNativeDetailsResult(action, { items: [], next_page_token: "cursor-2" })
+    );
+    expect(renderedResult.textContent).toContain("No eligible environments.");
+    expect(renderedResult.textContent).toContain("More environments available.");
+    expect(renderedResult.textContent).not.toContain("cursor-2");
+  });
+
   it("summarizes supported Home Assistant service calls using the target and effect", async () => {
     const action = identity("home_assistant", "ha_call_service");
     const fan = { domain: "fan", service: "set_percentage", entity_id: "fan.greenhouse", data: { percentage: 35 } };
