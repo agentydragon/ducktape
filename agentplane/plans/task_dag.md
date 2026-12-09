@@ -810,6 +810,12 @@ agent would discover, a sample call, and its result.
   set](https://app.buildbuddy.io/invocation/86572197-4002-4f7b-9113-f485597b5bd1) omits
   `source_code_info`, including the comment on `ListEnvironmentsRequest.limit`. Compare retaining
   source info for tool generation with explicit protobuf options where a tool needs different wording.
+- Try the existing OpenAPI route on the same RPC: [`proto_openapi`](../../devinfra/go/proto_openapi.bzl)
+  uses grpc-gateway to emit Swagger 2 from annotated proto sources, including comments. [Grocy
+  MCP](../../grocy_mcp/server.py) already maps OpenAPI 3.1 operations to tools with FastMCP's
+  `OpenAPIProvider`. Check version compatibility, field descriptions and stable tool names. Determine
+  which metadata the Go MCP Edge can reuse while sending invocations through Action admission and
+  execution-profile selection. Compare that with deriving schemas directly from descriptors.
 - Check input and output fidelity: field names, presence, `oneof`, defaults, ProtoJSON encoding,
   validation constraints, pagination and which resources the caller can see. Record what needs an
   explicit override to preserve an existing tool contract.
