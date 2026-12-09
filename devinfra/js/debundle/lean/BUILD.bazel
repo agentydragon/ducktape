@@ -930,7 +930,10 @@ lean_library(
     name = "corejs_runtime_ecmascript_array_concat",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/Concat.lean"],
     module_system = True,
-    deps = [":corejs_runtime_object_access"],
+    deps = [
+        ":corejs_runtime_ecmascript_array_construction",
+        ":corejs_runtime_object_access",
+    ],
 )
 
 lean_library(

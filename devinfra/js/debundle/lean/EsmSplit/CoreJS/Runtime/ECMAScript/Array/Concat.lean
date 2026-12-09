@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Construction
 public import EsmSplit.CoreJS.Runtime.Object.Access
 
 @[expose] public section
