@@ -380,6 +380,7 @@ rules:
       - layerdrbdresources
       - layerdrbdvolumedefinitions
       - layerdrbdvolumes
+      - layerresourceids
       - layerstoragevolumes
       - nodeconnections
       - nodestorpool

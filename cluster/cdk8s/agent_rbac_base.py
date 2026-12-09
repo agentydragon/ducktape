@@ -177,6 +177,12 @@ def _add_cluster_roles(chart: Chart) -> None:
     # can be separated from "no room left in the thin pool" and from "layer device missing" --
     # which a NodePublishVolume stat failure cannot answer by itself.
     #
+    # ``layer_resource_id`` is the only cross-reference between the layer kinds and the
+    # registrations. The table that owns it, ``layerresourceids``, also names the layer kind,
+    # the parent layer, the layer suffix, the node and the suspended flag, so without it the DRBD
+    # and storage-layer records cannot be tied back to a PVC and the read set stops short of the
+    # per-node device state a failed mount usually needs.
+    #
     # Excluded on purpose: authtokens, s3remotes, ebsremotes and linstorremotes mirror
     # credentials; keyvaluestore and propscontainers hold arbitrary controller properties;
     # layerluksvolumes carries a Secret reference. Resource names that repeat core names (nodes,
@@ -186,6 +192,7 @@ def _add_cluster_roles(chart: Chart) -> None:
         "layerdrbdresources",
         "layerdrbdvolumedefinitions",
         "layerdrbdvolumes",
+        "layerresourceids",
         "layerstoragevolumes",
         "nodeconnections",
         "nodestorpool",
