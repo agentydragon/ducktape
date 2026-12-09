@@ -19,15 +19,18 @@ const (
 	ActionGetEnvironment    = "get"
 	ActionResumeEnvironment = "resume"
 
-	ActionCreateSession = "create"
-	ActionSubmitInput   = "submit_input"
-	ActionObserveInput  = "observe_input"
-	ActionGetSession    = "get"
-	ActionReadTurns     = "read_turns"
-	ActionCancelInput   = "cancel_input"
-	ActionInterruptTurn = "interrupt_turn"
-	ActionChangeModel   = "change_model"
-	ActionChangeEffort  = "change_reasoning_effort"
+	ActionCreateSession     = "create"
+	ActionSubmitInput       = "submit_input"
+	ActionObserveInput      = "observe_input"
+	ActionGetSession        = "get"
+	ActionDispatcherSession = "get_session"
+	ActionListSessions      = "list_sessions"
+	ActionGetDispatch       = "get_dispatch"
+	ActionReadTurns         = "read_turns"
+	ActionCancelInput       = "cancel_input"
+	ActionInterruptTurn     = "interrupt_turn"
+	ActionChangeModel       = "change_model"
+	ActionChangeEffort      = "change_reasoning_effort"
 )
 
 // Harness is a named protobuf Harness enum value, as JSON Schema exposes it to a tool caller.
@@ -109,6 +112,19 @@ type GetSessionArgs struct {
 	SessionID uuid.UUID `json:"session_id"`
 }
 
+type DispatcherSessionArgs struct {
+	SessionID string `json:"session_id" jsonschema:"minLength=1"`
+}
+
+type GetDispatchArgs struct {
+	CommandID string `json:"command_id" jsonschema:"minLength=1"`
+}
+
+type ListSessionsArgs struct {
+	Limit     uint32 `json:"limit,omitempty" jsonschema:"maximum=100" jsonschema_description:"Page size; zero or omission selects the Dispatcher default of 50."`
+	PageToken string `json:"page_token,omitempty" jsonschema_description:"Opaque next_page_token from the previous Dispatcher page."`
+}
+
 type ReadTurnsArgs struct {
 	SessionID  uuid.UUID `json:"session_id"`
 	Count      int       `json:"count" jsonschema:"minimum=1,maximum=100"`
@@ -145,6 +161,9 @@ type Inputs struct {
 	SubmitInput       catalog.Input[SubmitInputArgs]
 	ObserveInput      catalog.Input[ObserveInputArgs]
 	GetSession        catalog.Input[GetSessionArgs]
+	DispatcherSession catalog.Input[DispatcherSessionArgs]
+	ListSessions      catalog.Input[ListSessionsArgs]
+	GetDispatch       catalog.Input[GetDispatchArgs]
 	ReadTurns         catalog.Input[ReadTurnsArgs]
 	CancelInput       catalog.Input[CancelInputArgs]
 	InterruptTurn     catalog.Input[InterruptTurnArgs]
@@ -189,6 +208,22 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 	if inputs.GetSession, err = newInput[GetSessionArgs](patternBudget, ActionGetSession,
 		"Read the retained Session and History snapshot for a Session you are authorized to inspect. Supply its Session UUID. Dispatcher and History independently enforce the selected authority, and each reports its own observed, not-observed, unavailable or partial result. A not-found source may indicate that the Session is absent or outside its visibility. Use `sessions__read_turns` for paginated compact turns.",
 		"Get session", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
+		return Inputs{}, err
+	}
+	readOnly := &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}
+	if inputs.DispatcherSession, err = newInput[DispatcherSessionArgs](patternBudget, ActionDispatcherSession,
+		"Read the Session Dispatcher's status record by Session ID under the selected authority. The result wraps the Dispatcher Session, including its placement and materialization status. Not found can mean absent or outside the selected Identity's scope.",
+		"Get Dispatcher Session", readOnly); err != nil {
+		return Inputs{}, err
+	}
+	if inputs.GetDispatch, err = newInput[GetDispatchArgs](patternBudget, ActionGetDispatch,
+		"Recover the Session Dispatcher's receipt for a command ID, including its current delivery state. Use the original command ID after an uncertain submission. Not found can mean absent or outside the selected Identity's scope.",
+		"Get Session dispatch", readOnly); err != nil {
+		return Inputs{}, err
+	}
+	if inputs.ListSessions, err = newInput[ListSessionsArgs](patternBudget, ActionListSessions,
+		"List one page of Session Dispatcher records visible to the selected authority. Records include waiting and failed Sessions. Continue with next_page_token as page_token under the same authority. History has a separate retained inventory.",
+		"List Dispatcher Sessions", readOnly); err != nil {
 		return Inputs{}, err
 	}
 	if inputs.ReadTurns, err = newInput[ReadTurnsArgs](patternBudget, ActionReadTurns,
@@ -240,14 +275,17 @@ func (inputs Inputs) EnvironmentActions() map[string]catalog.ActionDefinition {
 
 func (inputs Inputs) SessionActions() map[string]catalog.ActionDefinition {
 	return map[string]catalog.ActionDefinition{
-		inputs.CreateSession.Name(): inputs.CreateSession.Definition(),
-		inputs.SubmitInput.Name():   inputs.SubmitInput.Definition(),
-		inputs.ObserveInput.Name():  inputs.ObserveInput.Definition(),
-		inputs.GetSession.Name():    inputs.GetSession.Definition(),
-		inputs.ReadTurns.Name():     inputs.ReadTurns.Definition(),
-		inputs.CancelInput.Name():   inputs.CancelInput.Definition(),
-		inputs.InterruptTurn.Name(): inputs.InterruptTurn.Definition(),
-		inputs.ChangeModel.Name():   inputs.ChangeModel.Definition(),
-		inputs.ChangeEffort.Name():  inputs.ChangeEffort.Definition(),
+		inputs.CreateSession.Name():     inputs.CreateSession.Definition(),
+		inputs.SubmitInput.Name():       inputs.SubmitInput.Definition(),
+		inputs.ObserveInput.Name():      inputs.ObserveInput.Definition(),
+		inputs.GetSession.Name():        inputs.GetSession.Definition(),
+		inputs.DispatcherSession.Name(): inputs.DispatcherSession.Definition(),
+		inputs.ListSessions.Name():      inputs.ListSessions.Definition(),
+		inputs.GetDispatch.Name():       inputs.GetDispatch.Definition(),
+		inputs.ReadTurns.Name():         inputs.ReadTurns.Definition(),
+		inputs.CancelInput.Name():       inputs.CancelInput.Definition(),
+		inputs.InterruptTurn.Name():     inputs.InterruptTurn.Definition(),
+		inputs.ChangeModel.Name():       inputs.ChangeModel.Definition(),
+		inputs.ChangeEffort.Name():      inputs.ChangeEffort.Definition(),
 	}
 }

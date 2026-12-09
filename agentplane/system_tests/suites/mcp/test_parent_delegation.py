@@ -35,6 +35,9 @@ from agentplane.testing.scripted_model import ModelRequest, ScriptedModel, Shell
 pytest_plugins = ("agentplane.system_tests.deployment.pytest_plugin", "agentplane.system_tests.app_fixtures")
 
 _SESSION_ACTIONS = {
+    "get_session",
+    "list_sessions",
+    "get_dispatch",
     "create",
     "submit_input",
     "observe_input",
