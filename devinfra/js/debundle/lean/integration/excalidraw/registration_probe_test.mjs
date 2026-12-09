@@ -91,6 +91,19 @@ const customSpecies = run(body("", "") + "const source = [1]; source.constructor
 assert.equal(customSpecies.status, 0, customSpecies.stderr);
 assert.equal(JSON.parse(customSpecies.stdout).ending, "unsupported Array.slice receiver or species");
 
+const substringSource =
+  body("", "") +
+  `
+const text = "a\u{1f600}z";
+if (text.substring(3, 1) !== "\u{1f600}") throw 1;
+if (text.substring(1, 2).charCodeAt(0) !== 0xd83d) throw 2;
+if (text.substring(2, Infinity).charCodeAt(0) !== 0xde00) throw 3;
+`;
+native(substringSource);
+const substring = run(substringSource);
+assert.equal(substring.status, 0, substring.stderr);
+assert.equal(JSON.parse(substring.stdout).ending, "normal", substring.stdout);
+
 for (const padding of ["", "\n\n// 🚲\n"]) {
   const source = padding + body("", "");
   const [[stack, debugId]] = Object.entries(native(source));

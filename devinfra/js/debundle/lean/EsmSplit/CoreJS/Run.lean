@@ -613,6 +613,7 @@ def main (args : List String) : IO UInt32 := do
   match args with
   | ["--host-names"] =>
     let ownStringNames (o : Obj) := strings (o.props.filterMap fun (k, _) => k.string?)
+    let paths := qualifiedMembers fun owner key => s!"{owner}.{key}"
     IO.println
         (Json.mkObj
             [("prototypes",
@@ -634,8 +635,8 @@ def main (args : List String) : IO UInt32 := do
                     ("String.prototype", strings stringProtoNames),
                     ("Number.prototype", strings numberProtoNames),
                     ("Boolean.prototype", strings booleanProtoNames)]),
-              ("methods", strings (qualified worldMethodNames)),
-              ("functions", strings (hostFunctions ++ qualified hostNamespaces)),
+              ("methods", strings (paths worldMethodNames)),
+              ("functions", strings (hostFunctions ++ paths hostNamespaces)),
               ("globals", strings (hostFunctions ++ hostNamespaces.map (·.1)).eraseDups)]).compress
     pure 0
   | ["--footprints", programFile, footprintsFile] =>
