@@ -54,7 +54,7 @@ def main : IO Unit := do
   | .ok .. => pure ()
   | _ => throw (IO.userError "Web Storage lost the hand-authored initial value")
   match runProgram (world initial) [] 1000 (.single [.expr (getItem sessionArea key)]) with
-  | .unknown (.model "Storage call requires an explicit initial area") _ => pure ()
+  | .unknown (.world "Storage call requires an explicit initial area") _ => pure ()
   | _ => throw (IO.userError "Web Storage treated an unspecified area as empty")
 
 end
