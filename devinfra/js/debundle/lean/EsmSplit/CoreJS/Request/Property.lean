@@ -625,6 +625,7 @@ private theorem reachFrame_readObjectToString {r R cells A} (away : Away r R A)
   split
   · apply (reachFrame_getObj away (intrinsic _)).bind
     intro _ _
+    dsimp only
     split
     · exact reachFrame_pure r R cells A value safe
     · exact reachFrame_unknown r R cells A _ _
