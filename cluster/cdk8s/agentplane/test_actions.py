@@ -389,6 +389,8 @@ def test_orchestration_caller_profiles_generate_delegated_peers(scratch_app: App
 
     settings = config_map_yaml(chart.to_json(), f"{actions.NAME}-settings", "settings.yaml")
     group = settings["action_groups"][actions.ORCHESTRATION_GROUP]
+    assert "configured caller_identity profiles" in group["description"]
+    assert "selected profile where offered" in group["executor"]["description"]
     assert group["actions"]["launch_sandbox"]["allowed_profiles"] == ["broker"]
     assert group["actions"]["get_session"]["allowed_profiles"] == ["broker", "caller"]
     assert group["actions"]["list_sessions"]["allowed_profiles"] == ["broker", "caller"]

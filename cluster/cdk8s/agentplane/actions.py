@@ -156,17 +156,26 @@ def _session_delegation_groups(props: SessionDelegationProps, *, service_profile
 
 
 def _orchestration_group(env: Environment, props: OrchestrationProps) -> ActionGroup:
+    profiled = bool(props.action_profiles)
     return ActionGroup(
         title="Orchestration",
         description=(
             "Launch Session Sandboxes and drive their Sessions. A launch creates its acting Identity and grants through "
-            "the Action Service's PolicyService authority; caller_identity profiles are available only for the "
+            "the Action Service's PolicyService authority; configured caller_identity profiles are available only for "
             "Session operations that their owning services authorize. A launch grants its caller what it names on the "
             "new Sandbox."
+            if profiled
+            else "Launch Session Sandboxes and drive their Sessions. A launch waits for the operator and grants its "
+            "caller what it names on the new Sandbox."
         ),
         executor=OrchestrationExecutorBinding(
             kind="orchestration_v1",
-            description="Run under the selected execution profile after each request's Decision.",
+            description=(
+                "Run with Action Service authority by default, or the selected profile where offered, after each "
+                "request's Decision."
+                if profiled
+                else "Run by this service, on each request's Decision, with its own authority."
+            ),
             namespace=env.namespace,
             presets=dict(props.presets),
         ),
