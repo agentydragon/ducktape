@@ -16,6 +16,8 @@ def ofPath (path : String) : String := "%" ++ path ++ "%"
 @[match_pattern] abbrev array : String := "%Array%"
 @[match_pattern] abbrev arrayIsArray : String := "%Array.isArray%"
 @[match_pattern] abbrev arrayPrototypeSlice : String := "%Array.prototype.slice%"
+@[match_pattern] abbrev arrayPrototypeJoin : String := "%Array.prototype.join%"
+@[match_pattern] abbrev arrayPrototypeReverse : String := "%Array.prototype.reverse%"
 @[match_pattern] abbrev regExp : String := "%RegExp%"
 @[match_pattern] abbrev function : String := "%Function%"
 @[match_pattern] abbrev object : String := "%Object%"
@@ -31,8 +33,13 @@ def ofPath (path : String) : String := "%" ++ path ++ "%"
 @[match_pattern] abbrev mapIteratorPrototypeNext : String := "%MapIteratorPrototype.next%"
 @[match_pattern] abbrev mapPrototypeValues : String := "%Map.prototype.values%"
 
-def prototypeMethod (owner key : String) : String :=
-  if owner == "Array.prototype" && key == "slice" then arrayPrototypeSlice else s!"{owner}.{key}"
+def prototypeMethod : String → String → String
+  | "Array.prototype" => fun
+    | "slice" => arrayPrototypeSlice
+    | "join" => arrayPrototypeJoin
+    | "reverse" => arrayPrototypeReverse
+    | key => s!"Array.prototype.{key}"
+  | owner => fun key => s!"{owner}.{key}"
 
 end CoreJS.IntrinsicName
 

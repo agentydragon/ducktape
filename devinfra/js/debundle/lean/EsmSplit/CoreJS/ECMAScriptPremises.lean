@@ -31,7 +31,8 @@ def ecmascript : HostPremises := Id.run do
   return {
     typeofBindings := types ["BigInt"]
     typeofIdentities := types (mapIteratorFunctions ++ ["Proxy", "%Error%", "%Promise%",
-      "Array.prototype.at", IntrinsicName.arrayPrototypeSlice, "%Math.clz32%", "%Object.is%", "%Object.assign%",
+      "Array.prototype.at", IntrinsicName.arrayPrototypeSlice, IntrinsicName.arrayPrototypeReverse, IntrinsicName.arrayPrototypeJoin,
+      "%Math.clz32%", "%Object.is%", "%Object.assign%",
       "Error.isError", "Error.prototype.toString"] ++ typedArrays.map IntrinsicName.ofPath)
     refs := bindings ecmascriptBindings ++ intrinsicMethods "Symbol" ["for"] ++
       intrinsicMethods "Object" ["assign", "create", "defineProperties", "defineProperty", "is", "getOwnPropertyDescriptor",
