@@ -31,7 +31,7 @@ def ecmascript : HostPremises := Id.run do
   let types := fun (names : List String) => names.map fun n => (n, TypeofTag.function.text)
   return {
     typeofBindings := types ["BigInt"]
-    typeofIdentities := types (mapIteratorFunctions ++ ["Proxy", Error.identity, Promise.identity,
+    typeofIdentities := types (mapIteratorFunctions ++ ["Proxy",
       Promise.resolve, Promise.reject, Promise.prototypeThen,
       Promise.prototypeCatch,
       "Array.prototype.at", IntrinsicName.arrayPrototypeSlice, IntrinsicName.arrayPrototypeReverse, IntrinsicName.arrayPrototypeJoin,
