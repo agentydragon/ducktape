@@ -128,6 +128,20 @@ const decimal = run(decimalPattern);
 assert.equal(decimal.status, 0, decimal.stderr);
 assert.equal(JSON.parse(decimal.stdout).ending, "normal", decimal.stdout);
 
+const numberConstants =
+  body("", "") +
+  `
+if (Number.EPSILON !== 2.220446049250313e-16 ||
+    Number.MAX_SAFE_INTEGER !== 9007199254740991 || Number.MIN_SAFE_INTEGER !== -9007199254740991 ||
+    Number.MAX_VALUE !== 1.7976931348623157e308 || Number.MIN_VALUE !== 5e-324 ||
+    Number.NaN === Number.NaN || Number.POSITIVE_INFINITY !== Infinity ||
+    Number.NEGATIVE_INFINITY !== -Infinity) throw 1;
+`;
+native(numberConstants);
+const constants = run(numberConstants);
+assert.equal(constants.status, 0, constants.stderr);
+assert.equal(JSON.parse(constants.stdout).ending, "normal", constants.stdout);
+
 const substringSource =
   body("", "") +
   `

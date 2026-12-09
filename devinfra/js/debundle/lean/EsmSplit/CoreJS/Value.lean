@@ -2567,11 +2567,20 @@ def symbolMember (k : String) : M W Val :=
       else unknown s!"ambient {sym.description} has an unsupported identity"
   | none => unknown "a property of host value %Symbol%"
 
-/-- Data properties of an intrinsic that ECMAScript defines as non-writable and
-non-configurable, so every conforming engine reads the same value without
-effects: [Math.PI](https://tc39.es/ecma262/#sec-math.pi) is the Number value for π. -/
+/-- Non-writable, non-configurable intrinsic data properties defined by
+ECMAScript. Their values are fixed once the intrinsic identity is known. -/
 def intrinsicConstant? (owner key : String) : Option HostValue :=
-  if owner == IntrinsicName.math && key == "PI" then some (.number 0x400921fb54442d18) else none
+  match owner, key with
+  | IntrinsicName.math, "PI" => some (.number 0x400921fb54442d18)
+  | "Number", "EPSILON" => some (.number 0x3cb0000000000000)
+  | "Number", "MAX_SAFE_INTEGER" => some (.number 0x433fffffffffffff)
+  | "Number", "MIN_SAFE_INTEGER" => some (.number 0xc33fffffffffffff)
+  | "Number", "MAX_VALUE" => some (.number 0x7fefffffffffffff)
+  | "Number", "MIN_VALUE" => some (.number 0x0000000000000001)
+  | "Number", "NaN" => some (.number Num.nan.toBits)
+  | "Number", "NEGATIVE_INFINITY" => some (.number 0xfff0000000000000)
+  | "Number", "POSITIVE_INFINITY" => some (.number 0x7ff0000000000000)
+  | _, _ => none
 
 /-- Check that a method observation still agrees with the modeled
 Function.prototype after any heap writes. -/
