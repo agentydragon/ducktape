@@ -666,6 +666,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_array_flat",
         "//devinfra/js/debundle/lean:corejs_array_includes",
         "//devinfra/js/debundle/lean:corejs_array_push",
+        "//devinfra/js/debundle/lean:corejs_array_sequence",
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_message_channels",
         "//devinfra/js/debundle/lean:corejs_object_assign",

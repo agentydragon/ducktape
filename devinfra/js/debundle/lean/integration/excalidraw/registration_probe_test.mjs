@@ -38,6 +38,29 @@ for (const padding of ["", "\n\n// 🚲\n"]) {
   assert.equal(report.completedSourceUnits, 1);
   assert.equal(report.ending, "normal");
 }
+
+const arraySequence =
+  body("", "") +
+  `
+const retained = {};
+const values = [1, retained, 3, 4];
+if (values.reverse() !== values || values[0] !== 4 || values[1] !== 3 || values[2] !== retained || values[3] !== 1) throw 1;
+const words = ["a", , null, true, 9];
+if (words.join("|") !== "a|||true|9" || words.join() !== "a,,,true,9" || [].join("+") !== "") throw 2;
+const reads = [];
+const indexed = [1, 2];
+Object.defineProperty(indexed, "0", { get() { reads.push("first"); return "a"; } });
+Object.defineProperty(indexed, "1", { get() { reads.push("second"); return "b"; } });
+if (indexed.join("") !== "ab" || reads[0] !== "first" || reads[1] !== "second") throw 3;
+`;
+native(arraySequence);
+const sequenced = run(arraySequence);
+assert.equal(sequenced.status, 0, sequenced.stderr);
+assert.equal(JSON.parse(sequenced.stdout).ending, "normal", sequenced.stdout);
+
+const sparseReverse = run(body("", "") + "const values = [1, , , 4]; values.reverse();");
+assert.equal(sparseReverse.status, 0, sparseReverse.stderr);
+assert.equal(JSON.parse(sparseReverse.stdout).ending, "Array.reverse requires present paired indices");
 // The page's feature guard selects the registry; a symbol key and its spelling
 // address separate properties. Exercise both the global and the read binding.
 const symbols =

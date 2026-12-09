@@ -849,7 +849,7 @@ def arrayProtoMethods : List String :=
     "toSpliced", "with", "toLocaleString", "toString"]
 
 def hostMembers (owner : String) (names : List String) : List (PropertyKey × Property) :=
-  names.map fun k => (.str k, .data (.host s!"{owner}.{k}") true false true)
+  names.map fun k => (.str k, .data (.host (IntrinsicName.prototypeMethod owner k)) true false true)
 
 /-- A writable, non-enumerable, configurable property initialized with this intrinsic identity,
 for example [Array.prototype.constructor](https://tc39.es/ecma262/#sec-array.prototype.constructor). -/

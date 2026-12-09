@@ -15,6 +15,8 @@ def ofPath (path : String) : String := "%" ++ path ++ "%"
 @[match_pattern] abbrev symbolKeyFor : String := "%Symbol.keyFor%"
 @[match_pattern] abbrev array : String := "%Array%"
 @[match_pattern] abbrev arrayIsArray : String := "%Array.isArray%"
+@[match_pattern] abbrev arrayPrototypeJoin : String := "%Array.prototype.join%"
+@[match_pattern] abbrev arrayPrototypeReverse : String := "%Array.prototype.reverse%"
 @[match_pattern] abbrev regExp : String := "%RegExp%"
 @[match_pattern] abbrev function : String := "%Function%"
 @[match_pattern] abbrev object : String := "%Object%"
@@ -25,6 +27,13 @@ def ofPath (path : String) : String := "%" ++ path ++ "%"
 @[match_pattern] abbrev objectGetOwnPropertySymbols : String := "%Object.getOwnPropertySymbols%"
 @[match_pattern] abbrev throwTypeError : String := "%ThrowTypeError%"
 @[match_pattern] abbrev math : String := "%Math%"
+
+def prototypeMethod : String → String → String
+  | "Array.prototype" => fun
+    | "join" => arrayPrototypeJoin
+    | "reverse" => arrayPrototypeReverse
+    | key => s!"Array.prototype.{key}"
+  | owner => fun key => s!"{owner}.{key}"
 
 end CoreJS.IntrinsicName
 

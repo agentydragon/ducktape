@@ -889,6 +889,13 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_array_sequence",
+    srcs = ["EsmSplit/CoreJS/ArraySequence.lean"],
+    module_system = True,
+    deps = [":corejs_value"],
+)
+
+lean_library(
     name = "corejs_array_flat",
     srcs = ["EsmSplit/CoreJS/ArrayFlat.lean"],
     module_system = True,
