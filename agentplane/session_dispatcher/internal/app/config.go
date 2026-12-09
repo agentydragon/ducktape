@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"slices"
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/configfile"
@@ -15,7 +14,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 )
 
 const (
@@ -41,17 +39,16 @@ type config struct {
 	// EnvironmentServiceTarget is the EnvironmentService target, or a template naming {namespace}, dialed with
 	// gateway_tls. It supplies the Sandbox inventory, the uncached reads behind authorization and cleanup, and
 	// automatic wake.
-	EnvironmentServiceTarget        string                        `mapstructure:"environment_service_target"`
-	DispatcherServiceCallers        []string                      `mapstructure:"dispatcher_service_callers"`
-	DispatcherActionsServiceMethods []string                      `mapstructure:"dispatcher_actions_service_methods"`
-	DispatcherServiceDelegation     *auth.ServiceDelegationConfig `mapstructure:"dispatcher_service_delegation"`
-	QueueCap                        int                           `mapstructure:"max_queued_per_session"`
-	WatchLeaseSeconds               int                           `mapstructure:"dispatcher_watch_lease_seconds"`
-	MailboxMessageBodyBytes         int                           `mapstructure:"mailbox_message_body_limit_bytes"`
-	MailboxMessagesPerSender        int                           `mapstructure:"unacknowledged_mailbox_messages_per_sender"`
-	MailboxNoticeQuietSeconds       float64                       `mapstructure:"mailbox_notice_quiet_seconds"`
-	MailboxNoticeMaxWaitSeconds     float64                       `mapstructure:"mailbox_notice_max_wait_seconds"`
-	RunnerTimeoutSeconds            int                           `mapstructure:"runner_request_timeout_seconds"`
+	EnvironmentServiceTarget    string                        `mapstructure:"environment_service_target"`
+	DispatcherServiceCallers    []string                      `mapstructure:"dispatcher_service_callers"`
+	DispatcherServiceDelegation *auth.ServiceDelegationConfig `mapstructure:"dispatcher_service_delegation"`
+	QueueCap                    int                           `mapstructure:"max_queued_per_session"`
+	WatchLeaseSeconds           int                           `mapstructure:"dispatcher_watch_lease_seconds"`
+	MailboxMessageBodyBytes     int                           `mapstructure:"mailbox_message_body_limit_bytes"`
+	MailboxMessagesPerSender    int                           `mapstructure:"unacknowledged_mailbox_messages_per_sender"`
+	MailboxNoticeQuietSeconds   float64                       `mapstructure:"mailbox_notice_quiet_seconds"`
+	MailboxNoticeMaxWaitSeconds float64                       `mapstructure:"mailbox_notice_max_wait_seconds"`
+	RunnerTimeoutSeconds        int                           `mapstructure:"runner_request_timeout_seconds"`
 	// IdentityClaims is "enabled" or "disabled". Required. Enabled, the Dispatcher claims the Identity of every open
 	// Session at PolicyService; disabled, it makes no claim call.
 	IdentityClaims string `mapstructure:"identity_claims"`
@@ -93,16 +90,6 @@ func loadConfig() (config, error) {
 func (c *config) validate() error {
 	if err := auth.ValidateServiceCallers(c.DispatcherServiceCallers); err != nil {
 		return fmt.Errorf("dispatcher_service_callers: %w", err)
-	}
-	for i, method := range c.DispatcherActionsServiceMethods {
-		switch method {
-		case dispatcherpb.SessionDispatcher_ChangeModel_FullMethodName, dispatcherpb.SessionDispatcher_ChangeReasoningEffort_FullMethodName:
-		default:
-			return fmt.Errorf("dispatcher_actions_service_methods rejects %q", method)
-		}
-		if slices.Contains(c.DispatcherActionsServiceMethods[:i], method) {
-			return fmt.Errorf("dispatcher_actions_service_methods repeats %q", method)
-		}
 	}
 	if d := c.DispatcherServiceDelegation; d != nil {
 		if err := d.Validate(); err != nil {

@@ -21,7 +21,7 @@ from agentplane.net.peertls.config import (
 )
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium, node_scheduling
-from cluster.cdk8s.agentplane import central_sampler, database, egress, policy_controller, workload_tls
+from cluster.cdk8s.agentplane import actions, central_sampler, database, egress, policy_controller, workload_tls
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
 from cluster.cdk8s.config_format import yaml_config
@@ -119,7 +119,13 @@ class HistoryService(Construct):
             self, env, container=workload.container, name=NAME, uri=HISTORY_SERVICE_URI
         )
         settings = Settings(
-            reader_service_callers=frozenset((ACTIONS_URI, APP_URI)),
+            reader_service_callers=frozenset({APP_URI})
+            | (
+                {ACTIONS_URI}
+                if env.actions.orchestration_v1 is not None
+                or "session_service_history" in actions.service_profile_peers(env)
+                else set()
+            ),
             service_delegation=service_delegation,
             policy_service=PolicyServicePeer(
                 target=policy_controller.tls_service(env.namespace).authority,

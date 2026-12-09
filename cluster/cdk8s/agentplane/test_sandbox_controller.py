@@ -254,7 +254,8 @@ def test_action_service_profile_grants_read_only_environment_authority() -> None
         env.actions,
         execution_profiles={"operator": ExecutionProfile(mode="action_service", description="Use service authority")},
         session_delegation=replace(
-            env.actions.session_delegation, session_action_profiles={"change_model": frozenset({"operator"})}
+            env.actions.session_delegation,
+            action_profiles_by_group={"sessions": {"change_model": frozenset({"operator"})}},
         ),
     )
     authority = sandbox_controller.environment_service_authority(

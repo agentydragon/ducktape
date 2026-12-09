@@ -31,15 +31,12 @@ The database URL comes from the explicit runtime Secret input
 
 `dispatcher_service_callers` grants exact service SPIFFE IDs the component Dispatcher role.
 These callers have their own typed principal and attribution; no account UID or Pod is fabricated.
-`dispatcher_actions_service_methods` grants the direct Actions SVID component authority on each
-listed `ChangeModel` or `ChangeReasoningEffort` RPC. Deployments with only Session delegation grant
-these RPCs individually for Actions that accept an `action_service` execution profile.
 `dispatcher_service_delegation` independently grants exact certificate actors and exact Dispatcher
 RPCs typed Identity delegation. It requires Action provenance and a fresh effective Identity UID.
 Delegated actors never inherit the direct component role. Action-attributed rows use their service
 actor's independent wake grant while keeping the effective Identity in attribution. Direct services
 require a separate service wake grant.
-Service caller and delegation grants default empty and are configured only after receiver image pins.
+Both allowlists default empty and are configured only after receiver image pins.
 
 Additive migration 19 retains service actor, optional effective Identity and Action correlation in
 separate service attribution columns. Service wake attempts use their own budget table keyed by SPIFFE ID, never

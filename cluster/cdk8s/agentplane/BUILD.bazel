@@ -230,6 +230,7 @@ py_library(
     name = "history_service",
     srcs = ["history_service.py"],
     deps = [
+        ":actions",
         ":central_sampler",
         ":database",
         ":egress",

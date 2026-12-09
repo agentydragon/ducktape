@@ -815,9 +815,11 @@ def environment(*, identity_catalog: bool) -> Environment:
                         }
                     ),
                 },
-                session_action_profiles={
-                    action: frozenset({_CALLER_IDENTITY_PROFILE, _ACTION_SERVICE_PROFILE})
-                    for action in ("change_model", "change_reasoning_effort")
+                action_profiles_by_group={
+                    "sessions": {
+                        action: frozenset({_CALLER_IDENTITY_PROFILE, _ACTION_SERVICE_PROFILE})
+                        for action in ("change_model", "change_reasoning_effort")
+                    }
                 },
             ),
         ),

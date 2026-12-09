@@ -535,6 +535,7 @@ flowchart TD
     SESSION_TOOL_SURFACE_CONVERGENCE_DESIGN[Decision recorded; remaining interface review open]
     SESSION_TOOL_SURFACE_CONSOLIDATION[Blocked: retire orchestration_v1 onto the backend APIs]
     SESSION_TOOL_SURFACE_CONVERGENCE_DESIGN --> SESSION_TOOL_SURFACE_CONSOLIDATION
+    ACTION_SERVICE_RPC_SCOPING[Maybe later: limit direct Actions service authority by RPC]
     ACTION_PROTO_CONTRACT_DESIGN[Later design: deriving RPC-backed Actions and MCP tools from protobuf]
     ENVIRONMENT_SHARED_IDENTITY[Blocked: environments sharing an Identity]
     ENVIRONMENT_TEMPLATE_CATALOGUE_DESIGN[Later decision: catalogue ownership and publication]
@@ -788,6 +789,14 @@ production caller depending on the retired group. Split implementation into inde
 PRs after the design is selected. This node records the requested consolidation, not authorization
 to delete unique operations or change authority before review.
 
+### `ACTION_SERVICE_RPC_SCOPING` — optional per-RPC limits on direct Actions service authority
+
+Environment, Dispatcher and History receivers authorize the Actions workload through their existing
+service roles. Revisit per-RPC grants if a deployment needs to narrow that workload's authority
+within a service. One exposure declaration could describe an RPC-backed Action and generate its
+receiver grant; composite workflows would declare their backend calls. This is optional hardening
+for direct service calls. Caller Identity delegation and profile-aware Action approval are separate.
+
 ### `ACTION_PROTO_CONTRACT_DESIGN` — generating RPC-backed Actions and MCP tools
 
 **Later design decision.** Compare a handwritten adapter with a generated Action, MCP tool and JSON
@@ -797,8 +806,10 @@ agent would discover, a sample call, and its result.
 
 - Trace a method comment and a request field comment into MCP tool and JSON Schema `description`
   fields. Protobuf can carry comments in `FileDescriptorProto.source_code_info` when descriptor sets
-  include source info (`protoc --include_source_info`). Check what the Bazel targets actually retain.
-  Compare build-time extraction with explicit protobuf options where a tool needs different wording.
+  include source info (`protoc --include_source_info`). The [current EnvironmentService descriptor
+  set](https://app.buildbuddy.io/invocation/86572197-4002-4f7b-9113-f485597b5bd1) omits
+  `source_code_info`, including the comment on `ListEnvironmentsRequest.limit`. Compare retaining
+  source info for tool generation with explicit protobuf options where a tool needs different wording.
 - Check input and output fidelity: field names, presence, `oneof`, defaults, ProtoJSON encoding,
   validation constraints, pagination and which resources the caller can see. Record what needs an
   explicit override to preserve an existing tool contract.
