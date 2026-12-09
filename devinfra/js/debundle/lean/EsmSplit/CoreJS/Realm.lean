@@ -2,6 +2,9 @@ module
 
 public import EsmSplit.CoreJS.ObjectModel
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Promise
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Error
+public import EsmSplit.CoreJS.Runtime.Web.Error
+public import EsmSplit.CoreJS.Runtime.Web.DOMException
 
 @[expose] public section
 
@@ -136,20 +139,6 @@ def regexpGetters : List (String × RegExpGetter) :=
 def arrayIteratorProto : Addr :=
   ⟨0, regexpProto.index + 1 + regexpGetters.length⟩
 
-/-- NativeError constructors observed in the startup realm.
-[NativeError object structure](https://tc39.es/ecma262/#sec-nativeerror-object-structure). -/
-inductive NativeErrorKind where
-  | range | type
-  deriving DecidableEq, BEq, Repr
-
-def NativeErrorKind.all : List NativeErrorKind := [.range, .type]
-
-def NativeErrorKind.name : NativeErrorKind → String
-  | .range => "RangeError"
-  | .type => "TypeError"
-
-def NativeErrorKind.identity (k : NativeErrorKind) : String := "%" ++ k.name ++ "%"
-
 /-- Slots reserved after the existing prototype objects. The global object is host-owned. -/
 inductive RealmSlot where
   | errorPrototype
@@ -260,57 +249,6 @@ def regexpGetterObject (name : String) (getter : RegExpGetter) : Obj :=
     props :=
       [("length", .data (.num 0) false false true), ("name", .data (.str label) false false true)] }
 
-def errorPrototypeFor (constructor : Val) : Obj :=
-  { proto := some objectProto,
-    props :=
-      [("constructor", .data constructor true false true),
-        ("name", .data (.str "Error") true false true),
-        ("message", .data (.str "") true false true),
-        ("toString", .data (.host "Error.prototype.toString") true false true)] }
-
-def errorConstructorFor (prototype : Addr) : Obj :=
-  { proto := some functionProto, code := some (.host "%Error%"),
-    props :=
-      [(.str "length", .data (.num 1) false false true), (.str "name", .data (.str "Error") false false true),
-        (.str "prototype", .data (.obj prototype) false false false)] }
-
-/-- The standard own properties of %Error.prototype%. Outside a pinned realm,
-its constructor and `toString` remain opaque host functions. -/
-def errorPrototype : Obj := errorPrototypeFor (.host "%Error%")
-
-/-- The standard own properties of %Error%. Calling or constructing it uses its opaque host function. -/
-def errorConstructorObject : Obj := errorConstructorFor errorProto
-
-/-- Additional own properties in the pinned Chromium realm. -/
-def chromiumErrorConstructorObject : Obj :=
-  let ctor := errorConstructorFor chromiumErrorProto
-  { ctor with props := ctor.props ++ hostMembers "Error" ["captureStackTrace", "isError"] ++
-    [(.str "stackTraceLimit", .data (.num 10) true true true)] }
-
-/-- Web IDL legacy constants, installed in the same order on both DOMException objects. -/
-def domExceptionConstants : List (PropertyKey × Property) :=
-  ["INDEX_SIZE_ERR", "DOMSTRING_SIZE_ERR", "HIERARCHY_REQUEST_ERR", "WRONG_DOCUMENT_ERR",
-    "INVALID_CHARACTER_ERR", "NO_DATA_ALLOWED_ERR", "NO_MODIFICATION_ALLOWED_ERR", "NOT_FOUND_ERR",
-    "NOT_SUPPORTED_ERR", "INUSE_ATTRIBUTE_ERR", "INVALID_STATE_ERR", "SYNTAX_ERR",
-    "INVALID_MODIFICATION_ERR", "NAMESPACE_ERR", "INVALID_ACCESS_ERR", "VALIDATION_ERR",
-    "TYPE_MISMATCH_ERR", "SECURITY_ERR", "NETWORK_ERR", "ABORT_ERR", "URL_MISMATCH_ERR",
-    "QUOTA_EXCEEDED_ERR", "TIMEOUT_ERR", "INVALID_NODE_TYPE_ERR", "DATA_CLONE_ERR"].zipIdx.map
-    fun (key, i) => (.str key, .data (.num (Float.ofNat (i + 1))) false true false)
-
-def domExceptionPrototype : Obj :=
-  let getters := ["code", "name", "message"].map fun key =>
-    (PropertyKey.str key, Property.accessor (.host s!"get DOMException.prototype.{key}") .undef true true)
-  { proto := some chromiumErrorProto,
-    props := getters ++ domExceptionConstants ++
-      [(PropertyKey.str "constructor", .data (.obj domExceptionConstructor) true false true), stringTag "DOMException"] }
-
-def domExceptionConstructorObject : Obj :=
-  { proto := some functionProto, code := some (.host "%DOMException%"),
-    props :=
-      [(PropertyKey.str "length", Property.data (.num 0) false false true),
-        (.str "name", .data (.str "DOMException") false false true),
-        (.str "prototype", .data (.obj domExceptionProto) false false false)] ++ domExceptionConstants }
-
 /-- An intrinsic collection prototype (ECMA-262 § 24.1.3, 24.2.4, 24.3.3, 24.4.3).
 Every method is a host value; `size` has no setter. `Map.prototype[@@iterator]`
 is `entries`, and `Set.prototype.keys` and `[@@iterator]` are `values`. -/
@@ -367,21 +305,19 @@ def realmSlotObject : RealmSlot → Obj
   | .mapIteratorPrototype =>
     { proto := some iteratorProto,
       props := [intrinsicLink "next" ⟨IntrinsicName.mapIteratorPrototypeNext⟩, stringTag "Map Iterator"] }
-  | .errorPrototype => errorPrototype
-  | .errorConstructor => errorConstructorObject
+  | .errorPrototype => errorPrototypeFor objectProto (.host Error.identity)
+  | .errorConstructor => errorConstructorFor functionProto errorProto
   | .globalObject => { proto := none, props := [] }
   | .promisePrototype => Promise.prototype objectProto
   | .collectionPrototype k => collectionPrototype k
-  | .chromiumErrorPrototype => errorPrototypeFor (.obj chromiumErrorConstructor)
-  | .chromiumErrorConstructor => chromiumErrorConstructorObject
+  | .chromiumErrorPrototype => errorPrototypeFor objectProto (.obj chromiumErrorConstructor)
+  | .chromiumErrorConstructor => chromiumErrorConstructorObjectFor functionProto chromiumErrorProto
   | .nativeErrorPrototype kind =>
-    { proto := some chromiumErrorProto, props := [constructorLink (nativeErrorConstructor kind),
-      ("name", .data (.str kind.name) true false true), ("message", .data (.str "") true false true)] }
+    nativeErrorPrototypeFor chromiumErrorProto (nativeErrorConstructor kind) kind
   | .nativeErrorConstructor kind =>
-    { proto := some chromiumErrorConstructor, code := some (.host kind.identity),
-      props := nativeFunctionProperties kind.name 1 ++ [fixedProperty "prototype" (.obj (nativeErrorProto kind))] }
-  | .domExceptionPrototype => domExceptionPrototype
-  | .domExceptionConstructor => domExceptionConstructorObject
+    nativeErrorConstructorFor chromiumErrorConstructor (nativeErrorProto kind) kind
+  | .domExceptionPrototype => domExceptionPrototypeFor chromiumErrorProto domExceptionConstructor
+  | .domExceptionConstructor => domExceptionConstructorObjectFor functionProto domExceptionProto
   | .integerViewBase => integerViewBaseObject
   | .integerViewBaseConstructor =>
     { proto := some functionProto, code := some (.host "%TypedArray%"),

@@ -65,7 +65,7 @@ private def talk (location : String) (msg : Told) (s : ProbeState)
       | .threw v => answer (.throw v) s
       | _ => answer (.unknown "reentrant stack operation") s
   match msg with
-  | .host "%Error%" target [] true =>
+  | .host Error.identity target [] true =>
     if (handle? target).isNone || handle? target != handle? s.ctor || s.captured.isSome then
       return (.unknown "unsupported Error new target or second capture", s)
     return ask (.prim .getOwnPropertyDescriptor [target, key "stackTraceLimit"]) .limitDescriptor s

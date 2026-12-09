@@ -18,7 +18,7 @@ def typedArrays := IntegerViewKind.all.map IntegerViewKind.name
 and host promises select from the same binding-to-value mapping. -/
 def ecmascriptBindings : List (String × String) :=
   [("Object", IntrinsicName.object), ("Array", IntrinsicName.array), ("RegExp", IntrinsicName.regExp),
-   ("Symbol", IntrinsicName.symbol), ("Math", IntrinsicName.math), ("Error", "%Error%"), ("Promise", CoreJS.Promise.identity)] ++
+   ("Symbol", IntrinsicName.symbol), ("Math", IntrinsicName.math), ("Error", Error.identity), ("Promise", CoreJS.Promise.identity)] ++
   CollectionKind.all.map (fun k => (k.global, k.identity)) ++
   sameNames ["Date", "String", "Number", "Proxy", "parseFloat", "parseInt", "encodeURIComponent"] ++
   typedArrays.map (fun name => (name, IntrinsicName.ofPath name))
@@ -30,7 +30,7 @@ def ecmascript : HostPremises := Id.run do
   let types := fun (names : List String) => names.map fun n => (n, TypeofTag.function.text)
   return {
     typeofBindings := types ["BigInt"]
-    typeofIdentities := types (mapIteratorFunctions ++ ["Proxy", "%Error%", CoreJS.Promise.identity,
+    typeofIdentities := types (mapIteratorFunctions ++ ["Proxy", Error.identity, CoreJS.Promise.identity,
       "Array.prototype.at", IntrinsicName.arrayPrototypeSlice, IntrinsicName.arrayPrototypeReverse, IntrinsicName.arrayPrototypeJoin,
       "%Math.abs%", "%Math.clz32%", "%Math.floor%", "%Object.is%", "%Object.assign%", IntrinsicName.objectSetPrototypeOf,
       "Error.isError", "Error.prototype.toString"] ++ typedArrays.map IntrinsicName.ofPath)

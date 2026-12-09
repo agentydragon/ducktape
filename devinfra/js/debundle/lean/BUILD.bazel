@@ -2169,12 +2169,36 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_runtime_ecmascript_error",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Error.lean"],
+    module_system = True,
+    deps = [":corejs_object_model"],
+)
+
+lean_library(
+    name = "corejs_runtime_web_error",
+    srcs = ["EsmSplit/CoreJS/Runtime/Web/Error.lean"],
+    module_system = True,
+    deps = [":corejs_runtime_ecmascript_error"],
+)
+
+lean_library(
+    name = "corejs_runtime_web_dom_exception",
+    srcs = ["EsmSplit/CoreJS/Runtime/Web/DOMException.lean"],
+    module_system = True,
+    deps = [":corejs_runtime_ecmascript_error"],
+)
+
+lean_library(
     name = "corejs_realm",
     srcs = ["EsmSplit/CoreJS/Realm.lean"],
     module_system = True,
     deps = [
         ":corejs_object_model",
         ":corejs_runtime_ecmascript_promise",
+        ":corejs_runtime_ecmascript_error",
+        ":corejs_runtime_web_error",
+        ":corejs_runtime_web_dom_exception",
     ],
 )
 
