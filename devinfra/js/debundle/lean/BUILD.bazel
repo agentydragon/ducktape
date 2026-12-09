@@ -2386,6 +2386,23 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_runtime_ecmascript_object_define_properties",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Object/DefineProperties.lean"],
+    module_system = True,
+    deps = [":corejs_runtime_object_access"],
+)
+
+lean_library(
+    name = "corejs_runtime_object_access",
+    srcs = ["EsmSplit/CoreJS/Runtime/Object/Access.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_runtime_host_properties",
+        ":corejs_runtime_object_properties",
+    ],
+)
+
+lean_library(
     name = "corejs_runtime",
     srcs = ["EsmSplit/CoreJS/Runtime.lean"],
     module_system = True,
@@ -2393,11 +2410,13 @@ lean_library(
         ":corejs_number",
         ":corejs_realm",
         ":corejs_runtime_ecmascript_array_construction",
+        ":corejs_runtime_ecmascript_object_define_properties",
         ":corejs_runtime_ecmascript_object_integrity",
         ":corejs_runtime_ecmascript_object_reflection",
         ":corejs_runtime_ecmascript_reg_exp_operations",
         ":corejs_runtime_ecmascript_symbol",
         ":corejs_runtime_host_properties",
+        ":corejs_runtime_object_access",
         ":corejs_runtime_object_for_in",
         ":corejs_runtime_operators",
         ":corejs_state",

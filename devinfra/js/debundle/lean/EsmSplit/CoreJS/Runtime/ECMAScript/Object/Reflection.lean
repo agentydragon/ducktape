@@ -92,29 +92,6 @@ def getOwnPropertyDescriptor (receiver key : Val) : M W Val := do
     let _ ← toKey key
     pure .undef
 
-def definePropertiesKeys (source : Val) : M W (List PropertyKey) :=
-  match source with
-  | .obj _ => ownKeys source
-  | .str text => pure ((List.range text.length).map (fun i => .str (toString i)) ++ [.str "length"])
-  | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => pure []
-  | .undef | .null => throwErr .type "cannot convert undefined or null to object"
-  | .error .. => unknown "engine error properties are inspected"
-  | .host name => unknown s!"host value {name} is inspected"
-
-def definePropertiesOwnProperty (source : Val) (key : PropertyKey) : M W (Option Property) :=
-  match source with
-  | .obj a => readOwnProperty a key
-  | .str text => do
-    match stringOwn text key with
-    | some value =>
-      let value ← lift value
-      pure (some (.data value false (key != .str "length") false))
-    | none => pure none
-  | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => pure none
-  | .undef | .null => throwErr .type "cannot convert undefined or null to object"
-  | .error .. => unknown "engine error properties are inspected"
-  | .host name => unknown s!"host value {name} is inspected"
-
 /-- Copy own descriptions to result entries in the order of the key snapshot. -/
 def ownDescriptorEntries (read : PropertyKey → M W (Option Property)) :
     List PropertyKey → M W (List (PropertyKey × Property))

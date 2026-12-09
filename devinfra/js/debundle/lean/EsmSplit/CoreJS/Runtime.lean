@@ -3,12 +3,14 @@ module
 public import EsmSplit.CoreJS.Number
 public import EsmSplit.CoreJS.Realm
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Construction
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.DefineProperties
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Integrity
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Reflection
 public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Operations
-public import EsmSplit.CoreJS.Runtime.Object.ForIn
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Symbol
 public import EsmSplit.CoreJS.Runtime.Host.Properties
+public import EsmSplit.CoreJS.Runtime.Object.Access
+public import EsmSplit.CoreJS.Runtime.Object.ForIn
 public import EsmSplit.CoreJS.Runtime.Operators
 public import EsmSplit.CoreJS.State
 
@@ -343,59 +345,6 @@ def constructHost (other : M W Val) (name : String) (newTarget : Val) (args : Li
       if target == name then constructEmptyWeakMap iterable else other
     | _, _, _ => other
 
-/-- A member of a primitive prototype, or else what `Object.prototype` has. -/
-abbrev protoPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
-    (call : Val → Val → List Val → m Val) (owner : String) (names : List String) (base : Val) :
-    PropertyKey → m Val
-  | .str k =>
-    if names.contains k then pure (.host (IntrinsicName.prototypeMethod owner k))
-    else getFromWith sync call objectProto base (.str k)
-  | .wellKnownSymbol sym =>
-    if sym == .iterator && owner == "String.prototype" then
-      sync (unknown "String.prototype[Symbol.iterator] is a host method")
-    else getFromWith sync call objectProto base (.wellKnownSymbol sym)
-  | .symbol identity => getFromWith sync call objectProto base (.symbol identity)
-  | .registeredSymbol key => getFromWith sync call objectProto base (.registeredSymbol key)
-
-def protoProp (call : Call W) (owner : String) (names : List String) (base : Val)
-    (key : PropertyKey) : M W Val :=
-  protoPropWith (fun x => x) call owner names base key
-
-/-- `base[key]` in the caller's effect. Only the actual accessor invocation
-can re-enter the evaluator; its result flows out with that effect intact. -/
-abbrev getPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
-    (call : Val → Val → List Val → m Val) (base key : Val) : m Val := do
-  match base with
-  | .undef | .null =>
-    sync (throwErr .type "cannot read properties of undefined or null")
-  | .obj a =>
-    getFromWith sync call a base (← sync (toKey key))
-  | .str s =>
-    let k ← sync (toKey key)
-    match stringOwn s k with
-    | some v =>
-      sync (lift v)
-    | none =>
-      protoPropWith sync call "String.prototype" stringProtoNames base k
-  | .num _ =>
-    protoPropWith sync call "Number.prototype" numberProtoNames base (← sync (toKey key))
-  | .bool _ =>
-    protoPropWith sync call "Boolean.prototype" booleanProtoNames base (← sync (toKey key))
-  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ =>
-    sync (unknown "a property of a symbol primitive")
-  | .error .. =>
-    sync (unknown "a property of an engine error")
-  | .host name =>
-    match ← sync (toKey key) with
-    | .str k =>
-      sync (hostMember name k)
-    | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ =>
-      sync (unknown s!"a symbol property of host value {name}")
-
-/-- State-only instantiation for existing callers. -/
-def getProp (call : Call W) (base key : Val) : M W Val :=
-  getPropWith (fun x => x) call base key
-
 /-- Accept only the comparator form used by the pinned locale selector. Its
 body is pure and always returns a nonzero result, so the engine's measured
 permutation is needed to preserve that engine's behavior. -/
@@ -491,87 +440,6 @@ def sortNumericTuples (receiver comparator : Val) : M W Val := do
   let order := keys.zipIdx.mergeSort (fun (a, _) (b, _) => a <= b)
   let _ ← order.zipIdx.mapM fun ((_, source), destination) => writeArraySortItem receiver snapshot source destination
   pure receiver
-
-/-- `base[key] = v` in strict code. A setter runs with `base` as `this`. -/
-def setProp (call : Call W) (base key v : Val) : M W Unit := do
-  match base with
-  | .undef | .null =>
-    throwErr .type "cannot set properties of undefined or null"
-  | .obj a =>
-    let k ← toKey key
-    let o ← getObj a
-    match o.integerView, integerIndex k with
-    | some view, some index =>
-      let n ← lift (toNumber v)
-      if let some i := index.filter (· < view.length) then
-        discard (writeHostProperty view.backing (toString i) (.num n))
-    | _, _ => setFrom call a base k v
-  | .str s =>
-    let k ← toKey key
-    if (stringOwn s k).isSome then
-      throwErr .type s!"cannot assign to read only property {k}"
-    else
-      unknown "a property is set on a primitive"
-  | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ =>
-    unknown "a property is set on a primitive"
-  | .error .. =>
-    unknown "a property of an engine error"
-  | .host name =>
-    match ← toKey key with
-    | .str key => setHostProperty name key v
-    | _ => unknown s!"a symbol property of host value {name} is written"
-
-/-- `key in base`. -/
-def hasProp (key base : Val) : M W Val := do
-  match base with
-  | .obj a =>
-    pure (.bool (← lookupProp a (← toKey key)).isSome)
-  | .error .. =>
-    unknown "a property of an engine error"
-  | .host name =>
-    match ← toKey key with
-    | .str k => observeHostIn name k
-    | _ => unknown s!"a symbol property of host value {name}"
-  | _ =>
-    throwErr .type "cannot use 'in' to search in a primitive"
-
-/-- `ToPropertyDescriptor`: the fields are read in the specified order, and reading one may run a getter. -/
-def toDesc (call : Call W) (v : Val) : M W Desc := do
-  let a ← requireObj "property description" v
-  let field (k : String) : M W (Option Val) := do
-    if (← lookupProp a k).isSome then
-      some <$> getProp call v (.str k)
-    else
-      pure none
-  let flag (k : String) : M W (Option Bool) := do
-    match ← field k with
-    | some x =>
-      some <$> lift (toBoolean x W.hostObject)
-    | none =>
-      pure none
-  let callable (k : String) : M W (Option Val) := do
-    match ← field k with
-    | some (.host name) =>
-      unknown s!"host value {name} is inspected"
-    | some .undef =>
-      pure (some .undef)
-    | some f =>
-      if isCallable (← getState) f then
-        pure (some f)
-      else
-        throwErr .type s!"{k}ter must be a function"
-    | none =>
-      pure none
-  let enumerable ← flag "enumerable"
-  let configurable ← flag "configurable"
-  let value ← field "value"
-  let writable ← flag "writable"
-  let get ← callable "get"
-  let set ← callable "set"
-  if (get.isSome || set.isSome) && (value.isSome || writable.isSome) then
-    throwErr .type "a property descriptor has both accessors and a value"
-  else
-    pure { value, writable, get, set, enumerable, configurable }
 
 /-- How `console.log` writes a primitive. An object is written by the host. -/
 def logArg : Val → Except Abort String
@@ -690,44 +558,6 @@ def privateSlot (call : Call W) (op : PrivateOp) (table receiver value setter : 
     pure (.bool present.isSome)
   | _, _ =>
     throwErr .type "receiver does not have this private element"
-
-def propertyKeyValue : PropertyKey → Val
-  | .str name => .str name
-  | .wellKnownSymbol sym => .wellKnownSymbol sym
-  | .symbol identity => .symbol identity
-  | .registeredSymbol key => .registeredSymbol key
-
-/-- Collect every enumerable own property descriptor before changing the target.
-The own-key list is a snapshot; each property's enumerability and value are read
-when its key is reached. -/
-def collectDefineProperties (call : Call W) (source : Val) : List PropertyKey → M W (List (PropertyKey × Desc))
-  | [] => pure []
-  | key :: rest => do
-    match ← definePropertiesOwnProperty source key with
-    | some own =>
-      if own.enumerable then do
-        let descriptor ← getProp call source (propertyKeyValue key)
-        let descriptor ← toDesc call descriptor
-        return (key, descriptor) :: (← collectDefineProperties call source rest)
-      else
-        collectDefineProperties call source rest
-    | none => collectDefineProperties call source rest
-
-def defineCollectedProperties (target : Addr) : List (PropertyKey × Desc) → M W Unit
-  | [] => pure ()
-  | (key, descriptor) :: rest => do
-    defineOwn target key descriptor
-    defineCollectedProperties target rest
-
-/-- Object.defineProperties converts the full descriptor map before defining
-any property. A later definition may throw after earlier definitions have stuck. -/
-def objectDefineProperties (call : Call W) (args : List Val) : M W Val := do
-  let target ← requireObj "Object.defineProperties target" (args.getD 0 .undef)
-  let source := args.getD 1 .undef
-  let keys ← definePropertiesKeys source
-  let descriptors ← collectDefineProperties call source keys
-  defineCollectedProperties target descriptors
-  pure (args.getD 0 .undef)
 
 def stringSplitLimit : Val → M W Nat
   | .undef => pure (2 ^ 32 - 1)
