@@ -220,7 +220,8 @@ caller-authored event actors record their verified UID when known.
 
 A `PolicySet` holds typed policies as `action_auto_approve` rules; a `PolicyBinding` joins either
 an Identity or a namespaced ServiceAccount subject to sets by name, optionally until `expiresAt`.
-Both are namespaced Kubernetes objects the service watches in its configured policy namespace.
+PolicyService stores both in PostgreSQL and streams them to the Action Service for its configured
+policy namespace. Crossplane declarations can manage records through PolicyService.
 Every caller is an Identity: workload and MCP Connection bindings name Identities, and a
 ServiceAccount subject admits no caller. The rule parser reads `PolicySet.spec`. A set with a rule that does
 not parse contributes nothing; a set a binding names that is missing or refused does not stop its other sets

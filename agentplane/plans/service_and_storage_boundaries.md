@@ -254,7 +254,7 @@ database names. Sharing the cluster alone does not give two databases a common t
 - [ ] **Environment Runtime and native harnesses.** _Inventoried._ The environment holds Runtime state, per-Session SQLite journals, harness continuation and workspace files on its state and workspace volumes. Which must stay near the process, survive suspension or be removable independently?
 - [ ] **Execution service and VM backends.** _Inventoried._ Runtime exposes process and filesystem operations. Pod executor companions, guest services and Firecracker host/guest helpers have different access to processes and disks. Where should the isolation boundary be for each backend?
 - [ ] **Egress sidecar and relay.** _Discussed._ Pod sidecars, VM launcher relays and the standing `haku-ci-egress` relay present workload credentials and route traffic to central egress. Which pieces need to live beside a workload or outside a guest?
-- [ ] **Kubernetes credentials and grants.** _Decision recorded._ Account requests, grants, role sets and [egress credential definitions](#where-does-an-egress-credential-get-its-value) live in the policy database. Workload credential registrations will move there under PolicyService. Which reconciliation workers should share its process and privileges? [Credential migration](#where-does-workload-registration-end-and-provisioning-begin)
+- [ ] **Kubernetes credentials and grants.** _Decision recorded._ Account requests, grants, role sets, [egress credential definitions](#where-does-an-egress-credential-get-its-value) and workload registrations live in the policy database. Which reconciliation workers should share its process and privileges? [Credential migration](#where-does-workload-registration-end-and-provisioning-begin)
 - [ ] **Agentplane Crossplane provider.** _Decision recorded._ Keep the Git-authored Identity declaration. The provider reconciles through the Identity API and reports status in Kubernetes. Which objects benefit from this optional writer, and which state does Agentplane need when it is absent?
 - [ ] **LLM ingress.** _Decision recorded._ Move inference handling into the central proxy. Which Identities may spend through the gateway is still open. [Decision and cutover](#should-llm-ingress-run-in-the-central-egress-proxy)
 
@@ -484,20 +484,16 @@ targeting the same UID after the runtime disconnects or restarts.
 The runtime reports readiness when it attaches. A request to start or stop compute is optional.
 A locally started process should be able to attach without a Kubernetes object.
 
-**Storage direction agreed, December 2.** Today the Kubernetes `Sandbox` CR is authoritative.
-The durable record that replaces it will live in an Agentplane database, including for Environments
-whose compute runs on Kubernetes. Kubernetes will still own the concrete Pods or VMs and report
-their state. A Crossplane declaration could let GitOps operators manage an Environment through
-the Agentplane API.
+**Storage direction agreed, December 2; implemented.** Sandbox records live in the Environments
+database, including for environments whose compute runs on Kubernetes. Kubernetes owns the concrete
+Pods or VMs and reports their state. A Crossplane declaration could let GitOps operators manage an
+Environment through the Agentplane API.
 
 **Record shape and sequencing decided, December 4.** The operator chose to start with the monolithic
-Environment as it is today and revisit refactoring once it no longer lives in Kubernetes CRs: first
-move to the database, then consider granularity. The database record carries today's Sandbox record
-over as one row. Splitting registration, credential binding, attachment and provisioning intent, as
-the questions below explore, waits until after the move. On December 5 the operator added that
-Environments should "probably" also get Crossplane declarations that write through the
-EnvironmentService API. Before the move, EnvironmentService becomes the
-only component that reads or writes Sandbox records.
+Environment as one record and revisit granularity after the move to the database. Splitting
+registration, credential binding, attachment and provisioning intent remains open. On December 5
+the operator added that Environments should "probably" also get Crossplane declarations that
+write through the EnvironmentService API.
 
 **Templates, December 4 and 5.** The operator decided that "Sandbox templates should move
 into database like sandboxes are going" and that "the move of those templates ... should come with
@@ -512,20 +508,13 @@ need that operation? Similarly, readiness can be learned from a reconnecting run
 attachment facts must a replacement replica remember to avoid routing commands to a stale runtime?
 The answers inform the API, table layout and owning service.
 
-**Before migrating the Sandbox record.** Preserve the existing Environment UID. Dispatcher uses it
-for Session placement and queued work, and History stores it with the Session. Inventory the
-controller owner references on managed Pods, VMs and PVCs before retiring the CR. The controller
-currently seals Sessions and handles workload teardown before releasing its finalizer. A database
-import should first verify that each existing UID and acting Identity binding can be represented
-while the native writer is still authoritative.
-[Dispatcher inventory](https://github.com/agentydragon/ducktape/blob/360b627535a581f8182bde1c9f9a0d362c7825bf/agentplane/session_dispatcher/internal/sandboxinventory/sandbox_kubernetes.go) · [Controller teardown](https://github.com/agentydragon/ducktape/blob/360b627535a581f8182bde1c9f9a0d362c7825bf/agentplane/environments/internal/controller/controller.go) · [PVC ownership](https://github.com/agentydragon/ducktape/blob/360b627535a581f8182bde1c9f9a0d362c7825bf/agentplane/environments/internal/controller/claim.go)
+The Sandbox UID still fences Dispatcher placement and is retained in History. The controller seals
+Sessions and deletes workload resources by UID label before removing the Sandbox row; it does not
+rely on Kubernetes garbage collection. [Environments](../environments/README.md#design-notes)
 
-The Identity deletion rule affects database placement. If an existing Environment must block
-deletion, an Environments-owned table in the policy database could enforce that reference in one
-transaction. Separate databases would need a claim and repair protocol to enforce the same rule.
-If deletion may revoke the binding while the Environment keeps its UID for attribution, the
-reference has a different lifetime. Settle that behavior before choosing the constraint.
-[Identity deletion choices](#what-does-an-identity-reference-mean-after-deletion-and-recreation)
+With Identity claims enabled, Environments registers its Sandbox claims with PolicyService.
+PolicyService refuses Identity deletion while a claim exists, and the owner periodically syncs
+its claims across the database boundary. [Identity claims](../policy_controller/SPEC.md#identity-claims)
 
 Consider two ways the same Environment could become available. In one, Agentplane is asked
 to keep it running; a provisioner creates the Pod or container. In the other, an operator
