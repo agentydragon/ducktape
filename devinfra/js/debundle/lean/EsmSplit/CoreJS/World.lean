@@ -12,6 +12,7 @@ namespace CoreJS
 (`Host.handed`), so the world can name no other object. -/
 inductive WVal where
   | prim (p : Primitive)
+  | wellKnownSymbol (symbol : WellKnownSymbol)
   | handle (k : Nat)
   | error (kind : ErrorKind) (msg : String)
   | host (name : String)

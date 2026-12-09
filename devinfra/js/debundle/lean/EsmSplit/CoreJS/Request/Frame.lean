@@ -227,7 +227,7 @@ theorem reachFrame_fromW (r R cells A) (v : WVal) :
       exact ⟨safeVal_obj.2 (hs.handed a (Array.mem_of_getElem? ha)), hs⟩
     · exact hs
   | error => exact ⟨by simp [SafeVal, Val.nodes], hs⟩
-  | host => exact ⟨by simp [SafeVal, Val.nodes], hs⟩
+  | host | wellKnownSymbol => exact ⟨by simp [SafeVal, Val.nodes], hs⟩
 
 theorem reachFrame_toW (r R cells A) (v : Val) (hv : SafeVal A v) :
     ReachFrame G r R cells A (fun _ => True) (toW v : M W WVal) := by

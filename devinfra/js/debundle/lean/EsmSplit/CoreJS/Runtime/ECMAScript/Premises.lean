@@ -36,6 +36,7 @@ def ecmascript : HostPremises := Id.run do
       Promise.prototypeCatch,
       "Array.prototype.at", IntrinsicName.arrayPrototypeSlice, IntrinsicName.arrayPrototypeReverse, IntrinsicName.arrayPrototypeJoin,
       "%Object.is%", "%Object.assign%", IntrinsicName.objectSetPrototypeOf,
+      "String.prototype.match", "RegExp.prototype[Symbol.match]",
       "Error.isError", "Error.prototype.toString"] ++ typedArrays.map IntrinsicName.ofPath)
     refs := bindings ecmascriptBindings ++ intrinsicMethods "Reflect" ["ownKeys"] ++
       intrinsicMethods "Symbol" ["for"] ++

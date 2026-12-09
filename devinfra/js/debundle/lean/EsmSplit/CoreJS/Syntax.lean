@@ -113,6 +113,7 @@ inductive WellKnownSymbol where
   | iterator
   | asyncIterator
   | replace
+  | matchSymbol
   | toStringTag
   | hasInstance
   | toPrimitive
@@ -123,7 +124,7 @@ inductive WellKnownSymbol where
   deriving DecidableEq, Hashable, Repr
 
 def WellKnownSymbol.all : List WellKnownSymbol :=
-  [.iterator, .asyncIterator, .replace, .toStringTag, .hasInstance, .toPrimitive, .split, .isConcatSpreadable,
+  [.iterator, .asyncIterator, .replace, .matchSymbol, .toStringTag, .hasInstance, .toPrimitive, .split, .isConcatSpreadable,
     .dispose, .asyncDispose]
 
 def WellKnownSymbol.member : WellKnownSymbol → String
@@ -131,6 +132,7 @@ def WellKnownSymbol.member : WellKnownSymbol → String
   | .iterator => "iterator"
   | .asyncIterator => "asyncIterator"
   | .replace => "replace"
+  | .matchSymbol => "match"
   | .toStringTag => "toStringTag"
   | .toPrimitive => "toPrimitive"
   | .split => "split"

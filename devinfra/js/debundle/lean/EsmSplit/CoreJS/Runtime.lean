@@ -1293,6 +1293,7 @@ def toW (v : Val) : M W WVal :=
 /-- The value the world names. -/
 def fromW : WVal → M W Val
   | .prim p => pure p.val
+  | .wellKnownSymbol sym => pure (.wellKnownSymbol sym)
   | .handle k => fun s =>
     match s.world.handed[k]? with
     | some a => .ok (.obj a) s

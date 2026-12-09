@@ -142,6 +142,23 @@ const constants = run(numberConstants);
 assert.equal(constants.status, 0, constants.stderr);
 assert.equal(JSON.parse(constants.stdout).ending, "normal", constants.stdout);
 
+const stringMatch =
+  body("", "") +
+  String.raw`
+const hook = { [Symbol.match](value) { return value === "text" && this === hook; } };
+if ("text".match(hook) !== true) throw 1;
+const input = "🚲;key=sample;tail=other";
+const capture = input.match(/key=([^;]+)/);
+if (capture.length !== 2 || capture[0] !== "key=sample" || capture[1] !== "sample" ||
+    capture.index !== 3 || capture.input !== input || capture.groups !== undefined) throw 2;
+if ("missing".match(/key=([^;]+)/) !== null) throw 3;
+if ("🚲/".match(/\s|\//).index !== 2 || "🚲 ".match(/\s|\//)[0] !== " ") throw 4;
+`;
+native(stringMatch);
+const matched = run(stringMatch);
+assert.equal(matched.status, 0, matched.stderr);
+assert.equal(JSON.parse(matched.stdout).ending, "normal", matched.stdout);
+
 const substringSource =
   body("", "") +
   `
