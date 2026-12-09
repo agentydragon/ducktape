@@ -810,6 +810,16 @@ agent would discover, a sample call, and its result.
   set](https://app.buildbuddy.io/invocation/86572197-4002-4f7b-9113-f485597b5bd1) omits
   `source_code_info`, including the comment on `ListEnvironmentsRequest.limit`. Compare retaining
   source info for tool generation with explicit protobuf options where a tool needs different wording.
+- Compare two boundaries for the worked example. At the Actions boundary, try gRPC → Action and
+  OpenAPI → Action: derive a catalog entry and an executor that calls the backend under the admitted
+  profile. Show how the CLI, Central Sampler and MCP Edge would consume the same Action. At the
+  MCP boundary, consider building or reusing a Go adapter in MCP Edge to present an existing Action
+  as a tool. Identify which Action definitions and executors would still need to exist.
+- Evaluate reuse at each boundary. [`proto_openapi`](../../devinfra/go/proto_openapi.bzl) emits
+  Swagger 2 from annotated proto sources, including comments. [Grocy MCP](../../grocy_mcp/server.py)
+  uses FastMCP’s `OpenAPIProvider` with OpenAPI 3.1. Check version compatibility and distinguish
+  reusable schema conversion from HTTP or gRPC dispatch. Trace both an auto-approved invocation
+  and one waiting for operator approval through each proposed design.
 - Check input and output fidelity: field names, presence, `oneof`, defaults, ProtoJSON encoding,
   validation constraints, pagination and which resources the caller can see. Record what needs an
   explicit override to preserve an existing tool contract.
