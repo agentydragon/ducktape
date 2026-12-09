@@ -1346,12 +1346,14 @@ def integerViewRealmAddr? : Val → Option Addr
   | _ => none
 
 def modeledRealmAddr? (value : Val) : Option Addr :=
-  (integerViewRealmAddr? value).orElse fun _ => errorRealmAddr? value
+  if value == .host IntrinsicName.functionPrototypeToString then some functionToString
+  else (integerViewRealmAddr? value).orElse fun _ => errorRealmAddr? value
 
 /-- Global bindings and host properties can both name the same realm object.
 Raw observations are also used to check host premises and keep their original form. -/
 def readObservedRef (ref : HostRef) : M W Val := do
   let value ← readHostRef ref
+  if value == .host IntrinsicName.functionPrototypeToString then return .obj functionToString
   return (integerViewRealmAddr? value).elim
     (if W.errorRealm.isSome then (errorRealmAddr? value).elim value .obj else value) .obj
 
@@ -1416,6 +1418,18 @@ def readInheritedHostMethod (owner key : String) : M W Val := do
     else unknown s!"cannot verify {owner}.{key} after Function.prototype.{key} changed"
   else pure observed
 
+/-- Resolve the observed inherited method only while the heap still has it. -/
+def readObjectToString : M W Val := do
+  let observed ← readObservedRef (.property IntrinsicName.object "toString")
+  if observed == .obj functionToString then
+    let current := (← getObj functionProto).props.lookup (.str "toString")
+    let intact := current.any fun
+      | .data value .. => value == observed
+      | _ => false
+    if intact then pure observed
+    else unknown "cannot verify Object.toString after Function.prototype.toString changed"
+  else pure observed
+
 /-- Resolve a constructor's observed prototype to its heap object, which
 participates in ordinary prototype reads and writes. -/
 def readIntrinsicPrototype (constructor : String) (prototype : Addr) : M W Val := do
@@ -1439,8 +1453,12 @@ def hostMember (name k : String) : M W Val :=
           readIntrinsicPrototype "Object" objectProto
         else if name == IntrinsicName.array && k == "prototype" then
           readIntrinsicPrototype "Array" arrayProto
+        else if name == IntrinsicName.function && k == "prototype" then
+          readIntrinsicPrototype "Function" functionProto
         else if name == Error.identity && k == "prototype" then
           readIntrinsicPrototype "Error" errorProto
+        else if name == IntrinsicName.object && k == "toString" then
+          readObjectToString
         else if (k == "apply" && (name == "%Object.assign%" || name == "%String.fromCharCode%")) ||
             (k == "bind" && name == IntrinsicName.objectSetPrototypeOf) then
           readInheritedHostMethod name k

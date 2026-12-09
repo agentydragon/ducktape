@@ -149,8 +149,9 @@ private theorem Holds.afterGlobalRead {s t : State w} (h : Holds p s)
   | some pair =>
     obtain ⟨value, state⟩ := pair
     simp only [readObservedRef, M.bind_apply, readHostRef, World.observeRef, observed] at read
-    obtain ⟨_, rfl⟩ := Res.ok.inj read
-    exact ⟨h.live, h.entry, h.roots, h.setBinding, h.native⟩
+    split at read <;> (
+      obtain ⟨_, rfl⟩ := Res.ok.inj read
+      exact ⟨h.live, h.entry, h.roots, h.setBinding, h.native⟩)
 
 private theorem read_own {s : State w} (receiver : evalExpr (n + 1) env e s = .ok (.obj a) s)
     (atObj : s.objAt a = some o) (ordinary : o.proxy = none)

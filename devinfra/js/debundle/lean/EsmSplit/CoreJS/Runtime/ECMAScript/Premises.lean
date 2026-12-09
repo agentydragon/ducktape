@@ -19,7 +19,7 @@ and host promises select from the same binding-to-value mapping. -/
 def ecmascriptBindings : List (String × String) :=
   [("Object", IntrinsicName.object), ("Array", IntrinsicName.array), ("RegExp", IntrinsicName.regExp),
    ("Symbol", IntrinsicName.symbol), ("Math", IntrinsicName.math), ("Reflect", IntrinsicName.reflect),
-   ("Error", Error.identity), ("Promise", Promise.identity)] ++
+   ("Function", IntrinsicName.function), ("Error", Error.identity), ("Promise", Promise.identity)] ++
   CollectionKind.all.map (fun k => (k.global, k.identity)) ++
   sameNames ["Date", "String", "Number", "Proxy", "parseFloat", "parseInt", "encodeURIComponent"] ++
   typedArrays.map (fun name => (name, IntrinsicName.ofPath name))
@@ -44,10 +44,12 @@ def ecmascript : HostPremises := Id.run do
         "getOwnPropertyDescriptors", "getOwnPropertyNames", "getOwnPropertySymbols", "getPrototypeOf",
         "entries", "keys", "setPrototypeOf", "values", "prototype"] ++
       intrinsicMethods "Array" ["isArray", "prototype"] ++
-      intrinsicMethods "Error" ["prototype"] ++ intrinsicMethods "Promise" ["resolve", "reject"] ++
+      intrinsicMethods "Error" ["prototype"] ++ intrinsicMethods "Function" ["prototype"] ++
+      intrinsicMethods "Promise" ["resolve", "reject"] ++
       methods "Symbol" ["replace", "split", "isConcatSpreadable"] ++ methods "Date" ["now"] ++
       intrinsicMethods "Math" ["abs", "clz32", "floor", "log", "max", "min", "random", "round"] ++
-      [(.property IntrinsicName.math "LN2", .number 0x3fe62e42fefa39ef),
+      [(.property IntrinsicName.object "toString", .identity IntrinsicName.functionPrototypeToString),
+       (.property IntrinsicName.math "LN2", .number 0x3fe62e42fefa39ef),
        (.property "String" "fromCharCode", .identity (IntrinsicIdentity.staticMethod "String" "fromCharCode").handle),
        (.property "%String.fromCharCode%" "apply", .identity "Function.prototype.apply"),
        (.property "%Object.assign%" "apply", .identity "Function.prototype.apply"),

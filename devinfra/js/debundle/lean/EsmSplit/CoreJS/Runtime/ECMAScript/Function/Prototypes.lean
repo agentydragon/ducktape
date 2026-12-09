@@ -33,7 +33,12 @@ def functionPrototype : Obj :=
           hostAccessor "Function.prototype" "arguments",
           hostAccessor "Function.prototype" "caller"] ++
         hostMembers "Function.prototype" ["apply", "bind", "call"] ++
-        [intrinsicLink "constructor" .function] ++ hostMembers "Function.prototype" ["toString"] }
+        [intrinsicLink "constructor" .function,
+          (PropertyKey.str "toString", Property.data (.obj functionToString) true false true)] }
+
+def functionToStringObject : Obj :=
+  { proto := some functionProto, code := some (.host IntrinsicName.functionPrototypeToString),
+    props := nativeFunctionProperties "toString" 0 }
 
 /-- Own properties of %AsyncFunction.prototype%. -/
 def asyncFunctionPrototype : Obj :=

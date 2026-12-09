@@ -616,6 +616,21 @@ private theorem reachFrame_readIntrinsicPrototype {r R cells A} (constructor : S
   · exact reachFrame_pure r R cells A _ (safeVal_obj.2 root)
   · exact reachFrame_unknown r R cells A _ _
 
+private theorem reachFrame_readObjectToString {r R cells A} (away : Away r R A)
+    (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) :
+    ReachFrame G r R cells A (SafeVal A) (readObjectToString : M W Val) := by
+  unfold readObjectToString
+  apply (reachFrame_readObservedRef intrinsic _).bind
+  intro value safe
+  split
+  · apply (reachFrame_getObj away (intrinsic _)).bind
+    intro _ _
+    dsimp only
+    split
+    · exact reachFrame_pure r R cells A value safe
+    · exact reachFrame_unknown r R cells A _ _
+  · exact reachFrame_pure r R cells A value safe
+
 private theorem reachFrame_hostMember {r R cells A} (away : Away r R A) (root : A (.obj objectProto)) (arrayRoot : A (.obj arrayProto))
     (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) (name key : String) :
     ReachFrame G r R cells A (SafeVal A) (hostMember name key : M W Val) := by
@@ -632,10 +647,14 @@ private theorem reachFrame_hostMember {r R cells A} (away : Away r R A) (root : 
         · split
           · exact reachFrame_readIntrinsicPrototype "Array" arrayProto arrayRoot
           · split
-            · exact reachFrame_readIntrinsicPrototype "Error" errorProto (intrinsic _)
+            · exact reachFrame_readIntrinsicPrototype "Function" functionProto (intrinsic _)
             · split
-              · exact reachFrame_readInheritedHostMethod away intrinsic name key
-              · exact reachFrame_readObservedRef intrinsic (.property name key)
+              · exact reachFrame_readIntrinsicPrototype "Error" errorProto (intrinsic _)
+              · split
+                · exact reachFrame_readObjectToString away intrinsic
+                · split
+                  · exact reachFrame_readInheritedHostMethod away intrinsic name key
+                  · exact reachFrame_readObservedRef intrinsic (.property name key)
 
 private theorem stringOwn_safe {A s key v} (h : stringOwn s key = some (.ok v)) : SafeVal A v := by
   cases key with
