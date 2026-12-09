@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 import pytest_bazel
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 
 from agentplane.action_service.policies.exact_actions import ExactActions
 from agentplane.action_service.policies.resources import parse_action_rule
@@ -51,8 +51,8 @@ def test_another_readers_rule_is_skipped_and_an_auto_approve_rule_yields_its_pol
 
 
 def test_profile_scope_round_trips_only_under_the_scoped_rule_type() -> None:
-    policy = {"type": "exact_actions", "actions": {"sessions": ["change_model"]}}
-    scoped = {**policy, "executionProfileId": "caller"}
+    policy: dict[str, JsonValue] = {"type": "exact_actions", "actions": {"sessions": ["change_model"]}}
+    scoped: dict[str, JsonValue] = {**policy, "executionProfileId": "caller"}
     parsed = parse_action_rule({"type": "action_auto_approve_profile", "policy": scoped})
     assert parsed is not None
     assert parsed.model_dump(mode="json", by_alias=True) == scoped

@@ -506,7 +506,7 @@ is accepted.
 Identities and maintains the effective Action-rule index. The generated policy view and admission use
 the same missing, refused and resolved-set information; the Action Service does not write PolicyBinding
 status. The Go
-[`policies.Provider`](internal/admission/policies/provider.go) evaluates valid `action_auto_approve` rules at admission;
+[`policies.Provider`](internal/admission/policies/provider.go) evaluates both types of Action auto-approval rule at admission;
 a matching allow records `PolicyEvidence`, including the matched rule and any resolved GitHub
 repository. A set has no deny form: no match leaves the request for a human. The Go
 [`rpc.SubmitActionRequest`](internal/rpc/submit.go) validates arguments and decides before persistence.

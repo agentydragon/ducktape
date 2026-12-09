@@ -218,7 +218,7 @@ caller-authored event actors record their verified UID when known.
 
 ## Action policies
 
-A `PolicySet` holds typed policies as `action_auto_approve` rules; a `PolicyBinding` joins either
+A `PolicySet` holds typed Action auto-approval rules. A `PolicyBinding` joins either
 an Identity or a namespaced ServiceAccount subject to sets by name, optionally until `expiresAt`.
 Both are namespaced Kubernetes objects the service watches in its configured policy namespace.
 Every caller is an Identity: workload and MCP Connection bindings name Identities, and a
@@ -229,7 +229,9 @@ resolved sets and effective rules. These diagnostics come from the same current 
 admission; the Action Service does not persist a readiness condition. It never judges a binding's
 `expiresAt`: the Policy Controller deletes an expired binding.
 
-Five policy kinds exist. `exact_actions` matches a listed Action by name alone; `argument_schema`
+The rule type selects the profile scope. `action_auto_approve` requires an unprofiled request.
+`action_auto_approve_profile` requires an exact `policy.executionProfileId` matching the resolved
+profile. Within that scope, `exact_actions` matches a listed Action by name; `argument_schema`
 also requires the arguments to satisfy a JSON Schema with plain JSON Schema semantics, so
 `properties` alone never implies presence. `github_repository` requires a listed GitHub MCP call to
 target one configured `owner`/`repository`: string `owner`/`repo` arguments compared
@@ -242,12 +244,12 @@ service-call tool, `ha_call_service`, to configured entities and the services co
 the call must name exactly one configured entity, that entity's own domain and one of its
 services, and carry no argument the kind has not reviewed and no `data` that retargets it;
 anything else matches nothing and stays on the human path. This version decides from
-`action_auto_approve` rules only; there is no deny form.
+the two Action auto-approval rule types; there is no deny form.
 
 Policies are evaluated once, at admission, against the objects as the service holds them then:
 the caller's bindings, whose subject is matched from the verified direct caller or the effective
 Identity on a delegated MCP request, and never from an untrusted request field; the existing valid
-sets they name; and the first `action_auto_approve` policy that matches. A match
+sets they name; and the first auto-approval rule that matches. A match
 auto-approves with an Execution. No match leaves the request on the human path. A pattern
 evaluation failure stops the policy chain and leaves the request on the human path, or refuses a
 `decided_only` request before persistence. Until the watch has synced, every caller is human-only.

@@ -18,11 +18,15 @@ provider reconciles.
 
 | Kind            | Spec                                                                                               |
 | --------------- | -------------------------------------------------------------------------------------------------- |
-| `PolicySet`     | `rules`: typed rules; each `action_auto_approve` rule holds one policy                             |
+| `PolicySet`     | `rules`: typed rules; each Action auto-approval rule holds one policy                              |
 | `PolicyBinding` | `subject` (an Identity `name`, or a ServiceAccount `{namespace, name}`), `policySets`, `expiresAt` |
 
 Both are shared with the other rule types' readers ([Policy Controller](../policy_controller/SPEC.md));
-the Action Service reads only the `action_auto_approve` rules.
+the Action Service reads two rule types. `action_auto_approve` matches unprofiled requests.
+`action_auto_approve_profile` matches the exact `policy.executionProfileId` resolved at admission,
+including a sole profile selected implicitly. Both rule types also evaluate the Action and its
+argument or resource constraints. A profile with no matching grant takes the ordinary operator
+approval path. [Example PolicySet rule](../action_service/README.md#execution-profiles)
 
 **Every caller is an Identity.** A workload acts as the Identity its SVID's `WorkloadCredential`
 names, and an MCP Connection as the Identity the operator bound it to, so there is one identity
