@@ -53,7 +53,10 @@ describe("formatResetCreditSummary", () => {
 
   it("shows the difference between the count and a successful partial expiry lookup", () => {
     expect(formatResetCreditSummary(2, [firstExpiry], false, now)).toBe(
-      "2 · next known expiry Jan 1, 15:20 · 1 expiry unknown"
+      "2 · expiry: next known Jan 1, 15:20, 1 unknown"
+    );
+    expect(formatResetCreditSummary(3, [firstExpiry], false, now)).toBe(
+      "3 · expiry: next known Jan 1, 15:20, 2 unknown"
     );
     expect(formatResetCreditSummary(1, [firstExpiry], false, now)).toBe("1 · next expiry Jan 1, 15:20");
     expect(formatResetCreditSummary(2, [], false, now)).toBe("2 · 2 expiries unknown");

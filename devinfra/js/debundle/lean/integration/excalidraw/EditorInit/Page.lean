@@ -210,14 +210,14 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       else Dom.globalTypeof n
     type.map fun t => (.ret (.str t), s)
   hostObject := fun name =>
-    if name == IntrinsicName.arrayPrototypeSlice || BoundFunctions.isIdentity name || ["window", "document", "root", "location", "navigator", "performance", "%Math.clz32%", "%Object%", "%Object.assign%",
+    if HostPremises.mapIteratorFunctions.contains name || name == IntrinsicName.arrayPrototypeSlice || BoundFunctions.isIdentity name || ["window", "document", "root", "location", "navigator", "performance", "%Math.clz32%", "%Object%", "%Object.assign%",
         "%Promise%", "AbortController", "requestAnimationFrame", "Array.prototype.at"].contains name ||
         (CollectionKind.ofIdentity? name).isSome then
       some { identity := name }
     else ((MessageChannels.identity? name).orElse fun _ => Dom.hostObject name).orElse fun _ => HostErrors.identity? name
   hostTypeof := fun n =>
       if BoundFunctions.isIdentity n || n.startsWith "callable proxy " || n == "Error.captureStackTrace" ||
-          (errorRealmConstructor? n).isSome || n == IntrinsicName.arrayPrototypeSlice then some "function"
+          (errorRealmConstructor? n).isSome || HostPremises.mapIteratorFunctions.contains n || n == IntrinsicName.arrayPrototypeSlice then some "function"
       else if n == "root" || n.startsWith "object proxy " ||
           ((MessageChannels.identity? n).isSome || (HostErrors.identity? n).isSome) then some "object"
       else Dom.hostTypeof n
@@ -300,7 +300,7 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       | some observation =>
         (.prim (.replayArraySort observation.property observation.keys observation.order) [receiver, compareFn],
           {s with pending := .forward :: s.pending, arraySortsConsumed := s.arraySortsConsumed + 1})
-      | none => (.unknown "Array.sort has no deployment observation", s)
+      | none => (.prim .sortNumericTuples [receiver, compareFn], {s with pending := .forward :: s.pending})
     | .host "Function.prototype.apply" target [thisArg, arrayLike] false =>
       let hostCallable := fun name =>
         ["%Object.assign%", "%String.fromCharCode%"].contains name ||
@@ -322,6 +322,11 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       | none => (.unknown "unimplemented host function %Object.values%", s)
     | .host "%Object.getOwnPropertyNames%" _ [v@(.handle _)] false =>
       (.keys v, {s with pending := .ownNames :: s.pending})
+    | .host IntrinsicName.mapPrototypeValues receiver _ false =>
+      (.prim .mapValues [receiver], {s with pending := .forward :: s.pending})
+    | .host IntrinsicName.mapIteratorPrototypeNext receiver _ false =>
+      (.prim .mapIteratorNext [receiver], {s with pending := .forward :: s.pending})
+    | .host IntrinsicName.iteratorPrototypeIterator receiver _ false => (.done receiver, s)
     | .host fn self args false =>
       if let some request := BoundFunctions.call? s.boundFunctions fn args then
         (request, {s with pending := .forward :: s.pending})

@@ -84,6 +84,9 @@ export function formatResetCreditSummary(
     .map((expiry) => new Date(expiry))
     .filter((date) => !Number.isNaN(date.getTime()))
     .sort((a, b) => a.getTime() - b.getTime());
+  if (known.length && !details && !expiryLookupFailed && count > known.length) {
+    return `${count} · expiry: next known ${formatDeadline(known[0], now)}, ${count - known.length} unknown`;
+  }
   if (known.length) {
     const shown = details ? known : known.slice(0, 1);
     const complete = !expiryLookupFailed && known.length === count;

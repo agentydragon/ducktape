@@ -169,6 +169,8 @@ def format_reset_credit_summary(
         return "0"
     parts = [str(count)]
     known = sorted(expiries)
+    if known and not details and not expiry_lookup_failed and count > len(known):
+        return f"{count} · expiry: next known {format_deadline(known[0], now, tz)}, {count - len(known)} unknown"
     if known:
         shown = known if details else known[:1]
         complete = not expiry_lookup_failed and len(known) == count
@@ -202,12 +204,25 @@ def format_pace(pace: PaceResult | None) -> str | None:
     return f"{sign}{abs(round(pace.deviation))} pp"
 
 
+def format_exhaustion_duration(pace: PaceResult | None) -> str | None:
+    if (
+        pace is not None
+        and pace.stable
+        and pace.projected_at_reset is not None
+        and pace.projected_at_reset > 100.5
+        and pace.seconds_to_exhaust is not None
+    ):
+        return format_duration(pace.seconds_to_exhaust)
+    return None
+
+
 def format_pace_forecast(pace: PaceResult | None) -> str | None:
     if pace is None or not pace.stable or pace.projected_at_reset is None:
         return None
     projected = pace.projected_at_reset
-    if projected > 100.5 and pace.seconds_to_exhaust is not None:
-        return f"0% left in ~{format_duration(pace.seconds_to_exhaust)}"
+    exhaustion_duration = format_exhaustion_duration(pace)
+    if exhaustion_duration is not None:
+        return f"0% left in ~{exhaustion_duration}"
     if projected < 95:
         return f"with ~{round(100 - projected)}% unused"
     return "on pace"
@@ -238,9 +253,9 @@ def format_burn(burn: BurnStatus, now: datetime, tz: tzinfo | None = None) -> st
     until = format_duration((burn.changes_at - now).total_seconds())
     if burn.in_peak:
         clock = format_local_clock(burn.changes_at, tz)
-        return f"🔥 {format_multiplier(burn.multiplier)} burn until {clock} ({until}) — {burn.applies_to}"
+        return f"🔥 {format_multiplier(burn.multiplier)} burn until {clock} ({until}) · {burn.applies_to}"
     return (
-        f"{format_multiplier(burn.multiplier)} burn — next {format_multiplier(burn.peak_multiplier)} window in {until}"
+        f"{format_multiplier(burn.multiplier)} burn · next {format_multiplier(burn.peak_multiplier)} window in {until}"
     )
 
 

@@ -53,7 +53,7 @@
   z.ai
     burst (5h)    :  15% used  ↻ 3h 30m  with ~50% unused
     weekly (7d)   :  30% used  ↻ 4d 21h  on pace
-    1x burn — next 3x window in 18h
+    1x burn · next 3x window in 18h
   '''
 # ---
 # name: test_renders_shared_fixture[claude_prepaid_balance]
@@ -112,7 +112,7 @@
   z.ai
     5h: 100% used  ↻ 3h 1m   exhausted
     7d:  30% used  ↻ 1d 19h  with ~60% unused
-    1x burn — next 3x window in 18h
+    1x burn · next 3x window in 18h
   '''
 # ---
 # name: test_renders_shared_fixture[extra_disabled_positive]
@@ -135,7 +135,7 @@
   z.ai
     5h:  20% used  ↻ 3h 30m  with ~33% unused
     7d:  25% used  ↻ 5d      with ~12% unused
-    1x burn — next 3x window in 18h
+    1x burn · next 3x window in 18h
   '''
 # ---
 # name: test_renders_shared_fixture[extra_spend_fallback]
@@ -156,11 +156,11 @@
   Codex
     5h:  30% used  ↻ 3h 30m  on pace
     7d:  30% used  ↻ 4d 21h  on pace
-    Banked resets: 2 · next known expiry Sep 20 · 1 expiry unknown
+    Banked resets: 2 · expiry: next known Sep 20, 1 unknown
   
   z.ai
     7d:  40% used  ↻ 4d 21h  0% left in ~3d 3h
-    1x burn — next 3x window in 18h
+    1x burn · next 3x window in 18h
   '''
 # ---
 # name: test_renders_shared_fixture[multi_account_live_shape]
@@ -274,7 +274,7 @@
   Codex
     5h:  36% used  ↻ 2h  with ~40% unused
     7d:  42% used  ↻ 4d  on pace
-    Banked resets: 3 · next known expiry Jan 29, 12:00 · 1 expiry unknown
+    Banked resets: 3 · expiry: next known Jan 29, 12:00, 1 unknown
   
   API balances
   
@@ -355,7 +355,7 @@
   z.ai
     5h:  90% used  ↻ 2h 30m  0% left in ~16m
     7d:  30% used  ↻ 4d 21h  on pace
-    1x burn — next 3x window in 18h
+    1x burn · next 3x window in 18h
   '''
 # ---
 # name: test_renders_shared_fixture[wire_fields]
@@ -369,6 +369,6 @@
   z.ai
     5h:  55% used  ↻ 2h  with ~8% unused
     7d:  40% used  ↻ 5d  0% left in ~3d
-    🔥 3x burn until 10:00 (2h) — GLM-5.3, GLM-5-Turbo
+    🔥 3x burn until 10:00 (2h) · GLM-5.3, GLM-5-Turbo
   '''
 # ---

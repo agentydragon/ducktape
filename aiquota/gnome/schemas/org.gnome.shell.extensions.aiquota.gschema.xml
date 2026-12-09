@@ -6,5 +6,15 @@
       <summary>Show the percentage-point unit in the panel</summary>
       <description>Show pace as +21 pp instead of +21 in the top bar.</description>
     </key>
+    <key name="popup-use-exhaustion-icon" type="b">
+      <default>false</default>
+      <summary>Use an icon for the time until exhaustion</summary>
+      <description>Show 📉 ~2d 17h instead of 0% left in ~2d 17h.</description>
+    </key>
+    <key name="popup-show-reset-in" type="b">
+      <default>true</default>
+      <summary>Show “in” before the reset duration</summary>
+      <description>Show ↻ in 4d 2h instead of ↻ 4d 2h.</description>
+    </key>
   </schema>
 </schemalist>

@@ -51,8 +51,7 @@ def test_default_rows_keep_balances_grants_groups_and_subscription_windows_separ
 
     assert rendered.startswith("Subscriptions\n\nClaude\n  5h:")
     assert "5h:  45% used  ↻ 2h" in rendered
-    assert "Banked resets: 3 · next known expiry Jan 29, 12:00" in rendered
-    assert "Banked resets: 3 · next known expiry Jan 29, 12:00 · 1 expiry unknown" in rendered
+    assert "Banked resets: 3 · expiry: next known Jan 29, 12:00, 1 unknown" in rendered
     assert "\n\nAPI balances\n\nOpenAI API\n  Balance: $60" in rendered
     assert "Grant: $60 remaining · expires Jun 1" in rendered
     assert "Anthropic API · Shared org\n  Balance: $75" in rendered
@@ -246,7 +245,10 @@ def test_reset_credit_summary_is_compact_by_default_and_lists_all_expiries_in_de
     expiries = [datetime(2026, 1, 20, 9, 0, tzinfo=UTC), datetime(2026, 2, 2, 12, 34, tzinfo=UTC)]
 
     assert format_reset_credit_summary(3, expiries, False, _NOW, UTC) == (
-        "3 · next known expiry Jan 20, 09:00 · 1 expiry unknown"
+        "3 · expiry: next known Jan 20, 09:00, 1 unknown"
+    )
+    assert format_reset_credit_summary(4, expiries, False, _NOW, UTC) == (
+        "4 · expiry: next known Jan 20, 09:00, 2 unknown"
     )
     assert format_reset_credit_summary(3, expiries, False, _NOW, UTC, details=True) == (
         "3 · known expiries 2026-01-20 09:00 UTC, 2026-02-02 12:34 UTC · 1 expiry unknown"

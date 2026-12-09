@@ -191,6 +191,7 @@ inductive Prim where
   /-- Replay a host engine's observed order for a guarded string-key comparator.
   Keys are UTF-16 code units in input order; `order` lists the original indices
   in the order returned by that engine. -/
+  | sortNumericTuples
   | replayArraySort (property : String) (keys : List (List Nat)) (order : List Nat)
   /-- Split a primitive string with a string separator. The host establishes
   that the intrinsic String.prototype has no own Symbol.split. -/
@@ -211,6 +212,8 @@ inductive Prim where
   the world to start the load. The model runs no load or reaction job, so the Promise
   stays pending for the rest of the evaluated run. -/
   | dynamicImport (target : String)
+  | mapValues
+  | mapIteratorNext
   /-- A literal request the loader model cannot continue. With no `importer`, a native browser's
   empty import map guarantees rejection independently of the referrer. Both cases stop modeling
   at the call, before promise resolution or reactions. -/

@@ -23,11 +23,14 @@ def ecmascriptBindings : List (String × String) :=
   sameNames ["Date", "String", "Number", "Proxy", "parseFloat", "parseInt", "encodeURIComponent"] ++
   typedArrays.map (fun name => (name, IntrinsicName.ofPath name))
 
+def mapIteratorFunctions : List String :=
+  [IntrinsicName.mapPrototypeValues, IntrinsicName.mapIteratorPrototypeNext, IntrinsicName.iteratorPrototypeIterator]
+
 def ecmascript : HostPremises := Id.run do
   let types := fun (names : List String) => names.map fun n => (n, TypeofTag.function.text)
   return {
     typeofBindings := types ["BigInt"]
-    typeofIdentities := types (["Proxy", "%Error%", "%Promise%",
+    typeofIdentities := types (mapIteratorFunctions ++ ["Proxy", "%Error%", "%Promise%",
       "Array.prototype.at", IntrinsicName.arrayPrototypeSlice, "%Math.clz32%", "%Object.is%", "%Object.assign%",
       "Error.isError", "Error.prototype.toString"] ++ typedArrays.map IntrinsicName.ofPath)
     refs := bindings ecmascriptBindings ++ intrinsicMethods "Symbol" ["for"] ++

@@ -1,10 +1,21 @@
 module
 
 public import EsmSplit.CoreJS.Syntax
+import NativeJs.RegExp
 
 public section
 
 namespace CoreJS
+
+private def sourceSafe : List Char → Bool
+  | [] => true
+  | '\\' :: c :: rest => !(['\n', '\r', Char.ofNat 0x2028, Char.ofNat 0x2029].contains c) && sourceSafe rest
+  | c :: rest => !(['/', '\n', '\r', Char.ofNat 0x2028, Char.ofNat 0x2029].contains c) && sourceSafe rest
+
+/-- Validate construction independently of whether the evaluator can execute a
+match. Restrict to source text whose observable spelling is unchanged. -/
+def validConstructedSource (source flags : String) : Bool :=
+  !source.isEmpty && sourceSafe source.toList && (NativeJs.RegExp.validate source flags).isOk
 
 private def classEndpoint (unit : UInt16) : Bool :=
   let n := unit.toNat
@@ -122,10 +133,27 @@ private def wordPatternAlternatives? (source : String) : Option (List String) :=
   guard (alternatives.all fun s => !s.isEmpty && s.toList.all (fun c => c.toNat < 128 && word c))
   return alternatives
 
-/-- Replace whole ASCII words matched by this restricted pattern. Replacement strings containing
-`$` and non-ASCII input are left unsupported because replacement substitutions and Unicode word
-boundaries are outside this model. -/
-def RegExpData.replaceWords (rx : RegExpData) (text replacement : JSString) : Option JSString := do
+private def literalClassUnits : List Char → Option (List UInt16)
+  | [] => some []
+  | '\\' :: c :: rest => do
+    guard (c == '[' || c == ']')
+    return c.toNat.toUInt16 :: (← literalClassUnits rest)
+  | c :: rest => do
+    guard (c.toNat < 128 && (c.isAlphanum || c == '|' || c == '_'))
+    return c.toNat.toUInt16 :: (← literalClassUnits rest)
+
+private def RegExpData.replaceLiteralClass (rx : RegExpData) (text replacement : JSString) : Option JSString := do
+  guard (rx.flags == "g" && !replacement.units.contains 36)
+  let body ← rx.pattern.dropPrefix? "["
+  let body ← body.toString.dropSuffix? "]"
+  let units ← literalClassUnits body.toString.toList
+  guard (!units.isEmpty)
+  return JSString.ofUnits (text.units.flatMap fun c => if units.contains c then replacement.units else [c])
+
+/-- Replace a supported character class or whole ASCII words. Replacement strings containing
+`$` are left unsupported because replacement substitutions are outside this model. -/
+def RegExpData.replaceLiteral (rx : RegExpData) (text replacement : JSString) : Option JSString := do
+  if let some result := rx.replaceLiteralClass text replacement then return result
   let input ← text.toString?
   let literal ← replacement.toString?
   guard (!literal.contains '$' && input.toList.all (·.toNat < 128))
