@@ -61,7 +61,7 @@ def test_service_profile_settings_require_the_peers_used_by_the_action(
         settings = _policy_service()
         assert isinstance(settings["tls"], dict)
         settings["tls"]["server_uri"] = uri
-        return settings
+        return settings | {"request_timeout_s": 10}
 
     source = _settings_source() | {
         "session_delegation_dispatcher": peer(SESSION_DISPATCHER_URI),
