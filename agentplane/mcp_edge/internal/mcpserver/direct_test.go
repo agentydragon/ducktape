@@ -120,6 +120,71 @@ func TestANameNoGroupOffersAsADirectToolIsAnUnknownTool(t *testing.T) {
 	}
 }
 
+func TestDirectToolListingMatchesTheExactImplicitProfileSelector(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		allowedProfileIDs []string
+		policyProfileID   *string
+		wantListed        bool
+	}{
+		{name: "unprofiled rule matches unprofiled Action", wantListed: true},
+		{name: "profile rule does not match unprofiled Action", policyProfileID: new("service")},
+		{name: "exact profile rule matches sole implicit profile", allowedProfileIDs: []string{"service"}, policyProfileID: new("service"), wantListed: true},
+		{name: "unprofiled rule does not match sole implicit profile", allowedProfileIDs: []string{"service"}},
+		{name: "multiple profiles have no implicit direct selection", allowedProfileIDs: []string{"caller", "service"}, policyProfileID: new("service")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			catalog := proto.Clone(directCatalog).(*pb.ListActionGroupsResponse)
+			catalog.ActionGroups[0].Actions[0].AllowedProfileIds = slices.Clone(tc.allowedProfileIDs)
+			approval := &pb.AutoApprovableAction{Group: "test-mcp", Name: "alpha", ExecutionProfileId: tc.policyProfileID}
+			core := &recordingCore{}
+			session := newHarness(t, core.core(map[string]proto.Message{
+				"ListActionGroups": catalog,
+				"GetActionPolicy":  &pb.GetActionPolicyResponse{ActionPolicy: &pb.CallerActionPolicy{AutoApprovable: []*pb.AutoApprovableAction{approval}}},
+			}, noWatch), Options{MaxWaitSeconds: 30}).connect(t, callerToken)
+			listed, err := session.ListTools(t.Context(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := slices.ContainsFunc(listed.Tools, func(tool *mcp.Tool) bool { return tool.Name == "test-mcp__alpha" })
+			if got != tc.wantListed {
+				t.Errorf("profiled direct tool listed=%t, want %t", got, tc.wantListed)
+			}
+		})
+	}
+}
+
+func TestProfileAndPolicyViewsExposeOnlyTheCurrentContract(t *testing.T) {
+	profile := decoded(t, profileView(&pb.ExecutionProfile{
+		Id: "service", Description: "Use the Action Service identity.",
+		Mode: pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE,
+	}))
+	if len(profile) != 3 || profile["id"] != "service" || profile["mode"] != "action_service" ||
+		profile["description"] != "Use the Action Service identity." {
+		t.Fatalf("execution profile view = %v, want id, mode, and description only", profile)
+	}
+
+	profileID := "service"
+	decoder := &viewDecoder{}
+	rule := decoded(t, decoder.ruleView(&pb.Policy{
+		ExecutionProfileId: &profileID,
+		Kind: &pb.Policy_ExactActions{ExactActions: &pb.ExactActionsPolicy{
+			Actions: []*pb.GroupActions{{Group: "test-mcp", Names: []string{"alpha"}}},
+		}},
+	}))
+	if decoder.err != nil || rule["execution_profile_id"] != "service" {
+		t.Fatalf("profile-specific policy view = %v, decode error %v", rule, decoder.err)
+	}
+	unprofiled := decoded(t, (&viewDecoder{}).ruleView(&pb.Policy{
+		Kind: &pb.Policy_ExactActions{ExactActions: &pb.ExactActionsPolicy{
+			Actions: []*pb.GroupActions{{Group: "test-mcp", Names: []string{"alpha"}}},
+		}},
+	}))
+	if _, ok := unprofiled["execution_profile_id"]; ok {
+		t.Fatalf("unprofiled policy view unexpectedly has a profile selector: %v", unprofiled)
+	}
+}
+
 func TestADirectListingTheCoreFailsStillListsTheGenericTools(t *testing.T) {
 	session := newHarness(t, (&recordingCore{}).core(nil, noWatch), Options{MaxWaitSeconds: 30}).connect(t, callerToken)
 	listed, err := session.ListTools(t.Context(), nil)
@@ -193,7 +258,7 @@ func TestDirectToolCatalogIsCompleteThroughTheSDKClient(t *testing.T) {
 	catalog := &pb.ListActionGroupsResponse{ActionGroups: []*pb.ActionGroup{group}}
 	policy := &pb.GetActionPolicyResponse{ActionPolicy: &pb.CallerActionPolicy{}}
 	for _, name := range group.DirectTools {
-		policy.ActionPolicy.AutoApprovable = append(policy.ActionPolicy.AutoApprovable, &pb.ActionIdentity{Group: group.Key, Name: name})
+		policy.ActionPolicy.AutoApprovable = append(policy.ActionPolicy.AutoApprovable, &pb.AutoApprovableAction{Group: group.Key, Name: name})
 	}
 	recorder := &recordingCore{}
 	session := newHarness(t, recorder.core(map[string]proto.Message{

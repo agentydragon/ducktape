@@ -295,7 +295,8 @@ func (a *commands) submitCommand() *cobra.Command {
 		Short: "Submit an Action request",
 		Long: `Calls ActionService.SubmitActionRequest. --arguments is sent as an object and validated by the service against
 the Action's current schema; read it first with show. --title is one line for the operator (60 characters);
---description adds detail.
+--description adds detail. For a profiled Action, --profile selects an allowed profile ID separately from
+--arguments; a sole allowed profile may be selected implicitly by the service.
 
 Without --key a random idempotency key is generated and written to stderr before submission. A repeated
 key is refused (exit 4), so the key is the handle on a request whose response is lost. Recover
@@ -353,7 +354,7 @@ Without --wait it prints the receipt and exits 0 once the request is recorded, w
 	command.Flags().StringVar(&key, "key", "", "idempotency key; generated and printed on stderr if absent")
 	command.Flags().StringVar(&title, "title", "", "one line saying what the request does, for the operator (required)")
 	command.Flags().StringVar(&description, "description", "", "optional detail the title leaves out")
-	command.Flags().StringVar(&profileID, "profile", "", "execution profile ID for an Action that accepts multiple profiles")
+	command.Flags().StringVar(&profileID, "profile", "", "execution profile ID allowed by the Action")
 	command.Flags().StringVar(&arguments, "arguments", "", "the Action's arguments: JSON object, @FILE or - for stdin")
 	command.Flags().BoolVar(&wait, "wait", false, "then wait for the outcome, as the wait command")
 	command.Flags().StringVar(&until, "until", "terminal", "with --wait: decision or terminal")

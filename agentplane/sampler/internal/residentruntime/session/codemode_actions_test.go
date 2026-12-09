@@ -365,15 +365,15 @@ func TestCodeModeProfiledActionUsesLiveAllowlistAndRecoversSelectedProfile(t *te
 	service.allowedProfileIDs = []string{"caller", "service"}
 	service.profiles = []*pb.ExecutionProfile{
 		{
-			Id: "caller", Title: "Session identity", Description: "Use the Session's Identity for the operation.",
+			Id: "caller", Description: "Use the Session's Identity for the operation.",
 			Mode: pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY,
 		},
 		{
-			Id: "service", Title: "Service authority", Description: "Use the Action Service authority for the operation.",
-			Mode: pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE, RequiresOperatorDecision: true,
+			Id: "service", Description: "Use the Action Service authority for the operation.",
+			Mode: pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE,
 		},
 		{
-			Id: "not-allowed", Title: "Not allowed", Description: "This profile must not appear for this Action.",
+			Id: "not-allowed", Description: "This profile must not appear for this Action.",
 			Mode: pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY,
 		},
 	}
@@ -389,8 +389,8 @@ func TestCodeModeProfiledActionUsesLiveAllowlistAndRecoversSelectedProfile(t *te
 	}
 	definition := oneActionDefinition(t, definitions, "fixture", "echo")
 	for _, text := range []string{
-		"execution_profile_id", "caller", "service", "Use the Session's Identity for the operation.",
-		"Use the Action Service authority for the operation.", "Always requires an operator decision.", "Action policy may approve automatically",
+		"execution_profile_id", "caller (caller_identity)", "service (action_service)", "Use the Session's Identity for the operation.",
+		"Use the Action Service authority for the operation.", "policy without a selector matches only unprofiled submissions",
 	} {
 		if !strings.Contains(definition.Description, text) {
 			t.Errorf("profile-aware tool description missing %q: %s", text, definition.Description)

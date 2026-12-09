@@ -125,18 +125,15 @@ func profiledActionSchema(actionSchema map[string]any, allowedProfileIDs []strin
 
 func profileDescription(allowedProfileIDs []string, profiles map[string]*pb.ExecutionProfile) string {
 	var description strings.Builder
-	description.WriteString("\n\nThis profiled Action takes {arguments, execution_profile_id}. Put the normal Action input inside arguments; choose an allowed profile ID for execution_profile_id. The profile ID is not passed as an Action argument. The Action Service resolves a missing ID when only one profile is allowed and rejects a missing or disallowed choice otherwise.\n\nAllowed execution profiles:")
+	description.WriteString("\n\nThis profiled Action takes {arguments, execution_profile_id}. Put the normal Action input inside arguments; choose an allowed profile ID for execution_profile_id. The profile ID is not passed as an Action argument. The Action Service resolves a missing ID when only one profile is allowed and rejects a missing or disallowed choice otherwise. A policy with an execution_profile_id selector matches only that exact ID; a policy without a selector matches only unprofiled submissions.\n\nAllowed execution profiles:")
 	for _, id := range allowedProfileIDs {
 		profile := profiles[id]
 		if profile == nil {
 			fmt.Fprintf(&description, "\n- %s: profile details are unavailable from the current catalog.", id)
 			continue
 		}
-		operatorDecision := "Action policy may approve automatically; otherwise an operator must approve."
-		if profile.GetRequiresOperatorDecision() {
-			operatorDecision = "Always requires an operator decision."
-		}
-		fmt.Fprintf(&description, "\n- %s (%s): %s Operator decision: %s", profile.GetId(), profile.GetTitle(), profile.GetDescription(), operatorDecision)
+		mode := strings.ToLower(strings.TrimPrefix(profile.GetMode().String(), "EXECUTION_PROFILE_MODE_"))
+		fmt.Fprintf(&description, "\n- %s (%s): %s", profile.GetId(), mode, profile.GetDescription())
 	}
 	return description.String()
 }

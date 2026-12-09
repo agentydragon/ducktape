@@ -88,8 +88,7 @@ func executionProfileLine(profile *action_servicepb.ExecutionProfile) (string, e
 
 func executionProfileDetail(profile *action_servicepb.ExecutionProfile) (string, error) {
 	mode := actionEnumText(profile.GetMode().String(), "EXECUTION_PROFILE_MODE_")
-	return fmt.Sprintf("%s\n%s\nmode: %s\ndescription: %s\noperator decision required: %t",
-		profile.GetId(), profile.GetTitle(), mode, profile.GetDescription(), profile.GetRequiresOperatorDecision()), nil
+	return fmt.Sprintf("%s\nmode: %s\ndescription: %s", profile.GetId(), mode, profile.GetDescription()), nil
 }
 
 func policyText(policy *action_servicepb.CallerActionPolicy) (string, error) {
@@ -112,7 +111,9 @@ func policyText(policy *action_servicepb.CallerActionPolicy) (string, error) {
 		var actions []string
 		var policyType string
 		var groups []*action_servicepb.GroupActions
-		switch value := entry.GetPolicy().GetKind().(type) {
+		var executionProfileID *string
+		policyRule := entry.GetPolicy()
+		switch value := policyRule.GetKind().(type) {
 		case *action_servicepb.Policy_ExactActions:
 			policyType, groups = "exact_actions", value.ExactActions.GetActions()
 		case *action_servicepb.Policy_ArgumentSchema:
@@ -126,12 +127,19 @@ func policyText(policy *action_servicepb.CallerActionPolicy) (string, error) {
 		default:
 			return "", invocation.InvalidResponse("policy entry %q has no policy kind", entry.GetPolicySet())
 		}
+		if policyRule != nil {
+			executionProfileID = policyRule.ExecutionProfileId
+		}
 		for _, group := range groups {
 			for _, name := range group.GetNames() {
 				actions = append(actions, group.GetGroup()+"/"+name)
 			}
 		}
-		lines = append(lines, invocation.Fields(fmt.Sprintf("auto-approve %s#%d", entry.GetPolicySet(), entry.GetIndex()), policyType, strings.Join(actions, ",")))
+		selector := "execution_profile_id: absent (matches unprofiled only)"
+		if executionProfileID != nil {
+			selector = "execution_profile_id: " + *executionProfileID
+		}
+		lines = append(lines, invocation.Fields(fmt.Sprintf("auto-approve %s#%d", entry.GetPolicySet(), entry.GetIndex()), policyType, strings.Join(actions, ","), selector))
 	}
 	return strings.Join(lines, "\n"), nil
 }

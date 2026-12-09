@@ -138,9 +138,11 @@ fallback for this path. Omitted settings preserve the existing tool surface.
 Code-mode discovery reads the Action's current profile allowlist and resolves those IDs through the
 Action Service's live profile catalog. Profiled tools take `{arguments, execution_profile_id}`; the
 normal Action input remains nested in `arguments`, and the selected profile is submission metadata.
-Unprofiled Actions keep their existing raw arguments. Older Action Service catalogs with no allowed
-profile IDs need no profile-list RPC and continue to work. See the [Action tools contract](SPEC.md#action-tools)
-for principal, approval and recovery behavior.
+Profile metadata contains its ID, mode and server-provided description. Approval follows policy
+matching, including an optional exact profile selector; a policy without that selector matches only
+unprofiled submissions. Unprofiled Actions keep their existing raw arguments. Older Action Service
+catalogs with no allowed profile IDs need no profile-list RPC and continue to work. See the
+[Action tools contract](SPEC.md#action-tools) for principal and recovery behavior.
 
 Before configuring this client, deploy and pin the Action Service image that accepts sampler
 Session delegation, then enable its explicit sampler trust setting. Deploy the sampler image before

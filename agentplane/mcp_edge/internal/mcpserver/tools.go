@@ -69,18 +69,16 @@ type schemaValidationView struct {
 }
 
 type executionProfileView struct {
-	ID                       string `json:"id"`
-	Title                    string `json:"title"`
-	Description              string `json:"description"`
-	Mode                     string `json:"mode"`
-	RequiresOperatorDecision bool   `json:"requires_operator_decision"`
+	ID          string `json:"id"`
+	Description string `json:"description"`
+	Mode        string `json:"mode"`
 }
 
 func profileView(profile *pb.ExecutionProfile) executionProfileView {
 	return executionProfileView{
-		ID: profile.GetId(), Title: profile.GetTitle(), Description: profile.GetDescription(),
-		Mode:                     strings.ToLower(strings.TrimPrefix(profile.GetMode().String(), "EXECUTION_PROFILE_MODE_")),
-		RequiresOperatorDecision: profile.GetRequiresOperatorDecision(),
+		ID:          profile.GetId(),
+		Description: profile.GetDescription(),
+		Mode:        strings.ToLower(strings.TrimPrefix(profile.GetMode().String(), "EXECUTION_PROFILE_MODE_")),
 	}
 }
 

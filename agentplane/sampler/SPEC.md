@@ -231,11 +231,12 @@ submits its explicit ID. Unprofiled Actions keep their original raw input shape.
 older pinned Action Service leave profile fields unspecified and have no profile-list RPC; the
 sampler treats an Action with no advertised profile IDs as unprofiled and does not call that RPC.
 
-Profile descriptions tell the model which authority and approval path a choice uses. A
+Profile descriptions give the model the profile's ID, mode, and server-provided description. A
 `caller_identity` profile makes the Session's retained Identity incarnation the effective principal;
-an `action_service` profile uses the Action Service's own service identity. A profile that requires
-an operator decision always takes the human approval path. Otherwise current Action policy may
-approve automatically; without an automatic decision, the request waits for an operator.
+an `action_service` profile uses the Action Service's own service identity. Profile mode does not
+determine the approval result: policy evaluation may include an exact `execution_profile_id`, and a
+policy without that selector matches only unprofiled submissions. If no policy approves a request,
+it waits for an operator decision.
 
 The Go delegate handler submits each invocation under the exact Identity retained with its logical
 Session. Neither JavaScript nor Action arguments supply that effective caller. The sampler
