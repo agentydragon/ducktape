@@ -586,7 +586,7 @@ private theorem reachFrame_readInheritedHostMethod {r R cells A} (away : Away r 
   apply (reachFrame_readObservedRef intrinsic (.property owner key)).bind
   intro value safe
   split
-  · apply (reachFrame_inheritedFunctionMethodIntact away (intrinsic _)).bind
+  · apply (reachFrame_inheritedFunctionMethodIntact away (intrinsic _) key s!"Function.prototype.{key}").bind
     intro intact _
     split
     · exact reachFrame_pure r R cells A value safe
