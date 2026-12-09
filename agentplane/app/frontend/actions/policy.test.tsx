@@ -34,6 +34,7 @@ it("shows the generated effective policy in evaluation order", async () => {
         policySet: "reads",
         index: 1,
         policy: {
+          executionProfileId: "action_service",
           argumentSchema: {
             actions: [{ group: "github", names: ["create_issue"] }],
             argumentSchema: { properties: { owner: { const: "test-owner" } } },
@@ -45,7 +46,26 @@ it("shows the generated effective policy in evaluation order", async () => {
   const container = await renderWithMantine(<ActionPolicySection policy={policy} />);
   expect(container.textContent).toContain("sandbox · reads[1]");
   expect(container.textContent).toContain("github: create_issue");
+  expect(container.textContent).toContain("Execution profile · action_service");
   expect(container.textContent).toContain('"owner"');
+});
+
+it("shows that a policy without a profile selector applies only to unprofiled requests", async () => {
+  const policy = fromJson(CallerActionPolicySchema, {
+    synced: true,
+    autoApproveIf: [
+      {
+        binding: "sandbox",
+        policySet: "reads",
+        index: 1,
+        policy: {
+          exactActions: { actions: [{ group: "github", names: ["create_issue"] }] },
+        },
+      },
+    ],
+  });
+  const container = await renderWithMantine(<ActionPolicySection policy={policy} />);
+  expect(container.textContent).toContain("Unprofiled requests only");
 });
 
 it("distinguishes an empty policy, an unsynced policy, and an unavailable watch", async () => {

@@ -382,7 +382,8 @@ private theorem modifyObj_preserves {r R} (a : Addr) (ha : a.region ≠ r) (f : 
       s.objAt a = some o → o.proto = none → o.integerView = none → o.proxy = none → o.props.lookup key = none →
       (f o).proto = none ∧ (f o).integerView = none ∧ (f o).proxy = none ∧ (f o).props.lookup key = none) :
     (modifyObj a f s).Preserves r R s := by
-  refine ⟨by simp [Array.getElem?_modify, ha], rfl, (fun _ _ => rfl), rfl, (fun _ h => h), ?_, ?_⟩
+  refine ⟨by simp [Array.getElem?_modify, ha], rfl, (fun _ _ => rfl), rfl, (fun _ h => h), ?_, ?_,
+    fun _ h => h, ⟨by simp, rfl⟩⟩
   · intro b outside isSealed
     by_cases same : b = a
     · subst b
@@ -508,7 +509,7 @@ theorem reachFrame_writeObj {r R cells A} (away : Away r R A) (a : Addr) (ha : A
     unfold Obj.withWrite at h
     split at h
     · exact h
-    · simpa only [Obj.nodes] using h
+    · simpa only [Obj.nodes, Obj.internalNodes] using h
 
 theorem reachFrame_ownKeys {r R cells A} (away : Away r R A) (v : Val) (hv : SafeVal A v) :
     ReachFrame G r R cells A (fun _ => True) (ownKeys v : M W (List PropertyKey)) := by

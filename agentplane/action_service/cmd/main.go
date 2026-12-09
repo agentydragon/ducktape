@@ -29,6 +29,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/grpcgate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/informer"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/mcpexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/push"
@@ -152,7 +153,7 @@ func (e executors) Route(action store.ActionIdentity) (worker.Executor, bool) {
 	if !bound {
 		return nil, false
 	}
-	switch _, _, err := e.catalog.Resolve(action.Group, action.Name); {
+	switch _, _, err := e.catalog.ResolveForExecution(action.Group, action.Name); {
 	case errors.Is(err, catalog.ErrUnavailable):
 		return executor, false
 	case err != nil:
@@ -194,7 +195,7 @@ func sandboxExecutors(
 		if err != nil {
 			return nil, err
 		}
-		if err := offer(key, group, executor.Actions()); err != nil {
+		if err := offer(key, group, executor, executor.Actions(), groups); err != nil {
 			return nil, err
 		}
 		byGroup[key] = executor
@@ -202,12 +203,35 @@ func sandboxExecutors(
 	return byGroup, nil
 }
 
-// offer gives a group the Actions its executor declares, so a direct tool the roster lacks is a typo found at startup.
-func offer(key string, group *catalog.Group, actions map[string]catalog.ActionDefinition) error {
-	group.Actions = actions
+type executionProfileSupport interface {
+	SupportsExecutionProfile(action string, mode executionprofile.Mode) bool
+}
+
+// offer gives a group the Actions its executor declares, checks its profile modes, and catches a direct tool the
+// roster lacks at startup.
+func offer(key string, group *catalog.Group, executor worker.Executor, actions map[string]catalog.ActionDefinition, groups *catalog.Catalog) error {
+	offered, err := catalog.ApplyActionProfileOverrides(group, actions)
+	if err != nil {
+		return fmt.Errorf("ActionGroup %s: %w", key, err)
+	}
+	if len(group.ActionProfileOverrides) > 0 {
+		profiled, supportsProfiles := executor.(executionProfileSupport)
+		if !supportsProfiles {
+			return fmt.Errorf("ActionGroup %s configures execution profiles, but its executor does not support them", key)
+		}
+		for name, action := range offered {
+			for _, id := range action.AllowedProfiles {
+				profile, found := groups.Profile(id)
+				if !found || !profiled.SupportsExecutionProfile(name, profile.Mode) {
+					return fmt.Errorf("ActionGroup %s Action %s does not support execution profile %s", key, name, id)
+				}
+			}
+		}
+	}
+	group.Actions = offered
 	var unoffered []string
 	for tool := range group.DirectTools {
-		if _, offered := actions[tool]; !offered {
+		if _, exists := offered[tool]; !exists {
 			unoffered = append(unoffered, tool)
 		}
 	}
@@ -236,7 +260,7 @@ func orchestrationExecutors(
 		if err != nil {
 			return nil, fmt.Errorf("ActionGroup %s: %w", key, err)
 		}
-		if err := offer(key, group, executor.Actions()); err != nil {
+		if err := offer(key, group, executor, executor.Actions(), groups); err != nil {
 			return nil, err
 		}
 		byGroup[key] = executor
@@ -244,13 +268,10 @@ func orchestrationExecutors(
 	return byGroup, nil
 }
 
-// sessionDelegationExecutors builds the exact existing-environment Session operations. Unlike orchestration_v1,
-// these groups do not read or write Kubernetes grants; every backend call carries the Action caller's verified UID.
+// sessionDelegationExecutors builds the existing-environment Actions with their delegated and direct peers.
 func sessionDelegationExecutors(
 	groups *catalog.Catalog,
-	environment environmentpb.EnvironmentServiceClient,
-	dispatcher dispatcherpb.SessionDispatcherClient,
-	history historypb.HistoryServiceClient,
+	delegated, service sessiondelegation.Peers,
 	patternBudget time.Duration,
 ) (map[string]worker.Executor, error) {
 	byGroup := map[string]worker.Executor{}
@@ -258,11 +279,11 @@ func sessionDelegationExecutors(
 		if _, isSessionDelegation := group.Executor.(catalog.SessionDelegationBinding); !isSessionDelegation {
 			continue
 		}
-		executor, err := sessiondelegation.NewExecutor(key, environment, dispatcher, history, patternBudget)
+		executor, err := sessiondelegation.NewExecutorWithProfiles(key, delegated, service, patternBudget)
 		if err != nil {
 			return nil, fmt.Errorf("ActionGroup %s: %w", key, err)
 		}
-		if err := offer(key, group, executor.Actions()); err != nil {
+		if err := offer(key, group, executor, executor.Actions(), groups); err != nil {
 			return nil, err
 		}
 		byGroup[key] = executor
@@ -357,6 +378,8 @@ func actionConnectionDelegation(
 		action_servicepb.ActionService_ListActionGroups_FullMethodName,
 		action_servicepb.ActionService_WatchActionGroups_FullMethodName,
 		action_servicepb.ActionService_GetAction_FullMethodName,
+		action_servicepb.ActionService_ListExecutionProfiles_FullMethodName,
+		action_servicepb.ActionService_GetExecutionProfile_FullMethodName,
 		action_servicepb.ActionService_GetActionPolicy_FullMethodName,
 		action_servicepb.ActionService_WatchActionPolicy_FullMethodName,
 	}
@@ -377,6 +400,8 @@ func actionConnectionDelegation(
 func actionSessionDelegation(identities auth.IdentityUIDReader) (auth.Methods, error) {
 	methods := []string{
 		action_servicepb.ActionService_ListActionGroups_FullMethodName,
+		action_servicepb.ActionService_ListExecutionProfiles_FullMethodName,
+		action_servicepb.ActionService_GetExecutionProfile_FullMethodName,
 		action_servicepb.ActionService_SubmitActionRequest_FullMethodName,
 		action_servicepb.ActionService_ListActionRequests_FullMethodName,
 		action_servicepb.ActionService_GetActionRequest_FullMethodName,
@@ -474,6 +499,31 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		}
 		maps.Copy(byGroup, orchestrators)
 	}
+	profilePeers := sessiondelegation.Peers{Identities: policyClient}
+	if c.serviceProfileRequirements().Environment {
+		conn, err := dial(*c.EnvironmentService)
+		if err != nil {
+			return fmt.Errorf("dial service-principal Environment Service: %w", err)
+		}
+		defer conn.Close()
+		profilePeers.Environment = environmentpb.NewEnvironmentServiceClient(conn)
+	}
+	if c.SessionServiceDispatcher != nil {
+		conn, err := dial(*c.SessionServiceDispatcher)
+		if err != nil {
+			return fmt.Errorf("dial service-principal Session Dispatcher: %w", err)
+		}
+		defer conn.Close()
+		profilePeers.Dispatcher = dispatcherpb.NewSessionDispatcherClient(conn)
+	}
+	if c.SessionServiceHistory != nil {
+		conn, err := dial(*c.SessionServiceHistory)
+		if err != nil {
+			return fmt.Errorf("dial service-principal History Service: %w", err)
+		}
+		defer conn.Close()
+		profilePeers.History = historypb.NewHistoryServiceClient(conn)
+	}
 	// The delegated Dispatcher peer also serves EnvironmentService unless its dedicated SVID peer is configured.
 	// Delegation remains attached to each EnvironmentService call, and dispatcher methods keep this connection.
 	if c.SessionDelegationDispatcher != nil {
@@ -510,13 +560,11 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			return fmt.Errorf("dial delegated History Service: %w", err)
 		}
 		defer historyConn.Close()
-		delegated, err := sessionDelegationExecutors(
-			c.ActionGroups,
-			environmentpb.NewEnvironmentServiceClient(environmentConn),
-			dispatcherpb.NewSessionDispatcherClient(dispatcherConn),
-			historypb.NewHistoryServiceClient(historyConn),
-			c.argumentPatternBudget(),
-		)
+		delegated, err := sessionDelegationExecutors(c.ActionGroups, sessiondelegation.Peers{
+			Environment: environmentpb.NewEnvironmentServiceClient(environmentConn),
+			Dispatcher:  dispatcherpb.NewSessionDispatcherClient(dispatcherConn),
+			History:     historypb.NewHistoryServiceClient(historyConn),
+		}, profilePeers, c.argumentPatternBudget())
 		if err != nil {
 			return err
 		}

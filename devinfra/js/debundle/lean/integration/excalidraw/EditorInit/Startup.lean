@@ -1,7 +1,7 @@
 import EditorInit.Certificate
 import EditorInit.Page
 import EsmSplit.CoreJS.IntrinsicInitializer
-import EsmSplit.CoreJS.MessageChannels
+import EsmSplit.CoreJS.Runtime.Web.MessageChannels
 import EsmSplit.CoreJS.Run
 import Operations.Discover
 import Operations.GraphTrace

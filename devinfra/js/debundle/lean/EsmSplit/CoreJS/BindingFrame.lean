@@ -30,7 +30,8 @@ theorem reachFrame_newCell {r R cells A} (away : Away r R A)
     unfold newCell
     split
     · rename_i bs hb
-      refine ⟨rfl, by simp [hr.1], ?_, rfl, ?_, fun _ _ _ => rfl, fun _ _ _ _ h => h⟩
+      refine ⟨rfl, by simp [hr.1], ?_, rfl, ?_, fun _ _ _ => rfl, fun _ _ _ _ h => h, ?_,
+        ⟨rfl, by simp⟩⟩
       · intro a ha
         rw [cellAt_push hb]
         split
@@ -46,6 +47,14 @@ theorem reachFrame_newCell {r R cells A} (away : Away r R A)
       · intro a ha
         rw [cellAt_push hb]
         split <;> simp_all
+      · intro a ⟨old, found⟩
+        refine ⟨old, ?_⟩
+        rw [cellAt_push hb]
+        split
+        · rename_i fresh
+          subst a
+          simp [State.cellAt, hb] at found
+        · exact found
     · exact Preserves.refl r R s
   · intro s hs hr
     unfold newCell
@@ -426,7 +435,7 @@ theorem reachFrame_enterBlock {r R cells A} (away : Away r R A)
 theorem literalArray_nodes {A : HeapNode → Prop} (root : A (.obj arrayProto)) (vs : List Val)
     (h : ∀ v ∈ vs, SafeVal A v) : ∀ node ∈ (arrayObject vs).nodes, A node := by
   intro node hn
-  simp only [arrayObject, Obj.nodes, List.mem_append, List.mem_flatMap, List.mem_map,
+  simp only [arrayObject, Obj.nodes, Obj.internalNodes, List.nil_append, List.mem_append, List.mem_flatMap, List.mem_map,
     Option.toList_some, List.mem_singleton, Option.toList_none, List.flatMap_nil, List.mem_nil_iff,
     or_false] at hn
   rcases hn with hroot | ⟨p, hmem, hnode⟩
@@ -474,7 +483,7 @@ private theorem strictArguments_nodes {A : HeapNode → Prop} (root : A (.obj ob
     (vs : List Val) (h : ∀ v ∈ vs, SafeVal A v) :
     ∀ node ∈ (strictArgumentsObject vs).nodes, A node := by
   intro node hn
-  simp only [strictArgumentsObject, Obj.nodes, List.mem_append, List.mem_flatMap, List.mem_map,
+  simp only [strictArgumentsObject, Obj.nodes, Obj.internalNodes, List.nil_append, List.mem_append, List.mem_flatMap, List.mem_map,
     Option.toList_some, List.mem_singleton, Option.toList_none, List.flatMap_nil, List.mem_nil_iff,
     or_false] at hn
   rcases hn with hroot | ⟨p, hmem, hnode⟩

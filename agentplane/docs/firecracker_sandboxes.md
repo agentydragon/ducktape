@@ -80,8 +80,8 @@ sequenceDiagram
 ```
 
 Suspend bypasses Runtime `Quiesce`: quiescing seals the Runtime and destroys the processes this
-backend preserves. Both explicit and idle suspension retain the launcher Pod, Sandbox ServiceAccount,
-Pod-bound credentials and Runtime boot identity. The VMM process exits; the small supervisor and
+backend preserves. Both explicit and idle suspension retain the launcher Pod, its bound workload
+credential and Runtime boot identity. The VMM process exits; the small supervisor and
 relay remain resident. Kubernetes retains the Pod resource requests while suspended; this backend
 does not return its scheduling reservation to the cluster. The controller declares stopped only after the supervisor acknowledges the
 checkpoint. Final deletion first resumes the Runtime. The controller discards the pre-suspend
@@ -119,9 +119,10 @@ and durable terminal release, rather than weakening Runtime fencing or retaining
 ## Credentials and network boundaries
 
 The relay presents the Runtime SVID to the central proxy and first-party service listeners.
-Runtime presents the same SVID to History over the relay's CONNECT tunnel. Only the relay mounts
-the destination-scoped Kubernetes API token; no ServiceAccount token is copied into a guest disk
-or RAM snapshot. Workload programs receive the public CA bundle and no private SVID material.
+Runtime presents the same SVID to History over the relay's CONNECT tunnel. Kubernetes API access
+uses a separately granted ServiceAccount credential through proxy impersonation; no ServiceAccount
+token is copied into a guest disk or RAM snapshot. Workload programs receive the public CA bundle
+and no private SVID material.
 
 ```mermaid
 flowchart LR

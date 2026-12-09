@@ -28,6 +28,82 @@ const body = (before, after) => `!(function () {
   host.buildIds = host.buildIds || {};
   host.buildIds[key] = "example";
 })();`;
+
+const liveMapValues =
+  body("", "") +
+  `
+const retained = {};
+const map = new Map([["first", "original"], ["second", "old"]]);
+const values = map.values();
+const next = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(values), "next").value;
+if (typeof next !== "function" || next !== values.next || values[Symbol.iterator]() !== values) throw 1;
+if (values.next().value !== "original") throw 2;
+map.set("second", retained);
+map.set("third", "appended");
+const second = values.next();
+const third = values.next();
+if (second.done || second.value !== retained || third.done || third.value !== "appended") throw 3;
+const last = values.next();
+if (!last.done || last.value !== undefined) throw 4;
+map.set("late", 9);
+if (!values.next().done) throw 5;
+(function () {
+  let sequence = "";
+  for (const value of new Map([[1, "a"], [2, "b"]]).values()) sequence += value;
+  if (sequence !== "ab") throw 6;
+  const lookalike = { next };
+  let badReceiver = false;
+  try { lookalike.next(); } catch { badReceiver = true; }
+  if (!badReceiver) throw 7;
+})();
+`;
+native(liveMapValues);
+const iterated = run(liveMapValues);
+assert.equal(iterated.status, 0, iterated.stderr);
+assert.equal(JSON.parse(iterated.stdout).ending, "normal", iterated.stdout);
+
+const sliced =
+  body("", "") +
+  `
+const retained = {};
+const source = [0, 1, retained, 3];
+delete source[1];
+const full = source.slice();
+const middle = Array.prototype.slice.call(source, -3.8, -1);
+const none = source.slice(Infinity);
+const clamped = source.slice(-Infinity, 1.9);
+if (full === source || full.length !== 4 || 1 in full || full[2] !== retained) throw 1;
+if (middle.length !== 2 || 0 in middle || middle[1] !== retained) throw 2;
+if (none.length !== 0 || clamped.length !== 1 || clamped[0] !== 0 || source.slice(NaN, 2).length !== 2) throw 3;
+const reads = [];
+const inherited = { constructor: undefined, get 1() { reads.push(1); return retained; } };
+const withInherited = [0, , 2];
+Object.setPrototypeOf(withInherited, inherited);
+const result = Array.prototype.slice.call(withInherited, 1);
+if (reads.length !== 1 || reads[0] !== 1 || result[0] !== retained || result[1] !== 2) throw 4;
+`;
+native(sliced);
+const slice = run(sliced);
+assert.equal(slice.status, 0, slice.stderr);
+assert.equal(JSON.parse(slice.stdout).ending, "normal", slice.stdout);
+
+const customSpecies = run(body("", "") + "const source = [1]; source.constructor = {}; source.slice();");
+assert.equal(customSpecies.status, 0, customSpecies.stderr);
+assert.equal(JSON.parse(customSpecies.stdout).ending, "unsupported Array.slice receiver or species");
+
+const substringSource =
+  body("", "") +
+  `
+const text = "a\u{1f600}z";
+if (text.substring(3, 1) !== "\u{1f600}") throw 1;
+if (text.substring(1, 2).charCodeAt(0) !== 0xd83d) throw 2;
+if (text.substring(2, Infinity).charCodeAt(0) !== 0xde00) throw 3;
+`;
+native(substringSource);
+const substring = run(substringSource);
+assert.equal(substring.status, 0, substring.stderr);
+assert.equal(JSON.parse(substring.stdout).ending, "normal", substring.stdout);
+
 for (const padding of ["", "\n\n// 🚲\n"]) {
   const source = padding + body("", "");
   const [[stack, debugId]] = Object.entries(native(source));
@@ -38,6 +114,40 @@ for (const padding of ["", "\n\n// 🚲\n"]) {
   assert.equal(report.completedSourceUnits, 1);
   assert.equal(report.ending, "normal");
 }
+
+const arraySequence =
+  body("", "") +
+  `
+const retained = {};
+const values = [1, retained, 3, 4];
+if (values.reverse() !== values || values[0] !== 4 || values[1] !== 3 || values[2] !== retained || values[3] !== 1) throw 1;
+const words = ["a", , null, true, 9];
+if (words.join("|") !== "a|||true|9" || words.join() !== "a,,,true,9" || [].join("+") !== "") throw 2;
+const reads = [];
+const indexed = [1, 2];
+Object.defineProperty(indexed, "0", { get() { reads.push("first"); return "a"; } });
+Object.defineProperty(indexed, "1", { get() { reads.push("second"); return "b"; } });
+if (indexed.join("") !== "ab" || reads[0] !== "first" || reads[1] !== "second") throw 3;
+`;
+native(arraySequence);
+const sequenced = run(arraySequence);
+assert.equal(sequenced.status, 0, sequenced.stderr);
+assert.equal(JSON.parse(sequenced.stdout).ending, "normal", sequenced.stdout);
+
+const sparseReverse = run(body("", "") + "const values = [1, , , 4]; values.reverse();");
+assert.equal(sparseReverse.status, 0, sparseReverse.stderr);
+assert.equal(JSON.parse(sparseReverse.stdout).ending, "Array.reverse requires present paired indices");
+
+const featureChecks =
+  body("", "") +
+  `
+if (typeof atob !== "function" || typeof btoa !== "function" || typeof WebSocket !== "function") throw 1;
+if (!window.atob || !window.btoa || !window.WebSocket) throw 2;
+if (window.atob !== atob || window.btoa !== btoa || window.WebSocket !== WebSocket) throw 3;
+`;
+const features = run(featureChecks);
+assert.equal(features.status, 0, features.stderr);
+assert.equal(JSON.parse(features.stdout).ending, "normal", features.stdout);
 // The page's feature guard selects the registry; a symbol key and its spelling
 // address separate properties. Exercise both the global and the read binding.
 const symbols =
@@ -72,6 +182,28 @@ native(bigint);
 const bigints = run(bigint);
 assert.equal(bigints.status, 0, bigints.stderr);
 assert.equal(JSON.parse(bigints.stdout).ending, "normal", bigints.stdout);
+
+const sortTuples =
+  body("", "") +
+  `
+const first = [2, "first"];
+const second = [2, "second"];
+const third = [-1, "third"];
+const tuples = [first, second, third];
+if (tuples.sort((a, b) => a[0] - b[0]) !== tuples ||
+    tuples[0] !== third || tuples[1] !== first || tuples[2] !== second) throw 1;
+`;
+native(sortTuples);
+const sort = run(sortTuples);
+assert.equal(sort.status, 0, sort.stderr);
+assert.equal(JSON.parse(sort.stdout).ending, "normal", sort.stdout);
+
+const unsupportedSort = run(body("", "") + "const tuples = [[2], [1]]; tuples.sort((a, b) => a[0] + b[0]);");
+assert.equal(unsupportedSort.status, 0, unsupportedSort.stderr);
+assert.equal(
+  JSON.parse(unsupportedSort.stdout).ending,
+  "Array.sort needs a pure numeric tuple comparator or a deployment observation"
+);
 
 // Template objects are allocated before real source units, even when their
 // tagged literal appears later. They must not supply the capture location.
@@ -154,3 +286,28 @@ native(views);
 const typedArrays = run(views);
 assert.equal(typedArrays.status, 0, typedArrays.stderr);
 assert.equal(JSON.parse(typedArrays.stdout).ending, "normal", typedArrays.stdout);
+
+// NativeError heritage reads the current binding and follows the live heap
+// prototype. A local binding with the same name can supply a different base.
+const errors =
+  body("", "") +
+  `
+const saved = RangeError;
+function derive(base) { return class extends base {}; }
+const Derived = derive(saved);
+if (typeof RangeError !== "function" || typeof TypeError !== "function") throw 1;
+if (RangeError !== window.RangeError || TypeError !== window.TypeError || RangeError === TypeError) throw 2;
+if (Object.getPrototypeOf(saved) !== Error || Object.getPrototypeOf(saved.prototype) !== Error.prototype) throw 3;
+if (Object.getPrototypeOf(Derived) !== saved || Object.getPrototypeOf(Derived.prototype) !== saved.prototype) throw 4;
+if (saved.prototype.constructor !== saved || saved.name !== "RangeError" || saved.length !== 1) throw 5;
+saved.prototype.message = "changed";
+if (Derived.prototype.message !== "changed" || TypeError.prototype.message !== "") throw 6;
+(function (RangeError) {
+  const Other = derive(RangeError);
+  if (Object.getPrototypeOf(Other) !== TypeError || Other.prototype.name !== "TypeError") throw 7;
+})(TypeError);
+`;
+native(errors);
+const heritage = run(errors);
+assert.equal(heritage.status, 0, heritage.stderr);
+assert.equal(JSON.parse(heritage.stdout).ending, "normal", heritage.stdout);

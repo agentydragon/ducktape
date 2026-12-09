@@ -416,11 +416,11 @@ theorem reachFrame_checkArrayIteratorNext {r R cells A} (away : Away r R A)
     | exact reachFrame_pure r R cells A () trivial
     | exact reachFrame_unknown r R cells A _ _
 
-theorem reachFrame_readDenseArrayWith {r R cells A α} (away : Away r R A)
+theorem reachFrame_readDenseArrayWith_result {r R cells A α} (away : Away r R A) {P : α → Prop}
     (root : A (.obj arrayIteratorProto)) (read : Val → M W α) (bound : Nat) (why : String)
-    (framed : ∀ item, SafeVal A item → ReachFrame G r R cells A (fun _ => True) (read item))
+    (framed : ∀ item, SafeVal A item → ReachFrame G r R cells A P (read item))
     (v : Val) (safe : SafeVal A v) :
-    ReachFrame G r R cells A (fun _ => True) (readDenseArrayWith read bound why v) := by
+    ReachFrame G r R cells A (fun values => ∀ value ∈ values, P value) (readDenseArrayWith read bound why v) := by
   cases v <;> simp only [readDenseArrayWith] <;>
     try exact reachFrame_unknown r R cells A _ _
   case obj address =>
@@ -434,11 +434,6 @@ theorem reachFrame_readDenseArrayWith {r R cells A α} (away : Away r R A)
       intro obj ownSafe
       apply (reachFrame_lift (P := fun _ => True) _ (fun _ _ => trivial)).bind
       intro indices _
-      have weaken {m : M W (List α)}
-          (h : ReachFrame G r R cells A (fun values => ∀ value ∈ values, True) m) :
-          ReachFrame G r R cells A (fun _ => True) m := by
-        simpa only [implies_true, forall_const] using h
-      apply weaken
       apply ReachFrame.mapM
       intro index _
       cases found : obj.props.lookup (.str (toString index)) with
@@ -451,6 +446,14 @@ theorem reachFrame_readDenseArrayWith {r R cells A α} (away : Away r R A)
           exact ownSafe node (ownProperty_nodes found (by simpa [Property.nodes] using edge))
         | accessor | named => exact reachFrame_unknown r R cells A _ _
     · exact reachFrame_unknown r R cells A _ _
+
+theorem reachFrame_readDenseArrayWith {r R cells A α} (away : Away r R A)
+    (root : A (.obj arrayIteratorProto)) (read : Val → M W α) (bound : Nat) (why : String)
+    (framed : ∀ item, SafeVal A item → ReachFrame G r R cells A (fun _ => True) (read item))
+    (v : Val) (safe : SafeVal A v) :
+    ReachFrame G r R cells A (fun _ => True) (readDenseArrayWith read bound why v) := by
+  simpa only [implies_true, forall_const] using
+    reachFrame_readDenseArrayWith_result away root read bound why framed v safe
 
 theorem reachFrame_readDenseArray {r R cells A α} (away : Away r R A)
     (root : A (.obj arrayIteratorProto)) (convert : Val → Option α) (bound : Nat)
@@ -954,6 +957,46 @@ theorem reachFrame_replayArraySort {r R cells A} (away : Away r R A) (property :
           reachFrame_writeArraySortItem away (.obj target) receiverSafe snapshot guarded source destination).bind
         intro _ _
         exact reachFrame_pure r R cells A _ receiverSafe
+
+private theorem reachFrame_arrayNumericSortKey {r R cells A} (away : Away r R A)
+    (snapshot : Obj) (nodes : ∀ node ∈ snapshot.nodes, A node) (key : String) (index : Nat) :
+    ReachFrame G r R cells A (fun _ => True) (arrayNumericSortKey snapshot key index : M W Float) := by
+  unfold arrayNumericSortKey
+  split
+  · rename_i address _ _ _ found
+    have ha : A (.obj address) := nodes _ (ownProperty_nodes found (by simp [Property.nodes, Val.nodes]))
+    apply (reachFrame_getObj away ha).bind
+    intro entry _
+    split
+    · exact reachFrame_unknown r R cells A _ _
+    · split
+      · split
+        · exact reachFrame_unknown r R cells A _ _
+        · exact reachFrame_pure r R cells A _ trivial
+      · exact reachFrame_unknown r R cells A _ _
+  · exact reachFrame_unknown r R cells A _ _
+
+theorem reachFrame_sortNumericTuples {r R cells A} (away : Away r R A)
+    (receiver comparator : Val) (receiverSafe : SafeVal A receiver) (comparatorSafe : SafeVal A comparator) :
+    ReachFrame G r R cells A (SafeVal A) (sortNumericTuples receiver comparator : M W Val) := by
+  cases receiver <;> simp only [sortNumericTuples] <;> try exact reachFrame_unknown r R cells A _ _
+  case obj target =>
+    cases comparator <;> simp only <;> try exact reachFrame_unknown r R cells A _ _
+    case obj address =>
+      apply (reachFrame_getObj away (safeVal_obj.1 comparatorSafe)).bind
+      intro obj _
+      apply (reachFrame_lift (P := fun _ => True) (numericTupleComparator obj) (fun _ _ => trivial)).bind
+      intro key _
+      apply (reachFrame_getObj away (safeVal_obj.1 receiverSafe)).bind
+      intro snapshot guarded
+      apply (reachFrame_lift (P := fun _ => True) _ (fun _ _ => trivial)).bind
+      intro indices _
+      apply (ReachFrame.mapM indices fun index _ => reachFrame_arrayNumericSortKey away snapshot guarded key index).bind
+      intro keys _
+      apply (ReachFrame.mapM _ fun ((_, source), destination) _ =>
+        reachFrame_writeArraySortItem away (.obj target) receiverSafe snapshot guarded source destination).bind
+      intro _ _
+      exact reachFrame_pure r R cells A _ receiverSafe
 
 theorem reachFrame_setFrom {r R cells A} (away : Away r R A) (call : Call W)
     (framed :

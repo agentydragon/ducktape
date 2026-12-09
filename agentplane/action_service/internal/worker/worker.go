@@ -257,6 +257,9 @@ func (w *Worker) execute(executions, writes context.Context, lease *Lease) store
 	if executions.Err() != nil {
 		return stopped
 	}
+	if profile := request.ExecutionProfile; profile != nil && !profile.Mode.Known() {
+		return Failed(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "the stored execution profile mode is not supported")
+	}
 	executor, ready := w.executors.Route(request.Action)
 	if executor == nil || !ready {
 		return w.failed(lease, &UnsupportedActionError{Action: request.Action})

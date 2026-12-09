@@ -949,6 +949,15 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
         ownProperties("Error.prototype", errorProto, [["constructor", Error, true, false, true],
             ["name", "Error", true, false, true], ["message", "", true, false, true],
             ["toString", method, true, false, true]]);
+        for (const [name, ctor] of [["TypeError", TypeError], ["RangeError", RangeError]]) {
+            if (window[name] !== ctor) fail(name, "global binding disagrees with window property");
+            prototype(name, ctor, Error, "Error");
+            prototype(name + ".prototype", ctor.prototype, errorProto, "Error.prototype");
+            ownProperties(name, ctor, constructorRows(name, 1, ctor.prototype));
+            ownProperties(name + ".prototype", ctor.prototype, [
+                ["constructor", ctor, true, false, true], ["name", name, true, false, true],
+                ["message", "", true, false, true]]);
+        }
         ownProperties("DOMException", DOMException, [...constructorRows("DOMException", 0, domProto),
             ...domExceptionCodes]);
         ownProperties("DOMException.prototype", domProto, [

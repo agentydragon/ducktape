@@ -162,7 +162,7 @@ flowchart LR
     PLATFORM[first-party service TLS listener]
     SECRET -->|same projected files| RUNTIME
     SECRET -->|same projected files| SIDECAR
-    SIDECAR -->|TLS ClientAuth SVID<br/>Kubernetes bearer as destination context| PROXY
+    SIDECAR -->|TLS ClientAuth SVID| PROXY
     RUNTIME -.->|History TLS over CONNECT| PROXY
     PROXY -->|policy and credential substitution| DEST
     PROXY -.->|opaque TLS tunnel| PLATFORM
@@ -172,8 +172,8 @@ Runner control stays on the Environments proxy's direct mTLS connection; its pri
 not pass through HTTP interception. Separately, the egress sidecar relays runner HTTP(S) traffic to
 the central proxy. With TLS transport and SPIFFE authentication selected, the sidecar presents the
 same per-incarnation Runner certificate to the proxy's TLS-enabled forward listener under
-the Sandbox's WorkloadCredential URI. The Kubernetes destination retains its projected
-bearer, bound to the Sandbox's recorded Pod; first-party services verify the SVID themselves through
+the Sandbox's WorkloadCredential URI. Kubernetes API access uses a policy-granted ServiceAccount
+credential that the proxy realizes by impersonation; first-party services verify the SVID themselves through
 opaque tunnels. The Certificate carries server auth for Runtime control and client auth for this hop.
 
 For the standard runner Pod, the controller mounts one projected Secret, the cluster trust bundle
@@ -183,9 +183,8 @@ Secret from its existing root-only virtiofs mount and each bundle from its own v
 Secret into its own sidecar mount. For Firecracker, the launcher and relay receive the projection;
 the guest Runtime receives the streamed Workload API source, and workload programs cannot read
 either the host projection or the root-only guest socket.
-Kyverno checks the live Sandbox status binding against the VM annotation, current VMI UID and
-credential label before injection. Its admission controller has a namespace-scoped Role granting
-only `get` on Sandboxes for that lookup; it does not read the Secret. A missing accepted credential
+Kyverno checks the VM's accepted-credential annotations against the current VMI UID and credential
+label before injection. It reads the VM and VMI, not the Sandbox record or Secret. A missing accepted credential
 fails mutation, so KubeVirt retries after the binding is recorded instead of admitting a Pod with
 a placeholder Secret name. The sidecar verifies the proxy's fixed SPIFFE identity; the proxy
 checks the Runner client identity against current Sandbox/incarnation state.
@@ -198,8 +197,7 @@ The Rules RPC shares that policy and serving TLS material on the native gRPC por
 workload dials its shared local platform gRPC listener on port 3130. The sidecar opens destination TLS through opaque
 central CONNECT for Rules, Notification, Dispatcher, Action
 and LLM routes; each service verifies the actual peer itself. Runtime dials History with its own
-certificate. Kubernetes retains its destination-audience token, bound to the Sandbox's recorded
-Pod. Callers without Sandbox certificates require a separate authentication design.
+certificate. Callers without Sandbox certificates require a separate authentication design.
 
 ## Environments receiver
 

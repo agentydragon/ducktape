@@ -150,6 +150,17 @@ service ActionService {
     option (google.api.http) = {get: "/v1/action-groups/{group_key}/actions/{action_key}"};
   }
 
+  // The caller-visible execution profiles. This service's configured profiles are global to its callers; profile IDs
+  // are references, and no credential material is returned.
+  rpc ListExecutionProfiles(ListExecutionProfilesRequest) returns (ListExecutionProfilesResponse) {
+    option (google.api.http) = {get: "/v1/execution-profiles"};
+  }
+
+  // One execution profile's current description. An unknown profile fails `NOT_FOUND`.
+  rpc GetExecutionProfile(GetExecutionProfileRequest) returns (GetExecutionProfileResponse) {
+    option (google.api.http) = {get: "/v1/execution-profiles/{profile_id}"};
+  }
+
   // What an account's bindings auto-decide, resolved as admission would resolve them now: the caller's own (an
   // Identity caller's are its Identity incarnation's), or those of the `subject` it names. Any caller may name any
   // ServiceAccount, in any namespace; an account no binding names reads as having none. A service reader's exception
@@ -184,6 +195,12 @@ message SubmitActionRequestRequest {
   optional string description = 5;
   // Refuse a request no policy decides instead of leaving it for an operator.
   bool decided_only = 6;
+  // Selects an allowed execution profile. One-profile Actions select it implicitly; multi-profile Actions require
+  // this field. It is part of the envelope, not Action arguments.
+  optional string execution_profile_id = 7;
+  // Reject a profiled Action, including a sole implicit profile. Lets a client pin an unprofiled
+  // catalog selection across a configuration change. Mutually exclusive with execution_profile_id.
+  bool require_unprofiled = 8;
 }
 
 message SubmitActionRequestResponse {
@@ -344,6 +361,41 @@ message GetActionResponse {
   Action action = 1;
 }
 
+message ListExecutionProfilesRequest {}
+
+message ListExecutionProfilesResponse {
+  repeated ExecutionProfile execution_profiles = 1;
+}
+
+message GetExecutionProfileRequest {
+  string profile_id = 1;
+}
+
+message GetExecutionProfileResponse {
+  ExecutionProfile execution_profile = 1;
+}
+
+// One server-configured authority context. The description explains the authority and authorization basis;
+// credentials are never returned.
+message ExecutionProfile {
+  string id = 1;
+  string description = 3;
+  ExecutionProfileMode mode = 4;
+}
+
+// How the executor authenticates to the backend. Auto-approval rules match the profile ID.
+enum ExecutionProfileMode {
+  // The execution principal is unknown. A worker cannot execute a request in this mode.
+  EXECUTION_PROFILE_MODE_UNSPECIFIED = 0;
+  // The executor delegates the caller's Agentplane Identity. Only Actions backed by an Agentplane
+  // service that accepts this delegation and authorizes the effective Identity can offer this mode.
+  EXECUTION_PROFILE_MODE_CALLER_IDENTITY = 1;
+  // The executor calls the backend as the Action Service workload, using the permissions it has there.
+  // TODO: Generalize brokered authority to named credential bindings. A GitHub Action could then
+  // offer separate profiles for a user account and a bot account, each with its own auto-approval rules.
+  EXECUTION_PROFILE_MODE_ACTION_SERVICE = 2;
+}
+
 message GetActionPolicyRequest {
   // The ServiceAccount whose policy to read, with both `namespace` and `name` set; absent reads the caller's own.
   agentplane.proto.ServiceAccount subject = 1;
@@ -394,6 +446,9 @@ message ActionRequest {
     agentplane.proto.SessionProvenance session_provenance = 18;
     agentplane.proto.ConnectionProvenance connection_provenance = 19;
   }
+  // The effective profile selected at admission, including a non-secret snapshot used to explain the request and
+  // preserve its execution context if configuration changes while it is pending. Absent for unprofiled Actions.
+  ExecutionProfile execution_profile = 20;
 }
 
 // The authenticated component that submitted a delegated Action request.
@@ -704,10 +759,9 @@ message ActionGroup {
   // The answering replica's view of an MCP group's connection; absent for a group without one.
   McpHealth health = 7;
   repeated Action actions = 8;
-  // Names of this group's Actions that are also direct tools: MCP tools of their own, named `<group>__<action>`, for
-  // a caller whose `CallerActionPolicy.auto_approvable` holds the Action. Reviewed, so an Action the backend adds is
-  // never one; sorted, and empty for a group with none. A name is a direct tool only while `actions` holds it, so
-  // none is while the group is unavailable. A group that lists any has no `__` in its key.
+  // Reviewed Action names exposed as MCP tools named `<group>__<action>`, sorted. MCP lists a tool for
+  // a caller when auto_approval_candidates includes the Action and the profile selected for its direct tool (if any).
+  // Only currently offered Actions can be direct tools. A group that lists any has no `__` in its key.
   repeated string direct_tools = 9;
 }
 
@@ -775,6 +829,20 @@ message Action {
   ToolAnnotations annotations = 6;
   // Status of Agentplane's tool-schema check. Missing or UNKNOWN never implies enforcement.
   InputSchemaValidation input_schema_validation = 7;
+  // UNPROFILED means no profile declaration and preserves the Action's existing executor behavior. PROFILED means
+  // the caller must select one of allowed_profile_ids, except a sole option is selected implicitly.
+  ActionProfileMode profile_mode = 8;
+  // Sorted IDs returned by ListExecutionProfiles. Empty only for UNPROFILED Actions.
+  repeated string allowed_profile_ids = 9;
+  // Fixed execution profile of the direct MCP tool, when profiled. Generic requests retain their
+  // ordinary selection semantics.
+  optional string direct_tool_profile_id = 10;
+}
+
+enum ActionProfileMode {
+  ACTION_PROFILE_MODE_UNSPECIFIED = 0;
+  ACTION_PROFILE_MODE_UNPROFILED = 1;
+  ACTION_PROFILE_MODE_PROFILED = 2;
 }
 
 // Whether Agentplane can enforce the tool's input schema; this does not describe policy validation.
@@ -813,14 +881,14 @@ message CallerActionPolicy {
   // The subject's unexpired, valid bindings in name order. Empty means every request waits for an operator.
   repeated CallerBinding bindings = 2;
   // Whether the service's copy of the policy objects is complete and still refreshed. While it is not, including
-  // when a watch has wedged, nothing auto-decides and `auto_approve_if` and `auto_approvable` are empty.
+  // when a watch has wedged, nothing auto-decides and `auto_approve_if` and `auto_approval_candidates` are empty.
   bool synced = 3;
   // In evaluation order; the first match approves.
   repeated EffectivePolicy auto_approve_if = 4;
-  // Every Action some policy in `auto_approve_if` lists, sorted by group, then name, whether or not the catalog
-  // offers it. A request for any other Action is never auto-decided; one for a listed Action is approved only if a
-  // policy listing it matches, which can depend on its arguments.
-  repeated ActionIdentity auto_approvable = 5;
+  // Distinct (group, name, execution profile ID) combinations named by at least one rule in auto_approve_if,
+  // sorted by those fields. Used for discovery even if the catalog does not currently offer the Action.
+  // An individual request is auto-approved only when it satisfies all conditions of a rule for that combination.
+  repeated AutoApprovalCandidate auto_approval_candidates = 5;
 }
 
 message CallerBinding {
@@ -865,6 +933,13 @@ enum ConditionStatus {
   CONDITION_STATUS_UNKNOWN = 3;
 }
 
+// A distinct Action and execution profile selected by at least one effective rule.
+message AutoApprovalCandidate {
+  string group = 1;
+  string name = 2;
+  optional string execution_profile_id = 3;
+}
+
 // One policy as admission walks it: the binding and set it came through and its position there, which is what a
 // Decision's `MatchedPolicy` names.
 message EffectivePolicy {
@@ -875,8 +950,10 @@ message EffectivePolicy {
   Policy policy = 5;
 }
 
-// An auto-approve policy: a request that matches it is allowed. Exactly one field is set: the policy's kind.
+// An auto-approve policy: a request that matches it is allowed. Its evaluator and optional profile selector must both match.
 message Policy {
+  // Omission matches only requests without a profile. A value matches only that exact profile ID.
+  optional string execution_profile_id = 6;
   oneof kind {
     ExactActionsPolicy exact_actions = 1;
     ArgumentSchemaPolicy argument_schema = 2;

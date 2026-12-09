@@ -59,8 +59,9 @@ here or in the owning service's `testing/`.
   over PostgreSQL. Wrap the package's `TestMain` in `policyservice.RunTests` and tag its Bazel test
   `requires_docker`. Each fixture clones that database for its Identities, PolicySets and PolicyBindings.
   Use `SeedDatabasePolicySet` and `SeedDatabasePolicyBinding` to create policies through the manager RPCs.
-  The Kubernetes client supplied to `New` serves live Kubernetes objects only, such as Sandboxes and
-  WorkloadCredentials. `ForTest` shares one fixture for the same test, config, namespace, and caller URI.
+  The Kubernetes client supplied to `New` serves live native Kubernetes objects. Use
+  `ReadEnvironmentsFrom` to supply Sandbox checks; workload registrations live in PolicyService.
+  `ForTest` shares one fixture for the same test, config, namespace, and caller URI.
   Identity write helpers wait for all tracked views. Replacing an Identity deletes its current incarnation
   and creates another with a different UID, so a stream may see the name absent between the two writes.
 - [`wakeups`](wakeups/): LISTEN on PostgreSQL notification channels; `Observe` reports which channels a step woke.
@@ -72,8 +73,9 @@ here or in the owning service's `testing/`.
 - [`eventually`](eventually/): polling assertions `Eventually`, `Within`, `PathExists`.
 - [`httptransport`](httptransport/): `RoundTripperFunc`; `WatchStreams` to close selected watch response bodies.
 - [`configtest`](configtest/): `Load` with prefix-scrubbed env; `WriteSettings` writes a temp `settings.yaml`.
-- [`testscheme`](testscheme/): Kubernetes scheme with built-ins + Sandbox, policy, WorkloadCredential and KubeVirt
-  kinds (Environments tests).
+- [`testscheme`](testscheme/): scheme with built-ins, KubeVirt and the Sandbox, policy and
+  WorkloadCredential Go types used by Environments tests. Registration in the scheme does not imply
+  that those Agentplane types are served as Kubernetes resources.
 - [`jsonassert`](jsonassert/): JSON equality without number rounding.
 - [`yamltest`](yamltest/): `JSONInput`, normalize JSON so yaml.v3 sees code points, not surrogate pairs.
 

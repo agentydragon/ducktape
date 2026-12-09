@@ -34,10 +34,10 @@ func (e *Executor) createSession(ctx context.Context, args contract.CreateSessio
 		return nil, err
 	}
 	request := &dispatcherpb.CreateSessionRequest{
-		SessionId: args.SessionID, SetupScript: args.SetupScript, Identity: identity,
+		SessionId: args.SessionID.String(), SetupScript: args.SetupScript, Identity: identity,
 		Spec: &sessionpb.SessionSpec{
 			Model:           args.Spec.Model,
-			Cwd:             strings.ReplaceAll(args.Spec.Cwd, "{session_id}", args.SessionID),
+			Cwd:             strings.ReplaceAll(args.Spec.Cwd, "{session_id}", args.SessionID.String()),
 			ReasoningEffort: args.Spec.ReasoningEffort, Instructions: args.Spec.Instructions,
 		},
 	}
@@ -79,7 +79,7 @@ func (e *Executor) submitInput(ctx context.Context, args contract.SubmitInputArg
 		return nil, err
 	}
 	response, err := e.dispatcher.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{
-		CommandId: args.CommandID, SessionId: args.SessionID, ExpectedSandboxUid: string(args.Sandbox.UID), Text: args.Text,
+		CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: string(args.Sandbox.UID), Text: args.Text,
 	})
 	if err != nil {
 		return nil, dispatcherError(err)
@@ -93,7 +93,7 @@ func (e *Executor) interruptTurn(ctx context.Context, args contract.InterruptTur
 		return nil, err
 	}
 	answer, err := e.dispatcher.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{
-		CommandId: args.CommandID, SessionId: args.SessionID, ExpectedSandboxUid: string(args.Sandbox.UID), TurnId: args.TurnID,
+		CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: string(args.Sandbox.UID), TurnId: args.TurnID,
 	})
 	if err != nil {
 		return nil, dispatcherError(err)
@@ -107,7 +107,7 @@ func (e *Executor) changeModel(ctx context.Context, args contract.ChangeModelArg
 		return nil, err
 	}
 	response, err := e.dispatcher.ChangeModel(ctx, &dispatcherpb.ChangeModelRequest{
-		CommandId: args.CommandID, SessionId: args.SessionID, ExpectedSandboxUid: string(args.Sandbox.UID), Model: args.Model,
+		CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: string(args.Sandbox.UID), Model: args.Model,
 	})
 	if err != nil {
 		return nil, dispatcherError(err)
@@ -121,7 +121,7 @@ func (e *Executor) changeReasoningEffort(ctx context.Context, args contract.Chan
 		return nil, err
 	}
 	response, err := e.dispatcher.ChangeReasoningEffort(ctx, &dispatcherpb.ChangeReasoningEffortRequest{
-		CommandId: args.CommandID, SessionId: args.SessionID, ExpectedSandboxUid: string(args.Sandbox.UID), Effort: args.Effort,
+		CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: string(args.Sandbox.UID), Effort: args.Effort,
 	})
 	if err != nil {
 		return nil, dispatcherError(err)

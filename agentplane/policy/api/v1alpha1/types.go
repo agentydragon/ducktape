@@ -5,6 +5,8 @@
 package v1alpha1
 
 import (
+	"regexp"
+
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -58,7 +60,7 @@ type Rule struct {
 	CredentialRef *CredentialRef `json:"credentialRef,omitempty" proto:"8"`
 	// ClusterInternal lifts private-address refusal for this rule's hosts only, never for loopback or link-local.
 	ClusterInternal bool `json:"clusterInternal,omitempty" proto:"9"`
-	// Policy configures the Action evaluator for an action_auto_approve rule.
+	// Policy configures the Action evaluator for an auto-approval rule.
 	Policy *ActionPolicy `json:"policy,omitempty" proto:"10"`
 	// Operations lists what a session_inbox_access or environment rule allows on its targets.
 	// +listType=set
@@ -224,6 +226,19 @@ type ActionPolicy struct {
 	// Entities maps Home Assistant entity ids to the services allowed for each.
 	// +kubebuilder:validation:MinProperties=1
 	Entities map[string]ActionNames `json:"entities,omitempty" proto:"6"`
+	// ExecutionProfileID matches the resolved profile ID. Null or omission matches only unprofiled requests.
+	// +nullable
+	// +kubebuilder:validation:MaxLength=200
+	// +kubebuilder:validation:Pattern=`^[a-z][a-z0-9_-]*$`
+	ExecutionProfileID *string `json:"executionProfileId,omitempty" proto:"7"`
+}
+
+const ActionAutoApproveRuleType = "action_auto_approve"
+
+var executionProfileIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,199}$`)
+
+func (p *ActionPolicy) ValidExecutionProfileID() bool {
+	return p.ExecutionProfileID == nil || executionProfileIDPattern.MatchString(*p.ExecutionProfileID)
 }
 
 // PolicySetSpec contains the reusable policy rules.

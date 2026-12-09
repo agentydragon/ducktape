@@ -20,15 +20,19 @@ def ecmascriptBindings : List (String × String) :=
   [("Object", IntrinsicName.object), ("Array", IntrinsicName.array), ("RegExp", IntrinsicName.regExp),
    ("Symbol", IntrinsicName.symbol), ("Math", IntrinsicName.math), ("Error", "%Error%"), ("Promise", "%Promise%")] ++
   CollectionKind.all.map (fun k => (k.global, k.identity)) ++
-  sameNames ["Date", "String", "Number", "Proxy", "parseInt", "encodeURIComponent"] ++
+  sameNames ["Date", "String", "Number", "Proxy", "parseFloat", "parseInt", "encodeURIComponent"] ++
   typedArrays.map (fun name => (name, IntrinsicName.ofPath name))
+
+def mapIteratorFunctions : List String :=
+  [IntrinsicName.mapPrototypeValues, IntrinsicName.mapIteratorPrototypeNext, IntrinsicName.iteratorPrototypeIterator]
 
 def ecmascript : HostPremises := Id.run do
   let types := fun (names : List String) => names.map fun n => (n, TypeofTag.function.text)
   return {
     typeofBindings := types ["BigInt"]
-    typeofIdentities := types (["Proxy", "%Error%", "%Promise%",
-      "Array.prototype.at", "%Math.clz32%", "%Object.is%", "%Object.assign%",
+    typeofIdentities := types (mapIteratorFunctions ++ ["Proxy", "%Error%", "%Promise%",
+      "Array.prototype.at", IntrinsicName.arrayPrototypeSlice, IntrinsicName.arrayPrototypeReverse, IntrinsicName.arrayPrototypeJoin,
+      "%Math.clz32%", "%Object.is%", "%Object.assign%",
       "Error.isError", "Error.prototype.toString"] ++ typedArrays.map IntrinsicName.ofPath)
     refs := bindings ecmascriptBindings ++ intrinsicMethods "Symbol" ["for"] ++
       intrinsicMethods "Object" ["assign", "create", "defineProperties", "defineProperty", "is", "getOwnPropertyDescriptor",
@@ -42,6 +46,7 @@ def ecmascript : HostPremises := Id.run do
        (.property "String" "fromCharCode", .identity (IntrinsicIdentity.staticMethod "String" "fromCharCode").handle),
        (.property "%String.fromCharCode%" "apply", .identity "Function.prototype.apply"),
        (.property "%Object.assign%" "apply", .identity "Function.prototype.apply"),
+       (.property IntrinsicName.arrayPrototypeSlice "call", .identity "Function.prototype.call"),
        (.property "Object.prototype.hasOwnProperty" "call", .identity "Function.prototype.call")] }
 
 end CoreJS.HostPremises

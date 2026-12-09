@@ -10,11 +10,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
+from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySetSpecForProviderRules
 from cdk8s import Duration
 from cdk8s_plus_34 import DeploymentStrategy
 from cilium_crds.io.cilium import CiliumNetworkPolicySpecEgress
 
-from agentplane.action_service.catalog import ActionGroup, Key
+from agentplane.action_service.catalog import ActionGroup, ExecutionProfile, Key
 from agentplane.action_service.mcp_settings import McpClientMetadataSettings, McpOAuthServer
 from agentplane.action_service.orchestration_v1.binding import LaunchPreset
 from agentplane.app.settings import Settings
@@ -90,6 +91,7 @@ class CentralSamplerProps:
 
 @dataclass(frozen=True)
 class EgressProps:
+    basic_action_rules: Sequence[PolicySetSpecForProviderRules]
     # The interception CA's Secret/Bundle/ConfigMap name; the runner template
     # mounts the ConfigMap by the same name.
     ca_secret_name: str
@@ -168,13 +170,15 @@ class OrchestrationProps:
 
     # The group's Actions external Connections also see as MCP tools of their own; None offers none.
     direct_tools: frozenset[Key] | None = None
+    hidden_actions: frozenset[Key] | None = None
 
 
 @dataclass(frozen=True)
 class SessionDelegationProps:
-    """The reviewed existing-environment Session Actions exposed as direct MCP tools."""
+    """The reviewed existing-environment Session Actions and their optional profile allowlists."""
 
     direct_tools_by_group: Mapping[Key, frozenset[Key]]
+    session_action_profiles: Mapping[Key, frozenset[Key]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -186,6 +190,7 @@ class ActionsProps:
     caller_service_account_namespaces: frozenset[str]
     mcp_servers: Mapping[Key, McpOAuthServer]
     action_groups: Mapping[Key, ActionGroup]
+    execution_profiles: Mapping[Key, ExecutionProfile] = field(default_factory=dict)
     # Enable only after releasing the matching Action Service receiver image.
     central_sampler_session_delegation: bool = False
     # Public origin for upstream client metadata; None omits public exposure.

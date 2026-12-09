@@ -1,4 +1,8 @@
+module
+
 import EditorInit.PageReads
+
+public section
 
 open CoreJS EditorInit
 
@@ -19,3 +23,5 @@ def main : IO Unit := do
     throw (IO.userError "clipboard identity disagrees with the deployment")
   unless (read (.property "unmeasured" "assign")).isNone && (read (.binding "unmeasured")).isNone do
     throw (IO.userError "unmeasured name received a value")
+
+end

@@ -1,4 +1,4 @@
-// Package informer keeps the Action Service's policy Index current through PolicyService: the `action_auto_approve` rules of
+// Package informer keeps the Action Service's policy Index current through PolicyService: the auto-approval rules of
 // the policy namespace's PolicySets, the PolicyBindings that grant them, and its Identities.
 package informer
 

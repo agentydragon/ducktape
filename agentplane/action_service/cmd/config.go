@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/push"
+	"github.com/agentydragon/ducktape/agentplane/action_service/session_delegation"
 	"github.com/agentydragon/ducktape/agentplane/configfile"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
@@ -64,6 +66,9 @@ type config struct {
 	// caller identity; SessionDelegationHistory is the History Service listener with its own audience token.
 	SessionDelegationDispatcher *peer `mapstructure:"session_delegation_dispatcher"`
 	SessionDelegationHistory    *peer `mapstructure:"session_delegation_history"`
+	// These peers use the Actions SVID for direct service-profile calls.
+	SessionServiceDispatcher *peer `mapstructure:"session_service_dispatcher"`
+	SessionServiceHistory    *peer `mapstructure:"session_service_history"`
 	// EnvironmentService optionally overrides the EnvironmentService target while Dispatcher methods keep their
 	// direct or delegated peer. It must use the Action Service SVID against the Controller identity.
 	EnvironmentService *peer `mapstructure:"environment_service"`
@@ -105,7 +110,7 @@ func loadConfig() (config, error) {
 		return config{}, errors.New("argument_pattern_budget_seconds must be finite and positive")
 	}
 	// The catalog compiles its Action input schemas within the pattern budget the settings give.
-	if c.ActionGroups, err = catalog.New(file.ActionGroups, c.argumentPatternBudget()); err != nil {
+	if c.ActionGroups, err = catalog.New(file.ActionGroups, file.ExecutionProfiles, c.argumentPatternBudget()); err != nil {
 		return config{}, fmt.Errorf("action_groups: %w", err)
 	}
 	c.DatabaseURL = os.Getenv(databaseURLSecretEnv)
@@ -193,6 +198,9 @@ func (c *config) validate() error {
 	if err := c.validateEnvironmentService(); err != nil {
 		return err
 	}
+	if err := c.validateExecutionProfilePeers(); err != nil {
+		return err
+	}
 	if c.operatorsEnabled() {
 		return c.OperatorOIDC.Validate()
 	}
@@ -215,6 +223,64 @@ func (c *config) validateEnvironmentService() error {
 	}
 	if err := p.TLS.ValidateCaller(p.TokenFile, peertls.ActionsURI); err != nil {
 		return fmt.Errorf("environment_service authentication: %w", err)
+	}
+	return nil
+}
+
+func (c *config) serviceProfileRequirements() (needs sessiondelegation.ServicePeerRequirements) {
+	for groupKey, group := range c.ActionGroups.Groups() {
+		if _, delegated := group.Executor.(catalog.SessionDelegationBinding); !delegated {
+			continue
+		}
+		for action, profileIDs := range group.ActionProfileOverrides {
+			for _, id := range profileIDs {
+				profile, found := c.ActionGroups.Profile(id)
+				if found && profile.Mode == executionprofile.ActionService {
+					peers := sessiondelegation.RequiredServicePeers(groupKey, action)
+					needs.Environment = needs.Environment || peers.Environment
+					needs.Dispatcher = needs.Dispatcher || peers.Dispatcher
+					needs.History = needs.History || peers.History
+				}
+			}
+		}
+	}
+	return needs
+}
+
+// validateExecutionProfilePeers requires each direct peer its profiled Actions call.
+func (c *config) validateExecutionProfilePeers() error {
+	needs := c.serviceProfileRequirements()
+	if needs.Environment && c.EnvironmentService == nil {
+		return errors.New("environment_service is required by action_service execution profiles that call Environments")
+	}
+	for _, called := range []struct {
+		key       string
+		peer      *peer
+		required  bool
+		serverURI string
+	}{
+		{"session_service_dispatcher", c.SessionServiceDispatcher, needs.Dispatcher, peertls.SessionDispatcherURI},
+		{"session_service_history", c.SessionServiceHistory, needs.History, peertls.HistoryIngressURI},
+	} {
+		switch p := called.peer; {
+		case called.required && p == nil:
+			return fmt.Errorf("%s is required by action_service execution profiles that call it", called.key)
+		case !called.required && p != nil:
+			return fmt.Errorf("%s is set, but no Action with an action_service profile calls it", called.key)
+		case p != nil:
+			if p.Target == "" || !(p.RequestTimeoutSeconds > 0) || math.IsInf(p.RequestTimeoutSeconds, 0) {
+				return fmt.Errorf("%s requires target and a finite positive request_timeout_s", called.key)
+			}
+			if p.TLS == nil || p.TLS.ServerURI != called.serverURI {
+				return fmt.Errorf("%s.tls.server_uri must identify %s", called.key, called.serverURI)
+			}
+			if !p.TLS.UsesSVID() {
+				return fmt.Errorf("%s must present the Actions service SVID", called.key)
+			}
+			if err := p.TLS.ValidateCaller(p.TokenFile, peertls.ActionsURI); err != nil {
+				return fmt.Errorf("%s authentication: %w", called.key, err)
+			}
+		}
 	}
 	return nil
 }
@@ -286,6 +352,8 @@ func (c *config) validateOrchestration() error {
 type settingsFile struct {
 	// ActionGroups has its own strict decoder; input schema and MCP server keys retain their spelling.
 	ActionGroups catalog.Settings `yaml:"action_groups"`
+	// ExecutionProfiles are the server-managed authority contexts Actions may accept.
+	ExecutionProfiles catalog.ExecutionProfiles `yaml:"execution_profiles"`
 	// Others are decoded with mapstructure so unknown service settings fail startup.
 	Others map[string]any `yaml:",inline"`
 }

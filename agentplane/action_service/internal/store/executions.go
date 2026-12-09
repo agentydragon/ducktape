@@ -172,7 +172,7 @@ func (s *Store) MarkRunning(ctx context.Context, id uuid.UUID) (ExecutionRequest
 		}
 		payload = ExecutionRequest{
 			RequestID: row.ID, ExecutionID: execution.ID, Action: row.Action, Arguments: row.Arguments,
-			Caller: row.Caller,
+			Caller: row.Caller, ExecutionProfile: row.ExecutionProfile,
 		}
 		return nil
 	})

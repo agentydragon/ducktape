@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 import pytest_bazel
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 
 from agentplane.action_service.policies.exact_actions import ExactActions
 from agentplane.action_service.policies.resources import parse_action_rule
@@ -48,6 +48,16 @@ def test_a_rule_with_an_unknown_key_is_not_accepted() -> None:
 def test_another_readers_rule_is_skipped_and_an_auto_approve_rule_yields_its_policy() -> None:
     assert parse_action_rule({"type": "kubernetes_cluster_role_binding", "clusterRole": "test-reader"}) is None
     assert isinstance(parse_action_rule(rule({"type": "exact_actions", "actions": {"github": ["x"]}})), ExactActions)
+
+
+@pytest.mark.parametrize("selector", [None, "caller"])
+def test_execution_profile_selector(selector: str | None) -> None:
+    policy: dict[str, JsonValue] = {"type": "exact_actions", "actions": {"sessions": ["change_model"]}}
+    parsed = parse_action_rule(rule({**policy, "executionProfileId": selector}))
+    assert parsed is not None
+    assert parsed.execution_profile_id == selector
+    if selector is None:
+        assert parsed == parse_action_rule(rule(policy))
 
 
 if __name__ == "__main__":

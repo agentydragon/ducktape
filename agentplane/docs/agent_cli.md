@@ -11,7 +11,7 @@ For the end-to-end child Session workflow, read the Actions
 `agentplane actions guide session_delegation` or MCP `get_guide(name="session_delegation")`.
 
 The CLI overlaps `curl` and the Action Service's MCP tools on purpose. All three reach one backend
-authority (the Sandbox's ServiceAccount, through the proxy) and differ in what the caller has to write.
+authority (the Sandbox's bound Identity, authenticated by its workload SVID) and differ in what the caller has to write.
 The Actions and Session Dispatcher protos are the references for the generated gRPC clients. The
 guides describe workflows; live service APIs determine available operations and schemas. The older
 hand-written Actions route reference is removed when this API ships. MCP serves clients that only speak MCP
@@ -114,8 +114,11 @@ and `nextPageToken`. Ordering is ascending Session UUID, with current reads rath
 snapshot. Deleted Session records remain absent even if History is retained. This does not discover
 environment-free central Sessions.
 
-Dispatcher authorizes callers against the retained Session principal. History separately scopes reads
-to the caller's exact Identity. The CLI supplies no additional grant or identity.
+Dispatcher lists only Session records visible to the caller; History separately scopes retained reads
+to its recorded Identity. Environment discovery lists current Sandboxes bound to the calling Identity.
+Follow the continuation returned by each service. An empty list or `NOT_FOUND` can mean a target falls
+outside that view. For a task requiring broader access, use `agentplane actions show GROUP/ACTION` to
+look for an offered service profile and `agentplane actions guide session_delegation` for the read workflow.
 
 Left out on purpose:
 
@@ -217,9 +220,10 @@ Credential scope:
   RPC. Sandbox SVID routes need no bearer. The CLI never
   prints the value and has no flag to supply another credential, bypass the proxy, or skip certificate
   verification.
-- Authority is the Sandbox's ServiceAccount, substituted by the egress proxy or the direct sidecar route,
-  as appropriate ([workload authentication](workload_authentication.md)). `actions policy` names
-  that account in `subject`.
+- First-party service calls use the Sandbox's bound Identity via its workload SVID
+  ([workload authentication](workload_authentication.md)). `actions policy` reports that Identity.
+  A separately granted Kubernetes credential lets the egress proxy impersonate its named
+  ServiceAccount for Kubernetes API calls.
 - A destination and Session ID address an inbox. They are not credentials.
 - Variable names avoid `TOKEN`, `KEY` and `SECRET`, which a harness that filters credential-looking
   names might drop.

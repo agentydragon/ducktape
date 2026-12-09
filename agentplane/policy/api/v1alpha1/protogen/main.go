@@ -103,6 +103,9 @@ message IdentitySpec {
 func protoType(expr ast.Expr) (string, error) {
 	switch x := expr.(type) {
 	case *ast.StarExpr:
+		if scalar, ok := x.X.(*ast.Ident); ok && (scalar.Name == "string" || scalar.Name == "bool") {
+			return "optional " + scalar.Name, nil
+		}
 		return protoType(x.X)
 	case *ast.ArrayType:
 		t, err := protoType(x.Elt)

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/google/uuid"
 	"github.com/invopop/jsonschema"
 	// Both schema libraries use the package name jsonschema.
 	validator "github.com/santhosh-tekuri/jsonschema/v6"
@@ -53,7 +54,16 @@ func NewInput[T any](options InputOptions) (Input[T], error) {
 	if typeOf.Kind() != reflect.Struct {
 		return empty, fmt.Errorf("Action %s input must be a struct", options.Name)
 	}
-	reflector := &jsonschema.Reflector{Anonymous: true, ExpandedStruct: true}
+	reflector := &jsonschema.Reflector{
+		Anonymous: true, ExpandedStruct: true,
+		Mapper: func(t reflect.Type) *jsonschema.Schema {
+			if t == reflect.TypeFor[uuid.UUID]() {
+				// The Action wire format accepts only lowercase, hyphenated UUIDs.
+				return &jsonschema.Schema{Type: "string", Pattern: `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`}
+			}
+			return nil
+		},
+	}
 	schema := reflector.ReflectFromType(typeOf)
 	if options.Configure != nil {
 		if err := options.Configure(schema); err != nil {

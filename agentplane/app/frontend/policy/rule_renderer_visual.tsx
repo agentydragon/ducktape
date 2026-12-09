@@ -27,12 +27,15 @@ const credentials: ReadonlyMap<string, Credential> = new Map([
   ],
 ]);
 
-const groups: { name: string; rules: { title: string; rule: Rule }[] }[] = [
+type RuleExample = { title: string; rule: Rule; egressResolution?: string };
+
+const groups: { name: string; rules: RuleExample[] }[] = [
   {
     name: "Egress and Action rules",
     rules: [
       {
         title: "Egress with scoped credential",
+        egressResolution: "resolves for egress",
         rule: fromJson(RuleSchema, {
           type: "egress",
           hosts: ["api.test.example"],
@@ -44,6 +47,7 @@ const groups: { name: string; rules: { title: string; rule: Rule }[] }[] = [
       },
       {
         title: "Egress with wildcard host and no credential",
+        egressResolution: "resolves for egress",
         rule: fromJson(RuleSchema, { type: "egress", hosts: ["*"] }),
       },
       {
@@ -51,6 +55,17 @@ const groups: { name: string; rules: { title: string; rule: Rule }[] }[] = [
         rule: fromJson(RuleSchema, {
           type: "action_auto_approve",
           policy: { type: "exact_actions", actions: { test_calendar: ["list_events", "get_event"] } },
+        }),
+      },
+      {
+        title: "Execution profile scoped Actions",
+        rule: fromJson(RuleSchema, {
+          type: "action_auto_approve",
+          policy: {
+            type: "exact_actions",
+            executionProfileId: "action_service",
+            actions: { test_calendar: ["create_event"] },
+          },
         }),
       },
       {
@@ -225,7 +240,7 @@ function RuleCard({ title, rule }: { title: string; rule: Rule }): JSX.Element {
   );
 }
 
-function RulePreviewCard({ title, rule }: { title: string; rule: Rule }): JSX.Element {
+function RulePreviewCard({ title, rule, egressResolution }: RuleExample): JSX.Element {
   return (
     <Box
       data-rule-card={title}
@@ -239,16 +254,7 @@ function RulePreviewCard({ title, rule }: { title: string; rule: Rule }): JSX.El
         <Text fw={600} size="sm">
           {title}
         </Text>
-        <PolicyRulePreview
-          rule={rule}
-          egressResolution={
-            rule.type === "egress"
-              ? title.includes("wildcard")
-                ? "does not grant egress"
-                : "resolves for egress"
-              : undefined
-          }
-        />
+        <PolicyRulePreview rule={rule} egressResolution={egressResolution} />
       </Stack>
     </Box>
   );
@@ -272,8 +278,8 @@ function RuleGallery(): JSX.Element {
             </Text>
             {groups
               .flatMap((group) => group.rules)
-              .map(({ title, rule }) => (
-                <RulePreviewCard key={title} title={title} rule={rule} />
+              .map(({ title, rule, egressResolution }) => (
+                <RulePreviewCard key={title} title={title} rule={rule} egressResolution={egressResolution} />
               ))}
           </Stack>
         </Box>

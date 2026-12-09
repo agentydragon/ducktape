@@ -1,24 +1,30 @@
-import EditorInit.PageReads
-import EditorInit.ReactRoot
-import EditorInit.BoundFunctions
-import EditorInit.Dom
-import EditorInit.HostErrors
-import EditorInit.Listeners
-import EditorInit.Numbers
-import EditorInit.Text
-import EsmSplit.CoreJS.ApplyArrayLike
-import EsmSplit.CoreJS.ArrayCallbacks
-import EsmSplit.CoreJS.ArrayConcat
-import EsmSplit.CoreJS.ArrayPush
-import EsmSplit.CoreJS.ArrayFlat
-import EsmSplit.CoreJS.ArrayIncludes
-import EsmSplit.CoreJS.MessageChannels
-import EsmSplit.CoreJS.ObjectAssign
-import EsmSplit.CoreJS.OwnEnumeration
-import EsmSplit.CoreJS.SetMethods
-import EsmSplit.CoreJS.StringCodeUnits
-import EsmSplit.CoreJS.TypedArrays
-import EsmSplit.CoreJS.HostPromise
+module
+
+public import EditorInit.PageReads
+public import EditorInit.ReactRoot
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Bind
+public import EditorInit.Dom
+public import EditorInit.HostErrors
+public import EditorInit.Listeners
+public import EditorInit.Numbers
+public import EditorInit.Text
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Apply
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Callbacks
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Concat
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Push
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Flat
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Slice
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Sequence
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Includes
+public import EsmSplit.CoreJS.Runtime.Web.MessageChannels
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.OwnEnumeration
+public import EsmSplit.CoreJS.Runtime.ECMAScript.SetForEach
+public import EsmSplit.CoreJS.Runtime.ECMAScript.StringCodeUnits
+public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays
+public import EsmSplit.CoreJS.HostPromise
+
+public section
 
 open CoreJS
 
@@ -40,6 +46,8 @@ inductive Continuation where
   | arrayConcat (p : ArrayConcat.Pending)
   | arrayPush (p : ArrayPush.Pending)
   | arrayFlat (p : ArrayFlat.Pending)
+  | arraySlice (p : ArraySlice.Pending)
+  | arraySequence (p : ArraySequence.Pending)
   | arrayIncludes (p : ArrayIncludes.Pending)
   | setIteration (p : SetMethods.Pending)
   | regexExec (read : RegexRead)
@@ -75,7 +83,7 @@ structure PageState where
   /-- Outstanding primitive requests, including reentry through getters. -/
   pending : List Continuation := []
 
-private def tracePortAssignment (s : PageState) (assignment : HostResult × MessageChannels.State) :
+def tracePortAssignment (s : PageState) (assignment : HostResult × MessageChannels.State) :
     HostResult × PageState :=
   let (result, channels) := assignment
   let calls := match result with
@@ -83,32 +91,32 @@ private def tracePortAssignment (s : PageState) (assignment : HostResult × Mess
     | _ => s.calls
   (result, { s with channels, calls })
 
-private def propertyName (key : String) : WVal := .prim (.str key)
+def propertyName (key : String) : WVal := .prim (.str key)
 
-private def bindStep (s : PageState) (next : BoundFunctions.Next) : Request × PageState :=
+def bindStep (s : PageState) (next : BoundFunctions.Next) : Request × PageState :=
   let (request, pending, boundFunctions) := next
   (request, {s with boundFunctions, pending := pending.toList.map .bind ++ s.pending})
 
-private def continueWith {α : Type} (wrap : α → Continuation) (s : PageState)
+def continueWith {α : Type} (wrap : α → Continuation) (s : PageState)
     (next : Request × Option α) : Request × PageState :=
   match next.2 with
   | none => (next.1, s)
   | some pending => (next.1, {s with pending := wrap pending :: s.pending})
 
-private def eventRequest (s : PageState) (result : EventStep × Events) : Request × PageState :=
+def eventRequest (s : PageState) (result : EventStep × Events) : Request × PageState :=
   let s := {s with events := result.2}
   match result.1 with
   | .finish request => (request, s)
   | .read r => (.get r.options (propertyName r.member), {s with pending := .eventOptions r :: s.pending})
 
-private def addListener (s : PageState) (receiver : WVal) (args : List WVal) (kind : String)
+def addListener (s : PageState) (receiver : WVal) (args : List WVal) (kind : String)
     (option : Lean.Json) : Request × PageState :=
   let (step, events) := listenerCall (BoundFunctions.identities s.boundFunctions) false receiver args s.events
   let events := if events.calls.size == s.events.calls.size then events
     else {events with arguments := events.arguments.push ⟨kind, option⟩}
   eventRequest s (step, events)
 
-private def regexFlags (read : RegexRead) (s : PageState) : List Char → Request × PageState
+def regexFlags (read : RegexRead) (s : PageState) : List Char → Request × PageState
   | flag :: rest =>
     (.prim (.regExpGet (.flag flag)) [read.receiver], {s with pending := .regexFlag read flag rest :: s.pending})
   | [] =>
@@ -118,13 +126,13 @@ private def regexFlags (read : RegexRead) (s : PageState) : List Char → Reques
 
 /-- Object.is compares primitive payloads using SameValue and preserves identity
 for objects handed to the host. Opaque host values require a separate identity witness. -/
-private def objectIs : WVal → WVal → Option Bool
+def objectIs : WVal → WVal → Option Bool
   | .prim x, .prim y => (CoreJS.sameValue x.val y.val).toOption
   | .handle x, .handle y => some (x == y)
   | .handle _, .prim _ | .prim _, .handle _ => some false
   | _, _ => none
 
-private def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
+def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
     (args : List Primitive) (s : PageState) : HostResult × PageState :=
   let stringResult (result : Except Abort JSString) : HostResult := match result with
     | .ok value => .ret (.str value)
@@ -154,12 +162,13 @@ private def deploymentCall (deployment : Deployment) (fn : String) (self : Primi
       (.ret (.num (unit.map (fun c => Float.ofNat c.toNat) |>.getD Num.nan)), s)
     | .error (.error k msg) => (.error k msg, s)
     | .error (.unknown why) => (.unknown why, s)
+  | IntrinsicName.stringPrototypeSubstring, .str text, args => (stringResult (stringSubstring text args), s)
   | "String.prototype.slice", .str text, args => (stringResult (stringSlice text args), s)
   | _, _, _ =>
     let result := ((numericCall fn args).orElse fun _ => stringSearch fn self args).orElse fun _ => asciiCase fn self args
     (result.getD (.unknown s!"unimplemented host function {fn}"), s)
 
-private def basePage (origin : String) (deployment : Deployment) : World where
+@[expose] def basePage (origin : String) (deployment : Deployment) : World where
   σ := PageState
   init := {}
   errorRealm := some .chromium
@@ -204,13 +213,14 @@ private def basePage (origin : String) (deployment : Deployment) : World where
       else Dom.globalTypeof n
     type.map fun t => (.ret (.str t), s)
   hostObject := fun name =>
-    if BoundFunctions.isIdentity name || ["window", "document", "root", "location", "navigator", "performance", "%Math.clz32%", "%Object%", "%Object.assign%",
+    if HostPremises.mapIteratorFunctions.contains name || name == IntrinsicName.arrayPrototypeSlice || HostPremises.windowFeatureFunctions.contains name || BoundFunctions.isIdentity name || ["window", "document", "root", "location", "navigator", "performance", "%Math.clz32%", "%Object%", "%Object.assign%",
         "%Promise%", "AbortController", "requestAnimationFrame", "Array.prototype.at"].contains name ||
         (CollectionKind.ofIdentity? name).isSome then
       some { identity := name }
     else ((MessageChannels.identity? name).orElse fun _ => Dom.hostObject name).orElse fun _ => HostErrors.identity? name
   hostTypeof := fun n =>
-      if BoundFunctions.isIdentity n || n.startsWith "callable proxy " || n == "Error.captureStackTrace" then some "function"
+      if BoundFunctions.isIdentity n || n.startsWith "callable proxy " || n == "Error.captureStackTrace" ||
+          (errorRealmConstructor? n).isSome || HostPremises.mapIteratorFunctions.contains n || n == IntrinsicName.arrayPrototypeSlice then some "function"
       else if n == "root" || n.startsWith "object proxy " ||
           ((MessageChannels.identity? n).isSome || (HostErrors.identity? n).isSome) then some "object"
       else Dom.hostTypeof n
@@ -293,7 +303,7 @@ private def basePage (origin : String) (deployment : Deployment) : World where
       | some observation =>
         (.prim (.replayArraySort observation.property observation.keys observation.order) [receiver, compareFn],
           {s with pending := .forward :: s.pending, arraySortsConsumed := s.arraySortsConsumed + 1})
-      | none => (.unknown "Array.sort has no deployment observation", s)
+      | none => (.prim .sortNumericTuples [receiver, compareFn], {s with pending := .forward :: s.pending})
     | .host "Function.prototype.apply" target [thisArg, arrayLike] false =>
       let hostCallable := fun name =>
         ["%Object.assign%", "%String.fromCharCode%"].contains name ||
@@ -315,6 +325,11 @@ private def basePage (origin : String) (deployment : Deployment) : World where
       | none => (.unknown "unimplemented host function %Object.values%", s)
     | .host "%Object.getOwnPropertyNames%" _ [v@(.handle _)] false =>
       (.keys v, {s with pending := .ownNames :: s.pending})
+    | .host IntrinsicName.mapPrototypeValues receiver _ false =>
+      (.prim .mapValues [receiver], {s with pending := .forward :: s.pending})
+    | .host IntrinsicName.mapIteratorPrototypeNext receiver _ false =>
+      (.prim .mapIteratorNext [receiver], {s with pending := .forward :: s.pending})
+    | .host IntrinsicName.iteratorPrototypeIterator receiver _ false => (.done receiver, s)
     | .host fn self args false =>
       if let some request := BoundFunctions.call? s.boundFunctions fn args then
         (request, {s with pending := .forward :: s.pending})
@@ -327,6 +342,8 @@ private def basePage (origin : String) (deployment : Deployment) : World where
       else if let some next := ArrayCallbacks.start fn self args then continueWith .arrayCallbacks s next
       else if let some next := ArrayConcat.start fn self args then continueWith .arrayConcat s next
       else if let some next := ArrayPush.start fn self args then continueWith .arrayPush s next
+      else if let some next := ArraySlice.start fn self args then continueWith .arraySlice s next
+      else if let some next := ArraySequence.start fn self args then continueWith .arraySequence s next
       else if let some next := ArrayFlat.start fn self args then continueWith .arrayFlat s next else
       match ([("%Object.create%", Prim.create),
               ("%Object.defineProperty%", Prim.defineProperty),
@@ -366,6 +383,8 @@ private def basePage (origin : String) (deployment : Deployment) : World where
       | .arrayCallbacks p :: rest => continueWith .arrayCallbacks {s with pending := rest} (ArrayCallbacks.resume p v)
       | .arrayConcat p :: rest => continueWith .arrayConcat {s with pending := rest} (ArrayConcat.resume p v)
       | .arrayPush p :: rest => continueWith .arrayPush {s with pending := rest} (ArrayPush.resume p v)
+      | .arraySlice p :: rest => continueWith .arraySlice {s with pending := rest} (ArraySlice.resume p v)
+      | .arraySequence p :: rest => continueWith .arraySequence {s with pending := rest} (ArraySequence.resume p v)
       | .arrayFlat p :: rest => continueWith .arrayFlat {s with pending := rest} (ArrayFlat.resume p v)
       | .arrayIncludes p :: rest => continueWith .arrayIncludes {s with pending := rest} (ArrayIncludes.resume p (.value v))
       | .setIteration p :: rest => continueWith .setIteration {s with pending := rest} (SetMethods.resume p (.value v))
@@ -429,7 +448,7 @@ private def basePage (origin : String) (deployment : Deployment) : World where
     | .run code part .. => (.unknown s!"opaque unit {code}, part {part}", s)
     | .host fn .. => (.unknown s!"unimplemented host constructor {fn}", s)
 
-def page (origin : String) (deployment : Deployment) : World :=
+@[expose] def page (origin : String) (deployment : Deployment) : World :=
   startupFacts.specialize (basePage origin deployment)
 
 /-- Discharge a single lookup in this deployment model. This uses the page's
@@ -446,3 +465,5 @@ def pageEvidence (origin : String) (deployment : Deployment) :
   HostPromise.admitObservations (startupFacts.satisfied_specialize (basePage origin deployment)) promises
 
 end EditorInit
+
+end

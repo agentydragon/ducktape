@@ -2,7 +2,7 @@ module
 
 public import EsmSplit.CoreJS.IntrinsicName
 public import EsmSplit.CoreJS.Number
-public import EsmSplit.CoreJS.RegExp
+public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp
 
 @[expose] public section
 
@@ -241,6 +241,11 @@ structure ProxySlots where
   callable : Bool
   deriving DecidableEq
 
+structure MapValueCursor where
+  source : Option Addr
+  index : Nat := 0
+  deriving DecidableEq
+
 structure Obj where
   proto : Option Addr
   props : List (PropertyKey × Property)
@@ -254,8 +259,9 @@ structure Obj where
   promise : Option PromiseSlot := none
   /-- Present only on Sets. These entries contain no references to the heap. -/
   setData : Option (List Primitive) := none
-  /-- Present on Maps with key and value primitives. -/
-  mapData : Option (List (Primitive × Primitive)) := none
+  /-- Present on Maps with represented primitive keys and modeled values. -/
+  mapData : Option (List (Primitive × Val)) := none
+  mapValueCursor : Option MapValueCursor := none
   /-- Once enumerated, record changes to the prototype, own keys or their enumerability. -/
   forInRevision : Option Nat := none
   /-- Revisions attached to a private `for-in` key table, in prototype-chain order. -/
@@ -849,7 +855,7 @@ def arrayProtoMethods : List String :=
     "toSpliced", "with", "toLocaleString", "toString"]
 
 def hostMembers (owner : String) (names : List String) : List (PropertyKey × Property) :=
-  names.map fun k => (.str k, .data (.host s!"{owner}.{k}") true false true)
+  names.map fun k => (.str k, .data (.host (IntrinsicName.prototypeMethod owner k)) true false true)
 
 /-- A writable, non-enumerable, configurable property initialized with this intrinsic identity,
 for example [Array.prototype.constructor](https://tc39.es/ecma262/#sec-array.prototype.constructor). -/
@@ -884,7 +890,7 @@ def iteratorPrototype : Obj :=
         hostMembers "Iterator.prototype"
           ["reduce", "toArray", "forEach", "some", "every", "find", "map", "filter", "take", "drop",
             "flatMap"] ++
-        [hostIterator "Iterator.prototype[Symbol.iterator]", hostTagAccessor] }
+        [hostIterator IntrinsicName.iteratorPrototypeIterator, hostTagAccessor] }
 
 def generatorBase (parent fn : Addr) (brand : String) : Obj :=
   { proto := some parent,
@@ -924,6 +930,20 @@ def regexpGetters : List (String × RegExpGetter) :=
 def arrayIteratorProto : Addr :=
   ⟨0, regexpProto.index + 1 + regexpGetters.length⟩
 
+/-- NativeError constructors observed in the startup realm.
+[NativeError object structure](https://tc39.es/ecma262/#sec-nativeerror-object-structure). -/
+inductive NativeErrorKind where
+  | range | type
+  deriving DecidableEq, BEq, Repr
+
+def NativeErrorKind.all : List NativeErrorKind := [.range, .type]
+
+def NativeErrorKind.name : NativeErrorKind → String
+  | .range => "RangeError"
+  | .type => "TypeError"
+
+def NativeErrorKind.identity (k : NativeErrorKind) : String := "%" ++ k.name ++ "%"
+
 /-- Slots reserved after the existing prototype objects. The global object is host-owned. -/
 inductive RealmSlot where
   | errorPrototype
@@ -939,6 +959,9 @@ inductive RealmSlot where
   | integerViewBaseConstructor
   | integerViewPrototype (kind : IntegerViewKind)
   | integerViewConstructor (kind : IntegerViewKind)
+  | nativeErrorPrototype (kind : NativeErrorKind)
+  | nativeErrorConstructor (kind : NativeErrorKind)
+  | mapIteratorPrototype
   deriving DecidableEq, BEq, Repr
 
 /-- The same ordered list determines addresses and materializes the corresponding objects. -/
@@ -947,7 +970,8 @@ def realmSlots : List RealmSlot :=
     CollectionKind.all.map .collectionPrototype ++
     [.chromiumErrorPrototype, .chromiumErrorConstructor, .domExceptionPrototype, .domExceptionConstructor,
       .integerViewBase, .integerViewBaseConstructor] ++
-    IntegerViewKind.all.map .integerViewPrototype ++ IntegerViewKind.all.map .integerViewConstructor
+    IntegerViewKind.all.map .integerViewPrototype ++ IntegerViewKind.all.map .integerViewConstructor ++
+    NativeErrorKind.all.map .nativeErrorPrototype ++ NativeErrorKind.all.map .nativeErrorConstructor ++ [.mapIteratorPrototype]
 
 def realmSlotAddr (slot : RealmSlot) (_present : realmSlots.contains slot = true) : Addr :=
   ⟨0, arrayIteratorProto.index + 1 + realmSlots.idxOf slot⟩
@@ -984,11 +1008,19 @@ def chromiumErrorProto : Addr :=
 def chromiumErrorConstructor : Addr :=
   realmSlotAddr .chromiumErrorConstructor (by decide)
 
+def nativeErrorProto (kind : NativeErrorKind) : Addr :=
+  realmSlotAddr (.nativeErrorPrototype kind) (by cases kind <;> decide)
+
+def nativeErrorConstructor (kind : NativeErrorKind) : Addr :=
+  realmSlotAddr (.nativeErrorConstructor kind) (by cases kind <;> decide)
+
 def domExceptionProto : Addr :=
   realmSlotAddr .domExceptionPrototype (by decide)
 
 def domExceptionConstructor : Addr :=
   realmSlotAddr .domExceptionConstructor (by decide)
+
+def mapIteratorProto : Addr := realmSlotAddr .mapIteratorPrototype (by decide)
 
 def arrayIteratorPrototype : Obj :=
   { proto := some iteratorProto,
@@ -1087,7 +1119,7 @@ def collectionPrototype (k : CollectionKind) : Obj :=
     match k with
     | .map =>
       hostMembers owner ["clear", "delete", "entries", "forEach", "get", "has", "keys", "set"] ++
-        [size] ++ hostMembers owner ["values"] ++ [hostIterator "Map.prototype.entries"]
+        [size] ++ [intrinsicLink "values" ⟨IntrinsicName.mapPrototypeValues⟩, hostIterator "Map.prototype.entries"]
     | .set =>
       hostMembers owner
           ["add", "clear", "delete", "difference", "entries", "forEach", "has", "intersection",
@@ -1128,6 +1160,9 @@ def integerViewBaseObject : Obj :=
 
 /-- Materialize the reserved slots in the same order used by `realmSlotAddr`. -/
 def realmSlotObject : RealmSlot → Obj
+  | .mapIteratorPrototype =>
+    { proto := some iteratorProto,
+      props := [intrinsicLink "next" ⟨IntrinsicName.mapIteratorPrototypeNext⟩, stringTag "Map Iterator"] }
   | .errorPrototype => errorPrototype
   | .errorConstructor => errorConstructorObject
   | .globalObject => { proto := none, props := [] }
@@ -1135,6 +1170,12 @@ def realmSlotObject : RealmSlot → Obj
   | .collectionPrototype k => collectionPrototype k
   | .chromiumErrorPrototype => errorPrototypeFor (.obj chromiumErrorConstructor)
   | .chromiumErrorConstructor => chromiumErrorConstructorObject
+  | .nativeErrorPrototype kind =>
+    { proto := some chromiumErrorProto, props := [constructorLink (nativeErrorConstructor kind),
+      ("name", .data (.str kind.name) true false true), ("message", .data (.str "") true false true)] }
+  | .nativeErrorConstructor kind =>
+    { proto := some chromiumErrorConstructor, code := some (.host kind.identity),
+      props := nativeFunctionProperties kind.name 1 ++ [fixedProperty "prototype" (.obj (nativeErrorProto kind))] }
   | .domExceptionPrototype => domExceptionPrototype
   | .domExceptionConstructor => domExceptionConstructorObject
   | .integerViewBase => integerViewBaseObject
@@ -1236,8 +1277,10 @@ def hostNamespaces : List (String × List String) :=
 def hostFunctions : List String :=
   ["Boolean", "Number", "isFinite", "isNaN", "parseFloat", "parseInt"]
 
-def qualified (table : List (String × List String)) : List String :=
-  table.flatMap fun (owner, members) => members.map fun k => s!"{owner}.{k}"
+/-- List paths or runtime identities from the same owner/member table. -/
+def qualifiedMembers (encode : String → String → String)
+    (table : List (String × List String)) : List String :=
+  table.flatMap fun (owner, members) => members.map (encode owner)
 
 /-- The catalog associates a call behavior with the identity of a native function.
 It supplies no evidence about reading the property in an arbitrary realm. -/
@@ -1246,7 +1289,7 @@ def staticFunctionIdentities : List String :=
 
 /-- Does the world answer for the host function `name`? `some true`: a method, which also takes its receiver. -/
 def worldFunction (name : String) : Option Bool :=
-  if (qualified worldMethodNames).contains name then some true
+  if (qualifiedMembers IntrinsicName.prototypeMethod worldMethodNames).contains name then some true
   else
     if hostFunctions.contains name || staticFunctionIdentities.contains name then some false
     else none
@@ -1304,8 +1347,8 @@ def constructArray (args : List Val) : M W Val :=
     else
       throwErr .range "invalid array length"
 
-/-- Validate the source and flags before allocating the instance. This supports the
-flagless anchored classes used by the model and source-safe BMP classes with `g`. -/
+/-- Validate the source and flags before allocating the instance. Restrict the
+constructor to patterns whose stored spelling is already their observable source. -/
 def regexpConstructorData (args : List Val) : Except String RegExpData := do
   let (input, flags) ← match args with
     | [.str input] => pure (input, "")
@@ -1314,11 +1357,8 @@ def regexpConstructorData (args : List Val) : Except String RegExpData := do
       pure (input, flags)
     | _ => throw "RegExp constructor requires a primitive source string and optional flags string"
   let some source := input.toString? | throw "ill-formed RegExp source"
-  let supported ← match flags with
-    | "" => pure ((AnchoredClassPattern.parse source).isSome || isAnchoredClassSequence source)
-    | "g" => pure (isSourceSafeBMPClass source)
-    | _ => throw "unsupported RegExp constructor flags"
-  unless supported do throw "unsupported or invalid RegExp constructor pattern"
+  unless flags.isEmpty || flags == "g" || flags == "i" do throw "unsupported RegExp constructor flags"
+  unless validConstructedSource source flags do throw "unsupported or invalid RegExp constructor pattern"
   return ⟨source, flags⟩
 
 /-- Allocate a RegExp only after its supported constructor arguments pass validation. -/
@@ -1376,6 +1416,13 @@ def toNumber : Val → Except Abort Float
   | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => .error (.error .type "cannot convert a symbol to a number")
   | .obj _ | .error .. => needsPrimitive
   | .host name => inspectsHost name
+
+/-- Clamp a slice bound against the length after primitive ToIntegerOrInfinity. -/
+def relativeSliceIndex (length : Nat) (arg : Primitive) : Except Abort Nat := do
+  let n ← toNumber arg.val
+  if n.isInf then return if n < 0 then 0 else length
+  let index := Num.truncInt n
+  return if index < 0 then (Int.ofNat length + index).toNat else min length index.toNat
 
 def toStr : Val → Except Abort JSString
   | .undef => pure "undefined"
@@ -1459,22 +1506,56 @@ def setSize (receiver : Val) : M W Val := do
   let entries ← readPrimitiveSet receiver
   pure (.num (Float.ofNat entries.length))
 
-def readPrimitiveMap : Val → M W (List (Primitive × Primitive))
+def readMap : Val → M W (List (Primitive × Val))
   | .obj address => do
     let some entries := (← getObj address).mapData | throwErr .type "incompatible Map receiver"
     pure entries
   | .host name => unknown s!"cannot determine the Map brand of host value {name}"
   | _ => throwErr .type "incompatible Map receiver"
 
+def mapHas (receiver key : Val) : M W Val := do
+  let entries ← readMap receiver
+  let some key := key.primitive? | unknown "Map.has requires a represented primitive key"
+  pure (.bool (entries.any (fun entry => key.sameValueZero entry.1)))
+
+/-- `Map.prototype.values` uses [CreateMapIterator](https://tc39.es/ecma262/#sec-createmapiterator)
+with the value iteration kind. This model does not yet create key or entry iterators. -/
+def mapValues (receiver : Val) : M W Val := do
+  let _ ← readMap receiver
+  let .obj source := receiver | unknown "Map.values requires a modeled receiver"
+  let iterator ← alloc { proto := some mapIteratorProto, props := [], mapValueCursor := some ⟨some source, 0⟩ }
+  pure (.obj iterator)
+
+def iteratorResult (value : Val) (done : Bool) : M W Val := do
+  let result ← alloc { proto := some objectProto, props := [
+    ("value", .data value true true true), ("done", .data (.bool done) true true true)] }
+  pure (.obj result)
+
+/-- Resume the modeled [Map Iterator](https://tc39.es/ecma262/#sec-%mapiteratorprototype%.next).
+The model represents the iterator's suspended execution with a cursor. -/
+def mapIteratorNext (receiver : Val) : M W Val := do
+  let .obj a := receiver | throwErr .type "incompatible Map iterator receiver"
+  let obj ← getObj a
+  let some cursor := obj.mapValueCursor | throwErr .type "incompatible Map iterator receiver"
+  let some source := cursor.source | iteratorResult .undef true
+  let entries ← readMap (.obj source)
+  match entries[cursor.index]? with
+  | some (_, value) =>
+    modifyObj a (fun o => {o with mapValueCursor := some {cursor with index := cursor.index + 1} })
+    iteratorResult value false
+  | none =>
+    modifyObj a (fun o => {o with mapValueCursor := some {cursor with source := none} })
+    iteratorResult .undef true
+
 def mapGet (receiver key : Val) : M W Val := do
-  let entries ← readPrimitiveMap receiver
+  let entries ← readMap receiver
   let some key := key.primitive? | unknown "Map.get requires a represented primitive key"
   return match entries.find? (fun entry => key.sameValueZero entry.1) with
-    | some (_, value) => value.val
+    | some (_, value) => value
     | none => .undef
 
 /-- Map insertion replaces the value of an existing SameValueZero key in place. -/
-def insertMapEntry (key value : Primitive) : List (Primitive × Primitive) → List (Primitive × Primitive)
+def insertMapEntry (key : Primitive) (value : α) : List (Primitive × α) → List (Primitive × α)
   | [] => [(canonicalCollectionKey key, value)]
   | (oldKey, oldValue) :: rest =>
     if key.sameValueZero oldKey then (oldKey, value) :: rest
@@ -1483,12 +1564,12 @@ def insertMapEntry (key value : Primitive) : List (Primitive × Primitive) → L
 def mapSet (receiver key value : Val) : M W Val :=
   match receiver with
   | .obj address => do
-    let entries ← readPrimitiveMap (.obj address)
-    match key.primitive?, value.primitive? with
-    | some k, some v =>
-      writeObj address fun o => {o with mapData := some (insertMapEntry k v entries)}
+    let entries ← readMap (.obj address)
+    match key.primitive? with
+    | some k =>
+      writeObj address fun o => {o with mapData := some (insertMapEntry k value entries)}
       pure (.obj address)
-    | _, _ => unknown "Map.set requires represented primitive keys and values"
+    | none => unknown "Map.set requires a represented primitive key"
   | .host name => unknown s!"cannot determine the Map brand of host value {name}"
   | _ => throwErr .type "incompatible Map receiver"
 
@@ -1497,10 +1578,10 @@ def guardedWordReplacement (obj proto : Obj) (text literal : JSString) :
   let rx ← obj.regexp
   let [(PropertyKey.str "lastIndex", Property.data (.num index) true false false)] := obj.props | none
   guard (index.toBits == 0 && obj.proto == some regexpProto && proto.props == regexpPrototype.props)
-  return (rx.flags.contains 'g', ← rx.replaceWords text literal)
+  return (rx.flags.contains 'g', ← rx.replaceLiteral text literal)
 
 /-- Handle the intrinsic String replacement path only for an ordinary, untouched RegExp,
-an ASCII literal replacement, and patterns accepted by `RegExpData.replaceWords`. -/
+a literal replacement, and patterns accepted by `RegExpData.replaceLiteral`. -/
 def regexpWordReplace (receiver search replacement : Val) : M W Val :=
   match search, receiver, replacement with
   | .obj a, .str text, .str literal => do
@@ -1624,6 +1705,7 @@ def hostCallRemaining (name : String) (this : Val) (args : List Val) : M W Val :
   else if name == "Set.prototype.add" then setAdd this (args.headD .undef)
   else if name == "Set.prototype.has" then setHas this (args.headD .undef)
   else if name == "get Set.prototype.size" then setSize this
+  else if name == "Map.prototype.has" then mapHas this (args.headD .undef)
   else if name == "Map.prototype.get" then mapGet this (args.headD .undef)
   else if name == "Map.prototype.set" then mapSet this (args.headD .undef) (args[1]?.getD .undef)
   else if regexpWordReplaceCall name this args then
@@ -1664,7 +1746,7 @@ def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
     (name == IntrinsicName.objectFreeze && !(args.headD .undef matches .host _ | .error ..)) ||
     (name == IntrinsicName.objectGetOwnPropertySymbols && !(args.headD .undef matches .host _ | .error ..)) ||
     (name == "Set.prototype.add" && !(this matches .host _) && (args.headD .undef).primitive?.isSome) ||
-    (["Set.prototype.has", "get Set.prototype.size", "Map.prototype.get", "Map.prototype.set"].contains name &&
+    (["Set.prototype.has", "get Set.prototype.size", "Map.prototype.has", "Map.prototype.get", "Map.prototype.set"].contains name &&
       !(this matches .host _)) ||
     name.startsWith "get TypedArray.prototype." ||
     regexpWordReplaceEligible state name this args ||
@@ -1757,6 +1839,7 @@ def looseEq (a b : Val) (hostObject : String → Option HostObjectIdentity) : Ex
     match hostObject name with
     | some object => pure object.htmlDda
     | none => inspectsHost name
+  | .host _, .host _ => strictEq a b hostObject
   | .host name, _ | _, .host name => inspectsHost name
   | .obj x, .obj y => pure (x == y)
   | .error .., .error .. => .error (.unknown "two engine errors are compared")
@@ -2021,13 +2104,15 @@ def constructPrimitiveSet (iterable : Val) : M W Val := do
   let entries ← primitiveSetEntries iterable
   .obj <$> alloc { collectionObject .set with setData := some entries }
 
-def readPrimitiveMapPair (entry : Val) : M W (Primitive × Primitive) := do
-  let pair ← readDenseArray Val.primitive? 2 "Map entries require dense primitive pairs" entry
+def readPrimitiveMapPair (entry : Val) : M W (Primitive × Val) := do
+  let pair ← readDenseArrayWith pure 2 "Map entries require dense pairs" entry
   match pair with
-  | [key, value] => pure (key, value)
+  | [key, value] =>
+    let some primitive := Val.primitive? key | unknown "Map entries require primitive keys"
+    pure (primitive, value)
   | _ => unknown "Map entry is not a pair"
 
-def primitiveMapEntries (iterable : Val) : M W (List (Primitive × Primitive)) :=
+def primitiveMapEntries (iterable : Val) : M W (List (Primitive × Val)) :=
   guardCollectionInput .map "set" iterable [] do
     let entries ← readDenseArrayWith readPrimitiveMapPair 4096
       "Map requires a small dense array of pair entries" iterable
@@ -2329,7 +2414,7 @@ abbrev protoPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W �
     (call : Val → Val → List Val → m Val) (owner : String) (names : List String) (base : Val) :
     PropertyKey → m Val
   | .str k =>
-    if names.contains k then pure (.host s!"{owner}.{k}")
+    if names.contains k then pure (.host (IntrinsicName.prototypeMethod owner k))
     else getFromWith sync call objectProto base (.str k)
   | .wellKnownSymbol sym =>
     if sym == .iterator && owner == "String.prototype" then
@@ -2390,10 +2475,20 @@ def readHostRef (ref : HostRef) : M W Val := fun s =>
   | none => .unknown (.unansweredHostRef ref) s
 
 /-- Addresses of the modeled realm constructors, keyed by observed identity. -/
-def errorRealmAddr? (value : Val) : Option Addr :=
-  if value = .host "%Error%" then some chromiumErrorConstructor
-  else if value = .host "%DOMException%" then some domExceptionConstructor
-  else none
+def errorRealmConstructor? : String → Option {a : Addr // a.region = 0}
+  | "%Error%" => some ⟨chromiumErrorConstructor, rfl⟩
+  | "%DOMException%" => some ⟨domExceptionConstructor, rfl⟩
+  | name => (NativeErrorKind.all.find? (·.identity == name)).map fun k => ⟨nativeErrorConstructor k, rfl⟩
+
+def errorRealmAddr? : Val → Option Addr
+  | .host name => (errorRealmConstructor? name).map Subtype.val
+  | _ => none
+
+theorem errorRealmAddr?_region {v a} (found : errorRealmAddr? v = some a) : a.region = 0 := by
+  cases v <;> try cases found
+  case host name =>
+    obtain ⟨entry, _, rfl⟩ := Option.map_eq_some_iff.mp found
+    exact entry.property
 
 def IntegerViewKind.ofIntrinsicName? : String → Option IntegerViewKind
   | "%Uint8Array%" => some .uint8
@@ -2608,6 +2703,42 @@ def replayArraySort (property : String) (observedKeys : List (List Nat)) (order 
     lift (checkArraySortOrder observedKeys order keys)
     let _ ← order.zipIdx.mapM fun (source, destination) => writeArraySortItem receiver snapshot source destination
     pure receiver
+
+/-- A pure arithmetic comparator over own numeric tuple fields. -/
+def numericTupleComparator (obj : Obj) : Except Abort String := do
+  let refusal := Abort.unknown "Array.sort needs a pure numeric tuple comparator or a deployment observation"
+  let some (.closure (.mk _ .arrow false [left, right]
+      [.ret (.binary .sub (.get (.var a) (.num first)) (.get (.var b) (.num second)))]) _ _) :=
+    obj.code | throw refusal
+  let index := first.toUInt64.toNat
+  unless left != right && left == a && right == b && first == second &&
+      first == Float.ofNat index && index < 4294967295 do throw refusal
+  pure (toString index)
+
+def arrayNumericSortKey (array : Obj) (property : String) (index : Nat) : M W Float := do
+  match array.props.lookup (.str (toString index)) with
+  | some (.data (.obj address) ..) =>
+    let entry ← getObj address
+    if entry.proxy.isSome then unknown "Array.sort requires ordinary tuples"
+    else
+      match entry.props.lookup (.str property) with
+      | some (.data (.num key) ..) =>
+        if key.isNaN || key.isInf then unknown "Array.sort requires finite numeric keys"
+        else pure key
+      | _ => unknown "Array.sort requires own numeric tuple keys"
+  | _ => unknown "Array.sort requires dense modeled tuples"
+
+def sortNumericTuples (receiver comparator : Val) : M W Val := do
+  let .obj target := receiver | unknown "Array.sort requires a modeled array"
+  let .obj compareFn := comparator | unknown "Array.sort requires a modeled comparator"
+  let key ← lift (numericTupleComparator (← getObj compareFn))
+  let snapshot ← getObj target
+  let indices ← lift (denseArrayIndices (min snapshot.props.length 4294967295)
+    "Array.sort requires an ordinary array length" snapshot)
+  let keys ← indices.mapM (arrayNumericSortKey snapshot key)
+  let order := keys.zipIdx.mergeSort (fun (a, _) (b, _) => a <= b)
+  let _ ← order.zipIdx.mapM fun ((_, source), destination) => writeArraySortItem receiver snapshot source destination
+  pure receiver
 
 /-- OrdinarySet in strict code: look `k` up from `a`. An inherited setter runs with `receiver`
 as `this`; otherwise `receiver` gets the property. A plain assignment passes `a` itself. -/
@@ -3241,9 +3372,12 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     let values := if cooked then args.drop 1 else args
     let raw := if cooked then args.head? else none
     return .obj (← alloc (templateArrayObject values raw))
+  | .sortNumericTuples => sortNumericTuples (arg 0) (arg 1)
   | .replayArraySort property keys order => replayArraySort property keys order (arg 0) (arg 1)
   | .sparseArray holes =>
     .obj <$> alloc (sparseArrayObject holes args)
+  | .mapValues => mapValues (arg 0)
+  | .mapIteratorNext => mapIteratorNext (arg 0)
   | .dynamicImport target => do
     -- EvaluateImportCall creates the Promise capability before HostLoadImportedModule.
     let promise ← alloc { proto := some promiseProto, props := [], promise := some .pending }

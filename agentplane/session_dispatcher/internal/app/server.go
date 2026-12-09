@@ -186,7 +186,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 		return nil
 	}
 	service := &dispatcher.Service{
-		Store: queueStore, DispatcherServices: sets.New(c.DispatcherServiceCallers...),
+		Store: queueStore, DispatcherServices: c.directDispatcherCallers(),
 		Sandboxes:        catalog,
 		EnvironmentRules: dispatchEnvironmentRules, PolicyReady: dispatchPolicyReady,
 		CentralTarget: c.CentralSampler, Hub: hub, WatchLease: time.Duration(c.WatchLeaseSeconds) * time.Second,
@@ -195,25 +195,9 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 		SendRules:             dispatchSendRules,
 		Claims:                claims,
 	}
-	dispatcherRule, err := auth.AnySubject(dispatcherSVIDs).AllowServiceCallers(c.DispatcherServiceCallers)
+	methods, err := c.dispatcherMethods(dispatcherSVIDs, identities)
 	if err != nil {
 		return err
-	}
-	// Only the app may close or reopen a Session's admission.
-	admissionRule, err := auth.Services([]string{peertls.AppURI})
-	if err != nil {
-		return err
-	}
-	dispatcherMethods := dispatcher.Methods(dispatcherRule)
-	methods := auth.HealthMethods()
-	maps.Copy(methods, dispatcherMethods)
-	maps.Copy(methods, dispatcher.AdmissionMethods(admissionRule))
-
-	if c.DispatcherServiceDelegation != nil {
-		methods, err = methods.WithServiceDelegation(c.DispatcherServiceDelegation.Methods, c.DispatcherServiceDelegation.Actors, identities)
-		if err != nil {
-			return fmt.Errorf("configure service delegation: %w", err)
-		}
 	}
 	serverOptions := methods.ServerOptions(0)
 	if rpcCredentials != nil {
@@ -251,6 +235,44 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	defer release()
 	graceful.Stop(closing, server)
 	return result
+}
+
+// directDispatcherCallers identifies service principals that can reach a Dispatcher handler.
+// dispatcherMethods enforces each principal's RPC scope before the handler runs.
+func (c config) directDispatcherCallers() sets.Set[string] {
+	callers := sets.New(c.DispatcherServiceCallers...)
+	if len(c.DispatcherActionsServiceMethods) > 0 {
+		callers.Insert(peertls.ActionsURI)
+	}
+	return callers
+}
+
+func (c config) dispatcherMethods(svids auth.SubjectResolver, identities auth.IdentityUIDReader) (auth.Methods, error) {
+	dispatcherRule, err := auth.AnySubject(svids).AllowServiceCallers(c.DispatcherServiceCallers)
+	if err != nil {
+		return nil, err
+	}
+	// Only the app may close or reopen a Session's admission.
+	admissionRule, err := auth.Services([]string{peertls.AppURI})
+	if err != nil {
+		return nil, err
+	}
+	methods := auth.HealthMethods()
+	maps.Copy(methods, dispatcher.Methods(dispatcherRule))
+	maps.Copy(methods, dispatcher.AdmissionMethods(admissionRule))
+	if len(c.DispatcherActionsServiceMethods) > 0 {
+		methods, err = methods.WithServiceCallers(c.DispatcherActionsServiceMethods, sets.List(c.directDispatcherCallers()))
+		if err != nil {
+			return nil, fmt.Errorf("configure direct Actions service methods: %w", err)
+		}
+	}
+	if d := c.DispatcherServiceDelegation; d != nil {
+		methods, err = methods.WithServiceDelegation(d.Methods, d.Actors, identities)
+		if err != nil {
+			return nil, fmt.Errorf("configure service delegation: %w", err)
+		}
+	}
+	return methods, nil
 }
 
 // Main loads deployment settings, runs migrations and serves until ctx is canceled.

@@ -1,6 +1,13 @@
+module
+
 import EsmSplit.CoreJS.IndexedCheckedSplit
 import EsmSplit.CoreJS.SparseProjectedOrder
 import EsmSplit.Split
+meta import EsmSplit.CoreJS.IndexedCheckedSplit
+meta import EsmSplit.CoreJS.SparseProjectedOrder
+meta import EsmSplit.Split
+
+public section
 
 open CoreJS CoreJS.SparseProjectedOrder
 
@@ -185,3 +192,5 @@ def main : IO Unit := do
     pure ()
   | _ =>
     throw (IO.userError "entry metadata export was not retained")
+
+end

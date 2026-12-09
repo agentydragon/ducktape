@@ -245,6 +245,7 @@ def errorKind : String → Except String ErrorKind
 def recorded (j : Json) : Except String Recorded := do
   let name ← j.getObjValAs? String "fn"
   let fn := match name.splitOn "." with
+    | [owner, "prototype", key] => IntrinsicName.prototypeMethod (owner ++ ".prototype") key
     | [owner, key] => if ((hostNamespaces.lookup owner).getD []).contains key then
         (IntrinsicIdentity.staticMethod owner key).handle else name
     | _ => name
@@ -426,7 +427,7 @@ def hostRefs (j : Json) : Except String (List (HostRef × String)) := do
           if ((hostNamespaces.lookup receiver).getD []).contains key then
             let owner := if receiver == "Math" then IntrinsicName.math else receiver
             pure (HostRef.property owner key, (IntrinsicIdentity.staticMethod receiver key).handle)
-          else pure (HostRef.property receiver key, s!"{receiver}.{key}")
+          else pure (HostRef.property receiver key, IntrinsicName.prototypeMethod receiver key)
         | _ => throw s!"not a host member: {m.compress}"
     | .error _ => pure []
   -- `"hostBindings": [name, …]`: a global binding that reads as the host value `name`.
@@ -612,6 +613,7 @@ def main (args : List String) : IO UInt32 := do
   match args with
   | ["--host-names"] =>
     let ownStringNames (o : Obj) := strings (o.props.filterMap fun (k, _) => k.string?)
+    let paths := qualifiedMembers fun owner key => s!"{owner}.{key}"
     IO.println
         (Json.mkObj
             [("prototypes",
@@ -633,8 +635,8 @@ def main (args : List String) : IO UInt32 := do
                     ("String.prototype", strings stringProtoNames),
                     ("Number.prototype", strings numberProtoNames),
                     ("Boolean.prototype", strings booleanProtoNames)]),
-              ("methods", strings (qualified worldMethodNames)),
-              ("functions", strings (hostFunctions ++ qualified hostNamespaces)),
+              ("methods", strings (paths worldMethodNames)),
+              ("functions", strings (hostFunctions ++ paths hostNamespaces)),
               ("globals", strings (hostFunctions ++ hostNamespaces.map (·.1)).eraseDups)]).compress
     pure 0
   | ["--footprints", programFile, footprintsFile] =>

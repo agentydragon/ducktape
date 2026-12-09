@@ -14,7 +14,7 @@ old-runner/data compatibility.
 
 The **Sandbox**, not an individual Thread or Session within it, is the security isolation
 boundary. Sessions co-resident in a Sandbox share filesystem, workspace, credentials and the
-Sandbox's ServiceAccount authority. Do not claim confidentiality or independent execution
+Sandbox's bound Identity and its granted authority. Do not claim confidentiality or independent execution
 permissions between them, even if their histories have different read labels or their harnesses
 run as different processes. Admit Sessions with incompatible trust or credential requirements
 only into separate Sandboxes. No sandboxing-within-a-Sandbox is planned; a future change to this
@@ -102,8 +102,8 @@ Raw evidence; the projection does not change runner Events or command admission.
 | Thread                               | Assembled from one Event log: the conversation view projected from its Events, under the log's id and stable URL, plus the name and archive state an operator sets | Its Event log's sequence, as the conversation view presents it                                 |
 | Runner session / harness incarnation | Attachment and execution provenance within an Event log                                                                                                            | Does not create a new conversation or a new Event counter                                      |
 | Runner command journal               | Exact immutable `Command`, identified by `command_id` within its execution scope                                                                                   | Serialized admission; operation-specific execution                                             |
-| Runner Event log and history copy    | Runner appends and pushes; the History Service keys the copy by the public Session ID, bound to the pushing ServiceAccount, and persists the same `EventEntry`     | One sequence per log across supported harness incarnations; history and browser track prefixes |
-| Sandbox and bootstrap state          | Kubernetes desired/observed objects; bootstrap's own log                                                                                                           | Separate operational state, with its own provenance                                            |
+| Runner Event log and history copy    | Runner appends and pushes; the History Service keys the copy by the public Session ID and records the authenticated Identity and writer provenance                 | One sequence per log across supported harness incarnations; history and browser track prefixes |
+| Sandbox and bootstrap state          | Environments database record and Kubernetes workload observations; bootstrap's own log                                                                             | Separate operational state, with its own provenance                                            |
 | Conversation view                    | Pure projection of runner Events                                                                                                                                   | Cards anchored to their causal Event; streaming may compact several Events                     |
 
 One Sandbox can host multiple Threads. A Thread may resume through several harness

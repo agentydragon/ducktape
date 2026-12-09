@@ -9,17 +9,18 @@ Former logical `OpenSession`/opening APIs have no compatibility path. The distin
 name below preserve this ADR's historical decisions and examples.
 
 Current routing, observation and fencing are specified in [runner control](runner_control.md). The
-per-Sandbox route design in D1 is historical.
+per-Sandbox route design in D1 and the dated decisions below are historical. Sandbox records now live
+in the Environments database, and Dispatcher reaches them through EnvironmentService.
 
-Scope: the responsibilities split across the services and custom resources that run a Sandbox (Pod
+Scope: the responsibilities split across the services and resources that run a Sandbox (Pod
 or VM) and deliver work to the Sessions in it. This covers runner routing, readiness and runner
 health, quiesce, suspension, the Session message queue, and where each fact lives. It does
 not redesign storage, the History Service, or policy.
 
 ## What has to happen
 
-1. **Run a Sandbox.** Reconcile the `Sandbox` CR into a state volume and, while running, one Pod
-   or VM. Kind (`pod` or `vm`) comes from the template.
+1. **Run a Sandbox.** Reconcile the Sandbox record into a state volume and, while running, its
+   configured workload. The kind comes from the template.
 2. **Reach its runner.** Callers use the stable `environments:8082` Service; any Environments
    proxy replica with a fresh observation of the current Runtime can answer.
 3. **Say what state it is in.** Created, starting, booting, connected, ready, quiescing,
@@ -31,9 +32,8 @@ not redesign storage, the History Service, or policy.
    gone.
 6. **Suspend idle Sandboxes.** Never delete on idleness.
 7. **Create a Session** that does not exist yet, from a client-minted ID.
-8. **Keep per-Session data out of Kubernetes**. Kubernetes holds Sandbox-level
-   facts, including transitional conditions such as quiesced or not; Session-level records live
-   in a service database.
+8. **Keep per-Session control data out of Kubernetes**. Sandbox desired state and conditions live
+   in the Environments database; Session records live in their owning services and Runtime.
 
 ## Current state
 
@@ -45,71 +45,29 @@ ownership decisions and rejected approaches behind them.
 
 ## Session admission and Sandbox availability
 
-The planned per-Session control is a durable admission state owned by the Session Dispatcher:
-
-```protobuf
-enum SessionAdmissionState {
-  SESSION_ADMISSION_STATE_UNSPECIFIED = 0;
-  SESSION_ADMISSION_STATE_OPEN = 1;
-  SESSION_ADMISSION_STATE_CLOSED = 2;
-}
-```
-
-`OPEN` means that the Dispatcher may admit commands to the Session's durable queue. It does not
-claim that a harness is executing a turn or that the Sandbox is currently reachable. `CLOSED`
-atomically rejects new command admission and prevents automatic wake. Commands already queued are
-held with a closed-Session delivery blocker and deliver in order after a reopen. A close also asks the selected native Runtime or
-central Sampler host to terminate its active work. Host stop progress remains an independent
-observation and may lag the admission transition.
-
-Sandbox availability remains a separate lifecycle fact. Pausing a Sandbox leaves each Session's
-admission state unchanged, so a Sandbox with two open and two closed Sessions returns from a pause
-with the same two open and two closed Sessions. An open Session in a paused Sandbox may retain
-durable commands with a paused-environment delivery blocker. `wakeOnSend` controls whether a
-delivery may request a guarded Sandbox wake. It does not close Sessions. A closed Session never
-wakes, regardless of Sandbox policy.
-
-The public logical operations are `CreateSession`, `CloseSession`, and a future `ReopenSession`.
-`CreateSession` owns materialization and is distinct from the executor transport's streaming
-`OpenSession` connection handshake. The Dispatcher should use `SessionAdmissionState` for the
-durable guard, while host attachment, Sandbox availability, and observed stop progress remain
-separate fields.
+Dispatcher owns durable Session admission independently of Sandbox availability. `CloseSession`
+freezes new commands and mailbox appends, holds queued work, and interrupts a visible active turn;
+`ReopenSession` reopens admission and resumes held work. Pausing a Sandbox does not close its
+Sessions. The implemented behavior and authorization are in the
+[Dispatcher contract](../session_dispatcher/dispatcher/SPEC.md#session-admission-state).
 
 ### Dispatcher-owned Session mailboxes
 
-Every Dispatcher Session should create a mailbox record in the same transaction as Session
-creation. The Dispatcher owns the mailbox's admission state, entry cursors, acknowledgements,
-idempotency, quotas, and retention. The Notification Service continues to own provider subscriptions,
-provider authorization, source cursors, and source-specific retry state.
-
-Provider delivery enters through an internal `AppendInboxEvent` operation. It carries a provider
-event identity and immutable provider payload. Dispatcher deduplicates that identity and appends an
-entry only while the mailbox is open. Direct Session-to-Session delivery enters through
-`AppendInboxMessage`. It carries the sender identity, sender idempotency key, and message body, and
-uses the sender's access grant and per-sender quota. Both operations append to the same mailbox
-cursor, but their authorization and deduplication contracts remain distinct.
-
-Closing admission freezes the mailbox in the same lifecycle transition. New event and message
-appends and acknowledgements stop, while reads, subscription cancellation, and retirement remain
-administrative operations. Reopening reactivates the mailbox before Notification Service reconciles
-its saved subscription intents.
-
-The Notification Service may retain its current external inbox API as a compatibility facade. Its
-handlers delegate inbox reads, appends, acknowledgements, and watches to Dispatcher while retaining
-provider subscription ownership. Full provider payload storage can move later if Dispatcher load
-and retention ownership justify that change.
+Dispatcher creates a mailbox with each Session and owns its entries, cursors, acknowledgements and
+retention. Notification Service owns subscriptions and provider processing. See the
+[mailbox contract](../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes).
 
 ## Where the lines could fall
 
 The "session controller" bundles three jobs: workload and runner-aware lifecycle (wake, quiesce, suspend, delete),
-idle policy, and delivery (a durable queue of messages and Session creations). Lifecycle and idle policy need the Sandbox CR,
-the runner's connection facts and leader election, with no database; delivery needs a database, the sender's identity,
-the Runtime proxy and the Kubernetes API. So lifecycle and idle policy stay in the Sandbox Controller, where idle is declarative
+idle policy, and delivery (a durable queue of messages and Session creations). Lifecycle and idle policy use the Sandbox record,
+the runner's connection facts and leader election; delivery uses Dispatcher storage, the sender's identity,
+EnvironmentService and the Runtime proxy. Lifecycle and idle policy stay in the Sandbox Controller, where idle is declarative
 (`spec.idleSuspendAfter`) and decided by the leader-elected reconciler that already drives quiesce, and a new service
 holds only the queue. Rejected:
 
 - One new service for all three: it would write desired state and run timers beside a controller that keeps only Pods,
-  splitting lifecycle policy across two reconcilers of one CR.
+  splitting lifecycle policy across two reconcilers of one Sandbox.
 - The queue in the Runtime proxy or in the History Service: the proxy would gain a database and the power to wake Sandboxes,
   the History Service routing and waking; both break an agreed invariant.
 
@@ -414,7 +372,7 @@ within one runner build only (D4).
 
 The queue service does one job: **delivery.** Accept a message durably, wake the
 Sandbox, deliver once the runner is Ready, survive the sender leaving. It needs a database, the
-Sandbox's name, the Runtime proxy and the Kubernetes API. Idle policy is the controller's (below).
+Sandbox's identity, EnvironmentService and the Runtime proxy. Idle policy is the controller's (below).
 
 **Required or optional.** Decided (operator, 2026-10-14): _required for senders, not for the platform._ Production
 senders use the Dispatcher's command RPCs, so ordinary message delivery has one set of semantics:
@@ -435,7 +393,7 @@ admission. The controller calls `Quiesce`; reads remain separately authorized.
 
 | Fact                                                                                                                                                      | Home                                           |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| Desired running, template, incarnations, conditions, `quiescedIncarnation`, the controller's last `quiesceAttempt`, the rendered spec of each incarnation | Sandbox CR (Kubernetes)                        |
+| Desired running, template, incarnations, conditions, `quiescedIncarnation`, the controller's last `quiesceAttempt`, the rendered spec of each incarnation | Environments database Sandbox record           |
 | Runner connected, boot state, `idleSince`, quiesce stage                                                                                                  | Controller memory from direct `WatchState`     |
 | Session events, directory, writing Sandbox, summaries                                                                                                     | History Service database                       |
 | Queued messages, their delivery state, queued Session creations                                                                                           | Dispatcher database                            |
@@ -563,13 +521,14 @@ Message to a suspended Session:
 sequenceDiagram
     participant S as Sender
     participant K as Dispatcher
-    participant CR as Sandbox CR
+    participant E as EnvironmentService
     participant C as Controller
     participant R as Runner
     S->>K: SubmitInput(command_id, session, input)
     K->>K: persist, ack sender (accepted)
-    K->>CR: patch spec.running and wakeGeneration (an idle-suspended Sandbox needs the bump)
-    CR-->>C: change seen on the watch
+    K->>E: WakeEnvironment (guarded by wake generation)
+    E->>E: update Sandbox record
+    E-->>C: record change notification
     C->>C: new incarnation, Ready for this incarnation
     K->>R: SubmitInput (same command_id)
     R->>R: admit, prepare harness, reconcile and deliver
@@ -593,7 +552,7 @@ sequenceDiagram
   One failing command at the head of a Session's queue blocks the rest until it is cancelled.
 - **VM RAM suspend.** If a VM keeps harness processes alive across suspend, quiescing means something different
   (flush the journal, keep the harness). Settle this before RAM suspend assumes the Pod sequence.
-- **Credentials across suspension.** Egress grants, PolicyBindings and projected tokens must still
+- **Credentials across suspension.** Egress grants, PolicyBindings and workload credentials must still
   be valid when a Sandbox resumes hours later; a resume that comes up with expired grants looks
   like a broken Sandbox.
 - **Multiple Sessions per Sandbox.** Idle is the conjunction over all of them, and waking Sandbox
@@ -620,7 +579,7 @@ sequenceDiagram
 | `InterruptTurn` uses the queue and retains its exact-turn guard                                                  | Decided                            | 2026-11-03 | D3            |
 | Delivery state names (`QUEUED_IN_DISPATCHER` and the rest)                                                       | Decided                            | 2026-10-14 | D4            |
 | `ChangeModel` and `ChangeReasoningEffort` start a stopped harness                                                | Decided                            | 2026-10-14 | D4            |
-| The Dispatcher watches the Sandbox CR                                                                            | Decided                            | 2026-10-14 | D4            |
+| The Dispatcher watches the Sandbox CR                                                                            | Superseded by EnvironmentService   | 2026-10-14 | D4            |
 | `spec.wakeOnSend: false` holds a Sandbox suspended against wake-on-send and gates the feature                    | Decided                            | 2026-10-13 | D4            |
 | Per-Session idle for the UI is folded History data; Sandbox idle comes from the Controller's direct `WatchState` | Decided                            | 2026-10-13 | D2            |
 | Idle suspension is `status.suspendedBy: Idle` plus a `spec.wakeGeneration` bump to wake                          | Decided                            | 2026-10-14 | Lifecycle     |
@@ -629,7 +588,7 @@ sequenceDiagram
 | There is no Sandbox Service: the app creates, deletes, suspends and resumes Sandboxes through the Kubernetes API | Superseded by `EnvironmentService` | 2026-10-14 | Lifecycle     |
 | The VM serial console moves into the app                                                                         | Decided                            | 2026-10-14 | Current state |
 | The app stores nothing per Sandbox; session defaults resolve at launch from the preset label and config          | Decided                            | 2026-10-14 | D4            |
-| The Dispatcher wakes a suspended Sandbox by patching `spec.running` and `spec.wakeGeneration` itself             | Decided                            | 2026-10-14 | D4            |
+| The Dispatcher wakes a suspended Sandbox by patching `spec.running` and `spec.wakeGeneration` itself             | Superseded by `WakeEnvironment`    | 2026-10-14 | D4            |
 | Requesters write `spec`; the controller writes `status`                                                          | Decided                            | 2026-10-14 | Lifecycle     |
 | Removing the record by hand is the only break-glass; there is no force-seal                                      | Decided                            | 2026-10-13 | Lifecycle     |
 | A seal belongs to the incarnation that sealed it; a new incarnation reopens the journal                          | Decided                            | 2026-10-14 | D3            |

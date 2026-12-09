@@ -24,7 +24,7 @@ from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletion
 from pydantic import AnyHttpUrl
 from source_watcher_crds.io.fluxcd.extensions.source import ArtifactGeneratorSpecArtifacts
 
-from agentplane.action_service.catalog import ActionGroup, McpExecutorBinding
+from agentplane.action_service.catalog import ActionGroup, ExecutionProfile, McpExecutorBinding
 from agentplane.action_service.mcp_settings import McpClientMetadataSettings, McpOAuthServer
 from agentplane.action_service.sandbox.binding import PodExecutorBinding
 from agentplane.action_service.sandbox.contract.actions import Action
@@ -78,6 +78,7 @@ from cluster.cdk8s.agentplane import (
     app as app_component,
     app_settings,
     command_sandbox,
+    egress,
     electric,
     environment_firecracker,
     environment_vm,
@@ -103,7 +104,7 @@ from cluster.cdk8s.agentplane.actions_staging_policies import (
 from cluster.cdk8s.agentplane.app_settings import runtime_catalog
 from cluster.cdk8s.agentplane.chart import environment_chart
 from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
-from cluster.cdk8s.agentplane.codex_models import codex_auto_compact_tokens
+from cluster.cdk8s.agentplane.codex_models import OPENAI_API_AUTO_COMPACT_TOKENS, codex_auto_compact_tokens
 from cluster.cdk8s.agentplane.database import DbProps
 from cluster.cdk8s.agentplane.egress_credentials import (
     EXTERNAL_CREDS_STORE,
@@ -158,7 +159,7 @@ from cluster.cdk8s.haku_ci import egress_gateway, runner
 from cluster.cdk8s.litellm.secrets import ANTHROPIC_API_KEY
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.providers.agentplane.identity import Identity
-from cluster.cdk8s.providers.agentplane.policy_set import Rule
+from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf, Rule
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, IngressRule, NetworkPolicy
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
 from cluster.cdk8s.public_coder import egress as public_coder_egress
@@ -177,6 +178,24 @@ from model_catalog.catalog import (
 
 _HOSTNAME = "agentplane-staging.allegedly.works"
 _ACTIONS_HOSTNAME = "agentplane-actions-staging.allegedly.works"
+_CALLER_IDENTITY_PROFILE = "caller_identity"
+_ACTION_SERVICE_PROFILE = "action_service"
+_ACTION_EXECUTION_PROFILES = {
+    _CALLER_IDENTITY_PROFILE: ExecutionProfile(
+        mode="caller_identity",
+        description=(
+            "Use the Identity that submitted this Action request. "
+            "The Session Dispatcher checks the caller's Session and Environment access."
+        ),
+    ),
+    _ACTION_SERVICE_PROFILE: ExecutionProfile(
+        mode="action_service",
+        description=(
+            "Use the Agentplane Action Service workload SVID for this Session change. "
+            "Actions confirms the exact Environment UID before dispatch."
+        ),
+    ),
+}
 _NOTIFICATIONS_HOSTNAME = "agentplane-notifications-staging.allegedly.works"
 _AUTHENTIK = "https://auth.allegedly.works"
 _ACTIONS_OIDC_APP = f"{_AUTHENTIK}/application/o/agentplane-staging-actions"
@@ -193,8 +212,10 @@ _GOOGLE_MCP_ORIGIN = f"http://{google_mcp.SERVICE.authority}"
 _MCP_CLIENT_METADATA_URL = f"https://{_ACTIONS_HOSTNAME}/oauth/client-metadata.json"
 
 
-# Official OpenAI routes use Responses Lite and freeform Code mode.
-# New third-party coding routes use standard Responses with JSON exec.
+# ChatGPT-subscription Codex routes use Responses Lite and freeform Code mode.
+# Direct OpenAI API routes use Responses Lite for remote compaction, while preserving
+# the OpenAI API's JSON exec and reasoning-effort contract. Other third-party routes
+# use standard Responses with JSON exec.
 _LITE_RESPONSES = ResponsesConfig(dialect="lite")
 _STANDARD_RESPONSES = ResponsesConfig(dialect="standard")
 _ANTHROPIC_MESSAGES = AnthropicMessagesConfig(
@@ -488,8 +509,10 @@ def _anthropic_auto_compact_tokens(route: Route) -> int:
 
 def environment(*, identity_catalog: bool) -> Environment:
     """Build staging with the selected policy catalog for both app and orchestration presets."""
-    openai_compaction_tokens = codex_auto_compact_tokens(
-        [route for route in STAGING_APP_MODELS.central_sampler if route.upstream.provider is Provider.CHATGPT]
+    # Subscription routes follow Codex's pinned route metadata. Direct API routes
+    # use OpenAI's published input budget in _OPENAI_API_AUTO_COMPACT_TOKENS above.
+    subscription_compaction_tokens = codex_auto_compact_tokens(
+        [route for route in STAGING_APP_MODELS.central_sampler if route.upstream.provider == Provider.CHATGPT]
     )
     app_origin = f"https://{_HOSTNAME}"
     oidc_issuer = f"{_AUTHENTIK}/application/o/agentplane-staging/"
@@ -571,11 +594,18 @@ def environment(*, identity_catalog: bool) -> Environment:
                         provider_model=route.id,
                         response_header_timeout_seconds=360 if route == TABBYAPI_QWEN_STOCK else None,
                         api="responses",
-                        auto_compact_tokens=openai_compaction_tokens.get(route),
+                        auto_compact_tokens=(
+                            OPENAI_API_AUTO_COMPACT_TOKENS
+                            if route.upstream.provider == Provider.OPENAI
+                            else subscription_compaction_tokens.get(route)
+                        ),
                         responses=(
-                            _LITE_RESPONSES if route.upstream.provider == Provider.CHATGPT else _STANDARD_RESPONSES
+                            _LITE_RESPONSES
+                            if route.upstream.provider in (Provider.CHATGPT, Provider.OPENAI)
+                            else _STANDARD_RESPONSES
                         ),
                         exec_encoding="freeform" if route.upstream.provider == Provider.CHATGPT else "json",
+                        # Keep direct API `none` only where route metadata declares it; empty means no effort.
                         reasoning_efforts={"", *route.reasoning_efforts},
                     )
                 )
@@ -618,6 +648,8 @@ def environment(*, identity_catalog: bool) -> Environment:
                 "anthropic-api-claude5": [route.id for route in ANTHROPIC_API_ROUTES],
                 # Flash and Flash Lite recalled the assistant's call sign in both directions on the Responses bridge.
                 "antigravity-gemini-flash": [ANTIGRAVITY_GEMINI_FLASH.id, ANTIGRAVITY_GEMINI_FLASH_LITE.id],
+                # Direct OpenAI routes were individually probed across Lite compaction, but not
+                # against each other. Keep their account-backed histories out of this subscription group.
                 # Sol recalled a marker from Terra's opaque Responses Lite compaction item on the subscription endpoint.
                 "chatgpt-sub-gpt6": [route.id for route in GPT6_RESPONSES_ROUTES],
                 # The three Flash Next variants share the Qwen chat template and the sampler's text-summary format.
@@ -672,6 +704,13 @@ def environment(*, identity_catalog: bool) -> Environment:
             ),
         ),
         egress=EgressProps(
+            basic_action_rules=(
+                egress.unprofiled_session_rule(),
+                AutoApproveIf.exact_actions(
+                    actions={"sessions": ["change_model", "change_reasoning_effort"]},
+                    execution_profile_id=_CALLER_IDENTITY_PROFILE,
+                ),
+            ),
             feature_gates=FeatureGates(git_smart_http=True, github_api=True),
             github_author_timeout_seconds=5,
             ca_secret_name=public_coder_egress.CA_BUNDLE_NAME,
@@ -703,6 +742,7 @@ def environment(*, identity_catalog: bool) -> Environment:
             caller_service_account_namespaces=frozenset({STAGING_NAMESPACE, haku_namespace.NAMESPACE}),
             mcp_servers=_MCP_SERVERS,
             action_groups=_ACTION_GROUPS,
+            execution_profiles=_ACTION_EXECUTION_PROFILES,
             mcp_client_metadata=McpClientMetadataSettings(
                 url=AnyHttpUrl(_MCP_CLIENT_METADATA_URL), client_name="Agentplane staging"
             ),
@@ -743,6 +783,7 @@ def environment(*, identity_catalog: bool) -> Environment:
             # Every Action but launch_sandbox, which always waits for the operator: the rest are auto-approved for
             # claude-ai (list_launch_presets) or by a launcher's grants, and answer in one call.
             orchestration_v1=OrchestrationProps(
+                hidden_actions=frozenset({"change_model", "change_reasoning_effort"}),
                 presets=app_settings.orchestration_presets(
                     sandbox_presets=config.sandbox_presets, thread_presets=config.thread_presets
                 ),
@@ -752,8 +793,6 @@ def environment(*, identity_catalog: bool) -> Environment:
                         "create_session",
                         "submit_input",
                         "interrupt_turn",
-                        "change_model",
-                        "change_reasoning_effort",
                         "get_session",
                         "list_sessions",
                         "read_turns",
@@ -775,7 +814,11 @@ def environment(*, identity_catalog: bool) -> Environment:
                             "interrupt_turn",
                         }
                     ),
-                }
+                },
+                session_action_profiles={
+                    action: frozenset({_CALLER_IDENTITY_PROFILE, _ACTION_SERVICE_PROFILE})
+                    for action in ("change_model", "change_reasoning_effort")
+                },
             ),
         ),
         mcp_edge=McpEdgeProps(

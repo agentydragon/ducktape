@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.DetachedCanvasImage
+public import EsmSplit.CoreJS.Runtime.Web.DetachedCanvasImage
 public import EsmSplit.CoreJS.Value
 
 public section

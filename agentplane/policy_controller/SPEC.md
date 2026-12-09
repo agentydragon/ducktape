@@ -17,8 +17,8 @@ Kubernetes runs by default. With `kubernetes_enabled: false`, the binary serves 
 catalog over TLS without a Kubernetes client or reconciliation manager; the policy namespace is
 only a catalog scope. Database expiry still runs, but native effects and owner collection require
 Kubernetes reconciliation. Sandbox grants, Sandbox revocations and launcher grants require live
-Sandbox evidence: EnvironmentService's answer when `environment_service` is set, else the Sandbox custom
-resource in Kubernetes mode. With neither they return `UNAVAILABLE`.
+Sandbox evidence from EnvironmentService. Kubernetes mode requires `environment_service`; in API-only
+mode these checks return `UNAVAILABLE` if it is not configured.
 
 ## Expiry
 
@@ -234,13 +234,14 @@ binding as absent, but its native bindings keep granting: nothing in the API ser
 
 ## Status
 
-Each `PolicyBinding` carries a `KubernetesReady` condition, applied under the controller's own field
-manager so other readers' conditions stay. It is `Applied`, or `False` with reason
+Each `PolicyBinding` carries a `KubernetesReady` condition, written by the controller while preserving
+other readers' conditions. It is `Applied`, or `False` with reason
 `SubjectNotWatched`, `SubjectNotServiceAccount` (Kubernetes rules selected for an identity subject), `SubjectMissing`, `RoleMissing`, `PolicySetUnavailable`, `ConflictingExpiry` or `ApplyFailed` and a
 message naming what is wrong. Reasons are informational. With it the controller applies
 `status.missingRoles`: each Role (with its namespace) or ClusterRole the binding's rules name that does
 not exist. It is checked once the subject resolves and holds even when applying the rest fails
-(`ApplyFailed`). The CRD schemas reject malformed sets and bindings.
+(`ApplyFailed`). PolicyService validates sets and bindings on writes; Crossplane declarations also
+have CRD admission schemas.
 
 ## Policy resource watches
 

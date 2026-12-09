@@ -53,12 +53,12 @@
       "sha256": "4EEHz2QLWv4E08sU53kYLu/kg9J5VKzs+J0V8CTs1oM="
     },
     "aiquota-extension": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Faiquota%2Fsha256-0ca25bef518a/aiquota.zip",
-      "sha256": "vhuETmqZPyjoF74r+H3FqGIpaJtNZBVF6ZKcyDQn0RA="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Faiquota%2Fsha256-3753e52de9b8/aiquota.zip",
+      "sha256": "1ktJ4y9DR3l6XW4fmJfZoM6URY8kDkkcLH6p0lqrW38="
     },
     "aiquota": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Faiquota%2Fsha256-0ca25bef518a/aiquota-0.1.0-py3-none-any.whl",
-      "sha256": "w0CwGvRhMSwuTDmnMDhCo/8FlmQ8Vh5D455Ih/901p0="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Faiquota%2Fsha256-3753e52de9b8/aiquota-0.1.0-py3-none-any.whl",
+      "sha256": "iVzFO3NI5aBsw9VL5RFcJCO44aViYxHt6FAazqCLEyU="
     },
     "debundle": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdebundle%2Fsha256-951878501e12/debundle",
@@ -229,8 +229,8 @@
       "sha256": "pD+ZEH5YY4LZIrTtfmZNZUuqvd3ZkwRFIX/7fZ/rOU4="
     },
     "agentplane-cli": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fagentplane-cli%2Fsha256-567962470132/agentplane-cli",
-      "sha256": "VnliRwEypusqpiHt52QV+hgs802TaBKyOYyLxCP3wkA="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fagentplane-cli%2Fsha256-b92ac4339c59/agentplane-cli",
+      "sha256": "uSrEM5xZ2sd5p/zFlL3qzfQ3R4ZKKICyyZetYlKJyXI="
     },
     "ducktape-network-monitor": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fducktape-network-monitor%2Fsha256-49ef9fa7ee6b/ducktape_network_monitor-0.1.0-py3-none-any.whl",

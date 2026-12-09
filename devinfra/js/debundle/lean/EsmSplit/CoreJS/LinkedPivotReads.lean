@@ -160,13 +160,16 @@ private theorem Res.Preserves.withReads {α} {W : World} {result : Res W α} {r 
   | violated _ => trivial
   | ok _ t =>
     exact ⟨own.heap, own.cells, fun c hc => by
-      unfold State.cellAt; rw [(regions c hc).cells], own.region, own.live, own.sealedProps, own.rootOwnAbsent⟩
+      unfold State.cellAt; rw [(regions c hc).cells], own.region, own.live, own.sealedProps,
+      own.rootOwnAbsent, own.writable, own.regions⟩
   | throw _ t =>
     exact ⟨own.heap, own.cells, fun c hc => by
-      unfold State.cellAt; rw [(regions c hc).cells], own.region, own.live, own.sealedProps, own.rootOwnAbsent⟩
+      unfold State.cellAt; rw [(regions c hc).cells], own.region, own.live, own.sealedProps,
+      own.rootOwnAbsent, own.writable, own.regions⟩
   | unknown _ t =>
     exact ⟨own.heap, own.cells, fun c hc => by
-      unfold State.cellAt; rw [(regions c hc).cells], own.region, own.live, own.sealedProps, own.rootOwnAbsent⟩
+      unfold State.cellAt; rw [(regions c hc).cells], own.region, own.live, own.sealedProps,
+      own.rootOwnAbsent, own.writable, own.regions⟩
 
 /-- The invariant the reading-pivot proof carries: the window's envelope is
 closed, and no pointer leads into any read region. -/

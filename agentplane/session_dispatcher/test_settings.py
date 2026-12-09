@@ -191,7 +191,11 @@ def test_rpc_auth_requires_a_spiffe_method() -> None:
 
 def test_empty_service_settings_are_omitted_from_deployment_output() -> None:
     source = _settings().model_dump(mode="json")
-    new_optional_fields = {"dispatcher_service_delegation", "dispatcher_service_callers"}
+    new_optional_fields = {
+        "dispatcher_service_delegation",
+        "dispatcher_service_callers",
+        "dispatcher_actions_service_methods",
+    }
     assert new_optional_fields.isdisjoint(source)
 
 
