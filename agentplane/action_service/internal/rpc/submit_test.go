@@ -178,6 +178,10 @@ test-group:
 	if err != nil || got.GetState() != allowed || got.GetExecutionProfile().GetId() != "caller" {
 		t.Fatalf("caller profile submission = %v, %v", got, err)
 	}
+	stale := envelope(t, "stale-unprofiled-tool", "test-group", "single", map[string]any{})
+	stale.RequireUnprofiled = true
+	_, err = s.submitAs(t, callerCertificate, stale)
+	wantCode(t, "a direct tool discovered before its Action acquired a profile", err, codes.InvalidArgument)
 	implicit, err := s.submitAs(t, callerCertificate, envelope(t, "sole-profile", "test-group", "single", map[string]any{}))
 	if err != nil || implicit.GetState() != allowed || implicit.GetExecutionProfile().GetId() != "caller" {
 		t.Fatalf("single profile submission = %v, %v", implicit, err)

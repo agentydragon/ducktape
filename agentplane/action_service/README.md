@@ -348,6 +348,12 @@ group descriptions, or hidden schemas through nested payloads.
 
 ### Direct tools
 
+For a direct tool with multiple allowed profiles, set `direct_tool_profile_id` on its Action
+definition to one of those IDs and include the Action in the group's `direct_tools`. The tool
+description names the profile, and the flat tool arguments stay the Action's own arguments.
+A direct call submits that exact ID with `decided_only`. The generic `request_action` tool can
+submit any allowed profile and wait for an operator when needed.
+
 A group's `direct_tools` names Actions an external Connection also gets as MCP tools of their own
 ([implementation](../mcp_edge/internal/mcpserver/direct.go)), named `<group>__<action>` with the Action's
 schema, description, title and annotations (mirrored from an MCP backend's `tools/list`, declared by

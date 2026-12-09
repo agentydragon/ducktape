@@ -36,7 +36,7 @@ type policyActionIdentity struct {
 }
 
 // directTools serves each group's reviewed direct tools as MCP tools of their own, named <group>__<action>.
-// Tools for unprofiled Actions and Actions with one implicit profile are registered with the SDK so its normal
+// Each tool uses its registered profile selection. Tools are registered with the SDK so its normal
 // dispatch and HTTP header validation apply. tools/list hides the ones no matching profile policy could auto-approve.
 // The listing is presentation only: the core decides every call again, and a call no policy approves is refused
 // before anything is stored.
@@ -60,7 +60,7 @@ func (t *tools) registerDirectTools(server *mcp.Server, catalog *pb.ListActionGr
 			}
 			tool := t.directTool(group, action)
 			if err := addDirectTool(server, tool, func(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-				return t.handleDirectTool(ctx, logger, identity, request)
+				return t.handleDirectTool(ctx, logger, selector, request)
 			}); err != nil {
 				return nil, fmt.Errorf("register direct tool %q: %w", tool.Name, err)
 			}
@@ -120,6 +120,13 @@ func (t *tools) directTools(logger *slog.Logger, direct map[string]policyActionI
 
 func directPolicySelector(identity actionIdentity, action *pb.Action) (policyActionIdentity, bool) {
 	selector := policyActionIdentity{actionIdentity: identity}
+	if action == nil {
+		return selector, false
+	}
+	if action.DirectToolProfileId != nil {
+		selector.executionProfileID = action.GetDirectToolProfileId()
+		return selector, slices.Contains(action.GetAllowedProfileIds(), selector.executionProfileID) && selector.executionProfileID != ""
+	}
 	switch allowed := action.GetAllowedProfileIds(); len(allowed) {
 	case 0:
 		return selector, true
@@ -127,7 +134,7 @@ func directPolicySelector(identity actionIdentity, action *pb.Action) (policyAct
 		selector.executionProfileID = allowed[0]
 		return selector, true
 	default:
-		// A direct tool has no separate selection envelope, so a caller could not choose among profiles.
+		// A multi-profile direct tool requires an explicit selection in the catalog.
 		return policyActionIdentity{}, false
 	}
 }
@@ -139,10 +146,11 @@ func filterDirectTools(tools []*mcp.Tool, direct map[string]policyActionIdentity
 	})
 }
 
-func (t *tools) handleDirectTool(ctx context.Context, logger *slog.Logger, identity actionIdentity, request *mcp.CallToolRequest,
+func (t *tools) handleDirectTool(ctx context.Context, logger *slog.Logger, selector policyActionIdentity, request *mcp.CallToolRequest,
 ) (*mcp.CallToolResult, error) {
 	// A submission finishes after its caller leaves; the wait still observes the transport context.
 	ctx = context.WithoutCancel(ctx)
+	identity := selector.actionIdentity
 	name := request.Params.Name
 	groups, err := t.core.ListActionGroups(ctx, &pb.ListActionGroupsRequest{})
 	if err != nil {
@@ -155,7 +163,9 @@ func (t *tools) handleDirectTool(ctx context.Context, logger *slog.Logger, ident
 			break
 		}
 	}
-	if offered(group, identity.Name) == nil {
+	action := offered(group, identity.Name)
+	current, ok := directPolicySelector(identity, action)
+	if !ok || current != selector {
 		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("unknown tool %q", name)}
 	}
 	var arguments map[string]any
@@ -164,7 +174,7 @@ func (t *tools) handleDirectTool(ctx context.Context, logger *slog.Logger, ident
 			return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "arguments must be an object"}
 		}
 	}
-	result, err := t.callDirect(ctx, group, identity, arguments)
+	result, err := t.callDirect(ctx, group, selector, arguments)
 	if err != nil {
 		return failedResult(ctx, logger, name, err), nil
 	}
@@ -197,6 +207,9 @@ func (t *tools) directTool(group *pb.ActionGroup, action *pb.Action) *mcp.Tool {
 		schema = action.GetInputSchema()
 	}
 	description := action.GetDescription()
+	if profileID := action.GetDirectToolProfileId(); profileID != "" {
+		description += "\nThis direct tool uses execution profile " + profileID + ". To request a different allowed profile, use request_action."
+	}
 	if notEnforced {
 		description += "\n\nWarning: Agentplane does not validate arguments against this tool's input schema. " +
 			action.GetInputSchemaValidation().GetDetail() + " Read the original schema with get_action."
@@ -223,20 +236,25 @@ func (t *tools) directTool(group *pb.ActionGroup, action *pb.Action) *mcp.Tool {
 
 // callDirect runs action as a request a policy decides at admission, and answers as its tool did once it finishes,
 // or with the request to wait on once the direct wait passes.
-func (t *tools) callDirect(ctx context.Context, group *pb.ActionGroup, action actionIdentity, arguments map[string]any) (*mcp.CallToolResult, error) {
+func (t *tools) callDirect(ctx context.Context, group *pb.ActionGroup, action policyActionIdentity, arguments map[string]any) (*mcp.CallToolResult, error) {
 	fields, err := structpb.NewStruct(arguments)
 	if err != nil {
 		return nil, fmt.Errorf("arguments: %w", err)
 	}
-	submitted, err := t.core.SubmitActionRequest(ctx, &pb.SubmitActionRequestRequest{
-		IdempotencyKey: "direct-" + uuid.NewString(),
-		Action:         &pb.ActionIdentity{Group: action.Group, Name: action.Name},
-		Arguments:      fields,
-		Title:          directCallTitle,
-		DecidedOnly:    true,
-	})
+	submission := &pb.SubmitActionRequestRequest{
+		IdempotencyKey:    "direct-" + uuid.NewString(),
+		Action:            &pb.ActionIdentity{Group: action.Group, Name: action.Name},
+		Arguments:         fields,
+		Title:             directCallTitle,
+		DecidedOnly:       true,
+		RequireUnprofiled: action.executionProfileID == "",
+	}
+	if !submission.RequireUnprofiled {
+		submission.ExecutionProfileId = &action.executionProfileID
+	}
+	submitted, err := t.core.SubmitActionRequest(ctx, submission)
 	if status.Code(err) == codes.PermissionDenied {
-		return undecidedResult(action, status.Convert(err).Message())
+		return undecidedResult(action.actionIdentity, status.Convert(err).Message())
 	}
 	if err != nil {
 		return nil, submitError(err)

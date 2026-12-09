@@ -745,10 +745,9 @@ authorization. `action_service` uses the Action Service workload SVID. Auto-appr
 selected profile ID, Action and arguments. Unmatched requests wait for the operator. No profile may be tried as
 a fallback after a refusal under another profile.
 
-Two questions remain open: how direct MCP tools should expose profile selection, and how future
-caller-specific or linked-credential profiles should be owned, scoped, revoked and audited. Until the
-direct-tool contract is reviewed, multi-profile Actions use generic `request_action` as their MCP
-route. An allowlist enables profile selection. The caller’s bound policies determine auto-approval.
+A flat direct MCP tool submits the profile pinned for that tool; generic `request_action` lets the
+caller choose any allowed profile. Both paths evaluate the caller's bound policy. Ownership,
+scoping, revocation and audit for future linked-credential profiles remain open.
 
 The first multi-profile Actions are `sessions/change_model` and
 `sessions/change_reasoning_effort`. Each accepts `caller_identity` or `action_service`; the
@@ -757,7 +756,7 @@ old `orchestration_v1` names can be hidden from new discovery and submission whi
 remains for already-admitted requests. `launch_sandbox` stays in `orchestration_v1`. Other Session
 operations need an operation-by-operation contract and target-scope review before they accept either
 profile. The [Session tool surface review](task_dag.md#session_tool_surface_convergence_design--review-a-common-agentplane-tool-surface)
-tracks that remaining matrix and the two open questions above.
+tracks the remaining operation and credential review.
 
 ### What does an Identity reference mean after deletion and recreation?
 
