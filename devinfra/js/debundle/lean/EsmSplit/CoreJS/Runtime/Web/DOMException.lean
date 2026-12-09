@@ -8,7 +8,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Error
 
 namespace CoreJS
 
-@[match_pattern] abbrev DOMException.identity : String := IntrinsicName.ofPath "DOMException"
+@[match_pattern] abbrev DOMException.identity : String := "%DOMException%"
 
 /-- Web IDL legacy constants, installed in the same order on both DOMException objects. -/
 def domExceptionConstants : List (PropertyKey × Property) :=

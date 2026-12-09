@@ -8,7 +8,7 @@ public import EsmSplit.CoreJS.ObjectModel
 
 namespace CoreJS
 
-@[match_pattern] abbrev Error.identity : String := IntrinsicName.ofPath "Error"
+@[match_pattern] abbrev Error.identity : String := "%Error%"
 
 /-- NativeError constructors observed in the startup realm.
 [NativeError object structure](https://tc39.es/ecma262/#sec-nativeerror-object-structure). -/
