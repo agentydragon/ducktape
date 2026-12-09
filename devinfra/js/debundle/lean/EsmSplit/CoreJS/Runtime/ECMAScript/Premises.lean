@@ -13,14 +13,6 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrayPrototypes
 
 namespace CoreJS.HostPremises
 
-/-- Record the result of looking up a member. Knowing the owner does not
-establish the value of one of its writable properties. -/
-private def member (owner key handle : String) : HostRef × HostValue :=
-  (.property owner key, .identity handle)
-
-private def members (owner : String) (rows : List (String × String)) : List (HostRef × HostValue) :=
-  rows.map fun (key, handle) => member owner key handle
-
 /-- The ECMAScript bindings observed during initialization. Window aliases
 and host promises select from the same binding-to-value mapping. -/
 def ecmascriptBindings : List (String × String) :=
@@ -35,6 +27,11 @@ def mapIteratorFunctions : List String :=
   [Collection.mapPrototypeValuesHandle, Collection.mapIteratorPrototypeNextHandle, Iterator.prototypeIteratorHandle]
 
 def ecmascript : HostPremises := Id.run do
+  -- A member read is separate evidence from the identity of its owner.
+  let member : String → String → String → HostRef × HostValue :=
+    fun owner key handle => (.property owner key, .identity handle)
+  let members := fun owner (rows : List (String × String)) =>
+    rows.map fun (key, handle) => member owner key handle
   let types := fun (names : List String) => names.map fun n => (n, TypeofTag.function.text)
   let fromCharCode := (IntrinsicIdentity.staticMethod "String" "fromCharCode").handle
   let mathMethods := ["abs", "clz32", "floor", "log", "max", "min", "random", "round"].map fun key =>
