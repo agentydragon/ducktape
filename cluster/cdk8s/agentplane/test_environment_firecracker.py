@@ -79,12 +79,19 @@ def test_firecracker_native_grpc_urls_use_the_guest_relay_gateway(
     config_maps = {child.name: child for child in firecracker.node.find_all() if isinstance(child, ConfigMap)}
     volumes = {v["name"]: v["configMap"]["name"] for v in pod_spec(rendered)["volumes"] if "configMap" in v}
     relay = config_maps[volumes["egress-sidecar-settings"]]
+    legacy_relay = config_maps[volumes["egress-sidecar-settings"].removesuffix("-postgres")]
     launcher = config_maps[volumes["firecracker-settings"]]
     relay_settings = yaml.safe_load(relay.data["settings.yaml"])
+    legacy_relay_settings = yaml.safe_load(legacy_relay.data["settings.yaml"])
     proxy = urlsplit(harness["HTTP_PROXY"])
     assert proxy.hostname == environment_firecracker.GATEWAY
     assert relay_settings["listen_address"] == f"[::]:{proxy.port}"
     assert relay_settings["postgres_listen_address"] == f"[::]:{POSTGRES_LISTEN_PORT}"
+    assert "postgres_listen_address" not in legacy_relay_settings
+    assert {
+        **legacy_relay_settings,
+        "postgres_listen_address": relay_settings["postgres_listen_address"],
+    } == relay_settings
     platform = relay_settings["platform_routes"]
     assert {"environments", "history"} <= platform["routes"].keys()
     assert "/agentplane.llm_ingress.v1.ModelConfigService/" in platform["routes"]["model-config"]["service_prefixes"]

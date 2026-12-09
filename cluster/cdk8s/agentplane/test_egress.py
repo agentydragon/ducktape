@@ -52,14 +52,21 @@ def test_egress_proxy_settings_and_credentials(staging_manifests: list[dict[str,
     }
     database = proxy_env[EgressSettings.database_url_env]["valueFrom"]["secretKeyRef"]
     assert database == {"name": "postgres-egress", "key": "uri"}
-    config = config_map_yaml(staging_manifests, "egress-go-settings", "settings.yaml")
+    legacy_config = config_map_yaml(staging_manifests, "egress-go-settings", "settings.yaml")
+    assert "postgres" not in legacy_config
+    config = config_map_yaml(staging_manifests, "egress-go-settings-postgres", "settings.yaml")
     assert config["postgres"] == {
         "cancel_capacity": 2000,
+        "cancel_workers": 8,
         "cancel_timeout_seconds": 10,
         "cancel_reconnect_min_seconds": 1,
         "cancel_reconnect_max_seconds": 30,
         "setup_timeout_seconds": 30,
     }
+    assert {**legacy_config, "postgres": config["postgres"]} == config
+    settings_volumes = [volume.get("configMap", {}).get("name") for volume in pod["volumes"] if "configMap" in volume]
+    assert "egress-go-settings-postgres" in settings_volumes
+    assert "egress-go-settings" not in settings_volumes
     assert config["rules_namespace"] == staging.ENV.namespace
     assert sorted(config["allowed_service_account_namespaces"]) == sorted(
         [staging.ENV.namespace, *staging.ENV.egress.external_workload_namespaces]

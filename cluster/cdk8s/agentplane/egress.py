@@ -615,13 +615,6 @@ class Egress(Construct):
         )
 
         settings = Settings(
-            postgres=PostgresSettings(
-                cancel_capacity=2000,
-                cancel_timeout_seconds=10,
-                cancel_reconnect_min_seconds=1,
-                cancel_reconnect_max_seconds=30,
-                setup_timeout_seconds=30,
-            ),
             feature_gates=env.egress.feature_gates,
             github_author_timeout_seconds=env.egress.github_author_timeout_seconds,
             idle_timeout_seconds=IDLE_TIMEOUT_SECONDS,
@@ -645,13 +638,36 @@ class Egress(Construct):
             admin_listen_address=f"0.0.0.0:{self.admin.pod_port}",
             log_levels={},
         )
-        settings_file = SettingsFile(
+        # Keep this ConfigMap unchanged for Pods from the previous ReplicaSet that may restart
+        # while the Deployment rolls out the PostgreSQL-enabled settings.
+        SettingsFile(
             self,
             "settings",
             metadata=ApiObjectMetadata(name=f"{NAME}-go-settings", namespace=env.namespace),
             content=yaml_config(settings),
             # A directory of its own: the CA volumes mount under /etc/agentplane-egress, and nothing
             # can mount inside a read-only ConfigMap volume.
+            path="/etc/agentplane-egress/settings/settings.yaml",
+        )
+        # TODO(SERVICE_SETTINGS_RETHINK): Retire the legacy map after no old ReplicaSets can restart
+        # from it; see agentplane/plans/task_dag.md#service_settings_rethink--how-agentplane-services-are-configured.
+        postgres_settings = settings.model_copy(
+            update={
+                "postgres": PostgresSettings(
+                    cancel_capacity=2000,
+                    cancel_workers=8,
+                    cancel_timeout_seconds=10,
+                    cancel_reconnect_min_seconds=1,
+                    cancel_reconnect_max_seconds=30,
+                    setup_timeout_seconds=30,
+                )
+            }
+        )
+        settings_file = SettingsFile(
+            self,
+            "settings-postgres",
+            metadata=ApiObjectMetadata(name=f"{NAME}-go-settings-postgres", namespace=env.namespace),
+            content=yaml_config(postgres_settings),
             path="/etc/agentplane-egress/settings/settings.yaml",
         )
         workload = self._add_workload(settings_file)

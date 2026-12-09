@@ -2697,8 +2697,71 @@ data:
     feature_gates:
       git_smart_http: true
       github_api: true
+    github_author_timeout_seconds: 5
+    forward:
+      listen_address: 0.0.0.0:8888
+      tls:
+        cert_file: /etc/agentplane-egress/svid/tls.crt
+        key_file: /etc/agentplane-egress/svid/tls.key
+      auth:
+        - mode: spiffe
+          ca_file: /etc/agentplane-egress/svid-ca/ca-certificates.crt
+    idle_timeout_seconds: 120
+    read_header_timeout_seconds: 30
+    admin_listen_address: 0.0.0.0:8081
+    admin_grpc_service_callers:
+      - spiffe://agentplane/app
+    ca_cert: /etc/agentplane-egress/ca/tls.crt
+    ca_key: /etc/agentplane-egress/ca/tls.key
+    upstream_ca_file: /etc/agentplane-egress/upstream-ca/ca-certificates.crt
+    log_levels: {}
+    decision_history_size: 200
+    decision_retention_days: 7
+    decision_queue_size: 2000
+    decision_batch_size: 100
+    local_api_server:
+      host: kubernetes.default.svc.cluster.local
+      port: 443
+      token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+    exempt_networks: []
+    policy_service:
+      target: policy-controller.agentplane-staging.svc.cluster.local:8083
+      tls:
+        ca_file: /etc/agentplane-egress/svid-ca/ca-certificates.crt
+        server_uri: spiffe://agentplane/policy-controller
+        cert_file: /etc/agentplane-egress/svid/tls.crt
+        key_file: /etc/agentplane-egress/svid/tls.key
+        client_uri: spiffe://agentplane/egress-proxy
+immutable: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: egress-go-settings-postgres
+  namespace: agentplane-staging
+data:
+  settings.yaml: |
+    rules_namespace: agentplane-staging
+    credentials_namespace: agentplane-staging-egress-credentials
+    allowed_service_account_namespaces:
+      - agentplane-staging
+      - haku-ci
+      - haku-sandbox
+      - public-coder-agent
+    tls_passthrough_targets:
+      - egress-admin.agentplane-staging.svc.cluster.local:8081
+      - history-service.agentplane-staging.svc.cluster.local:8080
+      - llm-ingress.agentplane-staging.svc.cluster.local:8080
+      - notifications.agentplane-staging.svc.cluster.local:8080
+      - sessions.agentplane-staging.svc.cluster.local:8080
+      - environments.agentplane-staging.svc.cluster.local:8082
+      - actions.agentplane-staging.svc.cluster.local:8080
+    feature_gates:
+      git_smart_http: true
+      github_api: true
     postgres:
       cancel_capacity: 2000
+      cancel_workers: 8
       cancel_timeout_seconds: 10
       cancel_reconnect_min_seconds: 1
       cancel_reconnect_max_seconds: 30
@@ -2897,7 +2960,7 @@ spec:
               name: svid-ca
               readOnly: true
             - mountPath: /etc/agentplane-egress/settings
-              name: configmap-egress-go-settings
+              name: configmap-egress-go-settings-postgres
               readOnly: true
       dnsPolicy: ClusterFirst
       hostNetwork: false
@@ -2947,8 +3010,8 @@ spec:
             name: agentplane-workload-ca-bundle
           name: svid-ca
         - configMap:
-            name: egress-go-settings
-          name: configmap-egress-go-settings
+            name: egress-go-settings-postgres
+          name: configmap-egress-go-settings-postgres
 ---
 apiVersion: v1
 kind: Service
@@ -6598,6 +6661,86 @@ data:
             mode: tls_connect
             server_uri: spiffe://agentplane/sandbox-controller
     listen_address: 127.0.0.1:3128
+    readiness_listen_address: 0.0.0.0:3129
+immutable: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: environment-tools-egress-sidecar-postgres
+  namespace: agentplane-staging
+data:
+  settings.yaml: |
+    proxy:
+      address: egress.agentplane-staging.svc.cluster.local:8888
+      transport:
+        mode: tls
+        ca_file: /run/agentplane/environment-runtime-tls/workload-ca.crt
+        auth:
+          mode: spiffe
+          cert_file: /run/agentplane/environment-runtime-tls/tls.crt
+          key_file: /run/agentplane/environment-runtime-tls/tls.key
+      connect_handshake_timeout_seconds: 10
+      max_connect_refusal_body_bytes: 65536
+    read_header_timeout_seconds: 30
+    idle_timeout_seconds: 120
+    workload_routes:
+      actions.agentplane-staging.svc.cluster.local:8080:
+        upstream: actions.agentplane-staging.svc.cluster.local:8080
+        server_uri: spiffe://agentplane/actions
+      llm-ingress.agentplane-staging.svc.cluster.local:8080:
+        upstream: llm-ingress.agentplane-staging.svc.cluster.local:8080
+        server_uri: spiffe://agentplane/llm-ingress
+      sessions.agentplane-staging.svc.cluster.local:8080:
+        upstream: sessions.agentplane-staging.svc.cluster.local:8080
+        server_uri: spiffe://agentplane/session-dispatcher
+    platform_routes:
+      listen_address: 127.0.0.1:3130
+      routes:
+        telemetry:
+          service_prefixes:
+            - /opentelemetry.proto.collector.trace.v1.TraceService/
+            - /opentelemetry.proto.collector.metrics.v1.MetricsService/
+            - /opentelemetry.proto.collector.logs.v1.LogsService/
+          upstream: alloy.monitoring.svc.cluster.local:4317
+          transport:
+            mode: plaintext
+        egress-rules:
+          service_prefixes:
+            - /agentplane.egress.EgressRules/
+          upstream: egress-admin.agentplane-staging.svc.cluster.local:8081
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/egress-proxy
+        notifications:
+          service_prefixes:
+            - /agentplane.notification_service.Notifications/
+          upstream: notifications.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/notifications
+        model-config:
+          service_prefixes:
+            - /agentplane.llm_ingress.v1.ModelConfigService/
+          upstream: llm-ingress.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/llm-ingress
+        history:
+          service_prefixes:
+            - /agentplane.history_service.HistoryService/
+          upstream: history-service.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/history-ingress
+        environments:
+          service_prefixes:
+            - /agentplane.environments.v1.EnvironmentService/
+          upstream: environments.agentplane-staging.svc.cluster.local:8082
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/sandbox-controller
+    listen_address: 127.0.0.1:3128
     postgres_listen_address: 127.0.0.1:15432
     readiness_listen_address: 0.0.0.0:3129
 immutable: false
@@ -6904,7 +7047,7 @@ spec:
               name: sandbox-tool-config
             name: tool-config
           - configMap:
-              name: environment-tools-egress-sidecar
+              name: environment-tools-egress-sidecar-postgres
             name: egress-sidecar-settings
           - image:
               pullPolicy: IfNotPresent
@@ -6951,6 +7094,86 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: launcher-relay-egress-sidecar
+  namespace: agentplane-staging
+data:
+  settings.yaml: |
+    proxy:
+      address: egress.agentplane-staging.svc.cluster.local:8888
+      transport:
+        mode: tls
+        ca_file: /run/agentplane/environment-runtime-tls/workload-ca.crt
+        auth:
+          mode: spiffe
+          cert_file: /run/agentplane/environment-runtime-tls/tls.crt
+          key_file: /run/agentplane/environment-runtime-tls/tls.key
+      connect_handshake_timeout_seconds: 10
+      max_connect_refusal_body_bytes: 65536
+    read_header_timeout_seconds: 30
+    idle_timeout_seconds: 120
+    workload_routes:
+      actions.agentplane-staging.svc.cluster.local:8080:
+        upstream: actions.agentplane-staging.svc.cluster.local:8080
+        server_uri: spiffe://agentplane/actions
+      llm-ingress.agentplane-staging.svc.cluster.local:8080:
+        upstream: llm-ingress.agentplane-staging.svc.cluster.local:8080
+        server_uri: spiffe://agentplane/llm-ingress
+      sessions.agentplane-staging.svc.cluster.local:8080:
+        upstream: sessions.agentplane-staging.svc.cluster.local:8080
+        server_uri: spiffe://agentplane/session-dispatcher
+    platform_routes:
+      listen_address: 0.0.0.0:3130
+      routes:
+        telemetry:
+          service_prefixes:
+            - /opentelemetry.proto.collector.trace.v1.TraceService/
+            - /opentelemetry.proto.collector.metrics.v1.MetricsService/
+            - /opentelemetry.proto.collector.logs.v1.LogsService/
+          upstream: alloy.monitoring.svc.cluster.local:4317
+          transport:
+            mode: plaintext
+        egress-rules:
+          service_prefixes:
+            - /agentplane.egress.EgressRules/
+          upstream: egress-admin.agentplane-staging.svc.cluster.local:8081
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/egress-proxy
+        notifications:
+          service_prefixes:
+            - /agentplane.notification_service.Notifications/
+          upstream: notifications.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/notifications
+        model-config:
+          service_prefixes:
+            - /agentplane.llm_ingress.v1.ModelConfigService/
+          upstream: llm-ingress.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/llm-ingress
+        history:
+          service_prefixes:
+            - /agentplane.history_service.HistoryService/
+          upstream: history-service.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/history-ingress
+        environments:
+          service_prefixes:
+            - /agentplane.environments.v1.EnvironmentService/
+          upstream: environments.agentplane-staging.svc.cluster.local:8082
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/sandbox-controller
+    listen_address: 0.0.0.0:3128
+    readiness_listen_address: 0.0.0.0:3129
+immutable: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: launcher-relay-egress-sidecar-postgres
   namespace: agentplane-staging
 data:
   settings.yaml: |
@@ -7091,7 +7314,7 @@ template:
         type: RuntimeDefault
     volumes:
       - configMap:
-          name: environment-tools-egress-sidecar
+          name: environment-tools-egress-sidecar-postgres
         name: egress-sidecar-settings
 ---
 apiVersion: policies.kyverno.io/v1
@@ -7197,7 +7420,7 @@ spec:
         expression: "[JSONPatch{op: 'add', path: '/spec/serviceAccountName', value: 'default'}, JSONPatch{op: 'add', path: '/spec/automountServiceAccountToken', value: false}] + (has(variables.templatePod.imagePullSecrets) ? (has(object.spec.imagePullSecrets) ? variables.templatePod.imagePullSecrets.filter(s, !object.spec.imagePullSecrets.exists(e, e.name == s.name)).map(s, JSONPatch{op: 'add', path: '/spec/imagePullSecrets/-', value: s}) : [JSONPatch{op: 'add', path: '/spec/imagePullSecrets', value: variables.templatePod.imagePullSecrets}]) : [])"
       patchType: JSONPatch
     - jsonPatch:
-        expression: "(has(object.spec.volumes) && object.spec.volumes.exists(x, x.name == 'egress-sidecar-settings')) ? [] : (has(object.spec.volumes) ? [JSONPatch{op: 'add', path: '/spec/volumes/-', value: json.unmarshal('{\"name\":\"egress-sidecar-settings\",\"configMap\":{\"name\":\"launcher-relay-egress-sidecar\"}}')}] : [JSONPatch{op: 'add', path: '/spec/volumes', value: [json.unmarshal('{\"name\":\"egress-sidecar-settings\",\"configMap\":{\"name\":\"launcher-relay-egress-sidecar\"}}')]}]) + ([])"
+        expression: "(has(object.spec.volumes) && object.spec.volumes.exists(x, x.name == 'egress-sidecar-settings')) ? [] : (has(object.spec.volumes) ? [JSONPatch{op: 'add', path: '/spec/volumes/-', value: json.unmarshal('{\"name\":\"egress-sidecar-settings\",\"configMap\":{\"name\":\"launcher-relay-egress-sidecar-postgres\"}}')}] : [JSONPatch{op: 'add', path: '/spec/volumes', value: [json.unmarshal('{\"name\":\"egress-sidecar-settings\",\"configMap\":{\"name\":\"launcher-relay-egress-sidecar-postgres\"}}')]}]) + ([])"
       patchType: JSONPatch
     - jsonPatch:
         expression: "(has(object.spec.volumes) && object.spec.volumes.exists(x, x.name == 'agentplane-runner-relay-tls')) ? [] : (has(object.spec.volumes) ? [JSONPatch{op: 'add', path: '/spec/volumes/-', value: json.unmarshal('{\"name\":\"agentplane-runner-relay-tls\",\"projected\":{\"defaultMode\":292,\"sources\":[{\"secret\":{\"name\":\"set below\",\"items\":[{\"key\":\"tls.crt\",\"path\":\"tls.crt\"},{\"key\":\"tls.key\",\"path\":\"tls.key\"}]}},{\"configMap\":{\"name\":\"agentplane-workload-ca-bundle\",\"items\":[{\"key\":\"ca-certificates.crt\",\"path\":\"workload-ca.crt\"}]}}]}}')}] : [JSONPatch{op: 'add', path: '/spec/volumes', value: [json.unmarshal('{\"name\":\"agentplane-runner-relay-tls\",\"projected\":{\"defaultMode\":292,\"sources\":[{\"secret\":{\"name\":\"set below\",\"items\":[{\"key\":\"tls.crt\",\"path\":\"tls.crt\"},{\"key\":\"tls.key\",\"path\":\"tls.key\"}]}},{\"configMap\":{\"name\":\"agentplane-workload-ca-bundle\",\"items\":[{\"key\":\"ca-certificates.crt\",\"path\":\"workload-ca.crt\"}]}}]}}')]}]) + ([JSONPatch{op: 'replace', path: '/spec/volumes/' + string((has(object.spec.volumes) ? size(object.spec.volumes) : 0)) + '/projected/sources/0/secret/name', value: variables.runnerSecret}])"
@@ -7474,6 +7697,86 @@ data:
             mode: tls_connect
             server_uri: spiffe://agentplane/sandbox-controller
     listen_address: "[::]:3128"
+    readiness_listen_address: 0.0.0.0:3129
+immutable: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: environment-firecracker-relay-postgres
+  namespace: agentplane-staging
+data:
+  settings.yaml: |
+    proxy:
+      address: egress.agentplane-staging.svc.cluster.local:8888
+      transport:
+        mode: tls
+        ca_file: /run/agentplane/environment-runtime-tls/workload-ca.crt
+        auth:
+          mode: spiffe
+          cert_file: /run/agentplane/environment-runtime-tls/tls.crt
+          key_file: /run/agentplane/environment-runtime-tls/tls.key
+      connect_handshake_timeout_seconds: 10
+      max_connect_refusal_body_bytes: 65536
+    read_header_timeout_seconds: 30
+    idle_timeout_seconds: 120
+    workload_routes:
+      actions.agentplane-staging.svc.cluster.local:8080:
+        upstream: actions.agentplane-staging.svc.cluster.local:8080
+        server_uri: spiffe://agentplane/actions
+      llm-ingress.agentplane-staging.svc.cluster.local:8080:
+        upstream: llm-ingress.agentplane-staging.svc.cluster.local:8080
+        server_uri: spiffe://agentplane/llm-ingress
+      sessions.agentplane-staging.svc.cluster.local:8080:
+        upstream: sessions.agentplane-staging.svc.cluster.local:8080
+        server_uri: spiffe://agentplane/session-dispatcher
+    platform_routes:
+      listen_address: 0.0.0.0:3130
+      routes:
+        telemetry:
+          service_prefixes:
+            - /opentelemetry.proto.collector.trace.v1.TraceService/
+            - /opentelemetry.proto.collector.metrics.v1.MetricsService/
+            - /opentelemetry.proto.collector.logs.v1.LogsService/
+          upstream: alloy.monitoring.svc.cluster.local:4317
+          transport:
+            mode: plaintext
+        egress-rules:
+          service_prefixes:
+            - /agentplane.egress.EgressRules/
+          upstream: egress-admin.agentplane-staging.svc.cluster.local:8081
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/egress-proxy
+        notifications:
+          service_prefixes:
+            - /agentplane.notification_service.Notifications/
+          upstream: notifications.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/notifications
+        model-config:
+          service_prefixes:
+            - /agentplane.llm_ingress.v1.ModelConfigService/
+          upstream: llm-ingress.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/llm-ingress
+        history:
+          service_prefixes:
+            - /agentplane.history_service.HistoryService/
+          upstream: history-service.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/history-ingress
+        environments:
+          service_prefixes:
+            - /agentplane.environments.v1.EnvironmentService/
+          upstream: environments.agentplane-staging.svc.cluster.local:8082
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/sandbox-controller
+    listen_address: "[::]:3128"
     postgres_listen_address: "[::]:15432"
     readiness_listen_address: 0.0.0.0:3129
 immutable: false
@@ -7629,7 +7932,7 @@ spec:
                 name: sandbox-tool-config
               name: tool-config
             - configMap:
-                name: environment-firecracker-relay
+                name: environment-firecracker-relay-postgres
               name: egress-sidecar-settings
             - configMap:
                 name: environment-firecracker-launcher
@@ -11725,6 +12028,86 @@ data:
             mode: tls_connect
             server_uri: spiffe://agentplane/sandbox-controller
     listen_address: 127.0.0.1:3128
+    readiness_listen_address: 0.0.0.0:3129
+immutable: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: environment-tools-ssd-egress-sidecar-postgres
+  namespace: agentplane-staging
+data:
+  settings.yaml: |
+    proxy:
+      address: egress.agentplane-staging.svc.cluster.local:8888
+      transport:
+        mode: tls
+        ca_file: /run/agentplane/environment-runtime-tls/workload-ca.crt
+        auth:
+          mode: spiffe
+          cert_file: /run/agentplane/environment-runtime-tls/tls.crt
+          key_file: /run/agentplane/environment-runtime-tls/tls.key
+      connect_handshake_timeout_seconds: 10
+      max_connect_refusal_body_bytes: 65536
+    read_header_timeout_seconds: 30
+    idle_timeout_seconds: 120
+    workload_routes:
+      actions.agentplane-staging.svc.cluster.local:8080:
+        upstream: actions.agentplane-staging.svc.cluster.local:8080
+        server_uri: spiffe://agentplane/actions
+      llm-ingress.agentplane-staging.svc.cluster.local:8080:
+        upstream: llm-ingress.agentplane-staging.svc.cluster.local:8080
+        server_uri: spiffe://agentplane/llm-ingress
+      sessions.agentplane-staging.svc.cluster.local:8080:
+        upstream: sessions.agentplane-staging.svc.cluster.local:8080
+        server_uri: spiffe://agentplane/session-dispatcher
+    platform_routes:
+      listen_address: 127.0.0.1:3130
+      routes:
+        telemetry:
+          service_prefixes:
+            - /opentelemetry.proto.collector.trace.v1.TraceService/
+            - /opentelemetry.proto.collector.metrics.v1.MetricsService/
+            - /opentelemetry.proto.collector.logs.v1.LogsService/
+          upstream: alloy.monitoring.svc.cluster.local:4317
+          transport:
+            mode: plaintext
+        egress-rules:
+          service_prefixes:
+            - /agentplane.egress.EgressRules/
+          upstream: egress-admin.agentplane-staging.svc.cluster.local:8081
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/egress-proxy
+        notifications:
+          service_prefixes:
+            - /agentplane.notification_service.Notifications/
+          upstream: notifications.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/notifications
+        model-config:
+          service_prefixes:
+            - /agentplane.llm_ingress.v1.ModelConfigService/
+          upstream: llm-ingress.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/llm-ingress
+        history:
+          service_prefixes:
+            - /agentplane.history_service.HistoryService/
+          upstream: history-service.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/history-ingress
+        environments:
+          service_prefixes:
+            - /agentplane.environments.v1.EnvironmentService/
+          upstream: environments.agentplane-staging.svc.cluster.local:8082
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/sandbox-controller
+    listen_address: 127.0.0.1:3128
     postgres_listen_address: 127.0.0.1:15432
     readiness_listen_address: 0.0.0.0:3129
 immutable: false
@@ -12031,7 +12414,7 @@ spec:
               name: sandbox-tool-config
             name: tool-config
           - configMap:
-              name: environment-tools-ssd-egress-sidecar
+              name: environment-tools-ssd-egress-sidecar-postgres
             name: egress-sidecar-settings
           - image:
               pullPolicy: IfNotPresent
@@ -12556,6 +12939,41 @@ data:
             mode: tls_connect
             server_uri: spiffe://agentplane/egress-proxy
     listen_address: 127.0.0.1:3128
+    readiness_listen_address: 0.0.0.0:3129
+immutable: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sandbox-egress-sidecar-postgres
+  namespace: agentplane-staging
+data:
+  settings.yaml: |
+    proxy:
+      address: egress.agentplane-staging.svc.cluster.local:8888
+      transport:
+        mode: tls
+        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+        auth:
+          mode: spiffe
+          cert_file: /run/agentplane/workload-svid/tls.crt
+          key_file: /run/agentplane/workload-svid/tls.key
+      connect_handshake_timeout_seconds: 10
+      max_connect_refusal_body_bytes: 65536
+    read_header_timeout_seconds: 30
+    idle_timeout_seconds: 120
+    workload_routes: {}
+    platform_routes:
+      listen_address: 127.0.0.1:3130
+      routes:
+        egress-rules:
+          service_prefixes:
+            - /agentplane.egress.EgressRules/
+          upstream: egress-admin.agentplane-staging.svc.cluster.local:8081
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/egress-proxy
+    listen_address: 127.0.0.1:3128
     postgres_listen_address: 127.0.0.1:15432
     readiness_listen_address: 0.0.0.0:3129
 immutable: false
@@ -12690,7 +13108,7 @@ template:
           name: sandbox-tool-config
         name: tool-config
       - configMap:
-          name: sandbox-egress-sidecar
+          name: sandbox-egress-sidecar-postgres
         name: egress-sidecar-settings
       - configMap:
           name: agentplane-workload-ca-bundle
@@ -12828,7 +13246,7 @@ template:
           name: sandbox-tool-config
         name: tool-config
       - configMap:
-          name: sandbox-egress-sidecar
+          name: sandbox-egress-sidecar-postgres
         name: egress-sidecar-settings
       - emptyDir:
           sizeLimit: 20Gi
