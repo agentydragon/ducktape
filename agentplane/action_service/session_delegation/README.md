@@ -9,8 +9,8 @@ one authority per Action execution:
 - `caller_identity` forwards the retained caller Identity name and UID with the durable Action request
   and execution UUIDs. Unprofiled Actions use the same path. Receivers check the live Identity and its
   own access. A missing, replaced or legacy ServiceAccount caller cannot use Identity delegation.
-- `action_service` uses Actions' direct service SVID. Each receiver independently grants the exact
-  RPCs required by enabled Actions. Admission still follows the caller's policies and can require an
+- `action_service` uses Actions' direct service SVID. Each receiver independently checks the grant for the RPC
+  the selected Action calls. Admission still follows the caller's policies and can require an
   operator decision. A decision covers the submitted Action and its arguments.
 
 Caller Identity discovery shows only Environments currently bound to that exact Identity. A direct
@@ -29,20 +29,20 @@ when selecting `HARNESS_CENTRAL_SAMPLER`.
 Action group/action names remain the approved contract names. MCP Edge exposes each configured
 direct tool as `<group>__<action>`:
 
-| Action                             | Direct MCP tool                     | Current executor |
-| ---------------------------------- | ----------------------------------- | ---------------- |
-| `environments/list`                | `environments__list`                | Offered          |
-| `environments/get`                 | `environments__get`                 | Offered          |
-| `environments/resume`              | `environments__resume`              | Offered          |
-| `sessions/create`                  | `sessions__create`                  | Offered          |
-| `sessions/submit_input`            | `sessions__submit_input`            | Offered          |
-| `sessions/observe_input`           | `sessions__observe_input`           | Offered          |
-| `sessions/get`                     | `sessions__get`                     | Offered          |
-| `sessions/read_turns`              | `sessions__read_turns`              | Offered          |
-| `sessions/cancel_input`            | `sessions__cancel_input`            | Offered          |
-| `sessions/interrupt_turn`          | `sessions__interrupt_turn`          | Offered          |
-| `sessions/change_model`            | `sessions__change_model`            | Offered          |
-| `sessions/change_reasoning_effort` | `sessions__change_reasoning_effort` | Offered          |
+| Action                             | Direct MCP tool                     |
+| ---------------------------------- | ----------------------------------- |
+| `environments/list`                | `environments__list`                |
+| `environments/get`                 | `environments__get`                 |
+| `environments/resume`              | `environments__resume`              |
+| `sessions/create`                  | `sessions__create`                  |
+| `sessions/submit_input`            | `sessions__submit_input`            |
+| `sessions/observe_input`           | `sessions__observe_input`           |
+| `sessions/get`                     | `sessions__get`                     |
+| `sessions/read_turns`              | `sessions__read_turns`              |
+| `sessions/cancel_input`            | `sessions__cancel_input`            |
+| `sessions/interrupt_turn`          | `sessions__interrupt_turn`          |
+| `sessions/change_model`            | `sessions__change_model`            |
+| `sessions/change_reasoning_effort` | `sessions__change_reasoning_effort` |
 
 The schemas are defined by the typed Go input records in `contract/inputs.go`; unknown fields are
 rejected. Target references include namespace, name and immutable UID. Session and command IDs are
@@ -58,12 +58,10 @@ profile. Discover profile IDs and descriptions with `list_execution_profiles` an
 `environments__list` returns the owning Discovery page; `environments__get` immediately refreshes
 one exact incarnation. It has no wait fields and never resumes a target. `environments__resume` sends
 one explicit request using the exact target and opaque token from a fresh get; its result is
-acceptance, not readiness. Environment Service enforces the selected authority and current lifecycle policy.
-`sessions__get` returns `sessionclient.GetSession`'s independently sourced retained
-Dispatcher Session and History summary. The Session part contains the Dispatcher's retained Session projection. The History part contains the
-summary for that exact Session. Both sources serve these reads after the Environment is gone. Each source keeps
-its observed, missing or unavailable state and sanitized error; an interrupted composite read adds
-an aggregate `read_error` while preserving facts already read. `sessions__read_turns` returns
+acceptance, not readiness. Environment Service enforces the selected authority and lifecycle policy.
+`sessions__get` returns the Dispatcher's retained Session projection and History's summary for the
+same Session. Each source keeps its own observed, missing or unavailable state after the Environment
+is gone. An interrupted composite read preserves observations and adds an aggregate `read_error`. `sessions__read_turns` returns
 `sessionclient.ReadTurns`' compact retained turns, cursor coverage, gaps, continuation cursor and
 sanitized History error. Incomplete turns remain unfinished when a read stops early. These cursors
 are continuation hints scoped to a Session and carry no authority.
@@ -77,15 +75,14 @@ stored and returned by MCP Edge as structured JSON with the same JSON text fallb
 
 ## Authorization and recovery
 
-Only policies already bound to the caller can auto-approve these Actions. This adapter does not
-change a PolicySet or caller binding. Receivers use their existing Identity and component grants for the selected authority.
+Only policies already bound to the caller can auto-approve these Actions. Receivers enforce the
+Identity or component grants for the selected authority.
 
 Session creation and input submission retain caller-held Session/command UUIDs for backend idempotent
-lookup. Cancellation reads the authorized Dispatch receipt and verifies its command ID, Session ID and input
-operation before requesting queued cancellation. Reads may fail with a sanitized source error. Resume refusals preserve structured
-eligibility or wake-assessment details. An ambiguous resume reply is `execution_unknown`, not a
-refusal, and the Action worker never replays it. Refresh the target before making another explicit
-resume request; do not replay earlier Session input.
+lookup. Cancellation verifies the authorized receipt's command ID, Session ID and input operation
+before requesting queued cancellation. Resume refusals preserve structured eligibility or
+wake-assessment details. An ambiguous resume reply becomes `execution_unknown`. Refresh the exact
+target before issuing another explicit resume request.
 
 Explicit resume uses `EnvironmentService.ResumeEnvironment`. Caller Identity resume is subject to
 its `resumePolicy`, and direct resume requires the receiver’s operator grant. The Dispatcher evaluates

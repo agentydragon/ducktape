@@ -229,6 +229,9 @@ func (c *config) validateEnvironmentService() error {
 
 func (c *config) serviceProfileRequirements() (needs sessiondelegation.ServicePeerRequirements) {
 	for groupKey, group := range c.ActionGroups.Groups() {
+		if _, delegated := group.Executor.(catalog.SessionDelegationBinding); !delegated {
+			continue
+		}
 		for action, profileIDs := range group.ActionProfileOverrides {
 			for _, id := range profileIDs {
 				profile, found := c.ActionGroups.Profile(id)
