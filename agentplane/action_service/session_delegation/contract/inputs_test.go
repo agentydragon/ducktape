@@ -25,7 +25,7 @@ func TestInputsUseApprovedActionNamesAndSchemas(t *testing.T) {
 	if got, want := slices.Sorted(maps.Keys(sessions)), []string{"cancel_input", "change_model", "change_reasoning_effort", "create", "get", "interrupt_turn", "observe_input", "read_turns", "submit_input"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("session actions = %v, want %v", got, want)
 	}
-	assertProperties(t, inputs.ListEnvironments.Definition().InputSchema, []string{"after", "limit", "page_token"}, []string{"limit"})
+	assertProperties(t, inputs.ListEnvironments.Definition().InputSchema, []string{"limit", "page_token"}, []string{"limit"})
 	assertProperties(t, inputs.GetEnvironment.Definition().InputSchema,
 		[]string{"target"}, []string{"target"})
 	assertProperties(t, inputs.ResumeEnvironment.Definition().InputSchema, []string{"resume_token", "target"}, []string{"resume_token", "target"})
@@ -53,7 +53,7 @@ func TestListEnvironmentsInputUsesRPCPageTokenAndBounds(t *testing.T) {
 	for _, raw := range []string{
 		`{"limit":1}`,
 		`{"limit":100,"page_token":"cursor-1"}`,
-		`{"limit":100,"after":"historical-cursor"}`,
+		`{"limit":1,"page_token":""}`,
 	} {
 		if _, err := inputs.ListEnvironments.Decode(t.Context(), json.RawMessage(raw)); err != nil {
 			t.Errorf("ListEnvironments.Decode(%s) = %v", raw, err)
@@ -62,11 +62,23 @@ func TestListEnvironmentsInputUsesRPCPageTokenAndBounds(t *testing.T) {
 	for _, raw := range []string{
 		`{"limit":0}`,
 		`{"limit":101}`,
-		`{"limit":1,"page_token":""}`,
+		`{"limit":1,"after":"historical-cursor"}`,
+		`{"limit":1,"page_token":"cursor-1","after":"historical-cursor"}`,
 	} {
 		if _, err := inputs.ListEnvironments.Decode(t.Context(), json.RawMessage(raw)); err == nil {
 			t.Errorf("ListEnvironments.Decode(%s) unexpectedly succeeded", raw)
 		}
+	}
+	for _, arguments := range []map[string]any{
+		{"limit": 1, "after": "historical-cursor"},
+		{"limit": 1, "page_token": "cursor-1", "after": "historical-cursor"},
+	} {
+		if err := inputs.ListEnvironments.Definition().CheckArguments(t.Context(), arguments); err == nil {
+			t.Errorf("ListEnvironments admission accepted the retired after field: %v", arguments)
+		}
+	}
+	if err := inputs.ListEnvironments.Definition().CheckArguments(t.Context(), map[string]any{"limit": 1, "page_token": ""}); err != nil {
+		t.Errorf("ListEnvironments admission rejected an empty page_token: %v", err)
 	}
 }
 

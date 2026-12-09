@@ -49,14 +49,9 @@ describe("Action presentation slots", () => {
 
   it("shows the Environment page token without exposing its opaque cursor", async () => {
     const action = identity("environments", "list");
-    for (const args of [
-      { limit: 10, page_token: "cursor-1" },
-      { limit: 10, after: "historical-cursor" },
-    ]) {
-      const preview = await mount(appActionRendering.renderPaneOpened(action, args));
-      expect(preview.textContent).toContain("next page");
-      expect(preview.textContent).not.toContain("cursor");
-    }
+    const preview = await mount(appActionRendering.renderPaneOpened(action, { limit: 10, page_token: "cursor-1" }));
+    expect(preview.textContent).toContain("next page");
+    expect(preview.textContent).not.toContain("cursor");
 
     const renderedResult = await mount(
       appActionRendering.renderNativeDetailsResult(action, { items: [], next_page_token: "cursor-2" })

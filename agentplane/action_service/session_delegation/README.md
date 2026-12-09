@@ -57,9 +57,10 @@ profile. Discover profile IDs and descriptions with `list_execution_profiles` an
 A deployment can pin a direct MCP tool to one allowed profile with `direct_tool_profile_id`.
 
 `environments__list` returns the owning Discovery page. Continue by passing its `next_page_token` as
-`page_token` with the same authority; the deprecated `after` alias remains accepted for requests
-using the previous schema. `environments__get` immediately refreshes one exact incarnation. It has no
-wait fields and never resumes a target. `environments__resume` sends
+`page_token` with the same authority. At cutover from the previous input schema, resubmit in-flight
+reads with the same opaque cursor value under `page_token`. `environments__get` immediately refreshes
+one exact incarnation.
+It has no wait fields and never resumes a target. `environments__resume` sends
 one explicit request using the exact target and opaque token from a fresh get; its result is
 acceptance, not readiness. Environment Service enforces the selected authority and lifecycle policy.
 `sessions__get` returns the Dispatcher's retained Session projection and History's summary for the

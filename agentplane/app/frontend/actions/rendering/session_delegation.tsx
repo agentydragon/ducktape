@@ -121,14 +121,11 @@ const environmentRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
     "list",
     presentation(
       "List environments",
-      definePreview(
-        z.strictObject({ limit: z.number(), page_token: name.optional(), after: name.optional() }),
-        ({ args }) => (
-          <Text size="sm">
-            Up to {args.limit} environments{args.page_token || args.after ? " · next page" : ""}
-          </Text>
-        )
-      ),
+      definePreview(z.strictObject({ limit: z.number(), page_token: z.string().optional() }), ({ args }) => (
+        <Text size="sm">
+          Up to {args.limit} environments{args.page_token ? " · next page" : ""}
+        </Text>
+      )),
       environmentList
     ),
   ],

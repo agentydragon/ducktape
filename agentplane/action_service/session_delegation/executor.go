@@ -229,8 +229,6 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 		var pageToken string
 		if args.PageToken != nil {
 			pageToken = *args.PageToken
-		} else if args.After != nil {
-			pageToken = *args.After
 		}
 		response, err := peers.Environment.ListEnvironments(ctx, &environmentpb.ListEnvironmentsRequest{Limit: uint32(args.Limit), PageToken: pageToken})
 		if err != nil {

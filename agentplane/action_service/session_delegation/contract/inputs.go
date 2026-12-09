@@ -60,8 +60,7 @@ type TargetRef struct {
 
 type ListEnvironmentsArgs struct {
 	Limit     int     `json:"limit" jsonschema:"minimum=1,maximum=100"`
-	PageToken *string `json:"page_token,omitempty" jsonschema_description:"Opaque continuation from the previous environments__list page. Pass next_page_token here to continue under the same authority." jsonschema:"minLength=1"`
-	After     *string `json:"after,omitempty" jsonschema_description:"Deprecated alias for page_token, retained for requests using the previous environments__list input." jsonschema:"minLength=1"`
+	PageToken *string `json:"page_token,omitempty" jsonschema_description:"Opaque continuation from the previous environments__list page. Pass next_page_token here to continue under the same authority."`
 }
 
 type GetEnvironmentArgs struct {
@@ -158,7 +157,7 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 	var inputs Inputs
 	var err error
 	if inputs.ListEnvironments, err = newInput[ListEnvironmentsArgs](patternBudget, ActionListEnvironments,
-		"List one page of existing Environments to choose a Session target. Caller Identity sees only Environments currently bound to it. The Action Service profile can see the deployment inventory when Environment Service grants inventory access. Supply a page limit and pass the prior page’s opaque `next_page_token` as `page_token` to continue under the same authority. The deprecated `after` alias remains accepted for compatibility with requests using the previous input. Empty pages are valid. The result is the EnvironmentService.ListEnvironments response, including its caller-filtered `items` and `next_page_token`.",
+		"List one page of existing Environments to choose a Session target. Caller Identity sees only Environments currently bound to it. The Action Service profile can see the deployment inventory when Environment Service grants inventory access. Supply a page limit and pass the prior page’s opaque `next_page_token` as `page_token` to continue under the same authority. At cutover from the previous input schema, resubmit in-flight reads with the same cursor value under `page_token`. Empty pages are valid. The result is the EnvironmentService.ListEnvironments response, including its caller-filtered `items` and `next_page_token`.",
 		"List environments", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
 		return Inputs{}, err
 	}

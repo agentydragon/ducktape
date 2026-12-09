@@ -277,7 +277,7 @@ func newDelegatedExecutorForGroup(t *testing.T, backend *delegatedBackend, group
 func TestEnvironmentReadsForwardRecordedCallerAndExactTarget(t *testing.T) {
 	backend := &delegatedBackend{testing: t}
 	executor := newDelegatedExecutorForGroup(t, backend, "environments")
-	list := requestFor("list", map[string]any{"limit": 7, "after": "cursor-1"})
+	list := requestFor("list", map[string]any{"limit": 7, "page_token": "cursor-1"})
 	list.Action.Group = contract.GroupEnvironments
 	list.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.CallerIdentity}
 	listOutcome, err := executor.attempt(t.Context(), list)
@@ -307,6 +307,18 @@ func TestEnvironmentReadsForwardRecordedCallerAndExactTarget(t *testing.T) {
 	}
 	if backend.gotList == nil || backend.gotList.GetLimit() != 7 || backend.gotList.GetPageToken() != "cursor-2" {
 		t.Fatalf("canonical ListEnvironments request = %v", backend.gotList)
+	}
+
+	legacyList := requestFor("list", map[string]any{"limit": 7, "after": "legacy-cursor"})
+	legacyList.Action.Group = contract.GroupEnvironments
+	legacyList.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.CallerIdentity}
+	legacyOutcome, err := executor.attempt(t.Context(), legacyList)
+	if err != nil || legacyOutcome.State != store.ExecutionFailed || legacyOutcome.Error == nil ||
+		legacyOutcome.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS {
+		t.Fatalf("legacy after outcome=%+v error=%v, want invalid arguments", legacyOutcome, err)
+	}
+	if backend.gotList == nil || backend.gotList.GetPageToken() != "cursor-2" {
+		t.Fatalf("legacy after request reached Environment Service with cursor %v", backend.gotList.GetPageToken())
 	}
 	getOutcome, err := executor.attempt(t.Context(), requestFor("get", map[string]any{
 		"target": map[string]string{"namespace": testCallerNamespace, "name": "sandbox-one", "uid": "sandbox-uid-1"},

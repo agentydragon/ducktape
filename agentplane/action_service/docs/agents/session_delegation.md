@@ -49,8 +49,8 @@ An empty final page means you have exhausted that view. A known Sandbox may belo
 Identity. Identity descriptors return `identity_name` and omit `execution_account`.
 
 For `environments__list`, pass the response's `next_page_token` as `page_token` on the next call.
-The older `after` argument remains accepted for compatibility with requests submitted under the
-previous input schema.
+At cutover from the previous input schema, resubmit in-flight reads with the same opaque cursor value
+under `page_token`.
 
 Session Dispatcher lists the Session records your Identity may access. History independently
 filters retained turns by the recorded Identity. An exact lookup can return `NOT_FOUND` for an

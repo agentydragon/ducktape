@@ -753,9 +753,9 @@ Implementation is tracked by `SESSION_TOOL_SURFACE_CONSOLIDATION`.
 to review these first changes. Each can be tried with a handwritten unary adapter.
 
 1. **Align an existing Action.** `environments/list` calls `EnvironmentService.ListEnvironments`
-   once and returns its response. Its `page_token` now matches the RPC; the previous `after` input
-   remains accepted for stored requests. Preserve the limit, continuation token and caller-filtered
-   results. `environments/get` is another near match;
+   once and returns its response. Its `page_token` now matches the RPC. At cutover, in-flight lists
+   using the previous `after` field resubmit with the same cursor value under `page_token`. Preserve
+   the limit, continuation token and caller-filtered results. `environments/get` is another near match;
    retain its exact namespace/name/UID check. [Executor](../action_service/session_delegation/executor.go)
    · [Environment RPCs](../environments/v1/environment_service.proto)
 2. **Extend the Dispatcher facade.** Expose `GetDispatch` as a read Action so callers can recover a
