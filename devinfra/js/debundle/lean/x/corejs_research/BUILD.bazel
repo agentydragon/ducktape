@@ -499,7 +499,7 @@ lean_library(
     srcs = ["CoreJSResearch/SharedStackString.lean"],
     module_system = True,
     visibility = ["//visibility:private"],
-    deps = ["//devinfra/js/debundle/lean:corejs_value"],
+    deps = ["//devinfra/js/debundle/lean:corejs_runtime"],
 )
 
 lean_proof_test(
@@ -524,7 +524,7 @@ lean_library(
     public_meta_deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_jsstring",
-        "//devinfra/js/debundle/lean:corejs_value",
+        "//devinfra/js/debundle/lean:corejs_runtime",
     ],
     visibility = ["//visibility:private"],
     deps = [
@@ -532,7 +532,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_class_origin",
         "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_jsstring",
-        "//devinfra/js/debundle/lean:corejs_value",
+        "//devinfra/js/debundle/lean:corejs_runtime",
     ],
 )
 
@@ -1068,7 +1068,7 @@ lean_library(
     name = "corejs_turn",
     srcs = ["CoreJSResearch/Turn.lean"],
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_value"],
+    deps = ["//devinfra/js/debundle/lean:corejs_runtime"],
 )
 
 lean_library(
@@ -1379,7 +1379,7 @@ lean_library(
     testonly = True,
     srcs = ["CoreJSResearch/RelocatedStackRegistry.lean"],
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_value"],
+    deps = ["//devinfra/js/debundle/lean:corejs_runtime"],
 )
 
 lean_proof_test(

@@ -1,7 +1,7 @@
 module
 
 public import EditorInit.Deployment
-public import EsmSplit.CoreJS.Value
+public import EsmSplit.CoreJS.Runtime
 
 public section
 

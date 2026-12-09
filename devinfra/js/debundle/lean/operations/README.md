@@ -260,7 +260,7 @@ literals with string keys and classes whose static fields read no binding,
 and every binding it reads or writes is initialized at that point. Other
 declarations stay in order. Each object and
 binding it allocates lives in its statement's own region
-([`Value.lean`](../EsmSplit/CoreJS/Value.lean)), so allocation order does
+([`Value.lean`](../EsmSplit/CoreJS/Runtime.lean)), so allocation order does
 not change any address. The checker refuses the move if, in the linked state,
 any stored pointer reaches that region, for example a hoisted function that
 reads the binding. It also refuses if a crossed or earlier unit captures a
@@ -1344,7 +1344,7 @@ See the [runnable example](fixtures/writable_intrinsic/README.md).
 
 The value of `%Math%.PI` is not a premise. ECMAScript defines it as a
 non-writable, non-configurable data property holding π, so CoreJS defines that
-read (`intrinsicConstant?` in [`Value.lean`](../EsmSplit/CoreJS/Value.lean)):
+read (`intrinsicConstant?` in [`Value.lean`](../EsmSplit/CoreJS/Runtime.lean)):
 the binary64 value `0x400921fb54442d18`, without effects. The binding promise identifies the receiver as `%Math%`. Reading a writable method observes the actual receiver and key.
 For example, `ecmascript` supplies both the `Math` binding and an effect-free read of `%Math%.min`.
 A deployment can select just those two observations with `--host-promise native-math-min`.

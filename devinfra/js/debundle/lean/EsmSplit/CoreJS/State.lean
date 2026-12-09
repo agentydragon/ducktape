@@ -1,0 +1,314 @@
+module
+
+public import EsmSplit.CoreJS.Realm
+public import EsmSplit.CoreJS.World
+
+@[expose] public section
+
+/-! Execution state, results, and heap and binding-cell operations.
+
+An address is a region and an index. Top-level statement `i` allocates in
+region `i + 1`. Independent allocating statements can therefore commute
+without renaming addresses. -/
+
+namespace CoreJS
+
+structure Host (W : World) where
+  state : W.σ
+  handed : Array Addr
+
+structure State (W : World) where
+  heap : Array (Array Obj)
+  cells : Array (Array Binding)
+  /-- Where allocations go. -/
+  region : Nat
+  /-- One entry for each `console.log`. -/
+  out : Array String
+  /-- The state of the world. -/
+  world : Host W
+  /-- How binding-derived names read, fixed when the run starts (`initialState`). Nothing writes it. -/
+  display : Display
+
+/-- Which side of the model boundary stopped evaluation. -/
+inductive UnknownReason where
+  | model (message : String)
+  | world (message : String)
+  | unansweredHostRef (ref : HostRef)
+  deriving BEq
+
+def UnknownReason.message : UnknownReason → String
+  | .model message | .world message => message
+  | .unansweredHostRef ref =>
+    let name := match ref with
+      | .binding name => name
+      | .property receiver key => s!"{receiver}.{key}"
+      | .importMeta key => s!"import.meta.{key}"
+    s!"unsupported host reference {name}"
+
+instance : ToString UnknownReason := ⟨UnknownReason.message⟩
+
+/-- How a computation ends. `unknown`: it reached code the model does not define. `fuel`: the bound ran out.
+`violated`: it modified an object the world seals (`World.sealed`), breaking the promise `promise`; like
+`fuel`, such a run is outside what is modeled and constrains nothing. -/
+inductive Res (W : World) (α : Type) where
+  | ok (a : α) (s : State W)
+  | throw (v : Val) (s : State W)
+  | unknown (why : UnknownReason) (s : State W)
+  | fuel
+  | violated (promise : String)
+
+def M (W : World) (α : Type) : Type :=
+  State W → Res W α
+
+variable {W : World}
+
+instance : Monad (M W) where
+  pure a := fun s => .ok a s
+  bind m f := fun s =>
+    match m s with
+    | .ok a s' => f a s'
+    | .throw v s' => .throw v s'
+    | .unknown why s' => .unknown why s'
+    | .fuel => .fuel
+    | .violated promise => .violated promise
+
+theorem M.bind_apply {α β : Type} (m : M W α) (f : α → M W β) (s : State W) :
+    (m >>= f) s =
+      match m s with
+      | .ok a s' => f a s'
+      | .throw v s' => .throw v s'
+      | .unknown why s' => .unknown why s'
+      | .fuel => .fuel
+      | .violated promise => .violated promise :=
+  rfl
+
+instance : LawfulMonad (M W) := LawfulMonad.mk' (M W)
+  (id_map := by
+    intro α m
+    change (m >>= fun a => pure a) = m
+    funext s
+    simp only [M.bind_apply]
+    cases m s <;> rfl)
+  (pure_bind := by intros; rfl)
+  (bind_assoc := by
+    intros α β γ m f g
+    funext s
+    simp only [M.bind_apply]
+    cases m s <;> rfl)
+
+def getState : M W (State W) := fun s => .ok s s
+
+def modifyState (f : State W → State W) : M W Unit := fun s => .ok () (f s)
+
+def throwVal {α : Type} (v : Val) : M W α := fun s => .throw v s
+
+def throwErr {α : Type} (kind : ErrorKind) (msg : String) : M W α :=
+  throwVal (.error kind msg)
+
+def unknown {α : Type} (why : String) : M W α := fun s => .unknown (.model why) s
+
+def worldUnknown {α : Type} (why : String) : M W α := fun s => .unknown (.world why) s
+
+def outOfFuel {α : Type} : M W α := fun _ => .fuel
+
+def violate {α : Type} (promise : String) : M W α := fun _ => .violated promise
+
+/-- Why an operation on values does not give a value. -/
+inductive Abort where
+  | error (kind : ErrorKind) (msg : String)
+  | unknown (why : String)
+
+/-- An operation on values that reads no state. -/
+def lift {α : Type} : Except Abort α → M W α
+  | .ok a => pure a
+  | .error (.error kind msg) => throwErr kind msg
+  | .error (.unknown why) => unknown why
+
+/-! ## The heap and the bindings -/
+
+def State.objAt (s : State W) (a : Addr) : Option Obj :=
+  (s.heap[a.region]?).bind (·[a.index]?)
+
+/-- Ordinary property lookup for this key stops at the root with no own descriptor. -/
+def State.RootOwnAbsent (s : State W) (key : PropertyKey) : Prop :=
+  ∃ root, s.objAt objectProto = some root ∧ root.proto = none ∧ root.integerView = none ∧ root.proxy = none ∧ root.props.lookup key = none
+
+def State.rootWriteViolation (s : State W) (a : Addr) (f : Obj → Obj) : Option String :=
+  if a = objectProto then
+    (s.objAt a).bind fun o =>
+      let next := f o
+      (W.absentRootKeys.find? fun slot => next.proto.isSome || next.integerView.isSome || next.proxy.isSome || (next.props.lookup slot.1).isSome).map Prod.snd
+  else none
+
+theorem State.rootWriteViolation_of_region {s : State W} {a : Addr} (h : a.region ≠ 0) (f : Obj → Obj) :
+    s.rootWriteViolation a f = none := by
+  have different : a ≠ objectProto := fun eq => h (congrArg Addr.region eq)
+  simp [rootWriteViolation, different]
+
+theorem State.rootWriteViolation_sound {s : State W} {o : Obj} {f : Obj → Obj} {key : PropertyKey}
+    {promise : String} (found : s.objAt objectProto = some o) (offered : (key, promise) ∈ W.absentRootKeys)
+    (allows : s.rootWriteViolation objectProto f = none) :
+    (f o).proto = none ∧ (f o).integerView = none ∧ (f o).proxy = none ∧ (f o).props.lookup key = none := by
+  simp only [rootWriteViolation, ↓reduceIte, found, Option.bind_some, Option.map_eq_none_iff,
+    List.find?_eq_none] at allows
+  have valid := allows _ offered
+  cases proto : (f o).proto <;> cases view : (f o).integerView <;> cases proxy : (f o).proxy <;> cases property : (f o).props.lookup key <;>
+    simp [proto, view, proxy, property] at valid ⊢
+
+def State.cellAt (s : State W) (a : Addr) : Option Binding :=
+  (s.cells[a.region]?).bind (·[a.index]?)
+
+/-- An address that is in use names an object; `model:` marks a state the rules cannot reach. -/
+def getObj (a : Addr) : M W Obj := fun s =>
+  match s.objAt a with
+  | some o =>
+    if o.proxy.isSome then unknown "unsupported Proxy internal method" s else .ok o s
+  | none => .unknown (.model "model: no object at the address") s
+
+theorem getObj_ok {a : Addr} {s t : State W} {o : Obj}
+    (h : getObj a s = .ok o t) : s.objAt a = some o ∧ o.proxy = none ∧ t = s := by
+  cases hobj : s.objAt a with
+  | none => simp [getObj, hobj] at h
+  | some actual =>
+    cases hproxy : actual.proxy with
+    | none =>
+      simp [getObj, hobj, hproxy] at h
+      obtain ⟨rfl, rfl⟩ := h
+      exact ⟨rfl, hproxy, rfl⟩
+    | some proxy => simp [getObj, hobj, hproxy, unknown] at h
+
+def alloc (o : Obj) : M W Addr := fun s =>
+  match s.heap[s.region]? with
+  | some objs => .ok ⟨s.region, objs.size⟩ { s with heap := s.heap.set! s.region (objs.push o) }
+  | none => .unknown (.model "model: no such region") s
+
+def modifyObj (a : Addr) (f : Obj → Obj) : M W Unit := fun s =>
+  .ok () { s with heap := s.heap.modify a.region (·.modify a.index f) }
+
+/-- Install data on a newly allocated object. This internal setup can only
+update the current allocation region. -/
+def initializeObj (a : Addr) (f : Obj → Obj) : M W Unit := fun s =>
+  if a.region = s.region then modifyObj a f s else .ok () s
+
+/-- Modify an object that existed before the current operation. Every such modification
+(`defineOwn`, property deletion, `[[SetPrototypeOf]]`) goes through here; `modifyObj` alone only
+initializes objects the same operation allocated. -/
+def writeObj (a : Addr) (f : Obj → Obj) : M W Unit := fun s =>
+  match (W.sealedBy a).orElse (fun _ => s.rootWriteViolation a f) with
+  | some promise => violate promise s
+  | none => modifyObj a (Obj.withWrite f) s
+
+theorem writeObj_ok {a : Addr} {f : Obj → Obj} {s t : State W} {x : Unit}
+    (h : (writeObj a f : M W Unit) s = .ok x t) : W.sealedBy a = none ∧ modifyObj a (Obj.withWrite f) s = .ok x t := by
+  cases hs : W.sealedBy a with
+  | some p => simp [writeObj, hs, violate] at h
+  | none =>
+    cases allowed : s.rootWriteViolation a f with
+    | some p => simp [writeObj, hs, allowed, violate] at h
+    | none => exact ⟨rfl, by simpa [writeObj, hs, allowed] using h⟩
+
+theorem writeObj_of_region {a : Addr} (h : a.region ≠ 0) (f : Obj → Obj) :
+    (writeObj a f : M W Unit) = modifyObj a (Obj.withWrite f) := by
+  funext s
+  simp [writeObj, World.sealedBy_of_region h, State.rootWriteViolation_of_region h]
+
+def newCell (b : Binding) : M W Addr := fun s =>
+  match s.cells[s.region]? with
+  | some bs => .ok ⟨s.region, bs.size⟩ { s with cells := s.cells.set! s.region (bs.push b) }
+  | none => .unknown (.model "model: no such region") s
+
+private theorem modify_push {α : Type} (rows : Array (Array α)) (r : Nat) (h : r < rows.size)
+    (x : α) : rows.modify r (·.push x) = rows.set! r (rows[r].push x) := by
+  refine Array.ext_getElem? fun j => ?_
+  rw [Array.getElem?_modify, Array.set!_eq_setIfInBounds, Array.getElem?_setIfInBounds]
+  by_cases hrj : r = j
+  · subst hrj; simp [h]
+  · simp [hrj]
+
+/-- `alloc`, pushing onto the region's row in place. Reading the row out of the
+heap first shares it, so each allocation would copy the whole row. -/
+def allocInPlace (o : Obj) : M W Addr := fun s =>
+  if h : s.region < s.heap.size then
+    let index := s.heap[s.region].size
+    .ok ⟨s.region, index⟩ { s with heap := s.heap.modify s.region (·.push o) }
+  else
+    .unknown (.model "model: no such region") s
+
+@[csimp] theorem alloc_eq_inPlace : @alloc = @allocInPlace := by
+  funext W o s
+  unfold alloc allocInPlace
+  by_cases h : s.region < s.heap.size
+  · simp only [h, ↓reduceDIte]
+    rw [Array.getElem?_eq_getElem h, modify_push _ _ h]
+  · simp only [h, ↓reduceDIte]
+    rw [Array.getElem?_eq_none (by omega)]
+
+/-- `newCell`, pushing onto the region's row in place (`allocInPlace`). -/
+def newCellInPlace (b : Binding) : M W Addr := fun s =>
+  if h : s.region < s.cells.size then
+    let index := s.cells[s.region].size
+    .ok ⟨s.region, index⟩ { s with cells := s.cells.modify s.region (·.push b) }
+  else
+    .unknown (.model "model: no such region") s
+
+@[csimp] theorem newCell_eq_inPlace : @newCell = @newCellInPlace := by
+  funext W b s
+  unfold newCell newCellInPlace
+  by_cases h : s.region < s.cells.size
+  · simp only [h, ↓reduceDIte]
+    rw [Array.getElem?_eq_getElem h, modify_push _ _ h]
+  · simp only [h, ↓reduceDIte]
+    rw [Array.getElem?_eq_none (by omega)]
+
+def setCell (a : Addr) (v : Val) : M W Unit := fun s =>
+  .ok ()
+    { s with
+      cells := s.cells.modify a.region (·.modify a.index fun b => { b with value := some v }) }
+
+/-- New bindings, in order: each name with where its binding is. -/
+def newCells : List (Name × Binding) → M W (List (Name × Addr))
+  | [] => pure []
+  | (x, b) :: rest => do
+    let a ← newCell b
+    let frame ← newCells rest
+    pure ((x, a) :: frame)
+
+/-- A new innermost frame. -/
+def declare (env : Env) (bs : List (Name × Binding)) : M W Env := do
+  let frame ← newCells bs
+  pure { env with vars := frame ++ env.vars }
+
+def readVar (env : Env) (x : Name) : M W Val := do
+  match env.vars.lookup x with
+  | none =>
+    throwErr .reference s!"{x} is not defined"
+  | some a =>
+    match (← getState).cellAt a with
+    | some { value := some v, .. } =>
+      pure v
+    | _ =>
+      throwErr .reference s!"cannot access '{x}' before initialization"
+
+/-- An assignment to a name. In strict code one that does not resolve throws. -/
+def writeVar (env : Env) (x : Name) (v : Val) : M W Unit := do
+  match env.vars.lookup x with
+  | none =>
+    throwErr .reference s!"{x} is not defined"
+  | some a =>
+    match (← getState).cellAt a with
+    | some { value := some _, mutable := true } =>
+      setCell a v
+    | some { value := some _, mutable := false } =>
+      throwErr .type "assignment to constant variable"
+    | _ =>
+      throwErr .reference s!"cannot access '{x}' before initialization"
+
+/-- The declaration of a name gives it its first value. -/
+def initVar (env : Env) (x : Name) (v : Val) : M W Unit :=
+  match env.vars.lookup x with
+  | some a => setCell a v
+  | none => unknown "model: a declaration outside its scope"
+
+end CoreJS
+
+end

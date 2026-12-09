@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Value
+public import EsmSplit.CoreJS.Runtime
 public import Lean.Data.Json
 
 public section

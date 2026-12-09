@@ -3,12 +3,12 @@ module
 public import EsmSplit.CoreJS.ClassOrigin
 public import EsmSplit.CoreJS.Eval
 public import EsmSplit.CoreJS.JSString
-public import EsmSplit.CoreJS.Value
+public import EsmSplit.CoreJS.Runtime
 public import CoreJSResearch.StackReadBoundary
 
 public meta import EsmSplit.CoreJS.Eval
 public meta import EsmSplit.CoreJS.JSString
-public meta import EsmSplit.CoreJS.Value
+public meta import EsmSplit.CoreJS.Runtime
 
 @[expose] public section
 

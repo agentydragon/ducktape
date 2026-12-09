@@ -2,7 +2,7 @@ module
 
 public import EsmSplit.CoreJS.Runtime.Web.DetachedCanvasImage
 public import EsmSplit.CoreJS.Runtime.Web.TextNodes
-public import EsmSplit.CoreJS.Value
+public import EsmSplit.CoreJS.Runtime
 
 public section
 
