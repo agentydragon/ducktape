@@ -1,0 +1,71 @@
+module
+
+public import EsmSplit.CoreJS.Number
+public import EsmSplit.CoreJS.State
+
+@[expose] public section
+
+/-! Conversions on modeled values that run no JavaScript. -/
+
+namespace CoreJS
+
+def needsPrimitive {α : Type} : Except Abort α :=
+  .error (.unknown "an object is converted to a primitive")
+
+def inspectsHost {α : Type} (name : String) : Except Abort α :=
+  .error (.unknown s!"host value {name} is inspected")
+
+def toBoolean (v : Val) (hostObject : String → Option HostObjectIdentity := fun _ => none) : Except Abort Bool :=
+  match v with
+  | .undef | .null => pure false
+  | .bool b => pure b
+  | .num n => pure (!(n == 0.0 || n.isNaN))
+  | .str s => pure (!s.isEmpty)
+  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ | .obj _ | .error .. => pure true
+  | .host name =>
+    match hostObject name with
+    | some object => pure (!object.htmlDda)
+    | none => inspectsHost name
+
+def toNumber : Val → Except Abort Float
+  | .undef => pure Num.nan
+  | .null => pure 0.0
+  | .bool b => pure (if b then 1.0 else 0.0)
+  | .num n => pure n
+  | .str s => pure ((Num.ofString <$> s.toString?).getD Num.nan)
+  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => .error (.error .type "cannot convert a symbol to a number")
+  | .obj _ | .error .. => needsPrimitive
+  | .host name => inspectsHost name
+
+/-- Clamp a slice bound against the length after primitive ToIntegerOrInfinity. -/
+def relativeSliceIndex (length : Nat) (arg : Primitive) : Except Abort Nat := do
+  let n ← toNumber arg.val
+  if n.isInf then return if n < 0 then 0 else length
+  let index := Num.truncInt n
+  return if index < 0 then (Int.ofNat length + index).toNat else min length index.toNat
+
+def toStr : Val → Except Abort JSString
+  | .undef => pure "undefined"
+  | .null => pure "null"
+  | .bool b => pure (if b then "true" else "false")
+  | .num n => pure (Num.toString n : String)
+  | .str s => pure s
+  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => .error (.error .type "cannot convert a symbol to a string")
+  | .obj _ | .error .. => needsPrimitive
+  | .host name => inspectsHost name
+
+/-- SameValueZero on primitives whose values are represented directly. -/
+def Primitive.sameValueZero : Primitive → Primitive → Bool
+  | .undef, .undef | .null, .null => true
+  | .bool a, .bool b => a == b
+  | .num a, .num b => a == b || (a.isNaN && b.isNaN)
+  | .str a, .str b => a == b
+  | _, _ => false
+
+def isNullish : Val → Bool
+  | .undef | .null => true
+  | _ => false
+
+end CoreJS
+
+end
