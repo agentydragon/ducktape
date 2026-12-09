@@ -158,11 +158,10 @@ class RunnerGateway(Construct):
         self.dispatcher_callers = dispatcher_callers
         endpoint = runner_gateway.sessions_service(namespace)
         dispatcher_service_callers = {APP_URI, NOTIFICATIONS_URI}
-        dispatcher_actions_service_methods: frozenset[str] = frozenset()
-        if ServiceAccountRef(namespace=namespace, name=actions.NAME) in orchestration_callers:
+        if ServiceAccountRef(
+            namespace=namespace, name=actions.NAME
+        ) in orchestration_callers or "session_service_dispatcher" in actions.service_profile_peers(env):
             dispatcher_service_callers.add(ACTIONS_URI)
-        else:
-            dispatcher_actions_service_methods = actions.action_service_dispatcher_methods(env)
         prerequisites = Construct(self, "sessions-prerequisites")
         account = ServiceAccount(
             prerequisites,
@@ -216,26 +215,21 @@ class RunnerGateway(Construct):
             else None
         )
         dispatcher_service_delegation = None
-        delegated_methods = (
-            (
-                "/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput",
-                "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeModel",
-                "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeReasoningEffort",
-                "/agentplane.runner_gateway.dispatcher.SessionDispatcher/InterruptTurn",
-                "/agentplane.runner_gateway.dispatcher.SessionDispatcher/CreateSession",
-                "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetSession",
-                "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetDispatch",
-                "/agentplane.runner_gateway.dispatcher.SessionDispatcher/WatchDispatches",
-                "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ListDispatches",
-                "/agentplane.runner_gateway.dispatcher.SessionDispatcher/CancelDispatch",
-            )
-            if env.actions.orchestration_v1 is not None
-            else tuple(sorted(actions.session_delegation_dispatcher_methods()))
-        )
-        if delegation_actor is not None and delegated_methods:
+        if delegation_actor is not None:
             dispatcher_service_delegation = ServiceDelegation(
                 actors=(ServiceDelegator(spiffe_id=ACTIONS_URI, connection_provenance=False),),
-                methods=delegated_methods,
+                methods=(
+                    "/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput",
+                    "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeModel",
+                    "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeReasoningEffort",
+                    "/agentplane.runner_gateway.dispatcher.SessionDispatcher/InterruptTurn",
+                    "/agentplane.runner_gateway.dispatcher.SessionDispatcher/CreateSession",
+                    "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetSession",
+                    "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetDispatch",
+                    "/agentplane.runner_gateway.dispatcher.SessionDispatcher/WatchDispatches",
+                    "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ListDispatches",
+                    "/agentplane.runner_gateway.dispatcher.SessionDispatcher/CancelDispatch",
+                ),
             )
         sessions_settings = Settings(
             sandbox_namespace=namespace,
@@ -252,7 +246,6 @@ class RunnerGateway(Construct):
             gateway_tls=client.client_tls(SANDBOX_CONTROLLER_URI, client_uri=GATEWAY_SESSIONS_URI),
             runner_control_target_template=environment_service.environments_service(namespace).authority,
             dispatcher_service_callers=dispatcher_service_callers,
-            dispatcher_actions_service_methods=dispatcher_actions_service_methods,
             dispatcher_service_delegation=dispatcher_service_delegation,
             central_sampler=central_sampler_target,
         )

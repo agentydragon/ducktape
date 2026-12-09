@@ -535,6 +535,7 @@ flowchart TD
     SESSION_TOOL_SURFACE_CONVERGENCE_DESIGN[Decision recorded; remaining interface review open]
     SESSION_TOOL_SURFACE_CONSOLIDATION[Blocked: retire orchestration_v1 onto the backend APIs]
     SESSION_TOOL_SURFACE_CONVERGENCE_DESIGN --> SESSION_TOOL_SURFACE_CONSOLIDATION
+    ACTION_SERVICE_RPC_SCOPING[Maybe later: limit direct Actions service authority by RPC]
     ACTION_PROTO_CONTRACT_DESIGN[Later decision: protobuf wrapper Actions and generated schemas]
     ENVIRONMENT_SHARED_IDENTITY[Blocked: environments sharing an Identity]
     ENVIRONMENT_TEMPLATE_CATALOGUE_DESIGN[Later decision: catalogue ownership and publication]
@@ -787,6 +788,14 @@ coverage; redundant executors, contracts, policy shapes and documentation are re
 production caller depending on the retired group. Split implementation into independently reviewable
 PRs after the design is selected. This node records the requested consolidation, not authorization
 to delete unique operations or change authority before review.
+
+### `ACTION_SERVICE_RPC_SCOPING` — optional per-RPC limits on direct Actions service authority
+
+Environment, Dispatcher and History receivers authorize the Actions workload through their existing
+service roles. Revisit per-RPC grants if a deployment needs to narrow that workload's authority
+within a service. One exposure declaration could describe an RPC-backed Action and generate its
+receiver grant; composite workflows would declare their backend calls. This is optional hardening
+for direct service calls. Caller Identity delegation and profile-aware Action approval are separate.
 
 ### `ACTION_PROTO_CONTRACT_DESIGN` — protobuf contracts for Action inputs and outputs
 

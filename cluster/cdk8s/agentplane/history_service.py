@@ -47,21 +47,10 @@ _HISTORY_READ_METHODS = (
     "/agentplane.history_service.HistoryService/FindSessions",
     "/agentplane.history_service.HistoryService/WatchSessionSummaries",
 )
-_SESSION_DELEGATION_HISTORY_METHODS = (
-    "/agentplane.history_service.HistoryService/ReadSessionEvents",
-    "/agentplane.history_service.HistoryService/FollowSession",
-    "/agentplane.history_service.HistoryService/GetSessionSummary",
-)
 
 
 _DEFAULT_MEMORY_REQUEST = Size.mebibytes(128)
 _DEFAULT_MEMORY_LIMIT = Size.mebibytes(512)
-
-
-def _action_service_profile_methods(env: Environment, reader_service_callers: frozenset[str]) -> frozenset[str]:
-    """Omit direct profile RPCs already granted through the backend-wide reader role."""
-    methods = actions.action_service_history_methods(env)
-    return frozenset() if ACTIONS_URI in reader_service_callers else methods
 
 
 def service(namespace: str) -> ServiceRef:
@@ -98,19 +87,9 @@ class HistoryService(Construct):
             event_block_writes=env.history_event_block_writes,
         )
         service_delegation = (
-            ServiceDelegation(
-                actors=(ServiceDelegator(spiffe_id=ACTIONS_URI),),
-                methods=(
-                    _HISTORY_READ_METHODS
-                    if env.actions.orchestration_v1 is not None
-                    else _SESSION_DELEGATION_HISTORY_METHODS
-                ),
-            )
+            ServiceDelegation(actors=(ServiceDelegator(spiffe_id=ACTIONS_URI),), methods=_HISTORY_READ_METHODS)
             if delegation_actor is not None
             else None
-        )
-        reader_service_callers = frozenset(
-            {APP_URI} | ({ACTIONS_URI} if env.actions.orchestration_v1 is not None else set())
         )
         # The History Service writes the `sandbox_service` database, so it connects as that
         # database's owner; its read API's sessions are read-only (main.go).
@@ -140,8 +119,13 @@ class HistoryService(Construct):
             self, env, container=workload.container, name=NAME, uri=HISTORY_SERVICE_URI
         )
         settings = Settings(
-            reader_service_callers=reader_service_callers,
-            actions_service_methods=_action_service_profile_methods(env, reader_service_callers),
+            reader_service_callers=frozenset({APP_URI})
+            | (
+                {ACTIONS_URI}
+                if env.actions.orchestration_v1 is not None
+                or "session_service_history" in actions.service_profile_peers(env)
+                else set()
+            ),
             service_delegation=service_delegation,
             policy_service=PolicyServicePeer(
                 target=policy_controller.tls_service(env.namespace).authority,

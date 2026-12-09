@@ -44,28 +44,6 @@ go_library(
 )
 
 go_test(
-    name = "server_test",
-    srcs = ["server_test.go"],
-    embed = [":app"],
-    deps = [
-        "//agentplane/identity/auth",
-        "//agentplane/net/peertls",
-        "//agentplane/net/peertls/testing",
-        "//agentplane/proto:delegation_go_proto",
-        "//agentplane/proto:identity_go_proto",
-        "//agentplane/session_dispatcher/dispatcher",
-        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
-        "//agentplane/testing/grpcserver",
-        "@org_golang_google_grpc//:grpc",
-        "@org_golang_google_grpc//codes",
-        "@org_golang_google_grpc//credentials",
-        "@org_golang_google_grpc//metadata",
-        "@org_golang_google_grpc//status",
-        "@org_golang_google_protobuf//types/known/emptypb",
-    ],
-)
-
-go_test(
     name = "config_test",
     srcs = [
         "config_test.go",
@@ -74,7 +52,6 @@ go_test(
     deps = [
         "//agentplane/net/peertls",
         "//agentplane/session_dispatcher/dispatcher",
-        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
         "//agentplane/testing/configtest",
     ],
 )

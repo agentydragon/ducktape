@@ -76,11 +76,6 @@ _ENVIRONMENT_SERVICE_DELEGATED_METHODS = (
     f"{_ENVIRONMENT_SERVICE}WatchEnvironment",
     f"{_ENVIRONMENT_SERVICE}ResumeEnvironment",
 )
-_SESSION_DELEGATION_ENVIRONMENT_METHODS = (
-    f"{_ENVIRONMENT_SERVICE}ListEnvironments",
-    f"{_ENVIRONMENT_SERVICE}GetEnvironment",
-    f"{_ENVIRONMENT_SERVICE}ResumeEnvironment",
-)
 OPERATOR_SERVICE_CALLERS = frozenset({APP_URI})
 # Service requesters whose sends may wake a Sandbox: the App and Notifications, Action-attributed sends (the Actions
 # broker grant), and the Session Dispatcher's own mailbox notices.
@@ -95,7 +90,6 @@ class EnvironmentServiceAuthority:
     service_managers: frozenset[ServiceSPIFFEID]
     service_launchers: frozenset[ServiceSPIFFEID]
     service_operators: frozenset[ServiceSPIFFEID]
-    actions_service_methods: frozenset[str]
     wake_service_callers: frozenset[ServiceSPIFFEID]
     wake_executors: frozenset[ServiceSPIFFEID]
     service_delegation: ServiceDelegation | None
@@ -116,40 +110,30 @@ def environment_service_authority(
         if ServiceAccountRef(namespace=env.namespace, name=actions.NAME) in launchers
         else frozenset()
     )
-    service_readers = frozenset({APP_URI, GATEWAY_SESSIONS_URI, POLICY_CONTROLLER_URI}) | orchestration
-    profile_methods = actions.action_service_environment_methods(env)
-    action_service_operators = (
-        frozenset({ACTIONS_URI}) if f"{_ENVIRONMENT_SERVICE}ResumeEnvironment" in profile_methods else frozenset()
-    )
-    service_operators = operator_service_callers | action_service_operators
-    role_callers_by_method = {
-        f"{_ENVIRONMENT_SERVICE}ListEnvironments": service_readers,
-        f"{_ENVIRONMENT_SERVICE}GetEnvironment": service_readers,
-        f"{_ENVIRONMENT_SERVICE}ResumeEnvironment": service_operators,
-    }
-    # A direct Action profile RPC is redundant when the same SVID already has that method through its configured
-    # service role. Keep the staged receiver config compatible with the currently pinned image in that case.
-    actions_service_methods = frozenset(
-        method for method in profile_methods if ACTIONS_URI not in role_callers_by_method[method]
-    )
-    orchestration_methods = (
-        _ENVIRONMENT_SERVICE_DELEGATED_METHODS
-        if env.actions.orchestration_v1 is not None
-        else _SESSION_DELEGATION_ENVIRONMENT_METHODS
+    action_service_profiles = (
+        frozenset({ACTIONS_URI}) if "environment_service" in actions.service_profile_peers(env) else frozenset()
     )
     return EnvironmentServiceAuthority(
         # The Session Dispatcher reads its Sandbox inventory, bindings and inbox tags here; the Policy Controller reads
         # the Environments its launcher grants, Sandbox grants and registrations name.
-        service_readers=service_readers,
+        service_readers=frozenset({APP_URI, GATEWAY_SESSIONS_URI, POLICY_CONTROLLER_URI})
+        | orchestration
+        | action_service_profiles,
         service_managers=frozenset({APP_URI}),
         service_launchers=orchestration,
-        service_operators=service_operators,
-        actions_service_methods=actions_service_methods,
+        service_operators=operator_service_callers
+        | (
+            frozenset({ACTIONS_URI})
+            if (actions.ENVIRONMENTS_GROUP, "resume") in actions.service_profile_actions(env)
+            else frozenset()
+        ),
         wake_service_callers=wake_service_callers,
         # The Session Dispatcher reserves its wake budget, then asks WakeEnvironment to wake.
         wake_executors=frozenset({GATEWAY_SESSIONS_URI}),
         service_delegation=(
-            ServiceDelegation(actors=(ServiceDelegator(spiffe_id=ACTIONS_URI),), methods=orchestration_methods)
+            ServiceDelegation(
+                actors=(ServiceDelegator(spiffe_id=ACTIONS_URI),), methods=_ENVIRONMENT_SERVICE_DELEGATED_METHODS
+            )
             if delegate_to_actions
             else None
         ),
@@ -299,7 +283,6 @@ class SandboxController(Construct):
             service_managers=tuple(sorted(authority.service_managers)),
             service_launchers=tuple(sorted(authority.service_launchers)),
             service_operators=tuple(sorted(authority.service_operators)),
-            actions_service_methods=tuple(sorted(authority.actions_service_methods)),
             wake_service_callers=tuple(sorted(authority.wake_service_callers)),
             wake_executors=tuple(sorted(authority.wake_executors)),
             service_delegation=authority.service_delegation,

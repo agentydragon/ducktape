@@ -76,20 +76,6 @@ def test_service_callers_require_exact_service_ids() -> None:
             Settings.model_validate(invalid_source)
 
 
-def test_actions_service_methods_are_a_narrow_session_read_allowlist() -> None:
-    source = _settings_source()
-    source["actions_service_methods"] = [
-        "/agentplane.history_service.HistoryService/ReadSessionEvents",
-        "/agentplane.history_service.HistoryService/GetSessionSummary",
-    ]
-    serialized = Settings.model_validate(source).model_dump(mode="json")
-    assert serialized["actions_service_methods"] == sorted(source["actions_service_methods"])
-
-    source["actions_service_methods"] = ["/agentplane.history_service.HistoryService/ReadThreadEntities"]
-    with pytest.raises(ValidationError, match="actions_service_methods"):
-        Settings.model_validate(source)
-
-
 def test_rpc_auth_requires_a_spiffe_method() -> None:
     source = _settings_source()
     source["rpc"]["auth"] = []

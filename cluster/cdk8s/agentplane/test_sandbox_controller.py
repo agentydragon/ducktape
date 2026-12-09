@@ -255,68 +255,20 @@ def test_action_service_profile_grants_read_only_environment_authority() -> None
         execution_profiles={"operator": ExecutionProfile(mode="action_service", description="Use service authority")},
         session_delegation=replace(
             env.actions.session_delegation,
-            action_profiles_by_group={actions.SESSIONS_GROUP: {"change_model": frozenset({"operator"})}},
+            action_profiles_by_group={"sessions": {"change_model": frozenset({"operator"})}},
         ),
     )
     authority = sandbox_controller.environment_service_authority(
         replace(env, actions=configured),
         launchers=(),
-        operator_service_callers=frozenset(),
-        wake_service_callers=frozenset(),
-        delegate_to_actions=False,
-    )
-    assert ACTIONS_URI not in authority.service_readers
-    assert authority.actions_service_methods == frozenset(
-        {"/agentplane.environments.v1.EnvironmentService/GetEnvironment"}
-    )
-    assert ACTIONS_URI not in authority.service_launchers
-    assert ACTIONS_URI not in authority.service_managers
-    assert ACTIONS_URI not in authority.service_operators
-
-
-def test_action_service_environment_resume_gets_only_operator_method() -> None:
-    env = staging.ENV
-    assert env.actions.session_delegation is not None
-    configured = replace(
-        env.actions,
-        execution_profiles={"operator": ExecutionProfile(mode="action_service", description="Use service authority")},
-        session_delegation=replace(
-            env.actions.session_delegation,
-            action_profiles_by_group={actions.ENVIRONMENTS_GROUP: {"resume": frozenset({"operator"})}},
-        ),
-    )
-    authority = sandbox_controller.environment_service_authority(
-        replace(env, actions=configured),
-        launchers=(),
-        operator_service_callers=frozenset(),
-        wake_service_callers=frozenset(),
-        delegate_to_actions=True,
-    )
-    assert authority.actions_service_methods == frozenset()
-    assert authority.service_operators == frozenset({ACTIONS_URI})
-
-
-def test_action_service_read_method_is_omitted_when_orchestration_already_grants_reader() -> None:
-    env = staging.ENV
-    assert env.actions.session_delegation is not None
-    configured = replace(
-        env.actions,
-        execution_profiles={"operator": ExecutionProfile(mode="action_service", description="Use service authority")},
-        session_delegation=replace(
-            env.actions.session_delegation,
-            action_profiles_by_group={actions.SESSIONS_GROUP: {"change_model": frozenset({"operator"})}},
-        ),
-    )
-    action_account = ServiceAccountRef(namespace=env.namespace, name=actions.NAME)
-    authority = sandbox_controller.environment_service_authority(
-        replace(env, actions=configured),
-        launchers=(action_account,),
         operator_service_callers=frozenset(),
         wake_service_callers=frozenset(),
         delegate_to_actions=False,
     )
     assert ACTIONS_URI in authority.service_readers
-    assert authority.actions_service_methods == frozenset()
+    assert ACTIONS_URI not in authority.service_launchers
+    assert ACTIONS_URI not in authority.service_managers
+    assert ACTIONS_URI not in authority.service_operators
 
 
 def test_app_environment_peer_matches_receiver_and_mounted_service_identity(

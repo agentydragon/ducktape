@@ -234,7 +234,6 @@ const environmentServiceSettings = `environment_service:
   service_readers: [spiffe://agentplane/app]
   service_managers: [spiffe://agentplane/app]
   service_operators: [spiffe://agentplane/app]
-  actions_service_methods: [/agentplane.environments.v1.EnvironmentService/GetEnvironment]
   service_delegation:
     actors:
       - spiffe_id: spiffe://agentplane/actions
@@ -272,21 +271,14 @@ func TestEnvironmentServiceIsOptInAndStrict(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.EnvironmentService == nil || c.EnvironmentService.RPC.ListenAddress != ":8082" || c.EnvironmentService.RuntimeProxy != nil ||
-		len(c.EnvironmentService.ServiceReaders) != 1 || c.EnvironmentService.ServiceReaders[0] != peertls.AppURI ||
-		!reflect.DeepEqual(c.EnvironmentService.ActionsServiceMethods, []string{"/agentplane.environments.v1.EnvironmentService/GetEnvironment"}) {
+		len(c.EnvironmentService.ServiceReaders) != 1 || c.EnvironmentService.ServiceReaders[0] != peertls.AppURI {
 		t.Fatalf("lost EnvironmentService peer roles: %+v", c.EnvironmentService)
 	}
 	for name, invalid := range map[string]string{
-		"incomplete":           "environment_service: {}\n",
-		"unknown nested key":   environmentServiceSettings + "  unknown: true\n",
-		"unknown listener key": strings.Replace(environmentServiceSettings, "    listen_address:", "    misspelled_address:", 1),
-		"wrong service role":   strings.Replace(environmentServiceSettings, "[spiffe://agentplane/app]", "[spiffe://agentplane/test-unknown]", 1),
-		"unsupported action method": strings.Replace(
-			environmentServiceSettings,
-			"/agentplane.environments.v1.EnvironmentService/GetEnvironment",
-			"/agentplane.environments.v1.EnvironmentService/WatchEnvironment",
-			1,
-		),
+		"incomplete":            "environment_service: {}\n",
+		"unknown nested key":    environmentServiceSettings + "  unknown: true\n",
+		"unknown listener key":  strings.Replace(environmentServiceSettings, "    listen_address:", "    misspelled_address:", 1),
+		"wrong service role":    strings.Replace(environmentServiceSettings, "[spiffe://agentplane/app]", "[spiffe://agentplane/test-unknown]", 1),
 		"foreign method":        strings.Replace(environmentServiceSettings, "/agentplane.environments.v1.EnvironmentService/ResumeEnvironment", "/other.Service/Method", 1),
 		"connection provenance": strings.Replace(environmentServiceSettings, "      - spiffe_id: spiffe://agentplane/actions", "      - spiffe_id: spiffe://agentplane/actions\n        connection_provenance: true", 1),
 	} {

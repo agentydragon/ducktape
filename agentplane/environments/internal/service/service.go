@@ -56,7 +56,6 @@ type Service struct {
 	runtime                runtimeconfig.Catalog
 	lifecycle              *resume.Manager
 	serviceReaders         sets.Set[string]
-	actionsServiceMethods  sets.Set[string]
 	serviceManagers        sets.Set[string]
 	serviceLaunchers       sets.Set[string]
 	wakeExecutors          sets.Set[string]
@@ -95,7 +94,6 @@ func New(
 		guestResources:         options.GuestResources,
 		workloadInspector:      options.WorkloadInspector,
 		serviceReaders:         options.ServiceReaders,
-		actionsServiceMethods:  options.ActionsServiceMethods,
 		serviceManagers:        options.ServiceManagers,
 		serviceLaunchers:       options.ServiceLaunchers,
 		wakeExecutors:          options.WakeExecutors,
@@ -115,11 +113,10 @@ type Options struct {
 	GuestResources     GuestResources
 	// WorkloadInspector reads Sandbox registrations from PolicyService; nil answers GetEnvironmentIdentityRecord
 	// with Unavailable.
-	WorkloadInspector     requester.Inspector
-	ServiceReaders        sets.Set[string]
-	ActionsServiceMethods sets.Set[string]
-	ServiceManagers       sets.Set[string]
-	ServiceLaunchers      sets.Set[string]
+	WorkloadInspector requester.Inspector
+	ServiceReaders    sets.Set[string]
+	ServiceManagers   sets.Set[string]
+	ServiceLaunchers  sets.Set[string]
 	// WakeExecutors may call WakeEnvironment for the requester a waiting delivery names.
 	WakeExecutors sets.Set[string]
 	// TemplateWriters may read and write templates.
@@ -297,15 +294,7 @@ func (s *Service) broadReader(ctx context.Context, caller environmentCaller) boo
 	}
 	switch admitted := admission.(type) {
 	case auth.ServiceAdmission:
-		if caller.service == nil || admitted.Caller != *caller.service {
-			return false
-		}
-		if s.serviceReaders.Has(admitted.Caller.SPIFFEID) {
-			return true
-		}
-		return admitted.Caller.SPIFFEID == peertls.ActionsURI &&
-			(s.actionsServiceMethods.Has(environmentpb.EnvironmentService_ListEnvironments_FullMethodName) ||
-				s.actionsServiceMethods.Has(environmentpb.EnvironmentService_GetEnvironment_FullMethodName))
+		return caller.service != nil && admitted.Caller == *caller.service && s.serviceReaders.Has(admitted.Caller.SPIFFEID)
 	default:
 		return false
 	}

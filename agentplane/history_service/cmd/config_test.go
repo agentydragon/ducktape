@@ -63,7 +63,6 @@ func TestServiceReaderAndDelegationTrustRequireExactSPIFFECallers(t *testing.T) 
     - mode: spiffe
       ca_file: /test/workload-ca.crt
 reader_service_callers: [spiffe://agentplane/app, spiffe://agentplane/actions]
-actions_service_methods: [/agentplane.history_service.HistoryService/GetSessionSummary]
 service_delegation:
   actors: [{spiffe_id: spiffe://agentplane/actions}]
   methods: [/agentplane.history_service.HistoryService/ReadSessionEvents]
@@ -76,23 +75,10 @@ service_delegation:
 		t.Fatal(err)
 	}
 	if !slices.Equal(c.ReaderServiceCallers, []string{"spiffe://agentplane/app", "spiffe://agentplane/actions"}) ||
-		!slices.Equal(c.ActionsServiceMethods, []string{"/agentplane.history_service.HistoryService/GetSessionSummary"}) ||
 		c.ServiceDelegation == nil || len(c.ServiceDelegation.Actors) != 1 ||
 		c.ServiceDelegation.Actors[0].SPIFFEID != "spiffe://agentplane/actions" ||
 		c.Ingress.SamplerServiceActor != "spiffe://agentplane/central-sampler" {
 		t.Fatalf("service caller settings were not decoded: %+v", c)
-	}
-	for name, methods := range map[string]string{
-		"unsupported method": "[/agentplane.history_service.HistoryService/ReadThreadEntities]",
-		"duplicate method":   "[/agentplane.history_service.HistoryService/FollowSession, /agentplane.history_service.HistoryService/FollowSession]",
-	} {
-		t.Run(name, func(t *testing.T) {
-			invalid := strings.Replace(spiffe,
-				"[/agentplane.history_service.HistoryService/GetSessionSummary]", methods, 1)
-			if _, err := loadTestConfig(t, invalid); err == nil {
-				t.Fatal("accepted invalid Action Service method scope")
-			}
-		})
 	}
 	for name, file := range map[string]string{
 		"reader service without SPIFFE": strings.Replace(spiffe, "    - mode: spiffe\n      ca_file: /test/workload-ca.crt\n", "", 1),

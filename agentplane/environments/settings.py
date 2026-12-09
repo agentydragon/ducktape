@@ -53,11 +53,6 @@ class EnvironmentService(BaseModel):
     service_managers: tuple[ServiceSPIFFEID, ...] = ()
     service_launchers: tuple[ServiceSPIFFEID, ...] = ()
     service_operators: tuple[ServiceSPIFFEID, ...] = ()
-    actions_service_methods: tuple[str, ...] = Field(
-        default=(),
-        exclude_if=lambda value: not value,
-        description="Exact EnvironmentService RPCs admitted for Action Service execution profiles.",
-    )
     # Service requesters automatic wake accepts, in WakeEnvironment and in read-only eligibility.
     wake_service_callers: tuple[ServiceSPIFFEID, ...] = ()
     wake_executors: tuple[ServiceSPIFFEID, ...] = Field(
@@ -79,14 +74,6 @@ class EnvironmentService(BaseModel):
     def authentication(self) -> Self:
         if not any(method.mode == "spiffe" for method in self.rpc.auth):
             raise ValueError("EnvironmentService rpc.auth must include spiffe")
-        if not set(self.actions_service_methods) <= {
-            "/agentplane.environments.v1.EnvironmentService/ListEnvironments",
-            "/agentplane.environments.v1.EnvironmentService/GetEnvironment",
-            "/agentplane.environments.v1.EnvironmentService/ResumeEnvironment",
-        }:
-            raise ValueError("actions_service_methods must be delegatable EnvironmentService methods")
-        if len(set(self.actions_service_methods)) != len(self.actions_service_methods):
-            raise ValueError("actions_service_methods must not contain duplicates")
         if self.service_delegation is not None:
             allowed = {
                 "/agentplane.environments.v1.EnvironmentService/ListEnvironments",

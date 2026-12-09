@@ -60,8 +60,7 @@ Source lives under `agentplane/session_dispatcher/`: `cmd/` owns signal/log setu
 - `cmd/main.go`, `internal/app/` implement process and listener wiring. The process loads strict
   YAML settings from `AGENTPLANE_SESSIONS_CONFIG_FILE` using the authoring schema in
   [`settings.py`](settings.py). The database URL comes from the
-  `AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL` Secret input.
-  `dispatcher_actions_service_methods` scopes direct Actions calls for Session execution profiles. The independent
+  `AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL` Secret input. The independent
   `dispatcher_service_delegation` policy scopes each service actor to exact Dispatcher RPC
   methods. Environments owns its own roles and delegation settings.
 - `internal/sandboxinventory/`: a `WatchEnvironments` inventory and uncached EnvironmentService reads, with

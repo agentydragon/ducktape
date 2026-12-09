@@ -104,11 +104,6 @@ class Settings(BaseModel):
         exclude_if=lambda value: not value,
         description="Exact service SVIDs granted Dispatcher component authority.",
     )
-    dispatcher_actions_service_methods: Set[str] = Field(
-        default_factory=frozenset,
-        exclude_if=lambda value: not value,
-        description="RPCs accepting the direct Actions SVID for Session execution profiles.",
-    )
     max_queued_per_session: int = Field(default=1000, ge=1, description="Queued commands per Session.")
     dispatcher_watch_lease_seconds: int = Field(default=300, ge=1, description="Dispatcher watch stream lease.")
     mailbox_message_body_limit_bytes: int = Field(
@@ -139,18 +134,6 @@ class Settings(BaseModel):
 
     @model_validator(mode="after")
     def validate_service_caller_scopes(self) -> Settings:
-        if not self.dispatcher_actions_service_methods <= {
-            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/CreateSession",
-            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput",
-            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetDispatch",
-            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/WatchDispatches",
-            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetSession",
-            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/CancelDispatch",
-            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/InterruptTurn",
-            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeModel",
-            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeReasoningEffort",
-        }:
-            raise ValueError("dispatcher_actions_service_methods contains an unsupported SessionDispatcher method")
         if self.dispatcher_service_delegation is not None:
             dispatcher_methods = {
                 "/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput",
@@ -192,6 +175,3 @@ class Settings(BaseModel):
         return self
 
     _sorted_service_callers = field_serializer("dispatcher_service_callers", return_type=list[str])(sorted)
-    _sorted_actions_service_methods = field_serializer("dispatcher_actions_service_methods", return_type=list[str])(
-        sorted
-    )
