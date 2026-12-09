@@ -66,7 +66,7 @@ func TestWorkloadTLSConfigAcceptsGuideServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	client := ca.IssueWithUsage(t, uri, x509.ExtKeyUsageClientAuth)
-	if _, err := client.ClientTLSConfig(peertls.GuidesURI); err != nil {
+	if _, err := client.ClientTLSConfig(peertls.DocsURI); err != nil {
 		t.Fatalf("guide TLS config: %v", err)
 	}
 }

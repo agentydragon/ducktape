@@ -67,8 +67,8 @@ const SessionDispatcherURI = "spiffe://agentplane/session-dispatcher"
 // ActionsURI is the Action Service workload listener.
 const ActionsURI = "spiffe://agentplane/actions"
 
-// GuidesURI is the static guide server identity.
-const GuidesURI = "spiffe://agentplane/guides"
+// DocsURI is the static documentation server identity.
+const DocsURI = "spiffe://agentplane/docs"
 
 // PolicyControllerURI is the Policy Controller's server-authentication identity.
 const PolicyControllerURI = "spiffe://agentplane/policy-controller"
@@ -84,7 +84,7 @@ const SystemTestRuntimeProxyReaderURI = "spiffe://agentplane/system-test-runtime
 
 func isWorkloadServiceURI(uri string) bool {
 	switch uri {
-	case EgressProxyURI, HistoryIngressURI, NotificationsURI, LLMIngressURI, SessionDispatcherURI, ActionsURI, GuidesURI,
+	case EgressProxyURI, HistoryIngressURI, NotificationsURI, LLMIngressURI, SessionDispatcherURI, ActionsURI, DocsURI,
 		PolicyControllerURI, CentralSamplerURI, MCPEdgeURI, SandboxControllerURI, CrossplaneProviderAgentplaneURI, SystemTestRuntimeProxyReaderURI:
 		return true
 	default:
