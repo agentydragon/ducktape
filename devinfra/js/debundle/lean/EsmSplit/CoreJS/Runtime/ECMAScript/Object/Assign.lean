@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Runtime
+public import EsmSplit.CoreJS.World
 
 @[expose] public section
 

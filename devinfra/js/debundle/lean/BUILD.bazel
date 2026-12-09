@@ -2355,6 +2355,37 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_runtime_ecmascript_object_integrity",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Object/Integrity.lean"],
+    module_system = True,
+    deps = [":corejs_state"],
+)
+
+lean_library(
+    name = "corejs_runtime_ecmascript_object_reflection",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Object/Reflection.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_runtime_ecmascript_array_construction",
+        ":corejs_runtime_object_properties",
+    ],
+)
+
+lean_library(
+    name = "corejs_runtime_object_for_in",
+    srcs = ["EsmSplit/CoreJS/Runtime/Object/ForIn.lean"],
+    module_system = True,
+    deps = [":corejs_runtime_object_properties"],
+)
+
+lean_library(
+    name = "corejs_runtime_object_properties",
+    srcs = ["EsmSplit/CoreJS/Runtime/Object/Properties.lean"],
+    module_system = True,
+    deps = [":corejs_runtime_operators"],
+)
+
+lean_library(
     name = "corejs_runtime",
     srcs = ["EsmSplit/CoreJS/Runtime.lean"],
     module_system = True,
@@ -2362,7 +2393,10 @@ lean_library(
         ":corejs_number",
         ":corejs_realm",
         ":corejs_runtime_ecmascript_array_construction",
+        ":corejs_runtime_ecmascript_object_integrity",
+        ":corejs_runtime_ecmascript_object_reflection",
         ":corejs_runtime_ecmascript_reg_exp_operations",
+        ":corejs_runtime_object_for_in",
         ":corejs_runtime_ecmascript_symbol",
         ":corejs_runtime_host_properties",
         ":corejs_runtime_operators",
@@ -2412,7 +2446,7 @@ lean_library(
     name = "corejs_runtime_ecmascript_object_own_enumeration",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Object/OwnEnumeration.lean"],
     module_system = True,
-    deps = [":corejs_runtime"],
+    deps = [":corejs_world"],
 )
 
 lean_library(
@@ -2426,7 +2460,7 @@ lean_library(
     name = "corejs_runtime_ecmascript_object_assign",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Object/Assign.lean"],
     module_system = True,
-    deps = [":corejs_runtime"],
+    deps = [":corejs_world"],
 )
 
 lean_library(
