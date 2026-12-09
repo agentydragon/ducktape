@@ -1689,15 +1689,65 @@ def objectCreate (args : List Val) : M W Val := do
   else
     unknown "Object.create with properties"
 
-/-- Return the symbol suffix of the object's own keys. The property list already
-keeps symbols in insertion order, including on arrays and integer-indexed objects. -/
-def objectGetOwnPropertySymbols : Val → M W Val
+/-- An ECMAScript array-index property name: canonical decimal spelling, excluding `2^32 - 1`. -/
+def arrayIndex? (key : String) : Option Nat := do
+  let index ← key.toNat?
+  if index < 4294967295 ∧ toString index = key then
+    some index
+  else
+    none
+
+/-- Own keys in order: array indices numerically, other strings in insertion order, then symbols. -/
+def ownPropertyKeys (props : List (PropertyKey × Property)) : List PropertyKey :=
+  let indexed : List (Nat × PropertyKey) :=
+    props.filterMap fun (key, _) => (key.string? >>= arrayIndex?).map (·, key)
+  (indexed.mergeSort fun a b => decide (a.1 ≤ b.1)).map (·.2) ++
+    props.filterMap
+      (fun (key, _) =>
+        if key.string?.any (fun name => (arrayIndex? name).isNone) then some key else none) ++
+    props.filterMap fun (key, _) => if key.string?.isNone then some key else none
+
+def Obj.orderedOwnKeys (o : Obj) : List PropertyKey :=
+  let ordinary := ownPropertyKeys o.props
+  match o.integerView with
+  | some view => (List.range view.length).map (fun i => .str (toString i)) ++ ordinary
+  | none => ordinary
+
+inductive OwnKeyKind where
+  | all | names | symbols
+
+def OwnKeyKind.ofIntrinsic? : String → Option OwnKeyKind
+  | IntrinsicName.reflectOwnKeys => some .all
+  | IntrinsicName.objectGetOwnPropertyNames => some .names
+  | IntrinsicName.objectGetOwnPropertySymbols => some .symbols
+  | _ => none
+
+def OwnKeyKind.value (kind : OwnKeyKind) (key : PropertyKey) : Option Val :=
+  match key with
+  | .str name => if kind matches .symbols then none else some (.str name)
+  | symbol => if kind matches .names then none else symbol.symbolValue?
+
+def OwnKeyKind.values (kind : OwnKeyKind) (object : Obj) : List Val :=
+  -- For the symbol suffix, indexes do not affect the answer. In particular,
+  -- no synthetic typed-array indexes need to be materialized.
+  let keys := if kind matches .symbols then object.props.map Prod.fst else object.orderedOwnKeys
+  keys.filterMap kind.value
+
+/-- Reflect.ownKeys requires an object. The two Object methods instead box
+primitives, of which only strings have own keys. -/
+def reflectedOwnKeys (kind : OwnKeyKind) (target : Val) : M W Val :=
+  match target with
   | .obj a => do
     let o ← getObj a
-    constructArray (o.props.filterMap fun (key, _) => key.symbolValue?)
+    constructArray (kind.values o)
+  | .host _ | .error .. => unknown "own-key reflection requires the opaque object's internal methods"
   | .undef | .null => throwErr .type "cannot convert undefined or null to object"
-  | .host _ | .error .. => unknown "Object.getOwnPropertySymbols requires the opaque object's internal methods"
-  | _ => constructArray []
+  | primitive =>
+    match kind, primitive with
+    | .all, _ => throwErr .type "Reflect.ownKeys requires an object"
+    | .names, .str string =>
+      constructArray (((List.range string.length).map fun i => .str (toString i)) ++ [.str "length"])
+    | _, _ => constructArray []
 
 /-- Dispatch collection methods, RegExp replacement, and calls to a primitive world step. -/
 def integerViewBrand : Val → M W (Option IntegerView)
@@ -1747,7 +1797,7 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == IntrinsicName.regExp then constructRegExp args
   else if name == IntrinsicName.objectCreate then objectCreate args
   else if name == IntrinsicName.objectFreeze then objectFreeze (args.headD .undef)
-  else if name == IntrinsicName.objectGetOwnPropertySymbols then objectGetOwnPropertySymbols (args.headD .undef)
+  else if let some kind := OwnKeyKind.ofIntrinsic? name then reflectedOwnKeys kind (args.headD .undef)
   else hostCallRemaining name this args
 
 /-- Does `hostCall` answer this call itself? A call of any other host value is a conversation with the world
@@ -1760,7 +1810,7 @@ def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
     name == IntrinsicName.regExp ||
     name == IntrinsicName.objectCreate ||
     (name == IntrinsicName.objectFreeze && !(args.headD .undef matches .host _ | .error ..)) ||
-    (name == IntrinsicName.objectGetOwnPropertySymbols && !(args.headD .undef matches .host _ | .error ..)) ||
+    ((OwnKeyKind.ofIntrinsic? name).isSome && !(args.headD .undef matches .host _ | .error ..)) ||
     (name == "Set.prototype.add" && !(this matches .host _) && (args.headD .undef).primitive?.isSome) ||
     (["Set.prototype.has", "get Set.prototype.size", "Map.prototype.has", "Map.prototype.get", "Map.prototype.set"].contains name &&
       !(this matches .host _)) ||
@@ -1793,9 +1843,10 @@ def intrinsicType? : String → Option TypeofTag
   | IntrinsicName.array | IntrinsicName.arrayIsArray | IntrinsicName.regExp
   | IntrinsicName.function | IntrinsicName.object | IntrinsicName.objectCreate
   | IntrinsicName.objectDefineProperties | IntrinsicName.objectFreeze
-  | IntrinsicName.objectGetOwnPropertyDescriptors | IntrinsicName.objectGetOwnPropertySymbols
+  | IntrinsicName.objectGetOwnPropertyDescriptors | IntrinsicName.objectGetOwnPropertyNames
+  | IntrinsicName.objectGetOwnPropertySymbols | IntrinsicName.reflectOwnKeys
   | IntrinsicName.throwTypeError => some .function
-  | IntrinsicName.math => some .object
+  | IntrinsicName.math | IntrinsicName.reflect => some .object
   | id => if staticFunctionIdentities.contains id then some .function
     else (CollectionKind.ofIdentity? id).map fun _ => .function
 
@@ -2291,14 +2342,6 @@ def applyDesc (current : Option Property) (d : Desc) : Except Abort (Option Prop
               match d.value with
               | some v => .data v (d.writable.getD w) e c
               | none => .named key (d.writable.getD w) e c
-
-/-- An ECMAScript array-index property name: canonical decimal spelling, excluding `2^32 - 1`. -/
-def arrayIndex? (key : String) : Option Nat := do
-  let index ← key.toNat?
-  if index < 4294967295 ∧ toString index = key then
-    some index
-  else
-    none
 
 /-- An existing index can be redefined in place. A new index below length
 fills a hole without changing length. An index at or above a writable length
@@ -3055,25 +3098,10 @@ def readRegExp (call : Call W) (getter : RegExpGetter) (receiver : Val) : M W Va
   | .flags =>
     .str <$> regexpFlags call receiver regexpFlagOrder
 
-/-- Own keys in order: array indices numerically, other strings in insertion order, then symbols. -/
-def ownPropertyKeys (props : List (PropertyKey × Property)) : List PropertyKey :=
-  let indexed : List (Nat × PropertyKey) :=
-    props.filterMap fun (key, _) => (key.string? >>= arrayIndex?).map (·, key)
-  (indexed.mergeSort fun a b => decide (a.1 ≤ b.1)).map (·.2) ++
-    props.filterMap
-      (fun (key, _) =>
-        if key.string?.any (fun name => (arrayIndex? name).isNone) then some key else none) ++
-    props.filterMap fun (key, _) => if key.string?.isNone then some key else none
-
-/-- The names of the own properties of an object, in ECMAScript enumeration order. -/
-def ownKeys (v : Val) : M W (List PropertyKey) :=
-  match v with
+/-- ECMAScript [[OwnPropertyKeys]] for objects represented by CoreJS. -/
+def ownKeys : Val → M W (List PropertyKey)
   | .obj a => do
-    let o ← getObj a
-    let ordinary := ownPropertyKeys o.props
-    if let some view := o.integerView then
-      return (List.range view.length).map (fun i => .str (toString i)) ++ ordinary
-    return ordinary
+    pure (← getObj a).orderedOwnKeys
   | _ => unknown "the own keys of a value that is not an object of the program"
 
 def ordinaryForIn (o : Obj) : Bool :=

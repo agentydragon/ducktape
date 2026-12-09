@@ -60,8 +60,18 @@ private def checkPrimitiveInputs : IO Unit := do
         throw (IO.userError "primitive boxing did not return an empty array")
     | _ => throw (IO.userError "primitive boxing did not complete")
 
+private def checkProxyRefusal : IO Unit := do
+  let proxy := Expr.new (.prim (.globalRef "Proxy") []) [.obj [.init (.str "ordinary") (.num 1)], .obj []]
+  let names := Expr.get objectCtor (.str "getOwnPropertyNames")
+  let ownKeys := Expr.get (.prim (.globalRef "Reflect") []) (.str "ownKeys")
+  for query in [method, names, ownKeys] do
+    match evalExpr 100 ⟨[], .undef, none⟩ (.call query [proxy]) (initialState world 1 []) with
+    | .unknown (.model "unsupported Proxy internal method") _ => pure ()
+    | _ => throw (IO.userError "key reflection modeled Proxy internal methods")
+
 def main : IO Unit := do
   checkOwnSymbols
   checkPrimitiveInputs
+  checkProxyRefusal
 
 end

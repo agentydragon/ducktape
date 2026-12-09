@@ -317,25 +317,37 @@ private theorem reachFrame_integerViewGetter {r R cells A} (away : Away r R A)
     intro s
     split <;> rename_i h <;> simp only [h] <;> rfl
 
-private theorem reachFrame_objectGetOwnPropertySymbols {r R cells A} (away : Away r R A)
+private theorem reachFrame_reflectedOwnKeys {r R cells A} (away : Away r R A)
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a)) (arrayRoot : A (.obj arrayProto))
-    (receiver : Val) (safe : SafeVal A receiver) :
-    ReachFrame G r R cells A (SafeVal A) (objectGetOwnPropertySymbols receiver : M W Val) := by
+    (kind : OwnKeyKind) (receiver : Val) (safe : SafeVal A receiver) :
+    ReachFrame G r R cells A (SafeVal A) (reflectedOwnKeys kind receiver : M W Val) := by
   have array (values : List Val) (safeValues : ∀ v ∈ values, SafeVal A v) :
       ReachFrame G r R cells A (SafeVal A) (constructArray values : M W Val) :=
     reachFrame_constructArray arrayRoot (fun o hs => reachFrame_alloc o hs outside) values safeValues
-  cases receiver <;> simp only [objectGetOwnPropertySymbols]
+  cases receiver <;> simp only [reflectedOwnKeys]
   case obj a =>
     apply (reachFrame_getObj away (safeVal_obj.1 safe)).bind
     intro o _
     apply array
     intro value mem
-    obtain ⟨⟨key, _⟩, _, eq⟩ := List.mem_filterMap.mp mem
-    cases key <;> simp [PropertyKey.symbolValue?] at eq
+    obtain ⟨key, _, eq⟩ := List.mem_filterMap.mp mem
+    cases kind <;> cases key <;> simp [OwnKeyKind.value, PropertyKey.symbolValue?] at eq
     all_goals subst value; simp [SafeVal, Val.nodes]
   case undef | null => exact reachFrame_typeError _
   case host | error => exact reachFrame_unknown r R cells A _ _
-  all_goals exact array [] (by simp)
+  case str string =>
+    cases kind
+    case all => exact reachFrame_typeError _
+    case symbols => exact array [] (by simp)
+    case names =>
+      apply array
+      intro value member
+      simp only [List.mem_append, List.mem_map, List.mem_singleton] at member
+      rcases member with ⟨_, _, rfl⟩ | rfl <;> simp [SafeVal, Val.nodes]
+  all_goals
+    cases kind
+    case all => exact reachFrame_typeError _
+    all_goals exact array [] (by simp)
 
 theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : List Val)
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
@@ -380,7 +392,7 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
       | nil => simp [SafeVal, Val.nodes]
       | cons a rest => exact safe a (by simp)
     split
-    · apply reachFrame_objectGetOwnPropertySymbols away outside arrayRoot
+    · apply reachFrame_reflectedOwnKeys away outside arrayRoot
       cases args with
       | nil => simp [SafeVal, Val.nodes]
       | cons a rest => exact safe a (by simp)

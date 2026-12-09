@@ -515,9 +515,8 @@ theorem reachFrame_ownKeys {r R cells A} (away : Away r R A) (v : Val) (hv : Saf
     ReachFrame G r R cells A (fun _ => True) (ownKeys v : M W (List PropertyKey)) := by
   cases v <;> try exact reachFrame_unknown r R cells A _ _
   case obj a =>
-    apply (reachFrame_getObj away (safeVal_obj.1 hv)).bind
-    intro o _
-    split <;> exact reachFrame_pure r R cells A _ trivial
+    exact (reachFrame_getObj away (safeVal_obj.1 hv)).bind fun o _ =>
+      reachFrame_pure r R cells A o.orderedOwnKeys trivial
 
 /-- The currently proved request family: binding reads and writes, initialization, and own-key enumeration. -/
 def Request.bindingOrKeys : Request → Bool
