@@ -30,8 +30,9 @@ type config struct {
 	DatabaseURL             string  `mapstructure:"-"`
 	MigrationTimeoutSeconds float64 `mapstructure:"migration_timeout_s"`
 	// ReaderServiceCallers are exact component SPIFFE IDs admitted as backend-wide History readers.
-	ReaderServiceCallers []string                      `mapstructure:"reader_service_callers"`
-	ServiceDelegation    *auth.ServiceDelegationConfig `mapstructure:"service_delegation"`
+	ReaderServiceCallers  []string                      `mapstructure:"reader_service_callers"`
+	ActionsServiceMethods []string                      `mapstructure:"actions_service_methods"`
+	ServiceDelegation     *auth.ServiceDelegationConfig `mapstructure:"service_delegation"`
 	// RequestTimeoutSeconds bounds a call's backend work and each write to a watch stream.
 	RequestTimeoutSeconds float64            `mapstructure:"request_timeout_s"`
 	RPC                   listener.Config    `mapstructure:"rpc"`
@@ -135,6 +136,20 @@ func (c *config) validate() error {
 	}
 	if err := auth.ValidateServiceCallers(c.ReaderServiceCallers); err != nil {
 		return fmt.Errorf("invalid reader_service_callers: %w", err)
+	}
+	seenActionMethods := map[string]struct{}{}
+	for _, method := range c.ActionsServiceMethods {
+		switch method {
+		case historypb.HistoryService_ReadSessionEvents_FullMethodName,
+			historypb.HistoryService_FollowSession_FullMethodName,
+			historypb.HistoryService_GetSessionSummary_FullMethodName:
+		default:
+			return fmt.Errorf("actions_service_methods rejects %q", method)
+		}
+		if _, duplicate := seenActionMethods[method]; duplicate {
+			return fmt.Errorf("actions_service_methods repeats %q", method)
+		}
+		seenActionMethods[method] = struct{}{}
 	}
 	if d := c.ServiceDelegation; d != nil {
 		if err := d.Validate(); err != nil {

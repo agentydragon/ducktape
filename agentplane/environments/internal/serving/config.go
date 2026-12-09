@@ -15,18 +15,19 @@ import (
 
 // Config is opt-in until the accepting Controller image is pinned before deployment settings.
 type Config struct {
-	RPC                listener.Config               `mapstructure:"rpc"`
-	PolicyNamespace    string                        `mapstructure:"policy_namespace"`
-	ServiceReaders     []string                      `mapstructure:"service_readers"`
-	ServiceManagers    []string                      `mapstructure:"service_managers"`
-	ServiceLaunchers   []string                      `mapstructure:"service_launchers"`
-	ServiceOperators   []string                      `mapstructure:"service_operators"`
-	WakeServiceCallers []string                      `mapstructure:"wake_service_callers"`
-	WakeExecutors      []string                      `mapstructure:"wake_executors"`
-	ServiceDelegation  *auth.ServiceDelegationConfig `mapstructure:"service_delegation"`
-	ResourceMetrics    *resourcemetrics.Config       `mapstructure:"resource_metrics"`
-	RuntimeProxy       *RuntimeProxyConfig           `mapstructure:"runtime_proxy"`
-	RuntimeCatalog     runtimeconfig.Catalog         `mapstructure:"runtime_catalog"`
+	RPC                   listener.Config               `mapstructure:"rpc"`
+	PolicyNamespace       string                        `mapstructure:"policy_namespace"`
+	ServiceReaders        []string                      `mapstructure:"service_readers"`
+	ServiceManagers       []string                      `mapstructure:"service_managers"`
+	ServiceLaunchers      []string                      `mapstructure:"service_launchers"`
+	ServiceOperators      []string                      `mapstructure:"service_operators"`
+	ActionsServiceMethods []string                      `mapstructure:"actions_service_methods"`
+	WakeServiceCallers    []string                      `mapstructure:"wake_service_callers"`
+	WakeExecutors         []string                      `mapstructure:"wake_executors"`
+	ServiceDelegation     *auth.ServiceDelegationConfig `mapstructure:"service_delegation"`
+	ResourceMetrics       *resourcemetrics.Config       `mapstructure:"resource_metrics"`
+	RuntimeProxy          *RuntimeProxyConfig           `mapstructure:"runtime_proxy"`
+	RuntimeCatalog        runtimeconfig.Catalog         `mapstructure:"runtime_catalog"`
 	// TemplateWriters read and write templates through the template RPCs; they need the record store.
 	TemplateWriters []string `mapstructure:"template_writers"`
 }
@@ -52,6 +53,18 @@ func (c Config) Validate() error {
 		if err := auth.ValidateServiceCallers(callers); err != nil {
 			return err
 		}
+	}
+	seenActionMethods := map[string]struct{}{}
+	for _, method := range c.ActionsServiceMethods {
+		if method != environmentpb.EnvironmentService_ListEnvironments_FullMethodName &&
+			method != environmentpb.EnvironmentService_GetEnvironment_FullMethodName &&
+			method != environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName {
+			return fmt.Errorf("actions_service_methods method %q is not supported", method)
+		}
+		if _, duplicate := seenActionMethods[method]; duplicate {
+			return fmt.Errorf("actions_service_methods repeats %q", method)
+		}
+		seenActionMethods[method] = struct{}{}
 	}
 	if d := c.ServiceDelegation; d != nil {
 		if err := d.Validate(); err != nil {

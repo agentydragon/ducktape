@@ -162,7 +162,7 @@ class RunnerGateway(Construct):
         if ServiceAccountRef(namespace=namespace, name=actions.NAME) in orchestration_callers:
             dispatcher_service_callers.add(ACTIONS_URI)
         else:
-            dispatcher_actions_service_methods = actions.action_service_profile_methods(env)
+            dispatcher_actions_service_methods = actions.action_service_dispatcher_methods(env)
         prerequisites = Construct(self, "sessions-prerequisites")
         account = ServiceAccount(
             prerequisites,
@@ -216,21 +216,26 @@ class RunnerGateway(Construct):
             else None
         )
         dispatcher_service_delegation = None
-        if delegation_actor is not None:
+        delegated_methods = (
+            (
+                "/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput",
+                "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeModel",
+                "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeReasoningEffort",
+                "/agentplane.runner_gateway.dispatcher.SessionDispatcher/InterruptTurn",
+                "/agentplane.runner_gateway.dispatcher.SessionDispatcher/CreateSession",
+                "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetSession",
+                "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetDispatch",
+                "/agentplane.runner_gateway.dispatcher.SessionDispatcher/WatchDispatches",
+                "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ListDispatches",
+                "/agentplane.runner_gateway.dispatcher.SessionDispatcher/CancelDispatch",
+            )
+            if env.actions.orchestration_v1 is not None
+            else tuple(sorted(actions.session_delegation_dispatcher_methods()))
+        )
+        if delegation_actor is not None and delegated_methods:
             dispatcher_service_delegation = ServiceDelegation(
                 actors=(ServiceDelegator(spiffe_id=ACTIONS_URI, connection_provenance=False),),
-                methods=(
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput",
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeModel",
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeReasoningEffort",
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcher/InterruptTurn",
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcher/CreateSession",
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetSession",
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetDispatch",
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcher/WatchDispatches",
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ListDispatches",
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcher/CancelDispatch",
-                ),
+                methods=delegated_methods,
             )
         sessions_settings = Settings(
             sandbox_namespace=namespace,

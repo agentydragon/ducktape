@@ -47,6 +47,11 @@ class Settings(BaseModel):
         exclude_if=lambda value: not value,
         description="Exact component SVIDs granted backend-wide History read access.",
     )
+    actions_service_methods: frozenset[str] = Field(
+        default=frozenset(),
+        exclude_if=lambda value: not value,
+        description="Exact History RPCs admitted for Action Service execution profiles.",
+    )
     service_delegation: ServiceDelegation | None = Field(
         default=None,
         exclude_if=lambda value: not value,
@@ -71,6 +76,17 @@ class Settings(BaseModel):
     _sorted_reader_service_callers = field_serializer("reader_service_callers", return_type=list[ServiceSPIFFEID])(
         sorted
     )
+    _sorted_actions_service_methods = field_serializer("actions_service_methods", return_type=list[str])(sorted)
+
+    @model_validator(mode="after")
+    def validate_actions_service_methods(self) -> Self:
+        if not self.actions_service_methods <= {
+            "/agentplane.history_service.HistoryService/ReadSessionEvents",
+            "/agentplane.history_service.HistoryService/FollowSession",
+            "/agentplane.history_service.HistoryService/GetSessionSummary",
+        }:
+            raise ValueError("actions_service_methods accepts only Session Delegation History reads")
+        return self
 
     @model_validator(mode="after")
     def policy_service_as_history(self) -> Self:

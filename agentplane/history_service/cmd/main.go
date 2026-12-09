@@ -159,6 +159,16 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 			return fmt.Errorf("configure History service readers: %w", err)
 		}
 	}
+	if len(c.ActionsServiceMethods) > 0 {
+		callers := slices.Clone(c.ReaderServiceCallers)
+		if !slices.Contains(callers, peertls.ActionsURI) {
+			callers = append(callers, peertls.ActionsURI)
+		}
+		historyMethods, err = historyMethods.WithServiceCallers(c.ActionsServiceMethods, callers)
+		if err != nil {
+			return fmt.Errorf("configure Action Service profile methods: %w", err)
+		}
+	}
 	if c.ServiceDelegation != nil {
 		historyMethods, err = historyMethods.WithServiceDelegation(
 			c.ServiceDelegation.Methods, c.ServiceDelegation.Actors, identities,

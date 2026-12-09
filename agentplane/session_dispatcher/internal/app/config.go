@@ -96,7 +96,15 @@ func (c *config) validate() error {
 	}
 	for i, method := range c.DispatcherActionsServiceMethods {
 		switch method {
-		case dispatcherpb.SessionDispatcher_ChangeModel_FullMethodName, dispatcherpb.SessionDispatcher_ChangeReasoningEffort_FullMethodName:
+		case dispatcherpb.SessionDispatcher_CreateSession_FullMethodName,
+			dispatcherpb.SessionDispatcher_SubmitInput_FullMethodName,
+			dispatcherpb.SessionDispatcher_GetDispatch_FullMethodName,
+			dispatcherpb.SessionDispatcher_WatchDispatches_FullMethodName,
+			dispatcherpb.SessionDispatcher_GetSession_FullMethodName,
+			dispatcherpb.SessionDispatcher_CancelDispatch_FullMethodName,
+			dispatcherpb.SessionDispatcher_InterruptTurn_FullMethodName,
+			dispatcherpb.SessionDispatcher_ChangeModel_FullMethodName,
+			dispatcherpb.SessionDispatcher_ChangeReasoningEffort_FullMethodName:
 		default:
 			return fmt.Errorf("dispatcher_actions_service_methods rejects %q", method)
 		}

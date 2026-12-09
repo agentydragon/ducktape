@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -116,7 +117,8 @@ func New(
 		Claims: claims, Records: records, WorkloadInspector: inspector,
 		ServiceReaders: sets.New(c.ServiceReaders...), ServiceManagers: sets.New(c.ServiceManagers...),
 		ServiceLaunchers: sets.New(c.ServiceLaunchers...), WakeExecutors: sets.New(c.WakeExecutors...),
-		TemplateWriters: sets.New(c.TemplateWriters...),
+		ActionsServiceMethods: sets.New(c.ActionsServiceMethods...),
+		TemplateWriters:       sets.New(c.TemplateWriters...),
 	}
 	if proxy != nil {
 		serviceOptions.RuntimeDiagnostics = proxy.server
@@ -132,6 +134,20 @@ func New(
 	methods, err := environmentservice.WithServiceCallers(environmentservice.Methods(svids), c.ServiceReaders, c.ServiceManagers, c.ServiceLaunchers, c.ServiceOperators, c.WakeExecutors)
 	if err != nil {
 		return nil, err
+	}
+	for _, method := range c.ActionsServiceMethods {
+		callers := slices.Clone(c.ServiceOperators)
+		if method == environmentpb.EnvironmentService_ListEnvironments_FullMethodName ||
+			method == environmentpb.EnvironmentService_GetEnvironment_FullMethodName {
+			callers = slices.Clone(c.ServiceReaders)
+		}
+		if !slices.Contains(callers, peertls.ActionsURI) {
+			callers = append(callers, peertls.ActionsURI)
+		}
+		methods, err = methods.WithServiceCallers([]string{method}, callers)
+		if err != nil {
+			return nil, fmt.Errorf("configure Action Service profile methods: %w", err)
+		}
 	}
 	methods, err = environmentservice.WithTemplateWriters(methods, c.TemplateWriters)
 	if err != nil {

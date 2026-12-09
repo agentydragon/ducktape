@@ -155,13 +155,20 @@ func TestEnvironmentServiceActionDelegationKeepsIdentityScopeAndNoLifecycleAutho
 		t.Fatal(err)
 	}
 	service, err := New(discoveryNamespace, objects.objects, identities, runtimeconfig.Catalog{}, lifecycleManager, objects.options(Options{
-		Claims:         sandboxclaims.Disabled(),
-		ServiceReaders: sets.New(actionsID),
+		Claims:                sandboxclaims.Disabled(),
+		ActionsServiceMethods: sets.New(environmentpb.EnvironmentService_ListEnvironments_FullMethodName, environmentpb.EnvironmentService_GetEnvironment_FullMethodName),
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods, err := WithServiceCallers(Methods(nil), []string{actionsID}, nil, nil, nil, nil)
+	methods, err := WithServiceCallers(Methods(nil), nil, nil, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	methods, err = methods.WithServiceCallers([]string{
+		environmentpb.EnvironmentService_ListEnvironments_FullMethodName,
+		environmentpb.EnvironmentService_GetEnvironment_FullMethodName,
+	}, []string{actionsID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +187,14 @@ func TestEnvironmentServiceActionDelegationKeepsIdentityScopeAndNoLifecycleAutho
 
 	direct, err := client.ListEnvironments(t.Context(), &environmentpb.ListEnvironmentsRequest{Limit: 10})
 	if err != nil || len(direct.GetItems()) != 2 {
-		t.Fatalf("direct Actions component reader = %v, %v; want both Environments", direct, err)
+		t.Fatalf("direct Actions profile reader = %v, %v; want both Environments", direct, err)
+	}
+	watch, err := client.WatchEnvironment(t.Context(), &environmentpb.WatchEnvironmentRequest{Target: target})
+	if err == nil {
+		_, err = watch.Recv()
+	}
+	if status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("direct Actions profile gained unconfigured watch authority: %v", err)
 	}
 	delegated := grpcmethods.WithActionDelegation(t, t.Context(), identity)
 	listed, err := client.ListEnvironments(delegated, &environmentpb.ListEnvironmentsRequest{Limit: 10})

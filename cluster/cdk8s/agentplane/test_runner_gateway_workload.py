@@ -168,6 +168,7 @@ def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manif
     ("action_profiles", "service_method"),
     [
         ({}, None),
+        ({"create": frozenset({"broker-reviewed"})}, "CreateSession"),
         ({"change_model": frozenset({"broker-reviewed"})}, "ChangeModel"),
         ({"change_reasoning_effort": frozenset({"broker-reviewed"})}, "ChangeReasoningEffort"),
     ],
@@ -182,12 +183,15 @@ def test_profile_only_actions_receive_individual_dispatcher_methods(
             orchestration_v1=None,
             execution_profiles={
                 "broker-reviewed": ExecutionProfile(
-                    mode="action_service", description="Request an operator-reviewed model or effort change."
+                    mode="action_service", description="Run a profile-only Session Action with service authority."
                 )
             },
             session_delegation=SessionDelegationProps(
-                direct_tools_by_group={actions.ENVIRONMENTS_GROUP: frozenset(), actions.SESSIONS_GROUP: frozenset()},
-                session_action_profiles=action_profiles,
+                direct_tools_by_group={
+                    actions.ENVIRONMENTS_GROUP: frozenset({"list"}),
+                    actions.SESSIONS_GROUP: frozenset({"get"}),
+                },
+                action_profiles_by_group={actions.SESSIONS_GROUP: action_profiles},
             ),
         ),
     )
@@ -208,6 +212,79 @@ def test_profile_only_actions_receive_individual_dispatcher_methods(
         assert settings["dispatcher_actions_service_methods"] == [
             f"/agentplane.runner_gateway.dispatcher.SessionDispatcher/{service_method}"
         ]
+
+
+def test_profiles_are_mapped_per_group_and_action() -> None:
+    env = replace(
+        staging.ENV,
+        actions=replace(
+            staging.ENV.actions,
+            orchestration_v1=None,
+            execution_profiles={
+                "caller": ExecutionProfile(mode="caller_identity", description="Use caller authority"),
+                "service": ExecutionProfile(mode="action_service", description="Use service authority"),
+            },
+            session_delegation=SessionDelegationProps(
+                direct_tools_by_group={
+                    actions.ENVIRONMENTS_GROUP: frozenset({"list"}),
+                    actions.SESSIONS_GROUP: frozenset({"get"}),
+                },
+                action_profiles_by_group={
+                    actions.ENVIRONMENTS_GROUP: {"list": frozenset({"service"}), "resume": frozenset({"caller"})},
+                    actions.SESSIONS_GROUP: {
+                        "observe_input": frozenset({"service"}),
+                        "read_turns": frozenset({"caller"}),
+                    },
+                },
+            ),
+        ),
+    )
+    assert actions.action_service_environment_methods(env) == frozenset(
+        {"/agentplane.environments.v1.EnvironmentService/ListEnvironments"}
+    )
+    assert actions.action_service_dispatcher_methods(env) == frozenset(
+        {
+            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetDispatch",
+            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/WatchDispatches",
+        }
+    )
+    assert actions.action_service_history_methods(env) == frozenset(
+        {"/agentplane.history_service.HistoryService/FollowSession"}
+    )
+    props = env.actions.session_delegation
+    assert props is not None
+    groups = actions._session_delegation_groups(props, service_profile=True)
+    assert groups[actions.ENVIRONMENTS_GROUP].actions["list"].allowed_profiles == frozenset({"service"})
+    assert groups[actions.SESSIONS_GROUP].actions["read_turns"].allowed_profiles == frozenset({"caller"})
+    identity_methods = actions.session_delegation_identity_methods()
+    assert "/agentplane.environments.v1.EnvironmentService/ResumeEnvironment" in identity_methods
+    assert "/agentplane.history_service.HistoryService/ReadSessionEvents" in identity_methods
+    assert actions.session_delegation_dispatcher_methods()
+    assert all(".SessionDispatcher/" in method for method in actions.session_delegation_dispatcher_methods())
+
+
+@pytest.mark.parametrize(
+    "action_profiles_by_group",
+    [
+        {"misspelled": {"list": frozenset({"caller"})}},
+        {actions.ENVIRONMENTS_GROUP: {"misspelled": frozenset({"caller"})}},
+    ],
+)
+def test_profile_mapping_rejects_unknown_group_and_action_keys(
+    action_profiles_by_group: dict[str, dict[str, frozenset[str]]],
+) -> None:
+    env = replace(
+        staging.ENV,
+        actions=replace(
+            staging.ENV.actions,
+            session_delegation=SessionDelegationProps(
+                direct_tools_by_group={}, action_profiles_by_group=action_profiles_by_group
+            ),
+            execution_profiles={"caller": ExecutionProfile(mode="caller_identity", description="Use caller authority")},
+        ),
+    )
+    with pytest.raises(ValueError, match="unknown"):
+        actions.action_service_profile_methods(env)
 
 
 def test_runner_mtls_is_direct_and_outside_platform_routes(staging_manifests: list[dict[str, Any]]) -> None:

@@ -65,9 +65,66 @@ MCP_OAUTH_DIR = "/etc/agentplane-mcp"
 ORCHESTRATION_GROUP = "orchestration_v1"
 ENVIRONMENTS_GROUP = "environments"
 SESSIONS_GROUP = "sessions"
-_SESSION_PROFILE_METHODS = {
-    "change_model": "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeModel",
-    "change_reasoning_effort": "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeReasoningEffort",
+_ENVIRONMENT_ACTION_METHODS = {
+    "list": frozenset({"/agentplane.environments.v1.EnvironmentService/ListEnvironments"}),
+    "get": frozenset({"/agentplane.environments.v1.EnvironmentService/GetEnvironment"}),
+    "resume": frozenset({"/agentplane.environments.v1.EnvironmentService/ResumeEnvironment"}),
+}
+_SESSION_ACTION_METHODS = {
+    "create": frozenset(
+        {
+            "/agentplane.environments.v1.EnvironmentService/GetEnvironment",
+            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/CreateSession",
+        }
+    ),
+    "submit_input": frozenset(
+        {
+            "/agentplane.environments.v1.EnvironmentService/GetEnvironment",
+            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput",
+        }
+    ),
+    "observe_input": frozenset(
+        {
+            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetDispatch",
+            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/WatchDispatches",
+            "/agentplane.history_service.HistoryService/FollowSession",
+        }
+    ),
+    "get": frozenset(
+        {
+            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetSession",
+            "/agentplane.history_service.HistoryService/GetSessionSummary",
+        }
+    ),
+    "read_turns": frozenset({"/agentplane.history_service.HistoryService/ReadSessionEvents"}),
+    "cancel_input": frozenset(
+        {
+            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetDispatch",
+            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/CancelDispatch",
+        }
+    ),
+    "interrupt_turn": frozenset(
+        {
+            "/agentplane.environments.v1.EnvironmentService/GetEnvironment",
+            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/InterruptTurn",
+        }
+    ),
+    "change_model": frozenset(
+        {
+            "/agentplane.environments.v1.EnvironmentService/GetEnvironment",
+            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeModel",
+        }
+    ),
+    "change_reasoning_effort": frozenset(
+        {
+            "/agentplane.environments.v1.EnvironmentService/GetEnvironment",
+            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeReasoningEffort",
+        }
+    ),
+}
+_SESSION_DELEGATION_ACTION_METHODS = {
+    ENVIRONMENTS_GROUP: _ENVIRONMENT_ACTION_METHODS,
+    SESSIONS_GROUP: _SESSION_ACTION_METHODS,
 }
 SANDBOX_GROUP = "sandbox"
 _PEER_TIMEOUT_SECONDS = 15
@@ -98,15 +155,49 @@ def session_delegation_callers(env: Environment) -> dict[ServiceAccountRef, Pods
     return {ServiceAccountRef(namespace=env.namespace, name=NAME): service(env.namespace).pods}
 
 
-def action_service_profile_methods(env: Environment) -> frozenset[str]:
+def _profile_methods(env: Environment, mode: str) -> frozenset[str]:
     props = env.actions.session_delegation
     if props is None:
         return frozenset()
+    _validate_action_profiles(props)
+    methods: set[str] = set()
+    for group_key, actions_by_name in props.action_profiles_by_group.items():
+        group_methods = _SESSION_DELEGATION_ACTION_METHODS.get(group_key, {})
+        for action, profiles in actions_by_name.items():
+            if any(env.actions.execution_profiles[profile].mode == mode for profile in profiles):
+                methods.update(group_methods.get(action, ()))
+    return frozenset(methods)
+
+
+def action_service_profile_methods(env: Environment) -> frozenset[str]:
+    """Receiver RPCs used directly when a Session Delegation Action selects service authority."""
+    return _profile_methods(env, "action_service")
+
+
+def action_service_dispatcher_methods(env: Environment) -> frozenset[str]:
+    return frozenset(method for method in action_service_profile_methods(env) if ".SessionDispatcher/" in method)
+
+
+def action_service_history_methods(env: Environment) -> frozenset[str]:
+    return frozenset(method for method in action_service_profile_methods(env) if ".HistoryService/" in method)
+
+
+def action_service_environment_methods(env: Environment) -> frozenset[str]:
+    return frozenset(method for method in action_service_profile_methods(env) if ".EnvironmentService/" in method)
+
+
+def session_delegation_identity_methods() -> frozenset[str]:
+    """Exact RPC surface for caller-identity and unprofiled Session Delegation Actions."""
     return frozenset(
-        _SESSION_PROFILE_METHODS[action]
-        for action, profiles in props.session_action_profiles.items()
-        if any(env.actions.execution_profiles[profile].mode == "action_service" for profile in profiles)
+        method
+        for group in _SESSION_DELEGATION_ACTION_METHODS.values()
+        for action_methods in group.values()
+        for method in action_methods
     )
+
+
+def session_delegation_dispatcher_methods() -> frozenset[str]:
+    return frozenset(method for method in session_delegation_identity_methods() if ".SessionDispatcher/" in method)
 
 
 def action_service_profile_enabled(env: Environment) -> bool:
@@ -115,6 +206,7 @@ def action_service_profile_enabled(env: Environment) -> bool:
 
 def _session_delegation_groups(props: SessionDelegationProps, *, service_profile: bool) -> dict[str, ActionGroup]:
     """Build only the existing-environment delegation groups, with their approved direct tools."""
+    _validate_action_profiles(props)
     executor = SessionDelegationExecutorBinding(
         kind="session_delegation",
         description=(
@@ -126,28 +218,35 @@ def _session_delegation_groups(props: SessionDelegationProps, *, service_profile
     return {
         ENVIRONMENTS_GROUP: ActionGroup(
             title="Environments",
-            description="Find, refresh, and resume existing environments that the authenticated caller may use for Sessions.",
+            description="Find, refresh, and resume existing environments using each Action's selected authority.",
             executor=executor,
             direct_tools=props.direct_tools_by_group.get(ENVIRONMENTS_GROUP),
+            actions={
+                action: ActionDefinition(allowed_profiles=profiles)
+                for action, profiles in props.action_profiles_by_group.get(ENVIRONMENTS_GROUP, {}).items()
+            },
         ),
         SESSIONS_GROUP: ActionGroup(
             title="Sessions",
-            description=(
-                "Create and control Sessions as the calling Identity. Submit input after creation."
-                + (
-                    " Model and effort changes can also use service authority when the Action offers it."
-                    if service_profile
-                    else ""
-                )
-            ),
+            description="Create and control Sessions using each Action's selected authority. Submit input after creation.",
             executor=executor,
             direct_tools=props.direct_tools_by_group.get(SESSIONS_GROUP),
             actions={
                 action: ActionDefinition(allowed_profiles=profiles)
-                for action, profiles in props.session_action_profiles.items()
+                for action, profiles in props.action_profiles_by_group.get(SESSIONS_GROUP, {}).items()
             },
         ),
     }
+
+
+def _validate_action_profiles(props: SessionDelegationProps) -> None:
+    unknown_groups = set(props.action_profiles_by_group) - set(_SESSION_DELEGATION_ACTION_METHODS)
+    if unknown_groups:
+        raise ValueError(f"session delegation profiles name unknown groups: {sorted(unknown_groups)}")
+    for group_key, actions_by_name in props.action_profiles_by_group.items():
+        unknown_actions = set(actions_by_name) - set(_SESSION_DELEGATION_ACTION_METHODS[group_key])
+        if unknown_actions:
+            raise ValueError(f"session delegation profiles name unknown {group_key} Actions: {sorted(unknown_actions)}")
 
 
 def _orchestration_group(env: Environment, props: OrchestrationProps) -> ActionGroup:
@@ -289,7 +388,16 @@ class Actions(Construct):
                             request_timeout_s=_PEER_TIMEOUT_SECONDS,
                             tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=ACTIONS_URI),
                         )
-                        if action_service_profile_enabled(env)
+                        if action_service_dispatcher_methods(env)
+                        else None
+                    ),
+                    session_service_history=(
+                        ServicePeer(
+                            target=self.history.authority,
+                            request_timeout_s=_PEER_TIMEOUT_SECONDS,
+                            tls=workload_tls.service_client_tls(HISTORY_SERVICE_URI, client_uri=ACTIONS_URI),
+                        )
+                        if action_service_history_methods(env)
                         else None
                     ),
                 )

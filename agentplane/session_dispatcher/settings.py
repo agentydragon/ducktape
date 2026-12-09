@@ -140,10 +140,17 @@ class Settings(BaseModel):
     @model_validator(mode="after")
     def validate_service_caller_scopes(self) -> Settings:
         if not self.dispatcher_actions_service_methods <= {
+            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/CreateSession",
+            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput",
+            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetDispatch",
+            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/WatchDispatches",
+            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetSession",
+            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/CancelDispatch",
+            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/InterruptTurn",
             "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeModel",
             "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeReasoningEffort",
         }:
-            raise ValueError("dispatcher_actions_service_methods accepts only ChangeModel and ChangeReasoningEffort")
+            raise ValueError("dispatcher_actions_service_methods contains an unsupported SessionDispatcher method")
         if self.dispatcher_service_delegation is not None:
             dispatcher_methods = {
                 "/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput",

@@ -138,16 +138,26 @@ func TestDispatcherServiceDelegationIsScopedToServiceMethodsAndActionActors(t *t
 	}
 }
 
-func TestDirectActionsScopeAcceptsOnlyModelChangeMethods(t *testing.T) {
-	model := dispatcherpb.SessionDispatcher_ChangeModel_FullMethodName
-	effort := dispatcherpb.SessionDispatcher_ChangeReasoningEffort_FullMethodName
+func TestDirectActionsScopeAcceptsReviewedSessionDispatcherMethods(t *testing.T) {
+	reviewed := []string{
+		dispatcherpb.SessionDispatcher_CreateSession_FullMethodName,
+		dispatcherpb.SessionDispatcher_SubmitInput_FullMethodName,
+		dispatcherpb.SessionDispatcher_GetDispatch_FullMethodName,
+		dispatcherpb.SessionDispatcher_WatchDispatches_FullMethodName,
+		dispatcherpb.SessionDispatcher_GetSession_FullMethodName,
+		dispatcherpb.SessionDispatcher_CancelDispatch_FullMethodName,
+		dispatcherpb.SessionDispatcher_InterruptTurn_FullMethodName,
+		dispatcherpb.SessionDispatcher_ChangeModel_FullMethodName,
+		dispatcherpb.SessionDispatcher_ChangeReasoningEffort_FullMethodName,
+	}
 	for _, test := range []struct {
 		methods  []string
 		accepted bool
 	}{
-		{[]string{model, effort}, true},
-		{[]string{model, model}, false},
-		{[]string{dispatcherpb.SessionDispatcher_SubmitInput_FullMethodName}, false},
+		{reviewed, true},
+		{[]string{dispatcherpb.SessionDispatcher_CreateSession_FullMethodName, dispatcherpb.SessionDispatcher_CreateSession_FullMethodName}, false},
+		{[]string{dispatcherpb.SessionDispatcher_ListSessions_FullMethodName}, false},
+		{[]string{"/agentplane.history_service.HistoryService/ReadSessionEvents"}, false},
 	} {
 		settings := requiredFile + "dispatcher_actions_service_methods: [" + strings.Join(test.methods, ", ") + "]\n"
 		path := configtest.WriteSettings(t, settings)
