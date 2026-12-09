@@ -15,6 +15,7 @@ def ofPath (path : String) : String := "%" ++ path ++ "%"
 @[match_pattern] abbrev symbolKeyFor : String := "%Symbol.keyFor%"
 @[match_pattern] abbrev array : String := "%Array%"
 @[match_pattern] abbrev arrayIsArray : String := "%Array.isArray%"
+@[match_pattern] abbrev arrayPrototypeSlice : String := "%Array.prototype.slice%"
 @[match_pattern] abbrev arrayPrototypeJoin : String := "%Array.prototype.join%"
 @[match_pattern] abbrev arrayPrototypeReverse : String := "%Array.prototype.reverse%"
 @[match_pattern] abbrev regExp : String := "%RegExp%"
@@ -34,6 +35,7 @@ def ofPath (path : String) : String := "%" ++ path ++ "%"
 
 def prototypeMethod : String → String → String
   | "Array.prototype" => fun
+    | "slice" => arrayPrototypeSlice
     | "join" => arrayPrototypeJoin
     | "reverse" => arrayPrototypeReverse
     | key => s!"Array.prototype.{key}"

@@ -1415,6 +1415,13 @@ def toNumber : Val → Except Abort Float
   | .obj _ | .error .. => needsPrimitive
   | .host name => inspectsHost name
 
+/-- Clamp a slice bound against the length after primitive ToIntegerOrInfinity. -/
+def relativeSliceIndex (length : Nat) (arg : Primitive) : Except Abort Nat := do
+  let n ← toNumber arg.val
+  if n.isInf then return if n < 0 then 0 else length
+  let index := Num.truncInt n
+  return if index < 0 then (Int.ofNat length + index).toNat else min length index.toNat
+
 def toStr : Val → Except Abort JSString
   | .undef => pure "undefined"
   | .null => pure "null"

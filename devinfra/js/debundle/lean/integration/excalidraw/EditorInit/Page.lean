@@ -13,6 +13,7 @@ public import EsmSplit.CoreJS.ArrayCallbacks
 public import EsmSplit.CoreJS.ArrayConcat
 public import EsmSplit.CoreJS.ArrayPush
 public import EsmSplit.CoreJS.ArrayFlat
+public import EsmSplit.CoreJS.ArraySlice
 public import EsmSplit.CoreJS.ArraySequence
 public import EsmSplit.CoreJS.ArrayIncludes
 public import EsmSplit.CoreJS.MessageChannels
@@ -45,6 +46,7 @@ inductive Continuation where
   | arrayConcat (p : ArrayConcat.Pending)
   | arrayPush (p : ArrayPush.Pending)
   | arrayFlat (p : ArrayFlat.Pending)
+  | arraySlice (p : ArraySlice.Pending)
   | arraySequence (p : ArraySequence.Pending)
   | arrayIncludes (p : ArrayIncludes.Pending)
   | setIteration (p : SetMethods.Pending)
@@ -210,14 +212,14 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       else Dom.globalTypeof n
     type.map fun t => (.ret (.str t), s)
   hostObject := fun name =>
-    if HostPremises.mapIteratorFunctions.contains name || BoundFunctions.isIdentity name || ["window", "document", "root", "location", "navigator", "performance", "%Math.clz32%", "%Object%", "%Object.assign%",
+    if HostPremises.mapIteratorFunctions.contains name || name == IntrinsicName.arrayPrototypeSlice || BoundFunctions.isIdentity name || ["window", "document", "root", "location", "navigator", "performance", "%Math.clz32%", "%Object%", "%Object.assign%",
         "%Promise%", "AbortController", "requestAnimationFrame", "Array.prototype.at"].contains name ||
         (CollectionKind.ofIdentity? name).isSome then
       some { identity := name }
     else ((MessageChannels.identity? name).orElse fun _ => Dom.hostObject name).orElse fun _ => HostErrors.identity? name
   hostTypeof := fun n =>
       if BoundFunctions.isIdentity n || n.startsWith "callable proxy " || n == "Error.captureStackTrace" ||
-          (errorRealmConstructor? n).isSome || HostPremises.mapIteratorFunctions.contains n then some "function"
+          (errorRealmConstructor? n).isSome || HostPremises.mapIteratorFunctions.contains n || n == IntrinsicName.arrayPrototypeSlice then some "function"
       else if n == "root" || n.startsWith "object proxy " ||
           ((MessageChannels.identity? n).isSome || (HostErrors.identity? n).isSome) then some "object"
       else Dom.hostTypeof n
@@ -339,6 +341,7 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       else if let some next := ArrayCallbacks.start fn self args then continueWith .arrayCallbacks s next
       else if let some next := ArrayConcat.start fn self args then continueWith .arrayConcat s next
       else if let some next := ArrayPush.start fn self args then continueWith .arrayPush s next
+      else if let some next := ArraySlice.start fn self args then continueWith .arraySlice s next
       else if let some next := ArraySequence.start fn self args then continueWith .arraySequence s next
       else if let some next := ArrayFlat.start fn self args then continueWith .arrayFlat s next else
       match ([("%Object.create%", Prim.create),
@@ -379,6 +382,7 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       | .arrayCallbacks p :: rest => continueWith .arrayCallbacks {s with pending := rest} (ArrayCallbacks.resume p v)
       | .arrayConcat p :: rest => continueWith .arrayConcat {s with pending := rest} (ArrayConcat.resume p v)
       | .arrayPush p :: rest => continueWith .arrayPush {s with pending := rest} (ArrayPush.resume p v)
+      | .arraySlice p :: rest => continueWith .arraySlice {s with pending := rest} (ArraySlice.resume p v)
       | .arraySequence p :: rest => continueWith .arraySequence {s with pending := rest} (ArraySequence.resume p v)
       | .arrayFlat p :: rest => continueWith .arrayFlat {s with pending := rest} (ArrayFlat.resume p v)
       | .arrayIncludes p :: rest => continueWith .arrayIncludes {s with pending := rest} (ArrayIncludes.resume p (.value v))
