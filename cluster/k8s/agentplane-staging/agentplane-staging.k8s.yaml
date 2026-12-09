@@ -3191,6 +3191,14 @@ spec:
               - submit_input
           type: exact_actions
         type: action_auto_approve
+      - policy:
+          actions:
+            sessions:
+              - change_model
+              - change_reasoning_effort
+          executionProfileId: caller_identity
+          type: exact_actions
+        type: action_auto_approve
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -9843,8 +9851,6 @@ data:
         available: true
         actions: {}
         direct_tools:
-          - change_model
-          - change_reasoning_effort
           - create_session
           - get_session
           - interrupt_turn
@@ -9853,12 +9859,15 @@ data:
           - read_turns
           - submit_input
           - wait_for_turn
+        hidden_actions:
+          - change_model
+          - change_reasoning_effort
       environments:
         title: Environments
         description: Find, refresh, and resume existing environments that the authenticated caller may use for Sessions.
         executor:
           kind: session_delegation
-          description: Forwards the authenticated caller's Identity to the owning Session APIs.
+          description: Uses the authority selected for the Action. See its allowed execution profiles.
         available: true
         actions: {}
         direct_tools:
@@ -9867,12 +9876,20 @@ data:
           - resume
       sessions:
         title: Sessions
-        description: Create and control Sessions as the calling Identity. Submit input after creation.
+        description: Create and control Sessions as the calling Identity. Submit input after creation. Model and effort changes can also use service authority when the Action offers it.
         executor:
           kind: session_delegation
-          description: Forwards the authenticated caller's Identity to the owning Session APIs.
+          description: Uses the authority selected for the Action. See its allowed execution profiles.
         available: true
-        actions: {}
+        actions:
+          change_model:
+            allowed_profiles:
+              - action_service
+              - caller_identity
+          change_reasoning_effort:
+            allowed_profiles:
+              - action_service
+              - caller_identity
         direct_tools:
           - cancel_input
           - create
@@ -9881,6 +9898,13 @@ data:
           - observe_input
           - read_turns
           - submit_input
+    execution_profiles:
+      caller_identity:
+        mode: caller_identity
+        description: Use the Identity that submitted this Action request. The Session Dispatcher checks the caller's Session and Environment access.
+      action_service:
+        mode: action_service
+        description: Use the Agentplane Action Service workload SVID for this Session change. Actions confirms the exact Environment UID before dispatch.
     mcp_servers:
       github:
         server_id: github
@@ -9936,6 +9960,16 @@ data:
       target: sessions.agentplane-staging.svc.cluster.local:8080
       token_file: ""
       request_timeout_s: 40
+      tls:
+        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+        server_uri: spiffe://agentplane/session-dispatcher
+        cert_file: /run/agentplane/workload-tls/tls.crt
+        key_file: /run/agentplane/workload-tls/tls.key
+        client_uri: spiffe://agentplane/actions
+    session_service_dispatcher:
+      target: sessions.agentplane-staging.svc.cluster.local:8080
+      token_file: ""
+      request_timeout_s: 15
       tls:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
         server_uri: spiffe://agentplane/session-dispatcher
