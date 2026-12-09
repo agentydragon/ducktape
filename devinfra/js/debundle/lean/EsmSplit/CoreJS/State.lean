@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Realm
+public import EsmSplit.CoreJS.RealmLayout
 public import EsmSplit.CoreJS.World
 
 @[expose] public section

@@ -153,29 +153,8 @@ inductive CollectionKind where
   | weakSet
   deriving DecidableEq, BEq, Repr
 
-namespace CollectionKind
-
-def all : List CollectionKind :=
+def CollectionKind.all : List CollectionKind :=
   [.map, .set, .weakMap, .weakSet]
-
-/-- The standard global binding that holds the constructor. -/
-def global : CollectionKind → String
-  | .map => "Map"
-  | .set => "Set"
-  | .weakMap => "WeakMap"
-  | .weakSet => "WeakSet"
-
-/-- The host identity of the intrinsic constructor, such as `%WeakMap%`. -/
-def identity (k : CollectionKind) : String :=
-  "%" ++ k.global ++ "%"
-
-def ofIdentity? (name : String) : Option CollectionKind :=
-  all.find? (·.identity == name)
-
-theorem ofIdentity?_identity (k : CollectionKind) : ofIdentity? k.identity = some k := by
-  cases k <;> decide
-
-end CollectionKind
 
 /-- A primitive value: what the program and the host hand each other. -/
 inductive Primitive where
@@ -318,6 +297,22 @@ def intrinsicLink (key : String) (identity : IntrinsicIdentity) : PropertyKey ×
 
 def stringTag (name : String) : PropertyKey × Property :=
   (.wellKnownSymbol .toStringTag, .data (.str name) false false true)
+
+def hostAccessor (owner k : String) : PropertyKey × Property :=
+  (.str k, .accessor (.host s!"get {owner}.{k}") (.host s!"set {owner}.{k}") false true)
+
+def hostIterator (name : String) : PropertyKey × Property :=
+  (.wellKnownSymbol .iterator, .data (.host name) true false true)
+
+def fixedProperty (key : PropertyKey) (value : Val) : PropertyKey × Property :=
+  (key, .data value false false false)
+
+def constructorLink (addr : Addr) : PropertyKey × Property :=
+  ("constructor", .data (.obj addr) true false true)
+
+def nativeFunctionProperties (name : String) (length : Nat) : List (PropertyKey × Property) :=
+  [("length", .data (.num (Float.ofNat length)) false false true),
+   ("name", .data (.str name) false false true)]
 
 end CoreJS
 
