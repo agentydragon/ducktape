@@ -281,14 +281,14 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
               Flow.functionResult (← execStmts n env f.body) : M W Val)) :
     CallFramed G r R cells A (callFn (n + 1) : Call W) := by
   intro callee this args hc ht ha
-  by_cases native : callee = .host IntrinsicName.objectDefineProperties
+  by_cases native : callee = .host Object.definePropertiesHandle
   · subst callee
     exact defineProperties args ha
   have regular : callFn (W := W) (n + 1) callee this args =
       dispatchCall (fun run => run) (runLocalCall (execStmts n)) (converse n) callee this args := by
     cases callee with
     | host name =>
-      have different : name ≠ IntrinsicName.objectDefineProperties :=
+      have different : name ≠ Object.definePropertiesHandle :=
         fun same => native (congrArg Val.host same)
       simp [callFn]
     | _ => rfl

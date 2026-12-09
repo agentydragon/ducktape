@@ -48,15 +48,15 @@ def unreplacedSymbol : StableIntrinsic :=
 /-- The writable Object.freeze method and the ambient Object binding both
 retain their intrinsic identities throughout initialization. -/
 def objectFreeze : StableIntrinsic :=
-  ⟨"native-object-freeze", ⟨"Object", .object⟩, ⟨"freeze", .identity IntrinsicName.objectFreeze⟩⟩
+  ⟨"native-object-freeze", ⟨"Object", .object⟩, ⟨"freeze", .identity Object.freezeHandle⟩⟩
 
 def objectDefineProperty : StableIntrinsic :=
   ⟨"Object.defineProperty", ⟨"Object", .object⟩,
-    ⟨"defineProperty", .identity "%Object.defineProperty%"⟩⟩
+    ⟨"defineProperty", .identity Object.definePropertyHandle⟩⟩
 
 def objectDefineProperties : StableIntrinsic :=
   ⟨"Object.defineProperties", ⟨"Object", .object⟩,
-    ⟨"defineProperties", .identity IntrinsicName.objectDefineProperties⟩⟩
+    ⟨"defineProperties", .identity Object.definePropertiesHandle⟩⟩
 
 /-- Parse exactly the production contracts used by certification. The returned
 premises are still enforced by the caller when selecting a proof strategy. -/

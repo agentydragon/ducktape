@@ -579,7 +579,7 @@ def hostCode : Nat := 0
 handed the receiver and the arguments. -/
 abbrev hostInvoke {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
     (opaqueBody : Nat → List (Option Addr) → Told → m Val) (name : String) (this : Val) (args : List Val) : m Val :=
-  if name == IntrinsicName.objectGetOwnPropertyDescriptors then
+  if name == Object.getOwnPropertyDescriptorsHandle then
     sync (getOwnPropertyDescriptors (args.headD .undef))
   else do
     let state ← sync getState
@@ -970,7 +970,7 @@ def evalFields : Nat → Env → Addr → List (PropertyKey × Expr) → M W Uni
     evalFields n env a rest
 def callFn : Nat → Val → Val → List Val → M W Val
   | 0, _, _, _ => outOfFuel
-  | n + 1, .host IntrinsicName.objectDefineProperties, _, args =>
+  | n + 1, .host Object.definePropertiesHandle, _, args =>
     prim (callFn n) .defineProperties args
   | n + 1, callee, this, args =>
     dispatchCall (fun run => run) (runLocalCall (execStmts n)) (converse n) callee this args

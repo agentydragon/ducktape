@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Construction
 public import EsmSplit.CoreJS.Runtime.Object.Properties
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Prototype
 
 @[expose] public section
 
@@ -16,8 +17,8 @@ inductive OwnKeyKind where
 
 def OwnKeyKind.ofIntrinsic? : String → Option OwnKeyKind
   | IntrinsicName.reflectOwnKeys => some .all
-  | IntrinsicName.objectGetOwnPropertyNames => some .names
-  | IntrinsicName.objectGetOwnPropertySymbols => some .symbols
+  | Object.getOwnPropertyNamesHandle => some .names
+  | Object.getOwnPropertySymbolsHandle => some .symbols
   | _ => none
 
 def OwnKeyKind.value (kind : OwnKeyKind) (key : PropertyKey) : Option Val :=

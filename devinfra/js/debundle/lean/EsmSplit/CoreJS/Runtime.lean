@@ -57,10 +57,10 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == IntrinsicName.symbolFor then symbolFor (args.headD .undef)
   else if name == IntrinsicName.symbolKeyFor then symbolKeyFor (args.headD .undef)
   else if name == IntrinsicName.array then constructArray args
-  else if name == IntrinsicName.arrayIsArray then arrayIsArray (args.headD .undef)
+  else if name == Array.isArrayHandle then arrayIsArray (args.headD .undef)
   else if name == IntrinsicName.regExp then constructRegExp args
-  else if name == IntrinsicName.objectCreate then objectCreate args
-  else if name == IntrinsicName.objectFreeze then objectFreeze (args.headD .undef)
+  else if name == Object.createHandle then objectCreate args
+  else if name == Object.freezeHandle then objectFreeze (args.headD .undef)
   else if let some kind := OwnKeyKind.ofIntrinsic? name then reflectedOwnKeys kind (args.headD .undef)
   else hostCallRemaining name this args
 
@@ -70,10 +70,10 @@ def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
   name == IntrinsicName.throwTypeError || name == IntrinsicName.symbol ||
     name == IntrinsicName.symbolFor || name == IntrinsicName.symbolKeyFor ||
     name == IntrinsicName.array ||
-    (name == IntrinsicName.arrayIsArray && !(args.headD .undef matches .host _)) ||
+    (name == Array.isArrayHandle && !(args.headD .undef matches .host _)) ||
     name == IntrinsicName.regExp ||
-    name == IntrinsicName.objectCreate ||
-    (name == IntrinsicName.objectFreeze && !(args.headD .undef matches .host _ | .error ..)) ||
+    name == Object.createHandle ||
+    (name == Object.freezeHandle && !(args.headD .undef matches .host _ | .error ..)) ||
     ((OwnKeyKind.ofIntrinsic? name).isSome && !(args.headD .undef matches .host _ | .error ..)) ||
     (name == "Set.prototype.add" && !(this matches .host _) && (args.headD .undef).primitive?.isSome) ||
     (["Set.prototype.has", "get Set.prototype.size", "Map.prototype.has", "Map.prototype.get", "Map.prototype.set"].contains name &&

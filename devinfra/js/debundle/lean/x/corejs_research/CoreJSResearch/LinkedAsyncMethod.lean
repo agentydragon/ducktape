@@ -78,7 +78,7 @@ private def invoke (methods : List Method) (fuel : Nat) (callee receiver : Val)
   | 0 => TurnM.lift outOfFuel
   | n + 1 =>
     match callee with
-    | .host IntrinsicName.objectDefineProperties =>
+    | .host Object.definePropertiesHandle =>
       TurnM.lift (prim (callFn n) .defineProperties args)
     | _ =>
       dispatchCallWithDeferred TurnM.lift

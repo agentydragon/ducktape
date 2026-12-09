@@ -204,7 +204,7 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       | "location", "origin" => some origin
       | "navigator", "platform" => deployment.navigator.map (·.platform)
       | "navigator", "userAgent" => deployment.navigator.map (·.userAgent)
-      | IntrinsicName.objectSetPrototypeOf, "name" => some "setPrototypeOf"
+      | Object.setPrototypeOfHandle, "name" => some "setPrototypeOf"
       | _, _ => none
     ((text.map fun value => WVal.prim (.str value)).orElse fun _ =>
       (Dom.readValue s.dom owner key).orElse fun _ =>
@@ -219,9 +219,9 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       else Dom.globalTypeof n
     type.map fun t => (.ret (.str t), s)
   hostObject := fun name =>
-    if HostPremises.mapIteratorFunctions.contains name || name == IntrinsicName.arrayPrototypeSlice || HostPremises.windowFeatureFunctions.contains name || BoundFunctions.isIdentity name || PromiseSetup.isResolver name || ["window", "document", "root", "location", "navigator", "performance", "%Math.clz32%", "%Object%", "%Object.assign%",
-        CoreJS.Promise.identity, "AbortController", "requestAnimationFrame", "Array.prototype.at"].contains name ||
-        name == IntrinsicName.objectSetPrototypeOf || (CollectionKind.ofHostHandle? name).isSome then
+    if HostPremises.mapIteratorFunctions.contains name || name == IntrinsicName.arrayPrototypeSlice || HostPremises.windowFeatureFunctions.contains name || BoundFunctions.isIdentity name || PromiseSetup.isResolver name || ["window", "document", "root", "location", "navigator", "performance", "%Math.clz32%", IntrinsicName.object, Object.assignHandle,
+        CoreJS.Promise.identity, "AbortController", "requestAnimationFrame", Array.prototypeAtHandle].contains name ||
+        name == Object.setPrototypeOfHandle || (CollectionKind.ofHostHandle? name).isSome then
       some { identity := name }
     else if MutationObserver.isObserverIdentity name || name == "MutationObserver.prototype.observe" then
       some { identity := name }
@@ -267,14 +267,14 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
     | .host Error.identity _ [.prim (.str message)] false =>
       let (request, messages) := HostErrors.call s.errorMessages message
       (request, {s with errorMessages := messages})
-    | .host "Function.prototype.bind" target args false =>
+    | .host Function.prototypeBindHandle target args false =>
       bindStep s (BoundFunctions.start s.boundFunctions target args)
     | .host "queueMicrotask" (.prim .undef) [.handle handle] false
     | .host "queueMicrotask" (.host "window") [.handle handle] false =>
       (.prim .valueTypeof [.handle handle], {s with pending := .enqueueMicrotask handle :: s.pending})
     | .host "%TypedArray%" _ _ _ =>
       (.throw (.error .type "TypedArray is not directly constructible"), s)
-    | .host "%Object.is%" _ args false =>
+    | .host Object.isHandle _ args false =>
       match objectIs (args.getD 0 (.prim .undef)) (args.getD 1 (.prim .undef)) with
       | some b => (.done (.prim (.bool b)), s)
       | none => (.unknown "Object.is requires known JavaScript identities", s)
@@ -303,7 +303,7 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
         (listenerCall (BoundFunctions.identities s.boundFunctions) true self args s.events)
     | .host "Proxy" _ [target@(.handle _), handler@(.handle _)] true =>
       (.prim .valueTypeof [target], {s with pending := .proxyType target handler :: s.pending})
-    | .host "%Object.assign%" _ args false =>
+    | .host Object.assignHandle _ args false =>
       match ObjectAssign.start args with
       | some next => continueWith .objectAssign s next
       | none => (.unknown "unimplemented host function %Object.assign%", s)
@@ -319,12 +319,12 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
         (.prim (.replayArraySort observation.property observation.keys observation.order) [receiver, compareFn],
           {s with pending := .forward :: s.pending, arraySortsConsumed := s.arraySortsConsumed + 1})
       | none => (.prim .sortNumericTuples [receiver, compareFn], {s with pending := .forward :: s.pending})
-    | .host "Function.prototype.apply" target [thisArg, arrayLike] false =>
+    | .host Function.prototypeApplyHandle target [thisArg, arrayLike] false =>
       let hostCallable := fun name =>
-        ["%Object.assign%", "%String.fromCharCode%"].contains name ||
+        [Object.assignHandle, "%String.fromCharCode%"].contains name ||
           (BoundFunctions.identities s.boundFunctions).contains name
       continueWith .apply s (ApplyArrayLike.start hostCallable target thisArg arrayLike)
-    | .host "Function.prototype.call" fn (thisArg :: args) false =>
+    | .host Function.prototypeCallHandle fn (thisArg :: args) false =>
       (.call fn thisArg args, {s with pending := .forward :: s.pending})
     | .host "Object.prototype.hasOwnProperty" self [(.prim (.str k))] false =>
       match k.toString? with
@@ -342,11 +342,11 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       match OwnEnumeration.start .values args with
       | some next => continueWith .ownEnumeration s next
       | none => (.unknown "unimplemented host function %Object.values%", s)
-    | .host IntrinsicName.mapPrototypeValues receiver _ false =>
+    | .host Collection.mapPrototypeValuesHandle receiver _ false =>
       (.prim .mapValues [receiver], {s with pending := .forward :: s.pending})
-    | .host IntrinsicName.mapIteratorPrototypeNext receiver _ false =>
+    | .host Collection.mapIteratorPrototypeNextHandle receiver _ false =>
       (.prim .mapIteratorNext [receiver], {s with pending := .forward :: s.pending})
-    | .host IntrinsicName.iteratorPrototypeIterator receiver _ false => (.done receiver, s)
+    | .host Iterator.prototypeIteratorHandle receiver _ false => (.done receiver, s)
     | .host fn self args false =>
       if let some request := BoundFunctions.call? s.boundFunctions fn args then
         (request, {s with pending := .forward :: s.pending})
@@ -366,7 +366,7 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
               ("%Object.defineProperty%", Prim.defineProperty),
               ("%Object.getOwnPropertyDescriptor%", Prim.getOwnPropertyDescriptor),
               ("%Object.getPrototypeOf%", Prim.getPrototypeOf),
-              (IntrinsicName.objectSetPrototypeOf, Prim.setPrototypeOf)] : List _).lookup fn with
+              (Object.setPrototypeOfHandle, Prim.setPrototypeOf)] : List _).lookup fn with
       | some op => (.prim op args, {s with pending := .forward :: s.pending})
       | none => (.unknown s!"unimplemented host function {fn}", s)
     | .value v =>

@@ -46,7 +46,7 @@ def start (fn : String) (array : WVal) (args : List WVal) : Option Next := do
     | "Array.prototype.forEach" => some (.forEach (rest.headD (.prim .undef)))
     | _ => none
   let traversal : Traversal := { op, array, callback }
-  return (.call (.host IntrinsicName.arrayIsArray) (.prim .undef) [array], some (.brand traversal))
+  return (.call (.host Array.isArrayHandle) (.prim .undef) [array], some (.brand traversal))
 
 def key (t : Traversal) : WVal := .prim (.str (toString t.index))
 
