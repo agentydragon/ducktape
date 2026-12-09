@@ -204,12 +204,25 @@ def format_pace(pace: PaceResult | None) -> str | None:
     return f"{sign}{abs(round(pace.deviation))} pp"
 
 
+def format_exhaustion_duration(pace: PaceResult | None) -> str | None:
+    if (
+        pace is not None
+        and pace.stable
+        and pace.projected_at_reset is not None
+        and pace.projected_at_reset > 100.5
+        and pace.seconds_to_exhaust is not None
+    ):
+        return format_duration(pace.seconds_to_exhaust)
+    return None
+
+
 def format_pace_forecast(pace: PaceResult | None) -> str | None:
     if pace is None or not pace.stable or pace.projected_at_reset is None:
         return None
     projected = pace.projected_at_reset
-    if projected > 100.5 and pace.seconds_to_exhaust is not None:
-        return f"0% left in ~{format_duration(pace.seconds_to_exhaust)}"
+    exhaustion_duration = format_exhaustion_duration(pace)
+    if exhaustion_duration is not None:
+        return f"0% left in ~{exhaustion_duration}"
     if projected < 95:
         return f"with ~{round(100 - projected)}% unused"
     return "on pace"

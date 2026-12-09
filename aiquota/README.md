@@ -146,6 +146,9 @@ the current multiplier ends. The default keeps usage, reset countdowns,
 forecasts and concise error summaries. `--verbose` remains provider-response debugging.
 The tmux segment shows one compact subscription summary per provider and omits API balances.
 GNOME's panel also reserves API balances for its popup.
+The GNOME preferences can show an exhaustion forecast as `📉 ~2d 17h` and omit
+`in` from reset countdowns. The Nix home configuration selects both compact forms
+and hides the panel's `pp` suffix.
 
 All surfaces use local 24-hour time with minute precision. Expiries within 14 days before or after now include
 the time without a zone label; more distant expiries show a date, with the year when different.
