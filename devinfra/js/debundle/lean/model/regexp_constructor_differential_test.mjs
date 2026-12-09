@@ -28,7 +28,7 @@ assert.deepEqual(model.slice(node.length), ["unknown", "unknown", "unknown", "un
 
 assert.throws(() => RegExp(String.raw`[\u036f-\u0300]`, "g"), SyntaxError);
 assert.throws(() => new RegExp(String.raw`[\u0300-\u036f`, "g"), SyntaxError);
-assert.throws(() => new RegExp("(?:cat|dog", "i"), SyntaxError);
+assert.throws(() => new RegExp(String.raw`(?:cat|dog`, "i"), SyntaxError);
 assert.doesNotThrow(() => new RegExp("[a-z]", "gi"));
 assert.equal(new RegExp("a/b", "i").source, String.raw`a\/b`);
 

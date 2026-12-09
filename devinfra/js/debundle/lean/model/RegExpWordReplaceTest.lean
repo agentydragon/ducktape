@@ -22,7 +22,11 @@ private def scenario : M World.probe (List Val) := do
   let label ← replaceWith "\\bCtrlOrCmd\\b" "gi"
     "ctrlorcmd+CtrlOrCmd+CtrlOrCmd_+xCtrlOrCmd" "Ctrl"
   let names ← replaceWith "\\b(Enter|Return)\\b" "i" "return ENTER" "Enter"
-  pure [label.1, label.2, names.1]
+  let regexp ← construct 80 (.host "%RegExp%") [.str "\\bcat\\b", .str "g"]
+  let input := Val.str "cat catapult cat"
+  let method ← getProp (callFn 80) input (.str "replace")
+  let constructed ← callFn 80 method input [regexp, .str "x"]
+  pure [label.1, label.2, names.1, constructed]
 
 private def dirtyLastIndex : M World.probe Val := do
   let regexp ← regexpLiteral "\\bcat\\b" "g"
@@ -44,9 +48,6 @@ private def replacementSubstitution : M World.probe Val := do
 private def nonAsciiInput : M World.probe Val := do
   let (value, _) ← replaceWith "\\bcat\\b" "g" "cát cat" "x"
   pure value
-
-private def unsupportedConstructor : M World.probe Val :=
-  construct 80 (.host "%RegExp%") [.str "\\bcat\\b", .str "g"]
 
 private def replacementFallbackWorld : World :=
   { World.probe with
@@ -99,8 +100,7 @@ def main : IO Unit := do
   | .ok values _ =>
     let refused :=
       [renderOutcome unsupportedPattern, renderOutcome replacementSubstitution,
-        renderOutcome nonAsciiInput, renderOutcome dirtyLastIndex,
-        renderOutcome unsupportedConstructor]
+        renderOutcome nonAsciiInput, renderOutcome dirtyLastIndex]
     let forwarded :=
       [renderOutcome shadowedSymbolReplace, renderOutcome shadowedExec,
         renderOutcome inheritedReplaceAccessor]
