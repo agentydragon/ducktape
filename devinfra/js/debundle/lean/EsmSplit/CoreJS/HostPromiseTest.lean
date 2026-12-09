@@ -30,6 +30,15 @@ private def comparisonWorld : World :=
       | _ => none }
 
 private def checkHostComparisons : IO Unit := do
+  match strictEq (.host "Number") (.host "Number") with
+  | .ok true => pure ()
+  | _ => throw (IO.userError "the registered Number identity was not compared as an intrinsic")
+  match strictEq (.host "Number") (.host "%Number.isFinite%") with
+  | .ok false => pure ()
+  | _ => throw (IO.userError "distinct registered Number identities were conflated")
+  match strictEq (.host "Number") (.host "unclassified") with
+  | .error (.unknown "host value Number is inspected") => pure ()
+  | _ => throw (IO.userError "a native identity compared with an opaque host value")
   let window := Expr.prim (.globalRef "window") []
   let self := Expr.get window (.str "self")
   let document := Expr.get window (.str "document")
@@ -173,6 +182,14 @@ def main : IO Unit := do
   -- `ecmascript` fixes the reads. The ECMAScript type follows even
   -- when the world supplies no separate typeof observations.
   let language := HostPromise.premisesFor [.ecmascript]
+  require (language.typeofBindings == [("BigInt", "function")])
+    "BigInt remains an independent typeof-only observation"
+  require (!(language.typeofIdentities.any fun (id, _) =>
+      ["%Math.abs%", "%Math.clz32%", "%Math.floor%"].contains id))
+    "ECMAScript derives registered Math callable types without duplicate observations"
+  require ((intrinsicType? "Number").map TypeofTag.text == some "function" &&
+      (intrinsicType? "%Math.abs%").map TypeofTag.text == some "function")
+    "registered native identities supply their ECMAScript typeof"
   let symbol := HostRef.property "%Symbol%" "for"
   let realm := language.specialize World.probe
   let state := initialState realm 0 []
