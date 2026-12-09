@@ -784,7 +784,7 @@ func TestServiceProfileConfirmsTargetBeforeDispatch(t *testing.T) {
 				"target":     contract.TargetRef{Namespace: target.Namespace, Name: target.Name, UID: target.Uid},
 				"session_id": testSessionID, "command_id": testCommandID, "model": "test-model",
 			})
-			request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService, RequiresOperatorDecision: true}
+			request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService}
 			outcome, err := executor.attempt(t.Context(), request)
 			if err != nil || !proto.Equal(backend.target, target) {
 				t.Fatalf("environment read = %v, outcome = %v, err = %v", backend.target, outcome, err)

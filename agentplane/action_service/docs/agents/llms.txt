@@ -19,8 +19,7 @@ with `get_action`; documentation is not a live catalogue.
 Execution-profile Actions show their accepted IDs in `agentplane actions show` or MCP `get_action`.
 Discover profiles with `agentplane actions profiles` or MCP `list_execution_profiles`, and inspect one
 with `agentplane actions profile ID` or MCP `get_execution_profile`. Submit a multi-profile Action
-with `--profile ID` or `request.execution_profile_id`. The `action_service` profile always requires
-an operator decision.
+with `--profile ID` or `request.execution_profile_id`. Auto-approval requires a rule matching that profile ID, Action and arguments.
 
 Prefer your own Kubernetes access, allowed egress credentials, or matching auto-approved Actions
 before submitting a request that needs an operator click. A submitted request's decision and

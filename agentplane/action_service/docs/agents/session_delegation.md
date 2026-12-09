@@ -22,9 +22,9 @@ or fields.
 
 `sessions/change_model` and `sessions/change_reasoning_effort` queue changes for future turns.
 Inspect the Action's `allowed_profiles`. An empty list uses the calling Identity. A single ID is
-selected automatically. For multiple IDs, inspect their modes and decision requirements with
+selected automatically. For multiple IDs, inspect their modes and descriptions with
 `get_execution_profile`, then pass the chosen ID as `request.execution_profile_id` to
-`request_action`. Service authority requires an operator decision.
+`request_action`. Inspect `get_action_policy` for a rule matching that ID, Action and arguments.
 
 For shell clients, use `agentplane --json environments list`, `agentplane environments get` with the
 returned namespace/name/UID, and `agentplane actions show environments/list`. Use

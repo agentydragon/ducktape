@@ -213,12 +213,8 @@ func validateExecutionProfile(p executionprofile.Profile, requireKnownMode bool)
 	if p.Mode == "" || requireKnownMode && !p.Mode.Known() {
 		return invalid("unknown execution profile mode %q", p.Mode)
 	}
-	for field, value := range map[string]string{
-		"profile title": p.Title, "profile description": p.Description,
-	} {
-		if value == "" {
-			return invalid("%s is required", field)
-		}
+	if p.Description == "" {
+		return invalid("profile description is required")
 	}
 	return nil
 }

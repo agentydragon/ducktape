@@ -735,10 +735,10 @@ Keep these facts distinct:
 | Execution profile   | In the first implementation, a configured caller Identity mode or Action Service workload role; future profiles may reference linked credentials or narrower scopes. |
 | Authorization basis | The owning backend's caller check, a typed grant such as a launcher grant, or an explicit user Decision.                                                             |
 
-The compatibility contract is settled: omit `allowed_profiles` to keep an Action on its legacy
+The compatibility contract is settled: omit `allowed_profiles` to keep an Action on its unprofiled
 executor and authorization path, with no profile in the request. An empty declared list is invalid.
 An explicit profile on an unprofiled Action is refused. Action introspection returns the accepted
-profile IDs and identifies legacy Actions. A single allowed profile is implicit; an Action with
+profile IDs and identifies unprofiled Actions. A single allowed profile is implicit; an Action with
 multiple profiles requires `execution_profile_id` in the request envelope, outside Action arguments.
 Invalid or disallowed selections fail closed and never fall back. The service snapshots the resolved
 profile with the durable request so approval displays and execution retain the selected context.
@@ -752,15 +752,14 @@ introspection shows which IDs each operation accepts. MCP Edge's generic `reques
 CLI submit command carry the selection in the request envelope. The Action Service validates it.
 Approval requests and receipts show the profile, principal description and authorization basis without
 returning credentials. `caller_identity` forwards the authenticated Identity for normal backend
-authorization. `action_service` uses the Action Service workload SVID and always requires an
-operator decision, even if ordinary Action policy would auto-approve it. No profile may be tried as
+authorization. `action_service` uses the Action Service workload SVID. Auto-approval matches the exact
+selected profile ID, Action and arguments. Unmatched requests wait for the operator. No profile may be tried as
 a fallback after a refusal under another profile.
 
 Two questions remain open: how direct MCP tools should expose profile selection, and how future
 caller-specific or linked-credential profiles should be owned, scoped, revoked and audited. Until the
 direct-tool contract is reviewed, multi-profile Actions use generic `request_action` as their MCP
-route. Profile availability remains separate from approval; a service-role profile that grants
-authority beyond the caller requires an explicit operator decision.
+route. An allowlist enables profile selection. The caller’s bound policies determine auto-approval.
 
 The first multi-profile Actions are `sessions/change_model` and
 `sessions/change_reasoning_effort`. Each accepts `caller_identity` or `action_service`; the

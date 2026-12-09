@@ -393,19 +393,8 @@ func New(settings Settings, profiles ExecutionProfiles, patternBudget time.Durat
 		if !profile.Mode.Known() {
 			return nil, fmt.Errorf("execution_profiles.%s.mode must be caller_identity or action_service", id)
 		}
-		if profile.Mode == executionprofile.ActionService && !profile.RequiresOperatorDecision {
-			return nil, fmt.Errorf("execution_profiles.%s requires_operator_decision must be true for action_service mode", id)
-		}
-		for field, value := range map[string]string{
-			"title": profile.Title, "description": profile.Description,
-		} {
-			maximum := 2000
-			if field == "title" {
-				maximum = 200
-			}
-			if err := checkLength(field, value, 1, maximum); err != nil {
-				return nil, fmt.Errorf("execution_profiles.%s: %w", id, err)
-			}
+		if err := checkLength("description", profile.Description, 1, 2000); err != nil {
+			return nil, fmt.Errorf("execution_profiles.%s: %w", id, err)
 		}
 		profile.ID = id
 		c.profiles[id] = profile
@@ -495,8 +484,8 @@ func newGroup(key string, s groupSettings, profiles map[string]executionprofile.
 		}
 		// A direct MCP tool has no profile selector and only submits decided-only requests.
 		allowed := g.ActionProfileOverrides[tool]
-		if len(allowed) > 1 || len(allowed) == 1 && profiles[allowed[0]].RequiresOperatorDecision {
-			return nil, fmt.Errorf("direct_tools cannot offer %s: use request_action to select a profile or request operator approval", tool)
+		if len(allowed) > 1 {
+			return nil, fmt.Errorf("direct_tools cannot offer %s: use request_action to select a profile", tool)
 		}
 		g.DirectTools[tool] = struct{}{}
 	}

@@ -126,14 +126,15 @@ envelope, outside its arguments. The Action Service rejects unknown or disallowe
 falls back to another profile. It stores the resolved profile snapshot with the request so a pending
 approval and its eventual execution retain the selected context.
 
-`ListExecutionProfiles` and `GetExecutionProfile` expose each profile's description and decision
-requirement without credentials. Put the principal and authorization basis in the description.
-`GetAction` and group discovery expose each Action's accepted profile IDs. `caller_identity` forwards
-the authenticated caller to the owning backend.
-`action_service` uses the Action Service SVID and always waits for an operator decision; an Action
-auto-approval policy cannot approve it. In the first implementation, `sessions/change_model` and
-`sessions/change_reasoning_effort` can be configured for either or both modes. Their multi-profile calls use MCP Edge's
-generic `request_action` tool or the CLI; the direct-tool contract remains under review.
+`ListExecutionProfiles` and `GetExecutionProfile` expose each profile's ID, mode and description.
+`GetAction` lists the IDs accepted for that Action. In `caller_identity` mode the backend checks the
+authenticated caller. In `action_service` mode Actions uses its workload SVID.
+
+For either mode, the caller's bound auto-approval rule must match the **resolved profile ID**, the
+Action and its arguments. An ordinary `action_auto_approve` rule matches only unprofiled requests.
+A request without a matching rule waits for the operator, or is refused when submitted as
+`decided_only`. Use `agentplane actions policy` or MCP `get_action_policy` to inspect the caller's
+effective rules.
 
 For example, an executor-generated Action can receive a profile allowlist without duplicating its
 schema or description:
@@ -142,21 +143,33 @@ schema or description:
 execution_profiles:
   caller_identity:
     mode: caller_identity
-    title: Calling identity
     description: >-
       Use the Identity that submitted this Action request. The owning backend checks the caller's current permissions.
   action_service:
     mode: action_service
-    title: Action Service
     description: >-
-      Use the Agentplane Action Service workload SVID. Requires an operator decision and a scoped backend check.
-    requires_operator_decision: true
+      Use the Actions workload SVID after verifying the target Environment UID.
 action_groups:
   sessions:
     actions:
       change_model:
         allowed_profiles: [caller_identity, action_service]
 ```
+
+A PolicySet rule can auto-approve that Action for the caller profile:
+
+```yaml
+type: action_auto_approve_profile
+policy:
+  type: exact_actions
+  executionProfileId: caller_identity
+  actions:
+    sessions: [change_model]
+```
+
+A service-profile request for the same Action still needs an operator decision unless a separate
+rule matches it. Install the PolicySet CRD and roll Policy Service, the Crossplane provider and
+Actions before publishing profile-scoped grants.
 
 ## Cancellation
 
@@ -260,7 +273,7 @@ settings. See the edge's [Go OAuth configuration](../mcp_edge/cmd/config.go), th
 | `get_action_policy`          | The effective policy of a `target`: `"self"` (default) or a named Sandbox or ServiceAccount; its bindings, the sets that resolved, and the auto-approval list.        |
 | `get_action`                 | One definition by group/name, including accepted profile IDs and schema-validation status. `include_fields` selects `input_schema` and `description`.                 |
 | `list_execution_profiles`    | Configured profile IDs and non-secret descriptions.                                                                                                                   |
-| `get_execution_profile`      | One configured profile's description and operator-decision requirement.                                                                                               |
+| `get_execution_profile`      | One configured profile's ID, mode and description.                                                                                                                    |
 | `request_action`             | The request envelope under `request`, including optional `execution_profile_id`; a used key is refused. Answers like `get_action_result`, or `respond_with: receipt`. |
 | `get_action_request`         | One own-caller receipt by exactly one of `request_id` or `idempotency_key`; the key lookup recovers a submission whose response was lost.                             |
 | `get_action_result`          | The outcome as the tool that ran answered, named and waited on like `get_action_request`; see below.                                                                  |

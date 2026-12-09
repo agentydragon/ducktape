@@ -48,7 +48,7 @@ func TestResolveFindsOnlyTheActionsOfAvailableGroups(t *testing.T) {
 	}
 }
 
-func TestDirectToolsCanUseTheirOnlyProfileWithoutOperatorApproval(t *testing.T) {
+func TestDirectToolsRequireAtMostOneProfile(t *testing.T) {
 	var settings Settings
 	if err := yaml.Unmarshal([]byte(`
 sessions:
@@ -60,13 +60,13 @@ sessions:
 		t.Fatal(err)
 	}
 	profiles := ExecutionProfiles{
-		"user":     {Mode: "caller_identity", Title: "User", Description: "Use caller authority"},
-		"operator": {Mode: "action_service", Title: "Operator", Description: "Use service authority", RequiresOperatorDecision: true},
+		"user":     {Mode: "caller_identity", Description: "Use caller authority"},
+		"operator": {Mode: "action_service", Description: "Use service authority"},
 	}
 	for _, tc := range []struct {
 		allowed []string
 		valid   bool
-	}{{[]string{"user"}, true}, {[]string{"user", "operator"}, false}, {[]string{"operator"}, false}} {
+	}{{[]string{"user"}, true}, {[]string{"user", "operator"}, false}, {[]string{"operator"}, true}} {
 		group := settings["sessions"]
 		group.Actions = map[string]actionSettings{"change_model": {AllowedProfiles: &tc.allowed}}
 		settings["sessions"] = group

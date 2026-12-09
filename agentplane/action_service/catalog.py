@@ -68,17 +68,7 @@ class ExecutionProfile(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     mode: Literal["caller_identity", "action_service"]
-    title: str = Field(min_length=1, max_length=200)
     description: str = Field(min_length=1, max_length=2000)
-    requires_operator_decision: bool = Field(
-        default=False, description="When true, existing auto-approval rules cannot decide a request using this profile."
-    )
-
-    @model_validator(mode="after")
-    def privileged_profile_requires_operator(self) -> ExecutionProfile:
-        if self.mode == "action_service" and not self.requires_operator_decision:
-            raise ValueError("action_service profiles require an operator decision")
-        return self
 
 
 class McpExecutorBinding(BaseModel):

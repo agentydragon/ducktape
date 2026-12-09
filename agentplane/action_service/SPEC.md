@@ -452,8 +452,9 @@ Identity UIDs fail closed, and ambiguous mutation replies end as `execution_unkn
 The model and reasoning-effort Actions support per-Action profile allowlists. Discovery lists the
 allowed IDs. Submission rejects an explicit profile on an unprofiled Action, selects a sole allowed
 profile implicitly, and requires an explicit choice among multiple profiles. The request pins its
-profile at admission. A service-mode request requires an operator decision even under a matching
-auto-approval policy. Before dispatch, Actions verifies the exact Environment namespace, name and UID
+profile at admission. Auto-approval matches the resolved profile ID, Action and arguments together.
+Unprofiled rules match only unprofiled requests. A request with no matching rule waits for an operator
+unless the caller required a policy decision. Before dispatch, Actions verifies the exact Environment namespace, name and UID
 with Environment Service and passes that UID as a Dispatcher precondition. Caller-mode requests use
 the normal delegated checks. Neither path retries with another principal.
 

@@ -14,7 +14,7 @@ For MCP clients, use tool discovery and `get_action` to read the live argument s
 2. Inspect `agentplane actions policy`: if `synced` is true, match the exact Action group/name and
    intended arguments against `auto_approve_if`. Check argument-schema constraints,
    owner/repository constraints, and any server-side repository visibility requirement.
-3. If the selected profile requires an operator decision, it takes precedence over any policy match. Otherwise a confirmed match is expected to auto-approve. No match, or `synced: false`, requires operator
+3. For a profiled Action, the rule must name the selected profile ID. A rule without a selector only matches unprofiled requests. A confirmed match is expected to auto-approve. No match, or `synced: false`, requires operator
    approval; an unresolved constraint may require it. Bindings can expire, policy can change, and
    server-side checks can fail. The submitted decision is authoritative. Do not submit requests
    just to discover whether they prompt the operator.
@@ -25,8 +25,6 @@ For MCP clients, use tool discovery and `get_action` to read the live argument s
 ## Submit once
 
 For an Action with multiple profiles, pass `--profile ID`; a sole allowed profile is selected implicitly.
-An `action_service` profile always requires an operator decision and cannot be auto-approved by Action
-policy.
 
 `agentplane actions submit GROUP/ACTION --title TEXT --arguments JSON` takes `arguments` matching
 the discovered schema (`@FILE` or `-` read them from a file or stdin). Agentplane validates it when the

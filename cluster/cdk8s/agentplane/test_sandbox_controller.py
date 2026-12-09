@@ -252,14 +252,7 @@ def test_action_service_profile_grants_read_only_environment_authority() -> None
     assert env.actions.session_delegation is not None
     configured = replace(
         env.actions,
-        execution_profiles={
-            "operator": ExecutionProfile(
-                mode="action_service",
-                title="Operator",
-                description="Use service authority",
-                requires_operator_decision=True,
-            )
-        },
+        execution_profiles={"operator": ExecutionProfile(mode="action_service", description="Use service authority")},
         session_delegation=replace(
             env.actions.session_delegation, session_action_profiles={"change_model": frozenset({"operator"})}
         ),

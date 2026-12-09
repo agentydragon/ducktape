@@ -182,10 +182,7 @@ def test_profile_only_actions_receive_individual_dispatcher_methods(
             orchestration_v1=None,
             execution_profiles={
                 "broker-reviewed": ExecutionProfile(
-                    mode="action_service",
-                    title="Operator-reviewed change",
-                    description="Request an operator-reviewed model or effort change.",
-                    requires_operator_decision=True,
+                    mode="action_service", description="Request an operator-reviewed model or effort change."
                 )
             },
             session_delegation=SessionDelegationProps(

@@ -63,15 +63,13 @@ func TestExecutionProfileSettingsTakeTheIDFromTheMapKey(t *testing.T) {
 	const settings = requiredFile + `execution_profiles:
   broker:
     mode: action_service
-    title: Broker
     description: Use service authority.
-    requires_operator_decision: true
 `
 	c, err := loadTestConfig(t, settings)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if profile, found := c.ActionGroups.Profile("broker"); !found || profile.ID != "broker" || !profile.RequiresOperatorDecision {
+	if profile, found := c.ActionGroups.Profile("broker"); !found || profile.ID != "broker" {
 		t.Fatalf("profile = %+v, found = %v", profile, found)
 	}
 	if _, err := loadTestConfig(t, settings+"    id: override\n"); err == nil {

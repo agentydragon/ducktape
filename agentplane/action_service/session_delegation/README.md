@@ -53,7 +53,7 @@ descriptions with `list_execution_profiles`; `get_action` lists the profile IDs 
 Action. A generic MCP `request_action` puts the selected `execution_profile_id` beside `action` and
 `arguments`, not inside Action arguments. `caller_identity` uses the caller's normal Dispatcher
 authorization. `action_service` uses the Action Service's principal after confirming the exact
-Environment UID and always requires an operator decision. These two multi-profile Actions are not
+Environment UID. Either mode needs a matching profile-scoped policy rule for auto-approval. These two multi-profile Actions are not
 registered as direct tools while direct-tool profile selection remains undecided.
 
 `environments__list` returns the owning Discovery page; `environments__get` immediately refreshes

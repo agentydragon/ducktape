@@ -56,8 +56,8 @@ func TestStoredProfileFieldsRemainReadableWithoutDispatchingUnknownModes(t *test
 	future := f.allowed(t, "future-profile-mode")
 	for id, mode := range map[uuid.UUID]string{known: "caller_identity", future: "future_mode"} {
 		if _, err := f.db.ExecContext(t.Context(), `UPDATE action_request SET execution_profile = jsonb_build_object(
-			'id', 'stored-profile', 'mode', $2::text, 'title', 'Stored profile', 'description', 'Reviewed authority',
-			'requires_operator_decision', true, 'future_field', 'from a newer release') WHERE id = $1`, id, mode); err != nil {
+			'id', 'stored-profile', 'mode', $2::text, 'description', 'Reviewed authority',
+			'future_field', 'from a newer release') WHERE id = $1`, id, mode); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -69,7 +69,7 @@ func TestStoredProfileFieldsRemainReadableWithoutDispatchingUnknownModes(t *test
 		t.Fatalf("known mode with additive field = %v", got)
 	}
 	refused := f.await(t, future, action_servicepb.ActionState_ACTION_STATE_FAILED)
-	if got := refused.ExecutionProfile.Proto(); got.GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_UNSPECIFIED || got.GetId() != "stored-profile" || !got.GetRequiresOperatorDecision() {
+	if got := refused.ExecutionProfile.Proto(); got.GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_UNSPECIFIED || got.GetId() != "stored-profile" {
 		t.Fatalf("future profile receipt = %v", got)
 	}
 	if got := errorKind(t, refused); got != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED {
