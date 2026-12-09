@@ -169,6 +169,37 @@ def _add_cluster_roles(chart: Chart) -> None:
         "events",
     )
     monitoring_resources = ("prometheuses", "alertmanagers", "servicemonitors", "podmonitors", "prometheusrules")
+    # LINSTOR mirrors its controller database into cluster-scoped CRDs under a single internal
+    # API group. Without these, a reader sees that a volume is Bound and that kubelet cannot find
+    # /dev/drbdN on the target node, but not why. This read set covers resource and volume
+    # registration, the DRBD layer objects that carry per-node attach and disk state,
+    # connections, storage-pool capacity and the thin-pool membership that decides device creation, so "registered on a different node"
+    # can be separated from "no room left in the thin pool" and from "layer device missing" --
+    # which a NodePublishVolume stat failure cannot answer by itself.
+    #
+    # Excluded on purpose: authtokens, s3remotes, ebsremotes and linstorremotes mirror
+    # credentials; keyvaluestore and propscontainers hold arbitrary controller properties;
+    # layerluksvolumes carries a Secret reference. Resource names that repeat core names (nodes,
+    # resources, volumes) match per API group, so no core object becomes readable here.
+    linstor_diagnostics_resources = (
+        "layerdrbdresourcedefinitions",
+        "layerdrbdresources",
+        "layerdrbdvolumedefinitions",
+        "layerdrbdvolumes",
+        "layerstoragevolumes",
+        "nodeconnections",
+        "nodestorpool",
+        "nodes",
+        "resourceconnections",
+        "resourcedefinitions",
+        "resources",
+        "satellitescapacity",
+        "storpooldefinitions",
+        "volumeconnections",
+        "volumedefinitions",
+        "volumes",
+        "volumegroups",
+    )
     diagnostics_read_grants: tuple[tuple[str, tuple[str, ...]], ...] = (
         # keep-sorted start
         ("", core_api_resources),
@@ -191,6 +222,7 @@ def _add_cluster_roles(chart: Chart) -> None:
         ("helm.toolkit.fluxcd.io", ("helmreleases",)),
         ("image.toolkit.fluxcd.io", ("imagepolicies", "imagerepositories", "imageupdateautomations")),
         ("infra.contrib.fluxcd.io", ("terraforms",)),
+        ("internal.linstor.linbit.com", linstor_diagnostics_resources),
         # TODO: Consider restoring a narrowly scoped way for agents to request Flux
         # reconciliation, without granting arbitrary Kustomization patches.
         ("kustomize.toolkit.fluxcd.io", ("kustomizations",)),
