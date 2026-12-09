@@ -178,9 +178,6 @@ function InboxDetails({
                 value: { upserted: response.frame.value.upserted, removed: response.frame.value.removedIds },
               });
               break;
-            case "heartbeat":
-              handlers.onFrame({ case: "heartbeat" });
-              break;
             default:
               throw new Error("Invalid subscriptions frame");
           }

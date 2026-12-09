@@ -12,7 +12,6 @@ proto_library(
     visibility = ["//agentplane:__subpackages__"],
     deps = [
         "@googleapis//google/api:annotations_proto",
-        "@protobuf//:empty_proto",
         "@protobuf//:timestamp_proto",
     ],
 )
