@@ -17,6 +17,7 @@ go_library(
     name = "session_delegation",
     srcs = [
         "executor.go",
+        "executor_history.go",
         "executor_read.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/action_service/session_delegation",

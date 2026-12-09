@@ -19,11 +19,15 @@ func TestInputsUseApprovedActionNamesAndSchemas(t *testing.T) {
 	}
 	environments := inputs.EnvironmentActions()
 	sessions := inputs.SessionActions()
+	history := inputs.HistoryActions()
 	if got, want := slices.Sorted(maps.Keys(environments)), []string{"get", "list", "resume"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("environment actions = %v, want %v", got, want)
 	}
 	if got, want := slices.Sorted(maps.Keys(sessions)), []string{"cancel_input", "change_model", "change_reasoning_effort", "create", "get", "get_dispatch", "get_session", "interrupt_turn", "list_sessions", "observe_input", "read_turns", "submit_input"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("session actions = %v, want %v", got, want)
+	}
+	if got, want := slices.Sorted(maps.Keys(history)), []string{"get_session_summary", "read_session_events"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("history actions = %v, want %v", got, want)
 	}
 	assertProperties(t, inputs.ListEnvironments.Definition().InputSchema, []string{"limit", "page_token"}, []string{"limit"})
 	assertProperties(t, inputs.GetEnvironment.Definition().InputSchema,
@@ -43,6 +47,40 @@ func TestInputsUseApprovedActionNamesAndSchemas(t *testing.T) {
 		[]string{"command_id", "session_id"}, []string{"command_id", "session_id"})
 	assertProperties(t, inputs.InterruptTurn.Definition().InputSchema,
 		[]string{"command_id", "session_id", "target", "turn_id"}, []string{"command_id", "session_id", "target", "turn_id"})
+	assertProperties(t, inputs.GetSessionSummary.Definition().InputSchema, []string{"session_id"}, []string{"session_id"})
+	assertProperties(t, inputs.ReadSessionEvents.Definition().InputSchema,
+		[]string{"after_cursor", "limit", "session_id"}, []string{"limit", "session_id"})
+}
+
+func TestReadSessionEventsAcceptsLosslessUint64CursorStringsAndBoundsThePage(t *testing.T) {
+	inputs, err := NewInputs(time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const arguments = `{"session_id":"11111111-1111-4111-8111-111111111111","after_cursor":"18446744073709551615","limit":1000}`
+	got, err := inputs.ReadSessionEvents.Decode(t.Context(), json.RawMessage(arguments))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.AfterCursor == nil || *got.AfterCursor != "18446744073709551615" || got.Limit != 1000 {
+		t.Fatalf("read arguments = %+v; cursor must remain an exact string", got)
+	}
+	withoutCursor, err := inputs.ReadSessionEvents.Decode(t.Context(), json.RawMessage(
+		`{"session_id":"11111111-1111-4111-8111-111111111111","limit":1}`,
+	))
+	if err != nil || withoutCursor.AfterCursor != nil {
+		t.Fatalf("omitted cursor = %+v, error = %v; the request defaults to zero", withoutCursor, err)
+	}
+	for _, invalid := range []string{
+		`{"session_id":"11111111-1111-4111-8111-111111111111","after_cursor":18446744073709551615,"limit":1}`,
+		`{"session_id":"11111111-1111-4111-8111-111111111111","after_cursor":"01","limit":1}`,
+		`{"session_id":"11111111-1111-4111-8111-111111111111","after_cursor":"0","limit":0}`,
+		`{"session_id":"11111111-1111-4111-8111-111111111111","after_cursor":"0","limit":1001}`,
+	} {
+		if _, err := inputs.ReadSessionEvents.Decode(t.Context(), json.RawMessage(invalid)); err == nil {
+			t.Errorf("ReadSessionEvents.Decode(%s) unexpectedly succeeded", invalid)
+		}
+	}
 }
 
 func TestListEnvironmentsInputUsesRPCPageTokenAndBounds(t *testing.T) {

@@ -1,4 +1,4 @@
-// Package sessiondelegation runs reviewed Actions on existing Environments and Sessions.
+// Package sessiondelegation runs reviewed Actions on existing Environments, Sessions and retained History.
 package sessiondelegation
 
 import (
@@ -76,6 +76,11 @@ func RequiredServicePeers(group, action string) ServicePeerRequirements {
 		case contract.ActionCancelInput, contract.ActionDispatcherSession, contract.ActionGetDispatch, contract.ActionListSessions:
 			return ServicePeerRequirements{Dispatcher: true}
 		}
+	case contract.GroupHistory:
+		switch action {
+		case contract.ActionGetSessionSummary, contract.ActionReadSessionEvents:
+			return ServicePeerRequirements{History: true}
+		}
 	}
 	return ServicePeerRequirements{}
 }
@@ -136,6 +141,8 @@ func (e *Executor) Actions() map[string]catalog.ActionDefinition {
 		return e.inputs.EnvironmentActions()
 	case contract.GroupSessions:
 		return e.inputs.SessionActions()
+	case contract.GroupHistory:
+		return e.inputs.HistoryActions()
 	default:
 		return map[string]catalog.ActionDefinition{}
 	}
@@ -261,6 +268,10 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 		default:
 			return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, "this executor does not expose %q", request.Action.Name)
 		}
+	case contract.ActionGetSessionSummary:
+		return e.getSessionSummary(ctx, request, peers)
+	case contract.ActionReadSessionEvents:
+		return e.readSessionEvents(ctx, request, peers)
 	case contract.ActionCreateSession:
 		args, err := e.inputs.CreateSession.Decode(ctx, request.Arguments)
 		if err != nil {

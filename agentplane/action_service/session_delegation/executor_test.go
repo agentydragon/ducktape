@@ -39,6 +39,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/protoadapt"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -80,6 +81,8 @@ type delegatedBackend struct {
 	summary        *historypb.SessionSummary
 	summaryErr     error
 	readEvents     func(*historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error)
+	gotSummary     *historypb.GetSessionSummaryRequest
+	gotReadEvents  *historypb.ReadSessionEventsRequest
 }
 
 func (b *delegatedBackend) ListEnvironments(ctx context.Context, request *environmentpb.ListEnvironmentsRequest) (*environmentpb.ListEnvironmentsResponse, error) {
@@ -128,6 +131,7 @@ func (b *delegatedBackend) GetSession(ctx context.Context, request *dispatcherpb
 
 func (b *delegatedBackend) GetSessionSummary(ctx context.Context, request *historypb.GetSessionSummaryRequest) (*historypb.SessionSummary, error) {
 	b.assertCaller(ctx)
+	b.gotSummary = proto.Clone(request).(*historypb.GetSessionSummaryRequest)
 	if b.summaryErr != nil {
 		return nil, b.summaryErr
 	}
@@ -139,6 +143,7 @@ func (b *delegatedBackend) GetSessionSummary(ctx context.Context, request *histo
 
 func (b *delegatedBackend) ReadSessionEvents(ctx context.Context, request *historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error) {
 	b.assertCaller(ctx)
+	b.gotReadEvents = proto.Clone(request).(*historypb.ReadSessionEventsRequest)
 	if b.readEvents == nil {
 		return nil, status.Error(codes.NotFound, "history not found")
 	}
@@ -429,6 +434,7 @@ func TestEachExecutorOffersOnlyItsOwnActionGroup(t *testing.T) {
 	}{
 		{group: "environments", want: []string{"get", "list", "resume"}},
 		{group: "sessions", want: []string{"cancel_input", "change_model", "change_reasoning_effort", "create", "get", "get_dispatch", "get_session", "interrupt_turn", "list_sessions", "observe_input", "read_turns", "submit_input"}},
+		{group: contract.GroupHistory, want: []string{contract.ActionGetSessionSummary, contract.ActionReadSessionEvents}},
 	} {
 		t.Run(test.group, func(t *testing.T) {
 			executor, err := NewExecutorWithProfiles(test.group, Peers{}, Peers{
@@ -450,6 +456,114 @@ func TestEachExecutorOffersOnlyItsOwnActionGroup(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestHistoryReadsForwardTheCallerAndExactHistoryResultsWithoutDispatcher(t *testing.T) {
+	eventResponse := &historypb.ReadSessionEventsResponse{
+		LastCursor:  ^uint64(0),
+		Entries:     []*eventlogpb.EventEntry{{Cursor: ^uint64(0), Event: &eventpb.Event{Observation: &eventpb.Event_HarnessStderr{HarnessStderr: &eventpb.HarnessStderr{Data: []byte("event")}}}}},
+		Settlements: []*historypb.SettledDeltas{{ItemId: "item", CompletionCursor: ^uint64(0), Ranges: []*historypb.CursorRange{{First: 4, Last: 5}}}},
+		Removed:     []*historypb.CursorRange{{First: 6, Last: 7}},
+	}
+	backend := &delegatedBackend{
+		testing: t,
+		summary: &historypb.SessionSummary{SessionId: testSessionID, CommittedCursor: ^uint64(0), FoldedThrough: 12},
+		readEvents: func(*historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error) {
+			return eventResponse, nil
+		},
+	}
+	executor := newDelegatedExecutorForGroup(t, backend, contract.GroupHistory)
+	// History reads have no dependency on the Session Dispatcher.
+	executor.delegated.Dispatcher = nil
+	const maxCursor = "18446744073709551615"
+
+	summaryRequest := requestFor(contract.ActionGetSessionSummary, map[string]any{"session_id": testSessionID})
+	summaryRequest.Action.Group = contract.GroupHistory
+	summary, err := executor.attempt(t.Context(), summaryRequest)
+	if err != nil || summary.State != store.ExecutionSucceeded || !proto.Equal(backend.gotSummary,
+		&historypb.GetSessionSummaryRequest{SessionId: testSessionID}) {
+		t.Fatalf("summary outcome=%+v error=%v request=%v", summary, err, backend.gotSummary)
+	}
+	var gotSummary historypb.SessionSummary
+	if err := protojson.Unmarshal(summary.Result, &gotSummary); err != nil || !proto.Equal(&gotSummary, backend.summary) {
+		t.Fatalf("summary result = %s, parsed = %v, err = %v", summary.Result, &gotSummary, err)
+	}
+
+	eventsRequest := requestFor(contract.ActionReadSessionEvents, map[string]any{
+		"session_id": testSessionID, "after_cursor": maxCursor, "limit": 1000,
+	})
+	eventsRequest.Action.Group = contract.GroupHistory
+	events, err := executor.attempt(t.Context(), eventsRequest)
+	wantRequest := &historypb.ReadSessionEventsRequest{SessionId: testSessionID, AfterCursor: ^uint64(0), Limit: 1000}
+	if err != nil || events.State != store.ExecutionSucceeded || !proto.Equal(backend.gotReadEvents, wantRequest) {
+		t.Fatalf("events outcome=%+v error=%v request=%v, want %v", events, err, backend.gotReadEvents, wantRequest)
+	}
+	var gotEvents historypb.ReadSessionEventsResponse
+	if err := protojson.Unmarshal(events.Result, &gotEvents); err != nil || !proto.Equal(&gotEvents, eventResponse) {
+		t.Fatalf("events result = %s, parsed = %v, err = %v", events.Result, &gotEvents, err)
+	}
+}
+
+func TestHistoryReadErrorsStaySafeAndNeverBecomeUnknownOutcomes(t *testing.T) {
+	for _, test := range []struct {
+		code codes.Code
+		kind action_servicepb.ExecutionErrorKind
+	}{
+		{codes.NotFound, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND},
+		{codes.PermissionDenied, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_BACKEND_REFUSED},
+		{codes.Unauthenticated, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_BACKEND_REFUSED},
+		{codes.InvalidArgument, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS},
+		{codes.OutOfRange, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS},
+		{codes.Unavailable, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE},
+	} {
+		t.Run(test.code.String(), func(t *testing.T) {
+			backend := &delegatedBackend{testing: t, readEvents: func(*historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error) {
+				return nil, status.Error(test.code, "private History backend detail")
+			}}
+			executor := newDelegatedExecutorForGroup(t, backend, contract.GroupHistory)
+			request := requestFor(contract.ActionReadSessionEvents, map[string]any{
+				"session_id": testSessionID, "after_cursor": "0", "limit": 1,
+			})
+			request.Action.Group = contract.GroupHistory
+			outcome, err := executor.attempt(t.Context(), request)
+			if err != nil || outcome.State != store.ExecutionFailed || outcome.Error == nil || outcome.Error.GetKind() != test.kind ||
+				strings.Contains(outcome.Error.GetMessage(), "private History backend detail") {
+				t.Fatalf("outcome=%+v error=%v; want safe read failure kind %s", outcome, err, test.kind)
+			}
+		})
+	}
+}
+
+func TestHistoryServiceProfileUsesItsIndependentServiceIdentityWithoutDispatcher(t *testing.T) {
+	backend := &delegatedBackend{testing: t, direct: true, summary: &historypb.SessionSummary{SessionId: testSessionID, FoldedThrough: 3}}
+	executor := newServiceProfileExecutor(t, contract.GroupHistory, backend, nil)
+	executor.service.Dispatcher = nil
+	request := requestFor(contract.ActionGetSessionSummary, map[string]any{"session_id": testSessionID})
+	request.Action.Group = contract.GroupHistory
+	request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService}
+	outcome, err := executor.attempt(t.Context(), request)
+	if err != nil || outcome.State != store.ExecutionSucceeded ||
+		!proto.Equal(backend.gotSummary, &historypb.GetSessionSummaryRequest{SessionId: testSessionID}) {
+		t.Fatalf("service-profile outcome=%+v error=%v History request=%v", outcome, err, backend.gotSummary)
+	}
+	var got historypb.SessionSummary
+	if err := protojson.Unmarshal(outcome.Result, &got); err != nil || !proto.Equal(&got, backend.summary) {
+		t.Fatalf("service-profile result=%s parsed=%v error=%v", outcome.Result, &got, err)
+	}
+}
+
+func TestHistoryReadRejectsCursorOutsideUint64Range(t *testing.T) {
+	backend := &delegatedBackend{testing: t}
+	executor := newDelegatedExecutorForGroup(t, backend, contract.GroupHistory)
+	request := requestFor(contract.ActionReadSessionEvents, map[string]any{
+		"session_id": testSessionID, "after_cursor": "18446744073709551616", "limit": 1,
+	})
+	request.Action.Group = contract.GroupHistory
+	outcome, err := executor.attempt(t.Context(), request)
+	if err != nil || outcome.State != store.ExecutionFailed ||
+		outcome.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS || backend.gotReadEvents != nil {
+		t.Fatalf("overflow cursor outcome=%+v error=%v request=%v", outcome, err, backend.gotReadEvents)
 	}
 }
 

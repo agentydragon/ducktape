@@ -47,6 +47,7 @@ def _settings_source() -> dict[str, object]:
     [
         ("environments", "list", {"environment_service": SANDBOX_CONTROLLER_URI}),
         ("sessions", "read_turns", {"session_service_history": HISTORY_SERVICE_URI}),
+        ("history", "get_session_summary", {"session_service_history": HISTORY_SERVICE_URI}),
         (
             "sessions",
             "observe_input",
