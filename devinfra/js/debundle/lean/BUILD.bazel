@@ -2232,6 +2232,13 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_runtime_web_mutation_observer",
+    srcs = ["EsmSplit/CoreJS/Runtime/Web/MutationObserver.lean"],
+    module_system = True,
+    deps = [":corejs_value"],
+)
+
+lean_library(
     name = "corejs_runtime_web_text_nodes",
     srcs = ["EsmSplit/CoreJS/Runtime/Web/TextNodes.lean"],
     module_system = True,
