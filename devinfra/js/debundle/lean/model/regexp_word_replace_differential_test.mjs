@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 
 const modifier = /\bCtrlOrCmd\b/gi;
+const characterClass = new RegExp(String.raw`[a|_\[\]]`, "g");
+const replacedClass = "🙂a|b_[Q]".replace(characterClass, "-");
+assert.equal(replacedClass, "🙂--b--Q-");
 const node = [
+  replacedClass,
+  String(characterClass.lastIndex),
   "ctrlorcmd+CtrlOrCmd+CtrlOrCmd_+xCtrlOrCmd".replace(modifier, "Ctrl"),
   String(modifier.lastIndex),
   "return ENTER".replace(/\b(Enter|Return)\b/i, "Enter"),
