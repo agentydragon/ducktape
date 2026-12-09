@@ -2,9 +2,8 @@ module
 
 
 @[expose] public section
-/-! Browser-page observations available to the linked checker. Each reached lookup
-needs its own world premise. A listed name can be absent in another browser or realm.
-The lists describe bindings and data-valued method references, never call results. -/
+/-! Names recognized by browser-page lowering. A reached lookup still depends
+on the loaded world, where a listed name may be absent. -/
 
 namespace CoreJS.BrowserGlobals
 

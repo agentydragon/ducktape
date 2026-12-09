@@ -78,16 +78,6 @@ def read (j : Lean.Json) : Except String HostProfile := do
     return .browserPage
   throw "unsupported host contract (expected browser-page)"
 
-def bindingType (profile : HostProfile) (name : String) : Option String := do
-  guard (profile == .browserPage)
-  if BrowserGlobals.aliases.contains name || BrowserGlobals.objects.contains name then
-    return "object"
-  if BrowserGlobals.functions.contains name then
-    return "function"
-  if BrowserGlobals.shims.contains name then
-    return "undefined"
-  none
-
 def opaqueBinding (profile : HostProfile) (name : String) : Bool :=
   profile == .browserPage &&
     (BrowserGlobals.opaqueBindings.contains name || BrowserGlobals.shims.contains name)
@@ -107,6 +97,12 @@ def observesAmbient (profile : HostProfile) (name : String) : Bool :=
   | .openWorldReferences => !["undefined", "Infinity", "NaN"].contains name
   | .nodeRecording => name == "Symbol"
   | _ => false
+
+/-- Lower the ambient identifier's `typeof` to a world observation.
+The browser catalog selects this form and the world supplies the result. -/
+def observesGlobalTypeof (profile : HostProfile) (name : String) : Bool :=
+  profile.observesAmbient name ||
+    (profile == .browserPage && (profile.recognizesBinding name || BrowserGlobals.shims.contains name))
 
 /-- A reference to the ambient binding `name` lowers as a read from the world. -/
 def readsBinding (profile : HostProfile) (name : String) : Bool :=
