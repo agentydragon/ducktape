@@ -214,6 +214,11 @@ inductive Prim where
   | dynamicImport (target : String)
   | mapValues
   | mapIteratorNext
+  /-- Allocate an intrinsic Promise before invoking its executor. -/
+  | allocatePromise
+  | isPromise
+  /-- Settle a pending Promise once. Object-valued resolutions require thenable semantics. -/
+  | settlePromise (reject : Bool)
   /-- A literal request the loader model cannot continue. With no `importer`, a native browser's
   empty import map guarantees rejection independently of the referrer. Both cases stop modeling
   at the call, before promise resolution or reactions. -/

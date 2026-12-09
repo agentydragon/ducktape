@@ -352,6 +352,30 @@ private theorem reachFrame_stringSplit {r R cells A} (away : Away r R A) (call :
       · exact receiverSafe
       · exact limitSafe
 
+private theorem pendingPromiseObject_edges {A : HeapNode → Prop} (root : A (.obj promiseProto)) :
+    ∀ node ∈ pendingPromiseObject.nodes, A node := by
+  intro node h
+  simp [pendingPromiseObject, Obj.nodes, PromiseSlot.nodes] at h
+  subst node
+  exact root
+
+private theorem promiseSettlement_edges {A : HeapNode → Prop} {o : Obj} {v : Val}
+    (hv : SafeVal A v) (reject : Bool) :
+    ∀ node ∈ ({o with promise := some (if reject then .rejected v else .fulfilled v)}).nodes,
+      node ∈ o.nodes ∨ A node := by
+  intro node h
+  cases reject <;>
+    simp only [Bool.false_eq_true, ite_false, ite_true, Obj.nodes, Obj.internalNodes, List.mem_append,
+      Option.toList_some, List.flatMap_cons, List.flatMap_nil, List.append_nil, PromiseSlot.nodes] at h
+  all_goals
+    simp only [Obj.nodes, Obj.internalNodes, List.mem_append]
+    rcases h with props | (((map | value) | cursor) | proxy)
+    · exact Or.inl (Or.inl props)
+    · exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inl map))))
+    · exact Or.inr (hv _ value)
+    · exact Or.inl (Or.inr (Or.inl (Or.inr cursor)))
+    · exact Or.inl (Or.inr (Or.inr proxy))
+
 private theorem reachFrame_iteratorResult {r R cells A}
     (root : A (.obj objectProto)) (objects : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (value : Val) (done : Bool) (safe : SafeVal A value) :
@@ -523,13 +547,51 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
   | unresolvedImport _ _ => exact reachFrame_unknown r R cells A _ _
   | mapValues => exact reachFrame_mapValues away (intrinsic _) objects _ (safe_arg safe 0)
   | mapIteratorNext => exact reachFrame_mapIteratorNext away root objects _ (safe_arg safe 0)
+  | allocatePromise =>
+    exact (reachFrame_alloc _ (pendingPromiseObject_edges promiseRoot) objects).bind fun a ha =>
+      reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
+  | isPromise =>
+    have hp := safe_arg safe 0
+    simp only [prim]
+    split
+    · rename_i promise h
+      rw [h] at hp
+      apply (reachFrame_getObj away (safeVal_obj.1 hp)).bind
+      intro obj _
+      exact reachFrame_pure r R cells A (Val.bool obj.promise.isSome) (by simp [SafeVal, Val.nodes])
+    · exact reachFrame_unknown r R cells A _ _
+    · exact reachFrame_pure r R cells A (Val.bool false) (by simp [SafeVal, Val.nodes])
+  | settlePromise reject =>
+    have hp := safe_arg safe 0
+    have hv := safe_arg safe 1
+    simp only [prim]
+    split
+    · rename_i promise h
+      rw [h] at hp
+      have address := safeVal_obj.1 hp
+      apply (reachFrame_getObj away address).bind
+      intro obj _
+      split
+      · cases reject
+        · simp only [Bool.false_eq_true, ↓reduceIte]
+          generalize resolution : args.getD 1 .undef = value at hv ⊢
+          cases value <;> first
+            | exact reachFrame_unknown r R cells A _ _
+            | exact (reachFrame_modifyObj away promise address _
+                (fun o => promiseSettlement_edges (o := o) hv false)
+                (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl, rfl, rfl⟩)).bind
+                fun _ _ => reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
+        · simp only [↓reduceIte]
+          exact (reachFrame_modifyObj away promise address _
+            (fun o => promiseSettlement_edges (o := o) hv true)
+            (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl, rfl, rfl⟩)).bind
+            fun _ _ => reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
+      · exact reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
+      · exact reachFrame_unknown r R cells A _ _
+    · exact reachFrame_unknown r R cells A _ _
   | dynamicImport target =>
     apply
-      (reachFrame_alloc _ (by
-        intro node h
-        simp [Obj.nodes, PromiseSlot.nodes] at h
-        subst node
-        exact promiseRoot) objects).bind
+      (reachFrame_alloc _ (pendingPromiseObject_edges promiseRoot) objects).bind
     intro a ha
     exact
       (reachFrame_requestImport r R cells A target).bind fun _ _ =>
