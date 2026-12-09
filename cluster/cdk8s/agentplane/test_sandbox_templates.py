@@ -13,6 +13,7 @@ from cdk8s_plus_34 import ConfigMap, k8s
 from more_itertools import one
 
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_PORT
+from agentplane.egress.sidecar_config import POSTGRES_LISTEN_PORT
 from agentplane.env.config import CONFIG_FILE, LAUNCH_FILE, CodexReadiness, EnvironmentVariables
 from agentplane.net.peertls.config import LLM_INGRESS_URI
 from cluster.cdk8s.agentplane import llm_ingress, sandbox_pod, staging
@@ -273,8 +274,8 @@ def test_runner_clients_use_loopback_and_the_launcher_relay_accepts_guest_connec
     launcher_settings = config_map_yaml(staging_manifests, "launcher-relay-egress-sidecar", "settings.yaml")
     assert runner_settings["listen_address"] == "127.0.0.1:3128"
     assert launcher_settings["listen_address"] == "0.0.0.0:3128"
-    assert "postgres_listen_address" not in runner_settings
-    assert "postgres_listen_address" not in launcher_settings
+    assert runner_settings["postgres_listen_address"] == f"127.0.0.1:{POSTGRES_LISTEN_PORT}"
+    assert launcher_settings["postgres_listen_address"] == f"0.0.0.0:{POSTGRES_LISTEN_PORT}"
     assert runner_settings["proxy"]["transport"]["mode"] == "tls"
     assert runner_settings["proxy"]["transport"]["auth"]["mode"] == "spiffe"
     listener = runner_settings["platform_routes"]["listen_address"]

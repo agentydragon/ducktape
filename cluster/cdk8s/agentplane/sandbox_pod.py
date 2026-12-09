@@ -167,7 +167,11 @@ def add_sidecar_settings(
             address=egress.proxy(env.namespace).authority,
             transport=proxy_transport,
         ),
-        postgres_listen_address=postgres_listen_address,
+        postgres_listen_address=(
+            postgres_listen_address
+            if postgres_listen_address is not None
+            else _postgres_listener_address(listen_address)
+        ),
         readiness_listen_address=sidecar_config.READINESS_LISTEN_ADDRESS,
         platform_routes=platform_routes,
         workload_routes=dict(workload_routes) if workload_routes is not None else {},
@@ -181,6 +185,16 @@ def add_sidecar_settings(
         content=yaml_config(settings, exclude_none=True),
         path=_SIDECAR_SETTINGS_PATH,
     )
+
+
+def _postgres_listener_address(http_proxy_address: str | None) -> str:
+    """Use loopback for a Pod workload and the existing relay bind host for VM guests."""
+    if http_proxy_address is None:
+        return sidecar_config.POSTGRES_LISTEN_ADDRESS
+    host, separator, _port = http_proxy_address.rpartition(":")
+    if not separator or not host:
+        raise ValueError(f"HTTP proxy listen address must end in a port: {http_proxy_address!r}")
+    return f"{host}:{sidecar_config.POSTGRES_LISTEN_PORT}"
 
 
 def _egress_sidecar(

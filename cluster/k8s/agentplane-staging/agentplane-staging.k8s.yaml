@@ -2697,6 +2697,12 @@ data:
     feature_gates:
       git_smart_http: true
       github_api: true
+    postgres:
+      cancel_capacity: 2000
+      cancel_timeout_seconds: 10
+      cancel_reconnect_min_seconds: 1
+      cancel_reconnect_max_seconds: 30
+      setup_timeout_seconds: 30
     github_author_timeout_seconds: 5
     forward:
       listen_address: 0.0.0.0:8888
@@ -6592,6 +6598,7 @@ data:
             mode: tls_connect
             server_uri: spiffe://agentplane/sandbox-controller
     listen_address: 127.0.0.1:3128
+    postgres_listen_address: 127.0.0.1:15432
     readiness_listen_address: 0.0.0.0:3129
 immutable: false
 ---
@@ -7017,6 +7024,7 @@ data:
             mode: tls_connect
             server_uri: spiffe://agentplane/sandbox-controller
     listen_address: 0.0.0.0:3128
+    postgres_listen_address: 0.0.0.0:15432
     readiness_listen_address: 0.0.0.0:3129
 immutable: false
 ---
@@ -7466,6 +7474,7 @@ data:
             mode: tls_connect
             server_uri: spiffe://agentplane/sandbox-controller
     listen_address: "[::]:3128"
+    postgres_listen_address: "[::]:15432"
     readiness_listen_address: 0.0.0.0:3129
 immutable: false
 ---
@@ -7479,7 +7488,8 @@ data:
     {
       "relay_port": 3128,
       "platform_route_ports": [
-        3130
+        3130,
+        15432
       ]
     }
 immutable: false
@@ -11715,6 +11725,7 @@ data:
             mode: tls_connect
             server_uri: spiffe://agentplane/sandbox-controller
     listen_address: 127.0.0.1:3128
+    postgres_listen_address: 127.0.0.1:15432
     readiness_listen_address: 0.0.0.0:3129
 immutable: false
 ---
@@ -12545,6 +12556,7 @@ data:
             mode: tls_connect
             server_uri: spiffe://agentplane/egress-proxy
     listen_address: 127.0.0.1:3128
+    postgres_listen_address: 127.0.0.1:15432
     readiness_listen_address: 0.0.0.0:3129
 immutable: false
 ---

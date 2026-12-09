@@ -55,7 +55,7 @@ from trust_manager_crds.io.cert_manager.trust import (
     BundleSpecTargetNamespaceSelectorMatchExpressions,
 )
 
-from agentplane.egress.settings import APIServer, Settings
+from agentplane.egress.settings import APIServer, PostgresSettings, Settings
 from agentplane.net.peertls.config import APP_URI, EGRESS_PROXY_URI, POLICY_CONTROLLER_URI, PolicyServicePeer
 from cluster.cdk8s import cilium, node_scheduling, public_web_pki
 from cluster.cdk8s.agentplane import (
@@ -615,6 +615,13 @@ class Egress(Construct):
         )
 
         settings = Settings(
+            postgres=PostgresSettings(
+                cancel_capacity=2000,
+                cancel_timeout_seconds=10,
+                cancel_reconnect_min_seconds=1,
+                cancel_reconnect_max_seconds=30,
+                setup_timeout_seconds=30,
+            ),
             feature_gates=env.egress.feature_gates,
             github_author_timeout_seconds=env.egress.github_author_timeout_seconds,
             idle_timeout_seconds=IDLE_TIMEOUT_SECONDS,

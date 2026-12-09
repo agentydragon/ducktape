@@ -13,6 +13,7 @@ from cdk8s_plus_34 import ConfigMap
 from more_itertools import one
 
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_PORT
+from agentplane.egress.sidecar_config import POSTGRES_LISTEN_PORT
 from agentplane.net.peertls.config import SESSION_DISPATCHER_URI
 from cluster.cdk8s.agentplane import environment_firecracker, runner_gateway, staging
 from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
@@ -83,13 +84,13 @@ def test_firecracker_native_grpc_urls_use_the_guest_relay_gateway(
     proxy = urlsplit(harness["HTTP_PROXY"])
     assert proxy.hostname == environment_firecracker.GATEWAY
     assert relay_settings["listen_address"] == f"[::]:{proxy.port}"
-    assert "postgres_listen_address" not in relay_settings
+    assert relay_settings["postgres_listen_address"] == f"[::]:{POSTGRES_LISTEN_PORT}"
     platform = relay_settings["platform_routes"]
     assert {"environments", "history"} <= platform["routes"].keys()
     assert "/agentplane.llm_ingress.v1.ModelConfigService/" in platform["routes"]["model-config"]["service_prefixes"]
     listener = urlsplit(f"//{platform['listen_address']}")
     assert (listener.hostname, listener.port) == ("0.0.0.0", PLATFORM_ROUTES_PORT)
-    assert json.loads(launcher.data["config.json"])["platform_route_ports"] == [listener.port]
+    assert json.loads(launcher.data["config.json"])["platform_route_ports"] == [listener.port, POSTGRES_LISTEN_PORT]
     for url in (
         harness["AGENTPLANE_EGRESS_GRPC_URL"],
         harness["AGENTPLANE_HISTORY_URL"],
