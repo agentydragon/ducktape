@@ -86,8 +86,9 @@ export function formatResetCreditSummary(
     .sort((a, b) => a.getTime() - b.getTime());
   if (known.length) {
     const shown = details ? known : known.slice(0, 1);
+    const complete = !expiryLookupFailed && known.length === count;
     parts.push(
-      `${details ? "known expiries" : "next known expiry"} ${shown.map((date) => formatDeadline(date, now, details)).join(", ")}`
+      `${details ? "known expiries" : complete ? "next expiry" : "next known expiry"} ${shown.map((date) => formatDeadline(date, now, details)).join(", ")}`
     );
   }
   if (expiryLookupFailed) parts.push("expiry lookup failed");

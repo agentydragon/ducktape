@@ -414,12 +414,13 @@ private theorem reachFrame_constructRegExp {r R cells A} (regexpRoot : A (.obj r
   · simpa [regexpObject, Obj.nodes, Property.nodes, Val.nodes] using regexpRoot
 
 private theorem reachFrame_guardCollectionInput {r R cells A α} (away : Away r R A)
+    {P : α → Prop}
     {kind method iterable} (root : A (.obj (collectionProto kind))) {empty : α} {read : M W α}
-    (framed : ReachFrame G r R cells A (fun _ => True) read) :
-    ReachFrame G r R cells A (fun _ => True) (guardCollectionInput kind method iterable empty read) := by
+    (emptySafe : P empty) (framed : ReachFrame G r R cells A P read) :
+    ReachFrame G r R cells A P (guardCollectionInput kind method iterable empty read) := by
   unfold guardCollectionInput
   split
-  · exact reachFrame_pure r R cells A _ trivial
+  · exact reachFrame_pure r R cells A _ emptySafe
   · apply (reachFrame_getObj away root).bind
     intro prototype _
     split <;> dsimp only <;> try exact reachFrame_unknown r R cells A _ _
@@ -433,7 +434,7 @@ private theorem reachFrame_constructPrimitiveSet {r R cells A} (away : Away r R 
     ReachFrame G r R cells A (SafeVal A) (constructPrimitiveSet iterable : M W Val) := by
   unfold constructPrimitiveSet
   refine ReachFrame.bind (P := fun _ => True) ?_ fun entries _ => ?_
-  · apply reachFrame_guardCollectionInput away setRoot
+  · apply reachFrame_guardCollectionInput away setRoot trivial
     exact (reachFrame_readDenseArray away iteratorRoot _ _ _ iterable safe).bind fun _ _ =>
       reachFrame_pure r R cells A _ trivial
   · refine (allocate _ (by simpa [collectionObject, Obj.nodes] using setRoot)).bind ?_
@@ -442,13 +443,30 @@ private theorem reachFrame_constructPrimitiveSet {r R cells A} (away : Away r R 
 
 private theorem reachFrame_readPrimitiveMapPair {r R cells A} (away : Away r R A)
     (root : A (.obj arrayIteratorProto)) (entry : Val) (safe : SafeVal A entry) :
-    ReachFrame G r R cells A (fun _ => True) (readPrimitiveMapPair entry : M W (Primitive × Primitive)) := by
+    ReachFrame G r R cells A (fun pair => SafeVal A pair.2)
+      (readPrimitiveMapPair entry : M W (Primitive × Val)) := by
   unfold readPrimitiveMapPair
-  apply (reachFrame_readDenseArray away root _ _ _ entry safe).bind
-  intro values _
-  split <;> first
-  | exact reachFrame_pure r R cells A _ trivial
-  | exact reachFrame_unknown r R cells A _ _
+  apply (reachFrame_readDenseArrayWith_result away root _ _ _
+    (fun value accessible => reachFrame_pure r R cells A value accessible) entry safe).bind
+  intro values hs
+  split
+  · rename_i eq key value
+    split
+    · exact reachFrame_pure r R cells A _ (hs value (by simp_all))
+    · exact reachFrame_unknown r R cells A _ _
+  · exact reachFrame_unknown r R cells A _ _
+
+private theorem mapEntries_fold_safe {A : HeapNode → Prop} (entries accumulated : List (Primitive × Val))
+    (entrySafe : ∀ entry ∈ entries, SafeVal A entry.2)
+    (accumulatedSafe : ∀ entry ∈ accumulated, SafeVal A entry.2) :
+    ∀ entry ∈ entries.foldl (fun map (key, value) => insertMapEntry key value map) accumulated,
+      SafeVal A entry.2 := by
+  induction entries generalizing accumulated with
+  | nil => exact accumulatedSafe
+  | cons pair rest ih =>
+    rcases pair with ⟨key, value⟩
+    exact ih _ (fun entry mem => entrySafe entry (List.mem_cons_of_mem _ mem))
+      (insertMapEntry_safe key value (entrySafe (key, value) (by simp)) accumulated accumulatedSafe)
 
 private theorem reachFrame_constructPrimitiveMap {r R cells A} (away : Away r R A)
     (mapRoot : A (.obj (collectionProto .map))) (iteratorRoot : A (.obj arrayIteratorProto))
@@ -456,13 +474,19 @@ private theorem reachFrame_constructPrimitiveMap {r R cells A} (away : Away r R 
       ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
     (iterable : Val) (safe : SafeVal A iterable) :
     ReachFrame G r R cells A (SafeVal A) (constructPrimitiveMap iterable : M W Val) := by
-  unfold constructPrimitiveMap
-  refine ReachFrame.bind (P := fun _ => True) ?_ fun entries _ => ?_
+  unfold constructPrimitiveMap primitiveMapEntries
+  refine ReachFrame.bind (P := fun entries => ∀ entry ∈ entries, SafeVal A entry.2) ?_ fun entries hs => ?_
   · apply reachFrame_guardCollectionInput away mapRoot
-    exact (reachFrame_readDenseArrayWith away iteratorRoot _ _ _
-        (reachFrame_readPrimitiveMapPair away iteratorRoot) iterable safe).bind fun _ _ =>
-      reachFrame_pure r R cells A _ trivial
-  · refine (allocate _ (by simpa [collectionObject, Obj.nodes] using mapRoot)).bind ?_
+    · simp
+    · exact (reachFrame_readDenseArrayWith_result away iteratorRoot _ _ _
+        (reachFrame_readPrimitiveMapPair away iteratorRoot) iterable safe).bind fun pairs accessible =>
+      reachFrame_pure r R cells A _ (mapEntries_fold_safe pairs [] accessible (by simp))
+  · refine (allocate _ ?_).bind ?_
+    · intro node member
+      simp [collectionObject, Obj.nodes, List.mem_flatMap] at member
+      rcases member with rfl | ⟨key, value, mem, edge⟩
+      · exact mapRoot
+      · exact hs (key, value) mem node edge
     intro address found
     exact reachFrame_pure r R cells A _ (safeVal_obj.2 found)
 
@@ -474,7 +498,7 @@ private theorem reachFrame_constructEmptyWeakMap {r R cells A} (away : Away r R 
     ReachFrame G r R cells A (SafeVal A) (constructEmptyWeakMap iterable : M W Val) := by
   unfold constructEmptyWeakMap
   refine ReachFrame.bind (P := fun _ => True) ?_ fun _ _ => ?_
-  · apply reachFrame_guardCollectionInput away root
+  · apply reachFrame_guardCollectionInput away root trivial
     exact (reachFrame_readDenseArray away iteratorRoot _ _ _ iterable safe).bind fun _ _ =>
       reachFrame_pure r R cells A _ trivial
   · refine (allocate _ (by simpa [collectionObject, Obj.nodes] using root)).bind ?_
@@ -536,10 +560,9 @@ theorem reachFrame_constructHost {r R cells A} (away : Away r R A)
   · split
     · refine (allocate _ fun node h => ?_).bind fun a ha =>
         reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
-      simp only [collectionObject, Obj.nodes, Option.toList_some, List.map_cons, List.map_nil,
-        List.flatMap_nil, Option.toList_none, List.append_nil, List.mem_singleton] at h
-      subst h
-      exact collectionRoot _
+      simp only [collectionObject, Obj.nodes, Obj.internalNodes, Option.toList_some, List.map_cons, List.map_nil,
+        List.flatMap_nil, Option.toList_none, List.append_nil] at h
+      split at h <;> simp at h <;> subst node <;> exact collectionRoot _
     · exact hother
   · split
     · exact reachFrame_constructPrimitiveSet away (collectionRoot .set) iteratorRoot allocate _

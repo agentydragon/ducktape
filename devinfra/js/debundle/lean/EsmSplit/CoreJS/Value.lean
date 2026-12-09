@@ -254,8 +254,8 @@ structure Obj where
   promise : Option PromiseSlot := none
   /-- Present only on Sets. These entries contain no references to the heap. -/
   setData : Option (List Primitive) := none
-  /-- Present on Maps with key and value primitives. -/
-  mapData : Option (List (Primitive × Primitive)) := none
+  /-- Present on Maps with represented primitive keys and modeled values. -/
+  mapData : Option (List (Primitive × Val)) := none
   /-- Once enumerated, record changes to the prototype, own keys or their enumerability. -/
   forInRevision : Option Nat := none
   /-- Revisions attached to a private `for-in` key table, in prototype-chain order. -/
@@ -1488,7 +1488,7 @@ def setSize (receiver : Val) : M W Val := do
   let entries ← readPrimitiveSet receiver
   pure (.num (Float.ofNat entries.length))
 
-def readPrimitiveMap : Val → M W (List (Primitive × Primitive))
+def readMap : Val → M W (List (Primitive × Val))
   | .obj address => do
     let some entries := (← getObj address).mapData | throwErr .type "incompatible Map receiver"
     pure entries
@@ -1496,19 +1496,19 @@ def readPrimitiveMap : Val → M W (List (Primitive × Primitive))
   | _ => throwErr .type "incompatible Map receiver"
 
 def mapHas (receiver key : Val) : M W Val := do
-  let entries ← readPrimitiveMap receiver
+  let entries ← readMap receiver
   let some key := key.primitive? | unknown "Map.has requires a represented primitive key"
   pure (.bool (entries.any (fun entry => key.sameValueZero entry.1)))
 
 def mapGet (receiver key : Val) : M W Val := do
-  let entries ← readPrimitiveMap receiver
+  let entries ← readMap receiver
   let some key := key.primitive? | unknown "Map.get requires a represented primitive key"
   return match entries.find? (fun entry => key.sameValueZero entry.1) with
-    | some (_, value) => value.val
+    | some (_, value) => value
     | none => .undef
 
 /-- Map insertion replaces the value of an existing SameValueZero key in place. -/
-def insertMapEntry (key value : Primitive) : List (Primitive × Primitive) → List (Primitive × Primitive)
+def insertMapEntry (key : Primitive) (value : α) : List (Primitive × α) → List (Primitive × α)
   | [] => [(canonicalCollectionKey key, value)]
   | (oldKey, oldValue) :: rest =>
     if key.sameValueZero oldKey then (oldKey, value) :: rest
@@ -1517,12 +1517,12 @@ def insertMapEntry (key value : Primitive) : List (Primitive × Primitive) → L
 def mapSet (receiver key value : Val) : M W Val :=
   match receiver with
   | .obj address => do
-    let entries ← readPrimitiveMap (.obj address)
-    match key.primitive?, value.primitive? with
-    | some k, some v =>
-      writeObj address fun o => {o with mapData := some (insertMapEntry k v entries)}
+    let entries ← readMap (.obj address)
+    match key.primitive? with
+    | some k =>
+      writeObj address fun o => {o with mapData := some (insertMapEntry k value entries)}
       pure (.obj address)
-    | _, _ => unknown "Map.set requires represented primitive keys and values"
+    | none => unknown "Map.set requires a represented primitive key"
   | .host name => unknown s!"cannot determine the Map brand of host value {name}"
   | _ => throwErr .type "incompatible Map receiver"
 
@@ -2056,13 +2056,15 @@ def constructPrimitiveSet (iterable : Val) : M W Val := do
   let entries ← primitiveSetEntries iterable
   .obj <$> alloc { collectionObject .set with setData := some entries }
 
-def readPrimitiveMapPair (entry : Val) : M W (Primitive × Primitive) := do
-  let pair ← readDenseArray Val.primitive? 2 "Map entries require dense primitive pairs" entry
+def readPrimitiveMapPair (entry : Val) : M W (Primitive × Val) := do
+  let pair ← readDenseArrayWith pure 2 "Map entries require dense pairs" entry
   match pair with
-  | [key, value] => pure (key, value)
+  | [key, value] =>
+    let some primitive := Val.primitive? key | unknown "Map entries require primitive keys"
+    pure (primitive, value)
   | _ => unknown "Map entry is not a pair"
 
-def primitiveMapEntries (iterable : Val) : M W (List (Primitive × Primitive)) :=
+def primitiveMapEntries (iterable : Val) : M W (List (Primitive × Val)) :=
   guardCollectionInput .map "set" iterable [] do
     let entries ← readDenseArrayWith readPrimitiveMapPair 4096
       "Map requires a small dense array of pair entries" iterable

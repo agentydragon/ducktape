@@ -416,11 +416,11 @@ theorem reachFrame_checkArrayIteratorNext {r R cells A} (away : Away r R A)
     | exact reachFrame_pure r R cells A () trivial
     | exact reachFrame_unknown r R cells A _ _
 
-theorem reachFrame_readDenseArrayWith {r R cells A α} (away : Away r R A)
+theorem reachFrame_readDenseArrayWith_result {r R cells A α} (away : Away r R A) {P : α → Prop}
     (root : A (.obj arrayIteratorProto)) (read : Val → M W α) (bound : Nat) (why : String)
-    (framed : ∀ item, SafeVal A item → ReachFrame G r R cells A (fun _ => True) (read item))
+    (framed : ∀ item, SafeVal A item → ReachFrame G r R cells A P (read item))
     (v : Val) (safe : SafeVal A v) :
-    ReachFrame G r R cells A (fun _ => True) (readDenseArrayWith read bound why v) := by
+    ReachFrame G r R cells A (fun values => ∀ value ∈ values, P value) (readDenseArrayWith read bound why v) := by
   cases v <;> simp only [readDenseArrayWith] <;>
     try exact reachFrame_unknown r R cells A _ _
   case obj address =>
@@ -434,11 +434,6 @@ theorem reachFrame_readDenseArrayWith {r R cells A α} (away : Away r R A)
       intro obj ownSafe
       apply (reachFrame_lift (P := fun _ => True) _ (fun _ _ => trivial)).bind
       intro indices _
-      have weaken {m : M W (List α)}
-          (h : ReachFrame G r R cells A (fun values => ∀ value ∈ values, True) m) :
-          ReachFrame G r R cells A (fun _ => True) m := by
-        simpa only [implies_true, forall_const] using h
-      apply weaken
       apply ReachFrame.mapM
       intro index _
       cases found : obj.props.lookup (.str (toString index)) with
@@ -451,6 +446,14 @@ theorem reachFrame_readDenseArrayWith {r R cells A α} (away : Away r R A)
           exact ownSafe node (ownProperty_nodes found (by simpa [Property.nodes] using edge))
         | accessor | named => exact reachFrame_unknown r R cells A _ _
     · exact reachFrame_unknown r R cells A _ _
+
+theorem reachFrame_readDenseArrayWith {r R cells A α} (away : Away r R A)
+    (root : A (.obj arrayIteratorProto)) (read : Val → M W α) (bound : Nat) (why : String)
+    (framed : ∀ item, SafeVal A item → ReachFrame G r R cells A (fun _ => True) (read item))
+    (v : Val) (safe : SafeVal A v) :
+    ReachFrame G r R cells A (fun _ => True) (readDenseArrayWith read bound why v) := by
+  simpa only [implies_true, forall_const] using
+    reachFrame_readDenseArrayWith_result away root read bound why framed v safe
 
 theorem reachFrame_readDenseArray {r R cells A α} (away : Away r R A)
     (root : A (.obj arrayIteratorProto)) (convert : Val → Option α) (bound : Nat)
