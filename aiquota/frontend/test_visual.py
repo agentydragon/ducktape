@@ -231,7 +231,7 @@ async def test_platform_credits_with_subscription_resets(view: VisualPage) -> No
     codex = view.page.locator('.aiquota-card[aria-label="Codex quota"]')
     await expect(codex.get_by_role("heading")).to_contain_text("Codex")
     await expect(codex.locator(".aiquota-strip-resets .aiquota-strip-line")).to_contain_text(
-        "Banked resets: 3 · next known expiry"
+        "Banked resets: 3 · expiry: next known"
     )
     await expect(codex.locator(".aiquota-window")).to_have_count(2)
     openai = view.page.locator('.aiquota-card[aria-label="OpenAI API quota"]')

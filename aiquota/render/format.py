@@ -169,6 +169,8 @@ def format_reset_credit_summary(
         return "0"
     parts = [str(count)]
     known = sorted(expiries)
+    if known and not details and not expiry_lookup_failed and count > len(known):
+        return f"{count} · expiry: next known {format_deadline(known[0], now, tz)}, {count - len(known)} unknown"
     if known:
         shown = known if details else known[:1]
         complete = not expiry_lookup_failed and len(known) == count

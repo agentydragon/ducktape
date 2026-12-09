@@ -457,8 +457,8 @@ def test_platform_credits_with_subscription_resets(session: GnomeSession) -> Non
 
     codex = _ProviderPopup(session, "codex")
     resets = codex.reset
-    assert "Banked resets: 3 · next known expiry" in resets
-    assert "1 expiry unknown" in resets
+    assert "Banked resets: 3 · expiry: next known" in resets
+    assert "1 unknown" in resets
     assert "Banked resets" not in codex.details
     assert "Known expiries:" in codex.text("GetResetDetailsText")
     assert len(codex.windows) == 2
