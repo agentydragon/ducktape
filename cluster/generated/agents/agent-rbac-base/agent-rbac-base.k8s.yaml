@@ -376,7 +376,6 @@ rules:
   - apiGroups:
       - internal.linstor.linbit.com
     resources:
-      - layerdrbdresourcedefinitions
       - layerdrbdresources
       - layerdrbdvolumedefinitions
       - layerdrbdvolumes

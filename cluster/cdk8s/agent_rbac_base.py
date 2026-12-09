@@ -170,25 +170,34 @@ def _add_cluster_roles(chart: Chart) -> None:
     )
     monitoring_resources = ("prometheuses", "alertmanagers", "servicemonitors", "podmonitors", "prometheusrules")
     # LINSTOR mirrors its controller database into cluster-scoped CRDs under a single internal
-    # API group. Without these, a reader sees that a volume is Bound and that kubelet cannot find
-    # /dev/drbdN on the target node, but not why. This read set covers resource and volume
-    # registration, the DRBD layer objects that carry per-node attach and disk state,
-    # connections, storage-pool capacity and the thin-pool membership that decides device creation, so "registered on a different node"
-    # can be separated from "no room left in the thin pool" and from "layer device missing" --
-    # which a NodePublishVolume stat failure cannot answer by itself.
+    # API group. Without them a reader sees a Bound volume and a kubelet that cannot stat
+    # /dev/drbdN on the target node, but not what LINSTOR itself believes about the volume. The
+    # mirror answers placement: which node holds the resource, which storage pool backs it, the
+    # layer stack in use, the expected minor number, and the per-node satellite capacity and fail
+    # flag. That settles "registered on a different node" against "pool not registered here".
+    #
+    # It is the controller database, not the satellite answer. Measured on the live cluster,
+    # ``layerdrbdresources`` carries only ``al_stripes``, ``al_stripe_size``, ``flags``,
+    # ``layer_resource_id``, ``node_id`` and ``peer_slots``, and ``layerdrbdvolumes`` only
+    # ``layer_resource_id`` and ``vlm_nr``; no kind in the group exposes a device path,
+    # connection state or disk state. A volume the database lists but the host cannot stat is
+    # therefore only half diagnosed here, and the other half is in the satellite and CSI node
+    # logs, which the log classification in ``namespace_access`` opens.
     #
     # ``layer_resource_id`` is the only cross-reference between the layer kinds and the
-    # registrations. The table that owns it, ``layerresourceids``, also names the layer kind,
-    # the parent layer, the layer suffix, the node and the suspended flag, so without it the DRBD
-    # and storage-layer records cannot be tied back to a PVC and the read set stops short of the
-    # per-node device state a failed mount usually needs.
+    # registrations. The table that owns it, ``layerresourceids``, also names the layer kind, the
+    # parent layer, the layer suffix, the node and the suspended flag, so without it the layer
+    # records cannot be tied back to a PVC.
     #
-    # Excluded on purpose: authtokens, s3remotes, ebsremotes and linstorremotes mirror
+    # Excluded on purpose: ``layerdrbdresourcedefinitions`` carries the DRBD shared secret as an
+    # inline plaintext value on every resource definition instead of as a Secret reference, so
+    # reading it is a credential read. Nothing needed is lost: the layer stack comes from
+    # ``resourcedefinitions.layer_stack`` and the minor number from
+    # ``layerdrbdvolumedefinitions``. authtokens, s3remotes, ebsremotes and linstorremotes mirror
     # credentials; keyvaluestore and propscontainers hold arbitrary controller properties;
     # layerluksvolumes carries a Secret reference. Resource names that repeat core names (nodes,
     # resources, volumes) match per API group, so no core object becomes readable here.
     linstor_diagnostics_resources = (
-        "layerdrbdresourcedefinitions",
         "layerdrbdresources",
         "layerdrbdvolumedefinitions",
         "layerdrbdvolumes",

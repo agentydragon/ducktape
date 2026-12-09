@@ -90,18 +90,33 @@ the apiserver authorization review subresources allow `create` only to query per
 no object.
 
 The role also reads the LINSTOR/Piraeus control-plane mirror in the cluster-scoped
-`internal.linstor.linbit.com` group: resource and volume registrations, the DRBD layer objects
-carrying per-node attach and disk state, connections, storage-pool capacity and the thin-pool membership that decides device creation.
-That is what lets an agent tell "resource registered on a different node" from "no room left in
-the thin pool" from "layer device missing" when kubelet only reports a missing `/dev/drbdN`.
-Kinds that are neither secret-bearing nor needed to diagnose a volume stay out as well: `resourcegroups`, the cache, bcache and writecache layer kinds, `nodenetinterfaces`, and the scheduler and bookkeeping kinds.
-`layerresourceids` is included because `layer_resource_id` is the only cross-reference from the layer records back to a registration; that kind also names the layer kind, parent, suffix and suspended flag, which is how a reader walks a PVC down to its DRBD device.
-Credential-bearing kinds in that group (`authtokens`, `s3remotes`, `ebsremotes`, `linstorremotes`)
-stay excluded, as do `keyvaluestore`, `propscontainers` and `layerluksvolumes`, which carry
-arbitrary controller properties and Secret references.
-Static agent identities on the shared binding receive it directly. Managed public-coder,
-finance-agent, and Haku sandboxes select it through their presets. The generator is the
-resource-list source of truth.
+`internal.linstor.linbit.com` group: resource and volume registrations, the layer records that tie
+a registration to its DRBD and storage layers, the storage pools registered on each node, and the
+per-node satellite capacity and fail flag. That settles "registered on a different node" and
+"storage pool not registered on this node" from the API alone. Reaching the layer records needs
+`layerresourceids`, because `layer_resource_id` is the only cross-reference between them and the
+registrations; that kind also names the layer kind, parent, suffix and suspended flag.
+
+The mirror holds the controller database, so it settles where LINSTOR believes a volume lives and
+says nothing about whether the host has the device. Measured on the live cluster,
+`layerdrbdresources` carries only `al_stripes`, `al_stripe_size`, `flags`, `layer_resource_id`,
+`node_id` and `peer_slots`, and `layerdrbdvolumes` only `layer_resource_id` and `vlm_nr`; the
+expected minor number is in `layerdrbdvolumedefinitions.vlm_minor_nr`, and no kind in the group
+exposes a device path, connection state or disk state. A volume the database lists on a node that
+cannot stat `/dev/drbdN` is only half diagnosed by these reads. The rest lives in the LINSTOR
+satellite and CSI node logs, which
+[the namespace classification](../cdk8s/namespace_access.py) reaches by classifying
+`piraeus-datastore` as `agent-readable-logs`.
+
+Credential-bearing kinds in that group stay excluded: `authtokens`, `s3remotes`, `ebsremotes` and
+`linstorremotes` mirror credentials, `keyvaluestore` and `propscontainers` hold arbitrary
+controller properties, `layerluksvolumes` carries a Secret reference, and
+`layerdrbdresourcedefinitions` holds the DRBD shared secret as an inline plaintext value on every
+resource definition rather than as a Secret reference. Kinds that are neither secret-bearing nor
+needed to diagnose a volume stay out as well: `resourcegroups`, the cache, bcache and writecache
+layer kinds, `nodenetinterfaces`, and the scheduler and bookkeeping kinds. Static agent identities
+on the shared binding receive it directly. Managed public-coder, finance-agent, and Haku sandboxes
+select it through their presets. The generator is the resource-list source of truth.
 
 ### 3. Cross-namespace read
 
