@@ -376,10 +376,8 @@ message GetExecutionProfileResponse {
 // credentials are never returned.
 message ExecutionProfile {
   string id = 1;
-  string title = 2;
   string description = 3;
   ExecutionProfileMode mode = 4;
-  bool requires_operator_decision = 5;
 }
 
 enum ExecutionProfileMode {
@@ -875,10 +873,10 @@ message CallerActionPolicy {
   bool synced = 3;
   // In evaluation order; the first match approves.
   repeated EffectivePolicy auto_approve_if = 4;
-  // Every Action some policy in `auto_approve_if` lists, sorted by group, then name, whether or not the catalog
+  // Every Action and profile some policy in `auto_approve_if` lists, sorted by group, name, then profile ID, whether or not the catalog
   // offers it. A request for any other Action is never auto-decided; one for a listed Action is approved only if a
   // policy listing it matches, which can depend on its arguments.
-  repeated ActionIdentity auto_approvable = 5;
+  repeated AutoApprovableAction auto_approvable = 5;
 }
 
 message CallerBinding {
@@ -923,6 +921,13 @@ enum ConditionStatus {
   CONDITION_STATUS_UNKNOWN = 3;
 }
 
+// A distinct Action and execution profile selected by at least one effective rule.
+message AutoApprovableAction {
+  string group = 1;
+  string name = 2;
+  optional string execution_profile_id = 3;
+}
+
 // One policy as admission walks it: the binding and set it came through and its position there, which is what a
 // Decision's `MatchedPolicy` names.
 message EffectivePolicy {
@@ -933,8 +938,10 @@ message EffectivePolicy {
   Policy policy = 5;
 }
 
-// An auto-approve policy: a request that matches it is allowed. Exactly one field is set: the policy's kind.
+// An auto-approve policy: a request that matches it is allowed. Its evaluator and optional profile selector must both match.
 message Policy {
+  // Omission matches only requests without a profile. A value matches only that exact profile ID.
+  optional string execution_profile_id = 6;
   oneof kind {
     ExactActionsPolicy exact_actions = 1;
     ArgumentSchemaPolicy argument_schema = 2;
