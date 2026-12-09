@@ -1495,6 +1495,11 @@ def readMap : Val → M W (List (Primitive × Val))
   | .host name => unknown s!"cannot determine the Map brand of host value {name}"
   | _ => throwErr .type "incompatible Map receiver"
 
+def mapHas (receiver key : Val) : M W Val := do
+  let entries ← readMap receiver
+  let some key := key.primitive? | unknown "Map.has requires a represented primitive key"
+  pure (.bool (entries.any (fun entry => key.sameValueZero entry.1)))
+
 def mapGet (receiver key : Val) : M W Val := do
   let entries ← readMap receiver
   let some key := key.primitive? | unknown "Map.get requires a represented primitive key"
@@ -1653,6 +1658,7 @@ def hostCallRemaining (name : String) (this : Val) (args : List Val) : M W Val :
   else if name == "Set.prototype.add" then setAdd this (args.headD .undef)
   else if name == "Set.prototype.has" then setHas this (args.headD .undef)
   else if name == "get Set.prototype.size" then setSize this
+  else if name == "Map.prototype.has" then mapHas this (args.headD .undef)
   else if name == "Map.prototype.get" then mapGet this (args.headD .undef)
   else if name == "Map.prototype.set" then mapSet this (args.headD .undef) (args[1]?.getD .undef)
   else if regexpWordReplaceCall name this args then
@@ -1693,7 +1699,7 @@ def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
     (name == IntrinsicName.objectFreeze && !(args.headD .undef matches .host _ | .error ..)) ||
     (name == IntrinsicName.objectGetOwnPropertySymbols && !(args.headD .undef matches .host _ | .error ..)) ||
     (name == "Set.prototype.add" && !(this matches .host _) && (args.headD .undef).primitive?.isSome) ||
-    (["Set.prototype.has", "get Set.prototype.size", "Map.prototype.get", "Map.prototype.set"].contains name &&
+    (["Set.prototype.has", "get Set.prototype.size", "Map.prototype.has", "Map.prototype.get", "Map.prototype.set"].contains name &&
       !(this matches .host _)) ||
     name.startsWith "get TypedArray.prototype." ||
     regexpWordReplaceEligible state name this args ||

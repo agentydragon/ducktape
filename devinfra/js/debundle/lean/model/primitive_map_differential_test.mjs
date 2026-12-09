@@ -13,14 +13,17 @@ const node = Array.from(
     const lookalike = Object.create(prototype);
     let badGetReceiver = false;
     let badSetReceiver = false;
+    let badHasReceiver = false;
     try { lookalike.get("z"); } catch (error) { badGetReceiver = error instanceof TypeError; }
     try { lookalike.set("z", "value"); } catch (error) { badSetReceiver = error instanceof TypeError; }
+    try { lookalike.has("z"); } catch (error) { badHasReceiver = error instanceof TypeError; }
     const mutation = new Map();
     const firstSet = mutation.set("a", 1);
     const nan = mutation.set(NaN, "first NaN");
     const duplicateNan = mutation.set(Number.NaN, "last NaN");
     const zero = mutation.set(-0, "first zero");
     const duplicateZero = mutation.set(0, "last zero");
+    const undefinedKey = new Map([[undefined, undefined]]);
     const mutationKeys = [...mutation.keys()];
     const original = [1];
     const pair = ["object", original];
@@ -39,7 +42,9 @@ const node = Array.from(
       mutation.get(-0) === "last zero", mutation.get(0) === "last zero", mutation.size === 3,
       mutationKeys.length === 3 && mutationKeys[0] === "a" && Number.isNaN(mutationKeys[1]) &&
         Object.is(mutationKeys[2], 0),
-      initialIdentity, updated === objectMap, retrieved === replacement, retrieved[0] === 3];
+      initialIdentity, updated === objectMap, retrieved === replacement, retrieved[0] === 3,
+      shortcut.has("z"), !shortcut.has("x"), shortcut.has(NaN), shortcut.has(0),
+      undefinedKey.has(), !empty.has(), badHasReceiver];
   `)
 ).map(String);
 const model = execFileSync(process.env.PRIMITIVE_MAP_TEST, { encoding: "utf8" }).trimEnd().split("\n");
