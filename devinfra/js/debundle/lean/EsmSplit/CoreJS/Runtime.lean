@@ -7,13 +7,13 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Sort
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Concat
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.Operations
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Instance
-public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.DefineProperties
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Definition
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Integrity
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Reflection
 public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Operations
-public import EsmSplit.CoreJS.Runtime.ECMAScript.String
+public import EsmSplit.CoreJS.Runtime.ECMAScript.String.Operations
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Symbol
-public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays
+public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Operations
 public import EsmSplit.CoreJS.Runtime.Host.Properties
 public import EsmSplit.CoreJS.Runtime.Object.Access
 public import EsmSplit.CoreJS.Runtime.Object.ForIn

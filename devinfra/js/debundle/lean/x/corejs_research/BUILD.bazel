@@ -470,8 +470,7 @@ lean_library(
     module_system = True,
     visibility = ["//visibility:private"],
     deps = [
-        "//devinfra/js/debundle/lean:corejs_host_profile",
-        "//devinfra/js/debundle/lean:corejs_scope",
+        "//devinfra/js/debundle/lean:corejs_object_model",
     ],
 )
 

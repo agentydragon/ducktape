@@ -1344,7 +1344,7 @@ See the [runnable example](fixtures/writable_intrinsic/README.md).
 
 The value of `%Math%.PI` is not a premise. ECMAScript defines it as a
 non-writable, non-configurable data property holding π, so CoreJS defines that
-read (`intrinsicConstant?` in [`Runtime.lean`](../EsmSplit/CoreJS/Runtime.lean)):
+read (`intrinsicConstant?` in [`Runtime/Host/Properties.lean`](../EsmSplit/CoreJS/Runtime/Host/Properties.lean)):
 the binary64 value `0x400921fb54442d18`, without effects. The binding promise identifies the receiver as `%Math%`. Reading a writable method observes the actual receiver and key.
 For example, `ecmascript` supplies both the `Math` binding and an effect-free read of `%Math%.min`.
 A deployment can select just those two observations with `--host-promise native-math-min`.

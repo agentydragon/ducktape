@@ -1,7 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.HostProfile
-public import EsmSplit.CoreJS.Scope
+public import EsmSplit.CoreJS.ObjectModel
 
 @[expose] public section
 

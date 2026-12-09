@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExpPrototype
+public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Prototype
 public import EsmSplit.CoreJS.Runtime.Object.Access
 
 @[expose] public section

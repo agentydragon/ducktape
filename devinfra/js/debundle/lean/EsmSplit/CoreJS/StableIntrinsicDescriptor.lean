@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.HostProfile
 public import EsmSplit.CoreJS.Move
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Prototype
 
 @[expose] public section
 

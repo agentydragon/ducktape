@@ -22,8 +22,8 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.OwnEnumeration
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Promise.Setup
 public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExpMatch
-public import EsmSplit.CoreJS.Runtime.ECMAScript.SetForEach
-public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.SetForEach
+public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Operations
 public import EsmSplit.CoreJS.HostPromise
 
 public section

@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Runtime.Web.Window.Globals
-public import EsmSplit.CoreJS.Runtime
+public import EsmSplit.CoreJS.Runtime.Host.Interaction
 public import Lean.Data.Json
 
 @[expose] public section

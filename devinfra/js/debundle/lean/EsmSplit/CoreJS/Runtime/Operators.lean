@@ -1,8 +1,8 @@
 module
 
 public import EsmSplit.CoreJS.Runtime.Coercion
-public import EsmSplit.CoreJS.Runtime.Host
-public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections
+public import EsmSplit.CoreJS.Runtime.Host.Interaction
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.Intrinsics
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Error
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Promise.Intrinsics
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Prototype
