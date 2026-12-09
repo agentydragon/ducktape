@@ -103,6 +103,7 @@ class WorkloadRoute(BaseModel):
 
     upstream: str
     server_uri: str
+    server_only: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class Settings(BaseModel):
