@@ -1,3 +1,4 @@
+load("//agentplane/app/frontend:vitest.bzl", "agentplane_vitest_test")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs")
 
@@ -20,6 +21,17 @@ ts_library(
     srcs = ["inbox_watch.ts"],
     tsconfig = "//agentplane/app/frontend:tsconfig",
     deps = ["//agentplane/app/frontend/transport:watch_stream"],
+)
+
+agentplane_vitest_test(
+    name = "inbox_watch_test",
+    srcs = ["inbox_watch.test.ts"],
+    deps = [
+        ":inbox_watch",
+        "//:node_modules/vitest",
+        "//agentplane/app/frontend/testing:watch",
+        "//agentplane/app/frontend/transport:stream_reader",
+    ],
 )
 
 ts_library(

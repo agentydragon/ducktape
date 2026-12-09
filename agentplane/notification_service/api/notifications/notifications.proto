@@ -59,7 +59,7 @@ service Notifications {
   }
 
   // Follow the Session's subscription status, including cancelled and expired subscriptions. The first frame
-  // is a snapshot and subsequent frames are deltas or heartbeats.
+  // is a snapshot and subsequent frames are deltas.
   rpc WatchSubscriptions(WatchSubscriptionsRequest) returns (stream WatchSubscriptionsResponse) {
     option (google.api.http) = {get: "/v1/sessions/{session_id}/subscriptions:watch"};
   }
@@ -134,7 +134,8 @@ message WatchSubscriptionsResponse {
   oneof frame {
     SubscriptionSnapshot snapshot = 1;
     SubscriptionDelta delta = 2;
-    google.protobuf.Empty heartbeat = 3;
+    // CLEANUP: Remove after all pre-heartbeat-removal servers have rolled and rollback no longer needs them.
+    google.protobuf.Empty heartbeat = 3 [deprecated = true];
   }
 }
 
