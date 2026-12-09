@@ -91,6 +91,19 @@ const customSpecies = run(body("", "") + "const source = [1]; source.constructor
 assert.equal(customSpecies.status, 0, customSpecies.stderr);
 assert.equal(JSON.parse(customSpecies.stdout).ending, "unsupported Array.slice receiver or species");
 
+const decimalPattern =
+  body("", "") +
+  String.raw`
+const digits = new RegExp("^-?(0*)\\d{2,4}$");
+if (!digits.test("-00001234") || !digits.test("00") || !digits.test("000000") ||
+    digits.test("0") || digits.test("12345") || digits.test("+12") || digits.test("12\n") ||
+    digits.test("１２")) throw 1;
+`;
+native(decimalPattern);
+const decimal = run(decimalPattern);
+assert.equal(decimal.status, 0, decimal.stderr);
+assert.equal(JSON.parse(decimal.stdout).ending, "normal", decimal.stdout);
+
 const substringSource =
   body("", "") +
   `
