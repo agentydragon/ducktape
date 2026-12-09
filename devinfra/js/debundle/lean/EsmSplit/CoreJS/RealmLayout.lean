@@ -72,6 +72,7 @@ inductive RealmSlot where
   | nativeErrorConstructor (kind : NativeErrorKind)
   | mapIteratorPrototype
   | objectConstructorLink
+  | functionToString
   deriving DecidableEq, BEq, Repr
 
 /-- The same ordered list determines addresses and materializes the corresponding objects. -/
@@ -81,7 +82,8 @@ def realmSlots : List RealmSlot :=
     [.chromiumErrorPrototype, .chromiumErrorConstructor, .domExceptionPrototype, .domExceptionConstructor,
       .integerViewBase, .integerViewBaseConstructor] ++
     IntegerViewKind.all.map .integerViewPrototype ++ IntegerViewKind.all.map .integerViewConstructor ++
-    NativeErrorKind.all.map .nativeErrorPrototype ++ NativeErrorKind.all.map .nativeErrorConstructor ++ [.mapIteratorPrototype, .objectConstructorLink]
+    NativeErrorKind.all.map .nativeErrorPrototype ++ NativeErrorKind.all.map .nativeErrorConstructor ++
+      [.mapIteratorPrototype, .objectConstructorLink, .functionToString]
 
 def realmSlotAddr (slot : RealmSlot) (_present : realmSlots.contains slot = true) : Addr :=
   ⟨0, arrayIteratorProto.index + 1 + realmSlots.idxOf slot⟩
@@ -133,6 +135,8 @@ def domExceptionConstructor : Addr :=
 /-- A prototype-chain link to the host-owned %Object% constructor.
 The slot carries the constructor identity while its properties stay host-owned. -/
 def objectConstructorLink : Addr := realmSlotAddr .objectConstructorLink (by decide)
+
+def functionToString : Addr := realmSlotAddr .functionToString (by decide)
 
 /-- Decode a prototype link when JavaScript observes the parent value. -/
 def prototypeValue (parent : Addr) : Val :=

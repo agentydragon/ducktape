@@ -523,30 +523,33 @@ theorem reachFrame_readObservedRef {r R cells A} (intrinsic : ∀ i, A (.obj ⟨
   unfold readObservedRef
   apply (reachFrame_readHostRef r R cells A ref).bind
   intro value safe
-  have ordinary : ReachFrame G r R cells A (SafeVal A)
-      (pure (if W.errorRealm.isSome then (errorRealmAddr? value).elim value .obj else value) : M W Val) := by
-    split
-    · cases found : errorRealmAddr? value with
-      | none => exact reachFrame_pure r R cells A value safe
-      | some addr =>
-        obtain ⟨region, index⟩ := addr
-        have regionZero := errorRealmAddr?_region found
-        change region = 0 at regionZero
-        subst region
-        exact reachFrame_pure r R cells A _ (safeVal_obj.2 (intrinsic _))
-    · exact reachFrame_pure r R cells A value safe
-  cases v : integerViewRealmAddr? value with
-  | none => exact ordinary
-  | some addr =>
-    cases value <;> try cases v
-    case host name =>
-      simp only [integerViewRealmAddr?] at v
-      cases kind : IntegerViewKind.ofIntrinsicName? name with
-      | none => simp [kind] at v
-      | some k =>
-        simp [kind] at v
-        subst addr
-        exact reachFrame_pure r R cells A _ (safeVal_obj.2 (intrinsic _))
+  split
+  · exact reachFrame_pure r R cells A _ (safeVal_obj.2 (intrinsic _))
+  · have ordinary : ReachFrame G r R cells A (SafeVal A)
+        (pure (if W.errorRealm.isSome then (errorRealmAddr? value).elim value .obj else value) : M W Val) := by
+      split
+      · cases found : errorRealmAddr? value with
+        | none => exact reachFrame_pure r R cells A value safe
+        | some addr =>
+          obtain ⟨region, index⟩ := addr
+          have regionZero := errorRealmAddr?_region found
+          change region = 0 at regionZero
+          subst region
+          exact reachFrame_pure r R cells A _ (safeVal_obj.2 (intrinsic _))
+      · exact reachFrame_pure r R cells A value safe
+    cases v : integerViewRealmAddr? value with
+    | none => exact ordinary
+    | some addr =>
+      cases value <;> try cases v
+      case host =>
+        rename_i name _
+        simp only [integerViewRealmAddr?] at v
+        cases kind : IntegerViewKind.ofIntrinsicName? name with
+        | none => simp [kind] at v
+        | some k =>
+          simp [kind] at v
+          subst addr
+          exact reachFrame_pure r R cells A _ (safeVal_obj.2 (intrinsic _))
 
 /-- A classified host object's `in` observation has no CoreJS heap handle or edge. -/
 theorem reachFrame_observeHostIn (r R cells A) (name key : String) :

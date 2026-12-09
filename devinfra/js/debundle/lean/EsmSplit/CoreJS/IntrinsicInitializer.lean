@@ -43,7 +43,9 @@ theorem evalNewAt {w : World} {k : CollectionKind} (s : State w)
     rw [M.bind_apply, raw]
     have noInteger : integerViewRealmAddr? (.host k.identity) = none := by cases k <;> decide
     have noError : errorRealmAddr? (.host k.identity) = none := by cases k <;> decide
-    simp only [noInteger, noError, Option.elim, ite_self]; rfl
+    have noFunction : (Val.host k.identity == .host IntrinsicName.functionPrototypeToString) = false :=
+      by cases k <;> decide
+    simp only [noInteger, noError, noFunction, Option.elim, ite_self, Bool.false_eq_true, if_false]; rfl
   change
     (readObservedRef (.binding k.global) >>= fun ctor => constructTarget (n + 2) ctor ctor [] : M w Val) s = _
   simp only [M.bind_apply, look]
