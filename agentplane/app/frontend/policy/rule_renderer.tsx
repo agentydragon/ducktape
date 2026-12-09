@@ -70,6 +70,12 @@ function schemaConstraints(schema: JsonObject): string[] {
   );
 }
 
+function actionExecutionProfileScope(rule: Rule): string {
+  const id = rule.policy?.executionProfileId;
+  if (id) return `Execution profile · ${id}`;
+  return rule.type === "action_auto_approve_profile" ? "Profile ID missing" : "Unprofiled requests only";
+}
+
 function JsonSchemaSummary({ schema }: { schema: JsonObject | null }): JSX.Element {
   if (!schema) {
     return <Text size="sm">Schema shape is unavailable in this view; inspect the full rule JSON.</Text>;
@@ -194,7 +200,8 @@ function summarizeRule(rule: Rule): { type: string; scope: string; truncated: bo
       );
       return { type: "Egress", scope: scope.value, truncated: scope.truncated };
     }
-    case "action_auto_approve": {
+    case "action_auto_approve":
+    case "action_auto_approve_profile": {
       const policy = rule.policy;
       if (!policy)
         return {
@@ -203,29 +210,36 @@ function summarizeRule(rule: Rule): { type: string; scope: string; truncated: bo
           truncated: true,
         };
       const actions = actionScope(policy.actions);
+      const executionProfile = actionExecutionProfileScope(rule);
+      const profileType = rule.type === "action_auto_approve_profile" ? ` · ${executionProfile}` : "";
+      const withProfile = (scope: string) => `${executionProfile}; ${scope}`;
       switch (policy.type) {
         case "exact_actions":
           return {
-            type: "Action auto-approval · exact Actions",
-            scope: `Actions ${actions.value}; exact names only, arguments do not narrow this policy`,
+            type: `Action auto-approval · exact Actions${profileType}`,
+            scope: withProfile(`Actions ${actions.value}; exact names only, arguments do not narrow this policy`),
             truncated: actions.truncated,
           };
         case "argument_schema":
           return {
-            type: "Action auto-approval · argument schema",
-            scope: `Actions ${actions.value}; argument JSON Schema is shown in expanded details`,
+            type: `Action auto-approval · argument schema${profileType}`,
+            scope: withProfile(`Actions ${actions.value}; argument JSON Schema is shown in expanded details`),
             truncated: actions.truncated,
           };
         case "github_repository":
           return {
-            type: "Action auto-approval · GitHub repository",
-            scope: `Actions ${actions.value}; repository ${policy.owner || "owner not configured"}/${policy.repository || "repository not configured"}; GitHub repository matching rules apply`,
+            type: `Action auto-approval · GitHub repository${profileType}`,
+            scope: withProfile(
+              `Actions ${actions.value}; repository ${policy.owner || "owner not configured"}/${policy.repository || "repository not configured"}; GitHub repository matching rules apply`
+            ),
             truncated: actions.truncated,
           };
         case "github_public_repository":
           return {
-            type: "Action auto-approval · GitHub public repository",
-            scope: `Actions ${actions.value}; target must pass the unauthenticated public-repository lookup`,
+            type: `Action auto-approval · GitHub public repository${profileType}`,
+            scope: withProfile(
+              `Actions ${actions.value}; target must pass the unauthenticated public-repository lookup`
+            ),
             truncated: actions.truncated,
           };
         case "home_assistant_entity_control": {
@@ -234,15 +248,17 @@ function summarizeRule(rule: Rule): { type: string; scope: string; truncated: bo
             .map(([entity, services]) => `${entity}: ${policyList(services, "no services")}`);
           const limitedEntities = limitList(entities);
           return {
-            type: "Action auto-approval · Home Assistant entities",
-            scope: `Actions ${actions.value}; entities ${limitedEntities.value}; requires one configured entity and service, without retargeting data`,
+            type: `Action auto-approval · Home Assistant entities${profileType}`,
+            scope: withProfile(
+              `Actions ${actions.value}; entities ${limitedEntities.value}; requires one configured entity and service, without retargeting data`
+            ),
             truncated: actions.truncated || limitedEntities.truncated,
           };
         }
         default:
           return {
-            type: "Action auto-approval · unsupported policy type",
-            scope: `${policy.type}; JSON fallback in expanded details.`,
+            type: `Action auto-approval · unsupported policy type${profileType}`,
+            scope: withProfile(`${policy.type}; JSON fallback in expanded details.`),
             truncated: true,
           };
       }
@@ -491,7 +507,15 @@ function renderRuleDetails({
         </Stack>
       );
     case "action_auto_approve":
-      return renderActionPolicyDetails({ rule });
+    case "action_auto_approve_profile": {
+      const details = renderActionPolicyDetails({ rule });
+      return details === null ? null : (
+        <Stack gap="xs">
+          <Detail label="Execution profile match">{actionExecutionProfileScope(rule)}</Detail>
+          {details}
+        </Stack>
+      );
+    }
     case "session_inbox_access": {
       const targets = rule.targets;
       return (

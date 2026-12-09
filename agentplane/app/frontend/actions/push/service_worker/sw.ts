@@ -95,7 +95,7 @@ async function showPending(message: PushMessage): Promise<void> {
     if (request.executionProfile !== undefined) {
       await self.registration.showNotification(content.title, {
         ...options,
-        body: `${content.text}\nExecution profile: ${request.executionProfile.title}. Open Agentplane to review the selected principal before deciding.`,
+        body: `${content.text}\nExecution profile: ${request.executionProfile.id}. Open Agentplane to review the selected principal before deciding.`,
         renotify: message.kind === "show",
         silent: message.kind === "retract",
         data: { kind: "review", url: `/#/actions/${encodeURIComponent(request.id)}` } satisfies PushReview,
@@ -155,7 +155,7 @@ self.addEventListener("notificationclick", (event) => {
       const detailsUrl = `/#/actions/${encodeURIComponent(message.action_id)}`;
       try {
         // An older installed worker may leave a decision notification behind after a request gains
-        // a review-only profile. Re-read the receipt before acting; stale or profiled notifications
+        // a profile. Re-read the receipt before acting; stale or profiled notifications
         // now open full details instead.
         const current = await getAction(message.action_id, fetch);
         if (

@@ -54,6 +54,17 @@ const groups: { name: string; rules: { title: string; rule: Rule }[] }[] = [
         }),
       },
       {
+        title: "Execution profile scoped Actions",
+        rule: fromJson(RuleSchema, {
+          type: "action_auto_approve_profile",
+          policy: {
+            type: "exact_actions",
+            executionProfileId: "action_service",
+            actions: { test_calendar: ["create_event"] },
+          },
+        }),
+      },
+      {
         title: "Action argument schema",
         rule: fromJson(RuleSchema, {
           type: "action_auto_approve",

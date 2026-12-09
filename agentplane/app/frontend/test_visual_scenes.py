@@ -283,7 +283,7 @@ async def test_profiled_action_requires_full_review(view: VisualPage, app: Agent
     section = page.locator(".agentplane-actions-sidebar")
     await page.wait_for_selector('.agentplane-actions-sidebar-toggle[aria-expanded="true"]', state="attached")
     await expect(
-        section.get_by_text("Execution profile selected · review full details before deciding.")
+        section.get_by_text("Execution profile · action_service. Review full details before deciding.")
     ).to_be_visible()
     await expect(section.get_by_role("button", name="Approve restart the test backup service")).to_have_count(0)
     await view.capture("profiled-action-sidebar", target=section)
@@ -292,6 +292,9 @@ async def test_profiled_action_requires_full_review(view: VisualPage, app: Agent
     await expect(
         page.get_by_text("Selected principal · Agentplane Action Service workload", exact=True)
     ).to_be_visible()
+    await expect(page.locator('[data-testid="action-execution-profile"]')).to_contain_text(
+        "Execution profile · action_service"
+    )
     await expect(page.get_by_role("button", name="Approve", exact=True)).to_be_enabled()
     await expect(page.get_by_role("button", name="Deny", exact=True)).to_be_enabled()
     await view.capture("profiled-action-details", target=page.locator("#app"))

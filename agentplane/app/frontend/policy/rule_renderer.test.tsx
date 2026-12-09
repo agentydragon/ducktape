@@ -7,7 +7,7 @@ import { expect, it } from "vitest";
 
 import { CredentialSchema, type Credential } from "../../../egress/api/rules/egress_rules_pb";
 import { RuleSchema, type Rule } from "../../../policy/api/v1alpha1/policy_types_pb";
-import { PolicyRulePreview, PolicyRuleRenderer } from "./rule_renderer";
+import { PolicyRulePreview, PolicyRuleRenderer, policyRuleTitle } from "./rule_renderer";
 
 async function mountRules(
   rules: Rule[],
@@ -68,6 +68,14 @@ it("renders every supported rule family with its configured scope and restrictio
     fromJson(RuleSchema, {
       type: "action_auto_approve",
       policy: { type: "exact_actions", actions: { test_group: ["read", "write"] } },
+    }),
+    fromJson(RuleSchema, {
+      type: "action_auto_approve_profile",
+      policy: {
+        type: "exact_actions",
+        executionProfileId: "action_service",
+        actions: { test_group: ["profiled_write"] },
+      },
     }),
     fromJson(RuleSchema, {
       type: "action_auto_approve",
@@ -144,6 +152,7 @@ it("renders every supported rule family with its configured scope and restrictio
   try {
     for (const label of [
       "Exact group and Action names; arguments do not narrow this rule.",
+      "Execution profile · action_service",
       "Argument JSON Schema",
       "test-owner/test-repo",
       "unauthenticated GitHub lookup",
@@ -160,10 +169,23 @@ it("renders every supported rule family with its configured scope and restrictio
       expect(container.textContent).toContain(label);
     }
     expect(container.querySelectorAll('[data-policy-rule="action_auto_approve"]')).toHaveLength(5);
-    expect(container.querySelectorAll("button")).toHaveLength(11);
+    expect(container.querySelectorAll('[data-policy-rule="action_auto_approve_profile"]')).toHaveLength(1);
+    expect(container.querySelectorAll("button")).toHaveLength(12);
   } finally {
     await unmount(container, root);
   }
+});
+
+it("includes the selected execution profile in the policy rule list title", () => {
+  const rule = fromJson(RuleSchema, {
+    type: "action_auto_approve_profile",
+    policy: {
+      type: "exact_actions",
+      executionProfileId: "action_service",
+      actions: { test_group: ["profiled_write"] },
+    },
+  });
+  expect(policyRuleTitle(rule)).toContain("action_service");
 });
 
 it("shows unsupported rule schemas as an explicit JSON fallback", async () => {

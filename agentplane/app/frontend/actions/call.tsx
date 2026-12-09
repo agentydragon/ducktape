@@ -178,7 +178,7 @@ export function ActionCall({
         {request.executionProfile && (
           <Stack gap={2} data-testid="action-execution-profile">
             <Text size="sm" fw={600}>
-              Execution profile · {request.executionProfile.title} <Code>{request.executionProfile.id}</Code>
+              Execution profile · <Code>{request.executionProfile.id}</Code>
             </Text>
             <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
               {request.executionProfile.description}
@@ -193,11 +193,6 @@ export function ActionCall({
                 {principal.unavailableReason}
                 {request.state === ActionState.DECISION_PENDING &&
                   " This request cannot be approved until its execution context is clear."}
-              </Alert>
-            )}
-            {request.executionProfile.requiresOperatorDecision && (
-              <Alert color="orange" p="xs" title="Operator decision required">
-                This profile cannot be auto-approved by the caller’s Action policies.
               </Alert>
             )}
           </Stack>

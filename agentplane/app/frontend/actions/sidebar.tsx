@@ -104,7 +104,7 @@ export function PendingActionList({
             )}
             {!expanded && profileReviewRequired && (
               <Text size="xs" c="dimmed">
-                Execution profile selected · review full details before deciding.
+                Execution profile · {request.executionProfile?.id}. Review full details before deciding.
               </Text>
             )}
           </div>
@@ -167,8 +167,8 @@ export function PendingActionList({
                 )}
                 {profileReviewRequired && (
                   <Text size="xs" c="dimmed">
-                    Execution profile · {request.executionProfile?.title}. Decisions require full review of the selected
-                    principal.
+                    Execution profile · {request.executionProfile?.id}. Review the selected profile and principal on the
+                    full details page before deciding.
                   </Text>
                 )}
                 <Group justify="space-between" wrap="nowrap" gap="xs">

@@ -318,17 +318,15 @@ describe("service worker notifications", () => {
     });
     pending.executionProfile = create(ExecutionProfileSchema, {
       id: "action_service",
-      title: "Action Service",
       description: "Use the Action Service workload authority.",
       mode: ExecutionProfileMode.ACTION_SERVICE,
-      requiresOperatorDecision: true,
     });
     const worker = loadWorker();
     worker.setPending([pending]);
 
     const notice = await show(worker);
     expect(notice.actions).toBeUndefined();
-    expect(notice.body).toContain("Execution profile: Action Service");
+    expect(notice.body).toContain("Execution profile: action_service");
     expect(notice.body).toContain("review the selected principal before deciding");
     const notification = { data: notice.data, close: () => {} };
     await dispatch(worker, "notificationclick", { action: "", notification });
@@ -346,10 +344,8 @@ describe("service worker notifications", () => {
     });
     pending.executionProfile = create(ExecutionProfileSchema, {
       id: "action_service",
-      title: "Action Service",
       description: "Use the Action Service workload authority.",
       mode: ExecutionProfileMode.ACTION_SERVICE,
-      requiresOperatorDecision: true,
     });
     const worker = loadWorker();
     worker.setPending([pending]);

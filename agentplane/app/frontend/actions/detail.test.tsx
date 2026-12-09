@@ -148,10 +148,8 @@ it("shows the selected Action Service principal on full review", async () => {
   const row = clone(ActionRequestSchema, ROW);
   row.executionProfile = create(ExecutionProfileSchema, {
     id: "action_service",
-    title: "Action Service",
     description: "Use the Action Service workload authority.",
     mode: ExecutionProfileMode.ACTION_SERVICE,
-    requiresOperatorDecision: true,
   });
   serve({ stored: row });
   const container = await mount(<App initialPath={`/actions/${row.id}`} />);
@@ -159,7 +157,8 @@ it("shows the selected Action Service principal on full review", async () => {
   await vi.waitFor(() =>
     expect(container.textContent).toContain("Selected principal · Agentplane Action Service workload")
   );
-  expect(container.textContent).toContain("Execution profile · Action Service");
+  expect(container.textContent).toContain("Execution profile · action_service");
+  expect(container.textContent).not.toContain("Operator decision required");
   expect(button(container, "Approve").disabled).toBe(false);
   expect(button(container, "Deny").disabled).toBe(false);
 });
@@ -170,10 +169,8 @@ it("shows the recorded calling Identity and requires review when a profile princ
   row.callerIdentity = create(IdentitySchema, { name: "profile-caller", uid: "profile-caller-uid" });
   row.executionProfile = create(ExecutionProfileSchema, {
     id: "caller_identity",
-    title: "Calling identity",
     description: "Use the Identity that submitted this Action request.",
     mode: ExecutionProfileMode.CALLER_IDENTITY,
-    requiresOperatorDecision: false,
   });
   serve({ stored: row });
   const container = await mount(<App initialPath={`/actions/${row.id}`} />);
@@ -191,10 +188,8 @@ it("does not allow approving a profiled request when its execution principal is 
   const row = clone(ActionRequestSchema, ROW);
   row.executionProfile = create(ExecutionProfileSchema, {
     id: "unknown_profile",
-    title: "Unknown profile",
     description: "Profile metadata from a newer server.",
     mode: ExecutionProfileMode.UNSPECIFIED,
-    requiresOperatorDecision: true,
   });
   serve({ stored: row });
   const unknown = await mount(<App initialPath={`/actions/${row.id}`} />);

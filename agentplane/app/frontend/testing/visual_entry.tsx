@@ -1434,10 +1434,8 @@ function pendingActions(): ActionRequest[] {
     const profiled = clone(ActionRequestSchema, SSH_PENDING_ACTION);
     profiled.executionProfile = create(ExecutionProfileSchema, {
       id: "action_service",
-      title: "Action Service",
       description: "Use the Agentplane Action Service workload authority.",
       mode: ExecutionProfileMode.ACTION_SERVICE,
-      requiresOperatorDecision: true,
     });
     return [profiled];
   }

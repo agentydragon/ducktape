@@ -168,23 +168,22 @@ it("requires full details before deciding on a profiled Action", async () => {
     arguments: { session_id: "test-session", model: "test-model" },
     executionProfile: create(ExecutionProfileSchema, {
       id: "action_service",
-      title: "Action Service",
       description: "Use the Action Service workload authority.",
       mode: ExecutionProfileMode.ACTION_SERVICE,
-      requiresOperatorDecision: true,
     }),
   };
 
   await send([profiled]);
 
-  expect(container.textContent).toContain("Execution profile selected · review full details before deciding.");
+  expect(container.textContent).toContain("Execution profile · action_service. Review full details before deciding.");
   expect(container.querySelector(`button[aria-label="Approve ${profiled.title}"]`)).toBeNull();
   expect(container.querySelector(`button[aria-label="Deny ${profiled.title}"]`)).toBeNull();
   const expand = container.querySelector<HTMLButtonElement>(`button[aria-label="Expand ${profiled.title}"]`);
   if (!expand) throw new Error("missing profiled Action disclosure");
   await act(async () => expand.click());
-  expect(container.textContent).toContain("Decisions require full review of the selected principal.");
-  expect(container.textContent).toContain("Review the selected principal on the full details page.");
+  expect(container.textContent).toContain(
+    "Review the selected profile and principal on the full details page before deciding."
+  );
   expect(container.querySelector(`button[aria-label="Approve ${profiled.title}"]`)).toBeNull();
   expect(container.querySelector(`a[aria-label="View details for ${profiled.title}"]`)).not.toBeNull();
 });
