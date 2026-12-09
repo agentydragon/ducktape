@@ -78,6 +78,24 @@ import_order:
   assert.match(JSON.parse(rejected.stdout).reason, /requires the exact page host promises/);
   assert.equal(existsSync(rejectedOutput), false);
 
+  writeFileSync(
+    entry,
+    `const answer = 42;
+const text = document.createTextNode("");
+new window.MutationObserver(() => {}).observe(text, { characterData: true });
+text.data = 1;
+if (text.data !== "1") throw "text mutation did not finish synchronously";
+export { answer };`
+  );
+  const observed = spawnSync(process.env.EDITOR_INIT_RUNNER, [entry], { encoding: "utf8" });
+  assert.equal(observed.status, 0, observed.stderr || observed.stdout);
+  assert.equal(JSON.parse(observed.stdout).end, "normal");
+  const observerOutput = path.join(certificateFixture, "observer-delivery");
+  const observer = certify(observerOutput, pagePromises);
+  assert.equal(observer.status, 1, observer.stderr || observer.stdout);
+  assert.match(JSON.parse(observer.stdout).reason, /MutationObserver delivery outside startup certification/);
+  assert.equal(existsSync(observerOutput), false);
+
   // The move still checks. Startup now requests a draw the modeled page
   // cannot supply. An equal prefix cannot authorize publication.
   writeFileSync(entry, "const answer = 42; Math.random(); export { answer };");

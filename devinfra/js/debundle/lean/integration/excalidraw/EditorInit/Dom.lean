@@ -24,6 +24,13 @@ structure State where
 def elementName (id : Nat) : String := s!"dom.element.{id}"
 def styleName (id : Nat) : String := s!"dom.style.{id}"
 
+def isNode (state : State) (name : String) : Bool :=
+  name == "document" ||
+    (List.range state.divCount).any (fun id => name == elementName id) ||
+    (List.range state.canvasImage.canvases).any (fun id => name == DetachedCanvasImage.canvasName id) ||
+    (List.range state.canvasImage.images.size).any (fun id => name == DetachedCanvasImage.imageName id) ||
+    (state.textNodes.nodeIndex name).isSome
+
 private def hostFunction (name : String) : Bool :=
   ["Element", "Element.prototype.replaceChildren",
     "AnimationEvent", "TransitionEvent"].contains name

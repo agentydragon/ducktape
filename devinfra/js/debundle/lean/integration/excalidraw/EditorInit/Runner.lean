@@ -72,7 +72,10 @@ private def traceGraph (origin : String) (deployment : Deployment) (state : Grap
     pure (s, fields, none)
   let (s, ending, startup) ← match trace : traced with
     | .normal _ s =>
-      if s.world.state.nowConsumed != deployment.now.size then
+      if checkCertificate && !s.world.state.mutationObservers.observations.isEmpty then
+        incomplete s [("end", Json.str "unknown"),
+          ("reason", Json.str "MutationObserver delivery outside startup certification")]
+      else if s.world.state.nowConsumed != deployment.now.size then
         incomplete s [("end", Json.str "unknown"), ("reason", Json.str "unused Date.now deployment inputs")]
       else if s.world.state.arraySortsConsumed != deployment.arraySorts.size then
         incomplete s [("end", Json.str "unknown"), ("reason", Json.str "unused Array.sort deployment inputs")]
@@ -87,6 +90,8 @@ private def traceGraph (origin : String) (deployment : Deployment) (state : Grap
           match replay with
           | .stopped _ _ unit _ => throw (IO.userError s!"candidate startup did not finish at unit {unit.id}")
           | .normal _ final =>
+            unless final.world.state.mutationObservers.observations.isEmpty do
+              throw (IO.userError "candidate startup requires MutationObserver delivery")
             let expected := observations origin deployment s
             let actual := observations origin deployment final
             for ((key, a), (_, b)) in expected.zip actual do

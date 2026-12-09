@@ -7,7 +7,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
 namespace CoreJS.HostPremises
 
 /-- Window functions whose availability and identity are observed at startup. -/
-def windowFeatureFunctions : List String := ["atob", "btoa", "WebSocket"]
+def windowFeatureFunctions : List String := ["atob", "btoa", "WebSocket", "MutationObserver"]
 
 /-- Selected Web APIs in a Window deployment. Optional capabilities such as
 Worker and clipboard availability still require separate deployment evidence. -/
@@ -24,7 +24,7 @@ def windowStartup : HostPremises := Id.run do
   return {
     typeofBindings := typed .function windowFeatureFunctions
     typeofIdentities := typed .object ("window" :: objects) ++ typed .function (functions ++ ["%DOMException%",
-      "Performance.prototype.now", "get DOMException.prototype.code", "get DOMException.prototype.name",
+      "MutationObserver.prototype.observe", "Performance.prototype.now", "get DOMException.prototype.code", "get DOMException.prototype.name",
       "get DOMException.prototype.message"])
     refs := bindings globals ++ (windowMembers.map fun (k,id) => (.property "window" k, .identity id)) ++
       [(.property "document" "getElementById", .identity "Document.prototype.getElementById"),

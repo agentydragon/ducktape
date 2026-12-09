@@ -17,6 +17,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Slice
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Sequence
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Includes
 public import EsmSplit.CoreJS.Runtime.Web.MessageChannels
+public import EsmSplit.CoreJS.Runtime.Web.MutationObserver
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.OwnEnumeration
 public import EsmSplit.CoreJS.Runtime.ECMAScript.SetForEach
@@ -57,6 +58,7 @@ inductive Continuation where
   | forward
   | proxyType (target handler : WVal)
   | eventOptions (read : OptionsRead)
+  | mutationObserver (pending : MutationObserver.Pending)
   | ownNames
   | hasOwn (key : String)
   | objectAssign (pending : ObjectAssign.Pending)
@@ -70,6 +72,7 @@ structure PageState where
   reactRoot : ReactRoot.State := {}
   memory : TypedArrays.Memory := { littleEndian := true }
   channels : MessageChannels.State := {}
+  mutationObservers : MutationObserver.State := {}
   errorMessages : Array JSString := #[]
   microtasks : Array Nat := #[]
   randomConsumed : Nat := 0
@@ -102,6 +105,10 @@ def continueWith {α : Type} (wrap : α → Continuation) (s : PageState)
   match next.2 with
   | none => (next.1, s)
   | some pending => (next.1, {s with pending := wrap pending :: s.pending})
+
+def mutationObserverStep (s : PageState) (next : MutationObserver.Next) : Request × PageState :=
+  let (request, pending, mutationObservers) := next
+  continueWith .mutationObserver {s with mutationObservers} (request, pending)
 
 def eventRequest (s : PageState) (result : EventStep × Events) : Request × PageState :=
   let s := {s with events := result.2}
@@ -159,6 +166,7 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
   hostRef := fun r s =>
     ((embeddingRead deployment r).map (·, s)).orElse fun _ => do
       if let .property owner key := r then
+        if let some value := s.mutationObservers.ref owner key then return (value, s)
         if let some value := TypedArrays.read s.memory owner key then return (value, s)
         if let some value := MessageChannels.portRef s.channels owner key then
           return (value, {s with calls := s.calls.push key})
@@ -202,11 +210,13 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
         "%Promise%", "AbortController", "requestAnimationFrame", "Array.prototype.at"].contains name ||
         (CollectionKind.ofIdentity? name).isSome then
       some { identity := name }
+    else if MutationObserver.isObserverIdentity name || name == "MutationObserver.prototype.observe" then
+      some { identity := name }
     else ((MessageChannels.identity? name).orElse fun _ => Dom.hostObject name).orElse fun _ => HostErrors.identity? name
   hostTypeof := fun n =>
       if BoundFunctions.isIdentity n || n.startsWith "callable proxy " || n == "Error.captureStackTrace" ||
           (errorRealmConstructor? n).isSome || HostPremises.mapIteratorFunctions.contains n || n == IntrinsicName.arrayPrototypeSlice then some "function"
-      else if n == "root" || n.startsWith "object proxy " ||
+      else if n == "root" || MutationObserver.isObserverIdentity n || n.startsWith "object proxy " ||
           ((MessageChannels.identity? n).isSome || (HostErrors.identity? n).isSome) then some "object"
       else Dom.hostTypeof n
   hostInObject := fun n => Dom.canObserveIn n || ["navigator", "clipboard", "HTMLCanvasElement.prototype"].contains n
@@ -227,6 +237,8 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       (request, {s with dom, calls})
     else if let some (request, channels) := MessageChannels.talk msg s.channels then
       (request, {s with channels, calls := s.calls.push "MessageChannel"})
+    else if let some next := MutationObserver.start (fun name => name == "root" || Dom.isNode s.dom name) msg s.mutationObservers then
+      mutationObserverStep s next
     else
     match msg with
     | .numbers _ => (.unknown "unexpected typed-array snapshot", s)
@@ -402,6 +414,8 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
         | _ => (.unknown "invalid RegExp flag slot", s)
       | .apply pending :: rest =>
         continueWith .apply {s with pending := rest} (ApplyArrayLike.resume pending (.value v))
+      | .mutationObserver p :: rest =>
+        mutationObserverStep {s with pending := rest} (MutationObserver.resume p v s.mutationObservers)
       | .eventOptions r :: rest => eventRequest {s with pending := rest} (r.resume v s.events)
       | .objectAssign pending :: rest =>
         continueWith .objectAssign {s with pending := rest} (ObjectAssign.resume pending (.value v))

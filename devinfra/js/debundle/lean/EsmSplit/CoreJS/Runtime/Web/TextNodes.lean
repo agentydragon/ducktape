@@ -29,9 +29,12 @@ def ref : HostRef → Option HostValue
   | .property "document" "createTextNode" => some (.identity createIdentity)
   | _ => none
 
+def State.nodeIndex (state : State) (owner : String) : Option Nat :=
+  (List.range state.data.size).find? (fun id => nodeName id == owner)
+
 def dataIndex (state : State) (owner key : String) : Option Nat := do
   guard (key == "data")
-  (List.range state.data.size).find? (fun id => nodeName id == owner)
+  state.nodeIndex owner
 
 def read (state : State) (owner key : String) : Option WVal := do
   let id ← dataIndex state owner key
