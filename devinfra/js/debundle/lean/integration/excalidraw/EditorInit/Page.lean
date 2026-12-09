@@ -162,6 +162,7 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       (.ret (.num (unit.map (fun c => Float.ofNat c.toNat) |>.getD Num.nan)), s)
     | .error (.error k msg) => (.error k msg, s)
     | .error (.unknown why) => (.unknown why, s)
+  | IntrinsicName.stringPrototypeSubstring, .str text, args => (stringResult (stringSubstring text args), s)
   | "String.prototype.slice", .str text, args => (stringResult (stringSlice text args), s)
   | _, _, _ =>
     let result := ((numericCall fn args).orElse fun _ => stringSearch fn self args).orElse fun _ => asciiCase fn self args

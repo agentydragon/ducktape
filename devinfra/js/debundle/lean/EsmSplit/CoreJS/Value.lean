@@ -1277,8 +1277,10 @@ def hostNamespaces : List (String × List String) :=
 def hostFunctions : List String :=
   ["Boolean", "Number", "isFinite", "isNaN", "parseFloat", "parseInt"]
 
-def qualified (table : List (String × List String)) : List String :=
-  table.flatMap fun (owner, members) => members.map fun k => s!"{owner}.{k}"
+/-- List paths or runtime identities from the same owner/member table. -/
+def qualifiedMembers (encode : String → String → String)
+    (table : List (String × List String)) : List String :=
+  table.flatMap fun (owner, members) => members.map (encode owner)
 
 /-- The catalog associates a call behavior with the identity of a native function.
 It supplies no evidence about reading the property in an arbitrary realm. -/
@@ -1287,7 +1289,7 @@ def staticFunctionIdentities : List String :=
 
 /-- Does the world answer for the host function `name`? `some true`: a method, which also takes its receiver. -/
 def worldFunction (name : String) : Option Bool :=
-  if (qualified worldMethodNames).contains name then some true
+  if (qualifiedMembers IntrinsicName.prototypeMethod worldMethodNames).contains name then some true
   else
     if hostFunctions.contains name || staticFunctionIdentities.contains name then some false
     else none
@@ -2412,7 +2414,7 @@ abbrev protoPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W �
     (call : Val → Val → List Val → m Val) (owner : String) (names : List String) (base : Val) :
     PropertyKey → m Val
   | .str k =>
-    if names.contains k then pure (.host s!"{owner}.{k}")
+    if names.contains k then pure (.host (IntrinsicName.prototypeMethod owner k))
     else getFromWith sync call objectProto base (.str k)
   | .wellKnownSymbol sym =>
     if sym == .iterator && owner == "String.prototype" then

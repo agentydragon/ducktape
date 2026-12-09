@@ -18,6 +18,7 @@ def ofPath (path : String) : String := "%" ++ path ++ "%"
 @[match_pattern] abbrev arrayPrototypeSlice : String := "%Array.prototype.slice%"
 @[match_pattern] abbrev arrayPrototypeJoin : String := "%Array.prototype.join%"
 @[match_pattern] abbrev arrayPrototypeReverse : String := "%Array.prototype.reverse%"
+@[match_pattern] abbrev stringPrototypeSubstring : String := "%String.prototype.substring%"
 @[match_pattern] abbrev regExp : String := "%RegExp%"
 @[match_pattern] abbrev function : String := "%Function%"
 @[match_pattern] abbrev object : String := "%Object%"
@@ -39,6 +40,9 @@ def prototypeMethod : String → String → String
     | "join" => arrayPrototypeJoin
     | "reverse" => arrayPrototypeReverse
     | key => s!"Array.prototype.{key}"
+  | "String.prototype" => fun
+    | "substring" => stringPrototypeSubstring
+    | key => s!"String.prototype.{key}"
   | owner => fun key => s!"{owner}.{key}"
 
 end CoreJS.IntrinsicName
