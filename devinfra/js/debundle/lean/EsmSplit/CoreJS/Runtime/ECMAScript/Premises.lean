@@ -18,7 +18,8 @@ def typedArrays := IntegerViewKind.all.map IntegerViewKind.name
 and host promises select from the same binding-to-value mapping. -/
 def ecmascriptBindings : List (String × String) :=
   [("Object", IntrinsicName.object), ("Array", IntrinsicName.array), ("RegExp", IntrinsicName.regExp),
-   ("Symbol", IntrinsicName.symbol), ("Math", IntrinsicName.math), ("Error", "%Error%"), ("Promise", IntrinsicName.promise)] ++
+   ("Symbol", IntrinsicName.symbol), ("Math", IntrinsicName.math), ("Reflect", IntrinsicName.reflect),
+   ("Error", "%Error%"), ("Promise", IntrinsicName.promise)] ++
   CollectionKind.all.map (fun k => (k.global, k.identity)) ++
   sameNames ["Date", "String", "Number", "Proxy", "parseFloat", "parseInt", "encodeURIComponent"] ++
   typedArrays.map (fun name => (name, IntrinsicName.ofPath name))
@@ -36,7 +37,8 @@ def ecmascript : HostPremises := Id.run do
       "Array.prototype.at", IntrinsicName.arrayPrototypeSlice, IntrinsicName.arrayPrototypeReverse, IntrinsicName.arrayPrototypeJoin,
       "%Math.abs%", "%Math.clz32%", "%Math.floor%", "%Object.is%", "%Object.assign%", IntrinsicName.objectSetPrototypeOf,
       "Error.isError", "Error.prototype.toString"] ++ typedArrays.map IntrinsicName.ofPath)
-    refs := bindings ecmascriptBindings ++ intrinsicMethods "Symbol" ["for"] ++
+    refs := bindings ecmascriptBindings ++ intrinsicMethods "Reflect" ["ownKeys"] ++
+      intrinsicMethods "Symbol" ["for"] ++
       intrinsicMethods "Object" ["assign", "create", "defineProperties", "defineProperty", "is", "getOwnPropertyDescriptor",
         "getOwnPropertyDescriptors", "getOwnPropertyNames", "getOwnPropertySymbols", "getPrototypeOf",
         "entries", "keys", "setPrototypeOf", "values", "prototype"] ++

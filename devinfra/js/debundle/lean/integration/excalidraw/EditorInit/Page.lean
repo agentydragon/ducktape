@@ -60,7 +60,6 @@ inductive Continuation where
   | proxyType (target handler : WVal)
   | eventOptions (read : OptionsRead)
   | mutationObserver (pending : MutationObserver.Pending)
-  | ownNames
   | hasOwn (key : String)
   | objectAssign (pending : ObjectAssign.Pending)
   | objectNewTargetPrototype
@@ -340,8 +339,6 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       match OwnEnumeration.start .values args with
       | some next => continueWith .ownEnumeration s next
       | none => (.unknown "unimplemented host function %Object.values%", s)
-    | .host "%Object.getOwnPropertyNames%" _ [v@(.handle _)] false =>
-      (.keys v, {s with pending := .ownNames :: s.pending})
     | .host IntrinsicName.mapPrototypeValues receiver _ false =>
       (.prim .mapValues [receiver], {s with pending := .forward :: s.pending})
     | .host IntrinsicName.mapIteratorPrototypeNext receiver _ false =>
@@ -457,8 +454,6 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       | .hasOwn k :: rest => (.done (.prim (.bool (keys.contains k))), {s with pending := rest})
       | .objectAssign pending :: rest =>
         continueWith .objectAssign {s with pending := rest} (ObjectAssign.resume pending (.keys keys))
-      | .ownNames :: rest =>
-        (.prim (.sparseArray []) (keys.map propertyName), {s with pending := .forward :: rest})
       | _ => (.unknown "unexpected host keys", s)
     | .threw v =>
       match s.pending with

@@ -219,6 +219,42 @@ native(symbols);
 const registry = run(symbols);
 assert.equal(registry.status, 0, registry.stderr);
 assert.equal(JSON.parse(registry.stdout).ending, "normal", registry.stdout);
+
+const reflectionSource =
+  body("", "") +
+  `
+(function () {
+  const fresh = Symbol("fresh");
+  const registered = Symbol.for("registered");
+  const obj = Object.create({ inherited: true });
+  obj[fresh] = true;
+  obj.second = 2;
+  obj[10] = 10;
+  obj[2] = 0;
+  Object.defineProperty(obj, registered, { get() { throw "getter ran"; } });
+  Object.defineProperty(obj, "hidden", { get() { throw "getter ran"; } });
+  obj[Symbol.iterator] = 1;
+  const all = Reflect.ownKeys(obj);
+  const names = Object.getOwnPropertyNames(obj);
+  const symbols = Object.getOwnPropertySymbols(obj);
+  if (all.length !== 7 || names.length !== 4 || symbols.length !== 3) throw 1;
+  if (names[0] !== "2" || names[1] !== "10" || names[2] !== "second" || names[3] !== "hidden") throw 2;
+  if (symbols[0] !== fresh || symbols[1] !== registered || symbols[2] !== Symbol.iterator) throw 3;
+  for (let i = 0; i < 4; i++) if (all[i] !== names[i]) throw 4;
+  for (let i = 0; i < 3; i++) if (all[i + 4] !== symbols[i]) throw 5;
+  if (!Array.isArray(all) || all === Reflect.ownKeys(obj)) throw 6;
+  const boxed = Object.getOwnPropertyNames("😀");
+  if (boxed.length !== 3 || boxed[0] !== "0" || boxed[1] !== "1" || boxed[2] !== "length") throw 7;
+  let refused = false;
+  try { Reflect.ownKeys("text"); } catch { refused = true; }
+  if (!refused) throw 8;
+})();
+`;
+native(reflectionSource);
+const reflection = run(reflectionSource);
+assert.equal(reflection.status, 0, reflection.stderr);
+assert.equal(JSON.parse(reflection.stdout).ending, "normal", reflection.stdout);
+
 // A feature check inspects the ambient function; a literal has its own type
 // even when the ambient binding is shadowed.
 const bigint =
