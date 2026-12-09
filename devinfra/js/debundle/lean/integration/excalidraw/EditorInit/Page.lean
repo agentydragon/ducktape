@@ -315,6 +315,10 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       match k.toString? with
       | some key => (.keys self, {s with pending := .hasOwn key :: s.pending})
       | none => (.unknown "a property key contains an isolated UTF-16 surrogate", s)
+    | .host "%Object.entries%" _ args false =>
+      match OwnEnumeration.start .entries args with
+      | some next => continueWith .ownEnumeration s next
+      | none => (.unknown "unimplemented host function %Object.entries%", s)
     | .host "%Object.keys%" _ args false =>
       match OwnEnumeration.start .keys args with
       | some next => continueWith .ownEnumeration s next

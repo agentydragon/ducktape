@@ -186,6 +186,9 @@ def perform (call : Call W) (construct : Val → List Val → M W Val) (code : N
     let some names :=
       keys.mapM PropertyKey.string? | unknown "symbol property keys cross the opaque host boundary"
     pure (.keys names)
+  | .stringKeys o => do
+    let keys ← ownKeys (← fromW o)
+    pure (.keys (keys.filterMap PropertyKey.string?))
   | .numericArray o => do
     pure (.numbers (← readNumericArray (← fromW o)))
   | .setEntry receiver index => do

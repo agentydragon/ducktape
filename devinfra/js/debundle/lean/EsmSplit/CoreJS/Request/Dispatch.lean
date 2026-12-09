@@ -579,7 +579,8 @@ theorem perform_reachFrame {r R cells A} (away : Away r R A)
   have root : A (.obj objectProto) := intrinsic _
   cases req with
   | readVar i
-  | keys i => exact perform_bindingOrKeys away call construct code _ rfl
+  | keys i
+  | stringKeys i => exact perform_bindingOrKeys away call construct code _ rfl
   | writeVar i v
   | initVar i v => exact perform_bindingOrKeys away call construct code _ rfl
   | get o k => exact perform_get away call construct code hf root (intrinsic _) intrinsic o k

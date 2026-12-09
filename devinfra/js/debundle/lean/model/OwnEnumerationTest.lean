@@ -22,10 +22,12 @@ private def world : World where
   step := fun _ _ _ pending => (.ret .undef, pending)
   hostRef := fun
     | .binding "Symbol", pending => some (.identity "%Symbol%", pending)
+    | .property "Object" "entries", pending => some (.identity "Object.entries", pending)
     | .property "Object" "keys", pending => some (.identity "Object.keys", pending)
     | .property "Object" "values", pending => some (.identity "Object.values", pending)
     | _, _ => none
   talk := fun
+    | .host "Object.entries" _ args false, pending => start pending .entries args
     | .host "Object.keys" _ args false, pending => start pending .keys args
     | .host "Object.values" _ args false, pending => start pending .values args
     | result, pending :: rest => advance rest (OwnEnumeration.resume pending result)
