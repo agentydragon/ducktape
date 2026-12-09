@@ -210,7 +210,7 @@ def main : IO Unit := do
   -- `ecmascript` fixes the reads. The ECMAScript type follows even
   -- when the world supplies no separate typeof observations.
   let language := HostPromise.premisesFor [.ecmascript]
-  require (language.typeofBindings == [("BigInt", "function")])
+  require (language.typeofBindings == [("BigInt", .function)])
     "BigInt remains an independent typeof-only observation"
   require (!(language.typeofIdentities.any fun (id, _) =>
       ["%Math.abs%", "%Math.clz32%", "%Math.floor%"].contains id))
@@ -260,11 +260,11 @@ def main : IO Unit := do
     (window.typeofBindings.lookup "Worker").isNone && (window.refs.lookup symbol).isNone)
     "selecting Window described an undeclared capability"
   let given ← IO.ofExcept (({} : HostPromises).add HostPromise.ecmascript)
-  refuses (given.add (.observations "other" { typeofIdentities := [("Proxy", "object")] }))
+  refuses (given.add (.observations "other" { typeofIdentities := [("Proxy", .object)] }))
     "same typeof observation" "conflicting host identity types"
-  refuses (given.add (.observations "other" { typeofBindings := [("Proxy", "undefined")] }))
+  refuses (given.add (.observations "other" { typeofBindings := [("Proxy", .undefined)] }))
     "type of the value read from Proxy" "conflicting global types"
-  refuses (given.add (.observations "other" { typeofIdentities := [("%Symbol.for%", "object")] }))
+  refuses (given.add (.observations "other" { typeofIdentities := [("%Symbol.for%", .object)] }))
     "intrinsic type" "the host cannot reclassify an intrinsic"
   let some base := (({} : HostPromises).add .ecmascript).toOption | throw (IO.userError "bundle refused")
   require (base.entries.map (fun (p, by_) => (p.id, by_)) ==

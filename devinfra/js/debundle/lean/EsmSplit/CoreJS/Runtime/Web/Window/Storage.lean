@@ -25,9 +25,8 @@ private def identity (method : String) : String := s!"Storage.prototype.{method}
 
 /-- A Window exposing both storage objects and their shared method identities. -/
 def premises : HostPremises where
-  typeofBindings := owners.map fun owner => (owner, "object")
-  typeofIdentities := (owners.map fun owner => (owner, "object")) ++
-    (methods.map fun method => (identity method, "function"))
+  typeofBindings := HostPremises.types .object owners
+  typeofIdentities := HostPremises.types .object owners ++ HostPremises.types .function (methods.map identity)
   refs := owners.flatMap fun owner =>
     [(.binding owner, .identity owner), (.property "window" owner, .identity owner)] ++
       (methods.map fun method => (.property owner method, .identity (identity method)))

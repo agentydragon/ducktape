@@ -966,7 +966,6 @@ lean_library(
         ":corejs_runtime_ecmascript_object_prototype",
         ":corejs_runtime_ecmascript_promise_intrinsics",
         ":corejs_runtime_ecmascript_typed_array_prototypes",
-        ":corejs_runtime_operators",
     ],
 )
 

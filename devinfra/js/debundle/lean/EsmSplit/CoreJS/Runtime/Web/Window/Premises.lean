@@ -26,11 +26,10 @@ def windowStartup : HostPremises := Id.run do
   let windowMembers := globals.filter (fun (name, _) => windowKeys.contains name) ++
     ecmascriptBindings.filter (fun (name, _) => ["Object", "Error", "Promise"].contains name)
   let performanceNow := "Performance.prototype.now"
-  let typed := fun (t : TypeofTag) (names : List String) => names.map fun n => (n, t.text)
   return {
-    typeofBindings := typed .function windowFeatureFunctions
-    typeofIdentities := typed .object ("window" :: objects.map Prod.snd) ++
-      typed .function (functions.map Prod.snd ++ [MutationObserver.observe, performanceNow] ++
+    typeofBindings := types .function windowFeatureFunctions
+    typeofIdentities := types .object ("window" :: objects.map Prod.snd) ++
+      types .function (functions.map Prod.snd ++ [MutationObserver.observe, performanceNow] ++
         DOMException.getters.map Prod.snd)
     refs := bindings globals ++ (windowMembers.map fun (k,id) => (.property "window" k, .identity id)) ++
       [(.property "document" "getElementById", .identity "Document.prototype.getElementById"),

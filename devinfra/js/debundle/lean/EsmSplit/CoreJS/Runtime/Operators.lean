@@ -20,20 +20,6 @@ def isCallable (s : State W) : Val → Bool
   | .obj a => (s.objAt a).any fun o => o.proxy.map (·.callable) |>.getD o.code.isSome
   | _ => false
 
-/-- ECMAScript typeof result spellings. Worlds still exchange JS strings. -/
-inductive TypeofTag where
-  | undefined | object | boolean | number | string | symbol | function | bigint
-
-def TypeofTag.text : TypeofTag → String
-  | .undefined => "undefined"
-  | .object => "object"
-  | .boolean => "boolean"
-  | .number => "number"
-  | .string => "string"
-  | .symbol => "symbol"
-  | .function => "function"
-  | .bigint => "bigint"
-
 /-- Type of a known intrinsic identity, independent of which binding or
 property produced it. Opaque identities still require a world observation. -/
 def intrinsicType? : String → Option TypeofTag

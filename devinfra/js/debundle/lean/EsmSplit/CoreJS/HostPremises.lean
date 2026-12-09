@@ -15,9 +15,9 @@ abbrev World.StableRead (w : World) (ref : HostRef) (value : HostValue) : Prop :
 
 /-- The observations used by a certificate, independent of the selected decoding profile. -/
 structure HostPremises where
-  typeofBindings : List (String × String) := []
+  typeofBindings : List (String × TypeofTag) := []
   refs : List (HostRef × HostValue) := []
-  typeofIdentities : List (String × String) := []
+  typeofIdentities : List (String × TypeofTag) := []
   deriving DecidableEq
 
 namespace HostPremises
@@ -27,10 +27,13 @@ def bindings (rows : List (String × String)) : List (HostRef × HostValue) :=
 
 def sameNames (names : List String) := names.map fun n => (n,n)
 
+def types (tag : TypeofTag) (names : List String) : List (String × TypeofTag) :=
+  names.map fun name => (name, tag)
+
 def assumptions (p : HostPremises) : List String :=
   (p.typeofBindings.map fun (name, value) =>
-      s!"typeof {name} is {value} without observable effects throughout initialization") ++
-    (p.typeofIdentities.map fun (id, t) => s!"typeof the host value {id} is {t}") ++
+      s!"typeof {name} is {value.text} without observable effects throughout initialization") ++
+    (p.typeofIdentities.map fun (id, t) => s!"typeof the host value {id} is {t.text}") ++
     (p.refs.map fun (ref, value) =>
       let read := match ref with
         | .binding name => name
@@ -56,21 +59,21 @@ def assumptions (p : HostPremises) : List String :=
 def Satisfied (p : HostPremises) (w : World) : Prop :=
   (∀ name value,
       p.typeofBindings.lookup name = some value →
-        ∀ s, w.globalTypeof name s = some (.ret (.str value), s)) ∧
+        ∀ s, w.globalTypeof name s = some (.ret (.str value.text), s)) ∧
     (∀ ref value, p.refs.lookup ref = some value → w.StableRead ref value) ∧
-    (∀ id t, p.typeofIdentities.lookup id = some t → w.hostTypeof id = some t)
+    (∀ id t, p.typeofIdentities.lookup id = some t → w.hostTypeof id = some t.text)
 
 def specialize (p : HostPremises) (w : World) : World :=
   { w with
     globalTypeof := fun name s =>
       match p.typeofBindings.lookup name with
-      | some value => some (.ret (.str value), s)
+      | some value => some (.ret (.str value.text), s)
       | none => w.globalTypeof name s
     hostRef := fun ref s =>
       match p.refs.lookup ref with
       | some value => some (value, s)
       | none => w.hostRef ref s
-    hostTypeof := fun id => (p.typeofIdentities.lookup id).orElse fun _ => w.hostTypeof id }
+    hostTypeof := fun id => ((p.typeofIdentities.lookup id).map TypeofTag.text).orElse fun _ => w.hostTypeof id }
 
 theorem specialize_eq (p : HostPremises) (w : World) (h : p.Satisfied w) : p.specialize w = w := by
   have typeObs : (p.specialize w).globalTypeof = w.globalTypeof := by
