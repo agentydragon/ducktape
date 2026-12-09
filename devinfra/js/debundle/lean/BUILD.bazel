@@ -2277,12 +2277,73 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_runtime_coercion",
+    srcs = ["EsmSplit/CoreJS/Runtime/Coercion.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_number",
+        ":corejs_state",
+    ],
+)
+
+lean_library(
+    name = "corejs_runtime_host",
+    srcs = ["EsmSplit/CoreJS/Runtime/Host.lean"],
+    module_system = True,
+    deps = [":corejs_state"],
+)
+
+lean_library(
+    name = "corejs_runtime_operators",
+    srcs = ["EsmSplit/CoreJS/Runtime/Operators.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_runtime_coercion",
+        ":corejs_runtime_ecmascript_collections",
+        ":corejs_runtime_ecmascript_error",
+        ":corejs_runtime_ecmascript_promise_intrinsics",
+        ":corejs_runtime_host",
+    ],
+)
+
+lean_library(
+    name = "corejs_runtime_ecmascript_symbol",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Symbol.lean"],
+    module_system = True,
+    deps = [":corejs_runtime_coercion"],
+)
+
+lean_library(
+    name = "corejs_runtime_ecmascript_array_construction",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/Construction.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_number",
+        ":corejs_state",
+    ],
+)
+
+lean_library(
+    name = "corejs_runtime_ecmascript_reg_exp_operations",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/RegExp/Operations.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_runtime_ecmascript_reg_exp_prototype",
+        ":corejs_state",
+    ],
+)
+
+lean_library(
     name = "corejs_runtime",
     srcs = ["EsmSplit/CoreJS/Runtime.lean"],
     module_system = True,
     deps = [
         ":corejs_number",
         ":corejs_realm",
+        ":corejs_runtime_ecmascript_array_construction",
+        ":corejs_runtime_ecmascript_reg_exp_operations",
+        ":corejs_runtime_ecmascript_symbol",
+        ":corejs_runtime_operators",
         ":corejs_state",
     ],
 )
