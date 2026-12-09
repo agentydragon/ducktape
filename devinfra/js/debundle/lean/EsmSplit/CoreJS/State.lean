@@ -13,6 +13,7 @@ without renaming addresses. -/
 
 namespace CoreJS
 
+/-- The world's side of the state: its own state, and the objects it was handed, in the order it got them. -/
 structure Host (W : World) where
   state : W.σ
   handed : Array Addr

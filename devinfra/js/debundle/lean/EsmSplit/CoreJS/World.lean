@@ -174,8 +174,6 @@ def World.probe : World where
     | .host fn _ _ true, st => (.unknown s!"host value {fn} is constructed", st)
     | _, st => (.unknown "unexpected opaque code in a closed linked program", st)
 
-/-- The world's side of the state: its own state, and the objects it was handed, in the order it got them. -/
-
 end CoreJS
 
 end
