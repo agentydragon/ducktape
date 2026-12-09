@@ -586,19 +586,20 @@ private theorem reachFrame_symbolMember {r R cells A} (key : String) :
       · exact reachFrame_unknown r R cells A _ _
   · exact reachFrame_unknown r R cells A _ _
 
-private theorem reachFrame_inheritedApplyIntact {r R cells A} (away : Away r R A)
-    (root : A (.obj functionProto)) : ReachFrame G r R cells A (fun _ => True) (inheritedApplyIntact : M W Bool) := by
-  unfold inheritedApplyIntact
+private theorem reachFrame_inheritedFunctionMethodIntact {r R cells A} (away : Away r R A)
+    (root : A (.obj functionProto)) (key name : String) :
+    ReachFrame G r R cells A (fun _ => True) (inheritedFunctionMethodIntact key name : M W Bool) := by
+  unfold inheritedFunctionMethodIntact
   exact (reachFrame_getObj away root).bind fun _ _ => reachFrame_pure r R cells A _ trivial
 
-private theorem reachFrame_readHostApply {r R cells A} (away : Away r R A)
-    (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) (owner : String) :
-    ReachFrame G r R cells A (SafeVal A) (readHostApply owner : M W Val) := by
-  unfold readHostApply
-  apply (reachFrame_readObservedRef intrinsic (.property owner "apply")).bind
+private theorem reachFrame_readInheritedHostMethod {r R cells A} (away : Away r R A)
+    (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) (owner key : String) :
+    ReachFrame G r R cells A (SafeVal A) (readInheritedHostMethod owner key : M W Val) := by
+  unfold readInheritedHostMethod
+  apply (reachFrame_readObservedRef intrinsic (.property owner key)).bind
   intro value safe
   split
-  · apply (reachFrame_inheritedApplyIntact away (intrinsic _)).bind
+  · apply (reachFrame_inheritedFunctionMethodIntact away (intrinsic _) key s!"Function.prototype.{key}").bind
     intro intact _
     split
     · exact reachFrame_pure r R cells A value safe
@@ -633,7 +634,7 @@ private theorem reachFrame_hostMember {r R cells A} (away : Away r R A) (root : 
           · split
             · exact reachFrame_readIntrinsicPrototype "Error" errorProto (intrinsic _)
             · split
-              · exact reachFrame_readHostApply away intrinsic name
+              · exact reachFrame_readInheritedHostMethod away intrinsic name key
               · exact reachFrame_readObservedRef intrinsic (.property name key)
 
 private theorem stringOwn_safe {A s key v} (h : stringOwn s key = some (.ok v)) : SafeVal A v := by

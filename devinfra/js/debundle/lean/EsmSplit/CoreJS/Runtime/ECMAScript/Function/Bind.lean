@@ -5,9 +5,9 @@ public import EsmSplit.CoreJS.Value
 public section
 
 /-! Modeled bound functions forward ordinary calls to a modeled function
-with the remembered receiver and arguments. Binding requires own prototype,
-name, and length keys and numeric length metadata within the supported range.
-The model declines binding opaque functions and constructing bound functions. -/
+with the remembered receiver and arguments. Ordinary targets require own
+prototype, name, and length keys. The supported native target, Object.setPrototypeOf,
+uses observed length and name metadata. The model declines constructing bound functions. -/
 
 open CoreJS
 
@@ -65,11 +65,13 @@ def call? (state : State) (name : String) (args : List WVal) : Option Request :=
   return .call bound.target bound.thisArg (bound.prefixArgs ++ args)
 
 def start (state : State) (target : WVal) (args : List WVal) : Next :=
+  let call : Call := ⟨target, args.headD (.prim .undef), args.drop 1⟩
   match target with
   | .handle _ =>
-    let call : Call := ⟨target, args.headD (.prim .undef), args.drop 1⟩
     (.prim .valueTypeof [target], some (.targetType call), state)
-  | _ => (.unknown "Function.prototype.bind requires an ordinary function handle", none, state)
+  | .host IntrinsicName.objectSetPrototypeOf =>
+    (.get target (.prim (.str "length")), some (.targetLength call), state)
+  | _ => (.unknown "Function.prototype.bind requires a modeled function", none, state)
 
 private def boundLength (value : WVal) (prefixLength : Nat) : Option Nat := do
   let .prim (.num n) := value | none
