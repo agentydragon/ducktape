@@ -438,7 +438,7 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       | .objectNewTargetPrototype :: rest =>
         match v with
         | .handle _ => (.newObject (some v), {s with pending := .forward :: rest})
-        | .prim _ => (.newObject none, {s with pending := .forward :: rest})
+        | .prim _ | .wellKnownSymbol _ => (.newObject none, {s with pending := .forward :: rest})
         | .host _ | .error .. =>
           (.unknown "Object constructor has an unmodeled new-target prototype", {s with pending := rest})
       | .forward :: rest => (.done v, {s with pending := rest})
