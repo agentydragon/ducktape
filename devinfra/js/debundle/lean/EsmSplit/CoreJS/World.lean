@@ -82,6 +82,21 @@ inductive HostRef where
   | importMeta (key : String)
   deriving DecidableEq, Repr
 
+/-- ECMAScript typeof result spellings. Worlds still exchange JS strings. -/
+inductive TypeofTag where
+  | undefined | object | boolean | number | string | symbol | function | bigint
+  deriving DecidableEq
+
+def TypeofTag.text : TypeofTag → String
+  | .undefined => "undefined"
+  | .object => "object"
+  | .boolean => "boolean"
+  | .number => "number"
+  | .string => "string"
+  | .symbol => "symbol"
+  | .function => "function"
+  | .bigint => "bigint"
+
 /-- A direct host read can return an opaque identity or the exact bits of a Number.
 Neither result grants a handle to a CoreJS heap object. -/
 inductive HostValue where

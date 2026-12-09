@@ -274,14 +274,14 @@ def insert (a : HostPromises) (p : HostPromise) (impliedBy : Option String) :
   let tables := entries.filterMap fun | (.observations _ facts, _) => some facts | _ => none
   let identities := tables.flatMap (·.typeofIdentities)
   for (id,t) in identities do
-    if (intrinsicType? id).any (·.text != t) then
+    if (intrinsicType? id).any (· != t) then
       throw s!"host promise `{p.id}` contradicts the intrinsic type of {id}"
   let globals := tables.flatMap (·.typeofBindings)
   for (q,_) in entries do
     for (ref,v) in q.reads do
       if let .binding n := ref then
         if let some t := globals.lookup n then
-          if (v.typeof? (fun id => identities.lookup id)).any (· != t) then
+          if (v.typeof? (fun id => (identities.lookup id).map TypeofTag.text)).any (· != t.text) then
             throw s!"host promise `{p.id}` contradicts the type of the value read from {n}"
   return { entries }
 

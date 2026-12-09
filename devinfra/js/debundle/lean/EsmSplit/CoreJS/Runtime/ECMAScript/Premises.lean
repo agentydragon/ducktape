@@ -8,7 +8,6 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Prototypes
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Prototype
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Promise.Intrinsics
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrayPrototypes
-public import EsmSplit.CoreJS.Runtime.Operators
 
 @[expose] public section
 
@@ -33,13 +32,12 @@ def ecmascript : HostPremises := Id.run do
     fun owner key handle => (.property owner key, .identity handle)
   let members := fun owner (rows : List (String × String)) =>
     rows.map fun (key, handle) => member owner key handle
-  let types := fun (names : List String) => names.map fun n => (n, TypeofTag.function.text)
   let fromCharCode := (IntrinsicIdentity.staticMethod "String" "fromCharCode").handle
   let mathMethods := ["abs", "clz32", "floor", "log", "max", "min", "random", "round"].map fun key =>
     member IntrinsicName.math key (IntrinsicIdentity.staticMethod "Math" key).handle
   return {
-    typeofBindings := types ["BigInt"]
-    typeofIdentities := types (mapIteratorFunctions ++ ["Proxy",
+    typeofBindings := types .function ["BigInt"]
+    typeofIdentities := types .function (mapIteratorFunctions ++ ["Proxy",
       Promise.resolve, Promise.reject, Promise.prototypeThen,
       Promise.prototypeCatch,
       Array.prototypeAtHandle, IntrinsicName.arrayPrototypeSlice, IntrinsicName.arrayPrototypeReverse,
