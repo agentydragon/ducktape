@@ -945,6 +945,23 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_runtime_web_window_storage",
+    srcs = ["EsmSplit/CoreJS/Runtime/Web/Window/Storage.lean"],
+    module_system = True,
+    deps = [":corejs_host_profile"],
+)
+
+executable_test(
+    name = "corejs_runtime_web_window_storage_test",
+    src = "EsmSplit/CoreJS/Runtime/Web/Window/StorageTest.lean",
+    module_system = True,
+    deps = [
+        ":corejs_eval",
+        ":corejs_runtime_web_window_storage",
+    ],
+)
+
+lean_library(
     name = "corejs_host_promise",
     srcs = ["EsmSplit/CoreJS/HostPromise.lean"],
     module_system = True,
