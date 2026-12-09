@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Runtime
+public import EsmSplit.CoreJS.Runtime.Object.Access
 
 @[expose] public section
 
@@ -105,5 +105,21 @@ def resume (pending : Pending) (value : WVal) : Next :=
   | .result, value => (.done value, none)
 
 end CoreJS.ArrayConcat
+
+namespace CoreJS
+
+variable {W : World}
+
+/-- IsConcatSpreadable reads the hook before falling back to the array brand.
+The heap models ordinary objects. Opaque objects may be Proxies or have unmodeled prototypes. -/
+def concatSpreadable (call : Call W) : Val → M W Val
+  | .obj a => do
+    let hook ← getProp call (.obj a) (.wellKnownSymbol .isConcatSpreadable)
+    if hook == .undef then arrayIsArray (.obj a)
+    else return .bool (← lift (toBoolean hook W.hostObject))
+  | .host _ | .error .. => unknown "unrepresented object in Array.concat spreadability"
+  | _ => pure (.bool false)
+
+end CoreJS
 
 end

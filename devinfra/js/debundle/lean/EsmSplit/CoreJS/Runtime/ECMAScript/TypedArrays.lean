@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Runtime
+public import EsmSplit.CoreJS.Runtime.Operators
 
 @[expose] public section
 
@@ -180,5 +180,26 @@ def write (receiver key : String) (value : Primitive) (memory : Memory) : Option
     return (.ret .undef, { memory with buffers := memory.buffers.set! view.buffer bytes })
 
 end CoreJS.TypedArrays
+
+namespace CoreJS
+
+variable {W : World}
+
+def integerViewBrand : Val → M W (Option IntegerView)
+  | .obj a => (·.integerView) <$> getObj a
+  | .host name => unknown s!"cannot determine the typed array brand of {name}"
+  | _ => pure none
+
+def integerViewGetter (key : String) (receiver : Val) : M W Val := do
+  let view ← integerViewBrand receiver
+  if key == "[Symbol.toStringTag]" then
+    return view.map (fun v => .str v.kind.name) |>.getD .undef
+  let some view := view | throwErr .type "typed array getter requires a typed array"
+  fun s =>
+    match W.hostRef (.property view.backing key) s.world.state with
+    | some (value, state) => .ok value.val { s with world := { s.world with state } }
+    | none => unknown s!"unsupported typed array metadata {key}" s
+
+end CoreJS
 
 end
