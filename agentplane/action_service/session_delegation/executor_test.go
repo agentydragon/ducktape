@@ -85,7 +85,10 @@ type delegatedBackend struct {
 func (b *delegatedBackend) ListEnvironments(ctx context.Context, request *environmentpb.ListEnvironmentsRequest) (*environmentpb.ListEnvironmentsResponse, error) {
 	b.assertCaller(ctx)
 	b.gotList = proto.Clone(request).(*environmentpb.ListEnvironmentsRequest)
-	return &environmentpb.ListEnvironmentsResponse{Items: []*environmentpb.EnvironmentDescriptor{{Target: &identitypb.EnvironmentTarget{Namespace: testCallerNamespace, Name: "sandbox-one", Uid: "sandbox-uid-1"}}}}, nil
+	return &environmentpb.ListEnvironmentsResponse{
+		Items:         []*environmentpb.EnvironmentDescriptor{{Target: &identitypb.EnvironmentTarget{Namespace: testCallerNamespace, Name: "sandbox-one", Uid: "sandbox-uid-1"}}},
+		NextPageToken: "next-page",
+	}, nil
 }
 
 func (b *delegatedBackend) GetEnvironment(ctx context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentDescriptor, error) {
@@ -274,7 +277,7 @@ func newDelegatedExecutorForGroup(t *testing.T, backend *delegatedBackend, group
 func TestEnvironmentReadsForwardRecordedCallerAndExactTarget(t *testing.T) {
 	backend := &delegatedBackend{testing: t}
 	executor := newDelegatedExecutorForGroup(t, backend, "environments")
-	list := requestFor("list", map[string]any{"limit": 7, "after": "cursor-1"})
+	list := requestFor("list", map[string]any{"limit": 7, "page_token": "cursor-1"})
 	list.Action.Group = contract.GroupEnvironments
 	list.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.CallerIdentity}
 	listOutcome, err := executor.attempt(t.Context(), list)
@@ -283,6 +286,39 @@ func TestEnvironmentReadsForwardRecordedCallerAndExactTarget(t *testing.T) {
 	}
 	if backend.gotList == nil || backend.gotList.GetLimit() != 7 || backend.gotList.GetPageToken() != "cursor-1" {
 		t.Fatalf("ListEnvironments request = %v", backend.gotList)
+	}
+	var listResult struct {
+		Items         []json.RawMessage `json:"items"`
+		NextPageToken string            `json:"next_page_token"`
+	}
+	if err := json.Unmarshal(listOutcome.Result, &listResult); err != nil {
+		t.Fatalf("decode ListEnvironments result %s: %v", listOutcome.Result, err)
+	}
+	if len(listResult.Items) != 1 || listResult.NextPageToken != "next-page" {
+		t.Fatalf("ListEnvironments result = %s, want one item and next_page_token", listOutcome.Result)
+	}
+
+	pageTokenList := requestFor("list", map[string]any{"limit": 7, "page_token": "cursor-2"})
+	pageTokenList.Action.Group = contract.GroupEnvironments
+	pageTokenList.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.CallerIdentity}
+	pageTokenOutcome, err := executor.attempt(t.Context(), pageTokenList)
+	if err != nil || pageTokenOutcome.State != store.ExecutionSucceeded {
+		t.Fatalf("page_token list outcome=%+v error=%v", pageTokenOutcome, err)
+	}
+	if backend.gotList == nil || backend.gotList.GetLimit() != 7 || backend.gotList.GetPageToken() != "cursor-2" {
+		t.Fatalf("canonical ListEnvironments request = %v", backend.gotList)
+	}
+
+	legacyList := requestFor("list", map[string]any{"limit": 7, "after": "legacy-cursor"})
+	legacyList.Action.Group = contract.GroupEnvironments
+	legacyList.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.CallerIdentity}
+	legacyOutcome, err := executor.attempt(t.Context(), legacyList)
+	if err != nil || legacyOutcome.State != store.ExecutionFailed || legacyOutcome.Error == nil ||
+		legacyOutcome.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS {
+		t.Fatalf("legacy after outcome=%+v error=%v, want invalid arguments", legacyOutcome, err)
+	}
+	if backend.gotList == nil || backend.gotList.GetPageToken() != "cursor-2" {
+		t.Fatalf("legacy after request reached Environment Service with cursor %v", backend.gotList.GetPageToken())
 	}
 	getOutcome, err := executor.attempt(t.Context(), requestFor("get", map[string]any{
 		"target": map[string]string{"namespace": testCallerNamespace, "name": "sandbox-one", "uid": "sandbox-uid-1"},

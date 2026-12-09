@@ -752,8 +752,9 @@ Implementation is tracked by `SESSION_TOOL_SURFACE_CONSOLIDATION`.
 **Ready in slices.** Use the [service facade direction](service_and_storage_boundaries.md#how-should-actions-expose-agentplane-services)
 to review these first changes. Each can be tried with a handwritten unary adapter.
 
-1. **Align an existing Action.** `environments/list` already calls `EnvironmentService.ListEnvironments`
-   once and returns its response. Compare the Action's `after` with the RPC's `page_token`; preserve
+1. **Align an existing Action.** `environments/list` calls `EnvironmentService.ListEnvironments`
+   once and returns its response. Its `page_token` now matches the RPC. At cutover, in-flight lists
+   using the previous `after` field resubmit with the same cursor value under `page_token`. Preserve
    the limit, continuation token and caller-filtered results. `environments/get` is another near match;
    retain its exact namespace/name/UID check. [Executor](../action_service/session_delegation/executor.go)
    · [Environment RPCs](../environments/v1/environment_service.proto)
