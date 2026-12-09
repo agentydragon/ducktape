@@ -88,6 +88,16 @@ values must stay out of inline fields. The role does not grant reads on Kubernet
 access to an OpenTofu state backend. It also excludes ConfigMaps, Pod logs, Pod exec, and `nodes/proxy`;
 the apiserver authorization review subresources allow `create` only to query permissions and persist
 no object.
+
+The role also reads the LINSTOR/Piraeus control-plane mirror in the cluster-scoped
+`internal.linstor.linbit.com` group: resource and volume registrations, the DRBD layer objects
+carrying per-node attach and disk state, connections, storage-pool capacity and the thin-pool membership that decides device creation.
+That is what lets an agent tell "resource registered on a different node" from "no room left in
+the thin pool" from "layer device missing" when kubelet only reports a missing `/dev/drbdN`.
+Kinds that are neither secret-bearing nor needed to diagnose a volume stay out as well: `resourcegroups`, the cache, bcache and writecache layer kinds, `layerresourceids`, `nodenetinterfaces`, and the scheduler and bookkeeping kinds.
+Credential-bearing kinds in that group (`authtokens`, `s3remotes`, `ebsremotes`, `linstorremotes`)
+stay excluded, as do `keyvaluestore`, `propscontainers` and `layerluksvolumes`, which carry
+arbitrary controller properties and Secret references.
 Static agent identities on the shared binding receive it directly. Managed public-coder,
 finance-agent, and Haku sandboxes select it through their presets. The generator is the
 resource-list source of truth.
