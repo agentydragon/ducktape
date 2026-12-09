@@ -241,6 +241,11 @@ structure ProxySlots where
   callable : Bool
   deriving DecidableEq
 
+structure MapValueCursor where
+  source : Option Addr
+  index : Nat := 0
+  deriving DecidableEq
+
 structure Obj where
   proto : Option Addr
   props : List (PropertyKey × Property)
@@ -256,6 +261,7 @@ structure Obj where
   setData : Option (List Primitive) := none
   /-- Present on Maps with represented primitive keys and modeled values. -/
   mapData : Option (List (Primitive × Val)) := none
+  mapValueCursor : Option MapValueCursor := none
   /-- Once enumerated, record changes to the prototype, own keys or their enumerability. -/
   forInRevision : Option Nat := none
   /-- Revisions attached to a private `for-in` key table, in prototype-chain order. -/
@@ -884,7 +890,7 @@ def iteratorPrototype : Obj :=
         hostMembers "Iterator.prototype"
           ["reduce", "toArray", "forEach", "some", "every", "find", "map", "filter", "take", "drop",
             "flatMap"] ++
-        [hostIterator "Iterator.prototype[Symbol.iterator]", hostTagAccessor] }
+        [hostIterator IntrinsicName.iteratorPrototypeIterator, hostTagAccessor] }
 
 def generatorBase (parent fn : Addr) (brand : String) : Obj :=
   { proto := some parent,
@@ -955,6 +961,7 @@ inductive RealmSlot where
   | integerViewConstructor (kind : IntegerViewKind)
   | nativeErrorPrototype (kind : NativeErrorKind)
   | nativeErrorConstructor (kind : NativeErrorKind)
+  | mapIteratorPrototype
   deriving DecidableEq, BEq, Repr
 
 /-- The same ordered list determines addresses and materializes the corresponding objects. -/
@@ -964,7 +971,7 @@ def realmSlots : List RealmSlot :=
     [.chromiumErrorPrototype, .chromiumErrorConstructor, .domExceptionPrototype, .domExceptionConstructor,
       .integerViewBase, .integerViewBaseConstructor] ++
     IntegerViewKind.all.map .integerViewPrototype ++ IntegerViewKind.all.map .integerViewConstructor ++
-    NativeErrorKind.all.map .nativeErrorPrototype ++ NativeErrorKind.all.map .nativeErrorConstructor
+    NativeErrorKind.all.map .nativeErrorPrototype ++ NativeErrorKind.all.map .nativeErrorConstructor ++ [.mapIteratorPrototype]
 
 def realmSlotAddr (slot : RealmSlot) (_present : realmSlots.contains slot = true) : Addr :=
   ⟨0, arrayIteratorProto.index + 1 + realmSlots.idxOf slot⟩
@@ -1012,6 +1019,8 @@ def domExceptionProto : Addr :=
 
 def domExceptionConstructor : Addr :=
   realmSlotAddr .domExceptionConstructor (by decide)
+
+def mapIteratorProto : Addr := realmSlotAddr .mapIteratorPrototype (by decide)
 
 def arrayIteratorPrototype : Obj :=
   { proto := some iteratorProto,
@@ -1110,7 +1119,7 @@ def collectionPrototype (k : CollectionKind) : Obj :=
     match k with
     | .map =>
       hostMembers owner ["clear", "delete", "entries", "forEach", "get", "has", "keys", "set"] ++
-        [size] ++ hostMembers owner ["values"] ++ [hostIterator "Map.prototype.entries"]
+        [size] ++ [intrinsicLink "values" ⟨IntrinsicName.mapPrototypeValues⟩, hostIterator "Map.prototype.entries"]
     | .set =>
       hostMembers owner
           ["add", "clear", "delete", "difference", "entries", "forEach", "has", "intersection",
@@ -1151,6 +1160,9 @@ def integerViewBaseObject : Obj :=
 
 /-- Materialize the reserved slots in the same order used by `realmSlotAddr`. -/
 def realmSlotObject : RealmSlot → Obj
+  | .mapIteratorPrototype =>
+    { proto := some iteratorProto,
+      props := [intrinsicLink "next" ⟨IntrinsicName.mapIteratorPrototypeNext⟩, stringTag "Map Iterator"] }
   | .errorPrototype => errorPrototype
   | .errorConstructor => errorConstructorObject
   | .globalObject => { proto := none, props := [] }
@@ -1499,6 +1511,35 @@ def mapHas (receiver key : Val) : M W Val := do
   let entries ← readMap receiver
   let some key := key.primitive? | unknown "Map.has requires a represented primitive key"
   pure (.bool (entries.any (fun entry => key.sameValueZero entry.1)))
+
+/-- `Map.prototype.values` uses [CreateMapIterator](https://tc39.es/ecma262/#sec-createmapiterator)
+with the value iteration kind. This model does not yet create key or entry iterators. -/
+def mapValues (receiver : Val) : M W Val := do
+  let _ ← readMap receiver
+  let .obj source := receiver | unknown "Map.values requires a modeled receiver"
+  let iterator ← alloc { proto := some mapIteratorProto, props := [], mapValueCursor := some ⟨some source, 0⟩ }
+  pure (.obj iterator)
+
+def iteratorResult (value : Val) (done : Bool) : M W Val := do
+  let result ← alloc { proto := some objectProto, props := [
+    ("value", .data value true true true), ("done", .data (.bool done) true true true)] }
+  pure (.obj result)
+
+/-- Resume the modeled [Map Iterator](https://tc39.es/ecma262/#sec-%mapiteratorprototype%.next).
+The model represents the iterator's suspended execution with a cursor. -/
+def mapIteratorNext (receiver : Val) : M W Val := do
+  let .obj a := receiver | throwErr .type "incompatible Map iterator receiver"
+  let obj ← getObj a
+  let some cursor := obj.mapValueCursor | throwErr .type "incompatible Map iterator receiver"
+  let some source := cursor.source | iteratorResult .undef true
+  let entries ← readMap (.obj source)
+  match entries[cursor.index]? with
+  | some (_, value) =>
+    modifyObj a (fun o => {o with mapValueCursor := some {cursor with index := cursor.index + 1} })
+    iteratorResult value false
+  | none =>
+    modifyObj a (fun o => {o with mapValueCursor := some {cursor with source := none} })
+    iteratorResult .undef true
 
 def mapGet (receiver key : Val) : M W Val := do
   let entries ← readMap receiver
@@ -3291,6 +3332,8 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   | .replayArraySort property keys order => replayArraySort property keys order (arg 0) (arg 1)
   | .sparseArray holes =>
     .obj <$> alloc (sparseArrayObject holes args)
+  | .mapValues => mapValues (arg 0)
+  | .mapIteratorNext => mapIteratorNext (arg 0)
   | .dynamicImport target => do
     -- EvaluateImportCall creates the Promise capability before HostLoadImportedModule.
     let promise ← alloc { proto := some promiseProto, props := [], promise := some .pending }

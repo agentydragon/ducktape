@@ -28,6 +28,40 @@ const body = (before, after) => `!(function () {
   host.buildIds = host.buildIds || {};
   host.buildIds[key] = "example";
 })();`;
+
+const liveMapValues =
+  body("", "") +
+  `
+const retained = {};
+const map = new Map([["first", "original"], ["second", "old"]]);
+const values = map.values();
+const next = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(values), "next").value;
+if (typeof next !== "function" || next !== values.next || values[Symbol.iterator]() !== values) throw 1;
+if (values.next().value !== "original") throw 2;
+map.set("second", retained);
+map.set("third", "appended");
+const second = values.next();
+const third = values.next();
+if (second.done || second.value !== retained || third.done || third.value !== "appended") throw 3;
+const last = values.next();
+if (!last.done || last.value !== undefined) throw 4;
+map.set("late", 9);
+if (!values.next().done) throw 5;
+(function () {
+  let sequence = "";
+  for (const value of new Map([[1, "a"], [2, "b"]]).values()) sequence += value;
+  if (sequence !== "ab") throw 6;
+  const lookalike = { next };
+  let badReceiver = false;
+  try { lookalike.next(); } catch { badReceiver = true; }
+  if (!badReceiver) throw 7;
+})();
+`;
+native(liveMapValues);
+const iterated = run(liveMapValues);
+assert.equal(iterated.status, 0, iterated.stderr);
+assert.equal(JSON.parse(iterated.stdout).ending, "normal", iterated.stdout);
+
 for (const padding of ["", "\n\n// 🚲\n"]) {
   const source = padding + body("", "");
   const [[stack, debugId]] = Object.entries(native(source));

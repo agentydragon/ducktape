@@ -26,6 +26,10 @@ def ofPath (path : String) : String := "%" ++ path ++ "%"
 @[match_pattern] abbrev throwTypeError : String := "%ThrowTypeError%"
 @[match_pattern] abbrev math : String := "%Math%"
 
+@[match_pattern] abbrev iteratorPrototypeIterator : String := "%Iterator.prototype[Symbol.iterator]%"
+@[match_pattern] abbrev mapIteratorPrototypeNext : String := "%MapIteratorPrototype.next%"
+@[match_pattern] abbrev mapPrototypeValues : String := "%Map.prototype.values%"
+
 end CoreJS.IntrinsicName
 
 namespace CoreJS
