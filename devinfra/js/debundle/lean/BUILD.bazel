@@ -2208,6 +2208,13 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_runtime_web_text_nodes",
+    srcs = ["EsmSplit/CoreJS/Runtime/Web/TextNodes.lean"],
+    module_system = True,
+    deps = [":corejs_value"],
+)
+
+lean_library(
     name = "corejs_host_profile",
     srcs = ["EsmSplit/CoreJS/HostProfile.lean"],
     module_system = True,

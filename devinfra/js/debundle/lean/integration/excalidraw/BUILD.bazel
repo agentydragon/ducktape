@@ -28,6 +28,7 @@ lean_library(
     module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_runtime_web_detached_canvas_image",
+        "//devinfra/js/debundle/lean:corejs_runtime_web_text_nodes",
         "//devinfra/js/debundle/lean:corejs_value",
     ],
 )
@@ -676,6 +677,16 @@ executable_test(
     deps = [
         ":editor_init_page",
         "//devinfra/js/debundle/lean:corejs_run",
+    ],
+)
+
+executable_test(
+    name = "editor_init_text_nodes_test",
+    src = "TextNodesTest.lean",
+    module_system = True,
+    deps = [
+        ":editor_init_page",
+        "//devinfra/js/debundle/lean:corejs_eval",
     ],
 )
 

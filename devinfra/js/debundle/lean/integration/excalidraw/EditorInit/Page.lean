@@ -202,6 +202,7 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       | "navigator", "userAgent" => deployment.navigator.map (·.userAgent)
       | _, _ => none
     ((text.map fun value => WVal.prim (.str value)).orElse fun _ =>
+      (Dom.readValue s.dom owner key).orElse fun _ =>
       (BoundFunctions.read s.boundFunctions owner key).orElse fun _ =>
       ((MessageChannels.getHandler s.channels owner key).orElse fun _ => ReactRoot.getExpando deployment s.reactRoot owner key).orElse
         fun _ => HostErrors.read s.errorMessages owner key).map (·, s)
