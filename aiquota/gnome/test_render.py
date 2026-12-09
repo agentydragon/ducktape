@@ -786,6 +786,9 @@ def test_quota_row_escapes_markup_and_keeps_plain_text(
     assert "📉 ~1h <estimate>" in row
     menu = session.open_menu()
     try:
+        session.wait_for_paint()
+        (zai_window,) = json.loads(string_reply(session.call("GetWindowColumnPositions", "zai")))
+        assert zai_window["forecastLines"] == 1
         capture_menu.capture(menu, label="Long quota label", checkpoint="long-label")
     finally:
         session.close_menu()

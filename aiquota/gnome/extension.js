@@ -437,6 +437,7 @@ const QuotaIndicator = GObject.registerClass(
                 usage: row._usageLabel.get_transformed_position()[0],
                 reset: row._resetLabel.get_transformed_position()[0],
                 forecast: row._forecastLabel.get_transformed_position()[0],
+                forecastLines: row._forecastLabel.clutter_text.get_layout().get_line_count(),
               }))
           );
         },
@@ -1143,7 +1144,7 @@ const QuotaIndicator = GObject.registerClass(
       }
       const rows = this._providers.flatMap((p) => p.windowRows.filter((row) => row.visible));
       this._alignColumns(rows, [
-        ["_summaryLabel", 120],
+        ["_summaryLabel", 100],
         ["_usageLabel", 55],
         ["_resetLabel", 90],
       ]);
