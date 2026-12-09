@@ -2152,13 +2152,39 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_object_model",
+    srcs = ["EsmSplit/CoreJS/ObjectModel.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_intrinsic_name",
+        ":corejs_runtime_ecmascript_regexp",
+    ],
+)
+
+lean_library(
+    name = "corejs_runtime_ecmascript_promise",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Promise.lean"],
+    module_system = True,
+    deps = [":corejs_object_model"],
+)
+
+lean_library(
+    name = "corejs_realm",
+    srcs = ["EsmSplit/CoreJS/Realm.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_object_model",
+        ":corejs_runtime_ecmascript_promise",
+    ],
+)
+
+lean_library(
     name = "corejs_value",
     srcs = ["EsmSplit/CoreJS/Value.lean"],
     module_system = True,
     deps = [
-        ":corejs_intrinsic_name",
         ":corejs_number",
-        ":corejs_runtime_ecmascript_regexp",
+        ":corejs_realm",
     ],
 )
 

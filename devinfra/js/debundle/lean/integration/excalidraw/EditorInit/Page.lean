@@ -208,7 +208,7 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
     type.map fun t => (.ret (.str t), s)
   hostObject := fun name =>
     if HostPremises.mapIteratorFunctions.contains name || name == IntrinsicName.arrayPrototypeSlice || HostPremises.windowFeatureFunctions.contains name || BoundFunctions.isIdentity name || ["window", "document", "root", "location", "navigator", "performance", "%Math.clz32%", "%Object%", "%Object.assign%",
-        "%Promise%", "AbortController", "requestAnimationFrame", "Array.prototype.at"].contains name ||
+        CoreJS.Promise.identity, "AbortController", "requestAnimationFrame", "Array.prototype.at"].contains name ||
         name == IntrinsicName.objectSetPrototypeOf || (CollectionKind.ofIdentity? name).isSome then
       some { identity := name }
     else if MutationObserver.isObserverIdentity name || name == "MutationObserver.prototype.observe" then
