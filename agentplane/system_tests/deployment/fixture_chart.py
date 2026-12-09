@@ -696,9 +696,7 @@ def add_backend_services(
         else {}
     )
     orchestration_caller = actions.orchestration_callers(env)
-    environment_service_delegation_actor = (
-        ServiceAccountRef(namespace=NAMESPACE, name=actions.NAME) if env.actions.orchestration_v1 is not None else None
-    )
+    environment_service_delegation_actor = sandbox_controller.action_delegation_actor(env)
     gateway_callers = platform_callers | notifications_caller
     runner_gateway_workload.add_service(chart, env)
     runner_gateway_workload.RunnerGateway(
