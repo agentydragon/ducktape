@@ -62,7 +62,7 @@ alone does not establish them away.
 
 [`FromESTree.reference`](../EsmSplit/CoreJS/FromESTree.lean) refuses an
 unrecognized global under the empty profile. `World.hostRef` in
-[`Value.lean`](../EsmSplit/CoreJS/Runtime.lean) can change host state, but its
+[`Runtime.lean`](../EsmSplit/CoreJS/Runtime.lean) can change host state, but its
 successful result is only a named host identity or number; absence becomes
 `unknown`. It cannot directly return an arbitrary modeled object, `undefined`
 or a JavaScript throw, or express a getter callback into program cells.
