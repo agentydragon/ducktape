@@ -116,11 +116,21 @@ def environment_service_authority(
         if ServiceAccountRef(namespace=env.namespace, name=actions.NAME) in launchers
         else frozenset()
     )
-    actions_service_methods = actions.action_service_environment_methods(env)
+    service_readers = frozenset({APP_URI, GATEWAY_SESSIONS_URI, POLICY_CONTROLLER_URI}) | orchestration
+    profile_methods = actions.action_service_environment_methods(env)
     action_service_operators = (
-        frozenset({ACTIONS_URI})
-        if f"{_ENVIRONMENT_SERVICE}ResumeEnvironment" in actions_service_methods
-        else frozenset()
+        frozenset({ACTIONS_URI}) if f"{_ENVIRONMENT_SERVICE}ResumeEnvironment" in profile_methods else frozenset()
+    )
+    service_operators = operator_service_callers | action_service_operators
+    role_callers_by_method = {
+        f"{_ENVIRONMENT_SERVICE}ListEnvironments": service_readers,
+        f"{_ENVIRONMENT_SERVICE}GetEnvironment": service_readers,
+        f"{_ENVIRONMENT_SERVICE}ResumeEnvironment": service_operators,
+    }
+    # A direct Action profile RPC is redundant when the same SVID already has that method through its configured
+    # service role. Keep the staged receiver config compatible with the currently pinned image in that case.
+    actions_service_methods = frozenset(
+        method for method in profile_methods if ACTIONS_URI not in role_callers_by_method[method]
     )
     orchestration_methods = (
         _ENVIRONMENT_SERVICE_DELEGATED_METHODS
@@ -130,10 +140,10 @@ def environment_service_authority(
     return EnvironmentServiceAuthority(
         # The Session Dispatcher reads its Sandbox inventory, bindings and inbox tags here; the Policy Controller reads
         # the Environments its launcher grants, Sandbox grants and registrations name.
-        service_readers=frozenset({APP_URI, GATEWAY_SESSIONS_URI, POLICY_CONTROLLER_URI}) | orchestration,
+        service_readers=service_readers,
         service_managers=frozenset({APP_URI}),
         service_launchers=orchestration,
-        service_operators=operator_service_callers | action_service_operators,
+        service_operators=service_operators,
         actions_service_methods=actions_service_methods,
         wake_service_callers=wake_service_callers,
         # The Session Dispatcher reserves its wake budget, then asks WakeEnvironment to wake.

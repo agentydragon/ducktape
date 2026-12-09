@@ -107,6 +107,7 @@ def test_runtime_proxy_omission_does_not_add_a_deployment_key() -> None:
     receiver = EnvironmentService.model_validate(receiver_settings())
     assert receiver.runtime_proxy is None
     assert "runtime_proxy" not in receiver.model_dump(mode="json")
+    assert "actions_service_methods" not in receiver.model_dump(mode="json")
 
 
 def test_action_service_profile_methods_are_narrow() -> None:

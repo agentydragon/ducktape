@@ -10179,7 +10179,7 @@ data:
           - change_reasoning_effort
       environments:
         title: Environments
-        description: Find, refresh, and resume existing environments that the authenticated caller may use for Sessions.
+        description: Find, refresh, and resume existing environments using each Action's selected authority.
         executor:
           kind: session_delegation
           description: Uses the authority selected for the Action. See its allowed execution profiles.
@@ -10191,7 +10191,7 @@ data:
           - resume
       sessions:
         title: Sessions
-        description: Create and control Sessions as the calling Identity. Submit input after creation. Model and effort changes can also use service authority when the Action offers it.
+        description: Create and control Sessions using each Action's selected authority. Submit input after creation.
         executor:
           kind: session_delegation
           description: Uses the authority selected for the Action. See its allowed execution profiles.

@@ -54,7 +54,9 @@ class EnvironmentService(BaseModel):
     service_launchers: tuple[ServiceSPIFFEID, ...] = ()
     service_operators: tuple[ServiceSPIFFEID, ...] = ()
     actions_service_methods: tuple[str, ...] = Field(
-        default=(), description="Exact EnvironmentService RPCs admitted for Action Service execution profiles."
+        default=(),
+        exclude_if=lambda value: not value,
+        description="Exact EnvironmentService RPCs admitted for Action Service execution profiles.",
     )
     # Service requesters automatic wake accepts, in WakeEnvironment and in read-only eligibility.
     wake_service_callers: tuple[ServiceSPIFFEID, ...] = ()

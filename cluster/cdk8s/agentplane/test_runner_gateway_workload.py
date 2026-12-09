@@ -251,6 +251,10 @@ def test_profiles_are_mapped_per_group_and_action() -> None:
     assert actions.action_service_history_methods(env) == frozenset(
         {"/agentplane.history_service.HistoryService/FollowSession"}
     )
+    assert history_service._action_service_profile_methods(env, frozenset({APP_URI})) == frozenset(
+        {"/agentplane.history_service.HistoryService/FollowSession"}
+    )
+    assert history_service._action_service_profile_methods(env, frozenset({APP_URI, ACTIONS_URI})) == frozenset()
     props = env.actions.session_delegation
     assert props is not None
     groups = actions._session_delegation_groups(props, service_profile=True)

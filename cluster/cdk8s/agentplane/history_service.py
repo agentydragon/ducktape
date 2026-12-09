@@ -58,6 +58,12 @@ _DEFAULT_MEMORY_REQUEST = Size.mebibytes(128)
 _DEFAULT_MEMORY_LIMIT = Size.mebibytes(512)
 
 
+def _action_service_profile_methods(env: Environment, reader_service_callers: frozenset[str]) -> frozenset[str]:
+    """Omit direct profile RPCs already granted through the backend-wide reader role."""
+    methods = actions.action_service_history_methods(env)
+    return frozenset() if ACTIONS_URI in reader_service_callers else methods
+
+
 def service(namespace: str) -> ServiceRef:
     return ServiceRef(
         name=NAME, port=Port(name="grpc", number=8080), pods=Pods(namespace=namespace, labels=tuple(_LABELS.items()))
@@ -103,6 +109,9 @@ class HistoryService(Construct):
             if delegation_actor is not None
             else None
         )
+        reader_service_callers = frozenset(
+            {APP_URI} | ({ACTIONS_URI} if env.actions.orchestration_v1 is not None else set())
+        )
         # The History Service writes the `sandbox_service` database, so it connects as that
         # database's owner; its read API's sessions are read-only (main.go).
         health = TlsGrpcHealth(
@@ -131,10 +140,8 @@ class HistoryService(Construct):
             self, env, container=workload.container, name=NAME, uri=HISTORY_SERVICE_URI
         )
         settings = Settings(
-            reader_service_callers=frozenset(
-                {APP_URI} | ({ACTIONS_URI} if env.actions.orchestration_v1 is not None else set())
-            ),
-            actions_service_methods=actions.action_service_history_methods(env),
+            reader_service_callers=reader_service_callers,
+            actions_service_methods=_action_service_profile_methods(env, reader_service_callers),
             service_delegation=service_delegation,
             policy_service=PolicyServicePeer(
                 target=policy_controller.tls_service(env.namespace).authority,
