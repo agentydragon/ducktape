@@ -206,6 +206,11 @@ def main : IO Unit := do
         (initialState savedWorld 0 []) with
     | .ok (.str t) _ => require (t == "function") s!"wrong typeof for {constructor}"
     | _ => throw (IO.userError s!"reading {constructor} did not settle typeof")
+  let promise := Val.host CoreJS.Promise.identity
+  let error := Val.host CoreJS.Error.identity
+  match strictEq promise promise, strictEq promise error with
+  | .ok true, .ok false => pure ()
+  | _, _ => throw (IO.userError "native Promise and Error identities were not comparable")
   let replaced : HostPremises := { refs := [(.binding "Symbol", .identity "%Symbol%"), (symbol, .number 0)] }
   match evalExpr 100 ⟨[], .undef, none⟩ (.unary .typeof StableIntrinsic.unreplacedSymbol.readExpr)
       (initialState (replaced.specialize World.probe) 0 []) with
