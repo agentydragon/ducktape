@@ -36,7 +36,7 @@ See [CLI credentials and configuration](../docs/agent_cli.md#configuration-and-c
 Retry uncertain creations with the original idempotency key.
 
 The service logs JSON to stderr. `request_timeout_s` (default 15) bounds backend work and each watch
-write. Watches revalidate the credential and send heartbeats every 15 seconds.
+write. Watches revalidate credentials and, for workload callers, Session ownership every 15 seconds.
 
 The TLS listener (`rpc.listen_address`) serves native `Notifications` and `grpc.health.v1`.
 `rpc.tls` supplies the server certificate and key, and `rpc.auth` configures SPIFFE client trust.

@@ -176,6 +176,7 @@ func (g *fakeGitHub) authorized() []githubmodel.Source {
 }
 
 type fakeSessions struct {
+	observed chan struct{}
 	sessions map[string]*dispatcherpb.Session
 	err      error
 	hangs    bool
@@ -200,6 +201,12 @@ func sessionWithIdentity(sessionID, name, uid string, identity *identitypb.Ident
 }
 
 func (o *fakeSessions) GetSession(ctx context.Context, request *dispatcherpb.GetSessionRequest, _ ...grpc.CallOption) (*dispatcherpb.GetSessionResponse, error) {
+	if o.observed != nil {
+		select {
+		case o.observed <- struct{}{}:
+		default:
+		}
+	}
 	if o.hangs {
 		<-ctx.Done()
 		return nil, ctx.Err()

@@ -238,7 +238,7 @@ guarantee. A changed installation/repository identity requires explicit subscrip
 
 `WatchSubscriptions` identifies the Session by ID and reports subscription state. It starts with current
 state and then sends changes. A Session with no subscription is an empty snapshot. Reconnecting starts from
-fresh state. Watches send heartbeats and revalidate authorization; they do not end on a fixed lease.
+fresh state. Quiet watches revalidate authorization every 15 seconds and do not end on a fixed lease.
 Workloads can watch only when running as the Identity recorded by the Session Dispatcher; the configured
 exact `operator_reader_services` SVIDs can inspect any Session's subscriptions in the namespace. Service SVID
 admission is restricted to this read-only method and never asserts an agent Identity.
