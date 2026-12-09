@@ -69,6 +69,16 @@ private def bindSetPrototypeOf : M (EditorInit.page "https://example.test" {}) (
   let inherited ← getProp call receiver (.str "inherited")
   return [name, length, inherited]
 
+private def readReplacedNativeBind : M (EditorInit.page "https://example.test" {}) Val := do
+  let eval := evalExpr 200 ⟨[], .undef, none⟩
+  let call := callFn 200
+  let prototype ← eval (.prim .getPrototypeOf [listener])
+  setProp call prototype (.str "bind") (.num 42)
+  let replaced ← getProp call prototype (.str "bind")
+  unless replaced == .num 42 do unknown "could not replace Function.prototype.bind"
+  let object := Expr.get (.host "window") (.str "Object")
+  eval (.get (.get object (.str "setPrototypeOf")) (.str "bind"))
+
 def main : IO Unit := do
   let state := {initialState (EditorInit.page "https://example.test" {}) 1 [] with region := 1}
   match boundApply state with
@@ -83,6 +93,12 @@ def main : IO Unit := do
       throw (IO.userError "bound Object.setPrototypeOf lost its metadata or forwarded arguments")
   | .unknown reason _ => throw (IO.userError reason.message)
   | _ => throw (IO.userError "bound Object.setPrototypeOf did not return normally")
+
+  match readReplacedNativeBind state with
+  | .unknown reason _ =>
+    unless reason.message == "cannot verify %Object.setPrototypeOf%.bind after Function.prototype.bind changed" do
+      throw (IO.userError reason.message)
+  | _ => throw (IO.userError "native bind lookup ignored the replacement on Function.prototype")
 
   match runProgram (EditorInit.page "https://example.test" {}) [] 1000 program with
   | .ok _ state =>

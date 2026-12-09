@@ -2548,17 +2548,19 @@ effects: [Math.PI](https://tc39.es/ecma262/#sec-math.pi) is the Number value for
 def intrinsicConstant? (owner key : String) : Option HostValue :=
   if owner == IntrinsicName.math && key == "PI" then some (.number 0x400921fb54442d18) else none
 
-/-- An observation of the original native apply function can use the modeled
-Function.prototype only while its own data property holds that function. -/
-def inheritedApplyIntact : M W Bool := do
-  return ((← getObj functionProto).props.lookup (.str "apply")
-    matches some (.data (.host "Function.prototype.apply") ..))
+/-- Check that a method observation still agrees with the modeled
+Function.prototype after any heap writes. -/
+def inheritedFunctionMethodIntact (key name : String) : M W Bool := do
+  return match (← getObj functionProto).props.lookup (.str key) with
+  | some (.data (.host current) ..) => current == name
+  | _ => false
 
-def readHostApply (owner : String) : M W Val := do
-  let observed ← readObservedRef (.property owner "apply")
-  if observed == .host "Function.prototype.apply" then
-    if ← inheritedApplyIntact then pure observed
-    else unknown s!"cannot verify {owner}.apply after Function.prototype.apply changed"
+def readInheritedHostMethod (owner key : String) : M W Val := do
+  let name := s!"Function.prototype.{key}"
+  let observed ← readObservedRef (.property owner key)
+  if observed == .host name then
+    if ← inheritedFunctionMethodIntact key name then pure observed
+    else unknown s!"cannot verify {owner}.{key} after Function.prototype.{key} changed"
   else pure observed
 
 /-- Resolve a constructor's observed prototype to its heap object, which
@@ -2586,8 +2588,9 @@ def hostMember (name k : String) : M W Val :=
           readIntrinsicPrototype "Array" arrayProto
         else if name == "%Error%" && k == "prototype" then
           readIntrinsicPrototype "Error" errorProto
-        else if k == "apply" && (name == "%Object.assign%" || name == "%String.fromCharCode%") then
-          readHostApply name
+        else if (k == "apply" && (name == "%Object.assign%" || name == "%String.fromCharCode%")) ||
+            (k == "bind" && name == IntrinsicName.objectSetPrototypeOf) then
+          readInheritedHostMethod name k
         else readObservedRef (.property name k)
 
 /-- `base[key]` in the caller's effect. Only the actual accessor invocation
