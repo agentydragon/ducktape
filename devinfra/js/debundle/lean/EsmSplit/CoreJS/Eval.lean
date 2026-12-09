@@ -186,6 +186,9 @@ def perform (call : Call W) (construct : Val → List Val → M W Val) (code : N
     let some names :=
       keys.mapM PropertyKey.string? | unknown "symbol property keys cross the opaque host boundary"
     pure (.keys names)
+  | .stringKeys o => do
+    let keys ← ownKeys (← fromW o)
+    pure (.keys (keys.filterMap PropertyKey.string?))
   | .numericArray o => do
     pure (.numbers (← readNumericArray (← fromW o)))
   | .setEntry receiver index => do
@@ -332,7 +335,7 @@ def isConstructor (v : Val) : M W Bool := do
     | some (.host name) =>
       if name == "Function.prototype" then
         pure false
-      else if (errorRealmConstructor? name).isSome then
+      else if name == IntrinsicName.object || (errorRealmConstructor? name).isSome then
         pure true
       else
         unknown "host constructor capability"
@@ -340,10 +343,19 @@ def isConstructor (v : Val) : M W Bool := do
       pure constructor
     | none =>
       pure false
-  | .host _ =>
-    unknown "host constructor capability"
+  | .host name =>
+    if name == IntrinsicName.object then pure true else unknown "host constructor capability"
   | _ =>
     pure false
+
+/-- Resolve the constructor's own prototype-chain link. -/
+def finishClassParents (base : Val) (parent : Option Addr) : M W (Addr × Option Addr) :=
+  match base with
+  | .obj a => pure (a, parent)
+  | .host name =>
+    if name == IntrinsicName.object then pure (objectConstructorLink, parent)
+    else unknown "host superclass"
+  | _ => unknown "host superclass"
 
 /-- Resolve non-null heritage through constructor capability and the prototype property. -/
 def classParentsNonNull (call : Call W) (base : Val) : M W (Addr × Option Addr) := do
@@ -362,11 +374,7 @@ def classParentsNonNull (call : Call W) (base : Val) : M W (Addr × Option Addr)
           unknown "host superclass prototype"
         | _ =>
           throwErr .type "superclass prototype is not an object or null"
-      match base with
-      | .obj a =>
-        pure (a, pp)
-      | _ =>
-        unknown "host superclass"
+      finishClassParents base pp
 
 /-- Heritage checks and the two prototype links, before allocating the class. -/
 def classParents (call : Call W) : Val → M W (Addr × Option Addr)

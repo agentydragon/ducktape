@@ -103,6 +103,23 @@ structure AnchoredClassPattern where
   excluded : List (UInt16 × UInt16)
   required : List (UInt16 × UInt16)
 
+/-- The flagless anchored decimal fragment: optional minus, leading zeros,
+then a bounded run of ASCII digits. -/
+def boundedDecimalRange (source : String) : Option (Nat × Nat) := do
+  let body ← source.dropPrefix? "^-?(0*)\\d{"
+  let body ← body.toString.dropSuffix? "}$"
+  let [low, high] := body.toString.splitOn "," | none
+  let min ← low.toNat?
+  let max ← high.toNat?
+  guard (min ≤ max)
+  return (min, max)
+
+/-- The leading zero group can backtrack to supply the minimum digit count. -/
+def boundedDecimalTest (bounds : Nat × Nat) (input : JSString) : Bool :=
+  let units := if input.units.head? == some 45 then input.units.drop 1 else input.units
+  units.all (fun u => 48 ≤ u && u ≤ 57) &&
+    bounds.1 ≤ units.length && (units.dropWhile (· == 48)).length ≤ bounds.2
+
 def AnchoredClassPattern.parse (source : String) : Option AnchoredClassPattern := do
   let body ← source.dropPrefix? "^[^"
   let [excluded, required] := body.toString.splitOn "]*[" | none

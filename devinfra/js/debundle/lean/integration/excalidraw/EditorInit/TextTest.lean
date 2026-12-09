@@ -1,10 +1,11 @@
 module
 
 import EditorInit.Text
+import EsmSplit.CoreJS.Runtime.ECMAScript.PrimitiveCalls
 
 public section
 
-open CoreJS EditorInit
+open CoreJS CoreJS.NativePrimitiveCalls EditorInit
 open Lean (Json)
 
 private def textJSON (s : JSString) : IO Json := do

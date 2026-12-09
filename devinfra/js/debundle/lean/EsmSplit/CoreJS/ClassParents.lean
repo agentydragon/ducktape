@@ -38,7 +38,8 @@ theorem getProp_ownData {s : State W} {a : Addr} {o : Obj} {key : String} {v : V
     have hCount := State.objectCount_pos_of_objAt hObj
     cases hFuel : s.objectCount with
     | zero => simp [hFuel] at hCount
-    | succ n => simp only [findProp, propertyAt, hObj, hp]
+    | succ n => simp [findProp, propertyAt, hObj, hp, hostConstructorLookup, hostConstructorLookupStep,
+        hFuel, findOnPrototype]
   change getFrom call a (.obj a) key s = _
   simp only [getFrom, getFromWith, inspectProxyLookup, noProxy, getOrdinaryFromWith, M.bind_apply, hLookup]
   rfl

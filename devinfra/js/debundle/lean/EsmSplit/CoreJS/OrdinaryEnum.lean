@@ -1,5 +1,6 @@
 import EsmSplit.CoreJS.FreshEnum
 import EsmSplit.CoreJS.GuardedPropertyWrite
+import EsmSplit.CoreJS.PropertyReadFootprint
 import EsmSplit.CoreJS.ReadyCompletion
 
 namespace CoreJS.OrdinaryEnum
@@ -60,14 +61,10 @@ private theorem write {s : State w} {a c : Addr} {key : String} {rest : List Str
       OpenKeys (s.withOwnData a key v) a c rest := by
   obtain ⟨cell, region, ⟨o, obj, parent, frozen, array, noView, ordinary, own⟩, ⟨p, proto, root, rootView, rootOrdinary, inherited⟩⟩ := h
   have absent : hasProp (.str key) (.obj a) s = .ok (.bool false) s := by
-    simp only [hasProp, M.bind_apply, show toKey (.str key) s = .ok (.str key) s from rfl, lookupProp]
-    match count : s.objectCount with
-    | 0 => simp [proxyLookup, findOnPrototype, count, findProp, pure]
-    | 1 => simp [proxyLookup, proxyLookupStep, findOnPrototype, count, findProp, propertyAt,
-        obj, own _ List.mem_cons_self, noView, ordinary, parent, pure]
-    | n + 2 => simp [proxyLookup, proxyLookupStep, findOnPrototype, count, findProp, propertyAt,
-        obj, own _ List.mem_cons_self, noView, ordinary, parent, proto, inherited _ List.mem_cons_self,
-        rootView, rootOrdinary, root, pure]
+    have footprint : AbsentProperty s a objectProto key :=
+      ⟨⟨o, obj, parent, noView, ordinary, own _ List.mem_cons_self⟩,
+        ⟨p, proto, root, rootView, rootOrdinary, inherited _ List.mem_cons_self⟩⟩
+    exact (footprint.observe (by decide) call).2
   refine ⟨setProp_after_absent obj array noView frozen (World.sealedBy_of_region region) absent call v
     (State.rootWriteViolation_of_region region _), ?_⟩
   let insert := fun o : Obj => { o with props := setOwn o.props (.str key) (.data v true true true) }

@@ -62,6 +62,30 @@ const iterated = run(liveMapValues);
 assert.equal(iterated.status, 0, iterated.stderr);
 assert.equal(JSON.parse(iterated.stdout).ending, "normal", iterated.stdout);
 
+const entriesSource =
+  body("", "") +
+  `
+(function () {
+  const retained = {};
+  const object = { [Symbol.iterator]: 0, get first() { delete this.removed; return retained; }, removed: 1 };
+  object[2] = 2;
+  if (!object.hasOwnProperty("first") || !object.hasOwnProperty("removed") || object.hasOwnProperty("hasOwnProperty")) throw 1;
+  const entries = Object.entries(object);
+  if (entries.length !== 2 || entries[0][0] !== "2" || entries[0][1] !== 2) throw 2;
+  if (entries[1][0] !== "first" || entries[1][1] !== retained || object.hasOwnProperty("removed")) throw 3;
+})();
+`;
+native(entriesSource);
+const entries = run(entriesSource);
+assert.equal(entries.status, 0, entries.stderr);
+assert.equal(JSON.parse(entries.stdout).ending, "normal", entries.stdout);
+
+const proxyEntriesSource = body("", "") + `Object.entries(new Proxy({ a: 1 }, { ownKeys() { return ["a"]; } }));`;
+native(proxyEntriesSource);
+const proxyEntries = run(proxyEntriesSource);
+assert.equal(proxyEntries.status, 0, proxyEntries.stderr);
+assert.equal(JSON.parse(proxyEntries.stdout).ending, "unsupported Proxy internal method");
+
 const sliced =
   body("", "") +
   `
@@ -90,6 +114,19 @@ assert.equal(JSON.parse(slice.stdout).ending, "normal", slice.stdout);
 const customSpecies = run(body("", "") + "const source = [1]; source.constructor = {}; source.slice();");
 assert.equal(customSpecies.status, 0, customSpecies.stderr);
 assert.equal(JSON.parse(customSpecies.stdout).ending, "unsupported Array.slice receiver or species");
+
+const decimalPattern =
+  body("", "") +
+  String.raw`
+const digits = new RegExp("^-?(0*)\\d{2,4}$");
+if (!digits.test("-00001234") || !digits.test("00") || !digits.test("000000") ||
+    digits.test("0") || digits.test("12345") || digits.test("+12") || digits.test("12\n") ||
+    digits.test("１２")) throw 1;
+`;
+native(decimalPattern);
+const decimal = run(decimalPattern);
+assert.equal(decimal.status, 0, decimal.stderr);
+assert.equal(JSON.parse(decimal.stdout).ending, "normal", decimal.stdout);
 
 const substringSource =
   body("", "") +

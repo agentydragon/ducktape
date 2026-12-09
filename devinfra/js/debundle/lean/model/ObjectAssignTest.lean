@@ -1,6 +1,6 @@
 import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.LinkedInput
-import EsmSplit.CoreJS.ObjectAssign
+import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign
 import EsmSplit.ESTree.Decode
 import EsmSplit.ESTreeUnits
 

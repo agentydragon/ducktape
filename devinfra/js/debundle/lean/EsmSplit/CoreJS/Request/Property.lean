@@ -359,14 +359,27 @@ theorem reachFrame_lookupProp {r R cells A} (away : Away r R A) {a : Addr} (ha :
     unfold lookupProp
     rw [← proxyLookup_same hs (hs.put away H C) same rfl ha]
     rw [← findProp_same hs (hs.put away H C) same rfl ha]
-    cases proxyLookup s a key <;> rfl
+    have host : hostConstructorLookup s a key = hostConstructorLookup t a key := by
+      unfold hostConstructorLookup
+      have worldEq : s.world.state = t.world.state := rfl
+      have sameTest : hostConstructorLookupStep s key = hostConstructorLookupStep t key := by
+        funext addr obj
+        simp only [hostConstructorLookupStep, propertyAt, worldEq]
+      rw [← sameTest, findOnPrototype_same hs (hs.put away H C) same _ ha]
+    rw [← host]
+    cases proxyLookup s a key <;> cases hostConstructorLookup s a key <;> rfl
   · intro s _ _
     unfold lookupProp
-    cases proxyLookup s a key <;> exact Preserves.refl r R s
+    cases proxyLookup s a key <;> cases hostConstructorLookup s a key <;> exact Preserves.refl r R s
   · intro s hs _
     unfold lookupProp
     cases found : proxyLookup s a key
     case some => exact hs
+    cases host : hostConstructorLookup s a key
+    case true =>
+      change Access cells A s
+      exact hs
+    simp only [Bool.false_eq_true, ite_false]
     refine ⟨fun p hp => ?_, hs⟩
     rw [findProp_eq_findOnPrototype] at hp
     cases hit : findOnPrototype s (fun _ o => propertyAt s o key) s.objectCount a with
@@ -1492,7 +1505,10 @@ theorem reachFrame_prim_getPrototypeOf {r R cells A} (away : Away r R A) (call :
     cases h : o.proto with
     | none => exact reachFrame_pure r R cells A Val.null (fun _ hn => by cases hn)
     | some p =>
-      exact reachFrame_pure r R cells A (Val.obj p) (safeVal_obj.2 (ho _ (by simp [Obj.nodes, h])))
+      simp only [h, prototypeValue]
+      split
+      · exact reachFrame_pure _ _ _ _ _ (by simp [SafeVal, Val.nodes])
+      · exact reachFrame_pure r R cells A (Val.obj p) (safeVal_obj.2 (ho _ (by simp [Obj.nodes, h])))
 
 private theorem descriptorObject_safe {A : HeapNode → Prop} (root : A (.obj objectProto))
     (p : Property) (safe : ∀ n ∈ p.nodes, A n) (shown : Val) (shownSafe : SafeVal A shown) :

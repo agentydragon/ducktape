@@ -98,7 +98,6 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
     assert settings["rpc"]["listen_address"] == "0.0.0.0:8080"
     assert int(settings["rpc"]["listen_address"].rsplit(":", 1)[1]) == listener_ports["grpc"]
     assert set(settings["dispatcher_service_callers"]) == {ACTIONS_URI, APP_URI, NOTIFICATIONS_URI}
-    assert "dispatcher_actions_service_methods" not in settings
     service = find_resource(staging_manifests, "Service", runner_gateway.NAME)["spec"]
     assert service["selector"] == {"app.kubernetes.io/name": runner_gateway.NAME}
     assert service["selector"].items() <= deployment["spec"]["template"]["metadata"]["labels"].items()
@@ -164,17 +163,8 @@ def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manif
     assert history["reader_service_callers"] == [ACTIONS_URI, APP_URI]
 
 
-@pytest.mark.parametrize(
-    ("action_profiles", "service_method"),
-    [
-        ({}, None),
-        ({"change_model": frozenset({"broker-reviewed"})}, "ChangeModel"),
-        ({"change_reasoning_effort": frozenset({"broker-reviewed"})}, "ChangeReasoningEffort"),
-    ],
-)
-def test_profile_only_actions_receive_individual_dispatcher_methods(
-    scratch_app: App, action_profiles: dict[str, frozenset[str]], service_method: str | None
-) -> None:
+@pytest.mark.parametrize("service_profile", [False, True])
+def test_dispatcher_component_role_for_a_service_profile(scratch_app: App, service_profile: bool) -> None:
     env = replace(
         staging.ENV,
         actions=replace(
@@ -187,7 +177,9 @@ def test_profile_only_actions_receive_individual_dispatcher_methods(
             },
             session_delegation=SessionDelegationProps(
                 direct_tools_by_group={actions.ENVIRONMENTS_GROUP: frozenset(), actions.SESSIONS_GROUP: frozenset()},
-                session_action_profiles=action_profiles,
+                action_profiles_by_group={"sessions": {"change_model": frozenset({"broker-reviewed"})}}
+                if service_profile
+                else {},
             ),
         ),
     )
@@ -198,16 +190,12 @@ def test_profile_only_actions_receive_individual_dispatcher_methods(
         if isinstance(node, ConfigMap) and node.name == f"{runner_gateway.NAME}-settings"
     )
     settings = yaml.safe_load(config.data["settings.yaml"])
-    assert set(settings["dispatcher_service_callers"]) == {APP_URI, NOTIFICATIONS_URI}
+    assert set(settings["dispatcher_service_callers"]) == {APP_URI, NOTIFICATIONS_URI} | (
+        {ACTIONS_URI} if service_profile else set()
+    )
     assert settings["dispatcher_service_delegation"]["actors"] == [
         {"spiffe_id": ACTIONS_URI, "connection_provenance": False}
     ]
-    if service_method is None:
-        assert "dispatcher_actions_service_methods" not in settings
-    else:
-        assert settings["dispatcher_actions_service_methods"] == [
-            f"/agentplane.runner_gateway.dispatcher.SessionDispatcher/{service_method}"
-        ]
 
 
 def test_runner_mtls_is_direct_and_outside_platform_routes(staging_manifests: list[dict[str, Any]]) -> None:

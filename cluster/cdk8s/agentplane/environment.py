@@ -178,10 +178,10 @@ class OrchestrationProps:
 
 @dataclass(frozen=True)
 class SessionDelegationProps:
-    """The reviewed existing-environment Session Actions and their optional profile allowlists."""
+    """The reviewed existing-environment and Session Actions and their optional profile allowlists."""
 
     direct_tools_by_group: Mapping[Key, frozenset[Key]]
-    session_action_profiles: Mapping[Key, frozenset[Key]] = field(default_factory=dict)
+    action_profiles_by_group: Mapping[Key, Mapping[Key, frozenset[Key]]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

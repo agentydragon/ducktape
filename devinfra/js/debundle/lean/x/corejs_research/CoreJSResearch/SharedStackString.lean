@@ -89,7 +89,7 @@ theorem movedWrite (stack : String) (left right : Nat → M W Val) (hl : SharedR
     exact hr site state
   rw [leftEq, rightEq]
   simp [original, moved, write, bind, pure, setCell, marker, setProp, setFrom, setOnReceiver,
-    stringKey, registry, lift, lookupProp, proxyLookup, proxyLookupStep, findOnPrototype, getState, State.objectCount, findProp, propertyAt, State.objAt, getObj, defineOwn,
+    stringKey, registry, lift, lookupProp, hostConstructorLookup, hostConstructorLookupStep, proxyLookup, proxyLookupStep, findOnPrototype, getState, State.objectCount, findProp, propertyAt, State.objAt, getObj, defineOwn,
     ownIndexWrite, applyDesc, writeObj, World.sealedBy, State.rootWriteViolation, objectProto, modifyObj, Obj.withWrite, defineOwnProps, setOwn,
     initial, final, Except.pure]
 
@@ -101,9 +101,9 @@ theorem mutantLookup (stack : String) :
         .ok (.num 2) (final W stack (.num 2)) ∧
       (Val.num 1 : Val) ≠ .num 2 := by
   refine ⟨?_, ?_, ?_⟩
-  · simp [getProp, getPropWith, getFromWith, inspectProxyLookup, getOrdinaryFromWith, stringKey, lookupProp, proxyLookup, proxyLookupStep, findOnPrototype, getState,
+  · simp [getProp, getPropWith, getFromWith, inspectProxyLookup, getOrdinaryFromWith, stringKey, lookupProp, hostConstructorLookup, hostConstructorLookupStep, proxyLookup, proxyLookupStep, findOnPrototype, getState,
       State.objectCount, findProp, propertyAt, State.objAt, registry, bind, pure, final]
-  · simp [getProp, getPropWith, getFromWith, inspectProxyLookup, getOrdinaryFromWith, stringKey, lookupProp, proxyLookup, proxyLookupStep, findOnPrototype, getState,
+  · simp [getProp, getPropWith, getFromWith, inspectProxyLookup, getOrdinaryFromWith, stringKey, lookupProp, hostConstructorLookup, hostConstructorLookupStep, proxyLookup, proxyLookupStep, findOnPrototype, getState,
       State.objectCount, findProp, propertyAt, State.objAt, registry, bind, pure, final]
   · decide
 

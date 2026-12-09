@@ -1,6 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.DetachedCanvasImage
+public import EsmSplit.CoreJS.Runtime.Web.DetachedCanvasImage
+public import EsmSplit.CoreJS.Runtime.Web.TextNodes
 public import EsmSplit.CoreJS.Value
 
 public section
@@ -17,6 +18,7 @@ structure State where
   /-- Each div and its style share an allocation index. -/
   divCount : Nat := 0
   canvasImage : DetachedCanvasImage.State := {}
+  textNodes : TextNodes.State := {}
   abortControllers : Nat := 0
 
 def elementName (id : Nat) : String := s!"dom.element.{id}"
@@ -29,11 +31,12 @@ private def hostFunction (name : String) : Bool :=
 def hostObject (name : String) : Option HostObjectIdentity :=
   if hostFunction name || name == "Element.prototype" || name.startsWith "dom.abortController." || name.startsWith "dom.element." || name.startsWith "dom.style." then
     some { identity := name }
-  else DetachedCanvasImage.hostObject name
+  else (DetachedCanvasImage.hostObject name).orElse fun _ => TextNodes.hostObject name
 
 def hostTypeof (name : String) : Option String :=
   if hostFunction name then some "function"
   else (DetachedCanvasImage.hostTypeof name).orElse fun _ =>
+    (TextNodes.hostTypeof name).orElse fun _ =>
     if (hostObject name).isSome then some "object" else none
 
 def globalTypeof (name : String) : Option String :=
@@ -41,6 +44,7 @@ def globalTypeof (name : String) : Option String :=
 
 def read (state : State) (ref : HostRef) : Option HostValue :=
   (DetachedCanvasImage.read state.canvasImage ref).orElse fun _ =>
+    (TextNodes.ref ref).orElse fun _ =>
     match ref with
     | .binding "Element" | .property "window" "Element" => some (.identity "Element")
     | .property "Element" "prototype" => some (.identity "Element.prototype")
@@ -78,11 +82,14 @@ def canObserveIn (owner : String) : Bool :=
   owner == "window" || owner == "document" || owner.startsWith "dom.style." ||
     DetachedCanvasImage.canObserveIn owner
 
-/-- The pinned detached images receive data URLs before returning from the entry.
-The stored string is the content attribute as observed by getAttribute. -/
+def readValue (state : State) (owner key : String) : Option WVal :=
+  TextNodes.read state.textNodes owner key
+
 def write (state : State) (owner key : String) (value : Primitive) : Option (HostResult × State) :=
-  (DetachedCanvasImage.write state.canvasImage owner key value).map fun (result, canvasImage) =>
-    (result, {state with canvasImage})
+  ((DetachedCanvasImage.write state.canvasImage owner key value).map fun (result, canvasImage) =>
+    (result, {state with canvasImage})).orElse fun _ =>
+    (TextNodes.write state.textNodes owner key value).map fun (result, textNodes) =>
+      (result, {state with textNodes})
 
 def talk (message : Told) (state : State) : Option (Request × State) :=
   match message with
@@ -93,7 +100,10 @@ def talk (message : Told) (state : State) : Option (Request × State) :=
     if tag == "div" then
       some (.done (.host (elementName state.divCount)), {state with divCount := state.divCount + 1})
     else canvasImage
-  | _ => canvasImage
+  | _ =>
+    canvasImage.orElse fun _ =>
+      (TextNodes.talk message state.textNodes).map fun (request, textNodes) =>
+        (request, {state with textNodes})
 where
   canvasImage := (DetachedCanvasImage.talk message state.canvasImage).map fun (request, next) =>
     (request, {state with canvasImage := next})

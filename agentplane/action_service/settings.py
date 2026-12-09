@@ -11,7 +11,10 @@ from agentplane.action_service.catalog import ActionGroup, ExecutionProfile, Key
 from agentplane.action_service.mcp_settings import McpClientMetadataSettings, McpOAuthServer
 from agentplane.action_service.orchestration_v1.binding import OrchestrationExecutorBinding
 from agentplane.action_service.push_settings import WebPushSettings
-from agentplane.action_service.session_delegation.binding import SessionDelegationExecutorBinding
+from agentplane.action_service.session_delegation.binding import (
+    SESSION_DELEGATION_PEERS,
+    SessionDelegationExecutorBinding,
+)
 from agentplane.identity.auth.listener import Listener
 from agentplane.identity.operator.settings import OperatorOidcSettings
 from agentplane.net.peertls.config import (
@@ -27,20 +30,6 @@ from agentplane.net.peertls.config import (
 
 DEFAULT_DIRECT_WAIT_SECONDS = 30.0
 DEFAULT_ARGUMENT_PATTERN_BUDGET_SECONDS = 1.0
-
-# Each supported Action and the direct peer settings its service profile calls.
-_SERVICE_PROFILE_PEERS = {
-    "environments": {name: {"environment_service"} for name in ("list", "get", "resume")},
-    "sessions": {
-        **{
-            name: {"environment_service", "session_service_dispatcher"}
-            for name in ("create", "submit_input", "interrupt_turn", "change_model", "change_reasoning_effort")
-        },
-        **{name: {"session_service_dispatcher", "session_service_history"} for name in ("get", "observe_input")},
-        "cancel_input": {"session_service_dispatcher"},
-        "read_turns": {"session_service_history"},
-    },
-}
 
 
 class ServicePeer(BaseModel):
@@ -192,7 +181,7 @@ class Settings(BaseModel):
                         f"profiles: {sorted(unknown)}"
                     )
                 if isinstance(group.executor, SessionDelegationExecutorBinding):
-                    supported = action_key in _SERVICE_PROFILE_PEERS.get(group_key, {})
+                    supported = action_key in SESSION_DELEGATION_PEERS.get(group_key, {})
                 elif isinstance(group.executor, OrchestrationExecutorBinding):
                     caller_identity_actions = {
                         "create_session",
@@ -232,7 +221,7 @@ class Settings(BaseModel):
                 self.execution_profiles[profile_id].mode == "action_service"
                 for profile_id in action.allowed_profiles or ()
             )
-            for peer in _SERVICE_PROFILE_PEERS[group_key][action_key]
+            for peer in SESSION_DELEGATION_PEERS[group_key][action_key]
         }
         if "environment_service" in required and self.environment_service is None:
             raise ValueError("configure environment_service when an Action with an action_service profile calls it")

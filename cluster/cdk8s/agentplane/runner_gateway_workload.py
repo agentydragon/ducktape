@@ -158,11 +158,10 @@ class RunnerGateway(Construct):
         self.dispatcher_callers = dispatcher_callers
         endpoint = runner_gateway.sessions_service(namespace)
         dispatcher_service_callers = {APP_URI, NOTIFICATIONS_URI}
-        dispatcher_actions_service_methods: frozenset[str] = frozenset()
-        if ServiceAccountRef(namespace=namespace, name=actions.NAME) in orchestration_callers:
+        if ServiceAccountRef(
+            namespace=namespace, name=actions.NAME
+        ) in orchestration_callers or "session_service_dispatcher" in actions.service_profile_peers(env):
             dispatcher_service_callers.add(ACTIONS_URI)
-        else:
-            dispatcher_actions_service_methods = actions.action_service_profile_methods(env)
         prerequisites = Construct(self, "sessions-prerequisites")
         account = ServiceAccount(
             prerequisites,
@@ -247,7 +246,6 @@ class RunnerGateway(Construct):
             gateway_tls=client.client_tls(SANDBOX_CONTROLLER_URI, client_uri=GATEWAY_SESSIONS_URI),
             runner_control_target_template=environment_service.environments_service(namespace).authority,
             dispatcher_service_callers=dispatcher_service_callers,
-            dispatcher_actions_service_methods=dispatcher_actions_service_methods,
             dispatcher_service_delegation=dispatcher_service_delegation,
             central_sampler=central_sampler_target,
         )

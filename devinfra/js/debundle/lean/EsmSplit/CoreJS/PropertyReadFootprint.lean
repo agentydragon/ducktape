@@ -37,13 +37,23 @@ private theorem AbsentProperty.noProxy {s : State W} (h : AbsentProperty s a p k
   | m + 2 => simp [proxyLookup, n, findOnPrototype, proxyLookupStep, obj,
       field, proto, view, ordinary, parent, absent, last, rootView, rootOrdinary, propertyAt]
 
+private theorem AbsentProperty.noHostConstructor {s : State W} (h : AbsentProperty s a p k)
+    (ordinaryParent : p ≠ functionProto) : hostConstructorLookup s a (.str k) = false := by
+  obtain ⟨⟨_, obj, proto, view, _, field⟩, ⟨_, parent, last, rootView, _, absent⟩⟩ := h
+  match n : s.objectCount with
+  | 0 => simp [hostConstructorLookup, n, findOnPrototype]
+  | 1 => simp [hostConstructorLookup, n, findOnPrototype, hostConstructorLookupStep, obj, field,
+      proto, view, propertyAt, ordinaryParent]
+  | m + 2 => simp [hostConstructorLookup, n, findOnPrototype, hostConstructorLookupStep, obj, field,
+      proto, view, propertyAt, ordinaryParent, parent, absent, last, rootView]
+
 /-- Both tests in a keyless factory call inspect the same two records.
 No getter or host code runs, and neither observation changes the state. -/
-theorem AbsentProperty.observe {s : State W} (h : AbsentProperty s a p k) (call : Call W) :
+theorem AbsentProperty.observe {s : State W} (h : AbsentProperty s a p k) (ordinaryParent : p ≠ functionProto) (call : Call W) :
     getProp call (.obj a) (.str k) s = .ok .undef s ∧
       hasProp (.str k) (.obj a) s = .ok (.bool false) s := by
   have lookup : lookupProp a (.str k) s = .ok none s := by
-    simp [lookupProp, h.noProxy, h.find]
+    simp [lookupProp, h.noProxy, h.find, h.noHostConstructor ordinaryParent]
   constructor
   · change getFrom call a (.obj a) (.str k) s = _
     simp only [getFrom, getFromWith, getOrdinaryFromWith, inspectProxyLookup, M.bind_apply, h.noProxy, lookup]; rfl
@@ -53,10 +63,10 @@ theorem AbsentProperty.observe {s : State W} (h : AbsentProperty s a p k) (call 
 /-- A foreign receiver and prototype can be shared across the exchange. Only
 the read footprint needs to agree. Each side can allocate in its own region. -/
 theorem SeesObjects.observeAbsent {s t : State W} (view : SeesObjects r cells objects s t)
-    (receiver : objects a) (parent : objects p) (absent : AbsentProperty s a p k) (call : Call W) :
+    (receiver : objects a) (parent : objects p) (absent : AbsentProperty s a p k) (ordinaryParent : p ≠ functionProto) (call : Call W) :
     getProp call (.obj a) (.str k) t = .ok .undef t ∧
       hasProp (.str k) (.obj a) t = .ok (.bool false) t :=
-  (absent.transport (view.objectsAgree a receiver) (view.objectsAgree p parent)).observe call
+  (absent.transport (view.objectsAgree a receiver) (view.objectsAgree p parent)).observe ordinaryParent call
 
 /-- A factory reading an own data slot only needs the receiver in its object
 footprint. Its value can itself be an object or closure. -/

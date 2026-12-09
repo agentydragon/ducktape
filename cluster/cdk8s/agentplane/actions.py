@@ -26,7 +26,10 @@ from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import Promet
 from agentplane.action_service.catalog import ActionDefinition, ActionGroup
 from agentplane.action_service.orchestration_v1.binding import OrchestrationExecutorBinding
 from agentplane.action_service.push_settings import WebPushSettings
-from agentplane.action_service.session_delegation.binding import SessionDelegationExecutorBinding
+from agentplane.action_service.session_delegation.binding import (
+    SESSION_DELEGATION_PEERS,
+    SessionDelegationExecutorBinding,
+)
 from agentplane.action_service.settings import EnvironmentServicePeer, ServicePeer, Settings
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
@@ -65,10 +68,6 @@ MCP_OAUTH_DIR = "/etc/agentplane-mcp"
 ORCHESTRATION_GROUP = "orchestration_v1"
 ENVIRONMENTS_GROUP = "environments"
 SESSIONS_GROUP = "sessions"
-_SESSION_PROFILE_METHODS = {
-    "change_model": "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeModel",
-    "change_reasoning_effort": "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeReasoningEffort",
-}
 SANDBOX_GROUP = "sandbox"
 _PEER_TIMEOUT_SECONDS = 15
 _DELEGATED_PEER_TIMEOUT_SECONDS = 40
@@ -103,23 +102,28 @@ def session_delegation_callers(env: Environment) -> dict[ServiceAccountRef, Pods
     return {ServiceAccountRef(namespace=env.namespace, name=NAME): service(env.namespace).pods}
 
 
-def action_service_profile_methods(env: Environment) -> frozenset[str]:
+def service_profile_actions(env: Environment) -> set[tuple[str, str]]:
     props = env.actions.session_delegation
     if props is None:
-        return frozenset()
-    return frozenset(
-        _SESSION_PROFILE_METHODS[action]
-        for action, profiles in props.session_action_profiles.items()
+        return set()
+    _validate_action_profiles(props)
+    return {
+        (group_key, name)
+        for group_key, actions_by_name in props.action_profiles_by_group.items()
+        for name, profiles in actions_by_name.items()
         if any(env.actions.execution_profiles[profile].mode == "action_service" for profile in profiles)
-    )
+    }
 
 
-def action_service_profile_enabled(env: Environment) -> bool:
-    return bool(action_service_profile_methods(env))
+def service_profile_peers(env: Environment) -> set[str]:
+    return {
+        peer for group_key, name in service_profile_actions(env) for peer in SESSION_DELEGATION_PEERS[group_key][name]
+    }
 
 
 def _session_delegation_groups(props: SessionDelegationProps, *, service_profile: bool) -> dict[str, ActionGroup]:
     """Build only the existing-environment delegation groups, with their approved direct tools."""
+    _validate_action_profiles(props)
     executor = SessionDelegationExecutorBinding(
         kind="session_delegation",
         description=(
@@ -131,28 +135,35 @@ def _session_delegation_groups(props: SessionDelegationProps, *, service_profile
     return {
         ENVIRONMENTS_GROUP: ActionGroup(
             title="Environments",
-            description="Find, refresh, and resume existing environments that the authenticated caller may use for Sessions.",
+            description="Find, refresh, and resume existing environments using each Action's selected authority.",
             executor=executor,
             direct_tools=props.direct_tools_by_group.get(ENVIRONMENTS_GROUP),
+            actions={
+                action: ActionDefinition(allowed_profiles=profiles)
+                for action, profiles in props.action_profiles_by_group.get(ENVIRONMENTS_GROUP, {}).items()
+            },
         ),
         SESSIONS_GROUP: ActionGroup(
             title="Sessions",
-            description=(
-                "Create and control Sessions as the calling Identity. Submit input after creation."
-                + (
-                    " Model and effort changes can also use service authority when the Action offers it."
-                    if service_profile
-                    else ""
-                )
-            ),
+            description="Create and control Sessions using each Action's selected authority. Submit input after creation.",
             executor=executor,
             direct_tools=props.direct_tools_by_group.get(SESSIONS_GROUP),
             actions={
                 action: ActionDefinition(allowed_profiles=profiles)
-                for action, profiles in props.session_action_profiles.items()
+                for action, profiles in props.action_profiles_by_group.get(SESSIONS_GROUP, {}).items()
             },
         ),
     }
+
+
+def _validate_action_profiles(props: SessionDelegationProps) -> None:
+    unknown_groups = set(props.action_profiles_by_group) - set(SESSION_DELEGATION_PEERS)
+    if unknown_groups:
+        raise ValueError(f"session delegation profiles name unknown groups: {sorted(unknown_groups)}")
+    for group_key, actions_by_name in props.action_profiles_by_group.items():
+        unknown_actions = set(actions_by_name) - set(SESSION_DELEGATION_PEERS[group_key])
+        if unknown_actions:
+            raise ValueError(f"session delegation profiles name unknown {group_key} Actions: {sorted(unknown_actions)}")
 
 
 def _orchestration_group(env: Environment, props: OrchestrationProps) -> ActionGroup:
@@ -259,9 +270,7 @@ class Actions(Construct):
             dispatcher_peer, history_peer = self._session_peers(_PEER_TIMEOUT_SECONDS)
         if props.session_delegation is not None:
             groups.update(
-                _session_delegation_groups(
-                    props.session_delegation, service_profile=action_service_profile_enabled(env)
-                )
+                _session_delegation_groups(props.session_delegation, service_profile=bool(service_profile_actions(env)))
             )
         if caller_identity_delegation:
             delegated_dispatcher_peer, delegated_history_peer = self._session_peers(_DELEGATED_PEER_TIMEOUT_SECONDS)
@@ -315,7 +324,16 @@ class Actions(Construct):
                             request_timeout_s=_PEER_TIMEOUT_SECONDS,
                             tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=ACTIONS_URI),
                         )
-                        if action_service_profile_enabled(env)
+                        if "session_service_dispatcher" in service_profile_peers(env)
+                        else None
+                    ),
+                    session_service_history=(
+                        ServicePeer(
+                            target=self.history.authority,
+                            request_timeout_s=_PEER_TIMEOUT_SECONDS,
+                            tls=workload_tls.service_client_tls(HISTORY_SERVICE_URI, client_uri=ACTIONS_URI),
+                        )
+                        if "session_service_history" in service_profile_peers(env)
                         else None
                     ),
                 )

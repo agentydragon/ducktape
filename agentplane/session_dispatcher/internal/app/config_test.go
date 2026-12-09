@@ -8,7 +8,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 )
 
@@ -135,29 +134,6 @@ func TestDispatcherServiceDelegationIsScopedToServiceMethodsAndActionActors(t *t
 				t.Fatal("invalid Dispatcher service delegation was accepted")
 			}
 		})
-	}
-}
-
-func TestDirectActionsScopeAcceptsOnlyModelChangeMethods(t *testing.T) {
-	model := dispatcherpb.SessionDispatcher_ChangeModel_FullMethodName
-	effort := dispatcherpb.SessionDispatcher_ChangeReasoningEffort_FullMethodName
-	for _, test := range []struct {
-		methods  []string
-		accepted bool
-	}{
-		{[]string{model, effort}, true},
-		{[]string{model, model}, false},
-		{[]string{dispatcherpb.SessionDispatcher_SubmitInput_FullMethodName}, false},
-	} {
-		settings := requiredFile + "dispatcher_actions_service_methods: [" + strings.Join(test.methods, ", ") + "]\n"
-		path := configtest.WriteSettings(t, settings)
-		c, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path))
-		if (err == nil) != test.accepted {
-			t.Fatalf("load scope %v = %v, want accepted=%v", test.methods, err, test.accepted)
-		}
-		if test.accepted && !slices.Equal(c.DispatcherActionsServiceMethods, test.methods) {
-			t.Fatalf("direct Actions scope = %v, want %v", c.DispatcherActionsServiceMethods, test.methods)
-		}
 	}
 }
 

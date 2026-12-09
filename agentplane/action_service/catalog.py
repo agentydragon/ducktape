@@ -46,6 +46,10 @@ class ActionDefinition(BaseModel):
         "set is invalid.",
     )
 
+    direct_tool_profile_id: Key | None = Field(
+        default=None, description="Allowed profile used by this Action's flat direct MCP tool."
+    )
+
     @field_serializer("allowed_profiles")
     def _sorted_allowed_profiles(self, profiles: frozenset[str] | None) -> list[str] | None:
         return None if profiles is None else sorted(profiles)
@@ -127,6 +131,18 @@ class ActionGroup(BaseModel):
         description="Previously offered Actions retained only so admitted requests can finish; hidden from new "
         "discovery and submission.",
     )
+
+    @model_validator(mode="after")
+    def direct_tool_profile_selection(self) -> ActionGroup:
+        for name, action in self.actions.items():
+            selected = action.direct_tool_profile_id
+            direct = name in (self.direct_tools or ())
+            allowed = action.allowed_profiles or ()
+            if selected is not None and (not direct or selected not in allowed):
+                raise ValueError(f"{name}: direct_tool_profile_id must select an allowed profile of a direct tool")
+            if direct and len(allowed) > 1 and selected is None:
+                raise ValueError(f"{name}: select a direct_tool_profile_id for the direct tool")
+        return self
 
     @field_serializer("direct_tools")
     def _sorted_direct_tools(self, direct_tools: frozenset[str] | None) -> list[str] | None:

@@ -175,7 +175,7 @@ private theorem read_absent_padded {s : State w} (h : Holds p s) (lk : env.vars.
     have base : evalExpr (n + 1) env (.var x) s = .ok (.obj a) s := read
     have name : evalExpr (n + 1) env (.str (.text key)) s = .ok (.str key) s := rfl
     rw [evalExpr]
-    simp only [M.bind_apply, base, name, (miss.observe (callFn (n + 1))).1]
+    simp only [M.bind_apply, base, name, (miss.observe (by decide) (callFn (n + 1))).1]
     rfl
 
 private theorem evalExpr_doublePadded {e : Expr} (lit : e.literalValue? = some v) :
@@ -309,7 +309,7 @@ private def membership? (p : Facts) (env : Env) (key : String) (x : Name) :
       obtain ⟨_, read, a, o, rfl, obj, proto, noView, ordinary, own, _⟩ := h.read lk fact
       have miss : AbsentProperty s a objectProto key :=
         ⟨⟨o, obj, proto, noView, ordinary, own key absent.1⟩, (h.roots key absent.2).1⟩
-      exact evalMembership read (miss.observe (callFn (n + 1))).2 n⟩
+      exact evalMembership read (miss.observe (by decide) (callFn (n + 1))).2 n⟩
   let ⟨literal, ⟨field⟩⟩ ← found? (fs.lookup key)
   let ⟨v, ⟨lit⟩⟩ ← found? literal.literalValue?
   return ⟨true, by
@@ -322,7 +322,8 @@ private def membership? (p : Facts) (env : Env) (key : String) (x : Name) :
       have enough := State.objectCount_pos_of_objAt obj
       cases count : s.objectCount with
       | zero => simp [count] at enough
-      | succ n => simp [findProp, proxyLookup, findOnPrototype, proxyLookupStep, count, ordinary, propertyAt, obj, own, pure]
+      | succ n => simp [findProp, proxyLookup, findOnPrototype, proxyLookupStep, hostConstructorLookup,
+          hostConstructorLookupStep, count, ordinary, propertyAt, obj, own, pure]
     exact evalMembership read present n⟩
 
 /-- A receiver needs one evaluator step for its variable and one for each

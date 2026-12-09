@@ -110,7 +110,9 @@ def environment_service_authority(
         if ServiceAccountRef(namespace=env.namespace, name=actions.NAME) in launchers
         else frozenset()
     )
-    action_service_profiles = frozenset({ACTIONS_URI}) if actions.action_service_profile_enabled(env) else frozenset()
+    action_service_profiles = (
+        frozenset({ACTIONS_URI}) if "environment_service" in actions.service_profile_peers(env) else frozenset()
+    )
     return EnvironmentServiceAuthority(
         # The Session Dispatcher reads its Sandbox inventory, bindings and inbox tags here; the Policy Controller reads
         # the Environments its launcher grants, Sandbox grants and registrations name.
@@ -119,7 +121,12 @@ def environment_service_authority(
         | action_service_profiles,
         service_managers=frozenset({APP_URI}),
         service_launchers=orchestration,
-        service_operators=operator_service_callers,
+        service_operators=operator_service_callers
+        | (
+            frozenset({ACTIONS_URI})
+            if (actions.ENVIRONMENTS_GROUP, "resume") in actions.service_profile_actions(env)
+            else frozenset()
+        ),
         wake_service_callers=wake_service_callers,
         # The Session Dispatcher reserves its wake budget, then asks WakeEnvironment to wake.
         wake_executors=frozenset({GATEWAY_SESSIONS_URI}),

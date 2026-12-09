@@ -22,6 +22,10 @@ For MCP clients, use tool discovery and `get_action` to read the live argument s
    confirmed auto-approval before asking for manual approval. If manual approval is necessary,
    explain why existing access cannot perform the operation and keep the request narrowly scoped.
 
+For reads, check the scope in the Action description too. Action discovery tells you which operations
+exist; the backend decides which resources the acting Identity or service can see. For a broader read
+required by the task, select an offered service profile explicitly and describe the intended lookup.
+
 ## Submit once
 
 For an Action with multiple profiles, pass `--profile ID`; a sole allowed profile is selected implicitly.

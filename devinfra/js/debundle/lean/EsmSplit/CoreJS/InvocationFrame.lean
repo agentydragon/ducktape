@@ -345,7 +345,10 @@ theorem reachFrame_isConstructor {r R cells A} (away : Away r R A) (v : Val) (hv
   have yes := reachFrame_pure (W := W) (G := G) r R cells A (P := fun _ => True) true trivial
   have no := reachFrame_pure (W := W) (G := G) r R cells A (P := fun _ => True) false trivial
   cases v <;> simp only [isConstructor] <;> try exact no
-  case host name => exact reachFrame_unknown r R cells A _ _
+  case host name =>
+    split
+    · exact yes
+    · exact reachFrame_unknown r R cells A _ _
   case obj a =>
     apply (reachFrame_getObj away (safeVal_obj.1 hv)).bind
     intro o _
