@@ -1,6 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.HostProfile
+public import EsmSplit.CoreJS.HostPremises
+public import EsmSplit.CoreJS.Runtime
 
 public section
 

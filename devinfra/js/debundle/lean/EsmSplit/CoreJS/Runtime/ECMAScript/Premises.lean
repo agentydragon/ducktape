@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.HostProfile
+public import EsmSplit.CoreJS.HostPremises
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Prototype
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Error
@@ -8,6 +8,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Prototypes
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Prototype
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Promise.Intrinsics
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrayPrototypes
+public import EsmSplit.CoreJS.Runtime.Operators
 
 @[expose] public section
 
