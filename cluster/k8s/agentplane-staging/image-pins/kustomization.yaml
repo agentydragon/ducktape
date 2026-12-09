@@ -38,7 +38,7 @@ images:
   - name: git.allegedly.works/ducktape-ci/agentplane-firecracker-launcher
     newTag: devel-20261207095100-886a4df # {"$imagepolicy": "flux-system:agentplane-firecracker-launcher:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-environment-vm
-    newTag: devel-20261209070347-41f800d # {"$imagepolicy": "flux-system:agentplane-environment-vm:tag"}
+    newTag: devel-20261209093831-dabb177 # {"$imagepolicy": "flux-system:agentplane-environment-vm:tag"}
   # The `agentplane` command disk beside the VM guest and as an image volume in the environment Pod.
   - name: git.allegedly.works/ducktape-ci/agentplane-runner-disk
     newTag: devel-20261209093717-8ff0067 # {"$imagepolicy": "flux-system:agentplane-runner-disk:tag"}
