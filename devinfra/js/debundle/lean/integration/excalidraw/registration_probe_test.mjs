@@ -28,6 +28,36 @@ const body = (before, after) => `!(function () {
   host.buildIds = host.buildIds || {};
   host.buildIds[key] = "example";
 })();`;
+
+const sliced =
+  body("", "") +
+  `
+const retained = {};
+const source = [0, 1, retained, 3];
+delete source[1];
+const full = source.slice();
+const middle = Array.prototype.slice.call(source, -3.8, -1);
+const none = source.slice(Infinity);
+const clamped = source.slice(-Infinity, 1.9);
+if (full === source || full.length !== 4 || 1 in full || full[2] !== retained) throw 1;
+if (middle.length !== 2 || 0 in middle || middle[1] !== retained) throw 2;
+if (none.length !== 0 || clamped.length !== 1 || clamped[0] !== 0 || source.slice(NaN, 2).length !== 2) throw 3;
+const reads = [];
+const inherited = { constructor: undefined, get 1() { reads.push(1); return retained; } };
+const withInherited = [0, , 2];
+Object.setPrototypeOf(withInherited, inherited);
+const result = Array.prototype.slice.call(withInherited, 1);
+if (reads.length !== 1 || reads[0] !== 1 || result[0] !== retained || result[1] !== 2) throw 4;
+`;
+native(sliced);
+const slice = run(sliced);
+assert.equal(slice.status, 0, slice.stderr);
+assert.equal(JSON.parse(slice.stdout).ending, "normal", slice.stdout);
+
+const customSpecies = run(body("", "") + "const source = [1]; source.constructor = {}; source.slice();");
+assert.equal(customSpecies.status, 0, customSpecies.stderr);
+assert.equal(JSON.parse(customSpecies.stdout).ending, "unsupported Array.slice receiver or species");
+
 for (const padding of ["", "\n\n// 🚲\n"]) {
   const source = padding + body("", "");
   const [[stack, debugId]] = Object.entries(native(source));

@@ -849,7 +849,7 @@ def arrayProtoMethods : List String :=
     "toSpliced", "with", "toLocaleString", "toString"]
 
 def hostMembers (owner : String) (names : List String) : List (PropertyKey × Property) :=
-  names.map fun k => (.str k, .data (.host s!"{owner}.{k}") true false true)
+  names.map fun k => (.str k, .data (.host (IntrinsicName.prototypeMethod owner k)) true false true)
 
 /-- A writable, non-enumerable, configurable property initialized with this intrinsic identity,
 for example [Array.prototype.constructor](https://tc39.es/ecma262/#sec-array.prototype.constructor). -/
@@ -1405,6 +1405,13 @@ def toNumber : Val → Except Abort Float
   | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => .error (.error .type "cannot convert a symbol to a number")
   | .obj _ | .error .. => needsPrimitive
   | .host name => inspectsHost name
+
+/-- Clamp a slice bound against the length after primitive ToIntegerOrInfinity. -/
+def relativeSliceIndex (length : Nat) (arg : Primitive) : Except Abort Nat := do
+  let n ← toNumber arg.val
+  if n.isInf then return if n < 0 then 0 else length
+  let index := Num.truncInt n
+  return if index < 0 then (Int.ofNat length + index).toNat else min length index.toNat
 
 def toStr : Val → Except Abort JSString
   | .undef => pure "undefined"

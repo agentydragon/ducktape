@@ -28,7 +28,7 @@ def ecmascript : HostPremises := Id.run do
   return {
     typeofBindings := types ["BigInt"]
     typeofIdentities := types (["Proxy", "%Error%", "%Promise%",
-      "Array.prototype.at", "%Math.clz32%", "%Object.is%", "%Object.assign%",
+      "Array.prototype.at", IntrinsicName.arrayPrototypeSlice, "%Math.clz32%", "%Object.is%", "%Object.assign%",
       "Error.isError", "Error.prototype.toString"] ++ typedArrays.map IntrinsicName.ofPath)
     refs := bindings ecmascriptBindings ++ intrinsicMethods "Symbol" ["for"] ++
       intrinsicMethods "Object" ["assign", "create", "defineProperties", "defineProperty", "is", "getOwnPropertyDescriptor",
@@ -42,6 +42,7 @@ def ecmascript : HostPremises := Id.run do
        (.property "String" "fromCharCode", .identity (IntrinsicIdentity.staticMethod "String" "fromCharCode").handle),
        (.property "%String.fromCharCode%" "apply", .identity "Function.prototype.apply"),
        (.property "%Object.assign%" "apply", .identity "Function.prototype.apply"),
+       (.property IntrinsicName.arrayPrototypeSlice "call", .identity "Function.prototype.call"),
        (.property "Object.prototype.hasOwnProperty" "call", .identity "Function.prototype.call")] }
 
 end CoreJS.HostPremises

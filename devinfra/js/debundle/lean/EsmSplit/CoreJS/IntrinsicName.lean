@@ -15,6 +15,7 @@ def ofPath (path : String) : String := "%" ++ path ++ "%"
 @[match_pattern] abbrev symbolKeyFor : String := "%Symbol.keyFor%"
 @[match_pattern] abbrev array : String := "%Array%"
 @[match_pattern] abbrev arrayIsArray : String := "%Array.isArray%"
+@[match_pattern] abbrev arrayPrototypeSlice : String := "%Array.prototype.slice%"
 @[match_pattern] abbrev regExp : String := "%RegExp%"
 @[match_pattern] abbrev function : String := "%Function%"
 @[match_pattern] abbrev object : String := "%Object%"
@@ -25,6 +26,9 @@ def ofPath (path : String) : String := "%" ++ path ++ "%"
 @[match_pattern] abbrev objectGetOwnPropertySymbols : String := "%Object.getOwnPropertySymbols%"
 @[match_pattern] abbrev throwTypeError : String := "%ThrowTypeError%"
 @[match_pattern] abbrev math : String := "%Math%"
+
+def prototypeMethod (owner key : String) : String :=
+  if owner == "Array.prototype" && key == "slice" then arrayPrototypeSlice else s!"{owner}.{key}"
 
 end CoreJS.IntrinsicName
 
