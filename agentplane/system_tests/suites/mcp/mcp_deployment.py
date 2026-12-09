@@ -17,7 +17,7 @@ from cluster.cdk8s.agentplane.service_database import Database
 
 
 def render_mcp_fixture(
-    *, routes: fixture_chart.HarnessRoutes, central_sampler_session_delegation: bool
+    *, routes: fixture_chart.HarnessRoutes, central_sampler_session_delegation: bool, inventory_profiles: bool = False
 ) -> RenderedFixture:
     models = MODEL_PLACEHOLDERS[Backend.LOCAL_MODEL]
     operator_oidc = fixture_chart.operator_oidc()
@@ -29,7 +29,9 @@ def render_mcp_fixture(
         oauth_secret_items=("client-secret",),
         central_sampler_session_delegation=central_sampler_session_delegation,
     )
-    actions_props = mcp_fixture_chart.mcp_actions_props(actions_props, MCP_PLACEHOLDERS)
+    actions_props = mcp_fixture_chart.mcp_actions_props(
+        actions_props, MCP_PLACEHOLDERS, inventory_profiles=inventory_profiles
+    )
     central_sampler = fixture_chart.central_sampler_props(routes.central_sampler) if routes.central_sampler else None
     env = fixture_chart.environment(
         runtime=SandboxRuntime.POD,
@@ -69,7 +71,13 @@ def render_mcp_fixture(
     fixture_chart.add_model_credentials(chart, env, models=models)
     fixture_chart.add_policy_controller(chart, env)
     mcp_fixture_chart.add_mcp_fixtures(
-        chart, MCP_PLACEHOLDERS, system_roots=PLACEHOLDERS.system_roots, app=app, actions=actions, edge=edge
+        chart,
+        MCP_PLACEHOLDERS,
+        system_roots=PLACEHOLDERS.system_roots,
+        app=app,
+        actions=actions,
+        edge=edge,
+        inventory_profiles=inventory_profiles,
     )
     mcp_fixtures = McpFixtures(
         dex_host=fixture_chart.DEX_HOST,
@@ -86,4 +94,10 @@ def render_mcp_fixture(
 def render() -> RenderedFixture:
     return render_mcp_fixture(
         routes=fixture_chart.LOCAL_MODEL_ROUTES_WITH_SAMPLER, central_sampler_session_delegation=True
+    )
+
+
+def render_inventory_profiles() -> RenderedFixture:
+    return render_mcp_fixture(
+        routes=fixture_chart.LOCAL_MODEL_ROUTES, central_sampler_session_delegation=False, inventory_profiles=True
     )

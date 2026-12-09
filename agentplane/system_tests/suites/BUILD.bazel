@@ -618,6 +618,7 @@ genrule(
         "firecracker_manifests.json",
         "gateway_budget_manifests.json",
         "history_manifests.json",
+        "mcp_inventory_profiles_manifests.json",
         "mcp_manifests.json",
         "mcp_services_manifests.json",
         "pod_native_manifests.json",
