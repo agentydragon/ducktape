@@ -3181,21 +3181,24 @@ spec:
               - get
               - list
               - resume
+            orchestration_v1:
+              - create_session
+              - get_session
+              - interrupt_turn
+              - list_sessions
+              - read_turns
+              - submit_input
+              - wait_for_turn
             sessions:
               - cancel_input
+              - change_model
+              - change_reasoning_effort
               - create
               - get
               - interrupt_turn
               - observe_input
               - read_turns
               - submit_input
-          type: exact_actions
-        type: action_auto_approve
-      - policy:
-          actions:
-            sessions:
-              - change_model
-              - change_reasoning_effort
           executionProfileId: caller_identity
           type: exact_actions
         type: action_auto_approve
@@ -8268,6 +8271,7 @@ data:
       service_launchers:
         - spiffe://agentplane/actions
       service_operators:
+        - spiffe://agentplane/actions
         - spiffe://agentplane/app
       wake_service_callers:
         - spiffe://agentplane/actions
@@ -9325,10 +9329,10 @@ data:
         actions: {}
       orchestration_v1:
         title: Orchestration
-        description: Launch Session Sandboxes and drive their Sessions. A launch waits for the operator and grants its caller what it names on the new Sandbox.
+        description: Launch Session Sandboxes and drive their Sessions. A launch creates its acting Identity and grants through the Action Service's PolicyService authority; configured caller_identity profiles are available only for Session operations that their owning services authorize. A launch grants its caller what it names on the new Sandbox.
         executor:
           kind: orchestration_v1
-          description: Run by this service, on each request's Decision, with its own authority.
+          description: Run with Action Service authority by default, or the selected profile where offered, after each request's Decision.
           namespace: agentplane-staging
           presets:
             public-coder:
@@ -10164,7 +10168,45 @@ data:
                   instructions: ""
                 setup_script: ""
         available: true
-        actions: {}
+        actions:
+          create_session:
+            allowed_profiles:
+              - action_service
+              - caller_identity
+            direct_tool_profile_id: caller_identity
+          get_session:
+            allowed_profiles:
+              - action_service
+              - caller_identity
+            direct_tool_profile_id: caller_identity
+          interrupt_turn:
+            allowed_profiles:
+              - action_service
+              - caller_identity
+            direct_tool_profile_id: caller_identity
+          list_sessions:
+            allowed_profiles:
+              - action_service
+              - caller_identity
+            direct_tool_profile_id: caller_identity
+          read_turns:
+            allowed_profiles:
+              - action_service
+              - caller_identity
+            direct_tool_profile_id: caller_identity
+          submit_input:
+            allowed_profiles:
+              - action_service
+              - caller_identity
+            direct_tool_profile_id: caller_identity
+          wait_for_turn:
+            allowed_profiles:
+              - action_service
+              - caller_identity
+            direct_tool_profile_id: caller_identity
+          launch_sandbox:
+            allowed_profiles:
+              - action_service
         direct_tools:
           - create_session
           - get_session
@@ -10184,7 +10226,22 @@ data:
           kind: session_delegation
           description: Uses the authority selected for the Action. See its allowed execution profiles.
         available: true
-        actions: {}
+        actions:
+          get:
+            allowed_profiles:
+              - action_service
+              - caller_identity
+            direct_tool_profile_id: caller_identity
+          list:
+            allowed_profiles:
+              - action_service
+              - caller_identity
+            direct_tool_profile_id: caller_identity
+          resume:
+            allowed_profiles:
+              - action_service
+              - caller_identity
+            direct_tool_profile_id: caller_identity
         direct_tools:
           - get
           - list
@@ -10197,16 +10254,55 @@ data:
           description: Uses the authority selected for the Action. See its allowed execution profiles.
         available: true
         actions:
+          cancel_input:
+            allowed_profiles:
+              - action_service
+              - caller_identity
+            direct_tool_profile_id: caller_identity
           change_model:
             allowed_profiles:
               - action_service
               - caller_identity
+            direct_tool_profile_id: caller_identity
           change_reasoning_effort:
             allowed_profiles:
               - action_service
               - caller_identity
+            direct_tool_profile_id: caller_identity
+          create:
+            allowed_profiles:
+              - action_service
+              - caller_identity
+            direct_tool_profile_id: caller_identity
+          get:
+            allowed_profiles:
+              - action_service
+              - caller_identity
+            direct_tool_profile_id: caller_identity
+          interrupt_turn:
+            allowed_profiles:
+              - action_service
+              - caller_identity
+            direct_tool_profile_id: caller_identity
+          observe_input:
+            allowed_profiles:
+              - action_service
+              - caller_identity
+            direct_tool_profile_id: caller_identity
+          read_turns:
+            allowed_profiles:
+              - action_service
+              - caller_identity
+            direct_tool_profile_id: caller_identity
+          submit_input:
+            allowed_profiles:
+              - action_service
+              - caller_identity
+            direct_tool_profile_id: caller_identity
         direct_tools:
           - cancel_input
+          - change_model
+          - change_reasoning_effort
           - create
           - get
           - interrupt_turn
@@ -10216,10 +10312,10 @@ data:
     execution_profiles:
       caller_identity:
         mode: caller_identity
-        description: Use the Identity that submitted this Action request. The Session Dispatcher checks the caller's Session and Environment access.
+        description: Delegate the Identity that submitted this Action. Each backend applies its ordinary Identity and resource checks; lists show the resources visible to that Identity.
       action_service:
         mode: action_service
-        description: Use the Agentplane Action Service workload SVID for this Session change. Actions confirms the exact Environment UID before dispatch.
+        description: Use the Agentplane Action Service workload SVID. Results are limited to the service's grants and the requested scope.
     mcp_servers:
       github:
         server_id: github
@@ -10288,6 +10384,16 @@ data:
       tls:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
         server_uri: spiffe://agentplane/session-dispatcher
+        cert_file: /run/agentplane/workload-tls/tls.crt
+        key_file: /run/agentplane/workload-tls/tls.key
+        client_uri: spiffe://agentplane/actions
+    session_service_history:
+      target: history-service.agentplane-staging.svc.cluster.local:8080
+      token_file: ""
+      request_timeout_s: 15
+      tls:
+        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+        server_uri: spiffe://agentplane/history-ingress
         cert_file: /run/agentplane/workload-tls/tls.crt
         key_file: /run/agentplane/workload-tls/tls.key
         client_uri: spiffe://agentplane/actions

@@ -174,6 +174,7 @@ class OrchestrationProps:
     # Profile IDs are the per-Action authority choices. Profile-selected Actions need request_action, which carries
     # execution_profile_id; direct MCP tools have no profile selector.
     action_profiles: Mapping[Key, frozenset[Key]] = field(default_factory=dict)
+    direct_tool_profiles: Mapping[Key, Key] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -182,6 +183,7 @@ class SessionDelegationProps:
 
     direct_tools_by_group: Mapping[Key, frozenset[Key]]
     action_profiles_by_group: Mapping[Key, Mapping[Key, frozenset[Key]]] = field(default_factory=dict)
+    direct_tool_profiles_by_group: Mapping[Key, Mapping[Key, Key]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

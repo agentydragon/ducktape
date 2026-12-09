@@ -176,7 +176,8 @@ def test_environment_receiver_owns_authority_and_uses_controller_certificate(
     assert set(receiver.service_readers) == {ACTIONS_URI, APP_URI, GATEWAY_SESSIONS_URI, POLICY_CONTROLLER_URI}
     assert set(receiver.service_managers) == {APP_URI}
     assert set(receiver.service_launchers) == {ACTIONS_URI}
-    assert set(receiver.service_operators) == {APP_URI}
+    # The direct operator role admits only ResumeEnvironment; service managers own other lifecycle writes.
+    assert set(receiver.service_operators) == {APP_URI, ACTIONS_URI}
     assert receiver.service_delegation is not None
     assert [actor.spiffe_id for actor in receiver.service_delegation.actors] == [ACTIONS_URI]
     assert set(receiver.service_delegation.methods) == {

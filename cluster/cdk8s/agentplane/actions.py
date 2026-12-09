@@ -4,6 +4,8 @@ Service, NetworkPolicy, and optional PodDisruptionBudget. Staging adds its polic
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from cdk8s import ApiObjectMetadata, Duration, Size
 from cdk8s_plus_34 import (
     ContainerResources,
@@ -121,6 +123,17 @@ def service_profile_peers(env: Environment) -> set[str]:
     }
 
 
+def _profile_definitions(
+    allowed_by_action: Mapping[str, frozenset[str]], direct_by_action: Mapping[str, str]
+) -> dict[str, ActionDefinition]:
+    if missing := direct_by_action.keys() - allowed_by_action.keys():
+        raise ValueError(f"direct tool profiles need an Action profile allowlist for {sorted(missing)}")
+    return {
+        action: ActionDefinition(allowed_profiles=allowed, direct_tool_profile_id=direct_by_action.get(action))
+        for action, allowed in allowed_by_action.items()
+    }
+
+
 def _session_delegation_groups(props: SessionDelegationProps, *, service_profile: bool) -> dict[str, ActionGroup]:
     """Build only the existing-environment delegation groups, with their approved direct tools."""
     _validate_action_profiles(props)
@@ -138,26 +151,28 @@ def _session_delegation_groups(props: SessionDelegationProps, *, service_profile
             description="Find, refresh, and resume existing environments using each Action's selected authority.",
             executor=executor,
             direct_tools=props.direct_tools_by_group.get(ENVIRONMENTS_GROUP),
-            actions={
-                action: ActionDefinition(allowed_profiles=profiles)
-                for action, profiles in props.action_profiles_by_group.get(ENVIRONMENTS_GROUP, {}).items()
-            },
+            actions=_profile_definitions(
+                props.action_profiles_by_group.get(ENVIRONMENTS_GROUP, {}),
+                props.direct_tool_profiles_by_group.get(ENVIRONMENTS_GROUP, {}),
+            ),
         ),
         SESSIONS_GROUP: ActionGroup(
             title="Sessions",
             description="Create and control Sessions using each Action's selected authority. Submit input after creation.",
             executor=executor,
             direct_tools=props.direct_tools_by_group.get(SESSIONS_GROUP),
-            actions={
-                action: ActionDefinition(allowed_profiles=profiles)
-                for action, profiles in props.action_profiles_by_group.get(SESSIONS_GROUP, {}).items()
-            },
+            actions=_profile_definitions(
+                props.action_profiles_by_group.get(SESSIONS_GROUP, {}),
+                props.direct_tool_profiles_by_group.get(SESSIONS_GROUP, {}),
+            ),
         ),
     }
 
 
 def _validate_action_profiles(props: SessionDelegationProps) -> None:
-    unknown_groups = set(props.action_profiles_by_group) - set(SESSION_DELEGATION_PEERS)
+    unknown_groups = (props.action_profiles_by_group.keys() | props.direct_tool_profiles_by_group.keys()) - set(
+        SESSION_DELEGATION_PEERS
+    )
     if unknown_groups:
         raise ValueError(f"session delegation profiles name unknown groups: {sorted(unknown_groups)}")
     for group_key, actions_by_name in props.action_profiles_by_group.items():
@@ -192,9 +207,7 @@ def _orchestration_group(env: Environment, props: OrchestrationProps) -> ActionG
         ),
         direct_tools=props.direct_tools,
         hidden_actions=props.hidden_actions,
-        actions={
-            action: ActionDefinition(allowed_profiles=profiles) for action, profiles in props.action_profiles.items()
-        },
+        actions=_profile_definitions(props.action_profiles, props.direct_tool_profiles),
     )
 
 

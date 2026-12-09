@@ -78,7 +78,6 @@ from cluster.cdk8s.agentplane import (
     app as app_component,
     app_settings,
     command_sandbox,
-    egress,
     electric,
     environment_firecracker,
     environment_vm,
@@ -180,19 +179,45 @@ _HOSTNAME = "agentplane-staging.allegedly.works"
 _ACTIONS_HOSTNAME = "agentplane-actions-staging.allegedly.works"
 _CALLER_IDENTITY_PROFILE = "caller_identity"
 _ACTION_SERVICE_PROFILE = "action_service"
+# Service-backed Actions approved for caller-Identity execution and exposed as direct tools pinned to that Identity.
+_CALLER_ACTIONS = {
+    "environments": ["get", "list", "resume"],
+    "sessions": [
+        "cancel_input",
+        "change_model",
+        "change_reasoning_effort",
+        "create",
+        "get",
+        "interrupt_turn",
+        "observe_input",
+        "read_turns",
+        "submit_input",
+    ],
+    "orchestration_v1": [
+        "create_session",
+        "get_session",
+        "interrupt_turn",
+        "list_sessions",
+        "read_turns",
+        "submit_input",
+        "wait_for_turn",
+    ],
+}
+_SESSION_PROFILE_IDS = frozenset({_CALLER_IDENTITY_PROFILE, _ACTION_SERVICE_PROFILE})
+
 _ACTION_EXECUTION_PROFILES = {
     _CALLER_IDENTITY_PROFILE: ExecutionProfile(
         mode="caller_identity",
         description=(
-            "Use the Identity that submitted this Action request. "
-            "The Session Dispatcher checks the caller's Session and Environment access."
+            "Delegate the Identity that submitted this Action. "
+            "Each backend applies its ordinary Identity and resource checks; lists show the resources visible to that Identity."
         ),
     ),
     _ACTION_SERVICE_PROFILE: ExecutionProfile(
         mode="action_service",
         description=(
-            "Use the Agentplane Action Service workload SVID for this Session change. "
-            "Actions confirms the exact Environment UID before dispatch."
+            "Use the Agentplane Action Service workload SVID. "
+            "Results are limited to the service's grants and the requested scope."
         ),
     ),
 }
@@ -705,11 +730,7 @@ def environment(*, identity_catalog: bool) -> Environment:
         ),
         egress=EgressProps(
             basic_action_rules=(
-                egress.unprofiled_session_rule(),
-                AutoApproveIf.exact_actions(
-                    actions={"sessions": ["change_model", "change_reasoning_effort"]},
-                    execution_profile_id=_CALLER_IDENTITY_PROFILE,
-                ),
+                AutoApproveIf.exact_actions(actions=_CALLER_ACTIONS, execution_profile_id=_CALLER_IDENTITY_PROFILE),
             ),
             feature_gates=FeatureGates(git_smart_http=True, github_api=True),
             github_author_timeout_seconds=5,
@@ -783,6 +804,11 @@ def environment(*, identity_catalog: bool) -> Environment:
             # Every Action but launch_sandbox, which always waits for the operator: the rest are auto-approved for
             # claude-ai (list_launch_presets) or by a launcher's grants, and answer in one call.
             orchestration_v1=OrchestrationProps(
+                action_profiles={
+                    **dict.fromkeys(_CALLER_ACTIONS["orchestration_v1"], _SESSION_PROFILE_IDS),
+                    "launch_sandbox": frozenset({_ACTION_SERVICE_PROFILE}),
+                },
+                direct_tool_profiles=dict.fromkeys(_CALLER_ACTIONS["orchestration_v1"], _CALLER_IDENTITY_PROFILE),
                 hidden_actions=frozenset({"change_model", "change_reasoning_effort"}),
                 presets=app_settings.orchestration_presets(
                     sandbox_presets=config.sandbox_presets, thread_presets=config.thread_presets
@@ -802,24 +828,15 @@ def environment(*, identity_catalog: bool) -> Environment:
             ),
             session_delegation=SessionDelegationProps(
                 direct_tools_by_group={
-                    "environments": frozenset({"list", "get", "resume"}),
-                    "sessions": frozenset(
-                        {
-                            "create",
-                            "submit_input",
-                            "observe_input",
-                            "get",
-                            "read_turns",
-                            "cancel_input",
-                            "interrupt_turn",
-                        }
-                    ),
+                    group: frozenset(_CALLER_ACTIONS[group]) for group in ("environments", "sessions")
                 },
                 action_profiles_by_group={
-                    "sessions": {
-                        action: frozenset({_CALLER_IDENTITY_PROFILE, _ACTION_SERVICE_PROFILE})
-                        for action in ("change_model", "change_reasoning_effort")
-                    }
+                    group: dict.fromkeys(_CALLER_ACTIONS[group], _SESSION_PROFILE_IDS)
+                    for group in ("environments", "sessions")
+                },
+                direct_tool_profiles_by_group={
+                    group: dict.fromkeys(_CALLER_ACTIONS[group], _CALLER_IDENTITY_PROFILE)
+                    for group in ("environments", "sessions")
                 },
             ),
         ),
