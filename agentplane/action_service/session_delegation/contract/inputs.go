@@ -1,4 +1,4 @@
-// Package contract defines the reviewed same-principal environment and Session Actions.
+// Package contract defines the reviewed Actions on existing Environments and Sessions.
 package contract
 
 import (
@@ -157,42 +157,42 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 	var inputs Inputs
 	var err error
 	if inputs.ListEnvironments, err = newInput[ListEnvironmentsArgs](patternBudget, ActionListEnvironments,
-		"Find existing environments whose current Identity binding matches your authenticated Identity and that can host Sessions. Use this first when choosing a target; it never creates or wakes an environment. Provide a page limit and, when continuing, the opaque `after` token from the prior page. The result contains eligible target references and runtime choices; an empty page is valid and a source failure is reported as an error.",
+		"List one page of existing Environments to choose a Session target. Caller Identity sees only Environments currently bound to it. The Action Service profile can see the deployment inventory when Environment Service grants inventory access. Supply a page limit and the prior page’s opaque `after` token to continue under the same authority. Empty pages are valid. The result contains target references and runtime choices.",
 		"List environments", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
 		return Inputs{}, err
 	}
 	if inputs.GetEnvironment, err = newInput[GetEnvironmentArgs](patternBudget, ActionGetEnvironment,
-		"Refresh one existing environment and its current Session configuration. Supply the complete target reference, including the UID returned by `environments__list`; a same-name replacement is a different environment and is refused. This read returns the current descriptor immediately, creates nothing, and never resumes the target.",
+		"Refresh one exact Environment and its current Session configuration. Use the namespace, name and UID from `environments__list`; a same-name replacement is a different target. Environment Service checks access for the selected authority. A not-found reply can mean the target is absent, replaced, or outside that authority’s visibility.",
 		"Get environment", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
 		return Inputs{}, err
 	}
 	if inputs.ResumeEnvironment, err = newInput[ResumeEnvironmentArgs](patternBudget, ActionResumeEnvironment,
-		"Request resume of one exact existing environment that the authenticated caller is currently allowed to use. Copy the complete target, including its immutable UID, and opaque `resume_token` from a fresh `environments__get`; the token binds this request to the observed Sandbox UID and wake generation. The backend rechecks current policy and state. `RESUME_OUTCOME_REQUESTED` means desired running state was accepted, not that the environment is ready or that prior commands ran. Read the target again with `environments__get` before issuing new work. If the reply is uncertain, refresh the same target and use only a fresh descriptor's token for another explicit request; never replay earlier task input or invent a generation.",
+		"Request resume of one exact Environment. Environment Service checks current lifecycle authority for the selected profile. Copy the complete target, including its immutable UID, and opaque `resume_token` from a fresh `environments__get`; the token binds this request to the observed Sandbox UID and wake generation. The backend rechecks current policy and state. `RESUME_OUTCOME_REQUESTED` means desired running state was accepted, not that the environment is ready or that prior commands ran. Read the target again with `environments__get` before issuing new work. If the reply is uncertain, refresh the same target and use only a fresh descriptor's token for another explicit request; never replay earlier task input or invent a generation.",
 		"Resume environment", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}
 	if inputs.CreateSession, err = newInput[CreateSessionArgs](patternBudget, ActionCreateSession,
-		"Request a Session in an exact existing environment whose current Identity binding matches your authenticated Identity. Supply a caller-minted `session_id`, runtime settings, and the target's full UID. For a central sampler Session, use `HARNESS_CENTRAL_SAMPLER` and a central model name supplied by the operator; environment discovery lists native configurations. `additional_instructions` only adds standing guidance and never starts a turn. Creation does not submit task input, so call `sessions__submit_input` separately to start work. The result is the typed Dispatcher Session resource; after an uncertain reply, look it up by the same Session ID rather than minting another ID.",
+		"Request a Session in one exact Environment. Caller Identity requires an Environment bound to that caller and permission to bind a Session. Action Service requires its own Dispatcher authority and creates the Session as the target Environment’s live Identity. Supply the complete target, runtime settings, and a caller-minted `session_id`. For a central sampler Session, use `HARNESS_CENTRAL_SAMPLER` and a central model name supplied by the operator; environment discovery lists native configurations. `additional_instructions` only adds standing guidance and never starts a turn. Creation does not submit task input, so call `sessions__submit_input` separately to start work. The result is the typed Dispatcher Session resource; after an uncertain reply, look it up by the same Session ID rather than minting another ID.",
 		"Create session", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}
 	if inputs.SubmitInput, err = newInput[SubmitInputArgs](patternBudget, ActionSubmitInput,
-		"Durably submit one message to a Session in the exact target incarnation. Supply a fresh caller-minted `command_id` and reuse it only to recover this same command; the target and Session must be recorded for your exact authenticated Identity incarnation. The typed Dispatch receipt means stored or queued, not consumed by the agent. If the reply is uncertain, call `sessions__observe_input` with the same Session and command IDs; this Action never replays the submission.",
+		"Durably submit one message to a Session in the exact target incarnation. Supply a fresh caller-minted `command_id` and reuse it only to recover this same command; caller Identity authority requires the Session and target to match your exact Identity incarnation. The Action Service profile requires its own Dispatcher grant on the exact target. The typed Dispatch receipt means stored or queued, not consumed by the agent. If the reply is uncertain, call `sessions__observe_input` with the same Session and command IDs; this Action never replays the submission.",
 		"Submit session input", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}
 	if inputs.ObserveInput, err = newInput[ObserveInputArgs](patternBudget, ActionObserveInput,
-		"Reconcile one caller-held input command by its Session and command IDs. Choose a wait from 0 to 30 seconds and pass the returned opaque resume token to continue observing; a timeout only returns facts so far. The structured result keeps Dispatcher and History evidence separate, including gaps and source errors. This read neither cancels nor replays the command, and it does not require the environment to remain live.",
+		"Reconcile one authorized input command by its exact Session and command IDs. Choose a wait from 0 to 30 seconds and pass the returned opaque resume token to continue observing; a timeout only returns facts so far. The structured result keeps Dispatcher and History evidence separate, including gaps and source errors. This read neither cancels nor replays the command, and it does not require the environment to remain live.",
 		"Observe session input", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
 		return Inputs{}, err
 	}
 	if inputs.GetSession, err = newInput[GetSessionArgs](patternBudget, ActionGetSession,
-		"Read the retained Session and History snapshot for a Session you are authorized to inspect. Supply its Session UUID; no live environment is required. The structured response distinguishes observed, not-observed, unavailable, and partial source facts instead of collapsing a failed read into an empty result. Use `sessions__read_turns` for paginated compact turns.",
+		"Read the retained Session and History snapshot for a Session you are authorized to inspect. Supply its Session UUID. Dispatcher and History independently enforce the selected authority, and each reports its own observed, not-observed, unavailable or partial result. A not-found source may indicate that the Session is absent or outside its visibility. Use `sessions__read_turns` for paginated compact turns.",
 		"Get session", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
 		return Inputs{}, err
 	}
 	if inputs.ReadTurns, err = newInput[ReadTurnsArgs](patternBudget, ActionReadTurns,
-		"Read retained compact Session turns in cursor order for a Session you are authorized to inspect. Choose a page count from 1 to 100 and pass the opaque page cursor from the prior page to continue. The cursor is Session-scoped and pins the read to the history tail first observed, so later events do not shift pages. Source gaps or read errors remain explicit in the typed page result.",
+		"Read retained compact turns in cursor order for one exact Session. History checks the selected authority for that Session. Choose a page count from 1 to 100 and pass the opaque page cursor from the prior page to continue. The cursor is Session-scoped and pins the read to the history tail first observed, so later events do not shift pages. Source gaps or read errors remain explicit in the typed page result.",
 		"Read session turns", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
 		return Inputs{}, err
 	}

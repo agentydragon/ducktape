@@ -268,15 +268,10 @@ func orchestrationExecutors(
 	return byGroup, nil
 }
 
-// sessionDelegationExecutors builds the exact existing-environment Session operations. Unlike orchestration_v1,
-// these groups do not read or write Kubernetes grants; every backend call carries the Action caller's verified UID.
+// sessionDelegationExecutors builds the existing-environment Actions with their delegated and direct peers.
 func sessionDelegationExecutors(
 	groups *catalog.Catalog,
-	environment environmentpb.EnvironmentServiceClient,
-	dispatcher dispatcherpb.SessionDispatcherClient,
-	history historypb.HistoryServiceClient,
-	serviceEnvironment environmentpb.EnvironmentServiceClient,
-	serviceDispatcher dispatcherpb.SessionDispatcherClient,
+	delegated, service sessiondelegation.Peers,
 	patternBudget time.Duration,
 ) (map[string]worker.Executor, error) {
 	byGroup := map[string]worker.Executor{}
@@ -284,9 +279,7 @@ func sessionDelegationExecutors(
 		if _, isSessionDelegation := group.Executor.(catalog.SessionDelegationBinding); !isSessionDelegation {
 			continue
 		}
-		executor, err := sessiondelegation.NewExecutorWithProfiles(
-			key, environment, dispatcher, history, serviceEnvironment, serviceDispatcher, patternBudget,
-		)
+		executor, err := sessiondelegation.NewExecutorWithProfiles(key, delegated, service, patternBudget)
 		if err != nil {
 			return nil, fmt.Errorf("ActionGroup %s: %w", key, err)
 		}
@@ -506,21 +499,30 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		}
 		maps.Copy(byGroup, orchestrators)
 	}
-	var profileEnvironment environmentpb.EnvironmentServiceClient
-	var profileDispatcher dispatcherpb.SessionDispatcherClient
-	if c.SessionServiceDispatcher != nil {
-		dispatcherConn, err := dial(*c.SessionServiceDispatcher)
-		if err != nil {
-			return fmt.Errorf("dial service-principal Session Dispatcher: %w", err)
-		}
-		defer dispatcherConn.Close()
-		environmentConn, err := dial(*c.EnvironmentService)
+	profilePeers := sessiondelegation.Peers{Identities: policyClient}
+	if c.serviceProfileRequirements().Environment {
+		conn, err := dial(*c.EnvironmentService)
 		if err != nil {
 			return fmt.Errorf("dial service-principal Environment Service: %w", err)
 		}
-		defer environmentConn.Close()
-		profileDispatcher = dispatcherpb.NewSessionDispatcherClient(dispatcherConn)
-		profileEnvironment = environmentpb.NewEnvironmentServiceClient(environmentConn)
+		defer conn.Close()
+		profilePeers.Environment = environmentpb.NewEnvironmentServiceClient(conn)
+	}
+	if c.SessionServiceDispatcher != nil {
+		conn, err := dial(*c.SessionServiceDispatcher)
+		if err != nil {
+			return fmt.Errorf("dial service-principal Session Dispatcher: %w", err)
+		}
+		defer conn.Close()
+		profilePeers.Dispatcher = dispatcherpb.NewSessionDispatcherClient(conn)
+	}
+	if c.SessionServiceHistory != nil {
+		conn, err := dial(*c.SessionServiceHistory)
+		if err != nil {
+			return fmt.Errorf("dial service-principal History Service: %w", err)
+		}
+		defer conn.Close()
+		profilePeers.History = historypb.NewHistoryServiceClient(conn)
 	}
 	// The delegated Dispatcher peer also serves EnvironmentService unless its dedicated SVID peer is configured.
 	// Delegation remains attached to each EnvironmentService call, and dispatcher methods keep this connection.
@@ -558,15 +560,11 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			return fmt.Errorf("dial delegated History Service: %w", err)
 		}
 		defer historyConn.Close()
-		delegated, err := sessionDelegationExecutors(
-			c.ActionGroups,
-			environmentpb.NewEnvironmentServiceClient(environmentConn),
-			dispatcherpb.NewSessionDispatcherClient(dispatcherConn),
-			historypb.NewHistoryServiceClient(historyConn),
-			profileEnvironment,
-			profileDispatcher,
-			c.argumentPatternBudget(),
-		)
+		delegated, err := sessionDelegationExecutors(c.ActionGroups, sessiondelegation.Peers{
+			Environment: environmentpb.NewEnvironmentServiceClient(environmentConn),
+			Dispatcher:  dispatcherpb.NewSessionDispatcherClient(dispatcherConn),
+			History:     historypb.NewHistoryServiceClient(historyConn),
+		}, profilePeers, c.argumentPatternBudget())
 		if err != nil {
 			return err
 		}

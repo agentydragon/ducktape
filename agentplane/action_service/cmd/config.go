@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/push"
+	"github.com/agentydragon/ducktape/agentplane/action_service/session_delegation"
 	"github.com/agentydragon/ducktape/agentplane/configfile"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
@@ -65,8 +66,9 @@ type config struct {
 	// caller identity; SessionDelegationHistory is the History Service listener with its own audience token.
 	SessionDelegationDispatcher *peer `mapstructure:"session_delegation_dispatcher"`
 	SessionDelegationHistory    *peer `mapstructure:"session_delegation_history"`
-	// SessionServiceDispatcher is the Actions service's direct SVID peer for brokered Session commands.
+	// These peers use the Actions SVID for direct service-profile calls.
 	SessionServiceDispatcher *peer `mapstructure:"session_service_dispatcher"`
+	SessionServiceHistory    *peer `mapstructure:"session_service_history"`
 	// EnvironmentService optionally overrides the EnvironmentService target while Dispatcher methods keep their
 	// direct or delegated peer. It must use the Action Service SVID against the Controller identity.
 	EnvironmentService *peer `mapstructure:"environment_service"`
@@ -225,44 +227,57 @@ func (c *config) validateEnvironmentService() error {
 	return nil
 }
 
-// validateExecutionProfilePeers requires the distinct service-principal peers exactly when a configured Action
-// accepts an action_service profile. Caller-identity profiles continue to use the delegated peers above.
-func (c *config) validateExecutionProfilePeers() error {
-	var needsActionService bool
-	for _, group := range c.ActionGroups.Groups() {
-		for _, profileIDs := range group.ActionProfileOverrides {
+func (c *config) serviceProfileRequirements() (needs sessiondelegation.ServicePeerRequirements) {
+	for groupKey, group := range c.ActionGroups.Groups() {
+		for action, profileIDs := range group.ActionProfileOverrides {
 			for _, id := range profileIDs {
 				profile, found := c.ActionGroups.Profile(id)
 				if found && profile.Mode == executionprofile.ActionService {
-					needsActionService = true
+					peers := sessiondelegation.RequiredServicePeers(groupKey, action)
+					needs.Environment = needs.Environment || peers.Environment
+					needs.Dispatcher = needs.Dispatcher || peers.Dispatcher
+					needs.History = needs.History || peers.History
 				}
 			}
 		}
 	}
-	if !needsActionService {
-		if c.SessionServiceDispatcher != nil {
-			return errors.New("session_service_dispatcher is set, but no Action accepts an action_service profile")
+	return needs
+}
+
+// validateExecutionProfilePeers requires each direct peer its profiled Actions call.
+func (c *config) validateExecutionProfilePeers() error {
+	needs := c.serviceProfileRequirements()
+	if needs.Environment && c.EnvironmentService == nil {
+		return errors.New("environment_service is required by action_service execution profiles that call Environments")
+	}
+	for _, called := range []struct {
+		key       string
+		peer      *peer
+		required  bool
+		serverURI string
+	}{
+		{"session_service_dispatcher", c.SessionServiceDispatcher, needs.Dispatcher, peertls.SessionDispatcherURI},
+		{"session_service_history", c.SessionServiceHistory, needs.History, peertls.HistoryIngressURI},
+	} {
+		switch p := called.peer; {
+		case called.required && p == nil:
+			return fmt.Errorf("%s is required by action_service execution profiles that call it", called.key)
+		case !called.required && p != nil:
+			return fmt.Errorf("%s is set, but no Action with an action_service profile calls it", called.key)
+		case p != nil:
+			if p.Target == "" || !(p.RequestTimeoutSeconds > 0) || math.IsInf(p.RequestTimeoutSeconds, 0) {
+				return fmt.Errorf("%s requires target and a finite positive request_timeout_s", called.key)
+			}
+			if p.TLS == nil || p.TLS.ServerURI != called.serverURI {
+				return fmt.Errorf("%s.tls.server_uri must identify %s", called.key, called.serverURI)
+			}
+			if !p.TLS.UsesSVID() {
+				return fmt.Errorf("%s must present the Actions service SVID", called.key)
+			}
+			if err := p.TLS.ValidateCaller(p.TokenFile, peertls.ActionsURI); err != nil {
+				return fmt.Errorf("%s authentication: %w", called.key, err)
+			}
 		}
-		return nil
-	}
-	if c.SessionServiceDispatcher == nil {
-		return errors.New("session_service_dispatcher is required by action_service execution profiles")
-	}
-	if c.EnvironmentService == nil {
-		return errors.New("environment_service is required by action_service execution profiles")
-	}
-	p := c.SessionServiceDispatcher
-	if p.Target == "" || !(p.RequestTimeoutSeconds > 0) || math.IsInf(p.RequestTimeoutSeconds, 0) {
-		return errors.New("session_service_dispatcher requires target and a finite positive request_timeout_s")
-	}
-	if p.TLS == nil || p.TLS.ServerURI != peertls.SessionDispatcherURI {
-		return fmt.Errorf("session_service_dispatcher.tls.server_uri must identify %s", peertls.SessionDispatcherURI)
-	}
-	if !p.TLS.UsesSVID() {
-		return errors.New("session_service_dispatcher must present the Actions service SVID")
-	}
-	if err := p.TLS.ValidateCaller(p.TokenFile, peertls.ActionsURI); err != nil {
-		return fmt.Errorf("session_service_dispatcher authentication: %w", err)
 	}
 	return nil
 }
