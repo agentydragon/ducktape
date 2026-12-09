@@ -86,8 +86,10 @@ private theorem getIterator_native {s : State W} {a : Addr} {o : Obj}
     have counted := index_lt_objectCount hq
     have index : 1 ≤ arrayIteratorProto.index := by decide
     obtain ⟨n, count⟩ : ∃ n, s.objectCount = n + 2 := ⟨s.objectCount - 2, by omega⟩
+    have different : arrayProto ≠ functionProto := by decide
     cases h : o.integerView <;>
-      simp [count, findProp, proxyLookup, proxyLookupStep, findOnPrototype, ordinary, ordinaryP,
+      simp [count, findProp, proxyLookup, proxyLookupStep, hostConstructorLookup, hostConstructorLookupStep,
+        different, findOnPrototype, ordinary, ordinaryP,
         propertyAt, source, own, parent, hp, hm, h, integerIndex, arrayIteratorKey, PropertyKey.string?]
   have method : getProp call (.obj a) (.wellKnownSymbol .iterator) s =
       .ok (.host "Array.prototype.values") s := by

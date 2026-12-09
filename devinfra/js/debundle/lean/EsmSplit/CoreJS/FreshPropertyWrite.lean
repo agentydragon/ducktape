@@ -53,8 +53,8 @@ theorem setFrom_nullProto {w : World} {s : State w} {a : Addr} {o : Obj} (call :
     setFrom call a (.obj a) k v s = writeObj a (insertField k v) s := by
   have lookup : lookupProp a k s = .ok none s := by
     cases count : s.objectCount with
-    | zero => simp [lookupProp, proxyLookup, count, findOnPrototype, findProp]
-    | succ n => simp [lookupProp, proxyLookup, count, findOnPrototype, proxyLookupStep,
+    | zero => simp [lookupProp, proxyLookup, hostConstructorLookup, hostConstructorLookupStep, count, findOnPrototype, findProp]
+    | succ n => simp [lookupProp, proxyLookup, hostConstructorLookup, hostConstructorLookupStep, count, findOnPrototype, proxyLookupStep,
         findProp, atReceiver, propertyAt, absent, noView, noProxy, proto]
   simp only [setFrom, M.bind_apply, lookup, setOnReceiver, getObj, atReceiver, noProxy, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, absent,
     defineOwn, extensible, ordinary, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
