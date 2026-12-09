@@ -6,7 +6,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Bind
 public import EditorInit.Dom
 public import EditorInit.HostErrors
 public import EditorInit.Listeners
-public import EditorInit.Numbers
+public import EsmSplit.CoreJS.Runtime.ECMAScript.PrimitiveCalls
 public import EditorInit.Text
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Apply
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Callbacks
@@ -20,13 +20,12 @@ public import EsmSplit.CoreJS.Runtime.Web.MessageChannels
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.OwnEnumeration
 public import EsmSplit.CoreJS.Runtime.ECMAScript.SetForEach
-public import EsmSplit.CoreJS.Runtime.ECMAScript.StringCodeUnits
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays
 public import EsmSplit.CoreJS.HostPromise
 
 public section
 
-open CoreJS
+open CoreJS CoreJS.NativePrimitiveCalls
 
 namespace EditorInit
 
@@ -134,10 +133,6 @@ def objectIs : WVal → WVal → Option Bool
 
 def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
     (args : List Primitive) (s : PageState) : HostResult × PageState :=
-  let stringResult (result : Except Abort JSString) : HostResult := match result with
-    | .ok value => .ret (.str value)
-    | .error (.error kind msg) => .error kind msg
-    | .error (.unknown why) => .unknown why
   match fn, self, args with
   | "import()", _, [.str specifier] =>
     match specifier.toString? with
@@ -147,26 +142,14 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
     match deployment.random[s.randomConsumed]? with
     | some draw => (.ret (.num (Float.ofBits draw.bits)), {s with randomConsumed := s.randomConsumed + 1, calls := s.calls.push "Math.random"})
     | none => (.unknown "Math.random exhausted the deployment input", s)
-  | "%String.fromCharCode%", _, args => (stringResult (stringFromCharCode args), s)
   | "Number.prototype.toString", .num n, [.num radix] =>
     if radix == 36 then
       match deployment.random.find? (fun draw => draw.bits == n.toBits) with
       | some draw => (.ret (.str draw.radix36), s)
       | none => (.unknown "no radix-36 observation for these Number bits", s)
     else (.unknown "unsupported Number.toString radix", s)
-  | "String.prototype.charCodeAt", .str text, args =>
-    match toNumber (args.headD .undef).val with
-    | .ok n =>
-      let i := Num.truncInt n
-      let unit := if n.isInf || i < 0 then none else text.units[i.toNat]?
-      (.ret (.num (unit.map (fun c => Float.ofNat c.toNat) |>.getD Num.nan)), s)
-    | .error (.error k msg) => (.error k msg, s)
-    | .error (.unknown why) => (.unknown why, s)
-  | IntrinsicName.stringPrototypeSubstring, .str text, args => (stringResult (stringSubstring text args), s)
-  | "String.prototype.slice", .str text, args => (stringResult (stringSlice text args), s)
   | _, _, _ =>
-    let result := ((numericCall fn args).orElse fun _ => stringSearch fn self args).orElse fun _ => asciiCase fn self args
-    (result.getD (.unknown s!"unimplemented host function {fn}"), s)
+    ((primitiveCall fn self args).getD (.unknown s!"unimplemented host function {fn}"), s)
 
 @[expose] def basePage (origin : String) (deployment : Deployment) : World where
   σ := PageState
