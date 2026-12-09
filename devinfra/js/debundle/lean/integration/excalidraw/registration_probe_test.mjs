@@ -231,7 +231,7 @@ const reflectionSource =
   obj.second = 2;
   obj[10] = 10;
   obj[2] = 0;
-  Object.defineProperty(obj, registered, { get() { throw "getter ran"; } });
+  obj[registered] = 3;
   Object.defineProperty(obj, "hidden", { get() { throw "getter ran"; } });
   obj[Symbol.iterator] = 1;
   const all = Reflect.ownKeys(obj);
