@@ -15,7 +15,7 @@ export type CollectionFrame<T, S, R> =
 /** A whole-window snapshot followed by strict changes and keepalive frames. */
 export type DeltaCollectionFrame<T> =
   | { case: "snapshot"; value: readonly T[] }
-  | { case: "delta"; value: { added: readonly T[]; removed: readonly string[] } }
+  | { case: "delta"; value: ({ added: readonly T[] } | { upserted: readonly T[] }) & { removed: readonly string[] } }
   | { case: "heartbeat" };
 
 /** How a watched collection keys its items. */
@@ -158,9 +158,9 @@ export class WatchDeltaCollection<T> {
         for (const key of frame.value.removed) {
           if (!this.items.delete(key)) throw new Error(`${kind} removed an unknown key ${key}`);
         }
-        for (const item of frame.value.added) {
+        for (const item of "added" in frame.value ? frame.value.added : frame.value.upserted) {
           const key = this.keyOf(item);
-          if (this.items.has(key)) throw new Error(`Duplicate ${kind} delta key ${key}`);
+          if ("added" in frame.value && this.items.has(key)) throw new Error(`Duplicate ${kind} delta key ${key}`);
           this.items.set(key, item);
         }
         return true;
@@ -300,7 +300,7 @@ export function useWatchDeltaCollection<T>(
     const stop = follow({
       onOpen: () => {
         watched.beginSnapshot();
-        setItems(null);
+        if (clearOnReconnect) setItems(null);
         setConnection({ phase: "connecting", since: Date.now() });
       },
       onFrame: (frame) => {
