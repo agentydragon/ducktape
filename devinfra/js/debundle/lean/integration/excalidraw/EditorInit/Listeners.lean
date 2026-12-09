@@ -75,7 +75,7 @@ private def truth : WVal → Option Bool
   | .prim (.bool b) => some b
   | .prim (.str s) => some (!s.isEmpty)
   | .prim (.num x) => some (!(x == 0 || x.isNaN))
-  | .handle _ | .error .. => some true
+  | .handle _ | .error .. | .wellKnownSymbol _ => some true
   | .host _ => none
 
 def OptionsRead.resume (r : OptionsRead) (value : WVal) (events : Events) : EventStep × Events := Id.run do

@@ -47,7 +47,7 @@ def start (hostCallable : String → Bool) (target thisArg arrayLike : WVal) : N
   | .host name =>
     if hostCallable name then readArguments args
     else (.unknown "cannot establish that the apply host target is callable", none)
-  | .prim _ | .error .. => notCallable
+  | .prim _ | .error .. | .wellKnownSymbol _ => notCallable
 
 def nextItem (items : Items) : Next :=
   if items.index == items.length then
