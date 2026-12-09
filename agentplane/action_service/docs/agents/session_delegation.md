@@ -1,6 +1,6 @@
 # Delegate work to a Session
 
-Use this workflow to run a task in a separate Agentplane Session, then read the Session's result.
+This walkthrough uses caller Identity authority to run a task in a separate Agentplane Session and read its result.
 It works from an authorized workload shell or an external MCP connection. The caller needs an
 eligible **existing** environment; an external MCP caller can have no local environment or parent
 Session of its own. Authorization stays with the authenticated caller and the owning backends; a
@@ -55,6 +55,19 @@ include the target and the reason for wider access in its title or description. 
 its schema requires. For example, `orchestration_v1/read_turns`, where offered, needs the
 Session UUID and the correct Sandbox name and UID. Approval allows the Action to use its service
 principal; the backend still enforces that principal's grants and the request's target and filters.
+
+For a retained thread whose Session UUID you already have, first inspect
+`agentplane actions show sessions/read_turns`. If it offers an `action_service` profile with ID
+`action_service`, a scoped request for the first page is:
+
+```sh
+agentplane actions submit sessions/read_turns --profile action_service \
+  --title 'Read the requested Session history' \
+  --arguments '{"session_id":"11111111-1111-4111-8111-111111111111","count":20}'
+```
+
+Use the actual Session UUID and describe the purpose of the read for the operator. Follow the
+returned Action request ID; a pending receipt contains no turns.
 
 Choose a returned `target` and refresh it with `environments__get` (CLI: `agentplane environments get`).
 Keep the complete namespace/name/UID tuple; a replacement with the same name is a different target.
