@@ -2,8 +2,9 @@ module
 
 public import EsmSplit.CoreJS.Number
 public import EsmSplit.CoreJS.Runtime.Host
-public import EsmSplit.CoreJS.Runtime.Web.DOMException
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Prototypes
+public import EsmSplit.CoreJS.Runtime.Web.DOMException
+public import EsmSplit.CoreJS.Runtime.Web.Realm
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Prototype
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Prototype
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrayPrototypes
@@ -15,22 +16,6 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrayPrototypes
 namespace CoreJS
 
 variable {W : World}
-
-/-- Addresses of the modeled realm constructors, keyed by observed identity. -/
-def errorRealmConstructor? : String → Option {a : Addr // a.region = 0}
-  | Error.identity => some ⟨chromiumErrorConstructor, rfl⟩
-  | DOMException.identity => some ⟨domExceptionConstructor, rfl⟩
-  | name => (NativeErrorKind.all.find? (·.identity == name)).map fun k => ⟨nativeErrorConstructor k, rfl⟩
-
-def errorRealmAddr? : Val → Option Addr
-  | .host name => (errorRealmConstructor? name).map Subtype.val
-  | _ => none
-
-theorem errorRealmAddr?_region {v a} (found : errorRealmAddr? v = some a) : a.region = 0 := by
-  cases v <;> try cases found
-  case host name =>
-    obtain ⟨entry, _, rfl⟩ := Option.map_eq_some_iff.mp found
-    exact entry.property
 
 def integerViewRealmAddr? : Val → Option Addr
   | .host name => (IntegerViewKind.ofHostHandle? name).map integerViewConstructor

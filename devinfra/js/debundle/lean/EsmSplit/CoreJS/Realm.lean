@@ -8,8 +8,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Prototype
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Promise.Intrinsics
 public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExpPrototype
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrayPrototypes
-public import EsmSplit.CoreJS.Runtime.Web.DOMException
-public import EsmSplit.CoreJS.Runtime.Web.Error
+public import EsmSplit.CoreJS.Runtime.Web.Realm
 
 @[expose] public section
 
@@ -27,14 +26,7 @@ def realmSlotObject : RealmSlot → Obj
   | .globalObject => { proto := none, props := [] }
   | .promisePrototype => Promise.prototype objectProto
   | .collectionPrototype k => collectionPrototype k
-  | .chromiumErrorPrototype => errorPrototypeFor objectProto (.obj chromiumErrorConstructor)
-  | .chromiumErrorConstructor => chromiumErrorConstructorObjectFor functionProto chromiumErrorProto
-  | .nativeErrorPrototype kind =>
-    nativeErrorPrototypeFor chromiumErrorProto (nativeErrorConstructor kind) kind
-  | .nativeErrorConstructor kind =>
-    nativeErrorConstructorFor chromiumErrorConstructor (nativeErrorProto kind) kind
-  | .domExceptionPrototype => domExceptionPrototypeFor chromiumErrorProto domExceptionConstructor
-  | .domExceptionConstructor => domExceptionConstructorObjectFor functionProto domExceptionProto
+  | .chromium slot => chromiumRealmSlotObject slot
   | .integerViewBase => integerViewBaseObject
   | .integerViewBaseConstructor => integerViewBaseConstructorObject
   | .integerViewPrototype kind => integerViewPrototypeObject kind

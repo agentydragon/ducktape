@@ -53,6 +53,16 @@ def regexpGetters : List (String × RegExpGetter) :=
 def arrayIteratorProto : Addr :=
   ⟨0, regexpProto.index + 1 + regexpGetters.length⟩
 
+/-- The extra Error-family objects supplied by the Chromium snapshot. -/
+inductive ChromiumRealmSlot where
+  | errorPrototype
+  | errorConstructor
+  | domExceptionPrototype
+  | domExceptionConstructor
+  | nativeErrorPrototype (kind : NativeErrorKind)
+  | nativeErrorConstructor (kind : NativeErrorKind)
+  deriving DecidableEq, BEq, Repr
+
 /-- Slots reserved after the existing prototype objects. The global object is host-owned. -/
 inductive RealmSlot where
   | errorPrototype
@@ -60,16 +70,11 @@ inductive RealmSlot where
   | globalObject
   | promisePrototype
   | collectionPrototype (k : CollectionKind)
-  | chromiumErrorPrototype
-  | chromiumErrorConstructor
-  | domExceptionPrototype
-  | domExceptionConstructor
+  | chromium (slot : ChromiumRealmSlot)
   | integerViewBase
   | integerViewBaseConstructor
   | integerViewPrototype (kind : IntegerViewKind)
   | integerViewConstructor (kind : IntegerViewKind)
-  | nativeErrorPrototype (kind : NativeErrorKind)
-  | nativeErrorConstructor (kind : NativeErrorKind)
   | mapIteratorPrototype
   | objectConstructorLink
   | functionToString
@@ -79,11 +84,12 @@ inductive RealmSlot where
 def realmSlots : List RealmSlot :=
   [.errorPrototype, .errorConstructor, .globalObject, .promisePrototype] ++
     CollectionKind.all.map .collectionPrototype ++
-    [.chromiumErrorPrototype, .chromiumErrorConstructor, .domExceptionPrototype, .domExceptionConstructor,
-      .integerViewBase, .integerViewBaseConstructor] ++
+    [.chromium .errorPrototype, .chromium .errorConstructor, .chromium .domExceptionPrototype,
+      .chromium .domExceptionConstructor, .integerViewBase, .integerViewBaseConstructor] ++
     IntegerViewKind.all.map .integerViewPrototype ++ IntegerViewKind.all.map .integerViewConstructor ++
-    NativeErrorKind.all.map .nativeErrorPrototype ++ NativeErrorKind.all.map .nativeErrorConstructor ++
-      [.mapIteratorPrototype, .objectConstructorLink, .functionToString]
+    NativeErrorKind.all.map (fun kind => .chromium (.nativeErrorPrototype kind)) ++
+    NativeErrorKind.all.map (fun kind => .chromium (.nativeErrorConstructor kind)) ++
+    [.mapIteratorPrototype, .objectConstructorLink, .functionToString]
 
 def realmSlotAddr (slot : RealmSlot) (_present : realmSlots.contains slot = true) : Addr :=
   ⟨0, arrayIteratorProto.index + 1 + realmSlots.idxOf slot⟩
@@ -115,22 +121,22 @@ def collectionProto (k : CollectionKind) : Addr :=
   realmSlotAddr (.collectionPrototype k) (by cases k <;> decide)
 
 def chromiumErrorProto : Addr :=
-  realmSlotAddr .chromiumErrorPrototype (by decide)
+  realmSlotAddr (.chromium .errorPrototype) (by decide)
 
 def chromiumErrorConstructor : Addr :=
-  realmSlotAddr .chromiumErrorConstructor (by decide)
+  realmSlotAddr (.chromium .errorConstructor) (by decide)
 
 def nativeErrorProto (kind : NativeErrorKind) : Addr :=
-  realmSlotAddr (.nativeErrorPrototype kind) (by cases kind <;> decide)
+  realmSlotAddr (.chromium (.nativeErrorPrototype kind)) (by cases kind <;> decide)
 
 def nativeErrorConstructor (kind : NativeErrorKind) : Addr :=
-  realmSlotAddr (.nativeErrorConstructor kind) (by cases kind <;> decide)
+  realmSlotAddr (.chromium (.nativeErrorConstructor kind)) (by cases kind <;> decide)
 
 def domExceptionProto : Addr :=
-  realmSlotAddr .domExceptionPrototype (by decide)
+  realmSlotAddr (.chromium .domExceptionPrototype) (by decide)
 
 def domExceptionConstructor : Addr :=
-  realmSlotAddr .domExceptionConstructor (by decide)
+  realmSlotAddr (.chromium .domExceptionConstructor) (by decide)
 
 /-- A prototype-chain link to the host-owned %Object% constructor.
 The slot carries the constructor identity while its properties stay host-owned. -/
