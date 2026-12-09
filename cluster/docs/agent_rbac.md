@@ -94,7 +94,8 @@ The role also reads the LINSTOR/Piraeus control-plane mirror in the cluster-scop
 carrying per-node attach and disk state, connections, storage-pool capacity and the thin-pool membership that decides device creation.
 That is what lets an agent tell "resource registered on a different node" from "no room left in
 the thin pool" from "layer device missing" when kubelet only reports a missing `/dev/drbdN`.
-Kinds that are neither secret-bearing nor needed to diagnose a volume stay out as well: `resourcegroups`, the cache, bcache and writecache layer kinds, `layerresourceids`, `nodenetinterfaces`, and the scheduler and bookkeeping kinds.
+Kinds that are neither secret-bearing nor needed to diagnose a volume stay out as well: `resourcegroups`, the cache, bcache and writecache layer kinds, `nodenetinterfaces`, and the scheduler and bookkeeping kinds.
+`layerresourceids` is included because `layer_resource_id` is the only cross-reference from the layer records back to a registration; that kind also names the layer kind, parent, suffix and suspended flag, which is how a reader walks a PVC down to its DRBD device.
 Credential-bearing kinds in that group (`authtokens`, `s3remotes`, `ebsremotes`, `linstorremotes`)
 stay excluded, as do `keyvaluestore`, `propscontainers` and `layerluksvolumes`, which carry
 arbitrary controller properties and Secret references.
