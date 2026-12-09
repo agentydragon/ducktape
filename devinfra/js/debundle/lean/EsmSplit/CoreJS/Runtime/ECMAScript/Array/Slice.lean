@@ -33,7 +33,7 @@ abbrev Next := Request × Option Pending
 
 def start (fn : String) (source : WVal) (args : List WVal) : Option Next := do
   guard (fn == IntrinsicName.arrayPrototypeSlice)
-  return (.call (.host IntrinsicName.arrayIsArray) (.prim .undef) [source],
+  return (.call (.host Array.isArrayHandle) (.prim .undef) [source],
     some (.slice {source} (.brand (args.headD (.prim .undef)) (args[1]?.getD (.prim .undef)))))
 
 def bound (length default : Nat) : WVal → Option Nat

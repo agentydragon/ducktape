@@ -576,7 +576,7 @@ theorem Mono.call_succ (callee this : Val) (args : List Val) :
     mono ih
   cases callee with
   | host name =>
-    by_cases special : name = IntrinsicName.objectDefineProperties
+    by_cases special : name = Object.definePropertiesHandle
     · subst name
       change prim (callFn n) .defineProperties args ⊑ prim (callFn m) .defineProperties args
       exact prim_le ih.callLe .defineProperties args

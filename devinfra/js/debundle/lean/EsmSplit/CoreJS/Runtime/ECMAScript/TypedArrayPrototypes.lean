@@ -8,6 +8,14 @@ public import EsmSplit.CoreJS.RealmLayout
 
 namespace CoreJS
 
+/-- The constructor identity returned by a host observation. The modeled heap
+constructor uses the plain kind name when sending a construction request. -/
+def IntegerViewKind.identity (kind : IntegerViewKind) : String :=
+  IntrinsicName.ofPath kind.name
+
+def IntegerViewKind.ofHostHandle? (handle : String) : Option IntegerViewKind :=
+  all.find? (·.identity == handle)
+
 def integerViewBaseObject : Obj :=
   { proto := some objectProto,
     props := [constructorLink integerViewBaseConstructor] ++

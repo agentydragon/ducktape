@@ -5,6 +5,8 @@ public import EsmSplit.CoreJS.Runtime.Host
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Error
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Promise.Intrinsics
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Prototype
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Prototype
 
 @[expose] public section
 
@@ -36,11 +38,11 @@ def TypeofTag.text : TypeofTag → String
 property produced it. Opaque identities still require a world observation. -/
 def intrinsicType? : String → Option TypeofTag
   | "Number" | IntrinsicName.symbol | IntrinsicName.symbolFor | IntrinsicName.symbolKeyFor
-  | IntrinsicName.array | IntrinsicName.arrayIsArray | IntrinsicName.regExp
-  | IntrinsicName.function | IntrinsicName.object | IntrinsicName.objectCreate
-  | IntrinsicName.objectDefineProperties | IntrinsicName.objectFreeze
-  | IntrinsicName.objectGetOwnPropertyDescriptors | IntrinsicName.objectGetOwnPropertyNames
-  | IntrinsicName.objectGetOwnPropertySymbols | IntrinsicName.reflectOwnKeys
+  | IntrinsicName.array | Array.isArrayHandle | IntrinsicName.regExp
+  | IntrinsicName.function | IntrinsicName.object | Object.createHandle
+  | Object.definePropertiesHandle | Object.freezeHandle
+  | Object.getOwnPropertyDescriptorsHandle | Object.getOwnPropertyNamesHandle
+  | Object.getOwnPropertySymbolsHandle | IntrinsicName.reflectOwnKeys
   | IntrinsicName.throwTypeError | Promise.identity | Error.identity => some .function
   | IntrinsicName.math | IntrinsicName.reflect => some .object
   | id => if staticFunctionIdentities.contains id then some .function

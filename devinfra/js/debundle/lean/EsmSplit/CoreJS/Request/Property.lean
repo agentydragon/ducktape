@@ -606,9 +606,9 @@ private theorem reachFrame_readInheritedHostMethod {r R cells A} (away : Away r 
     · exact reachFrame_unknown r R cells A _ _
   · exact reachFrame_pure r R cells A value safe
 
-private theorem reachFrame_readIntrinsicPrototype {r R cells A} (constructor : String)
+private theorem reachFrame_readIntrinsicPrototype {r R cells A} (constructor owner handle : String)
     (prototype : Addr) (root : A (.obj prototype)) :
-    ReachFrame G r R cells A (SafeVal A) (readIntrinsicPrototype constructor prototype : M W Val) := by
+    ReachFrame G r R cells A (SafeVal A) (readIntrinsicPrototype constructor owner handle prototype : M W Val) := by
   unfold readIntrinsicPrototype
   apply (reachFrame_readHostRef r R cells A _).bind
   intro value _
@@ -643,13 +643,13 @@ private theorem reachFrame_hostMember {r R cells A} (away : Away r R A) (root : 
       · rename_i value _
         cases value <;> exact reachFrame_pure r R cells A _ (by simp [HostValue.val, SafeVal, Val.nodes])
       · split
-        · exact reachFrame_readIntrinsicPrototype "Object" objectProto root
+        · exact reachFrame_readIntrinsicPrototype "Object" IntrinsicName.object Object.prototypeHandle objectProto root
         · split
-          · exact reachFrame_readIntrinsicPrototype "Array" arrayProto arrayRoot
+          · exact reachFrame_readIntrinsicPrototype "Array" IntrinsicName.array Array.prototypeHandle arrayProto arrayRoot
           · split
-            · exact reachFrame_readIntrinsicPrototype "Function" functionProto (intrinsic _)
+            · exact reachFrame_readIntrinsicPrototype "Function" IntrinsicName.function Function.prototypeHandle functionProto (intrinsic _)
             · split
-              · exact reachFrame_readIntrinsicPrototype "Error" errorProto (intrinsic _)
+              · exact reachFrame_readIntrinsicPrototype "Error" Error.identity Error.prototypeHandle errorProto (intrinsic _)
               · split
                 · exact reachFrame_readObjectToString away intrinsic
                 · split

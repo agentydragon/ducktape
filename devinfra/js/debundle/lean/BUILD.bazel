@@ -954,7 +954,16 @@ lean_library(
     name = "corejs_runtime_ecmascript_premises",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Premises.lean"],
     module_system = True,
-    deps = [":corejs_host_profile"],
+    deps = [
+        ":corejs_host_profile",
+        ":corejs_runtime_ecmascript_array_prototype",
+        ":corejs_runtime_ecmascript_collections",
+        ":corejs_runtime_ecmascript_error",
+        ":corejs_runtime_ecmascript_function_prototypes",
+        ":corejs_runtime_ecmascript_object_prototype",
+        ":corejs_runtime_ecmascript_promise_intrinsics",
+        ":corejs_runtime_ecmascript_typed_array_prototypes",
+    ],
 )
 
 lean_library(
@@ -2312,8 +2321,10 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_runtime_coercion",
+        ":corejs_runtime_ecmascript_array_prototype",
         ":corejs_runtime_ecmascript_collections",
         ":corejs_runtime_ecmascript_error",
+        ":corejs_runtime_ecmascript_object_prototype",
         ":corejs_runtime_ecmascript_promise_intrinsics",
         ":corejs_runtime_host",
     ],
@@ -2352,6 +2363,10 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_number",
+        ":corejs_runtime_ecmascript_array_prototype",
+        ":corejs_runtime_ecmascript_function_prototypes",
+        ":corejs_runtime_ecmascript_object_prototype",
+        ":corejs_runtime_ecmascript_typed_array_prototypes",
         ":corejs_runtime_host",
         ":corejs_runtime_web_dom_exception",
     ],
@@ -2370,6 +2385,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_runtime_ecmascript_array_construction",
+        ":corejs_runtime_ecmascript_object_prototype",
         ":corejs_runtime_object_properties",
     ],
 )

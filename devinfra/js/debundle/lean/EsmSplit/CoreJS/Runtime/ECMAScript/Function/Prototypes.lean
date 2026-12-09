@@ -8,6 +8,12 @@ public import EsmSplit.CoreJS.RealmLayout
 
 namespace CoreJS
 
+@[match_pattern] abbrev Iterator.prototypeIteratorHandle : String := "%Iterator.prototype[Symbol.iterator]%"
+@[match_pattern] abbrev Function.prototypeHandle : String := "%Function.prototype%"
+@[match_pattern] abbrev Function.prototypeApplyHandle : String := "Function.prototype.apply"
+@[match_pattern] abbrev Function.prototypeBindHandle : String := "Function.prototype.bind"
+@[match_pattern] abbrev Function.prototypeCallHandle : String := "Function.prototype.call"
+
 def FuncKind.hasOwnPrototype : FuncKind → Bool
   | .normal | .generator | .asyncGenerator => true
   | _ => false
@@ -32,8 +38,10 @@ def functionPrototype : Obj :=
             .data (.host "Function.prototype[Symbol.hasInstance]") false false false),
           hostAccessor "Function.prototype" "arguments",
           hostAccessor "Function.prototype" "caller"] ++
-        hostMembers "Function.prototype" ["apply", "bind", "call"] ++
-        [intrinsicLink "constructor" .function,
+        [intrinsicLink "apply" ⟨Function.prototypeApplyHandle⟩,
+          intrinsicLink "bind" ⟨Function.prototypeBindHandle⟩,
+          intrinsicLink "call" ⟨Function.prototypeCallHandle⟩,
+          intrinsicLink "constructor" .function,
           (PropertyKey.str "toString", Property.data (.obj functionToString) true false true)] }
 
 def functionToStringObject : Obj :=
@@ -59,7 +67,7 @@ def iteratorPrototype : Obj :=
         hostMembers "Iterator.prototype"
           ["reduce", "toArray", "forEach", "some", "every", "find", "map", "filter", "take", "drop",
             "flatMap"] ++
-        [hostIterator IntrinsicName.iteratorPrototypeIterator, hostTagAccessor] }
+        [hostIterator Iterator.prototypeIteratorHandle, hostTagAccessor] }
 
 def generatorBase (parent fn : Addr) (brand : String) : Obj :=
   { proto := some parent,

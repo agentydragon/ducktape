@@ -52,7 +52,7 @@ def start (fn : String) (array : WVal) (args : List WVal) : Option Next := do
     | .prim (.num n) =>
       if n == Float.ofNat n.toUInt64.toNat then some n.toUInt64.toNat else none
     | _ => none
-  return (.call (.host IntrinsicName.arrayIsArray) (.prim .undef) [array], some (.flat {} (.receiver array depth)))
+  return (.call (.host Array.isArrayHandle) (.prim .undef) [array], some (.flat {} (.receiver array depth)))
 
 def next (flat : Flat) : List Cursor → Next
   | [] => (.prim (.sparseArray []) flat.values.reverse, some .result)
@@ -86,7 +86,7 @@ def resumeFlat (flat : Flat) (stage : Stage) (value : WVal) : Next :=
   | .present _, .prim (.bool false) => next flat flat.cursors
   | .item 0, value => append flat value
   | .item (depth + 1), value =>
-    (.call (.host IntrinsicName.arrayIsArray) (.prim .undef) [value], some (.flat flat (.brand value depth)))
+    (.call (.host Array.isArrayHandle) (.prim .undef) [value], some (.flat flat (.brand value depth)))
   | .brand item depth, .prim (.bool true) =>
     (.get item (.prim (.str "length")), some (.flat flat (.length item depth false)))
   | .brand item _, .prim (.bool false) => append flat item

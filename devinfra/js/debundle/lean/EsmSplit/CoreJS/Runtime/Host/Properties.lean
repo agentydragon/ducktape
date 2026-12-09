@@ -3,6 +3,10 @@ module
 public import EsmSplit.CoreJS.Number
 public import EsmSplit.CoreJS.Runtime.Host
 public import EsmSplit.CoreJS.Runtime.Web.DOMException
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Prototypes
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Prototype
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Prototype
+public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrayPrototypes
 
 @[expose] public section
 
@@ -28,15 +32,8 @@ theorem errorRealmAddr?_region {v a} (found : errorRealmAddr? v = some a) : a.re
     obtain ⟨entry, _, rfl⟩ := Option.map_eq_some_iff.mp found
     exact entry.property
 
-def IntegerViewKind.ofIntrinsicName? : String → Option IntegerViewKind
-  | "%Uint8Array%" => some .uint8
-  | "%Uint16Array%" => some .uint16
-  | "%Int32Array%" => some .int32
-  | "%Uint32Array%" => some .uint32
-  | _ => none
-
 def integerViewRealmAddr? : Val → Option Addr
-  | .host name => (IntegerViewKind.ofIntrinsicName? name).map integerViewConstructor
+  | .host name => (IntegerViewKind.ofHostHandle? name).map integerViewConstructor
   | _ => none
 
 def modeledRealmAddr? (value : Val) : Option Addr :=
@@ -116,9 +113,8 @@ def readObjectToString : M W Val := do
 
 /-- Resolve a constructor's observed prototype to its heap object, which
 participates in ordinary prototype reads and writes. -/
-def readIntrinsicPrototype (constructor : String) (prototype : Addr) : M W Val := do
-  let owner := IntrinsicName.ofPath constructor
-  if (← readHostRef (.property owner "prototype")) == .host (IntrinsicName.ofPath s!"{constructor}.prototype") then
+def readIntrinsicPrototype (constructor owner handle : String) (prototype : Addr) : M W Val := do
+  if (← readHostRef (.property owner "prototype")) == .host handle then
     pure (.obj prototype)
   else
     unknown s!"ambient {constructor}.prototype has an unsupported identity"
@@ -134,17 +130,17 @@ def hostMember (name k : String) : M W Val :=
       | some value => pure value.val
       | none =>
         if name == IntrinsicName.object && k == "prototype" then
-          readIntrinsicPrototype "Object" objectProto
+          readIntrinsicPrototype "Object" IntrinsicName.object Object.prototypeHandle objectProto
         else if name == IntrinsicName.array && k == "prototype" then
-          readIntrinsicPrototype "Array" arrayProto
+          readIntrinsicPrototype "Array" IntrinsicName.array Array.prototypeHandle arrayProto
         else if name == IntrinsicName.function && k == "prototype" then
-          readIntrinsicPrototype "Function" functionProto
+          readIntrinsicPrototype "Function" IntrinsicName.function Function.prototypeHandle functionProto
         else if name == Error.identity && k == "prototype" then
-          readIntrinsicPrototype "Error" errorProto
+          readIntrinsicPrototype "Error" Error.identity Error.prototypeHandle errorProto
         else if name == IntrinsicName.object && k == "toString" then
           readObjectToString
-        else if (k == "apply" && (name == "%Object.assign%" || name == "%String.fromCharCode%")) ||
-            (k == "bind" && name == IntrinsicName.objectSetPrototypeOf) then
+        else if (k == "apply" && (name == Object.assignHandle || name == "%String.fromCharCode%")) ||
+            (k == "bind" && name == Object.setPrototypeOfHandle) then
           readInheritedHostMethod name k
         else readObservedRef (.property name k)
 

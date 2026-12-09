@@ -42,7 +42,7 @@ abbrev Next := Request × Option Pending
 def start (fn : String) (receiver : WVal) (args : List WVal) : Option Next := do
   if fn != "Array.prototype.concat" then none
   let concat : Concat := { remaining := receiver :: args }
-  return (.call (.host IntrinsicName.arrayIsArray) (.prim .undef) [receiver],
+  return (.call (.host Array.isArrayHandle) (.prim .undef) [receiver],
     some (.concat concat (.brand receiver)))
 
 def nextSource (concat : Concat) : Next :=

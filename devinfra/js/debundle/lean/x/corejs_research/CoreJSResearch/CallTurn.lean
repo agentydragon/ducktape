@@ -54,7 +54,7 @@ def callFnTurn (fuel : Nat) (callee this : Val) (args : List Val) : TurnM W Val 
   | 0 => TurnM.lift outOfFuel
   | n + 1 =>
     match callee with
-    | .host IntrinsicName.objectDefineProperties =>
+    | .host Object.definePropertiesHandle =>
       TurnM.lift (prim (callFn n) .defineProperties args)
     | _ =>
       dispatchCall TurnM.lift
@@ -72,7 +72,7 @@ theorem callFnTurn_overlap (fuel : Nat) (callee this : Val) (args : List Val) :
   | succ n =>
     cases callee with
     | host name =>
-      by_cases special : name = IntrinsicName.objectDefineProperties
+      by_cases special : name = Object.definePropertiesHandle
       · subst name
         simp [callFnTurn, callFn]
       · simp [callFnTurn, callFn, special]

@@ -8,6 +8,9 @@ public import EsmSplit.CoreJS.RealmLayout
 
 namespace CoreJS
 
+@[match_pattern] abbrev Collection.mapIteratorPrototypeNextHandle : String := "%MapIteratorPrototype.next%"
+@[match_pattern] abbrev Collection.mapPrototypeValuesHandle : String := "%Map.prototype.values%"
+
 namespace CollectionKind
 
 /-- The standard global binding that holds the constructor. -/
@@ -41,7 +44,7 @@ def collectionPrototype (k : CollectionKind) : Obj :=
     match k with
     | .map =>
       hostMembers owner ["clear", "delete", "entries", "forEach", "get", "has", "keys", "set"] ++
-        [size] ++ [intrinsicLink "values" ⟨IntrinsicName.mapPrototypeValues⟩, hostIterator "Map.prototype.entries"]
+        [size] ++ [intrinsicLink "values" ⟨Collection.mapPrototypeValuesHandle⟩, hostIterator "Map.prototype.entries"]
     | .set =>
       hostMembers owner
           ["add", "clear", "delete", "difference", "entries", "forEach", "has", "intersection",
@@ -59,7 +62,7 @@ def collectionPrototype (k : CollectionKind) : Obj :=
 
 def mapIteratorPrototype : Obj :=
   { proto := some iteratorProto,
-    props := [intrinsicLink "next" ⟨IntrinsicName.mapIteratorPrototypeNext⟩, stringTag "Map Iterator"] }
+    props := [intrinsicLink "next" ⟨Collection.mapIteratorPrototypeNextHandle⟩, stringTag "Map Iterator"] }
 
 end CoreJS
 

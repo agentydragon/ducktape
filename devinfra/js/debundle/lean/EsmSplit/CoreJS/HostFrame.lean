@@ -544,7 +544,7 @@ theorem reachFrame_readObservedRef {r R cells A} (intrinsic : ∀ i, A (.obj ⟨
       case host =>
         rename_i name _
         simp only [integerViewRealmAddr?] at v
-        cases kind : IntegerViewKind.ofIntrinsicName? name with
+        cases kind : IntegerViewKind.ofHostHandle? name with
         | none => simp [kind] at v
         | some k =>
           simp [kind] at v

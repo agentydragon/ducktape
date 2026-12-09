@@ -69,7 +69,7 @@ def start (state : State) (target : WVal) (args : List WVal) : Next :=
   match target with
   | .handle _ =>
     (.prim .valueTypeof [target], some (.targetType call), state)
-  | .host IntrinsicName.objectSetPrototypeOf =>
+  | .host Object.setPrototypeOfHandle =>
     (.get target (.prim (.str "length")), some (.targetLength call), state)
   | _ => (.unknown "Function.prototype.bind requires a modeled function", none, state)
 

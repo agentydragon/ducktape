@@ -9,6 +9,9 @@ public import EsmSplit.CoreJS.ObjectModel
 namespace CoreJS
 
 @[match_pattern] abbrev Error.identity : String := "%Error%"
+@[match_pattern] abbrev Error.prototypeHandle : String := "%Error.prototype%"
+@[match_pattern] abbrev Error.prototypeToStringHandle : String := "Error.prototype.toString"
+@[match_pattern] abbrev Error.isErrorHandle : String := "Error.isError"
 
 /-- NativeError constructors observed in the startup realm.
 [NativeError object structure](https://tc39.es/ecma262/#sec-nativeerror-object-structure). -/
@@ -32,7 +35,7 @@ def errorPrototypeFor (objectPrototype : Addr) (constructor : Val) : Obj :=
       [("constructor", .data constructor true false true),
         ("name", .data (.str "Error") true false true),
         ("message", .data (.str "") true false true),
-        ("toString", .data (.host "Error.prototype.toString") true false true)] }
+        intrinsicLink "toString" ⟨Error.prototypeToStringHandle⟩] }
 
 /-- The standard own properties of %Error%, with its realm-specific parent and
 prototype supplied by the caller. Calling or constructing it remains opaque. -/
