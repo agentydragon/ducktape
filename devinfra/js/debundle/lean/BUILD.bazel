@@ -2256,6 +2256,13 @@ lean_library(
     ],
 )
 
+executable_test(
+    name = "corejs_host_profile_test",
+    src = "EsmSplit/CoreJS/HostProfileTest.lean",
+    module_system = True,
+    deps = [":corejs_host_profile"],
+)
+
 lean_library(
     name = "corejs_iterator",
     srcs = ["EsmSplit/CoreJS/Iterator.lean"],
