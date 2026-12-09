@@ -58,7 +58,7 @@ The [selected main replay](https://app.buildbuddy.io/invocation/f827354b-83ae-46
 retention in the entry, and effective URL. [LinkedDeployment.check](../../EsmSplit/CoreJS/LinkedDeployment.lean)
 gives an opaque unit extra live **binding cells** for imports reachable through its dynamic targets.
 A checked `import.meta.url` contributes no cell. Neither check supplies the module record's metadata object.
-A [CoreJS closure](../../EsmSplit/CoreJS/Value.lean) retains lexical bindings and its receiver;
+A [CoreJS closure](../../EsmSplit/CoreJS/ObjectModel.lean) retains lexical bindings and its receiver;
 an opaque closure retains its code and binding slots. The opaque world can store state, but
 passing the same code ordinal to that world does not prove how a JavaScript metadata read resolves.
 The [stable host read](../../EsmSplit/CoreJS/StableIntrinsic.lean) predicate requires the same result

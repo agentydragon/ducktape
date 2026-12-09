@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.SyntaxMatch
-public import EsmSplit.CoreJS.Value
+public import EsmSplit.CoreJS.Runtime
 
 @[expose] public section
 

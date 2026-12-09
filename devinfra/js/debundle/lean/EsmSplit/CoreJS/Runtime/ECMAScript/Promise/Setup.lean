@@ -1,6 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.Value
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Promise.Intrinsics
+public import EsmSplit.CoreJS.World
 
 @[expose] public section
 

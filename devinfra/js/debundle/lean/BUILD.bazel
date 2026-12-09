@@ -545,7 +545,7 @@ lean_library(
     name = "corejs_entry_exports",
     srcs = ["EsmSplit/CoreJS/EntryExports.lean"],
     module_system = True,
-    deps = [":corejs_value"],
+    deps = [":corejs_runtime"],
 )
 
 lean_library(
@@ -764,8 +764,8 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/StateMatch.lean"],
     module_system = True,
     deps = [
+        ":corejs_runtime",
         ":corejs_syntax_match",
-        ":corejs_value",
     ],
 )
 
@@ -875,7 +875,7 @@ lean_library(
     name = "corejs_runtime_ecmascript_string_code_units",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/StringCodeUnits.lean"],
     module_system = True,
-    deps = [":corejs_value"],
+    deps = [":corejs_runtime"],
 )
 
 lean_library(
@@ -892,35 +892,35 @@ lean_library(
     name = "corejs_runtime_ecmascript_array_push",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/Push.lean"],
     module_system = True,
-    deps = [":corejs_value"],
+    deps = [":corejs_runtime"],
 )
 
 lean_library(
     name = "corejs_runtime_ecmascript_array_sequence",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/Sequence.lean"],
     module_system = True,
-    deps = [":corejs_value"],
+    deps = [":corejs_runtime"],
 )
 
 lean_library(
     name = "corejs_runtime_ecmascript_array_flat",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/Flat.lean"],
     module_system = True,
-    deps = [":corejs_value"],
+    deps = [":corejs_runtime"],
 )
 
 lean_library(
     name = "corejs_runtime_ecmascript_array_slice",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/Slice.lean"],
     module_system = True,
-    deps = [":corejs_value"],
+    deps = [":corejs_runtime"],
 )
 
 lean_library(
     name = "corejs_runtime_ecmascript_array_concat",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/Concat.lean"],
     module_system = True,
-    deps = [":corejs_value"],
+    deps = [":corejs_runtime"],
 )
 
 lean_library(
@@ -2179,12 +2179,29 @@ lean_library(
 )
 
 lean_library(
-    name = "corejs_value",
-    srcs = ["EsmSplit/CoreJS/Value.lean"],
+    name = "corejs_world",
+    srcs = ["EsmSplit/CoreJS/World.lean"],
+    module_system = True,
+    deps = [":corejs_object_model"],
+)
+
+lean_library(
+    name = "corejs_state",
+    srcs = ["EsmSplit/CoreJS/State.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_realm",
+        ":corejs_world",
+    ],
+)
+
+lean_library(
+    name = "corejs_runtime",
+    srcs = ["EsmSplit/CoreJS/Runtime.lean"],
     module_system = True,
     deps = [
         ":corejs_number",
-        ":corejs_realm",
+        ":corejs_state",
     ],
 )
 
@@ -2192,91 +2209,94 @@ lean_library(
     name = "corejs_runtime_web_message_channels",
     srcs = ["EsmSplit/CoreJS/Runtime/Web/MessageChannels.lean"],
     module_system = True,
-    deps = [":corejs_value"],
+    deps = [":corejs_runtime"],
 )
 
 lean_library(
     name = "corejs_runtime_ecmascript_promise_setup",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Promise/Setup.lean"],
     module_system = True,
-    deps = [":corejs_value"],
+    deps = [
+        ":corejs_runtime_ecmascript_promise_intrinsics",
+        ":corejs_world",
+    ],
 )
 
 lean_library(
     name = "corejs_runtime_ecmascript_set_for_each",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/SetForEach.lean"],
     module_system = True,
-    deps = [":corejs_value"],
+    deps = [":corejs_runtime"],
 )
 
 lean_library(
     name = "corejs_runtime_ecmascript_array_callbacks",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/Callbacks.lean"],
     module_system = True,
-    deps = [":corejs_value"],
+    deps = [":corejs_runtime"],
 )
 
 lean_library(
     name = "corejs_runtime_ecmascript_array_includes",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/Includes.lean"],
     module_system = True,
-    deps = [":corejs_value"],
+    deps = [":corejs_runtime"],
 )
 
 lean_library(
     name = "corejs_runtime_ecmascript_object_own_enumeration",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Object/OwnEnumeration.lean"],
     module_system = True,
-    deps = [":corejs_value"],
+    deps = [":corejs_runtime"],
 )
 
 lean_library(
     name = "corejs_runtime_ecmascript_typed_arrays",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/TypedArrays.lean"],
     module_system = True,
-    deps = [":corejs_value"],
+    deps = [":corejs_runtime"],
 )
 
 lean_library(
     name = "corejs_runtime_ecmascript_object_assign",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Object/Assign.lean"],
     module_system = True,
-    deps = [":corejs_value"],
+    deps = [":corejs_runtime"],
 )
 
 lean_library(
     name = "corejs_runtime_ecmascript_function_bind",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Function/Bind.lean"],
     module_system = True,
-    deps = [":corejs_value"],
+    deps = [":corejs_runtime"],
 )
 
 lean_library(
     name = "corejs_runtime_ecmascript_function_apply",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Function/Apply.lean"],
     module_system = True,
-    deps = [":corejs_value"],
+    deps = [":corejs_runtime"],
 )
 
 lean_library(
     name = "corejs_runtime_web_detached_canvas_image",
     srcs = ["EsmSplit/CoreJS/Runtime/Web/DetachedCanvasImage.lean"],
     module_system = True,
-    deps = [":corejs_value"],
+    deps = [":corejs_runtime"],
 )
 
 lean_library(
     name = "corejs_runtime_web_mutation_observer",
     srcs = ["EsmSplit/CoreJS/Runtime/Web/MutationObserver.lean"],
     module_system = True,
-    deps = [":corejs_value"],
+    deps = [":corejs_runtime"],
 )
 
 lean_library(
     name = "corejs_runtime_web_text_nodes",
     srcs = ["EsmSplit/CoreJS/Runtime/Web/TextNodes.lean"],
     module_system = True,
-    deps = [":corejs_value"],
+    deps = [":corejs_runtime"],
 )
 
 lean_library(
@@ -2284,8 +2304,8 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/HostProfile.lean"],
     module_system = True,
     deps = [
+        ":corejs_runtime",
         ":corejs_runtime_web_window_globals",
-        ":corejs_value",
     ],
 )
 
@@ -2300,7 +2320,7 @@ lean_library(
     name = "corejs_iterator",
     srcs = ["EsmSplit/CoreJS/Iterator.lean"],
     module_system = True,
-    deps = [":corejs_value"],
+    deps = [":corejs_runtime"],
 )
 
 lean_library(
@@ -2374,10 +2394,10 @@ lean_proof_test(
         ":corejs_number",
         ":corejs_primitive_rhs",
         ":corejs_run",
+        ":corejs_runtime",
         ":corejs_runtime_web_window_globals",
         ":corejs_syntax",
         ":corejs_syntax_match",
-        ":corejs_value",
     ],
 )
 
@@ -3488,7 +3508,7 @@ lean_library(
         "//devinfra/js/debundle/lean/model:__pkg__",
         "//devinfra/js/debundle/lean/x/corejs_research:__pkg__",
     ],
-    deps = [":corejs_value"],
+    deps = [":corejs_runtime"],
 )
 
 lean_library(
