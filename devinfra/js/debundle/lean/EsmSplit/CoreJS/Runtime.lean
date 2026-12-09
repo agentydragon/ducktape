@@ -5,6 +5,7 @@ public import EsmSplit.CoreJS.Realm
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Construction
 public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Operations
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Symbol
+public import EsmSplit.CoreJS.Runtime.Host.Properties
 public import EsmSplit.CoreJS.Runtime.Operators
 public import EsmSplit.CoreJS.State
 
@@ -782,200 +783,6 @@ def protoProp (call : Call W) (owner : String) (names : List String) (base : Val
     (key : PropertyKey) : M W Val :=
   protoPropWith (fun x => x) call owner names base key
 
-/-- The world's name for a value. An object the world has not been handed before goes on the end of its list. -/
-def toW (v : Val) : M W WVal :=
-  match v with
-  | .obj a => fun s =>
-    match s.world.handed.findIdx? (· == a) with
-    | some k => .ok (.handle k) s
-    | none =>
-      .ok (.handle s.world.handed.size)
-        { s with world := { s.world with handed := s.world.handed.push a } }
-  | .error kind msg => pure (.error kind msg)
-  | .host name => pure (.host name)
-  | .undef => pure (.prim .undef)
-  | .null => pure (.prim .null)
-  | .bool b => pure (.prim (.bool b))
-  | .num n => pure (.prim (.num n))
-  | .str x => pure (.prim (.str x))
-  | .wellKnownSymbol sym => unknown s!"{sym.description} crosses the opaque host boundary"
-  | .symbol _ => unknown "a fresh symbol crosses the opaque host boundary"
-  | .registeredSymbol _ => unknown "a registered symbol crosses the opaque host boundary"
-
-/-- The value the world names. -/
-def fromW : WVal → M W Val
-  | .prim p => pure p.val
-  | .wellKnownSymbol sym => pure (.wellKnownSymbol sym)
-  | .handle k => fun s =>
-    match s.world.handed[k]? with
-    | some a => .ok (.obj a) s
-    | none => .unknown (.model "the world names an object it was not handed") s
-  | .error kind msg => pure (.error kind msg)
-  | .host name => pure (.host name)
-
-/-- A direct observation takes precedence. Only a property read can fall
-back to a represented value from the world. -/
-def World.observeRef (w : World) (ref : HostRef) (state : w.σ) :
-    Option ((HostValue ⊕ WVal) × w.σ) :=
-  match w.hostRef ref state with
-  | some (value, next) => some (.inl value, next)
-  | none =>
-    match ref with
-    | .property owner key => (w.hostGetValue owner key state).map fun (value, next) => (.inr value, next)
-    | _ => none
-
-def readHostRef (ref : HostRef) : M W Val := fun s =>
-  match W.observeRef ref s.world.state with
-  | some (.inl value, state) => .ok value.val { s with world := { s.world with state } }
-  | some (.inr value, state) => fromW value { s with world := { s.world with state } }
-  | none => .unknown (.unansweredHostRef ref) s
-
-/-- Addresses of the modeled realm constructors, keyed by observed identity. -/
-def errorRealmConstructor? : String → Option {a : Addr // a.region = 0}
-  | Error.identity => some ⟨chromiumErrorConstructor, rfl⟩
-  | DOMException.identity => some ⟨domExceptionConstructor, rfl⟩
-  | name => (NativeErrorKind.all.find? (·.identity == name)).map fun k => ⟨nativeErrorConstructor k, rfl⟩
-
-def errorRealmAddr? : Val → Option Addr
-  | .host name => (errorRealmConstructor? name).map Subtype.val
-  | _ => none
-
-theorem errorRealmAddr?_region {v a} (found : errorRealmAddr? v = some a) : a.region = 0 := by
-  cases v <;> try cases found
-  case host name =>
-    obtain ⟨entry, _, rfl⟩ := Option.map_eq_some_iff.mp found
-    exact entry.property
-
-def IntegerViewKind.ofIntrinsicName? : String → Option IntegerViewKind
-  | "%Uint8Array%" => some .uint8
-  | "%Uint16Array%" => some .uint16
-  | "%Int32Array%" => some .int32
-  | "%Uint32Array%" => some .uint32
-  | _ => none
-
-def integerViewRealmAddr? : Val → Option Addr
-  | .host name => (IntegerViewKind.ofIntrinsicName? name).map integerViewConstructor
-  | _ => none
-
-def modeledRealmAddr? (value : Val) : Option Addr :=
-  if value == .host IntrinsicName.functionPrototypeToString then some functionToString
-  else (integerViewRealmAddr? value).orElse fun _ => errorRealmAddr? value
-
-/-- Global bindings and host properties can both name the same realm object.
-Raw observations are also used to check host premises and keep their original form. -/
-def readObservedRef (ref : HostRef) : M W Val := do
-  let value ← readHostRef ref
-  if value == .host IntrinsicName.functionPrototypeToString then return .obj functionToString
-  return (integerViewRealmAddr? value).elim
-    (if W.errorRealm.isSome then (errorRealmAddr? value).elim value .obj else value) .obj
-
-/-- A world observation for `key in host`, available only for explicitly classified identities.
-`in` tests presence through the prototype chain without reading a property value. -/
-def observeHostIn (name key : String) : M W Val := fun s =>
-  if W.hostInObject name then
-    match W.hostIn name key s.world.state with
-    | some (present, state) => .ok (.bool present) { s with world := { s.world with state } }
-    | none => unknown s!"unsupported host in {key} in {name}" s
-  else
-    unknown s!"unclassified host in {key} in {name}" s
-
-/-- Properties whose observation returns a host value directly. Reads of
-modeled intrinsic prototypes validate the handle and return a heap object. -/
-def observedHostProperty (owner key : String) : Bool :=
-  owner == "window" || owner.startsWith "window." || (owner == IntrinsicName.array && key != "prototype") ||
-    (owner == IntrinsicName.object &&
-      (key == "defineProperties" || key == "defineProperty" || key == "freeze" || key == "getOwnPropertyDescriptors")) ||
-    (owner == IntrinsicName.symbol && (key == "for" || key == "keyFor")) ||
-    ((hostNamespaces.lookup (if owner == IntrinsicName.math then "Math" else owner)).getD []).contains key
-
-/-- A well-known symbol read from the intrinsic `Symbol`. One in every realm needs no host
-observation. The host answers whether its intrinsic has a newer one. -/
-def symbolMember (k : String) : M W Val :=
-  match WellKnownSymbol.ofMember? k with
-  | some sym =>
-    if sym.inEveryRealm then pure (.wellKnownSymbol sym)
-    else do
-      if (← readHostRef (.property IntrinsicName.symbol k)) == .host sym.description then
-        pure (.wellKnownSymbol sym)
-      else unknown s!"ambient {sym.description} has an unsupported identity"
-  | none => unknown "a property of host value %Symbol%"
-
-/-- Non-writable, non-configurable intrinsic data properties defined by
-ECMAScript. Their values are fixed once the intrinsic identity is known. -/
-def intrinsicConstant? (owner key : String) : Option HostValue :=
-  match owner, key with
-  | IntrinsicName.math, "PI" => some (.number 0x400921fb54442d18)
-  | "Number", "EPSILON" => some (.number 0x3cb0000000000000)
-  | "Number", "MAX_SAFE_INTEGER" => some (.number 0x433fffffffffffff)
-  | "Number", "MIN_SAFE_INTEGER" => some (.number 0xc33fffffffffffff)
-  | "Number", "MAX_VALUE" => some (.number 0x7fefffffffffffff)
-  | "Number", "MIN_VALUE" => some (.number 0x0000000000000001)
-  | "Number", "NaN" => some (.number Num.nan.toBits)
-  | "Number", "NEGATIVE_INFINITY" => some (.number 0xfff0000000000000)
-  | "Number", "POSITIVE_INFINITY" => some (.number 0x7ff0000000000000)
-  | _, _ => none
-
-/-- Check that a method observation still agrees with the modeled
-Function.prototype after any heap writes. -/
-def inheritedFunctionMethodIntact (key name : String) : M W Bool := do
-  return match (← getObj functionProto).props.lookup (.str key) with
-  | some (.data (.host current) ..) => current == name
-  | _ => false
-
-def readInheritedHostMethod (owner key : String) : M W Val := do
-  let name := s!"Function.prototype.{key}"
-  let observed ← readObservedRef (.property owner key)
-  if observed == .host name then
-    if ← inheritedFunctionMethodIntact key name then pure observed
-    else unknown s!"cannot verify {owner}.{key} after Function.prototype.{key} changed"
-  else pure observed
-
-/-- Resolve the observed inherited method only while the heap still has it. -/
-def readObjectToString : M W Val := do
-  let observed ← readObservedRef (.property IntrinsicName.object "toString")
-  if observed == .obj functionToString then
-    let current := (← getObj functionProto).props.lookup (.str "toString")
-    let intact := current.any fun
-      | .data value .. => value == observed
-      | _ => false
-    if intact then pure observed
-    else unknown "cannot verify Object.toString after Function.prototype.toString changed"
-  else pure observed
-
-/-- Resolve a constructor's observed prototype to its heap object, which
-participates in ordinary prototype reads and writes. -/
-def readIntrinsicPrototype (constructor : String) (prototype : Addr) : M W Val := do
-  let owner := IntrinsicName.ofPath constructor
-  if (← readHostRef (.property owner "prototype")) == .host (IntrinsicName.ofPath s!"{constructor}.prototype") then
-    pure (.obj prototype)
-  else
-    unknown s!"ambient {constructor}.prototype has an unsupported identity"
-
-/-- A member of a global of the host: a function the world answers for, a well-known symbol,
-an ECMAScript constant of an intrinsic (`intrinsicConstant?`), or else what the world observes. -/
-def hostMember (name k : String) : M W Val :=
-  if observedHostProperty name k then readObservedRef (.property name k)
-  else
-    if name == IntrinsicName.symbol then symbolMember k
-    else
-      match intrinsicConstant? name k with
-      | some value => pure value.val
-      | none =>
-        if name == IntrinsicName.object && k == "prototype" then
-          readIntrinsicPrototype "Object" objectProto
-        else if name == IntrinsicName.array && k == "prototype" then
-          readIntrinsicPrototype "Array" arrayProto
-        else if name == IntrinsicName.function && k == "prototype" then
-          readIntrinsicPrototype "Function" functionProto
-        else if name == Error.identity && k == "prototype" then
-          readIntrinsicPrototype "Error" errorProto
-        else if name == IntrinsicName.object && k == "toString" then
-          readObjectToString
-        else if (k == "apply" && (name == "%Object.assign%" || name == "%String.fromCharCode%")) ||
-            (k == "bind" && name == IntrinsicName.objectSetPrototypeOf) then
-          readInheritedHostMethod name k
-        else readObservedRef (.property name k)
-
 /-- `base[key]` in the caller's effect. Only the actual accessor invocation
 can re-enter the evaluator; its result flows out with that effect intact. -/
 abbrev getPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
@@ -1139,28 +946,6 @@ def setFrom (call : Call W) (a : Addr) (receiver : Val) (k : PropertyKey) (v : V
     throwErr .type s!"cannot assign to read only property {k}"
   | _ =>
     setOnReceiver receiver k v
-
-def writeHostProperty (owner key : String) (value : Primitive) : M W Val := fun s =>
-  match W.hostSet owner key value s.world.state with
-  | some (result, state) => fromWorld { s with world := { s.world with state } } result
-  | none => .unknown (.model s!"a property of host value {owner} is written") s
-
-def writeHostHandle (owner key : String) (handle : Nat) (callable : Bool) : M W Val := fun s =>
-  match W.hostSetHandle owner key handle callable s.world.state with
-  | some (result, state) => fromWorld { s with world := { s.world with state } } result
-  | none => unknown s!"an object is written to a property of host value {owner}" s
-
-def setHostProperty (owner key : String) (value : Val) : M W Unit := do
-  match value with
-  | .obj addr =>
-    let callable := (← getObj addr).code.isSome
-    match ← toW (.obj addr) with
-    | .handle handle => discard (writeHostHandle owner key handle callable)
-    | _ => unknown "a modeled object crosses the host property boundary without a handle"
-  | value =>
-    match value.primitive? with
-    | some primitive => discard (writeHostProperty owner key primitive)
-    | none => unknown "a nonprimitive value is written to a host property"
 
 /-- `base[key] = v` in strict code. A setter runs with `base` as `this`. -/
 def setProp (call : Call W) (base key v : Val) : M W Unit := do
@@ -1804,30 +1589,6 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
       let k ← toKey (arg 1)
       defineOwn a k (← toDesc call (arg 2))
       pure (arg 0)
-
-/-- The binding at position `i` of what the code was handed. A name that the program does not declare is the host's,
-and the world holds it itself. -/
-def opaqueCell (cells : List (Option Addr)) (i : Nat) : M W Addr :=
-  match cells[i]? with
-  | some (some a) => pure a
-  | some none => unknown "the world asks for the binding of a name the program does not declare"
-  | none => unknown "the world names a binding the code was not handed"
-
-def readCell (a : Addr) : M W Val := do
-  match (← getState).cellAt a with
-  | some { value := some v, .. } =>
-    pure v
-  | _ =>
-    throwErr .reference "cannot access a binding before initialization"
-
-def writeCell (a : Addr) (v : Val) : M W Unit := do
-  match (← getState).cellAt a with
-  | some { value := some _, mutable := true } =>
-    setCell a v
-  | some { value := some _, mutable := false } =>
-    throwErr .type "assignment to constant variable"
-  | _ =>
-    throwErr .reference "cannot access a binding before initialization"
 
 /-- Copy own descriptions to result entries in the order of the key snapshot. -/
 def ownDescriptorEntries (read : PropertyKey → M W (Option Property)) :

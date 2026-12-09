@@ -124,14 +124,82 @@ def talk (told : Told) : M W Request := fun s =>
   let (req, state) := W.talk told s.world.state
   .ok req { s with world := { s.world with state } }
 
-/-- Run `m` and give back whether it threw. -/
-def attempt {α : Type} (m : M W α) : M W (Except Val α) := fun s =>
-  match m s with
-  | .ok a s' => .ok (.ok a) s'
-  | .throw v s' => .ok (.error v) s'
-  | .unknown why s' => .unknown why s'
-  | .fuel => .fuel
-  | .violated promise => .violated promise
+/-- The world's name for a value. An object the world has not been handed before goes on the end of its list. -/
+def toW (v : Val) : M W WVal :=
+  match v with
+  | .obj a => fun s =>
+    match s.world.handed.findIdx? (· == a) with
+    | some k => .ok (.handle k) s
+    | none =>
+      .ok (.handle s.world.handed.size)
+        { s with world := { s.world with handed := s.world.handed.push a } }
+  | .error kind msg => pure (.error kind msg)
+  | .host name => pure (.host name)
+  | .undef => pure (.prim .undef)
+  | .null => pure (.prim .null)
+  | .bool b => pure (.prim (.bool b))
+  | .num n => pure (.prim (.num n))
+  | .str x => pure (.prim (.str x))
+  | .wellKnownSymbol sym => unknown s!"{sym.description} crosses the opaque host boundary"
+  | .symbol _ => unknown "a fresh symbol crosses the opaque host boundary"
+  | .registeredSymbol _ => unknown "a registered symbol crosses the opaque host boundary"
+
+/-- The value the world names. -/
+def fromW : WVal → M W Val
+  | .prim p => pure p.val
+  | .wellKnownSymbol sym => pure (.wellKnownSymbol sym)
+  | .handle k => fun s =>
+    match s.world.handed[k]? with
+    | some a => .ok (.obj a) s
+    | none => .unknown (.model "the world names an object it was not handed") s
+  | .error kind msg => pure (.error kind msg)
+  | .host name => pure (.host name)
+
+def readHostRef (ref : HostRef) : M W Val := fun s =>
+  match W.observeRef ref s.world.state with
+  | some (.inl value, state) => .ok value.val { s with world := { s.world with state } }
+  | some (.inr value, state) => fromW value { s with world := { s.world with state } }
+  | none => .unknown (.unansweredHostRef ref) s
+
+/-- A world observation for `key in host`, available only for explicitly classified identities.
+`in` tests presence through the prototype chain without reading a property value. -/
+def observeHostIn (name key : String) : M W Val := fun s =>
+  if W.hostInObject name then
+    match W.hostIn name key s.world.state with
+    | some (present, state) => .ok (.bool present) { s with world := { s.world with state } }
+    | none => unknown s!"unsupported host in {key} in {name}" s
+  else
+    unknown s!"unclassified host in {key} in {name}" s
+
+def writeHostProperty (owner key : String) (value : Primitive) : M W Val := fun s =>
+  match W.hostSet owner key value s.world.state with
+  | some (result, state) => fromWorld { s with world := { s.world with state } } result
+  | none => .unknown (.model s!"a property of host value {owner} is written") s
+
+def writeHostHandle (owner key : String) (handle : Nat) (callable : Bool) : M W Val := fun s =>
+  match W.hostSetHandle owner key handle callable s.world.state with
+  | some (result, state) => fromWorld { s with world := { s.world with state } } result
+  | none => unknown s!"an object is written to a property of host value {owner}" s
+
+def setHostProperty (owner key : String) (value : Val) : M W Unit := do
+  match value with
+  | .obj addr =>
+    let callable := (← getObj addr).code.isSome
+    match ← toW (.obj addr) with
+    | .handle handle => discard (writeHostHandle owner key handle callable)
+    | _ => unknown "a modeled object crosses the host property boundary without a handle"
+  | value =>
+    match value.primitive? with
+    | some primitive => discard (writeHostProperty owner key primitive)
+    | none => unknown "a nonprimitive value is written to a host property"
+
+/-- The binding at position `i` of what the code was handed. A name that the program does not declare is the host's,
+and the world holds it itself. -/
+def opaqueCell (cells : List (Option Addr)) (i : Nat) : M W Addr :=
+  match cells[i]? with
+  | some (some a) => pure a
+  | some none => unknown "the world asks for the binding of a name the program does not declare"
+  | none => unknown "the world names a binding the code was not handed"
 
 end CoreJS
 

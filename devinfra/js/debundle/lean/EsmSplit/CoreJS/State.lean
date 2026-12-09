@@ -310,6 +310,31 @@ def initVar (env : Env) (x : Name) (v : Val) : M W Unit :=
   | some a => setCell a v
   | none => unknown "model: a declaration outside its scope"
 
+def readCell (a : Addr) : M W Val := do
+  match (← getState).cellAt a with
+  | some { value := some v, .. } =>
+    pure v
+  | _ =>
+    throwErr .reference "cannot access a binding before initialization"
+
+def writeCell (a : Addr) (v : Val) : M W Unit := do
+  match (← getState).cellAt a with
+  | some { value := some _, mutable := true } =>
+    setCell a v
+  | some { value := some _, mutable := false } =>
+    throwErr .type "assignment to constant variable"
+  | _ =>
+    throwErr .reference "cannot access a binding before initialization"
+
+/-- Run `m` and give back whether it threw. -/
+def attempt {α : Type} (m : M W α) : M W (Except Val α) := fun s =>
+  match m s with
+  | .ok a s' => .ok (.ok a) s'
+  | .throw v s' => .ok (.error v) s'
+  | .unknown why s' => .unknown why s'
+  | .fuel => .fuel
+  | .violated promise => .violated promise
+
 end CoreJS
 
 end

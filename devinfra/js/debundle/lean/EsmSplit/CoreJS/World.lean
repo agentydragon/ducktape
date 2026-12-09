@@ -175,6 +175,17 @@ def World.probe : World where
     | .host fn _ _ true, st => (.unknown s!"host value {fn} is constructed", st)
     | _, st => (.unknown "unexpected opaque code in a closed linked program", st)
 
+/-- A direct observation takes precedence. Only a property read can fall
+back to a represented value from the world. -/
+def World.observeRef (w : World) (ref : HostRef) (state : w.σ) :
+    Option ((HostValue ⊕ WVal) × w.σ) :=
+  match w.hostRef ref state with
+  | some (value, next) => some (.inl value, next)
+  | none =>
+    match ref with
+    | .property owner key => (w.hostGetValue owner key state).map fun (value, next) => (.inr value, next)
+    | _ => none
+
 end CoreJS
 
 end
