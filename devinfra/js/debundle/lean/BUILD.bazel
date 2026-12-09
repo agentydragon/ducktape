@@ -2276,6 +2276,17 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_runtime_web_realm",
+    srcs = ["EsmSplit/CoreJS/Runtime/Web/Realm.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_realm_layout",
+        ":corejs_runtime_web_dom_exception",
+        ":corejs_runtime_web_error",
+    ],
+)
+
+lean_library(
     name = "corejs_realm",
     srcs = ["EsmSplit/CoreJS/Realm.lean"],
     module_system = True,
@@ -2288,8 +2299,7 @@ lean_library(
         ":corejs_runtime_ecmascript_promise_intrinsics",
         ":corejs_runtime_ecmascript_reg_exp_prototype",
         ":corejs_runtime_ecmascript_typed_array_prototypes",
-        ":corejs_runtime_web_dom_exception",
-        ":corejs_runtime_web_error",
+        ":corejs_runtime_web_realm",
     ],
 )
 
@@ -2380,7 +2390,7 @@ lean_library(
         ":corejs_runtime_ecmascript_object_prototype",
         ":corejs_runtime_ecmascript_typed_array_prototypes",
         ":corejs_runtime_host",
-        ":corejs_runtime_web_dom_exception",
+        ":corejs_runtime_web_realm",
     ],
 )
 
