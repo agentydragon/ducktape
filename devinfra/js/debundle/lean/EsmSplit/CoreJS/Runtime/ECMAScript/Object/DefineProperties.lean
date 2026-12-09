@@ -109,6 +109,17 @@ def objectDefineProperties (call : Call W) (args : List Val) : M W Val := do
   defineCollectedProperties target descriptors
   pure (args.getD 0 .undef)
 
+/-- Create a fresh ordinary object with the supplied prototype. -/
+def objectCreate (args : List Val) : M W Val := do
+  let parent ←
+    match args.getD 0 .undef with
+    | .null => pure none
+    | v => some <$> requireObj "object prototype" v
+  if (args.getD 1 .undef) matches .undef then
+    .obj <$> alloc { proto := parent, props := [] }
+  else
+    unknown "Object.create with properties"
+
 end CoreJS
 
 end

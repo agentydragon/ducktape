@@ -491,6 +491,59 @@ def copySpread (call : Call W) (target : Addr) (excluded : List Name) : Val → 
   | .host name => unknown s!"object spread inspects host value {name}"
   | .error .. => unknown "object spread inspects an engine error"
 
+def proxyObject (target handler : Addr) (callable : Bool) : Obj :=
+  { proto := none, props := [], proxy := some ⟨target, handler, callable⟩ }
+
+/-- Allocate a proxy for two modeled ordinary objects. The handler is not
+consulted until a proxy operation needs one of its methods. -/
+def constructProxy (args : List Val) : M W Val := do
+  match args.headD .undef, args[1]?.getD .undef with
+  | .obj target, .obj handler =>
+    let object ← getObj target
+    let _ ← getObj handler
+    .obj <$> alloc (proxyObject target handler object.code.isSome)
+  | .host _, _ | _, .host _ | .error .., _ | _, .error .. =>
+    unknown "Proxy requires modeled target and handler objects"
+  | _, _ => throwErr .type "Proxy target and handler must be objects"
+
+/-- Each private name owns a fresh, unreachable null-prototype table. Keys encode
+heap receiver identity; the associated descriptor distinguishes writable fields
+from methods and accessors. An accessor holds `undefined` for a missing half.
+JavaScript reflection only sees the receiver's public properties. -/
+def privateSlot (call : Call W) (op : PrivateOp) (table receiver value setter : Val) : M W Val := do
+  let table ← requireObj "private name table" table
+  let key := PropertyKey.symbol (← requireObj "private member receiver" receiver)
+  let present ← lookupProp table key
+  match op, present with
+  | .get, some (.data v ..) =>
+    pure v
+  | .get, some (.accessor .undef ..) =>
+    throwErr .type "private accessor was defined without a getter"
+  | .get, some (.accessor getter ..) =>
+    call getter receiver []
+  | .set, some (.data _ true ..) =>
+    defineOwn table key { value := some value }
+    pure value
+  | .set, some (.data _ false ..) =>
+    throwErr .type "cannot assign to a private method"
+  | .set, some (.accessor _ .undef ..) =>
+    throwErr .type "private accessor was defined without a setter"
+  | .set, some (.accessor _ set ..) => do
+    let _ ← call set receiver [value]
+    pure value
+  | .addField, none | .addMethod, none =>
+    defineOwn table key { value := some value, writable := some (op == .addField) }
+    pure value
+  | .addAccessor, none =>
+    defineOwn table key { get := some value, set := some setter }
+    pure .undef
+  | .addField, some _ | .addMethod, some _ | .addAccessor, some _ =>
+    throwErr .type "duplicate private element"
+  | .has, present =>
+    pure (.bool present.isSome)
+  | _, _ =>
+    throwErr .type "receiver does not have this private element"
+
 end CoreJS
 
 end

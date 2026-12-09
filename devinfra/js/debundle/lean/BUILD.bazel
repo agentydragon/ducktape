@@ -930,7 +930,10 @@ lean_library(
     name = "corejs_runtime_ecmascript_array_concat",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/Concat.lean"],
     module_system = True,
-    deps = [":corejs_runtime"],
+    deps = [
+        ":corejs_runtime_ecmascript_array_construction",
+        ":corejs_runtime_object_access",
+    ],
 )
 
 lean_library(
@@ -2339,7 +2342,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_runtime_ecmascript_reg_exp_prototype",
-        ":corejs_state",
+        ":corejs_runtime_object_access",
     ],
 )
 
@@ -2403,18 +2406,62 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_runtime_ecmascript_array_snapshot",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/Snapshot.lean"],
+    module_system = True,
+    deps = [":corejs_runtime_object_properties"],
+)
+
+lean_library(
+    name = "corejs_runtime_ecmascript_array_sort",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/Sort.lean"],
+    module_system = True,
+    deps = [":corejs_runtime_ecmascript_array_snapshot"],
+)
+
+lean_library(
+    name = "corejs_runtime_ecmascript_collections_operations",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Collections/Operations.lean"],
+    module_system = True,
+    deps = [":corejs_runtime_ecmascript_array_snapshot"],
+)
+
+lean_library(
+    name = "corejs_runtime_ecmascript_function_instance",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Function/Instance.lean"],
+    module_system = True,
+    deps = [":corejs_runtime_object_access"],
+)
+
+lean_library(
+    name = "corejs_runtime_ecmascript_string",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/String.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_runtime_ecmascript_array_construction",
+        ":corejs_runtime_object_access",
+    ],
+)
+
+lean_library(
     name = "corejs_runtime",
     srcs = ["EsmSplit/CoreJS/Runtime.lean"],
     module_system = True,
     deps = [
         ":corejs_number",
         ":corejs_realm",
+        ":corejs_runtime_ecmascript_array_concat",
         ":corejs_runtime_ecmascript_array_construction",
+        ":corejs_runtime_ecmascript_array_sort",
+        ":corejs_runtime_ecmascript_collections_operations",
+        ":corejs_runtime_ecmascript_function_instance",
         ":corejs_runtime_ecmascript_object_define_properties",
         ":corejs_runtime_ecmascript_object_integrity",
         ":corejs_runtime_ecmascript_object_reflection",
         ":corejs_runtime_ecmascript_reg_exp_operations",
+        ":corejs_runtime_ecmascript_string",
         ":corejs_runtime_ecmascript_symbol",
+        ":corejs_runtime_ecmascript_typed_arrays",
         ":corejs_runtime_host_properties",
         ":corejs_runtime_object_access",
         ":corejs_runtime_object_for_in",
@@ -2472,7 +2519,7 @@ lean_library(
     name = "corejs_runtime_ecmascript_typed_arrays",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/TypedArrays.lean"],
     module_system = True,
-    deps = [":corejs_runtime"],
+    deps = [":corejs_runtime_operators"],
 )
 
 lean_library(

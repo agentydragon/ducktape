@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExpPrototype
-public import EsmSplit.CoreJS.State
+public import EsmSplit.CoreJS.Runtime.Object.Access
 
 @[expose] public section
 
@@ -73,6 +73,37 @@ def regexpWordReplaceEligible (state : State W) (name : String) (this : Val)
       | some obj, some proto => (guardedWordReplacement obj proto text literal).isSome
       | _, _ => false
   | _, _ => false
+
+/-- The generic flags getter performs observable property reads in ECMAScript order. -/
+def regexpFlagOrder : List (String × String) :=
+  [("hasIndices", "d"), ("global", "g"), ("ignoreCase", "i"), ("multiline", "m"), ("dotAll", "s"),
+    ("unicode", "u"), ("unicodeSets", "v"), ("sticky", "y")]
+
+def regexpFlags (call : Call W) (receiver : Val) : List (String × String) → M W JSString
+  | [] => pure ""
+  | (key, letter) :: rest => do
+    let enabled ← lift (toBoolean (← getProp call receiver (.str key)) W.hostObject)
+    let tail ← regexpFlags call receiver rest
+    return if enabled then (letter : JSString) ++ tail else tail
+
+/-- %RegExp.prototype% has no matcher slots. Its accessors have special results. -/
+def regexpSlot (a : Addr) (data : Option RegExpData) (letter : Option Char) : M W Val :=
+  match data, letter with
+  | some rx, some c => pure (.bool (rx.flags.contains c))
+  | some rx, none => pure (.str rx.pattern)
+  | none, _ =>
+    if a == regexpProto then pure (if letter.isNone then .str "(?:)" else .undef)
+    else throwErr .type "RegExp getter called on an incompatible receiver"
+
+def readRegExp (call : Call W) (getter : RegExpGetter) (receiver : Val) : M W Val := do
+  let a ← requireObj "RegExp getter receiver" receiver
+  match getter with
+  | .source =>
+    regexpSlot a (← getObj a).regexp none
+  | .flag c =>
+    regexpSlot a (← getObj a).regexp (some c)
+  | .flags =>
+    .str <$> regexpFlags call receiver regexpFlagOrder
 
 end CoreJS
 
