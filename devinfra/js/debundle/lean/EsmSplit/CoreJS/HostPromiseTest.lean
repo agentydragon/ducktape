@@ -37,6 +37,9 @@ private def checkHostComparisons : IO Unit := do
   let comparisons := [
     ("window === window.self", Expr.binary .strictEq window self),
     ("window !== window.document", .binary .strictNe window document),
+    ("window == window.self", .binary .eq window self),
+    ("window != window.document", .binary .ne window document),
+    ("document.all == document.all", .binary .eq all all),
     ("window !== {}", .binary .strictNe window (.obj [])),
     ("document.all !== undefined", .binary .strictNe all .undef),
     ("null !== document.all", .binary .strictNe .null all),
@@ -52,6 +55,7 @@ private def checkHostComparisons : IO Unit := do
     | _ => throw (IO.userError name)
   let opaqueHandle := Expr.host "unclassified"
   for expr in [Expr.binary .strictEq window opaqueHandle, .binary .strictNe opaqueHandle opaqueHandle,
+      .binary .eq window opaqueHandle, .binary .ne opaqueHandle opaqueHandle,
       .binary .eq opaqueHandle .null, .binary .ne .undef opaqueHandle] do
     match runProgram comparisonWorld [] 1000 (.single [.expr expr]) with
     | .unknown (.model "host value unclassified is inspected") _ => pure ()

@@ -1792,6 +1792,7 @@ def looseEq (a b : Val) (hostObject : String → Option HostObjectIdentity) : Ex
     match hostObject name with
     | some object => pure object.htmlDda
     | none => inspectsHost name
+  | .host _, .host _ => strictEq a b hostObject
   | .host name, _ | _, .host name => inspectsHost name
   | .obj x, .obj y => pure (x == y)
   | .error .., .error .. => .error (.unknown "two engine errors are compared")
