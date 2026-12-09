@@ -54,6 +54,7 @@ Every listed Action supports both execution modes where the deployment offers th
 profile. Discover profile IDs and descriptions with `list_execution_profiles` and allowed IDs with
 `get_action`. In generic MCP `request_action`, supply `execution_profile_id` beside `action` and
 `arguments`. Auto-approval of a profiled Action requires a policy scoped to that exact profile ID.
+A deployment can pin a direct MCP tool to one allowed profile with `direct_tool_profile_id`.
 
 `environments__list` returns the owning Discovery page; `environments__get` immediately refreshes
 one exact incarnation. It has no wait fields and never resumes a target. `environments__resume` sends

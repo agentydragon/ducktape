@@ -120,7 +120,7 @@ type Group struct {
 	HiddenActions map[string]struct{}
 	// DirectTools are the Actions a Connection also sees as MCP tools of its own, named
 	// `<group>__<action>`; nil when the group offers none.
-	DirectTools map[string]struct{}
+	DirectTools map[string]*string
 	// Health is this replica's view of an MCP group's connection, as its executor reports it; nil for a group without
 	// one.
 	Health *action_servicepb.McpHealth
@@ -352,11 +352,12 @@ func (s *executorSettings) UnmarshalYAML(node *yaml.Node) error {
 }
 
 type actionSettings struct {
-	Description     *string             `yaml:"description"`
-	InputSchema     map[string]any      `yaml:"input_schema"`
-	Title           *string             `yaml:"title"`
-	Annotations     *annotationSettings `yaml:"annotations"`
-	AllowedProfiles *[]string           `yaml:"allowed_profiles"`
+	Description         *string             `yaml:"description"`
+	InputSchema         map[string]any      `yaml:"input_schema"`
+	Title               *string             `yaml:"title"`
+	Annotations         *annotationSettings `yaml:"annotations"`
+	AllowedProfiles     *[]string           `yaml:"allowed_profiles"`
+	DirectToolProfileID *string             `yaml:"direct_tool_profile_id"`
 }
 
 // annotationSettings are an MCP tool's hints as the Python MCP SDK's model reads them: by the protocol's camel-case
@@ -447,6 +448,9 @@ func newGroup(key string, s groupSettings, profiles map[string]executionprofile.
 		if !IsKey(name) {
 			return nil, fmt.Errorf("Action key %q is not a lowercase identifier of at most %d characters", name, maxKeyLength)
 		}
+		if s.Actions[name].DirectToolProfileID != nil && !slices.Contains(s.DirectTools, name) {
+			return nil, fmt.Errorf("Action %s sets direct_tool_profile_id but is not in direct_tools", name)
+		}
 		definition, err := newAction(s.Actions[name], profiles, patternBudget)
 		if err != nil {
 			return nil, fmt.Errorf("Action %s: %w", name, err)
@@ -474,7 +478,7 @@ func newGroup(key string, s groupSettings, profiles map[string]executionprofile.
 		return nil, fmt.Errorf("offers direct tools, so its key must not contain %q: a direct tool's name is split at the first one",
 			DirectToolSeparator)
 	}
-	g.DirectTools = make(map[string]struct{}, len(s.DirectTools))
+	g.DirectTools = make(map[string]*string, len(s.DirectTools))
 	for _, tool := range s.DirectTools {
 		if !IsKey(tool) {
 			return nil, errors.New("direct_tools must be a list of Action keys")
@@ -484,10 +488,16 @@ func newGroup(key string, s groupSettings, profiles map[string]executionprofile.
 		}
 		// A direct MCP tool has no profile selector and only submits decided-only requests.
 		allowed := g.ActionProfileOverrides[tool]
-		if len(allowed) > 1 {
-			return nil, fmt.Errorf("direct_tools cannot offer %s: use request_action to select a profile", tool)
+		profileID := s.Actions[tool].DirectToolProfileID
+		switch {
+		case profileID != nil && !slices.Contains(allowed, *profileID):
+			return nil, fmt.Errorf("direct_tool_profile_id for %s must be an allowed profile", tool)
+		case profileID == nil && len(allowed) > 1:
+			return nil, fmt.Errorf("direct tool %s requires direct_tool_profile_id", tool)
+		case profileID == nil && len(allowed) == 1:
+			profileID = &allowed[0]
 		}
-		g.DirectTools[tool] = struct{}{}
+		g.DirectTools[tool] = profileID
 	}
 	return g, nil
 }

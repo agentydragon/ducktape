@@ -57,7 +57,7 @@
  {
   "name": "list_actions",
   "title": "List Actions",
-  "description": "Discover Action identifiers, accepted execution profile IDs, and schema-validation status without loading full schemas or descriptions.\nUse this before get_action when the group/name is unknown; this never submits an Action.\nOptionally filter by group, select input_schema/description, and resume with next_after.\nPages contain at most limit entries; backend addresses, credentials, and bindings are never returned.",
+  "description": "Discover Action IDs, allowed profiles and schema-validation status. When present, direct_tool_profile_id is the profile used by the flat MCP tool.\nUse this before get_action when the group/name is unknown; this never submits an Action.\nOptionally filter by group, select input_schema/description, and resume with next_after.\nPages contain at most limit entries; backend addresses, credentials, and bindings are never returned.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -141,7 +141,7 @@
  {
   "name": "get_action",
   "title": "Get Action",
-  "description": "Read one Action definition, not a submitted request or its execution status.\nProvide group/name from list_actions; request input_schema before constructing unfamiliar arguments.\nThe accepted execution profile IDs and input_schema_validation status are always included; description and input_schema appear only when named in include_fields. Call list_execution_profiles or get_execution_profile to inspect a profile.\nUnknown names fail clearly; use get_action_request instead when you have a durable request ID.",
+  "description": "Read one Action definition, not a submitted request or its execution status.\nProvide group/name from list_actions; request input_schema before constructing unfamiliar arguments.\nThe accepted execution profile IDs and input_schema_validation status are always included; description and input_schema appear only when named in include_fields. When present, direct_tool_profile_id identifies the profile of the flat MCP tool. Generic request_action can select any allowed ID. Call get_execution_profile to inspect its authority.\nUnknown names fail clearly; use get_action_request instead when you have a durable request ID.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,

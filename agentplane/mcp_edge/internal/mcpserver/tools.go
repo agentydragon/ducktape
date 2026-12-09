@@ -296,6 +296,7 @@ func after(group, name string, cursor actionIdentity) bool {
 }
 
 type actionSummary struct {
+	DirectToolProfileID   *string                 `json:"direct_tool_profile_id,omitempty"`
 	Group                 string                  `json:"group"`
 	Name                  string                  `json:"name"`
 	Available             bool                    `json:"available"`
@@ -312,7 +313,7 @@ func summarize(group string, available bool, action *pb.Action, fields []string)
 	}
 	view := actionSummary{
 		Group: group, Name: action.GetName(), Available: available,
-		AllowedProfiles:       allowedProfiles,
+		AllowedProfiles: allowedProfiles, DirectToolProfileID: action.DirectToolProfileId,
 		InputSchemaValidation: schemaValidation(action.GetInputSchemaValidation()),
 	}
 	if slices.Contains(fields, "input_schema") {

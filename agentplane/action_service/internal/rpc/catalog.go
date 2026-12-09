@@ -31,13 +31,13 @@ func showsHealthDetail(ctx context.Context) bool {
 	return operator
 }
 
-func actionView(group, name string, action catalog.ActionDefinition) (*action_servicepb.Action, error) {
+func actionView(group, name string, action catalog.ActionDefinition, directProfileID *string) (*action_servicepb.Action, error) {
 	schema := &structpb.Struct{}
 	if err := schema.UnmarshalJSON(action.InputSchema); err != nil {
 		return nil, fmt.Errorf("%w: %s/%s input schema: %w", errCatalogAction, group, name, err)
 	}
 	view := &action_servicepb.Action{
-		Group: group, Name: name, Description: action.Description, InputSchema: schema, Title: action.Title,
+		Group: group, Name: name, Description: action.Description, InputSchema: schema, Title: action.Title, DirectToolProfileId: directProfileID,
 	}
 	view.ProfileMode = action_servicepb.ActionProfileMode_ACTION_PROFILE_MODE_UNPROFILED
 	if action.AllowedProfiles != nil {
@@ -86,7 +86,7 @@ func groupView(key string, group *catalog.Group, healthDetail bool) (*action_ser
 		if _, hidden := group.HiddenActions[name]; hidden {
 			continue
 		}
-		action, err := actionView(key, name, group.Actions[name])
+		action, err := actionView(key, name, group.Actions[name], group.DirectTools[name])
 		if err != nil {
 			return nil, err
 		}
@@ -121,11 +121,11 @@ func (s *Service) ListActionGroups(ctx context.Context, _ *action_servicepb.List
 
 func (s *Service) GetAction(_ context.Context, request *action_servicepb.GetActionRequest) (*action_servicepb.GetActionResponse, error) {
 	group, name := request.GetGroupKey(), request.GetActionKey()
-	_, definition, err := s.catalog.Resolve(group, name)
+	resolvedGroup, definition, err := s.catalog.Resolve(group, name)
 	if err != nil {
 		return nil, err
 	}
-	view, err := actionView(group, name, definition)
+	view, err := actionView(group, name, definition, resolvedGroup.DirectTools[name])
 	if err != nil {
 		return nil, err
 	}

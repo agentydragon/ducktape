@@ -77,6 +77,9 @@ func actionDetail(action *action_servicepb.Action) (string, error) {
 	if len(action.GetAllowedProfileIds()) > 0 {
 		profiles = strings.Join(action.GetAllowedProfileIds(), ", ")
 	}
+	if id := action.GetDirectToolProfileId(); id != "" {
+		profiles += "\ndirect tool profile: " + id
+	}
 	return fmt.Sprintf("%s/%s\n%s\nprofile mode: %s\nallowed profiles: %s\ninput schema validation: %s\ninput schema:\n%s",
 		action.GetGroup(), action.GetName(), action.GetDescription(), profileMode, profiles, status, formatted), nil
 }

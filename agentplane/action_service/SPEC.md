@@ -362,7 +362,8 @@ durations are bounded, and backend configuration is never exposed.
 
 A caller on an external Connection also sees direct tools: the Actions its group's reviewed
 configuration names, each as an MCP tool of its own, listed where a policy bound to the caller could
-auto-approve it. A direct call is an ordinary Action with the same caller scope, admission, Decision and Execution. One that no policy decides is refused before anything is persisted, with the reason, so
+auto-approve its configured direct-tool profile. A multi-profile direct tool names one allowed
+profile explicitly; a change to that selection invalidates the registered call. A direct call is an ordinary Action with the same caller scope, admission, Decision and Execution. One that no policy decides is refused before anything is persisted, with the reason, so
 it never waits for a human; one still running after a bounded wait answers with its request instead
 of its result.
 

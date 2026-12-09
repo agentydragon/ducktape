@@ -48,7 +48,7 @@ func TestResolveFindsOnlyTheActionsOfAvailableGroups(t *testing.T) {
 	}
 }
 
-func TestDirectToolsRequireAtMostOneProfile(t *testing.T) {
+func TestDirectToolsResolveTheConfiguredProfile(t *testing.T) {
 	var settings Settings
 	if err := yaml.Unmarshal([]byte(`
 sessions:
@@ -65,10 +65,16 @@ sessions:
 	}
 	for _, tc := range []struct {
 		allowed []string
+		pin     *string
 		valid   bool
-	}{{[]string{"user"}, true}, {[]string{"user", "operator"}, false}, {[]string{"operator"}, true}} {
+	}{
+		{[]string{"user"}, nil, true},
+		{[]string{"user", "operator"}, nil, false},
+		{[]string{"user", "operator"}, new("user"), true},
+		{[]string{"operator"}, new("user"), false},
+	} {
 		group := settings["sessions"]
-		group.Actions = map[string]actionSettings{"change_model": {AllowedProfiles: &tc.allowed}}
+		group.Actions = map[string]actionSettings{"change_model": {AllowedProfiles: &tc.allowed, DirectToolProfileID: tc.pin}}
 		settings["sessions"] = group
 		if _, err := New(settings, profiles, testPatternBudget); (err == nil) != tc.valid {
 			t.Errorf("direct tool with profiles %v: err = %v", tc.allowed, err)

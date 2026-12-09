@@ -198,6 +198,9 @@ message SubmitActionRequestRequest {
   // Selects an allowed execution profile. One-profile Actions select it implicitly; multi-profile Actions require
   // this field. It is part of the envelope, not Action arguments.
   optional string execution_profile_id = 7;
+  // Reject a profiled Action, including a sole implicit profile. Lets a client pin an unprofiled
+  // catalog selection across a configuration change. Mutually exclusive with execution_profile_id.
+  bool require_unprofiled = 8;
 }
 
 message SubmitActionRequestResponse {
@@ -757,7 +760,7 @@ message ActionGroup {
   McpHealth health = 7;
   repeated Action actions = 8;
   // Reviewed Action names exposed as MCP tools named `<group>__<action>`, sorted. MCP lists a tool for
-  // a caller when auto_approval_candidates includes the Action and its implicit profile (if any).
+  // a caller when auto_approval_candidates includes the Action and the profile selected for its direct tool (if any).
   // Only currently offered Actions can be direct tools. A group that lists any has no `__` in its key.
   repeated string direct_tools = 9;
 }
@@ -831,6 +834,9 @@ message Action {
   ActionProfileMode profile_mode = 8;
   // Sorted IDs returned by ListExecutionProfiles. Empty only for UNPROFILED Actions.
   repeated string allowed_profile_ids = 9;
+  // Fixed execution profile of the direct MCP tool, when profiled. Generic requests retain their
+  // ordinary selection semantics.
+  optional string direct_tool_profile_id = 10;
 }
 
 enum ActionProfileMode {
