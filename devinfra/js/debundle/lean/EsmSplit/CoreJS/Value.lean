@@ -1112,12 +1112,16 @@ def domExceptionConstructorObject : Obj :=
         (.str "prototype", .data (.obj domExceptionProto) false false false)] ++ domExceptionConstants }
 
 /-- The intrinsic prototype exists even without a global Promise binding.
-Its methods cannot run until the Promise jobs are modeled. -/
+Its constructor and methods can use the synchronous setup protocol. -/
 def promisePrototype : Obj :=
   { proto := some objectProto,
     props :=
-      (PropertyKey.str "constructor", Property.data (.host "%Promise%") true false true) ::
+      (PropertyKey.str "constructor", Property.data (.host IntrinsicName.promise) true false true) ::
         (hostMembers "Promise.prototype" ["then", "catch", "finally"] ++ [stringTag "Promise"]) }
+
+/-- All modeled Promises start pending and inherit from the realm's Promise prototype. -/
+def pendingPromiseObject : Obj :=
+  { proto := some promiseProto, props := [], promise := some .pending }
 
 /-- An intrinsic collection prototype (ECMA-262 § 24.1.3, 24.2.4, 24.3.3, 24.4.3).
 Every method is a host value; `size` has no setter. `Map.prototype[@@iterator]`
@@ -3415,9 +3419,32 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     .obj <$> alloc (sparseArrayObject holes args)
   | .mapValues => mapValues (arg 0)
   | .mapIteratorNext => mapIteratorNext (arg 0)
+  | .allocatePromise => .obj <$> alloc pendingPromiseObject
+  | .isPromise => do
+    match arg 0 with
+    | .obj promise => pure (.bool (← getObj promise).promise.isSome)
+    | .host _ => unknown "Promise brand of opaque host value"
+    | _ => pure (.bool false)
+  | .settlePromise reject => do
+    let .obj promise := arg 0 | unknown "settlement requires a modeled Promise"
+    let value := arg 1
+    let obj ← getObj promise
+    match obj.promise with
+    | some .pending =>
+      if reject then
+        modifyObj promise (fun o => { o with promise := some (.rejected value) })
+        pure .undef
+      else
+        match value with
+        | .obj _ | .host _ | .error .. => unknown "Promise resolution requires thenable semantics"
+        | _ =>
+          modifyObj promise (fun o => { o with promise := some (.fulfilled value) })
+          pure .undef
+    | some _ => pure .undef
+    | none => unknown "settlement requires a modeled Promise"
   | .dynamicImport target => do
     -- EvaluateImportCall creates the Promise capability before HostLoadImportedModule.
-    let promise ← alloc { proto := some promiseProto, props := [], promise := some .pending }
+    let promise ← alloc pendingPromiseObject
     let _ ← requestImport target
     pure (.obj promise)
   | .unresolvedImport importer specifier =>

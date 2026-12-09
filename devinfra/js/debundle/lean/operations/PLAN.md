@@ -155,9 +155,11 @@ Handling ideas below are untested sketches, not decisions.
     hand the opaque world the module records a dynamic target can reach. Its
     stated gap: matching URL and source does not establish matching module
     records, initialization, namespace values or promise reactions.
-  - Promises: objects carry `PromiseSlot` (pending/fulfilled/rejected);
-    `Promise.prototype.then`/`catch`/`finally` are host members only
-    ("cannot run until the Promise jobs are modeled").
+  - Promises: objects carry `PromiseSlot` (pending/fulfilled/rejected).
+    The [synchronous setup model](../EsmSplit/CoreJS/Runtime/ECMAScript/Promise.lean)
+    handles native construction, primitive fulfillment, rejection, and reaction
+    registrations via `then` and `catch` in the Excalidraw page world.
+    Thenable assimilation, reaction delivery, and `finally` remain open.
   - Jobs: [`Turn.lean`](../x/corejs_research/CoreJSResearch/Turn.lean) has a FIFO `Job`
     queue (promise, env, body), used only by
     [`PrimitiveAwait`](../x/corejs_research/CoreJSResearch/PrimitiveAwait.lean) and not

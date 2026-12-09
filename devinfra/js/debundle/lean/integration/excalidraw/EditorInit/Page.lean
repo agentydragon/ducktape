@@ -20,6 +20,7 @@ public import EsmSplit.CoreJS.Runtime.Web.MessageChannels
 public import EsmSplit.CoreJS.Runtime.Web.MutationObserver
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.OwnEnumeration
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Promise
 public import EsmSplit.CoreJS.Runtime.ECMAScript.SetForEach
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays
 public import EsmSplit.CoreJS.HostPromise
@@ -63,6 +64,7 @@ inductive Continuation where
   | hasOwn (key : String)
   | objectAssign (pending : ObjectAssign.Pending)
   | objectNewTargetPrototype
+  | promise (pending : PromiseSetup.Pending)
 
 structure PageState where
   /-- Ordered calls shared with the browser recorder at synchronous module return. -/
@@ -81,6 +83,7 @@ structure PageState where
   imports : Array String := #[]
   /-- The supported Function.prototype.bind instances retain their original call target and arguments. -/
   boundFunctions : BoundFunctions.State := {}
+  promises : PromiseSetup.State := {}
   /-- Each allocated proxy is distinct and keeps its target and handler alive. -/
   proxies : Array (WVal × WVal) := #[]
   /-- Outstanding primitive requests, including reentry through getters. -/
@@ -109,6 +112,14 @@ def continueWith {α : Type} (wrap : α → Continuation) (s : PageState)
 def mutationObserverStep (s : PageState) (next : MutationObserver.Next) : Request × PageState :=
   let (request, pending, mutationObservers) := next
   continueWith .mutationObserver {s with mutationObservers} (request, pending)
+
+def promiseStep (s : PageState) (next : PromiseSetup.Next) : Request × PageState :=
+  let (request, pending, promises) := next
+  continueWith .promise {s with promises} (request, pending)
+
+def startPromise (msg : Told) (s : PageState) : Option (Request × PageState) := do
+  let .host fn receiver args construct := msg | none
+  return promiseStep s (← PromiseSetup.start fn receiver args construct s.promises)
 
 def eventRequest (s : PageState) (result : EventStep × Events) : Request × PageState :=
   let s := {s with events := result.2}
@@ -207,7 +218,7 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       else Dom.globalTypeof n
     type.map fun t => (.ret (.str t), s)
   hostObject := fun name =>
-    if HostPremises.mapIteratorFunctions.contains name || name == IntrinsicName.arrayPrototypeSlice || HostPremises.windowFeatureFunctions.contains name || BoundFunctions.isIdentity name || ["window", "document", "root", "location", "navigator", "performance", "%Math.clz32%", "%Object%", "%Object.assign%",
+    if HostPremises.mapIteratorFunctions.contains name || name == IntrinsicName.arrayPrototypeSlice || HostPremises.windowFeatureFunctions.contains name || BoundFunctions.isIdentity name || PromiseSetup.isResolver name || ["window", "document", "root", "location", "navigator", "performance", "%Math.clz32%", "%Object%", "%Object.assign%",
         "%Promise%", "AbortController", "requestAnimationFrame", "Array.prototype.at"].contains name ||
         name == IntrinsicName.objectSetPrototypeOf || (CollectionKind.ofIdentity? name).isSome then
       some { identity := name }
@@ -215,7 +226,7 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       some { identity := name }
     else ((MessageChannels.identity? name).orElse fun _ => Dom.hostObject name).orElse fun _ => HostErrors.identity? name
   hostTypeof := fun n =>
-      if BoundFunctions.isIdentity n || n.startsWith "callable proxy " || n == "Error.captureStackTrace" ||
+      if BoundFunctions.isIdentity n || PromiseSetup.isResolver n || n.startsWith "callable proxy " || n == "Error.captureStackTrace" ||
           (errorRealmConstructor? n).isSome || HostPremises.mapIteratorFunctions.contains n || n == IntrinsicName.arrayPrototypeSlice then some "function"
       else if n == "root" || MutationObserver.isObserverIdentity n || n.startsWith "object proxy " ||
           ((MessageChannels.identity? n).isSome || (HostErrors.identity? n).isSome) then some "object"
@@ -226,6 +237,7 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
     else ((deployment.clipboard.bind (·.has owner key)).orElse fun _ => Dom.inProperty s.dom owner key).map (·, s)
   step := deploymentCall deployment
   talk := fun msg s =>
+    if let some next := startPromise msg s then next else
     if let some (request, memory) := TypedArrays.talk msg s.memory then
       let s := {s with memory}
       match request with
@@ -359,6 +371,8 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       | none => (.unknown s!"unimplemented host function {fn}", s)
     | .value v =>
       match s.pending with
+      | .promise pending :: rest =>
+        promiseStep {s with pending := rest} (PromiseSetup.resume pending v s.promises)
       | .bind pending :: rest =>
         bindStep {s with pending := rest} (BoundFunctions.resume s.boundFunctions pending (.value v))
       | .enqueueMicrotask handle :: rest =>
@@ -448,6 +462,8 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       | _ => (.unknown "unexpected host keys", s)
     | .threw v =>
       match s.pending with
+      | .promise pending :: rest =>
+        promiseStep {s with pending := rest} (PromiseSetup.threw pending v s.promises)
       | .apply pending :: rest =>
         continueWith .apply {s with pending := rest} (ApplyArrayLike.resume pending (.threw v))
       | .bind pending :: rest =>
