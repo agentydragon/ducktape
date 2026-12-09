@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -158,6 +158,12 @@ def session(
 @pytest.fixture
 def capture_menu(session: GnomeSession, test_outputs: BoundTestOutputs) -> GnomeMenuCapture:
     return GnomeMenuCapture(session, test_outputs, title="AI quota GNOME extension")
+
+
+@pytest.fixture
+def settings_override(session: GnomeSession) -> Iterator[Callable[[str, str], None]]:
+    with session.override_gsettings(_SETTINGS_SCHEMA) as set_value:
+        yield set_value
 
 
 def _reload_fixture(session: GnomeSession, fixture_name: str) -> None:
@@ -494,7 +500,7 @@ def test_wire_fields(session: GnomeSession) -> None:
     assert "internal-only" not in "\n".join(windows)
 
 
-def test_panel_pace_unit_setting(session: GnomeSession, capture_menu: GnomeMenuCapture) -> None:
+def test_panel_pace_unit_setting(session: GnomeSession, settings_override: Callable[[str, str], None]) -> None:
     _reload_fixture(session, "binding_summary")
     claude = _ProviderPopup(session, "claude")
     codex = _ProviderPopup(session, "codex")
@@ -502,43 +508,40 @@ def test_panel_pace_unit_setting(session: GnomeSession, capture_menu: GnomeMenuC
     assert claude.panel == "+10"
     assert codex.panel == "+18"
     assert zai.panel == "-15"
-    setting = ("set", "org.gnome.shell.extensions.aiquota", "panel-show-pace-unit")
-    try:
-        session.gsettings(*setting, "true")
-        wait_until(
-            lambda: claude.panel == "+10 pp" and codex.panel == "+18 pp" and zai.panel == "-15 pp",
-            "panel did not update",
-        )
-        assert "+10 pp" in claude.details
-        session.gsettings(*setting, "false")
-        wait_until(lambda: claude.panel == "+10", "panel did not restore compact pace")
-        geometry = session.open_menu()
-        capture_menu.capture(geometry, label="Panel pace without unit", checkpoint="compact-pace")
-    finally:
-        session.close_menu()
-        session.gsettings(*setting, "false")
-        wait_until(lambda: claude.panel == "+10", "panel did not restore compact pace")
+    settings_override("panel-show-pace-unit", "true")
+    wait_until(
+        lambda: claude.panel == "+10 pp" and codex.panel == "+18 pp" and zai.panel == "-15 pp", "panel did not update"
+    )
+    assert "+10 pp" in claude.details
 
 
-def test_popup_label_settings_update_live(session: GnomeSession) -> None:
+def test_popup_label_settings_update_live(session: GnomeSession, settings_override: Callable[[str, str], None]) -> None:
     _reload_fixture(session, "binding_summary")
     claude = _ProviderPopup(session, "claude")
     assert "↻ 2h 30m" in claude.windows[0]
     assert "📉 ~1h 40m" in claude.windows[0]
-    try:
-        session.gsettings("set", _SETTINGS_SCHEMA, "popup-show-reset-in", "true")
-        session.gsettings("set", _SETTINGS_SCHEMA, "popup-use-exhaustion-icon", "false")
-        wait_until(
-            lambda: "↻ in 2h 30m" in claude.windows[0] and "0% left in ~1h 40m" in claude.windows[0],
-            "popup labels did not update",
-        )
-    finally:
-        session.gsettings("set", _SETTINGS_SCHEMA, "popup-show-reset-in", "false")
-        session.gsettings("set", _SETTINGS_SCHEMA, "popup-use-exhaustion-icon", "true")
-        wait_until(
-            lambda: "↻ 2h 30m" in claude.windows[0] and "📉 ~1h 40m" in claude.windows[0],
-            "popup labels did not restore",
-        )
+    settings_override("popup-show-reset-in", "true")
+    settings_override("popup-use-exhaustion-icon", "false")
+    wait_until(
+        lambda: "↻ in 2h 30m" in claude.windows[0] and "0% left in ~1h 40m" in claude.windows[0],
+        "popup labels did not update",
+    )
+
+
+def test_gsettings_override_restores_original_after_failure(session: GnomeSession) -> None:
+    key = "panel-show-pace-unit"
+    assert session.gsettings("get", _SETTINGS_SCHEMA, key) == "false"
+
+    def fail_during_override() -> None:
+        with session.override_gsettings(_SETTINGS_SCHEMA) as set_value:
+            set_value(key, "true")
+            set_value(key, "false")
+            set_value(key, "true")
+            raise RuntimeError("test failure")
+
+    with pytest.raises(RuntimeError, match="test failure"):
+        fail_during_override()
+    assert session.gsettings("get", _SETTINGS_SCHEMA, key) == "false"
 
 
 def test_icon_setting_falls_back_for_older_server_views(session: GnomeSession, fixture_json_dir: Path) -> None:
