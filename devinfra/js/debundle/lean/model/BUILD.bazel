@@ -80,9 +80,9 @@ test_runner(
     name = "apply_array_like_test_runner",
     src = "ApplyArrayLikeTest.lean",
     deps = [
-        "//devinfra/js/debundle/lean:corejs_apply_array_like",
         "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_apply",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_object_assign",
         "//devinfra/js/debundle/lean:estree_decode",
         "//devinfra/js/debundle/lean:estree_units",
@@ -158,9 +158,9 @@ test_runner(
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_bind",
         "//devinfra/js/debundle/lean:estree_decode",
         "//devinfra/js/debundle/lean:estree_units",
-        "//devinfra/js/debundle/lean/integration/excalidraw:editor_init_bound_functions",
     ],
 )
 
@@ -273,7 +273,7 @@ test_runner(
     module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
-        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_set_methods",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_set_for_each",
     ],
 )
 

@@ -2,13 +2,13 @@ module
 
 public import EditorInit.PageReads
 public import EditorInit.ReactRoot
-public import EditorInit.BoundFunctions
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Bind
 public import EditorInit.Dom
 public import EditorInit.HostErrors
 public import EditorInit.Listeners
 public import EditorInit.Numbers
 public import EditorInit.Text
-public import EsmSplit.CoreJS.ApplyArrayLike
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Apply
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Callbacks
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Concat
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Push
@@ -19,7 +19,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Includes
 public import EsmSplit.CoreJS.Runtime.Web.MessageChannels
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.OwnEnumeration
-public import EsmSplit.CoreJS.Runtime.ECMAScript.SetMethods
+public import EsmSplit.CoreJS.Runtime.ECMAScript.SetForEach
 public import EsmSplit.CoreJS.Runtime.ECMAScript.StringCodeUnits
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays
 public import EsmSplit.CoreJS.HostPromise

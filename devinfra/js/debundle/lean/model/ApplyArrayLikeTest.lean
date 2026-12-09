@@ -1,4 +1,4 @@
-import EsmSplit.CoreJS.ApplyArrayLike
+import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Apply
 import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign

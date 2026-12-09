@@ -2051,8 +2051,8 @@ lean_binary(
 )
 
 lean_library(
-    name = "corejs_runtime_web_window_browser_globals",
-    srcs = ["EsmSplit/CoreJS/Runtime/Web/Window/BrowserGlobals.lean"],
+    name = "corejs_runtime_web_window_globals",
+    srcs = ["EsmSplit/CoreJS/Runtime/Web/Window/Globals.lean"],
     module_system = True,
 )
 
@@ -2145,8 +2145,8 @@ lean_library(
 )
 
 lean_library(
-    name = "corejs_runtime_ecmascript_set_methods",
-    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/SetMethods.lean"],
+    name = "corejs_runtime_ecmascript_set_for_each",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/SetForEach.lean"],
     module_system = True,
     deps = [":corejs_value"],
 )
@@ -2187,8 +2187,15 @@ lean_library(
 )
 
 lean_library(
-    name = "corejs_apply_array_like",
-    srcs = ["EsmSplit/CoreJS/ApplyArrayLike.lean"],
+    name = "corejs_runtime_ecmascript_function_bind",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Function/Bind.lean"],
+    module_system = True,
+    deps = [":corejs_value"],
+)
+
+lean_library(
+    name = "corejs_runtime_ecmascript_function_apply",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Function/Apply.lean"],
     module_system = True,
     deps = [":corejs_value"],
 )
@@ -2205,7 +2212,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/HostProfile.lean"],
     module_system = True,
     deps = [
-        ":corejs_runtime_web_window_browser_globals",
+        ":corejs_runtime_web_window_globals",
         ":corejs_value",
     ],
 )
@@ -2288,7 +2295,7 @@ lean_proof_test(
         ":corejs_number",
         ":corejs_primitive_rhs",
         ":corejs_run",
-        ":corejs_runtime_web_window_browser_globals",
+        ":corejs_runtime_web_window_globals",
         ":corejs_syntax",
         ":corejs_syntax_match",
         ":corejs_value",
