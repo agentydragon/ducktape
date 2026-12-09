@@ -46,9 +46,6 @@ def arrayIsArray : Val → M W Val
   | .host name => unknown s!"cannot determine the array brand of host value {name}"
   | _ => pure (.bool false)
 
-/-- SetIntegrityLevel(frozen) retains the value or accessor functions and the
-enumerable flag of each own property. -/
-
 /-- The raw and cooked objects have Array.prototype, frozen own indices and frozen length.
 The cooked object's non-enumerable raw property points to the separately frozen raw array. -/
 def templateArrayObject (values : List Val) (raw : Option Val) : Obj :=

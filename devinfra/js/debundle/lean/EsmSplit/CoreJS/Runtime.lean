@@ -126,6 +126,8 @@ def mapSet (receiver key value : Val) : M W Val :=
   | .host name => unknown s!"cannot determine the Map brand of host value {name}"
   | _ => throwErr .type "incompatible Map receiver"
 
+/-- SetIntegrityLevel(frozen) retains the value or accessor functions and the
+enumerable flag of each own property. -/
 def Property.freeze : Property → Property
   | .data v _ enumerable _ => .data v false enumerable false
   | .accessor g s enumerable _ => .accessor g s enumerable false
