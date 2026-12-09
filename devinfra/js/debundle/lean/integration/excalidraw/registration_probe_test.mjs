@@ -142,27 +142,6 @@ const constants = run(numberConstants);
 assert.equal(constants.status, 0, constants.stderr);
 assert.equal(JSON.parse(constants.stdout).ending, "normal", constants.stdout);
 
-const functionMetadata =
-  body("", "") +
-  `
-const descriptor = Object.getOwnPropertyDescriptor(Function.prototype, "toString");
-const name = Object.getOwnPropertyDescriptor(descriptor.value, "name");
-if (typeof Function !== "function" || Object.toString !== descriptor.value ||
-    typeof descriptor.value !== "function" || descriptor.value.length !== 0 ||
-    name.value !== "toString" || name.enumerable || name.writable || !name.configurable) throw 1;
-`;
-native(functionMetadata);
-const metadata = run(functionMetadata);
-assert.equal(metadata.status, 0, metadata.stderr);
-assert.equal(JSON.parse(metadata.stdout).ending, "normal", metadata.stdout);
-
-const editedToString = run(body("", "") + "Function.prototype.toString = () => 'new'; Object.toString;");
-assert.equal(editedToString.status, 0, editedToString.stderr);
-assert.equal(
-  JSON.parse(editedToString.stdout).ending,
-  "cannot verify Object.toString after Function.prototype.toString changed"
-);
-
 const substringSource =
   body("", "") +
   `

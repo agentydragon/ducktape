@@ -171,7 +171,35 @@ private def checkDescriptorComparisons : IO Unit := do
   | .ok none => pure ()
   | _ => throw (IO.userError "a forbidden writable attribute inspected the old value")
 
+private def checkFunctionMetadata : IO Unit := do
+  let realm := (HostPromise.premisesFor [.ecmascript]).specialize World.probe
+  let env : Env := ⟨[], .undef, none⟩
+  let objectMethod := Expr.get (.prim (.globalRef "Object") []) (.str "toString")
+  let functionPrototype := Expr.get (.prim (.globalRef "Function") []) (.str "prototype")
+  let compare : M realm Bool := do
+    let value ← evalExpr 100 env objectMethod
+    let method ← evalExpr 100 env (.get functionPrototype (.str "toString"))
+    let fn ← getObj (← requireObj "Function.prototype.toString" method)
+    let same := value == method
+    match fn.props.lookup (.str "name"), fn.props.lookup (.str "length") with
+    | some (.data (.str name) false false true), some (.data (.num length) false false true) =>
+      pure (same && name == "toString" && length == 0)
+    | _, _ => pure false
+  let state := initialState realm 1 []
+  match compare state with
+  | .ok result _ => require result "native toString identity or descriptors differed"
+  | .unknown reason _ => throw (IO.userError reason.message)
+  | _ => throw (IO.userError "reading native toString failed")
+  let replaced : M realm Val := do
+    let prototype ← evalExpr 100 env functionPrototype
+    setProp (callFn 100) prototype (.str "toString") (.num 0)
+    evalExpr 100 env objectMethod
+  match replaced state with
+  | .unknown (.model "cannot verify Object.toString after Function.prototype.toString changed") _ => pure ()
+  | _ => throw (IO.userError "the Object.toString observation survived replacing Function.prototype.toString")
+
 def main : IO Unit := do
+  checkFunctionMetadata
   checkStringSplit
   checkDescriptorComparisons
   checkHostComparisons
