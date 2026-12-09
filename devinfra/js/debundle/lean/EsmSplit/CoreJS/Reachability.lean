@@ -61,7 +61,9 @@ def ProxySlots.nodes (p : ProxySlots) : List HeapNode :=
 
 @[simp] def Obj.internalNodes (o : Obj) : List HeapNode :=
   o.mapData.toList.flatMap (fun entries => entries.flatMap fun entry => entry.2.nodes) ++
-    o.promise.toList.flatMap PromiseSlot.nodes ++ o.proxy.toList.flatMap ProxySlots.nodes
+    o.promise.toList.flatMap PromiseSlot.nodes ++
+    o.mapValueCursor.toList.flatMap (fun cursor => cursor.source.toList.map HeapNode.obj) ++
+    o.proxy.toList.flatMap ProxySlots.nodes
 
 def Obj.nodes (o : Obj) : List HeapNode :=
   o.proto.toList.map HeapNode.obj ++ o.props.flatMap (fun p => p.2.nodes) ++
@@ -87,6 +89,7 @@ def Obj.allNodes (o : Obj) (p : HeapNode → Bool) : Bool :=
     o.code.toList.all (fun code => code.allNodes p) &&
     o.mapData.toList.all (fun entries => entries.all fun entry => entry.2.nodes.all p) &&
     o.promise.toList.all (fun slot => slot.nodes.all p) &&
+    o.mapValueCursor.toList.all (fun cursor => cursor.source.toList.all (p ∘ HeapNode.obj)) &&
     o.proxy.toList.all (fun proxy => proxy.nodes.all p)
 
 private theorem Obj.allNodes_eq (o : Obj) (p : HeapNode → Bool) :
@@ -293,10 +296,11 @@ private theorem Obj.allNodes_split (o : Obj) (p : HeapNode → Bool) :
   generalize o.proto.toList.all (p ∘ HeapNode.obj) = a
   generalize (o.props.all fun prop => prop.2.nodes.all p) = b
   generalize (o.code.toList.all fun code => code.allNodes p) = c
-  generalize (o.mapData.toList.all fun entries => entries.all fun entry => entry.2.nodes.all p) = d
-  generalize (o.promise.toList.all fun slot => slot.nodes.all p) = e
-  generalize (o.proxy.toList.all fun proxy => proxy.nodes.all p) = f
-  cases a <;> cases b <;> cases c <;> cases d <;> cases e <;> cases f <;> rfl
+  generalize (o.promise.toList.all fun slot => slot.nodes.all p) = d
+  generalize (o.mapData.toList.all fun entries => entries.all fun entry => entry.2.nodes.all p) = e
+  generalize (o.mapValueCursor.toList.all fun cursor => cursor.source.toList.all (p ∘ HeapNode.obj)) = f
+  generalize (o.proxy.toList.all fun proxy => proxy.nodes.all p) = g
+  cases a <;> cases b <;> cases c <;> cases d <;> cases e <;> cases f <;> cases g <;> rfl
 
 private theorem Obj.code_allNodes {o : Obj} {p : HeapNode → Bool} {cells : List (Option Addr)}
     (hc : o.opaqueCells? = some cells) :

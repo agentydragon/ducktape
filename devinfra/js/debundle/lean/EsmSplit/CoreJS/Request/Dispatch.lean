@@ -352,6 +352,84 @@ private theorem reachFrame_stringSplit {r R cells A} (away : Away r R A) (call :
       · exact receiverSafe
       · exact limitSafe
 
+private theorem reachFrame_iteratorResult {r R cells A}
+    (root : A (.obj objectProto)) (objects : ∀ a : Addr, Runs G r a.region → A (.obj a))
+    (value : Val) (done : Bool) (safe : SafeVal A value) :
+    ReachFrame G r R cells A (SafeVal A) (iteratorResult value done : M W Val) := by
+  unfold iteratorResult
+  refine (reachFrame_alloc _ ?_ objects).bind fun a ha =>
+    reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
+  intro node member
+  simp [Obj.nodes, Property.nodes, Val.nodes] at member
+  rcases member with rfl | edge
+  · exact root
+  · exact safe _ edge
+
+private theorem reachFrame_mapValues {r R cells A} (away : Away r R A)
+    (root : A (.obj mapIteratorProto)) (objects : ∀ a : Addr, Runs G r a.region → A (.obj a))
+    (receiver : Val) (safe : SafeVal A receiver) :
+    ReachFrame G r R cells A (SafeVal A) (mapValues receiver : M W Val) := by
+  unfold mapValues
+  apply (reachFrame_readMap away receiver safe).bind
+  intro _ _
+  cases receiver <;> try exact reachFrame_unknown r R cells A _ _
+  case obj source =>
+    refine (reachFrame_alloc _ ?_ objects).bind fun a ha =>
+      reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
+    intro node member
+    simp [Obj.nodes] at member
+    rcases member with rfl | rfl
+    · exact root
+    · exact safeVal_obj.1 safe
+
+private theorem reachFrame_mapIteratorNext {r R cells A} (away : Away r R A)
+    (root : A (.obj objectProto)) (objects : ∀ a : Addr, Runs G r a.region → A (.obj a))
+    (receiver : Val) (safe : SafeVal A receiver) :
+    ReachFrame G r R cells A (SafeVal A) (mapIteratorNext receiver : M W Val) := by
+  have finished := reachFrame_iteratorResult (W := W) (G := G) (R := R) (cells := cells) root objects Val.undef true
+    (by simp [SafeVal, Val.nodes])
+  unfold mapIteratorNext
+  cases receiver <;> try exact reachFrame_typeError _
+  case obj address =>
+    have ha := safeVal_obj.1 safe
+    apply (reachFrame_getObj away ha).bind
+    intro obj nodes
+    split
+    · rename_i cursor hc
+      split
+      · rename_i source hs
+        have sourceSafe : A (.obj source) := nodes _ (by simp [Obj.nodes, hc, hs])
+        apply (reachFrame_readMap away (.obj source) (safeVal_obj.2 sourceSafe)).bind
+        intro entries entriesSafe
+        split
+        · rename_i key value found
+          apply (reachFrame_modifyObj away address ha (fun o => {o with mapValueCursor := some {cursor with index := cursor.index + 1} }) ?_ (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl, rfl, rfl⟩)).bind
+          · intro _ _
+            exact reachFrame_iteratorResult root objects value false
+              (entriesSafe _ (List.mem_of_getElem? found))
+          · intro o n member
+            simp only [Obj.nodes, Obj.internalNodes, List.mem_append, Option.toList_some,
+              List.flatMap_cons, List.flatMap_nil, List.append_nil, hs, List.map_cons, List.map_nil] at member
+            rcases member with old | (internal | payload) | proxy
+            · exact Or.inl (by simp only [Obj.nodes, List.mem_append]; exact Or.inl old)
+            · exact Or.inl (by simp only [Obj.nodes, Obj.internalNodes, List.mem_append]; exact Or.inr (Or.inl (Or.inl internal)))
+            · simp only [List.mem_singleton] at payload
+              subst n
+              exact Or.inr sourceSafe
+            · exact Or.inl (by simp only [Obj.nodes, Obj.internalNodes, List.mem_append]; exact Or.inr (Or.inr proxy))
+        · apply (reachFrame_modifyObj away address ha (fun o => {o with mapValueCursor := some {cursor with source := none} }) ?_ (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl, rfl, rfl⟩)).bind
+          · intro _ _
+            exact finished
+          · intro o n member
+            simp only [Obj.nodes, Obj.internalNodes, Option.toList_some, List.flatMap_cons,
+              List.flatMap_nil, Option.toList_none, List.map_nil, List.append_nil, List.mem_append] at member
+            rcases member with old | internal | proxy
+            · exact Or.inl (by simp only [Obj.nodes, List.mem_append]; exact Or.inl old)
+            · exact Or.inl (by simp only [Obj.nodes, Obj.internalNodes, List.mem_append]; exact Or.inr (Or.inl (Or.inl internal)))
+            · exact Or.inl (by simp only [Obj.nodes, Obj.internalNodes, List.mem_append]; exact Or.inr (Or.inr proxy))
+      · exact finished
+    · exact reachFrame_typeError _
+
 theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
     (hf : CallFramed G r R cells A call) (objects : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (root : A (.obj objectProto)) (arrayRoot : A (.obj arrayProto))
@@ -442,6 +520,8 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
     exact reachFrame_stringSplit away call hf root arrayRoot intrinsic objects _ _ _
       (safe_arg safe 0) (safe_arg safe 1) (safe_arg safe 2)
   | unresolvedImport _ _ => exact reachFrame_unknown r R cells A _ _
+  | mapValues => exact reachFrame_mapValues away (intrinsic _) objects _ (safe_arg safe 0)
+  | mapIteratorNext => exact reachFrame_mapIteratorNext away root objects _ (safe_arg safe 0)
   | dynamicImport target =>
     apply
       (reachFrame_alloc _ (by
