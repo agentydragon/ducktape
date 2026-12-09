@@ -409,16 +409,16 @@ private theorem reachFrame_classParentsNonNull {r R cells A} (away : Away r R A)
               cases hm; exact safeVal_obj.1 hproto)
       case host name => exact reachFrame_unknown r R cells A _ _
       all_goals exact reachFrame_typeError _
-    let finish (pp : Option Addr) : M W (Addr × Option Addr) :=
-      match base with
-      | .obj a => pure (a, pp)
-      | _ => unknown "host superclass"
     have finishFrame (pp : Option Addr) (hp : ∀ a ∈ pp, A (.obj a)) :
-      ReachFrame G r R cells A (fun p => A (.obj p.1) ∧ ∀ a ∈ p.2, A (.obj a)) (finish pp) := by
-      cases base
+      ReachFrame G r R cells A (fun p => A (.obj p.1) ∧ ∀ a ∈ p.2, A (.obj a)) (finishClassParents (W := W) base pp) := by
+      cases base <;> simp only [finishClassParents]
       case obj a => exact reachFrame_pure r R cells A (a, pp) ⟨safeVal_obj.1 safe, hp⟩
+      case host name =>
+        split
+        · exact reachFrame_pure r R cells A _ ⟨intrinsic _, hp⟩
+        · exact reachFrame_unknown r R cells A _ _
       all_goals exact reachFrame_unknown r R cells A _ _
-    cases proto <;> cases base <;> exact parent.bind finishFrame
+    cases proto <;> exact parent.bind finishFrame
 
 private theorem reachFrame_classParents {r R cells A} (away : Away r R A) (call : Call W)
     (framed : CallFramed G r R cells A call) (objectRoot : A (.obj objectProto))

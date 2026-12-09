@@ -170,7 +170,7 @@ theorem inert_getObj (a : Addr) : Inert (getObj a : M W Obj) := by
 theorem inert_lookupProp (a : Addr) (key : PropertyKey) : Inert (lookupProp a key : M W (Option Property)) := by
   intro s
   unfold lookupProp
-  cases proxyLookup s a key <;> rfl
+  cases proxyLookup s a key <;> cases hostConstructorLookup s a key <;> rfl
 
 theorem inert_readVar (env : Env) (x : Name) : Inert (readVar env x : M W Val) := by
   unfold readVar

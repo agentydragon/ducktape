@@ -962,6 +962,7 @@ inductive RealmSlot where
   | nativeErrorPrototype (kind : NativeErrorKind)
   | nativeErrorConstructor (kind : NativeErrorKind)
   | mapIteratorPrototype
+  | objectConstructorLink
   deriving DecidableEq, BEq, Repr
 
 /-- The same ordered list determines addresses and materializes the corresponding objects. -/
@@ -971,7 +972,7 @@ def realmSlots : List RealmSlot :=
     [.chromiumErrorPrototype, .chromiumErrorConstructor, .domExceptionPrototype, .domExceptionConstructor,
       .integerViewBase, .integerViewBaseConstructor] ++
     IntegerViewKind.all.map .integerViewPrototype ++ IntegerViewKind.all.map .integerViewConstructor ++
-    NativeErrorKind.all.map .nativeErrorPrototype ++ NativeErrorKind.all.map .nativeErrorConstructor ++ [.mapIteratorPrototype]
+    NativeErrorKind.all.map .nativeErrorPrototype ++ NativeErrorKind.all.map .nativeErrorConstructor ++ [.mapIteratorPrototype, .objectConstructorLink]
 
 def realmSlotAddr (slot : RealmSlot) (_present : realmSlots.contains slot = true) : Addr :=
   ⟨0, arrayIteratorProto.index + 1 + realmSlots.idxOf slot⟩
@@ -1019,6 +1020,14 @@ def domExceptionProto : Addr :=
 
 def domExceptionConstructor : Addr :=
   realmSlotAddr .domExceptionConstructor (by decide)
+
+/-- A prototype-chain link to the host-owned %Object% constructor.
+The slot carries the constructor identity while its properties stay host-owned. -/
+def objectConstructorLink : Addr := realmSlotAddr .objectConstructorLink (by decide)
+
+/-- Decode a prototype link when JavaScript observes the parent value. -/
+def prototypeValue (parent : Addr) : Val :=
+  if parent == objectConstructorLink then .host IntrinsicName.object else .obj parent
 
 def mapIteratorProto : Addr := realmSlotAddr .mapIteratorPrototype (by decide)
 
@@ -1160,6 +1169,7 @@ def integerViewBaseObject : Obj :=
 
 /-- Materialize the reserved slots in the same order used by `realmSlotAddr`. -/
 def realmSlotObject : RealmSlot → Obj
+  | .objectConstructorLink => { proto := some functionProto, code := some (.host IntrinsicName.object), props := [] }
   | .mapIteratorPrototype =>
     { proto := some iteratorProto,
       props := [intrinsicLink "next" ⟨IntrinsicName.mapIteratorPrototypeNext⟩, stringTag "Map Iterator"] }
@@ -2032,10 +2042,23 @@ def State.proxyOf (s : State W) (v : Val) : Option ProxySlots :=
 def inspectProxy (value : Val) : M W (Option ProxySlots) :=
   fun s => .ok (s.proxyOf value) s
 
+def hostConstructorLookupStep (s : State W) (key : PropertyKey) (addr : Addr) (object : Obj) : Option Bool :=
+  match propertyAt s object key with
+  | some _ => some false
+  | none =>
+    if addr == objectConstructorLink && object.proto == some functionProto then some true else none
+
+/-- A prior own property ends the walk. An unmodeled inherited property
+on the host constructor is never mistaken for an absent property. -/
+def hostConstructorLookup (s : State W) (a : Addr) (key : PropertyKey) : Bool :=
+  (findOnPrototype s (hostConstructorLookupStep s key) s.objectCount a).getD false
+
 def lookupProp (a : Addr) (k : PropertyKey) : M W (Option Property) := fun s =>
   match proxyLookup s a k with
   | some _ => unknown "unsupported Proxy property operation" s
-  | none => .ok (findProp s s.objectCount a k) s
+  | none =>
+    if hostConstructorLookup s a k then unknown "property lookup reaches the host Object constructor" s
+    else .ok (findProp s s.objectCount a k) s
 
 def checkArrayIteratorNext : M W Unit := do
   let proto ← getObj arrayIteratorProto
@@ -3413,7 +3436,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
       do
         pure
             (match (← getObj a).proto with
-            | some p => .obj p
+            | some p => prototypeValue p
             | none => .null)
     | _ =>
       unknown "the prototype of a primitive or a host value"

@@ -671,6 +671,17 @@ lean_library(
 )
 
 executable_test(
+    name = "editor_init_object_heritage_test",
+    src = "ObjectHeritageTest.lean",
+    module_system = True,
+    deps = [
+        ":editor_init_deployment",
+        ":editor_init_page",
+        "//devinfra/js/debundle/lean:corejs_eval",
+    ],
+)
+
+executable_test(
     name = "editor_init_array_registration_test",
     src = "ArrayRegistrationTest.lean",
     deps = [
