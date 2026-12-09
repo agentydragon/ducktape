@@ -3,7 +3,10 @@ module
 public import EsmSplit.CoreJS.Number
 public import EsmSplit.CoreJS.Realm
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Construction
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Integrity
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Reflection
 public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Operations
+public import EsmSplit.CoreJS.Runtime.Object.ForIn
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Symbol
 public import EsmSplit.CoreJS.Runtime.Host.Properties
 public import EsmSplit.CoreJS.Runtime.Operators
@@ -127,48 +130,6 @@ def mapSet (receiver key value : Val) : M W Val :=
   | .host name => unknown s!"cannot determine the Map brand of host value {name}"
   | _ => throwErr .type "incompatible Map receiver"
 
-/-- SetIntegrityLevel(frozen) retains the value or accessor functions and the
-enumerable flag of each own property. -/
-def Property.freeze : Property → Property
-  | .data v _ enumerable _ => .data v false enumerable false
-  | .accessor g s enumerable _ => .accessor g s enumerable false
-  | .named name _ enumerable _ => .named name false enumerable false
-
-def Obj.freeze (o : Obj) : Obj :=
-  {o with frozen := true, props := o.props.map fun (key, p) => (key, p.freeze)}
-
-theorem Obj.withWrite_freeze (o : Obj) : Obj.withWrite Obj.freeze o = o.freeze := by
-  have same (p : Property) : p.freeze.enumerable = p.enumerable := by cases p <;> rfl
-  have shape : o.freeze.forInShape = o.forInShape := by
-    simp [Obj.freeze, Obj.forInShape, List.map_map, Function.comp_def, same]
-  unfold Obj.withWrite
-  cases h : o.forInRevision with
-  | none => rfl
-  | some revision =>
-    have proto : o.freeze.proto = o.proto := rfl
-    simp only [proto, shape, bne_self_eq_false, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
-    cases o
-    simp_all [Obj.freeze]
-
-/-- Ordinary modeled objects keep their address. A primitive is already
-frozen. Opaque objects may be proxies and stay on the host-call route. -/
-def objectFreeze (arg : Val) : M W Val := do
-  match arg with
-  | .obj a =>
-    if ((← getObj a).integerView.any (·.length != 0)) then
-      unknown "freezing a nonempty typed array"
-    writeObj a Obj.freeze
-    pure arg
-  | .host _ | .error .. => unknown "Object.freeze requires the opaque object's internal methods"
-  | _ => pure arg
-
-/-- The object a value is, for a standard function that takes one. -/
-def requireObj (what : String) : Val → M W Addr
-  | .obj a => pure a
-  | .error .. => unknown "an engine error is inspected"
-  | .host name => unknown s!"host value {name} is inspected"
-  | _ => throwErr .type s!"{what} is not an object"
-
 /-- Create a fresh ordinary object with the supplied prototype. -/
 def objectCreate (args : List Val) : M W Val := do
   let parent ←
@@ -179,66 +140,6 @@ def objectCreate (args : List Val) : M W Val := do
     .obj <$> alloc { proto := parent, props := [] }
   else
     unknown "Object.create with properties"
-
-/-- An ECMAScript array-index property name: canonical decimal spelling, excluding `2^32 - 1`. -/
-def arrayIndex? (key : String) : Option Nat := do
-  let index ← key.toNat?
-  if index < 4294967295 ∧ toString index = key then
-    some index
-  else
-    none
-
-/-- Own keys in order: array indices numerically, other strings in insertion order, then symbols. -/
-def ownPropertyKeys (props : List (PropertyKey × Property)) : List PropertyKey :=
-  let indexed : List (Nat × PropertyKey) :=
-    props.filterMap fun (key, _) => (key.string? >>= arrayIndex?).map (·, key)
-  (indexed.mergeSort fun a b => decide (a.1 ≤ b.1)).map (·.2) ++
-    props.filterMap
-      (fun (key, _) =>
-        if key.string?.any (fun name => (arrayIndex? name).isNone) then some key else none) ++
-    props.filterMap fun (key, _) => if key.string?.isNone then some key else none
-
-def Obj.orderedOwnKeys (o : Obj) : List PropertyKey :=
-  let ordinary := ownPropertyKeys o.props
-  match o.integerView with
-  | some view => (List.range view.length).map (fun i => .str (toString i)) ++ ordinary
-  | none => ordinary
-
-inductive OwnKeyKind where
-  | all | names | symbols
-
-def OwnKeyKind.ofIntrinsic? : String → Option OwnKeyKind
-  | IntrinsicName.reflectOwnKeys => some .all
-  | IntrinsicName.objectGetOwnPropertyNames => some .names
-  | IntrinsicName.objectGetOwnPropertySymbols => some .symbols
-  | _ => none
-
-def OwnKeyKind.value (kind : OwnKeyKind) (key : PropertyKey) : Option Val :=
-  match key with
-  | .str name => if kind matches .symbols then none else some (.str name)
-  | symbol => if kind matches .names then none else symbol.symbolValue?
-
-def OwnKeyKind.values (kind : OwnKeyKind) (object : Obj) : List Val :=
-  -- For the symbol suffix, indexes do not affect the answer. In particular,
-  -- no synthetic typed-array indexes need to be materialized.
-  let keys := if kind matches .symbols then object.props.map Prod.fst else object.orderedOwnKeys
-  keys.filterMap kind.value
-
-/-- Reflect.ownKeys requires an object. The two Object methods instead box
-primitives, of which only strings have own keys. -/
-def reflectedOwnKeys (kind : OwnKeyKind) (target : Val) : M W Val :=
-  match target with
-  | .obj a => do
-    let o ← getObj a
-    constructArray (kind.values o)
-  | .host _ | .error .. => unknown "own-key reflection requires the opaque object's internal methods"
-  | .undef | .null => throwErr .type "cannot convert undefined or null to object"
-  | primitive =>
-    match kind, primitive with
-    | .all, _ => throwErr .type "Reflect.ownKeys requires an object"
-    | .names, .str string =>
-      constructArray (((List.range string.length).map fun i => .str (toString i)) ++ [.str "length"])
-    | _, _ => constructArray []
 
 /-- Dispatch collection methods, RegExp replacement, and calls to a primitive world step. -/
 def integerViewBrand : Val → M W (Option IntegerView)
@@ -308,98 +209,6 @@ def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
     name.startsWith "get TypedArray.prototype." ||
     regexpWordReplaceEligible state name this args ||
     (worldArgs name this args).isSome
-
-/-! ## Properties -/
-
-def setOwn (props : List (PropertyKey × Property)) (k : PropertyKey) (p : Property) :
-    List (PropertyKey × Property) :=
-  if props.any (·.1 == k) then props.map fun (k', p') => if k' == k then (k', p) else (k', p')
-  else props ++ [(k, p)]
-
-/-- CanonicalNumericIndexString, with `some none` for an invalid integer
-index. Such a key never falls through a view to its prototype. -/
-def integerIndex (key : PropertyKey) : Option (Option Nat) := do
-  let name ← key.string?
-  if name == "-0" then return none
-  let n := Num.ofString name
-  guard (Num.toString n == name)
-  if n.isNaN || n.isInf || n < 0 || n > 9007199254740991 then return none
-  let i := n.toUInt64.toNat
-  return if Float.ofNat i == n then some i else none
-
-/-- A terminal lookup result, including a missing integer-indexed property. -/
-def propertyAt (s : State W) (o : Obj) (key : PropertyKey) : Option (Option Property) :=
-  match o.props.lookup key with
-  | some p => some (some p)
-  | none =>
-    match o.integerView, integerIndex key with
-    | some view, some index =>
-      some (index.filter (· < view.length) |>.map fun i =>
-        .data (.num (W.integerElement view.backing i s.world.state)) true true true)
-    | _, _ => none
-
-def findOnPrototype (s : State W) (test : Addr → Obj → Option α) : Nat → Addr → Option α
-  | 0, _ => none
-  | steps + 1, a =>
-    match s.objAt a with
-    | none => none
-    | some o =>
-      match test a o with
-      | some result => some result
-      | none => o.proto.bind (findOnPrototype s test steps)
-
-/-- The first property named `k` on `a` and its prototypes. `steps` bounds the walk: a chain has no cycle, so the count of objects is enough. -/
-def findProp (s : State W) : Nat → Addr → PropertyKey → Option Property
-  | 0, _, _ => none
-  | steps + 1, a, k =>
-    match s.objAt a with
-    | none => none
-    | some o =>
-      match propertyAt s o k with
-      | some p => p
-      | none => o.proto.bind fun parent => findProp s steps parent k
-
-def State.objectCount (s : State W) : Nat :=
-  s.heap.foldl (· + ·.size) 0
-
-/-- Stop descriptor and presence operations when their lookup encounters a proxy.
-An earlier ordinary descriptor, including an absent integer-indexed slot, ends the walk. -/
-def proxyLookupStep (s : State W) (k : PropertyKey) (_ : Addr) (o : Obj) : Option (Option ProxySlots) :=
-  match o.proxy with
-  | some proxy => some (some proxy)
-  | none => (propertyAt s o k).map (fun _ => none)
-
-def proxyLookup (s : State W) (a : Addr) (k : PropertyKey) : Option ProxySlots :=
-  (findOnPrototype s (proxyLookupStep s k) s.objectCount a).join
-
-def inspectProxyLookup (a : Addr) (key : PropertyKey) : M W (Option ProxySlots) :=
-  fun s => .ok (proxyLookup s a key) s
-
-def State.proxyOf (s : State W) (v : Val) : Option ProxySlots :=
-  match v with
-  | .obj a => (s.objAt a).bind (·.proxy)
-  | _ => none
-
-def inspectProxy (value : Val) : M W (Option ProxySlots) :=
-  fun s => .ok (s.proxyOf value) s
-
-def hostConstructorLookupStep (s : State W) (key : PropertyKey) (addr : Addr) (object : Obj) : Option Bool :=
-  match propertyAt s object key with
-  | some _ => some false
-  | none =>
-    if addr == objectConstructorLink && object.proto == some functionProto then some true else none
-
-/-- A prior own property ends the walk. An unmodeled inherited property
-on the host constructor is never mistaken for an absent property. -/
-def hostConstructorLookup (s : State W) (a : Addr) (key : PropertyKey) : Bool :=
-  (findOnPrototype s (hostConstructorLookupStep s key) s.objectCount a).getD false
-
-def lookupProp (a : Addr) (k : PropertyKey) : M W (Option Property) := fun s =>
-  match proxyLookup s a k with
-  | some _ => unknown "unsupported Proxy property operation" s
-  | none =>
-    if hostConstructorLookup s a k then unknown "property lookup reaches the host Object constructor" s
-    else .ok (findProp s s.objectCount a k) s
 
 def checkArrayIteratorNext : M W Unit := do
   let proto ← getObj arrayIteratorProto
@@ -534,237 +343,6 @@ def constructHost (other : M W Val) (name : String) (newTarget : Val) (args : Li
       if target == name then constructEmptyWeakMap iterable else other
     | _, _, _ => other
 
-/-- Preserve symbol identities. Other supported keys use `ToString`. -/
-def toKey (k : Val) : M W PropertyKey :=
-  lift
-    (match k with
-    | .wellKnownSymbol sym => .ok (.wellKnownSymbol sym)
-    | .symbol identity => .ok (.symbol identity)
-    | .registeredSymbol key => .ok (.registeredSymbol key)
-    | k => do
-      match (← toStr k).toString? with
-      | some name => .ok (.str name)
-      | none => .error (.unknown "a property key contains an isolated UTF-16 surrogate"))
-
-/-- The fields a property descriptor may have. -/
-structure Desc where
-  value : Option Val := none
-  writable : Option Bool := none
-  get : Option Val := none
-  set : Option Val := none
-  enumerable : Option Bool := none
-  configurable : Option Bool := none
-
-/-- `ValidateAndApplyPropertyDescriptor` on an extensible object: the property after the definition, or `none` if it is refused. -/
-def applyDesc (current : Option Property) (d : Desc) : Except Abort (Option Property) := do
-  let isAccessor := d.get.isSome || d.set.isSome
-  let isData := d.value.isSome || d.writable.isSome
-  let differs (wanted : Option Val) (have_ : Val) : Except Abort Bool :=
-    match wanted with
-    | some v => (!·) <$> sameValue v have_
-    | none => pure false
-  match current with
-  | none =>
-    pure <|
-        some <|
-        if isAccessor then
-          .accessor (d.get.getD .undef) (d.set.getD .undef) (d.enumerable.getD false)
-            (d.configurable.getD false)
-        else
-          .data (d.value.getD .undef) (d.writable.getD false) (d.enumerable.getD false)
-            (d.configurable.getD false)
-  | some cur =>
-    let e := d.enumerable.getD cur.enumerable
-    let c := d.configurable.getD cur.configurable
-    if !cur.configurable && (d.configurable == some true || e != cur.enumerable) then
-      pure none
-    else
-      match cur with
-      | .data v w _ _ =>
-        if isAccessor then
-          pure
-              (if cur.configurable then some (.accessor (d.get.getD .undef) (d.set.getD .undef) e c)
-              else none)
-        else
-          let changed := some (.data (d.value.getD v) (d.writable.getD w) e c)
-          if cur.configurable || w then
-            pure changed
-          else if d.writable == some true then
-            pure none
-          else if ← differs d.value v then
-            pure none
-          else
-            pure changed
-      | .accessor g st _ _ =>
-        if isData then
-          pure
-              (if cur.configurable then
-                some (.data (d.value.getD .undef) (d.writable.getD false) e c)
-              else none)
-        else
-          let changed := some (.accessor (d.get.getD g) (d.set.getD st) e c)
-          if cur.configurable then
-            pure changed
-          else if ← differs d.get g then
-            pure none
-          else if ← differs d.set st then
-            pure none
-          else
-            pure changed
-      | .named key w _ _ =>
-        if isAccessor then
-          pure
-              (if cur.configurable then some (.accessor (d.get.getD .undef) (d.set.getD .undef) e c)
-              else none)
-        else if !cur.configurable && !w && d.writable == some true then
-          pure none
-        else if !cur.configurable && !w && d.value.isSome then
-          throw (.unknown "a value is compared with a fixed display name")
-        else
-          pure <|
-              some <|
-              match d.value with
-              | some v => .data v (d.writable.getD w) e c
-              | none => .named key (d.writable.getD w) e c
-
-/-- An existing index can be redefined in place. A new index below length
-fills a hole without changing length. An index at or above a writable length
-grows it to index + 1 without creating properties for the skipped indices. -/
-def arrayIndexWrite (o : Obj) (k : PropertyKey) : Option (Option Nat) := do
-  let i ← k.string? >>= arrayIndex?
-  let .data (.num n) writable false false ← o.props.lookup (.str "length") | none
-  let len := (Num.truncInt n).toNat
-  if n != Float.ofNat len || len > 4294967295 then
-    none
-  else if i < len then
-    some none
-  else if writable && (o.props.lookup k).isNone then
-    some (some (i + 1))
-  else
-    none
-
-/-- Only a successful index write beyond the previous last element grows length. -/
-def defineOwnProps (growth : Option Nat) (o : Obj) (k : PropertyKey) (p : Property) :
-    List (PropertyKey × Property) :=
-  let props := setOwn o.props k p
-  match growth with
-  | some len => setOwn props (.str "length") (.data (.num (Float.ofNat len)) true false false)
-  | none => props
-
-/-- Only an array-index write can grow the length. Ordinary named and symbol
-properties use the same descriptor rules as other objects. -/
-def ownIndexWrite (o : Obj) (k : PropertyKey) : Option (Option Nat) :=
-  if o.integerView.isSome && (integerIndex k).isSome then none
-  else if o.array && !o.frozen && (k.string?.bind arrayIndex?).isSome then arrayIndexWrite o k
-  else some none
-
-/-- `DefinePropertyOrThrow` on the object at `a`. -/
-def defineOwn (a : Addr) (k : PropertyKey) (d : Desc) : M W Unit := do
-  let original ← getObj a
-  if original.frozen && (original.props.lookup k).isNone then
-    throwErr .type "cannot add property to a frozen object"
-  else if original.array && k == .str "length" && d.value.isSome then
-    unknown "array length value is changed"
-  else
-    if (ownIndexWrite original k).isNone then
-      unknown "unsupported array or typed-array property definition"
-    else
-      match ← lift (applyDesc (original.props.lookup k) d) with
-      | some p =>
-        writeObj a fun o =>
-            { o with props := defineOwnProps ((ownIndexWrite original k).getD none) o k p }
-      | none =>
-        throwErr .type s!"cannot redefine property: {k}"
-
-/-- `CreateDataPropertyOrThrow`. -/
-def createData (a : Addr) (k : PropertyKey) (v : Val) : M W Unit :=
-  defineOwn a k
-    { value := some v, writable := some true, enumerable := some true, configurable := some true }
-
-/-- What a call does: the callee, `this`, the arguments. The operations below take it as a parameter. -/
-abbrev Call (W : World) :=
-  Val → Val → List Val → M W Val
-
-/-- String own properties are `length` and canonical indices into its UTF-16 code units.
-An indexed property exists even when its value is an isolated surrogate. -/
-def stringOwn (s : JSString) : PropertyKey → Option (Except Abort Val)
-  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => none
-  | .str k =>
-    if k == "length" then some (.ok (.num (Float.ofNat s.length)))
-    else do
-      let i ← k.toNat?.filter (toString · == k)
-      return .ok (.str (← s.unitAt? i))
-
-/-- Look up the property once; an inherited getter receives the original base. -/
-abbrev getOrdinaryFromWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
-    (call : Val → Val → List Val → m Val) (a : Addr) (base : Val) (k : PropertyKey) : m Val := do
-  match ← sync (lookupProp a k) with
-  | none =>
-    pure .undef
-  | some (.data v ..) =>
-    pure v
-  | some (.accessor .undef ..) =>
-    pure .undef
-  | some (.accessor getter ..) =>
-    call getter base []
-  | some (.named key ..) =>
-    return .str ((← sync getState).display.render key)
-
-def PropertyKey.val : PropertyKey → Val
-  | .str name => .str name
-  | .wellKnownSymbol sym => .wellKnownSymbol sym
-  | .symbol address => .symbol address
-  | .registeredSymbol name => .registeredSymbol name
-
-def checkProxyGetInvariant (found : Option Property) (result : Val) : Except Abort Bool :=
-  match found with
-  | some (.data value false _ false) => sameValue result value
-  | some (.named _ false _ false) => .error (.unknown "unsupported Proxy get trap for a fixed name")
-  | some (.accessor .undef _ _ false) => .ok (result == .undef)
-  | _ => .ok true
-
-/-- A trap cannot misreport a non-configurable property with a fixed value.
-Read the descriptor after the trap has run. -/
-def proxyCheckGet (target : Addr) (key : PropertyKey) (result : Val) : M W Val := do
-  let object ← getObj target
-  if object.integerView.isSome then
-    unknown "unsupported Proxy get trap for an integer-indexed target"
-  else
-    let allowed ← lift (checkProxyGetInvariant (object.props.lookup key) result)
-    if allowed then pure result else throwErr .type "Proxy get violates target property invariants"
-
-/-- At the first proxy in a property walk, use the trap's handler as its
-receiver and keep the original receiver when forwarding the property read. -/
-abbrev getFromWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
-    (call : Val → Val → List Val → m Val) (a : Addr) (receiver : Val) (key : PropertyKey) : m Val := do
-  match ← sync (inspectProxyLookup a key) with
-  | none => getOrdinaryFromWith sync call a receiver key
-  | some proxy =>
-    let trap ← getOrdinaryFromWith sync call proxy.handler (.obj proxy.handler) (.str "get")
-    match trap with
-    | .null | .undef => getOrdinaryFromWith sync call proxy.target receiver key
-    | _ =>
-      let result ← call trap (.obj proxy.handler) [.obj proxy.target, key.val, receiver]
-      sync (proxyCheckGet proxy.target key result)
-
-/-- Forward an ordinary call when the handler has no apply trap. Other apply
-handlers stay outside this model. Descriptor lookup never invokes an accessor
-that the model cannot execute. -/
-def proxyCallTarget (callee : Val) : M W Val := do
-  match ← inspectProxy callee with
-  | none => pure callee
-  | some proxy =>
-    if !proxy.callable then throwErr .type "not a function"
-    else
-      match ← lookupProp proxy.handler (.str "apply") with
-      | none | some (.data .undef ..) | some (.data .null ..) |
-        some (.accessor .undef ..) => pure (.obj proxy.target)
-      | _ => unknown "unsupported Proxy apply trap"
-
-/-- State-only instantiation of the shared read rule. -/
-def getFrom (call : Call W) (a : Addr) (base : Val) (k : PropertyKey) : M W Val :=
-  getFromWith (fun x => x) call a base k
-
 /-- A member of a primitive prototype, or else what `Object.prototype` has. -/
 abbrev protoPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
     (call : Val → Val → List Val → m Val) (owner : String) (names : List String) (base : Val) :
@@ -817,25 +395,6 @@ abbrev getPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α 
 /-- State-only instantiation for existing callers. -/
 def getProp (call : Call W) (base key : Val) : M W Val :=
   getPropWith (fun x => x) call base key
-
-/-- The receiver's half of OrdinarySet once the lookup found no setter and no read-only property.
-An own writable data property keeps its attributes; a missing one becomes a new own property. -/
-def setOnReceiver (receiver : Val) (k : PropertyKey) (v : Val) : M W Unit := do
-  match receiver with
-  | .obj r =>
-    match (← getObj r).props.lookup k with
-    | some (.accessor ..) =>
-      throwErr .type s!"cannot set property {k}, which is an accessor of the receiver"
-    | some (.data _ false ..) | some (.named _ false ..) =>
-      throwErr .type s!"cannot assign to read only property {k}"
-    | some _ =>
-      defineOwn r k { value := some v }
-    | none =>
-      defineOwn r k
-        { value := some v, writable := some true, enumerable := some true,
-          configurable := some true }
-  | _ =>
-    unknown "a property is set on a primitive receiver"
 
 /-- Accept only the comparator form used by the pinned locale selector. Its
 body is pure and always returns a nonzero result, so the engine's measured
@@ -933,20 +492,6 @@ def sortNumericTuples (receiver comparator : Val) : M W Val := do
   let _ ← order.zipIdx.mapM fun ((_, source), destination) => writeArraySortItem receiver snapshot source destination
   pure receiver
 
-/-- OrdinarySet in strict code: look `k` up from `a`. An inherited setter runs with `receiver`
-as `this`; otherwise `receiver` gets the property. A plain assignment passes `a` itself. -/
-def setFrom (call : Call W) (a : Addr) (receiver : Val) (k : PropertyKey) (v : Val) :
-    M W Unit := do
-  match ← lookupProp a k with
-  | some (.accessor _ .undef ..) =>
-    throwErr .type s!"cannot set property {k}, which has only a getter"
-  | some (.accessor _ setter ..) =>
-    discard (call setter receiver [v])
-  | some (.data _ false ..) | some (.named _ false ..) =>
-    throwErr .type s!"cannot assign to read only property {k}"
-  | _ =>
-    setOnReceiver receiver k v
-
 /-- `base[key] = v` in strict code. A setter runs with `base` as `this`. -/
 def setProp (call : Call W) (base key v : Val) : M W Unit := do
   match base with
@@ -975,38 +520,6 @@ def setProp (call : Call W) (base key v : Val) : M W Unit := do
     match ← toKey key with
     | .str key => setHostProperty name key v
     | _ => unknown s!"a symbol property of host value {name} is written"
-
-/-- `delete base[key]` in strict code. -/
-def deleteProp (base key : Val) : M W Val := do
-  match base with
-  | .undef | .null =>
-    throwErr .type "cannot convert undefined or null to object"
-  | .obj a =>
-    let k ← toKey key
-    let o ← getObj a
-    if o.integerView.isSome && (integerIndex k).isSome then
-      unknown "deleting an integer-indexed property of a typed array"
-    else match o.props.lookup k with
-    | none =>
-      pure (.bool true)
-    | some p =>
-      if p.configurable then
-        writeObj a fun o => { o with props := o.props.filter (·.1 != k) }
-        pure (.bool true)
-      else
-        throwErr .type s!"cannot delete property {k}"
-  | .str s =>
-    let k ← toKey key
-    if (stringOwn s k).isSome then
-      throwErr .type s!"cannot delete property {k}"
-    else
-      pure (.bool true)
-  | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ =>
-    unknown "a property of a primitive is deleted"
-  | .error .. =>
-    unknown "a property of an engine error"
-  | .host name =>
-    unknown s!"a property of host value {name}"
 
 /-- `key in base`. -/
 def hasProp (key base : Val) : M W Val := do
@@ -1069,37 +582,6 @@ def logArg : Val → Except Abort String
     match (← toStr v).toString? with
     | some text => pure text
     | none => .error (.unknown "console.log writes an isolated UTF-16 surrogate")
-
-inductive PrototypeHit where
-  | target | proxy
-
-def prototypeHit (target current : Addr) (object : Obj) : Option PrototypeHit :=
-  if object.proxy.isSome then some .proxy
-  else if current == target then some .target
-  else none
-
-def walkPrototype (target : Addr) (parent : Option Addr) : M W Bool := fun s =>
-  match parent.bind (findOnPrototype s (prototypeHit target) s.objectCount) with
-  | some .proxy => unknown "unsupported Proxy prototype operation" s
-  | some .target => .ok true s
-  | none => .ok false s
-
-/-- Test the prototype chain, starting at the instance's parent. -/
-def chainContains (target : Addr) (parent : Option Addr) : M W Bool := do
-  let _ ← getObj target
-  walkPrototype target parent
-
-def setModeledPrototype (target : Addr) (parent : Option Addr) : M W Val := do
-  let object ← getObj target
-  if object.proto == parent then
-    pure (.obj target)
-  else if object.frozen then
-    throwErr .type "cannot change the prototype of a frozen object"
-  else if ← walkPrototype target parent then
-    throwErr .type "cyclic __proto__ value"
-  else
-    writeObj target fun o => { o with proto := parent }
-    pure (.obj target)
 
 /-- OrdinaryHasInstance, after the callable check. A primitive left operand
 returns false before looking up the constructor's prototype. -/
@@ -1171,85 +653,6 @@ def readRegExp (call : Call W) (getter : RegExpGetter) (receiver : Val) : M W Va
   | .flags =>
     .str <$> regexpFlags call receiver regexpFlagOrder
 
-/-- ECMAScript [[OwnPropertyKeys]] for objects represented by CoreJS. -/
-def ownKeys : Val → M W (List PropertyKey)
-  | .obj a => do
-    pure (← getObj a).orderedOwnKeys
-  | _ => unknown "the own keys of a value that is not an object of the program"
-
-def ordinaryForIn (o : Obj) : Bool :=
-  !o.array && o.code.isNone && o.regexp.isNone && o.integerView.isNone
-
-/-- The own string keys in order, with enumerability retained for inherited shadowing. -/
-structure ForInLevel where
-  keys : List (String × Bool)
-  revision : Nat
-
-def startForInWatch (watch : Bool) (addr : Addr) (o : Obj) : M W Unit :=
-  if watch && o.forInRevision.isNone then
-    modifyObj addr fun o => { o with forInRevision := some 0 }
-  else pure ()
-
-def forInLevels (watch : Bool) : Nat → Addr → M W (List ForInLevel)
-  | 0, _ => unknown "for-in prototype chain exceeds the supported depth"
-  | n + 1, a => do
-    let obj ← getObj a
-    if !ordinaryForIn obj then
-      unknown "for-in requires an ordinary object and prototype chain"
-    else
-      startForInWatch watch a obj
-      let keys := if watch then
-        (ownPropertyKeys obj.props).filterMap fun k => do
-          let name ← k.string?
-          let property ← obj.props.lookup k
-          return (name, property.enumerable)
-        else []
-      let tail ← match obj.proto with
-        | some parent => forInLevels watch n parent
-        | none => pure []
-      pure (⟨keys, obj.forInRevision.getD 0⟩ :: tail)
-
-def enumerableNames (levels : List ForInLevel) : List String :=
-  Id.run do
-    let mut visited := []
-    let mut names := []
-    for level in levels do
-      for (name, enumerable) in level.keys do
-        unless visited.contains name do
-          visited := name :: visited
-          if enumerable then
-            names := name :: names
-    return names.reverse
-
-/-- A private table for the generated loop. Its numeric entries and length are own data. -/
-def forInKeyTable (levels : List ForInLevel) : Obj :=
-  let names := enumerableNames levels
-  { proto := none,
-    props :=
-      ("length", .data (.num (Float.ofNat names.length)) false false false) ::
-        names.zipIdx.map
-          (fun (name, index) => (toString index, .data (.str name) false false false)),
-    forInSnapshot := levels.map (·.revision) }
-
-def forInBaseLevels (watch : Bool) : Val → M W (List ForInLevel)
-  | .undef | .null => pure []
-  | .obj addr => forInLevels watch 32 addr
-  | _ => unknown "for-in requires a modeled ordinary object"
-
-def forInKeys (base : Val) : M W Val := do
-  let levels ← forInBaseLevels true base
-  .obj <$> alloc (forInKeyTable levels)
-
-/-- A `for-in` snapshot is valid until an enumerated object changes its key shape or
-prototype (ECMA-262, EnumerateObjectProperties). A loop body can run arbitrary code, but the next enumeration decision
-stops after any such change, including a change the body subsequently reverses. -/
-def checkForInKeys (base table : Val) : M W Val := do
-  let table ← requireObj "for-in key table" table
-  let saved := (← getObj table).forInSnapshot
-  let levels ← forInBaseLevels false base
-  if saved == levels.map (·.revision) then pure .undef
-  else unknown "for-in enumeration changed before the next key"
-
 /-- Each private name owns a fresh, unreachable null-prototype table. Keys encode
 heap receiver identity; the associated descriptor distinguishes writable fields
 from methods and accessors. An accessor holds `undefined` for a missing half.
@@ -1288,55 +691,6 @@ def privateSlot (call : Call W) (op : PrivateOp) (table receiver value setter : 
   | _, _ =>
     throwErr .type "receiver does not have this private element"
 
-/-- `FromPropertyDescriptor` creates writable, enumerable and configurable fields on a
-fresh ordinary object. `shown` is the current name when the property is display-dependent. -/
-def Property.descriptorObject (p : Property) (shown : Val) : Obj :=
-  let fields := match p with
-    | .data v writable .. => [("value", v), ("writable", .bool writable)]
-    | .accessor getter setter .. => [("get", getter), ("set", setter)]
-    | .named _ writable .. => [("value", shown), ("writable", .bool writable)]
-  let fields := fields ++ [("enumerable", .bool p.enumerable), ("configurable", .bool p.configurable)]
-  { proto := some objectProto, props := fields.map fun (k, v) => (.str k, .data v true true true) }
-
-/-- Read the display-dependent value, if the property has one. -/
-def Property.descriptorDisplay : Property → M W Val
-  | .named key .. => do return .str ((← getState).display.render key)
-  | _ => pure .undef
-
-def fromPropertyDescriptor : Option Property → M W Val
-  | none => pure .undef
-  | some p => do
-    let shown ← p.descriptorDisplay
-    let addr ← alloc (p.descriptorObject shown)
-    pure (.obj addr)
-
-def readOwnProperty (a : Addr) (k : PropertyKey) : M W (Option Property) := do
-  let o ← getObj a
-  return (propertyAt (← getState) o k).join
-
-def definePropertiesKeys (source : Val) : M W (List PropertyKey) :=
-  match source with
-  | .obj _ => ownKeys source
-  | .str text => pure ((List.range text.length).map (fun i => .str (toString i)) ++ [.str "length"])
-  | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => pure []
-  | .undef | .null => throwErr .type "cannot convert undefined or null to object"
-  | .error .. => unknown "engine error properties are inspected"
-  | .host name => unknown s!"host value {name} is inspected"
-
-def definePropertiesOwnProperty (source : Val) (key : PropertyKey) : M W (Option Property) :=
-  match source with
-  | .obj a => readOwnProperty a key
-  | .str text => do
-    match stringOwn text key with
-    | some value =>
-      let value ← lift value
-      pure (some (.data value false (key != .str "length") false))
-    | none => pure none
-  | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => pure none
-  | .undef | .null => throwErr .type "cannot convert undefined or null to object"
-  | .error .. => unknown "engine error properties are inspected"
-  | .host name => unknown s!"host value {name} is inspected"
-
 def propertyKeyValue : PropertyKey → Val
   | .str name => .str name
   | .wellKnownSymbol sym => .wellKnownSymbol sym
@@ -1374,29 +728,6 @@ def objectDefineProperties (call : Call W) (args : List Val) : M W Val := do
   let descriptors ← collectDefineProperties call source keys
   defineCollectedProperties target descriptors
   pure (args.getD 0 .undef)
-
-/-- String boxing exposes UTF-16 code units and a non-enumerable length. -/
-def readStringOwnProperty (s : JSString) (k : PropertyKey) : M W (Option Property) := do
-  match stringOwn s k with
-  | some v => return some (.data (← lift v) false (k != .str "length") false)
-  | none => return none
-
-/-- An own descriptor read consults no prototype and calls no getter. Host objects and
-engine errors have no modeled property records. -/
-def getOwnPropertyDescriptor (receiver key : Val) : M W Val := do
-  match receiver with
-  | .undef | .null => throwErr .type "cannot convert undefined or null to object"
-  | .obj a =>
-    let k ← toKey key
-    fromPropertyDescriptor (← readOwnProperty a k)
-  | .str s =>
-    let k ← toKey key
-    fromPropertyDescriptor (← readStringOwnProperty s k)
-  | .host name => unknown s!"host value {name} is inspected"
-  | .error .. => unknown "an engine error is inspected"
-  | _ =>
-    let _ ← toKey key
-    pure .undef
 
 def stringSplitLimit : Val → M W Nat
   | .undef => pure (2 ^ 32 - 1)
@@ -1589,57 +920,6 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
       let k ← toKey (arg 1)
       defineOwn a k (← toDesc call (arg 2))
       pure (arg 0)
-
-/-- Copy own descriptions to result entries in the order of the key snapshot. -/
-def ownDescriptorEntries (read : PropertyKey → M W (Option Property)) :
-    List PropertyKey → M W (List (PropertyKey × Property))
-  | [] => pure []
-  | key :: rest => do
-    match ← read key with
-    | none => ownDescriptorEntries read rest
-    | some property =>
-      let descriptor ← fromPropertyDescriptor (some property)
-      return (key, .data descriptor true true true) :: (← ownDescriptorEntries read rest)
-
-/-- Read the descriptors of own properties, including the virtual properties of boxed strings. -/
-def ownDescriptors : Val → M W (List (PropertyKey × Property))
-  | receiver@(.obj a) => do
-    ownDescriptorEntries (readOwnProperty a) (← ownKeys receiver)
-  | .str s =>
-    let keys := (List.range s.length).map (fun i => PropertyKey.str (toString i)) ++ [.str "length"]
-    ownDescriptorEntries (readStringOwnProperty s) keys
-  | .undef | .null => throwErr .type "cannot convert undefined or null to object"
-  | .host name => unknown s!"host value {name} is inspected"
-  | .error .. => unknown "an engine error is inspected"
-  | _ => pure []
-
-/-- Enumerate own descriptors without reading their values through getters or prototypes.
-The result entries are data properties, even for the key `__proto__`. -/
-def getOwnPropertyDescriptors (receiver : Val) : M W Val := do
-  let props ← ownDescriptors receiver
-  Val.obj <$> alloc { proto := some objectProto, props }
-
-/-- Copy enumerable own properties in key order. A getter can delete or redefine later keys,
-so each own descriptor is read when its turn arrives. -/
-def copySpreadKeys (call : Call W) (target source : Addr) : List PropertyKey → M W Unit
-  | [] => pure ()
-  | key :: rest => do
-    if (← readOwnProperty source key).any Property.enumerable then
-      createData target key (← getFrom call source (.obj source) key)
-    copySpreadKeys call target source rest
-
-/-- CopyDataProperties for spread and static-key object rest. Filter the key snapshot before
-reading any descriptors or getters. Symbols never equal an excluded string. -/
-def copySpread (call : Call W) (target : Addr) (excluded : List Name) : Val → M W Unit
-  | .obj source => do
-    let keys ← ownKeys (.obj source)
-    copySpreadKeys call target source (keys.filter fun k => !k.string?.any excluded.contains)
-  | .undef | .null | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => pure ()
-  | .str s => do
-    for (unit, i) in s.units.zipIdx.filter (fun item => !excluded.contains (toString item.2)) do
-      createData target (toString i) (.str (JSString.ofUnits [unit]))
-  | .host name => unknown s!"object spread inspects host value {name}"
-  | .error .. => unknown "object spread inspects an engine error"
 
 end CoreJS
 
