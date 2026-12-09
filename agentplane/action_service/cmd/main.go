@@ -248,15 +248,22 @@ func offer(key string, group *catalog.Group, executor worker.Executor, actions m
 func orchestrationExecutors(
 	groups *catalog.Catalog, policy policypb.PolicyServiceClient,
 	environment environmentpb.EnvironmentServiceClient, dispatcher dispatcherpb.SessionDispatcherClient,
-	history historypb.HistoryServiceClient, directWait, patternBudget time.Duration,
+	history historypb.HistoryServiceClient, directWait, patternBudget time.Duration, callerPeers ...sessiondelegation.Peers,
 ) (map[string]worker.Executor, error) {
+	var caller sessiondelegation.Peers
+	if len(callerPeers) > 0 {
+		caller = callerPeers[0]
+	}
 	byGroup := map[string]worker.Executor{}
 	for key, group := range groups.Groups() {
 		binding, isOrchestration := group.Executor.(catalog.OrchestrationBinding)
 		if !isOrchestration {
 			continue
 		}
-		executor, err := orchestrationv1.NewExecutor(key, binding, policy, environment, dispatcher, history, directWait, patternBudget)
+		executor, err := orchestrationv1.NewExecutorWithProfiles(
+			key, binding, policy, environment, dispatcher, history,
+			caller.Environment, caller.Dispatcher, caller.History, directWait, patternBudget,
+		)
 		if err != nil {
 			return nil, fmt.Errorf("ActionGroup %s: %w", key, err)
 		}
@@ -471,6 +478,9 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	if err != nil {
 		return err
 	}
+	var orchestrationEnvironment environmentpb.EnvironmentServiceClient
+	var orchestrationDispatcher dispatcherpb.SessionDispatcherClient
+	var orchestrationHistory historypb.HistoryServiceClient
 	// Both are set exactly when an orchestration_v1 group is configured.
 	if c.SessionDispatcher != nil {
 		dispatcher, err := dial(*c.SessionDispatcher)
@@ -491,13 +501,9 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			}
 			defer environmentConnection.Close()
 		}
-		orchestrators, err := orchestrationExecutors(c.ActionGroups, policyClient,
-			environmentpb.NewEnvironmentServiceClient(environmentConnection), dispatcherpb.NewSessionDispatcherClient(dispatcher), historypb.NewHistoryServiceClient(history), time.Duration(c.DirectWaitSeconds*float64(time.Second)),
-			c.argumentPatternBudget())
-		if err != nil {
-			return err
-		}
-		maps.Copy(byGroup, orchestrators)
+		orchestrationEnvironment = environmentpb.NewEnvironmentServiceClient(environmentConnection)
+		orchestrationDispatcher = dispatcherpb.NewSessionDispatcherClient(dispatcher)
+		orchestrationHistory = historypb.NewHistoryServiceClient(history)
 	}
 	profilePeers := sessiondelegation.Peers{Identities: policyClient}
 	if c.serviceProfileRequirements().Environment {
@@ -524,6 +530,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		defer conn.Close()
 		profilePeers.History = historypb.NewHistoryServiceClient(conn)
 	}
+	var callerPeers sessiondelegation.Peers
 	// The delegated Dispatcher peer also serves EnvironmentService unless its dedicated SVID peer is configured.
 	// Delegation remains attached to each EnvironmentService call, and dispatcher methods keep this connection.
 	if c.SessionDelegationDispatcher != nil {
@@ -560,15 +567,25 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			return fmt.Errorf("dial delegated History Service: %w", err)
 		}
 		defer historyConn.Close()
-		delegated, err := sessionDelegationExecutors(c.ActionGroups, sessiondelegation.Peers{
+		callerPeers = sessiondelegation.Peers{
 			Environment: environmentpb.NewEnvironmentServiceClient(environmentConn),
 			Dispatcher:  dispatcherpb.NewSessionDispatcherClient(dispatcherConn),
 			History:     historypb.NewHistoryServiceClient(historyConn),
-		}, profilePeers, c.argumentPatternBudget())
+		}
+		delegated, err := sessionDelegationExecutors(c.ActionGroups, callerPeers, profilePeers, c.argumentPatternBudget())
 		if err != nil {
 			return err
 		}
 		maps.Copy(byGroup, delegated)
+	}
+	if c.SessionDispatcher != nil {
+		orchestrators, err := orchestrationExecutors(c.ActionGroups, policyClient,
+			orchestrationEnvironment, orchestrationDispatcher, orchestrationHistory,
+			time.Duration(c.DirectWaitSeconds*float64(time.Second)), c.argumentPatternBudget(), callerPeers)
+		if err != nil {
+			return err
+		}
+		maps.Copy(byGroup, orchestrators)
 	}
 	requests := store.New(db)
 	supervisors, err := mcpExecutors(c.ActionGroups, linkages, c.argumentPatternBudget())

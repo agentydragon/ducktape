@@ -15,10 +15,47 @@ Actions are `list_launch_presets`, `launch_sandbox`, `create_session`, `submit_i
 ## The contract
 
 **The Decision is the authority.** Each Action runs after the operator approves the request or an
-`action_auto_approve` rule approves it. The executor uses the Action Service's service identity
-with EnvironmentService, PolicyService, Session Dispatcher and History. During launch it creates
-the worker Identity and grants its requested PolicySets through PolicyService, then creates the
-Sandbox through EnvironmentService.
+`action_auto_approve` rule approves it. With no execution profile configured, the executor keeps the
+existing broker route and uses the Action Service's service identity. An `action_service` profile uses
+that same route. A `caller_identity` profile forwards the authenticated Identity, its UID and typed
+Action request/execution provenance to EnvironmentService, the Session Dispatcher and History; those
+services enforce their normal Identity permissions. This profile is supported for Session creation,
+commands and reads, but not `launch_sandbox`, because PolicyService has no equivalent caller-authenticated
+Identity and Policy grant write path.
+
+`create_session` under `caller_identity` is limited to a Sandbox whose live descriptor names the
+calling Identity as its execution Identity. The Action passes the caller's admitted name and UID to the
+Dispatcher, which verifies the live Sandbox UID, execution Identity and `bind_session` grant again.
+The broker route continues to resolve the Sandbox's execution Identity through PolicyService and can
+create a Session on another Identity when its own broker authorization permits it.
+
+An environment can opt Actions into profile selection through `OrchestrationProps.action_profiles`.
+The profile IDs below must also exist in `ActionsProps.execution_profiles` with the shown modes;
+`launch_sandbox` accepts only an `action_service` profile, while the Session Actions shown accept
+either mode:
+
+```python
+execution_profiles = {
+    "caller": ExecutionProfile(mode="caller_identity", description="Use the submitting Identity."),
+    "broker": ExecutionProfile(mode="action_service", description="Use the Actions service authority."),
+}
+OrchestrationProps(
+    presets=presets,
+    action_profiles={
+        "launch_sandbox": frozenset({"broker"}),
+        "submit_input": frozenset({"caller", "broker"}),
+        "get_session": frozenset({"caller", "broker"}),
+        "list_sessions": frozenset({"caller", "broker"}),
+    },
+)
+```
+
+Once an Action has `allowed_profiles`, the caller must select one; the Action Service does not retain
+an unprofiled option on that same Action. Existing deployments that leave `action_profiles` empty keep
+their current launcher-grant behavior. Launcher grants are stored PolicySet snapshots that create an
+unprofiled auto-approval rule; this profile feature does not rewrite existing grants. Such a rule does
+not match a profile-selected request. Add a matching profile-scoped rule or let the operator approve
+that request.
 
 **Launcher grants.** A launch names what its caller may then do to the new Sandbox without asking
 again: `send_message` to its Session inboxes, and any of this group's Actions that take the Sandbox.
@@ -38,7 +75,10 @@ that UID. Before each command and Session read, the executor rereads the Sandbox
 EnvironmentService and refuses another incarnation. Session creation and commands pass that expected UID to the Dispatcher, which checks
 the current Sandbox UID before accepting them. `get_session`, `read_turns` and `wait_for_turn` answer only
 for a Session that its Dispatcher record or History summary ties to that UID and neither ties to another;
-`list_sessions` finds Sessions by the UID alone, so it still lists them once the Sandbox is deleted.
+`list_sessions` queries retained History rows by the UID alone, so it can still list them once the
+Sandbox is deleted. Each result contains the Session fields in the retained summary that History
+makes visible under the selected profile; caller delegation does not bypass History authorization or
+retention.
 
 **Concrete fields.** A launch names its template, PolicySets, inbox tags and bootstrap, never a
 preset: what the operator approves is what runs. `list_launch_presets` answers with the reviewed

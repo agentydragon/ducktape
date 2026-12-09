@@ -62,8 +62,8 @@ type config struct {
 	// Sessions; both are set exactly when one is configured.
 	SessionDispatcher *peer `mapstructure:"session_dispatcher"`
 	HistoryService    *peer `mapstructure:"history_service"`
-	// SessionDelegationDispatcher is the shared Discovery and Session Dispatcher listener called with forwarded
-	// caller identity; SessionDelegationHistory is the History Service listener with its own audience token.
+	// SessionDelegationDispatcher and SessionDelegationHistory are service-SVID peers that carry a forwarded caller
+	// Identity for session_delegation groups and orchestration caller_identity profiles.
 	SessionDelegationDispatcher *peer `mapstructure:"session_delegation_dispatcher"`
 	SessionDelegationHistory    *peer `mapstructure:"session_delegation_history"`
 	// These peers use the Actions SVID for direct service-profile calls.
@@ -285,13 +285,25 @@ func (c *config) validateExecutionProfilePeers() error {
 	return nil
 }
 
-// validateSessionDelegation requires the delegated Discovery/Dispatcher and History peers exactly when a
-// session_delegation group calls them.
+// validateSessionDelegation requires delegated Dispatcher/Environment and History peers when either executor
+// forwards the authenticated caller Identity to those APIs.
 func (c *config) validateSessionDelegation() error {
 	var delegated bool
 	for _, group := range c.ActionGroups.Groups() {
 		if _, ok := group.Executor.(catalog.SessionDelegationBinding); ok {
 			delegated = true
+			continue
+		}
+		if _, ok := group.Executor.(catalog.OrchestrationBinding); !ok {
+			continue
+		}
+		for _, profileIDs := range group.ActionProfileOverrides {
+			for _, id := range profileIDs {
+				profile, found := c.ActionGroups.Profile(id)
+				if found && profile.Mode == executionprofile.CallerIdentity {
+					delegated = true
+				}
+			}
 		}
 	}
 	for _, called := range []struct {
@@ -300,9 +312,9 @@ func (c *config) validateSessionDelegation() error {
 	}{{"session_delegation_dispatcher", c.SessionDelegationDispatcher}, {"session_delegation_history", c.SessionDelegationHistory}} {
 		switch p := called.peer; {
 		case delegated && p == nil:
-			return fmt.Errorf("%s is required by session_delegation groups", called.key)
+			return fmt.Errorf("%s is required by session_delegation groups or orchestration caller_identity profiles", called.key)
 		case !delegated && p != nil:
-			return fmt.Errorf("%s is set, but no session_delegation group calls it", called.key)
+			return fmt.Errorf("%s is set, but no caller_identity execution profile uses it", called.key)
 		case p != nil:
 			if p.Target == "" || !(p.RequestTimeoutSeconds > 0) || math.IsInf(p.RequestTimeoutSeconds, 0) {
 				return fmt.Errorf("%s requires target and a finite positive request_timeout_s", called.key)

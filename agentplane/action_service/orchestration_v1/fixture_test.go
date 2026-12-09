@@ -109,6 +109,14 @@ func newFixture(t *testing.T) fixture {
 	}
 }
 
+func (f fixture) serviceBackend() backendClients {
+	return backendClients{
+		environment: f.executor.environment,
+		dispatcher:  f.executor.dispatcher,
+		history:     f.executor.history,
+	}
+}
+
 // sandbox reads the record of the fixture's Sandbox name, which must exist.
 func (f fixture) sandbox(t *testing.T, name string) *sandboxapi.Sandbox {
 	t.Helper()

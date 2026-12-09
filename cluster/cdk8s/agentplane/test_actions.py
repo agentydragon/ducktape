@@ -13,6 +13,7 @@ from cdk8s_plus_34 import EnvValue
 from jsonschema import Draft202012Validator
 from more_itertools import one
 
+from agentplane.action_service.catalog import ExecutionProfile
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
@@ -353,6 +354,51 @@ def test_session_delegation_network_caller_requires_the_group() -> None:
     caller = one(actions.session_delegation_callers(env_with_session_delegation))
     assert caller.namespace == env_with_session_delegation.namespace
     assert caller.name == actions.NAME
+
+
+def test_orchestration_caller_profiles_generate_delegated_peers(scratch_app: App) -> None:
+    assert staging.ENV.actions.orchestration_v1 is not None
+    profiles = {
+        "caller": ExecutionProfile(mode="caller_identity", description="Use the submitting Identity."),
+        "broker": ExecutionProfile(mode="action_service", description="Use Action Service authority."),
+    }
+    orchestration = replace(
+        staging.ENV.actions.orchestration_v1,
+        action_profiles={
+            "launch_sandbox": frozenset({"broker"}),
+            "get_session": frozenset({"caller", "broker"}),
+            "list_sessions": frozenset({"caller", "broker"}),
+        },
+    )
+    props = replace(
+        staging.ENV.actions, execution_profiles=profiles, orchestration_v1=orchestration, session_delegation=None
+    )
+    env = replace(staging.ENV, actions=props)
+    chart = Chart(scratch_app, "orchestration-profiles", disable_resource_name_hashes=True)
+    actions.Actions(
+        chart,
+        "actions",
+        env,
+        database_url=EnvValue.from_value("postgres://unused"),
+        history=history_service.service(env.namespace),
+        dispatcher=runner_gateway.sessions_service(env.namespace),
+        environment_service_endpoint=environment_service.environments_service(env.namespace),
+        placement=None,
+        registry_secret_name=None,
+    )
+
+    settings = config_map_yaml(chart.to_json(), f"{actions.NAME}-settings", "settings.yaml")
+    group = settings["action_groups"][actions.ORCHESTRATION_GROUP]
+    assert group["actions"]["launch_sandbox"]["allowed_profiles"] == ["broker"]
+    assert group["actions"]["get_session"]["allowed_profiles"] == ["broker", "caller"]
+    assert group["actions"]["list_sessions"]["allowed_profiles"] == ["broker", "caller"]
+    assert (
+        settings["session_delegation_dispatcher"]["target"] == runner_gateway.sessions_service(env.namespace).authority
+    )
+    assert settings["session_delegation_history"]["target"] == history_service.service(env.namespace).authority
+    assert "session_service_dispatcher" not in settings
+    assert "session_service_history" not in settings
+    assert actions.session_delegation_callers(env)
 
 
 if __name__ == "__main__":

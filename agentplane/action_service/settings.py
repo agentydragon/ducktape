@@ -152,7 +152,10 @@ class Settings(BaseModel):
     )
     session_delegation_dispatcher: ServicePeer | None = Field(
         default=None,
-        description="Delegated Discovery and Session Dispatcher endpoint/audience for session_delegation groups.",
+        description=(
+            "Environment/Session Dispatcher peer carrying forwarded caller Identity for session_delegation groups "
+            "or orchestration caller_identity profiles."
+        ),
     )
     session_service_dispatcher: ServicePeer | None = Field(
         default=None,
@@ -166,7 +169,11 @@ class Settings(BaseModel):
         description="Optional separate Sandbox Controller EnvironmentService endpoint; omission uses the configured Dispatcher peer.",
     )
     session_delegation_history: ServicePeer | None = Field(
-        default=None, description="Delegated History endpoint/audience for session_delegation groups."
+        default=None,
+        description=(
+            "History peer carrying forwarded caller Identity for session_delegation groups or orchestration "
+            "caller_identity profiles."
+        ),
     )
 
     _serialize_namespaces = field_serializer("caller_service_account_namespaces", return_type=list[str])(sorted)
@@ -184,9 +191,31 @@ class Settings(BaseModel):
                         f"action_groups.{group_key}.actions.{action_key}.allowed_profiles names unconfigured "
                         f"profiles: {sorted(unknown)}"
                     )
-                if not isinstance(
-                    group.executor, SessionDelegationExecutorBinding
-                ) or action_key not in _SERVICE_PROFILE_PEERS.get(group_key, {}):
+                if isinstance(group.executor, SessionDelegationExecutorBinding):
+                    supported = action_key in _SERVICE_PROFILE_PEERS.get(group_key, {})
+                elif isinstance(group.executor, OrchestrationExecutorBinding):
+                    caller_identity_actions = {
+                        "create_session",
+                        "submit_input",
+                        "interrupt_turn",
+                        "change_model",
+                        "change_reasoning_effort",
+                        "get_session",
+                        "list_sessions",
+                        "read_turns",
+                        "wait_for_turn",
+                    }
+                    supported = (
+                        group_key == "orchestration_v1"
+                        and action_key != "list_launch_presets"
+                        and all(
+                            profiles[profile_id].mode == "action_service" or action_key in caller_identity_actions
+                            for profile_id in action.allowed_profiles
+                        )
+                    )
+                else:
+                    supported = False
+                if not supported:
                     raise ValueError(
                         f"action_groups.{group_key}.actions.{action_key} does not have a profile-aware executor"
                     )
@@ -197,6 +226,7 @@ class Settings(BaseModel):
         required = {
             peer
             for group_key, group in self.action_groups.items()
+            if isinstance(group.executor, SessionDelegationExecutorBinding)
             for action_key, action in group.actions.items()
             if any(
                 self.execution_profiles[profile_id].mode == "action_service"
@@ -255,10 +285,19 @@ class Settings(BaseModel):
         delegated = any(
             isinstance(group.executor, SessionDelegationExecutorBinding) for group in self.action_groups.values()
         )
+        delegated = delegated or any(
+            isinstance(group.executor, OrchestrationExecutorBinding)
+            and any(
+                self.execution_profiles[profile_id].mode == "caller_identity"
+                for action in group.actions.values()
+                for profile_id in action.allowed_profiles or ()
+            )
+            for group in self.action_groups.values()
+        )
         peers = (self.session_delegation_dispatcher, self.session_delegation_history)
         if (peers[0] is None, peers[1] is None) != (not delegated, not delegated):
             raise ValueError(
                 "configure session_delegation_dispatcher and session_delegation_history exactly when a "
-                "session_delegation group is configured"
+                "session_delegation group or orchestration caller_identity profile is configured"
             )
         return self

@@ -171,6 +171,9 @@ class OrchestrationProps:
     # The group's Actions external Connections also see as MCP tools of their own; None offers none.
     direct_tools: frozenset[Key] | None = None
     hidden_actions: frozenset[Key] | None = None
+    # Profile IDs are the per-Action authority choices. Profile-selected Actions need request_action, which carries
+    # execution_profile_id; direct MCP tools have no profile selector.
+    action_profiles: Mapping[Key, frozenset[Key]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

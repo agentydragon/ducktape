@@ -84,8 +84,9 @@ type PodBinding struct {
 	MaxOutputBytes    int
 }
 
-// OrchestrationBinding launches Session Sandboxes and drives their Sessions in this service, on the Decision of each
-// request.
+// OrchestrationBinding launches Session Sandboxes and drives their Sessions, on the Decision of each request. Its
+// caller_identity profile forwards normal Session operations to the owning APIs; broker-only launch remains a
+// service-authorized operation.
 type OrchestrationBinding struct {
 	// Description is the executor as a caller sees it.
 	Description string

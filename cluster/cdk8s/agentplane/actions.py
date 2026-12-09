@@ -92,8 +92,13 @@ def orchestration_callers(env: Environment) -> dict[ServiceAccountRef, Pods]:
 
 
 def session_delegation_callers(env: Environment) -> dict[ServiceAccountRef, Pods]:
-    """The Action Service's network identity when it uses same-principal Session delegation."""
-    if env.actions.session_delegation is None:
+    """The Action Service's network identity when it forwards caller Identity to Session APIs."""
+    orchestration_caller_profile = env.actions.orchestration_v1 is not None and any(
+        env.actions.execution_profiles[profile].mode == "caller_identity"
+        for profiles in env.actions.orchestration_v1.action_profiles.values()
+        for profile in profiles
+    )
+    if env.actions.session_delegation is None and not orchestration_caller_profile:
         return {}
     return {ServiceAccountRef(namespace=env.namespace, name=NAME): service(env.namespace).pods}
 
@@ -154,17 +159,22 @@ def _orchestration_group(env: Environment, props: OrchestrationProps) -> ActionG
     return ActionGroup(
         title="Orchestration",
         description=(
-            "Launch Session Sandboxes and drive their Sessions. A launch waits for the operator and grants its caller "
-            "what it names on the new Sandbox."
+            "Launch Session Sandboxes and drive their Sessions. A launch creates its acting Identity and grants through "
+            "the Action Service's PolicyService authority; caller_identity profiles are available only for the "
+            "Session operations that their owning services authorize. A launch grants its caller what it names on the "
+            "new Sandbox."
         ),
         executor=OrchestrationExecutorBinding(
             kind="orchestration_v1",
-            description="Run by this service, on each request's Decision, with its own authority.",
+            description="Run under the selected execution profile after each request's Decision.",
             namespace=env.namespace,
             presets=dict(props.presets),
         ),
         direct_tools=props.direct_tools,
         hidden_actions=props.hidden_actions,
+        actions={
+            action: ActionDefinition(allowed_profiles=profiles) for action, profiles in props.action_profiles.items()
+        },
     )
 
 
@@ -227,6 +237,14 @@ class Actions(Construct):
         delegated_dispatcher_peer = None
         delegated_history_peer = None
         groups = dict(props.action_groups)
+        caller_identity_delegation = props.session_delegation is not None or (
+            props.orchestration_v1 is not None
+            and any(
+                props.execution_profiles[profile].mode == "caller_identity"
+                for profiles in props.orchestration_v1.action_profiles.values()
+                for profile in profiles
+            )
+        )
         if props.orchestration_v1 is not None:
             groups[ORCHESTRATION_GROUP] = _orchestration_group(env, props.orchestration_v1)
             dispatcher_peer, history_peer = self._session_peers(_PEER_TIMEOUT_SECONDS)
@@ -236,6 +254,7 @@ class Actions(Construct):
                     props.session_delegation, service_profile=action_service_profile_enabled(env)
                 )
             )
+        if caller_identity_delegation:
             delegated_dispatcher_peer, delegated_history_peer = self._session_peers(_DELEGATED_PEER_TIMEOUT_SECONDS)
         workload = self._add_workload()
         serving_tls = workload_tls.service_certificate(
@@ -270,9 +289,7 @@ class Actions(Construct):
                         EnvironmentServicePeer(
                             target=environment_service_endpoint.authority,
                             request_timeout_s=(
-                                _DELEGATED_PEER_TIMEOUT_SECONDS
-                                if props.session_delegation is not None
-                                else _PEER_TIMEOUT_SECONDS
+                                _DELEGATED_PEER_TIMEOUT_SECONDS if caller_identity_delegation else _PEER_TIMEOUT_SECONDS
                             ),
                             tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=ACTIONS_URI),
                         )

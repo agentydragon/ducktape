@@ -467,6 +467,55 @@ func TestSessionDelegationPeersAreSetExactlyWhenADelegationGroupCallsThem(t *tes
 	}
 }
 
+func TestOrchestrationCallerProfilesRequireOnlyDelegatedPeers(t *testing.T) {
+	const profiles = `execution_profiles:
+  caller:
+    mode: caller_identity
+    description: Use the submitting Identity.
+  broker:
+    mode: action_service
+    description: Use Action Service authority.
+action_groups:
+  orchestration_v1:
+    title: Orchestration
+    description: Launch and drive a Session Sandbox.
+    executor: {kind: orchestration_v1, description: brokered orchestration, namespace: test-agentplane}
+    actions:
+      launch_sandbox: {description: Create a Sandbox, allowed_profiles: [broker]}
+      get_session: {description: Read one Session, allowed_profiles: [caller, broker]}
+      list_sessions: {description: List retained Sessions, allowed_profiles: [caller, broker]}
+`
+	const orchestrationPeers = `session_dispatcher:
+  target: test-dispatcher:8080
+  token_file: /test/dispatcher-token
+  request_timeout_s: 15
+history_service:
+  target: test-history:8080
+  token_file: /test/history-token
+  request_timeout_s: 15
+`
+	const callerPeers = `session_delegation_dispatcher:
+  target: test-dispatcher:8080
+  token_file: /test/delegated-dispatcher-token
+  request_timeout_s: 40
+session_delegation_history:
+  target: test-history:8080
+  token_file: /test/delegated-history-token
+  request_timeout_s: 40
+`
+	c, err := loadTestConfig(t, requiredFile+profiles+orchestrationPeers+callerPeers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, found := c.ActionGroups.Profile("caller"); !found {
+		t.Fatal("caller profile is not in the Action catalog")
+	}
+	if _, err := loadTestConfig(t, requiredFile+profiles+orchestrationPeers); err == nil ||
+		!strings.Contains(err.Error(), "session_delegation_dispatcher is required") {
+		t.Fatalf("load without caller peers = %v, want delegated peer requirement", err)
+	}
+}
+
 func TestEnvironmentServicePeerIsOptionalAndPinsControllerSVID(t *testing.T) {
 	if c, err := loadTestConfig(t, requiredFile); err != nil || c.EnvironmentService != nil {
 		t.Fatalf("omitted environment_service = %+v, error = %v", c.EnvironmentService, err)
