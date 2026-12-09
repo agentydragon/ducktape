@@ -1,0 +1,324 @@
+module
+
+public import EsmSplit.CoreJS.IntrinsicName
+public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp
+
+@[expose] public section
+
+/-! JavaScript values, objects, and property descriptors shared by realm construction and execution. -/
+
+namespace CoreJS
+
+structure Addr where
+  region : Nat
+  index : Nat
+  deriving DecidableEq, Hashable, Repr
+
+inductive ErrorKind where
+  | type
+  | reference
+  | syntax
+  | range
+  | uri
+  deriving DecidableEq, Repr
+
+inductive Val where
+  | undef
+  | null
+  | bool (b : Bool)
+  | num (n : Float)
+  | str (s : JSString)
+  | wellKnownSymbol (sym : WellKnownSymbol)
+  /-- An uninspectable identity reserved by the object allocator. -/
+  | symbol (identity : Addr)
+  /-- The symbol the GlobalSymbolRegistry holds for `key` (ECMA-262 § Symbol.for). The registry is one per agent,
+  shared by every realm and module, and never drops an entry, so the key determines the symbol: `Symbol.for` reads
+  and writes no state, and which unit registered a key first is not observable. -/
+  | registeredSymbol (key : JSString)
+  | obj (a : Addr)
+  | error (kind : ErrorKind) (msg : String)
+  | host (name : String)
+  deriving DecidableEq
+
+inductive PropertyKey where
+  | str (name : String)
+  | wellKnownSymbol (sym : WellKnownSymbol)
+  | symbol (identity : Addr)
+  | registeredSymbol (key : JSString)
+  deriving DecidableEq, Hashable, Repr
+
+instance : Coe String PropertyKey :=
+  ⟨.str⟩
+
+@[simp]
+theorem PropertyKey.str_beq (a b : String) : (PropertyKey.str a == .str b) = (a == b) := by
+  rw [Bool.eq_iff_iff]
+  simp only [beq_iff_eq, PropertyKey.str.injEq]
+
+def PropertyKey.string? : PropertyKey → Option String
+  | .str name => some name
+  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => none
+
+def PropertyKey.symbolValue? : PropertyKey → Option Val
+  | .str _ => none
+  | .wellKnownSymbol sym => some (.wellKnownSymbol sym)
+  | .symbol identity => some (.symbol identity)
+  | .registeredSymbol key => some (.registeredSymbol key)
+
+instance : ToString PropertyKey where
+  toString
+    | .str name => name
+    | .wellKnownSymbol sym => sym.description
+    | .symbol _ => "symbol"
+    | .registeredSymbol key => s!"Symbol.for({key.quote})"
+
+inductive Property where
+  | data (value : Val) (writable enumerable configurable : Bool)
+  | accessor (get set : Val) (enumerable configurable : Bool)
+  /-- A data property whose value is the display name of a module-scope binding, a string the state's
+  presentation gives (`Display.render`). `SetFunctionName` makes one for a function or class named after the
+  binding. The heap keeps the key, so only reading the value consults the presentation. -/
+  | named (key : DisplayKey) (writable enumerable configurable : Bool)
+  deriving DecidableEq
+
+def Property.enumerable : Property → Bool
+  | .data _ _ e _ | .accessor _ _ e _ | .named _ _ e _ => e
+
+def Property.configurable : Property → Bool
+  | .data _ _ _ c | .accessor _ _ _ c | .named _ _ _ c => c
+
+/-- A presentation: the display name of each renamed module-scope binding. Every other binding displays its
+original spelling. A list, so that states stay comparable. -/
+abbrev Display :=
+  List (DisplayKey × String)
+
+def Display.render (d : Display) (key : DisplayKey) : String :=
+  (d.lookup key).getD key.spelling
+
+/-- The `name` property `SetFunctionName` gives. -/
+def DisplayName.property : DisplayName → Property
+  | .binding key => .named key false false true
+  | .fixed text => .data (.str text) false false true
+
+/-- Names to bindings, innermost first, and the receiver and home object for member access. -/
+structure Env where
+  vars : List (Name × Addr)
+  this : Val
+  home : Option Addr := none
+  deriving DecidableEq
+
+/-- The bindings of `names`, receiver and home object: what a closure keeps of its scope. A function
+keeps the bindings its code can mean (`Func.closes`) and no others, so two scopes that give those names the same
+bindings give the same closure. -/
+def Env.capture (env : Env) (names : List Name) : Env where
+  vars := names.eraseDups.filterMap fun x => (env.vars.lookup x).map (x, ·)
+  this := env.this
+  home := env.home
+
+/-- A global environment's declarative bindings and object environment share one heap.
+The supplied object must be an ordinary modeled object with a complete property snapshot.
+`globalThis` can differ from that object (for example, a host global-this proxy). -/
+structure GlobalEnv where
+  declarative : List (Name × Addr)
+  object : Addr
+  globalThis : Val
+
+/-- What a callable object runs. `fields` are the instance fields of a class constructor. -/
+inductive Code where
+  /-- An implicit derived constructor forwards to its current internal prototype. -/
+  | derived
+  /-- An implicit derived constructor with public instance fields initialized on the superclass result. -/
+  | derivedFields (closed : Env) (fields : List (PropertyKey × Expr))
+  /-- Execute the prefix, call super, initialize fields, then run the remaining body. -/
+  |
+  derivedBody (before : List Stmt) (superArgs : SuperCall) (body : Func) (closed : Env)
+    (fields : List (PropertyKey × Expr))
+  | closure (f : Func) (env : Env) (fields : List (PropertyKey × Expr))
+  | host (name : String)
+  /-- Part of the code the world runs with the supplied cells. The constructor capability is
+  independent of changes to the function's public `prototype` property. -/
+  | opaque (code part : Nat) (cells : List (Option Addr)) (constructor : Bool)
+
+inductive PromiseSlot where
+  | pending
+  | fulfilled (value : Val)
+  | rejected (reason : Val)
+  deriving DecidableEq
+
+/-- The keyed collections (ECMA-262 § 24.1–24.4). -/
+inductive CollectionKind where
+  | map
+  | set
+  | weakMap
+  | weakSet
+  deriving DecidableEq, BEq, Repr
+
+namespace CollectionKind
+
+def all : List CollectionKind :=
+  [.map, .set, .weakMap, .weakSet]
+
+/-- The standard global binding that holds the constructor. -/
+def global : CollectionKind → String
+  | .map => "Map"
+  | .set => "Set"
+  | .weakMap => "WeakMap"
+  | .weakSet => "WeakSet"
+
+/-- The host identity of the intrinsic constructor, such as `%WeakMap%`. -/
+def identity (k : CollectionKind) : String :=
+  "%" ++ k.global ++ "%"
+
+def ofIdentity? (name : String) : Option CollectionKind :=
+  all.find? (·.identity == name)
+
+theorem ofIdentity?_identity (k : CollectionKind) : ofIdentity? k.identity = some k := by
+  cases k <;> decide
+
+end CollectionKind
+
+/-- A primitive value: what the program and the host hand each other. -/
+inductive Primitive where
+  | undef
+  | null
+  | bool (b : Bool)
+  | num (n : Float)
+  | str (s : JSString)
+  deriving DecidableEq
+
+inductive IntegerViewKind where
+  | uint8 | uint16 | int32 | uint32
+  deriving DecidableEq, BEq, Repr
+
+def IntegerViewKind.all : List IntegerViewKind := [.uint8, .uint16, .int32, .uint32]
+
+def IntegerViewKind.name : IntegerViewKind → String
+  | .uint8 => "Uint8Array"
+  | .uint16 => "Uint16Array"
+  | .int32 => "Int32Array"
+  | .uint32 => "Uint32Array"
+
+def IntegerViewKind.ofName? (name : String) : Option IntegerViewKind :=
+  all.find? (·.name == name)
+
+def IntegerViewKind.width : IntegerViewKind → Nat
+  | .uint8 => 1
+  | .uint16 => 2
+  | .int32 | .uint32 => 4
+
+/-- Integer storage stays in the world. The heap object owns its ordinary
+properties and prototype independently of this backing store. -/
+structure IntegerView where
+  backing : String
+  length : Nat
+  kind : IntegerViewKind
+  deriving DecidableEq, Repr
+
+structure ProxySlots where
+  target : Addr
+  handler : Addr
+  callable : Bool
+  deriving DecidableEq
+
+structure MapValueCursor where
+  source : Option Addr
+  index : Nat := 0
+  deriving DecidableEq
+
+structure Obj where
+  proto : Option Addr
+  props : List (PropertyKey × Property)
+  code : Option Code := none
+  /-- An array with its indexed properties and length stored in `props`. -/
+  array : Bool := false
+  integerView : Option IntegerView := none
+  regexp : Option RegExpData := none
+  frozen : Bool := false
+  /-- Internal Promise state, independent of ordinary properties. -/
+  promise : Option PromiseSlot := none
+  /-- Present only on Sets. These entries contain no references to the heap. -/
+  setData : Option (List Primitive) := none
+  /-- Present on Maps with represented primitive keys and modeled values. -/
+  mapData : Option (List (Primitive × Val)) := none
+  mapValueCursor : Option MapValueCursor := none
+  /-- Once enumerated, record changes to the prototype, own keys or their enumerability. -/
+  forInRevision : Option Nat := none
+  /-- Revisions attached to a private `for-in` key table, in prototype-chain order. -/
+  forInSnapshot : List Nat := []
+  proxy : Option ProxySlots := none
+
+def Obj.propertySnapshot (o : Obj) : Option ProxySlots × List (PropertyKey × Property) :=
+  (o.proxy, o.props)
+
+def Obj.forInShape (o : Obj) : List (PropertyKey × Bool) :=
+  o.props.map fun (key, property) => (key, property.enumerable)
+
+def Obj.withWrite (f : Obj → Obj) (old : Obj) : Obj :=
+  let next := f old
+  match old.forInRevision with
+  | none => next
+  | some revision =>
+    let changed := old.proto != next.proto || old.forInShape != next.forInShape
+    { next with forInRevision := some (if changed then revision + 1 else revision) }
+
+@[simp] theorem Obj.withWrite_proto (f : Obj → Obj) (o : Obj) : (o.withWrite f).proto = (f o).proto := by
+  unfold Obj.withWrite
+  split <;> rfl
+
+@[simp] theorem Obj.withWrite_props (f : Obj → Obj) (o : Obj) : (o.withWrite f).props = (f o).props := by
+  unfold Obj.withWrite
+  split <;> rfl
+
+@[simp] theorem Obj.withWrite_array (f : Obj → Obj) (o : Obj) : (o.withWrite f).array = (f o).array := by
+  unfold Obj.withWrite
+  split <;> rfl
+
+@[simp] theorem Obj.withWrite_frozen (f : Obj → Obj) (o : Obj) : (o.withWrite f).frozen = (f o).frozen := by
+  unfold Obj.withWrite
+  split <;> rfl
+
+@[simp] theorem Obj.withWrite_integerView (f : Obj → Obj) (o : Obj) :
+    (o.withWrite f).integerView = (f o).integerView := by
+  unfold Obj.withWrite
+  split <;> rfl
+
+@[simp] theorem Obj.withWrite_proxy (f : Obj → Obj) (o : Obj) :
+    (o.withWrite f).proxy = (f o).proxy := by
+  unfold Obj.withWrite
+  split <;> rfl
+
+/-- A binding: `value` is `none` until it is initialized (the temporal dead zone). -/
+structure Binding where
+  value : Option Val
+  mutable : Bool
+  deriving DecidableEq
+
+def Primitive.val : Primitive → Val
+  | .undef => .undef
+  | .null => .null
+  | .bool b => .bool b
+  | .num n => .num n
+  | .str s => .str s
+
+def Val.primitive? : Val → Option Primitive
+  | .undef => some .undef
+  | .null => some .null
+  | .bool b => some (.bool b)
+  | .num n => some (.num n)
+  | .str s => some (.str s)
+  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ | .obj _ | .error .. | .host _ => none
+
+def hostMembers (owner : String) (names : List String) : List (PropertyKey × Property) :=
+  names.map fun k => (.str k, .data (.host (IntrinsicName.prototypeMethod owner k)) true false true)
+
+/-- A writable, non-enumerable, configurable property initialized with this intrinsic identity,
+for example [Array.prototype.constructor](https://tc39.es/ecma262/#sec-array.prototype.constructor). -/
+def intrinsicLink (key : String) (identity : IntrinsicIdentity) : PropertyKey × Property :=
+  (.str key, .data (.host identity.handle) true false true)
+
+def stringTag (name : String) : PropertyKey × Property :=
+  (.wellKnownSymbol .toStringTag, .data (.str name) false false true)
+
+end CoreJS
+
+end

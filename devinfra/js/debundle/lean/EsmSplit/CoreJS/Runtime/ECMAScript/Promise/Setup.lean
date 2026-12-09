@@ -41,13 +41,13 @@ def propertyKey (name : String) : WVal := .prim (.str name)
 def start (name : String) (receiver : WVal) (args : List WVal) (construct : Bool) (s : State) : Option Next :=
   let arg := args.headD (.prim .undef)
   match name, receiver, construct with
-  | IntrinsicName.promise, _, false => some (.throw (.error .type "Promise constructor cannot be invoked without new"), none, s)
-  | IntrinsicName.promise, .host IntrinsicName.promise, true => some (.prim .valueTypeof [arg], some (.promiseType arg), s)
-  | IntrinsicName.promiseResolve, .host IntrinsicName.promise, false => some (.prim .allocatePromise [], some (.promiseStatic arg false), s)
-  | IntrinsicName.promiseReject, .host IntrinsicName.promise, false => some (.prim .allocatePromise [], some (.promiseStatic arg true), s)
-  | IntrinsicName.promisePrototypeThen, _, false =>
+  | Promise.identity, _, false => some (.throw (.error .type "Promise constructor cannot be invoked without new"), none, s)
+  | Promise.identity, .host Promise.identity, true => some (.prim .valueTypeof [arg], some (.promiseType arg), s)
+  | Promise.resolve, .host Promise.identity, false => some (.prim .allocatePromise [], some (.promiseStatic arg false), s)
+  | Promise.reject, .host Promise.identity, false => some (.prim .allocatePromise [], some (.promiseStatic arg true), s)
+  | Promise.prototypeThen, _, false =>
     some (.prim .isPromise [receiver], some (.promiseThenBrand receiver arg (args[1]?.getD (.prim .undef))), s)
-  | IntrinsicName.promisePrototypeCatch, _, false =>
+  | Promise.prototypeCatch, _, false =>
     some (.get receiver (propertyKey "then"), some (.promiseCatch receiver arg), s)
   | _, _, false => do
     let (promise, reject) ← s.resolvers.lookup name
@@ -75,7 +75,7 @@ def resume (pending : Pending) (v : WVal) (s : State) : Next :=
     -- SpeciesConstructor is restricted to the standard Promise constructor
     -- with its initial species, or the undefined constructor fallback.
     match v with
-    | .prim .undef | .host IntrinsicName.promise =>
+    | .prim .undef | .host Promise.identity =>
       (.prim .allocatePromise [], some (.promiseReaction receiver fulfill reject), s)
     | _ => (.unknown "Promise.then requires the intrinsic species", none, s)
   | .promiseReaction receiver fulfill reject =>
