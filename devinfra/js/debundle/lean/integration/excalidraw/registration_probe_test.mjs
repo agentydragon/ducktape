@@ -69,9 +69,10 @@ const entriesSource =
   const retained = {};
   const object = { [Symbol.iterator]: 0, get first() { delete this.removed; return retained; }, removed: 1 };
   object[2] = 2;
+  if (!object.hasOwnProperty("first") || !object.hasOwnProperty("removed") || object.hasOwnProperty("hasOwnProperty")) throw 1;
   const entries = Object.entries(object);
-  if (entries.length !== 2 || entries[0][0] !== "2" || entries[0][1] !== 2) throw 1;
-  if (entries[1][0] !== "first" || entries[1][1] !== retained) throw 2;
+  if (entries.length !== 2 || entries[0][0] !== "2" || entries[0][1] !== 2) throw 2;
+  if (entries[1][0] !== "first" || entries[1][1] !== retained || object.hasOwnProperty("removed")) throw 3;
 })();
 `;
 native(entriesSource);
