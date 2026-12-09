@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Runtime.Web.BrowserGlobals
+public import EsmSplit.CoreJS.Runtime.Web.Window.BrowserGlobals
 public import EsmSplit.CoreJS.Value
 public import Lean.Data.Json
 

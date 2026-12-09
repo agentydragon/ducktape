@@ -939,7 +939,7 @@ lean_library(
 
 lean_library(
     name = "corejs_window_premises",
-    srcs = ["EsmSplit/CoreJS/Runtime/Web/WindowPremises.lean"],
+    srcs = ["EsmSplit/CoreJS/Runtime/Web/Window/Premises.lean"],
     module_system = True,
     deps = [":corejs_ecmascript_premises"],
 )
@@ -2052,7 +2052,7 @@ lean_binary(
 
 lean_library(
     name = "corejs_browser_globals",
-    srcs = ["EsmSplit/CoreJS/Runtime/Web/BrowserGlobals.lean"],
+    srcs = ["EsmSplit/CoreJS/Runtime/Web/Window/BrowserGlobals.lean"],
     module_system = True,
 )
 
