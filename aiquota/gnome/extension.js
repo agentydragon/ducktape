@@ -197,7 +197,7 @@ function formatBurnSummary(burn) {
     const scope = burn.applies_to ? ` · ${burn.applies_to}` : "";
     return `🔥 ${formatMultiplier(burn.multiplier)} burn until ${formatClock(changesAt)} (${until})${scope}`;
   }
-  return `${formatMultiplier(burn.multiplier)} burn — next ${formatMultiplier(burn.peak_multiplier)} in ${until}`;
+  return `${formatMultiplier(burn.multiplier)} burn · next ${formatMultiplier(burn.peak_multiplier)} in ${until}`;
 }
 
 function formatPeakSchedule(burn) {
@@ -1170,7 +1170,7 @@ const QuotaIndicator = GObject.registerClass(
       if (includeGroup && group?.name) parts.push(group.name);
       const balance = group && headerBalance(group);
       if (balance && inlineBalance) parts.push(`${balance.label ? `${balance.label}: ` : ""}${balance.value}`);
-      item.label.set_text(parts.join(" — "));
+      item.label.set_text(parts.join(" · "));
     }
 
     _renderBalanceRow(item, group, hasHeader) {

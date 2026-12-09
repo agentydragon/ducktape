@@ -244,7 +244,7 @@ def test_live_shaped_multiple_accounts(session: GnomeSession, capture_menu: Gnom
     assert len(pro.windows) == len(maximum.windows) == 1
     assert "35%" in pro.windows[0]
     assert "80%" in maximum.windows[0]
-    assert "1,235 credits" in maximum.header
+    assert maximum.header == "Codex · Example Max · promax · 1,235 credits"
     assert json.loads(string_reply(session.call("GetPanelProviders"))) == [
         "claude:example-claude",
         "codex:example-pro",
@@ -295,7 +295,7 @@ def test_zero_resets_move_into_details_when_a_different_window_passes_reset(sess
 def test_claude_prepaid_balance(session: GnomeSession) -> None:
     _reload_fixture(session, "claude_prepaid_balance")
     popup = _ProviderPopup(session, "claude")
-    assert popup.header == "Claude — Balance: $123"
+    assert popup.header == "Claude · Balance: $123"
     assert "Claude prepaid credits" in popup.details
     assert not popup.balance
 
@@ -341,7 +341,7 @@ def test_claude_reset_grants(session: GnomeSession) -> None:
 def test_claude_prepaid_balance_unavailable(session: GnomeSession) -> None:
     _reload_fixture(session, "claude_prepaid_balance_unavailable")
     popup = _ProviderPopup(session, "claude")
-    assert popup.header == "Claude — Balance: unavailable"
+    assert popup.header == "Claude · Balance: unavailable"
     assert not popup.balance
 
 
@@ -456,7 +456,7 @@ def test_openai_platform_credits(session: GnomeSession) -> None:
     _reload_fixture(session, "openai_platform_credits")
     popup = _ProviderPopup(session, "openai_platform")
     grants = popup.grants
-    assert popup.header == "OpenAI API — Balance: $126"
+    assert popup.header == "OpenAI API · Balance: $126"
     assert not popup.balance
     assert "Grant: $100 left" in grants
     assert "Grant: $26 left" in grants
@@ -560,6 +560,7 @@ def test_binding_summary(session: GnomeSession) -> None:
     assert any(re.search(r"↻ .*\s+with ~50% unused", row) for row in _ProviderPopup(session, "claude").windows)
     assert _ProviderPopup(session, "codex").panel == "+18"
     assert _ProviderPopup(session, "zai").panel == "-15"
+    assert "1x burn · next 3x" in _ProviderPopup(session, "zai").burn
     assert "Forecasts use average usage since the window started." in _ProviderPopup(session, "claude").details
 
 
@@ -637,7 +638,7 @@ def test_paid_credits(session: GnomeSession) -> None:
     codex = _ProviderPopup(session, "codex")
     windows = codex.windows
     assert len(windows) == 2
-    assert "Codex — 2,746 credits" in codex.header
+    assert "Codex · 2,746 credits" in codex.header
     assert "Banked resets: 0" in codex.reset
     assert "Included quota exhausted" not in codex.status
     assert "paid credits available" not in codex.status
@@ -668,8 +669,8 @@ def test_observed_account_2026_11_04(session: GnomeSession, capture_menu: GnomeM
     openai = _ProviderPopup(session, "openai_platform")
     assert len(claude.windows) == 1
     assert len(codex.windows) == 1
-    assert "Claude — Balance:" in claude.header
-    assert "Codex — 45,191 credits" in codex.header
+    assert "Claude · Balance:" in claude.header
+    assert "Codex · 45,191 credits" in codex.header
     assert not claude.balance
     assert not codex.balance
     assert json.loads(string_reply(session.call("GetPanelProviders"))) == ["claude", "codex"]

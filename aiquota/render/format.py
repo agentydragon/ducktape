@@ -253,9 +253,9 @@ def format_burn(burn: BurnStatus, now: datetime, tz: tzinfo | None = None) -> st
     until = format_duration((burn.changes_at - now).total_seconds())
     if burn.in_peak:
         clock = format_local_clock(burn.changes_at, tz)
-        return f"🔥 {format_multiplier(burn.multiplier)} burn until {clock} ({until}) — {burn.applies_to}"
+        return f"🔥 {format_multiplier(burn.multiplier)} burn until {clock} ({until}) · {burn.applies_to}"
     return (
-        f"{format_multiplier(burn.multiplier)} burn — next {format_multiplier(burn.peak_multiplier)} window in {until}"
+        f"{format_multiplier(burn.multiplier)} burn · next {format_multiplier(burn.peak_multiplier)} window in {until}"
     )
 
 
