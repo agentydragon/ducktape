@@ -137,6 +137,17 @@ assert.equal(JSON.parse(sequenced.stdout).ending, "normal", sequenced.stdout);
 const sparseReverse = run(body("", "") + "const values = [1, , , 4]; values.reverse();");
 assert.equal(sparseReverse.status, 0, sparseReverse.stderr);
 assert.equal(JSON.parse(sparseReverse.stdout).ending, "Array.reverse requires present paired indices");
+
+const featureChecks =
+  body("", "") +
+  `
+if (typeof atob !== "function" || typeof btoa !== "function" || typeof WebSocket !== "function") throw 1;
+if (!window.atob || !window.btoa || !window.WebSocket) throw 2;
+if (window.atob !== atob || window.btoa !== btoa || window.WebSocket !== WebSocket) throw 3;
+`;
+const features = run(featureChecks);
+assert.equal(features.status, 0, features.stderr);
+assert.equal(JSON.parse(features.stdout).ending, "normal", features.stdout);
 // The page's feature guard selects the registry; a symbol key and its spelling
 // address separate properties. Exercise both the global and the read binding.
 const symbols =

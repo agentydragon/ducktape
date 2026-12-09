@@ -6,19 +6,23 @@ public import EsmSplit.CoreJS.ECMAScriptPremises
 
 namespace CoreJS.HostPremises
 
+/-- Window functions whose availability and identity are observed at startup. -/
+def windowFeatureFunctions : List String := ["atob", "btoa", "WebSocket"]
+
 /-- Selected Web APIs in a Window deployment. Optional capabilities such as
 Worker and clipboard availability still require separate deployment evidence. -/
 def windowStartup : HostPremises := Id.run do
   let functions := ["reportError", "setTimeout", "clearTimeout", "queueMicrotask", "MessageChannel",
-    "AbortController", "requestAnimationFrame", "HTMLCanvasElement"]
+    "AbortController", "requestAnimationFrame", "HTMLCanvasElement"] ++ windowFeatureFunctions
   let objects := ["document", "location", "navigator", "performance"]
   let aliases := HostProfile.aliases.map fun n => (n, "window")
   let globals := aliases ++ sameNames (objects ++ functions) ++ [("DOMException", "%DOMException%")]
   let windowMembers := aliases ++ sameNames ["document", "location", "navigator", "queueMicrotask",
-    "AbortController", "requestAnimationFrame"] ++ [("DOMException", "%DOMException%")] ++
+    "AbortController", "requestAnimationFrame"] ++ sameNames windowFeatureFunctions ++ [("DOMException", "%DOMException%")] ++
       ecmascriptBindings.filter (fun (name, _) => ["Object", "Error", "Promise"].contains name)
   let typed := fun (t : TypeofTag) (names : List String) => names.map fun n => (n,t.text)
   return {
+    typeofBindings := typed .function windowFeatureFunctions
     typeofIdentities := typed .object ("window" :: objects) ++ typed .function (functions ++ ["%DOMException%",
       "Performance.prototype.now", "get DOMException.prototype.code", "get DOMException.prototype.name",
       "get DOMException.prototype.message"])
