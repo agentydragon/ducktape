@@ -1144,7 +1144,7 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
       if let .identifier id := argument then
         if id.binding == some .global then
           let name ← liftStringError (ESTreeName.identifier id)
-          if profile.observesAmbient name || (profile.bindingType name).isSome then
+          if profile.observesGlobalTypeof name then
             return .prim (.globalTypeof name) []
     return .unary op (← lower argument)
   | .binary op leftExpr rightExpr =>

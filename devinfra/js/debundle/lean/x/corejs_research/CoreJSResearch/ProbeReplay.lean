@@ -1,7 +1,7 @@
 import EsmSplit.CoreJS.ClassParents
 import EsmSplit.CoreJS.Fragment
 import EsmSplit.CoreJS.Frame
-import EsmSplit.CoreJS.HostProfile
+import EsmSplit.CoreJS.HostPremises
 import EsmSplit.CoreJS.LinkWorld
 
 /-!

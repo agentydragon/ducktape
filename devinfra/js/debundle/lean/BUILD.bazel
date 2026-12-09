@@ -940,7 +940,10 @@ lean_library(
     name = "corejs_stable_intrinsic",
     srcs = ["EsmSplit/CoreJS/StableIntrinsic.lean"],
     module_system = True,
-    deps = [":corejs_stable_intrinsic_descriptor"],
+    deps = [
+        ":corejs_host_premises",
+        ":corejs_stable_intrinsic_descriptor",
+    ],
 )
 
 lean_library(
@@ -955,7 +958,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Premises.lean"],
     module_system = True,
     deps = [
-        ":corejs_host_profile",
+        ":corejs_host_premises",
         ":corejs_runtime_ecmascript_array_prototype",
         ":corejs_runtime_ecmascript_collections",
         ":corejs_runtime_ecmascript_error",
@@ -963,6 +966,7 @@ lean_library(
         ":corejs_runtime_ecmascript_object_prototype",
         ":corejs_runtime_ecmascript_promise_intrinsics",
         ":corejs_runtime_ecmascript_typed_array_prototypes",
+        ":corejs_runtime_operators",
     ],
 )
 
@@ -970,14 +974,22 @@ lean_library(
     name = "corejs_runtime_web_window_premises",
     srcs = ["EsmSplit/CoreJS/Runtime/Web/Window/Premises.lean"],
     module_system = True,
-    deps = [":corejs_runtime_ecmascript_premises"],
+    deps = [
+        ":corejs_runtime_ecmascript_premises",
+        ":corejs_runtime_web_dom_exception",
+        ":corejs_runtime_web_mutation_observer",
+        ":corejs_runtime_web_window_globals",
+    ],
 )
 
 lean_library(
     name = "corejs_runtime_web_window_storage",
     srcs = ["EsmSplit/CoreJS/Runtime/Web/Window/Storage.lean"],
     module_system = True,
-    deps = [":corejs_host_profile"],
+    deps = [
+        ":corejs_host_premises",
+        ":corejs_runtime",
+    ],
 )
 
 executable_test(
@@ -2570,7 +2582,7 @@ lean_library(
     name = "corejs_runtime_web_mutation_observer",
     srcs = ["EsmSplit/CoreJS/Runtime/Web/MutationObserver.lean"],
     module_system = True,
-    deps = [":corejs_runtime"],
+    deps = [":corejs_world"],
 )
 
 lean_library(
@@ -2578,6 +2590,13 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Runtime/Web/TextNodes.lean"],
     module_system = True,
     deps = [":corejs_runtime"],
+)
+
+lean_library(
+    name = "corejs_host_premises",
+    srcs = ["EsmSplit/CoreJS/HostPremises.lean"],
+    module_system = True,
+    deps = [":corejs_world"],
 )
 
 lean_library(

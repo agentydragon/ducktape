@@ -11,12 +11,16 @@ private def require (condition : Bool) (message : String) : IO Unit :=
     throw (IO.userError message)
 
 def main : IO Unit := do
-  for name in HostProfile.aliases ++ BrowserGlobals.functions ++ BrowserGlobals.objects do
+  for name in BrowserGlobals.aliases ++ BrowserGlobals.functions ++ BrowserGlobals.objects do
     require (HostProfile.browserPage.readsBinding name)
       s!"browser-page stopped lowering the catalog binding {name} as a world read"
+    require (HostProfile.browserPage.observesGlobalTypeof name)
+      s!"browser-page stopped lowering typeof {name} as a world observation"
   for name in BrowserGlobals.shims do
     require (!HostProfile.browserPage.readsBinding name)
       s!"browser-page started lowering the opaque shim {name} as a world read"
+    require (HostProfile.browserPage.observesGlobalTypeof name)
+      s!"browser-page stopped lowering typeof {name} as a world observation"
   require (HostProfile.browserPage.readsBinding "Object") "Object must remain a browser world read"
   require (HostProfile.browserPage.readsBinding "Math") "Math must remain a browser world read"
   require (HostProfile.browserPage.readsBinding "Array") "Array must remain a browser world read"

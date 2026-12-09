@@ -120,7 +120,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_class_parents",
         "//devinfra/js/debundle/lean:corejs_fragment",
         "//devinfra/js/debundle/lean:corejs_frame",
-        "//devinfra/js/debundle/lean:corejs_host_profile",
+        "//devinfra/js/debundle/lean:corejs_host_premises",
         "//devinfra/js/debundle/lean:corejs_link_world",
     ],
 )
