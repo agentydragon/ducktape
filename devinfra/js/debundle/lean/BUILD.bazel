@@ -2216,7 +2216,10 @@ lean_library(
     name = "corejs_runtime_ecmascript_promise_setup",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Promise/Setup.lean"],
     module_system = True,
-    deps = [":corejs_value"],
+    deps = [
+        ":corejs_runtime_ecmascript_promise",
+        ":corejs_world",
+    ],
 )
 
 lean_library(
