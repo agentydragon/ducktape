@@ -368,6 +368,8 @@ inductive Request where
   | has (k o : WVal)
   /-- The names of the own properties of an object, in order. -/
   | keys (o : WVal)
+  /-- The string own keys of an object in enumeration order, ignoring symbol keys. -/
+  | stringKeys (o : WVal)
   /-- Read a dense array of own numeric data through its intrinsic array iterator. -/
   | numericArray (o : WVal)
   /-- Read the primitive Set's current entry at an insertion-order index.

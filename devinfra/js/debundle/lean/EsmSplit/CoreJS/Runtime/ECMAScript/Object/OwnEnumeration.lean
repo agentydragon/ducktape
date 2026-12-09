@@ -4,15 +4,16 @@ public import EsmSplit.CoreJS.Value
 
 @[expose] public section
 
-/-! Object.keys and Object.values on a modeled object. The own-key request
-captures the ordering once. Each descriptor is read when its key is reached
-because a getter can delete or hide later properties. -/
+/-! Object.keys, Object.values, and Object.entries on a modeled object. The
+own-key request captures the string key ordering once. Each descriptor is read
+when its key is reached because a getter can delete or hide later properties. -/
 
 namespace CoreJS.OwnEnumeration
 
 inductive Kind where
   | keys
   | values
+  | entries
 
 structure Enumeration where
   object : WVal
@@ -25,6 +26,8 @@ inductive Pending where
   | descriptor (enumeration : Enumeration) (key : String)
   | enumerable (enumeration : Enumeration) (key : String)
   | value (enumeration : Enumeration)
+  | entryValue (enumeration : Enumeration) (key : String)
+  | pair (enumeration : Enumeration)
   | array
 
 abbrev Next := Request × Option Pending
@@ -33,7 +36,7 @@ abbrev Next := Request × Option Pending
 opaque receivers, and other argument lists before making a request. -/
 def start (kind : Kind) (args : List WVal) : Option Next := do
   let [object@(.handle _)] := args | none
-  return (.keys object, some (.snapshot object kind))
+  return (.stringKeys object, some (.snapshot object kind))
 
 def propertyName (key : String) : WVal := .prim (.str key)
 
@@ -57,8 +60,12 @@ def resume (pending : Pending) (reply : Told) : Next :=
     match e.kind with
     | .keys => advance {e with reversed := propertyName key :: e.reversed}
     | .values => (.get e.object (propertyName key), some (.value e))
+    | .entries => (.get e.object (propertyName key), some (.entryValue e key))
   | .enumerable .., .value _ => (.unknown "invalid enumerable flag", none)
   | .value e, .value value => advance {e with reversed := value :: e.reversed}
+  | .entryValue e key, .value value =>
+    (.prim (.sparseArray []) [propertyName key, value], some (.pair e))
+  | .pair e, .value pair@(.handle _) => advance {e with reversed := pair :: e.reversed}
   | .array, .value result@(.handle _) => (.done result, none)
   | _, _ => (.unknown "unexpected own enumeration observation", none)
 

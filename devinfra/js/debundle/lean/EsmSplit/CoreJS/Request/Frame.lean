@@ -521,7 +521,7 @@ theorem reachFrame_ownKeys {r R cells A} (away : Away r R A) (v : Val) (hv : Saf
 
 /-- The currently proved request family: binding reads and writes, initialization, and own-key enumeration. -/
 def Request.bindingOrKeys : Request → Bool
-  | .readVar _ | .writeVar _ _ | .initVar _ _ | .keys _ => true
+  | .readVar _ | .writeVar _ _ | .initVar _ _ | .keys _ | .stringKeys _ => true
   | _ => false
 
 /-- Actual non-callback requests frame the protected region and retain the capability invariant on every outcome. -/
@@ -548,6 +548,10 @@ theorem perform_bindingOrKeys {r R cells A} (away : Away r R A) (call : Call W)
         (reachFrame_fromW r R cells A w).bind fun v hv =>
           (reachFrame_setCell away a ha v hv).bind fun _ _ =>
             reachFrame_pure r R cells A (Told.value (.prim .undef)) trivial
+  case stringKeys w =>
+    exact (reachFrame_fromW r R cells A w).bind fun v hv =>
+      (reachFrame_ownKeys away v hv).bind fun ks _ =>
+        reachFrame_pure r R cells A (Told.keys (ks.filterMap PropertyKey.string?)) trivial
   case keys w =>
     apply (reachFrame_fromW r R cells A w).bind
     intro v hv

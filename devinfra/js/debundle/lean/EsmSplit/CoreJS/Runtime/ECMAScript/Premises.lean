@@ -37,7 +37,7 @@ def ecmascript : HostPremises := Id.run do
     refs := bindings ecmascriptBindings ++ intrinsicMethods "Symbol" ["for"] ++
       intrinsicMethods "Object" ["assign", "create", "defineProperties", "defineProperty", "is", "getOwnPropertyDescriptor",
         "getOwnPropertyDescriptors", "getOwnPropertyNames", "getOwnPropertySymbols", "getPrototypeOf",
-        "keys", "setPrototypeOf", "values", "prototype"] ++
+        "entries", "keys", "setPrototypeOf", "values", "prototype"] ++
       intrinsicMethods "Array" ["isArray", "prototype"] ++
       intrinsicMethods "Error" ["prototype"] ++
       methods "Symbol" ["replace", "split", "isConcatSpreadable"] ++ methods "Date" ["now"] ++
