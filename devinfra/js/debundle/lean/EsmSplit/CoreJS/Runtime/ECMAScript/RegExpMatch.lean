@@ -29,19 +29,19 @@ any capture. An absent outer result means the pattern is outside the fragment. -
 private def runPattern (source : String) (input : JSString) :
     Option (Option (Nat × List JSString)) := do
   if source == "\\s|\\/" then
-    let matches := fun unit : UInt16 => unit.toNat == 47 || Num.isSpace (Char.ofNat unit.toNat)
-    return (input.units.zipIdx.find? (fun (unit, _) => matches unit)).map fun (unit, index) =>
+    let characterMatches := fun unit : UInt16 => unit.toNat == 47 || Num.isSpace (Char.ofNat unit.toNat)
+    return (input.units.zipIdx.find? (fun (unit, _) => characterMatches unit)).map fun (unit, index) =>
       (index, [JSString.ofUnits [unit]])
   let name ← source.dropSuffix? "=([^;]+)"
   let name := name.toString
   guard (!name.isEmpty && name.toList.all fun char => char.toNat < 128 && (char.isAlphanum || char == '_'))
-  let prefix := (JSString.text (name ++ "=")).units
+  let literalPrefix := (JSString.text (name ++ "=")).units
   return (List.range input.units.length).findSome? fun index => do
     let rest := input.units.drop index
-    guard (prefix.isPrefixOf rest)
-    let captured := (rest.drop prefix.length).takeWhile (· != 59)
+    guard (literalPrefix.isPrefixOf rest)
+    let captured := (rest.drop literalPrefix.length).takeWhile (· != 59)
     guard (!captured.isEmpty)
-    return (index, [JSString.ofUnits (prefix ++ captured), JSString.ofUnits captured])
+    return (index, [JSString.ofUnits (literalPrefix ++ captured), JSString.ofUnits captured])
 
 private def readFlags (pattern : WVal) (input : JSString) (source : String) : List Char → Next
   | flag :: rest => (.prim (.regExpGet (.flag flag)) [pattern], some (.flag pattern input source rest))
