@@ -20,14 +20,17 @@ const node = [
   ...observe(RegExp(source, "g")),
   ...observe(new RegExp("[a-z]", "g")),
   ...observe(RegExp("^[A-Z][a-z]*$")),
+  ...observe(new RegExp("^(?:" + "cat|dog" + ")$", "i")),
 ];
 const model = execFileSync(process.env.REGEXP_CONSTRUCTOR_TEST, { encoding: "utf8" }).trimEnd().split("\n");
 assert.deepEqual(model.slice(0, node.length), node);
-assert.deepEqual(model.slice(node.length), ["unknown", "unknown", "unknown"]);
+assert.deepEqual(model.slice(node.length), ["unknown", "unknown", "unknown", "unknown", "unknown"]);
 
 assert.throws(() => RegExp(String.raw`[\u036f-\u0300]`, "g"), SyntaxError);
 assert.throws(() => new RegExp(String.raw`[\u0300-\u036f`, "g"), SyntaxError);
+assert.throws(() => new RegExp("(?:cat|dog", "i"), SyntaxError);
 assert.doesNotThrow(() => new RegExp("[a-z]", "gi"));
+assert.equal(new RegExp("a/b", "i").source, String.raw`a\/b`);
 
 // The editor's bidi check stops at the first excluded unit. That unit can
 // itself satisfy the required class when the two ranges overlap.

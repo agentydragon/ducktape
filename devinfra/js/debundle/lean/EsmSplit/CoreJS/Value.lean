@@ -1333,8 +1333,8 @@ def constructArray (args : List Val) : M W Val :=
     else
       throwErr .range "invalid array length"
 
-/-- Validate the source and flags before allocating the instance. This supports the
-flagless anchored classes used by the model and source-safe BMP classes with `g`. -/
+/-- Validate the source and flags before allocating the instance. Restrict the
+constructor to patterns whose stored spelling is already their observable source. -/
 def regexpConstructorData (args : List Val) : Except String RegExpData := do
   let (input, flags) ← match args with
     | [.str input] => pure (input, "")
@@ -1343,11 +1343,8 @@ def regexpConstructorData (args : List Val) : Except String RegExpData := do
       pure (input, flags)
     | _ => throw "RegExp constructor requires a primitive source string and optional flags string"
   let some source := input.toString? | throw "ill-formed RegExp source"
-  let supported ← match flags with
-    | "" => pure ((AnchoredClassPattern.parse source).isSome || isAnchoredClassSequence source)
-    | "g" => pure (isSourceSafeBMPClass source)
-    | _ => throw "unsupported RegExp constructor flags"
-  unless supported do throw "unsupported or invalid RegExp constructor pattern"
+  unless flags.isEmpty || flags == "g" || flags == "i" do throw "unsupported RegExp constructor flags"
+  unless validConstructedSource source flags do throw "unsupported or invalid RegExp constructor pattern"
   return ⟨source, flags⟩
 
 /-- Allocate a RegExp only after its supported constructor arguments pass validation. -/
