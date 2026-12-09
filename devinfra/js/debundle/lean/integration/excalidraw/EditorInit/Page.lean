@@ -298,7 +298,7 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       | some observation =>
         (.prim (.replayArraySort observation.property observation.keys observation.order) [receiver, compareFn],
           {s with pending := .forward :: s.pending, arraySortsConsumed := s.arraySortsConsumed + 1})
-      | none => (.unknown "Array.sort has no deployment observation", s)
+      | none => (.prim .sortNumericTuples [receiver, compareFn], {s with pending := .forward :: s.pending})
     | .host "Function.prototype.apply" target [thisArg, arrayLike] false =>
       let hostCallable := fun name =>
         ["%Object.assign%", "%String.fromCharCode%"].contains name ||

@@ -73,6 +73,28 @@ const bigints = run(bigint);
 assert.equal(bigints.status, 0, bigints.stderr);
 assert.equal(JSON.parse(bigints.stdout).ending, "normal", bigints.stdout);
 
+const sortTuples =
+  body("", "") +
+  `
+const first = [2, "first"];
+const second = [2, "second"];
+const third = [-1, "third"];
+const tuples = [first, second, third];
+if (tuples.sort((a, b) => a[0] - b[0]) !== tuples ||
+    tuples[0] !== third || tuples[1] !== first || tuples[2] !== second) throw 1;
+`;
+native(sortTuples);
+const sort = run(sortTuples);
+assert.equal(sort.status, 0, sort.stderr);
+assert.equal(JSON.parse(sort.stdout).ending, "normal", sort.stdout);
+
+const unsupportedSort = run(body("", "") + "const tuples = [[2], [1]]; tuples.sort((a, b) => a[0] + b[0]);");
+assert.equal(unsupportedSort.status, 0, unsupportedSort.stderr);
+assert.equal(
+  JSON.parse(unsupportedSort.stdout).ending,
+  "Array.sort needs a pure numeric tuple comparator or a deployment observation"
+);
+
 // Template objects are allocated before real source units, even when their
 // tagged literal appears later. They must not supply the capture location.
 const tagged = body("", "") + "\nfunction tag(parts) { return parts[0]; }\nconst label = tag`later`;";
