@@ -143,7 +143,7 @@ func TestBindingsResolveAsAdmissionDecidesFromThem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	allowed, ok := policies.NewProvider(visibility).Decide(context.Background(), f.index.ResolveBindings(subject), testAction, map[string]any{}).(policies.Allow)
+	allowed, ok := policies.NewProvider(visibility).Decide(context.Background(), f.index.ResolveBindings(subject), testAction, nil, map[string]any{}).(policies.Allow)
 	if !ok {
 		t.Fatal("the provider does not allow the Action a resolved binding auto-approves")
 	}
@@ -153,6 +153,61 @@ func TestBindingsResolveAsAdmissionDecidesFromThem(t *testing.T) {
 			Namespace: f.policy, PolicySet: "test-auto", Source: store.PolicySourceRules, Index: 1, Type: store.PolicyExactActions,
 		}) {
 		t.Errorf("evidence = %+v", evidence)
+	}
+}
+
+func TestWatchedAutoApprovalRulesKeepTheirExecutionProfileScope(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	legacy := reader.ServiceAccount{Namespace: f.callers, Name: "legacy-caller"}
+	profiled := reader.ServiceAccount{Namespace: f.callers, Name: "profiled-caller"}
+	f.seed(f.policySet("legacy-rule", exactActions()))
+	f.seed(f.policyBinding(f.policy, "legacy-grant", legacy, "legacy-rule"))
+	f.seed(f.policySet("profiled-rule", policyapi.Rule{
+		Type: policyapi.ActionAutoApproveProfileRuleType,
+		Policy: &policyapi.ActionPolicy{
+			Type: string(store.PolicyArgumentSchema), Actions: map[string]policyapi.ActionNames{testAction.Group: {testAction.Name}},
+			ExecutionProfileID: new("caller"), Schema: &runtime.RawExtension{Raw: []byte(`{"required":["model"],"properties":{"model":{"const":"approved"}}}`)},
+		},
+	}))
+	f.seed(f.policyBinding(f.policy, "profiled-grant", profiled, "profiled-rule"))
+	f.start()
+	f.eventually("the profile policy to sync", f.available)
+	provider := policies.NewProvider(nil)
+	for _, check := range []struct {
+		subject reader.ServiceAccount
+		profile *string
+		model   string
+		allowed bool
+	}{
+		{legacy, nil, "approved", true},
+		{legacy, new("caller"), "approved", false},
+		{profiled, nil, "approved", false},
+		{profiled, new("other"), "approved", false},
+		{profiled, new("caller"), "other", false},
+		{profiled, new("caller"), "approved", true},
+	} {
+		// Profile-shaped arguments must have no effect on the policy's selection.
+		arguments := map[string]any{"model": check.model, "execution_profile_id": "caller"}
+		decision := provider.Decide(t.Context(), f.index.ResolveBindings(check.subject), testAction, check.profile, arguments)
+		if _, allowed := decision.(policies.Allow); allowed != check.allowed {
+			t.Errorf("%s with profile %v and model %q: got %T, want allowed=%t", check.subject.Name, check.profile, check.model, decision, check.allowed)
+		}
+	}
+}
+
+func TestIndexRefusesAScopedRuleWithAPrunedSelector(t *testing.T) {
+	index := NewIndex(time.Second)
+	pruned := exactActions()
+	pruned.Type = policyapi.ActionAutoApproveProfileRuleType
+	const set = "pruned-profile-rule"
+	index.Rules.PutPolicySet(&policyapi.PolicySet{
+		ObjectMeta: metav1.ObjectMeta{Name: set},
+		Spec:       policyapi.PolicySetSpec{Rules: []policyapi.Rule{pruned}},
+	})
+	resolved := index.Rules.Resolve([]string{set})
+	if len(resolved.Sets) != 0 || len(resolved.Refused) != 1 {
+		t.Fatalf("profile-scoped set with a pruned selector unexpectedly resolved: %+v", resolved)
 	}
 }
 

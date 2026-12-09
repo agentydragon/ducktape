@@ -73,6 +73,25 @@ func TestPolicySetLifecycle(t *testing.T) {
 		func(cr *v1alpha1.PolicySet) { cr.Spec.ForProvider.Rules[0].Hosts = []string{"two.test"} })
 }
 
+func TestPolicySetCarriesProfileScopeToPolicyService(t *testing.T) {
+	policySet := &v1alpha1.PolicySet{Spec: v1alpha1.PolicySetSpec{
+		ForProvider: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
+			Type: policyapi.ActionAutoApproveProfileRuleType,
+			Policy: &policyapi.ActionPolicy{
+				Type: "exact_actions", Actions: map[string]policyapi.ActionNames{"sessions": {"change_model"}},
+				ExecutionProfileID: new("caller"),
+			},
+		}}},
+	}}
+	wire, err := sets(nil).Desired(policySet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := wire.GetRules()[0]; got.GetType() != "action_auto_approve_profile" || got.GetPolicy().GetExecutionProfileId() != "caller" {
+		t.Fatalf("PolicyService received %v", got)
+	}
+}
+
 func TestPolicyBindingLifecycle(t *testing.T) {
 	recordstest.CheckLifecycle(t, func() *v1alpha1.PolicyBinding {
 		return &v1alpha1.PolicyBinding{Spec: v1alpha1.PolicyBindingSpec{

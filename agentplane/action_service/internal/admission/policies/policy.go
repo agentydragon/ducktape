@@ -19,13 +19,15 @@ import (
 )
 
 // RuleType is the type of the PolicySet rules this package reads.
-const RuleType = "action_auto_approve"
+const RuleType = policyapi.ActionAutoApproveRuleType
 
 // Policy is an `action_auto_approve` rule's policy: one kind's test, bounded to the Actions it lists.
 type Policy struct {
 	// Actions holds the Action names the policy lists, by ActionGroup key.
 	Actions map[string]sets.Set[string]
-	Kind    Kind
+	// ExecutionProfileID matches an exact profile. Nil matches unprofiled requests.
+	ExecutionProfileID *string
+	Kind               Kind
 }
 
 // Kind is one policy kind: its parameters and its test of a request for a listed Action.
@@ -61,6 +63,9 @@ func ParseRule(rule policyapi.Rule, patternBudget time.Duration) (Policy, error)
 	if spec == nil {
 		return Policy{}, errors.New("an action_auto_approve rule needs a policy")
 	}
+	if !rule.ValidAutoApprovalProfile() {
+		return Policy{}, fmt.Errorf("invalid executionProfileId for %q policy rule", rule.Type)
+	}
 	actions, err := parseActions(spec.Actions)
 	if err != nil {
 		return Policy{}, err
@@ -69,7 +74,7 @@ func ParseRule(rule policyapi.Rule, patternBudget time.Duration) (Policy, error)
 	if err != nil {
 		return Policy{}, err
 	}
-	return Policy{Actions: actions, Kind: kind}, nil
+	return Policy{Actions: actions, ExecutionProfileID: spec.ExecutionProfileID, Kind: kind}, nil
 }
 
 func parseActions(listed map[string]policyapi.ActionNames) (map[string]sets.Set[string], error) {
@@ -112,10 +117,17 @@ func (p Policy) lists(action store.ActionIdentity) bool {
 	return p.Actions[action.Group].Has(action.Name)
 }
 
-// evaluate tests one request: the Action must be listed, and the kind's own test must pass.
-func (p Policy) evaluate(ctx context.Context, action store.ActionIdentity, arguments map[string]any, visibility *Visibility) Outcome {
+// evaluate tests the Action and profile before evaluating the kind-specific constraints.
+func (p Policy) evaluate(ctx context.Context, action store.ActionIdentity, executionProfileID *string, arguments map[string]any, visibility *Visibility) Outcome {
 	if !p.lists(action) {
 		return NotMatched{Reason: fmt.Sprintf("%s/%s is not listed", action.Group, action.Name)}
+	}
+	if p.ExecutionProfileID == nil {
+		if executionProfileID != nil {
+			return NotMatched{Reason: "policy matches unprofiled requests only"}
+		}
+	} else if executionProfileID == nil || *p.ExecutionProfileID != *executionProfileID {
+		return NotMatched{Reason: fmt.Sprintf("policy requires execution profile %q", *p.ExecutionProfileID)}
 	}
 	return p.Kind.evaluate(ctx, action, arguments, visibility)
 }

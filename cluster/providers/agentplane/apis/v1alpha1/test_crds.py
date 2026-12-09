@@ -177,8 +177,8 @@ async def _check_policy_set_rules(api: k8s.CustomObjectsApi) -> None:
             GROUP, "v1alpha1", "test", "policysets", _resource("PolicySet", name, {"rules": [rule]})
         )
 
-    def action(kind: str, **fields: Any) -> dict[str, Any]:
-        return {"type": "action_auto_approve", "policy": {"type": kind, "actions": {"g": ["a"]}, **fields}}
+    def action(kind: str, *, rule_type: str = "action_auto_approve", **fields: Any) -> dict[str, Any]:
+        return {"type": rule_type, "policy": {"type": kind, "actions": {"g": ["a"]}, **fields}}
 
     def inbox(targets: dict[str, Any], **fields: Any) -> dict[str, Any]:
         return {"type": "session_inbox_access", "operations": ["send_message"], "targets": targets, **fields}
@@ -193,6 +193,7 @@ async def _check_policy_set_rules(api: k8s.CustomObjectsApi) -> None:
         {"type": "kubernetes_cluster_role_binding", "clusterRole": "reader"},
         {"type": "egress", "hosts": ["api.example.com"], "credentialRef": {"name": "token"}, "clusterInternal": False},
         action("exact_actions"),
+        action("exact_actions", rule_type="action_auto_approve_profile", executionProfileId="calling-identity"),
         action("argument_schema", schema={"type": "object", "x-extension": {"keep": True}}),
         action("argument_schema", schema={}),
         action("github_repository", owner="owner", repository="repo"),
@@ -219,8 +220,9 @@ async def _check_policy_set_rules(api: k8s.CustomObjectsApi) -> None:
     for index, rule in enumerate(rules):
         created = await create(f"policy-{index}", rule)
         policy = rule.get("policy", {})
-        if "schema" in policy:
-            assert created["spec"]["forProvider"]["rules"][0]["policy"]["schema"] == policy["schema"]
+        for field in ("schema", "executionProfileId"):
+            if field in policy:
+                assert created["spec"]["forProvider"]["rules"][0]["policy"][field] == policy[field]
 
     invalid_rules = (
         {"type": "action_auto_approve"},
@@ -236,6 +238,9 @@ async def _check_policy_set_rules(api: k8s.CustomObjectsApi) -> None:
         {"type": "egress", "hosts": ["*"], "credentialRef": {"name": "token"}},
         {"type": "egress", "hosts": ["*"], "clusterInternal": True},
         action("exact_actions", schema={}),
+        action("exact_actions", executionProfileId="calling-identity"),
+        action("exact_actions", rule_type="action_auto_approve_profile"),
+        action("exact_actions", rule_type="action_auto_approve_profile", executionProfileId="*"),
         action("argument_schema"),
         action("github_repository", owner="owner"),
         action("home_assistant_entity_control"),

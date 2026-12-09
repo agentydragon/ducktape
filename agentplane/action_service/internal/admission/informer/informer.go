@@ -1,4 +1,4 @@
-// Package informer keeps the Action Service's policy Index current through PolicyService: the `action_auto_approve` rules of
+// Package informer keeps the Action Service's policy Index current through PolicyService: the auto-approval rules of
 // the policy namespace's PolicySets, the PolicyBindings that grant them, and its Identities.
 package informer
 
@@ -30,7 +30,7 @@ type Index struct {
 // to list or watch. patternBudget bounds argument_schema policies' regex matches.
 func NewIndex(patternBudget time.Duration) *Index {
 	parse := func(rule policyapi.Rule) (policies.Policy, error) { return policies.ParseRule(rule, patternBudget) }
-	return &Index{Rules: reader.NewIndex(policies.RuleType, parse), Health: watchhealth.New()}
+	return &Index{Rules: reader.NewIndex(policies.RuleType, parse, policyapi.ActionAutoApproveProfileRuleType), Health: watchhealth.New()}
 }
 
 // AdmitsIdentity reports whether an Identity incarnation may call the service: a live PolicyBinding of the policy

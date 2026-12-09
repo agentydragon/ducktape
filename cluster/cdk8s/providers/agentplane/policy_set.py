@@ -66,7 +66,12 @@ class Rule:
     def action_auto_approve(*, policy: PolicySetSpecForProviderRulesPolicy) -> PolicySetSpecForProviderRules:
         """Has the Action Service auto-approve a request `policy` matches."""
         return PolicySetSpecForProviderRules(
-            type=PolicySetSpecForProviderRulesType.ACTION_UNDERSCORE_AUTO_UNDERSCORE_APPROVE, policy=policy
+            type=(
+                PolicySetSpecForProviderRulesType.ACTION_UNDERSCORE_AUTO_UNDERSCORE_APPROVE_UNDERSCORE_PROFILE
+                if policy.execution_profile_id is not None
+                else PolicySetSpecForProviderRulesType.ACTION_UNDERSCORE_AUTO_UNDERSCORE_APPROVE
+            ),
+            policy=policy,
         )
 
     @staticmethod
@@ -89,17 +94,21 @@ class AutoApproveIf:
     """
 
     @staticmethod
-    def exact_actions(*, actions: Mapping[str, Sequence[str]]) -> PolicySetSpecForProviderRules:
-        """Matches by Action name alone."""
+    def exact_actions(
+        *, actions: Mapping[str, Sequence[str]], execution_profile_id: str | None = None
+    ) -> PolicySetSpecForProviderRules:
+        """Matches the listed Action and exact profile scope."""
         return Rule.action_auto_approve(
             policy=PolicySetSpecForProviderRulesPolicy(
-                type=PolicySetSpecForProviderRulesPolicyType.EXACT_UNDERSCORE_ACTIONS, actions=actions
+                type=PolicySetSpecForProviderRulesPolicyType.EXACT_UNDERSCORE_ACTIONS,
+                actions=actions,
+                execution_profile_id=execution_profile_id,
             )
         )
 
     @staticmethod
     def github_repository(
-        *, owner: str, repository: str, actions: Mapping[str, Sequence[str]]
+        *, owner: str, repository: str, actions: Mapping[str, Sequence[str]], execution_profile_id: str | None = None
     ) -> PolicySetSpecForProviderRules:
         """Requires a GitHub MCP call to target `owner`/`repository`."""
         return Rule.action_auto_approve(
@@ -108,27 +117,34 @@ class AutoApproveIf:
                 owner=owner,
                 repository=repository,
                 actions=actions,
+                execution_profile_id=execution_profile_id,
             )
         )
 
     @staticmethod
     def argument_schema(
-        *, actions: Mapping[str, Sequence[str]], schema: dict[str, Any]
+        *, actions: Mapping[str, Sequence[str]], schema: dict[str, Any], execution_profile_id: str | None = None
     ) -> PolicySetSpecForProviderRules:
         """Requires a listed Action's arguments to satisfy `schema`."""
         return Rule.action_auto_approve(
             policy=PolicySetSpecForProviderRulesPolicy(
-                type=PolicySetSpecForProviderRulesPolicyType.ARGUMENT_UNDERSCORE_SCHEMA, actions=actions, schema=schema
+                type=PolicySetSpecForProviderRulesPolicyType.ARGUMENT_UNDERSCORE_SCHEMA,
+                actions=actions,
+                schema=schema,
+                execution_profile_id=execution_profile_id,
             )
         )
 
     @staticmethod
-    def github_public_repository(*, actions: Mapping[str, Sequence[str]]) -> PolicySetSpecForProviderRules:
+    def github_public_repository(
+        *, actions: Mapping[str, Sequence[str]], execution_profile_id: str | None = None
+    ) -> PolicySetSpecForProviderRules:
         """Requires a GitHub MCP call to target a repository a live, unauthenticated lookup
         confirms public."""
         return Rule.action_auto_approve(
             policy=PolicySetSpecForProviderRulesPolicy(
                 type=PolicySetSpecForProviderRulesPolicyType.GITHUB_UNDERSCORE_PUBLIC_UNDERSCORE_REPOSITORY,
                 actions=actions,
+                execution_profile_id=execution_profile_id,
             )
         )

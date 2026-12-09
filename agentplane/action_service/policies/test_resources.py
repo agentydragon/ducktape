@@ -50,5 +50,17 @@ def test_another_readers_rule_is_skipped_and_an_auto_approve_rule_yields_its_pol
     assert isinstance(parse_action_rule(rule({"type": "exact_actions", "actions": {"github": ["x"]}})), ExactActions)
 
 
+def test_profile_scope_round_trips_only_under_the_scoped_rule_type() -> None:
+    policy = {"type": "exact_actions", "actions": {"sessions": ["change_model"]}}
+    scoped = {**policy, "executionProfileId": "caller"}
+    parsed = parse_action_rule({"type": "action_auto_approve_profile", "policy": scoped})
+    assert parsed is not None
+    assert parsed.model_dump(mode="json", by_alias=True) == scoped
+    with pytest.raises(ValidationError, match="executionProfileId"):
+        parse_action_rule(rule(scoped))
+    with pytest.raises(ValidationError, match="executionProfileId"):
+        parse_action_rule({"type": "action_auto_approve_profile", "policy": policy})
+
+
 if __name__ == "__main__":
     pytest_bazel.main()
