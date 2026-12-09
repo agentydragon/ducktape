@@ -114,8 +114,11 @@ and `nextPageToken`. Ordering is ascending Session UUID, with current reads rath
 snapshot. Deleted Session records remain absent even if History is retained. This does not discover
 environment-free central Sessions.
 
-Dispatcher authorizes callers against the retained Session principal. History separately scopes reads
-to the caller's exact Identity. The CLI supplies no additional grant or identity.
+Dispatcher lists only Session records visible to the caller; History separately scopes retained reads
+to its recorded Identity. Environment discovery lists current Sandboxes bound to the calling Identity.
+Follow the continuation returned by each service. An empty list or `NOT_FOUND` can mean a target falls
+outside that view. For a task requiring broader access, use `agentplane actions show GROUP/ACTION` to
+look for an offered service profile and `agentplane actions guide session_delegation` for the read workflow.
 
 Left out on purpose:
 

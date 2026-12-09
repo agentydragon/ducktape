@@ -1,6 +1,6 @@
 # Delegate work to a Session
 
-Use this workflow to run a task in a separate Agentplane Session, then read the Session's result.
+This walkthrough uses caller Identity authority to run a task in a separate Agentplane Session and read its result.
 It works from an authorized workload shell or an external MCP connection. The caller needs an
 eligible **existing** environment; an external MCP caller can have no local environment or parent
 Session of its own. Authorization stays with the authenticated caller and the owning backends; a
@@ -20,11 +20,12 @@ Action idempotency key separate from the Session and command UUIDs. If it return
 or you requested a receipt, follow that same request with `get_action_result`. Do not guess tool names
 or fields.
 
-`sessions/change_model` and `sessions/change_reasoning_effort` queue changes for future turns.
-Inspect the Action's `allowed_profiles`. An empty list uses the calling Identity. A single ID is
-selected automatically. For multiple IDs, inspect their modes and descriptions with
-`get_execution_profile`, then pass the chosen ID as `request.execution_profile_id` to
-`request_action`. Inspect `get_action_policy` for a rule matching that ID, Action and arguments.
+Use `get_action` to check the Action's `allowed_profiles` in this deployment. Omit the profile
+for an unprofiled Action; a sole allowed profile is implicit. For a multi-profile Action, inspect
+the allowed IDs with `get_execution_profile` and pass one as `request.execution_profile_id` to
+`request_action` (CLI: `agentplane actions submit GROUP/ACTION --profile ID`). Check the
+corresponding rule in `get_action_policy` or `agentplane actions policy`. With caller Identity
+delegation, the destination checks your Identity even after the Action is approved.
 
 For shell clients, use `agentplane --json environments list`, `agentplane environments get` with the
 returned namespace/name/UID, and `agentplane actions show environments/list`. Use
@@ -37,10 +38,36 @@ Start with `environments__list` (or `agentplane environments list`). Its MCP inp
 { "limit": 20 }
 ```
 
-The list is filtered to existing environments whose Sandbox is bound to the authenticated Identity,
-at its exact UID. An Identity caller receives resolved `identity_name` rather than the component-owned
-`execution_account`, so do not wait for that field. If the list is empty, stop and ask the operator to
-prepare or identify a suitable environment. There is no create-environment action in this workflow.
+Under caller Identity authority, Environment discovery lists only current, non-deleting Sandboxes
+bound to your exact Identity. Follow each returned continuation with the same caller and profile.
+An empty final page means you have exhausted that view. A known Sandbox may belong to another
+Identity. Identity descriptors return `identity_name` and omit `execution_account`.
+
+Session Dispatcher lists the Session records your Identity may access. History independently
+filters retained turns by the recorded Identity. An exact lookup can return `NOT_FOUND` for an
+absent or inaccessible target. `sessions/get` reports the two sources separately; a Dispatcher
+record and retained History can have different coverage. Report which service and Identity you
+queried before concluding that a Session, Environment or turn is missing.
+
+If the task requires a target outside that view, inspect the live catalog for an Action offering
+service authority. Submit a separate request for the narrowest read that answers the question;
+include the target and the reason for wider access in its title or description. Use the identifiers
+its schema requires. For example, `orchestration_v1/read_turns`, where offered, needs the
+Session UUID and the correct Sandbox name and UID. Approval allows the Action to use its service
+principal; the backend still enforces that principal's grants and the request's target and filters.
+
+For a retained thread whose Session UUID you already have, first inspect
+`agentplane actions show sessions/read_turns`. If it offers an `action_service` profile with ID
+`action_service`, a scoped request for the first page is:
+
+```sh
+agentplane actions submit sessions/read_turns --profile action_service \
+  --title 'Read the requested Session history' \
+  --arguments '{"session_id":"11111111-1111-4111-8111-111111111111","count":20}'
+```
+
+Use the actual Session UUID and describe the purpose of the read for the operator. Follow the
+returned Action request ID; a pending receipt contains no turns.
 
 Choose a returned `target` and refresh it with `environments__get` (CLI: `agentplane environments get`).
 Keep the complete namespace/name/UID tuple; a replacement with the same name is a different target.
