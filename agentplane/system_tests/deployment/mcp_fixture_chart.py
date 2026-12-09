@@ -91,7 +91,7 @@ def mcp_actions_props(actions: ActionsProps, mcp: McpInputs, *, inventory_profil
             if inventory_profiles
             else {}
         ),
-        # Exercise the method-specific service profile grant without an orchestration reader grant.
+        # Exercise the Environment reader role supplied by the service profile in a fixture without orchestration.
         orchestration_v1=None if inventory_profiles else actions.orchestration_v1,
     )
 
