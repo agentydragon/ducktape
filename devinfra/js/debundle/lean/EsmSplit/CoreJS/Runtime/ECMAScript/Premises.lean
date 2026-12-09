@@ -32,7 +32,7 @@ def ecmascript : HostPremises := Id.run do
     typeofBindings := types ["BigInt"]
     typeofIdentities := types (mapIteratorFunctions ++ ["Proxy", "%Error%", "%Promise%",
       "Array.prototype.at", IntrinsicName.arrayPrototypeSlice, IntrinsicName.arrayPrototypeReverse, IntrinsicName.arrayPrototypeJoin,
-      "%Math.clz32%", "%Object.is%", "%Object.assign%",
+      "%Math.abs%", "%Math.clz32%", "%Math.floor%", "%Object.is%", "%Object.assign%",
       "Error.isError", "Error.prototype.toString"] ++ typedArrays.map IntrinsicName.ofPath)
     refs := bindings ecmascriptBindings ++ intrinsicMethods "Symbol" ["for"] ++
       intrinsicMethods "Object" ["assign", "create", "defineProperties", "defineProperty", "is", "getOwnPropertyDescriptor",
@@ -41,7 +41,7 @@ def ecmascript : HostPremises := Id.run do
       intrinsicMethods "Array" ["isArray", "prototype"] ++
       intrinsicMethods "Error" ["prototype"] ++
       methods "Symbol" ["replace", "split", "isConcatSpreadable"] ++ methods "Date" ["now"] ++
-      intrinsicMethods "Math" ["clz32", "floor", "log", "max", "min", "random", "round"] ++
+      intrinsicMethods "Math" ["abs", "clz32", "floor", "log", "max", "min", "random", "round"] ++
       [(.property IntrinsicName.math "LN2", .number 0x3fe62e42fefa39ef),
        (.property "String" "fromCharCode", .identity (IntrinsicIdentity.staticMethod "String" "fromCharCode").handle),
        (.property "%String.fromCharCode%" "apply", .identity "Function.prototype.apply"),

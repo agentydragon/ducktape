@@ -94,7 +94,10 @@ test_runner(
     name = "editor_init_text_test_runner",
     src = "EditorInit/TextTest.lean",
     module_system = True,
-    deps = [":editor_init_text"],
+    deps = [
+        ":editor_init_text",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_primitive_calls",
+    ],
 )
 
 js_test(
@@ -229,18 +232,11 @@ js_test(
     },
 )
 
-lean_library(
-    name = "editor_init_numbers",
-    srcs = ["EditorInit/Numbers.lean"],
-    module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_value"],
-)
-
 test_runner(
     name = "editor_init_numbers_test_runner",
     src = "EditorInit/NumbersTest.lean",
     module_system = True,
-    deps = [":editor_init_numbers"],
+    deps = ["//devinfra/js/debundle/lean:corejs_runtime_ecmascript_primitive_calls"],
 )
 
 js_test(
@@ -647,7 +643,6 @@ lean_library(
         ":editor_init_dom",
         ":editor_init_host_errors",
         ":editor_init_listeners",
-        ":editor_init_numbers",
         ":editor_init_page_reads",
         ":editor_init_react_root",
         ":editor_init_text",
@@ -663,8 +658,8 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_bind",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_object_assign",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_object_own_enumeration",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_primitive_calls",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_set_for_each",
-        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_string_code_units",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_typed_arrays",
         "//devinfra/js/debundle/lean:corejs_runtime_web_message_channels",
     ],
