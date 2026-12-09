@@ -2695,6 +2695,42 @@ def replayArraySort (property : String) (observedKeys : List (List Nat)) (order 
     let _ ← order.zipIdx.mapM fun (source, destination) => writeArraySortItem receiver snapshot source destination
     pure receiver
 
+/-- A pure arithmetic comparator over own numeric tuple fields. -/
+def numericTupleComparator (obj : Obj) : Except Abort String := do
+  let refusal := Abort.unknown "Array.sort needs a pure numeric tuple comparator or a deployment observation"
+  let some (.closure (.mk _ .arrow false [left, right]
+      [.ret (.binary .sub (.get (.var a) (.num first)) (.get (.var b) (.num second)))]) _ _) :=
+    obj.code | throw refusal
+  let index := first.toUInt64.toNat
+  unless left != right && left == a && right == b && first == second &&
+      first == Float.ofNat index && index < 4294967295 do throw refusal
+  pure (toString index)
+
+def arrayNumericSortKey (array : Obj) (property : String) (index : Nat) : M W Float := do
+  match array.props.lookup (.str (toString index)) with
+  | some (.data (.obj address) ..) =>
+    let entry ← getObj address
+    if entry.proxy.isSome then unknown "Array.sort requires ordinary tuples"
+    else
+      match entry.props.lookup (.str property) with
+      | some (.data (.num key) ..) =>
+        if key.isNaN || key.isInf then unknown "Array.sort requires finite numeric keys"
+        else pure key
+      | _ => unknown "Array.sort requires own numeric tuple keys"
+  | _ => unknown "Array.sort requires dense modeled tuples"
+
+def sortNumericTuples (receiver comparator : Val) : M W Val := do
+  let .obj target := receiver | unknown "Array.sort requires a modeled array"
+  let .obj compareFn := comparator | unknown "Array.sort requires a modeled comparator"
+  let key ← lift (numericTupleComparator (← getObj compareFn))
+  let snapshot ← getObj target
+  let indices ← lift (denseArrayIndices (min snapshot.props.length 4294967295)
+    "Array.sort requires an ordinary array length" snapshot)
+  let keys ← indices.mapM (arrayNumericSortKey snapshot key)
+  let order := keys.zipIdx.mergeSort (fun (a, _) (b, _) => a <= b)
+  let _ ← order.zipIdx.mapM fun ((_, source), destination) => writeArraySortItem receiver snapshot source destination
+  pure receiver
+
 /-- OrdinarySet in strict code: look `k` up from `a`. An inherited setter runs with `receiver`
 as `this`; otherwise `receiver` gets the property. A plain assignment passes `a` itself. -/
 def setFrom (call : Call W) (a : Addr) (receiver : Val) (k : PropertyKey) (v : Val) :
@@ -3327,6 +3363,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     let values := if cooked then args.drop 1 else args
     let raw := if cooked then args.head? else none
     return .obj (← alloc (templateArrayObject values raw))
+  | .sortNumericTuples => sortNumericTuples (arg 0) (arg 1)
   | .replayArraySort property keys order => replayArraySort property keys order (arg 0) (arg 1)
   | .sparseArray holes =>
     .obj <$> alloc (sparseArrayObject holes args)

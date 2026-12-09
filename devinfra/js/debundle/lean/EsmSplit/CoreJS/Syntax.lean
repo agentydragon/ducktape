@@ -191,6 +191,7 @@ inductive Prim where
   /-- Replay a host engine's observed order for a guarded string-key comparator.
   Keys are UTF-16 code units in input order; `order` lists the original indices
   in the order returned by that engine. -/
+  | sortNumericTuples
   | replayArraySort (property : String) (keys : List (List Nat)) (order : List Nat)
   /-- Split a primitive string with a string separator. The host establishes
   that the intrinsic String.prototype has no own Symbol.split. -/
