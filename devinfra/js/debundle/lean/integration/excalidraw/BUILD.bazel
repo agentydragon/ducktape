@@ -660,7 +660,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_object_assign",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_object_own_enumeration",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_primitive_calls",
-        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_promise",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_promise_setup",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_set_for_each",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_typed_arrays",
         "//devinfra/js/debundle/lean:corejs_runtime_web_message_channels",

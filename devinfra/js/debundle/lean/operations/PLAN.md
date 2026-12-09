@@ -156,7 +156,7 @@ Handling ideas below are untested sketches, not decisions.
     stated gap: matching URL and source does not establish matching module
     records, initialization, namespace values or promise reactions.
   - Promises: objects carry `PromiseSlot` (pending/fulfilled/rejected).
-    The [synchronous setup model](../EsmSplit/CoreJS/Runtime/ECMAScript/Promise.lean)
+    The [synchronous setup model](../EsmSplit/CoreJS/Runtime/ECMAScript/Promise/Setup.lean)
     handles native construction, primitive fulfillment, rejection, and reaction
     registrations via `then` and `catch` in the Excalidraw page world.
     Thenable assimilation, reaction delivery, and `finally` remain open.

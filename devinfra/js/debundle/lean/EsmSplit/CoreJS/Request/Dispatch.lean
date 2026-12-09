@@ -353,9 +353,9 @@ private theorem reachFrame_stringSplit {r R cells A} (away : Away r R A) (call :
       · exact limitSafe
 
 private theorem pendingPromiseObject_edges {A : HeapNode → Prop} (root : A (.obj promiseProto)) :
-    ∀ node ∈ pendingPromiseObject.nodes, A node := by
+    ∀ node ∈ (Promise.pendingObject promiseProto).nodes, A node := by
   intro node h
-  simp [pendingPromiseObject, Obj.nodes, PromiseSlot.nodes] at h
+  simp [Promise.pendingObject, Obj.nodes, PromiseSlot.nodes] at h
   subst node
   exact root
 

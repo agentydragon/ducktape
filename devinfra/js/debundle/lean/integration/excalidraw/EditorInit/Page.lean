@@ -20,7 +20,7 @@ public import EsmSplit.CoreJS.Runtime.Web.MessageChannels
 public import EsmSplit.CoreJS.Runtime.Web.MutationObserver
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.OwnEnumeration
-public import EsmSplit.CoreJS.Runtime.ECMAScript.Promise
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Promise.Setup
 public import EsmSplit.CoreJS.Runtime.ECMAScript.SetForEach
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays
 public import EsmSplit.CoreJS.HostPromise
@@ -218,7 +218,7 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
     type.map fun t => (.ret (.str t), s)
   hostObject := fun name =>
     if HostPremises.mapIteratorFunctions.contains name || name == IntrinsicName.arrayPrototypeSlice || HostPremises.windowFeatureFunctions.contains name || BoundFunctions.isIdentity name || PromiseSetup.isResolver name || ["window", "document", "root", "location", "navigator", "performance", "%Math.clz32%", "%Object%", "%Object.assign%",
-        "%Promise%", "AbortController", "requestAnimationFrame", "Array.prototype.at"].contains name ||
+        CoreJS.Promise.identity, "AbortController", "requestAnimationFrame", "Array.prototype.at"].contains name ||
         name == IntrinsicName.objectSetPrototypeOf || (CollectionKind.ofIdentity? name).isSome then
       some { identity := name }
     else if MutationObserver.isObserverIdentity name || name == "MutationObserver.prototype.observe" then

@@ -19,7 +19,7 @@ and host promises select from the same binding-to-value mapping. -/
 def ecmascriptBindings : List (String × String) :=
   [("Object", IntrinsicName.object), ("Array", IntrinsicName.array), ("RegExp", IntrinsicName.regExp),
    ("Symbol", IntrinsicName.symbol), ("Math", IntrinsicName.math), ("Reflect", IntrinsicName.reflect),
-   ("Error", "%Error%"), ("Promise", IntrinsicName.promise)] ++
+   ("Error", "%Error%"), ("Promise", Promise.identity)] ++
   CollectionKind.all.map (fun k => (k.global, k.identity)) ++
   sameNames ["Date", "String", "Number", "Proxy", "parseFloat", "parseInt", "encodeURIComponent"] ++
   typedArrays.map (fun name => (name, IntrinsicName.ofPath name))
@@ -31,9 +31,9 @@ def ecmascript : HostPremises := Id.run do
   let types := fun (names : List String) => names.map fun n => (n, TypeofTag.function.text)
   return {
     typeofBindings := types ["BigInt"]
-    typeofIdentities := types (mapIteratorFunctions ++ ["Proxy", "%Error%", IntrinsicName.promise,
-      IntrinsicName.promiseResolve, IntrinsicName.promiseReject, IntrinsicName.promisePrototypeThen,
-      IntrinsicName.promisePrototypeCatch,
+    typeofIdentities := types (mapIteratorFunctions ++ ["Proxy", "%Error%", Promise.identity,
+      Promise.resolve, Promise.reject, Promise.prototypeThen,
+      Promise.prototypeCatch,
       "Array.prototype.at", IntrinsicName.arrayPrototypeSlice, IntrinsicName.arrayPrototypeReverse, IntrinsicName.arrayPrototypeJoin,
       "%Object.is%", "%Object.assign%", IntrinsicName.objectSetPrototypeOf,
       "Error.isError", "Error.prototype.toString"] ++ typedArrays.map IntrinsicName.ofPath)
