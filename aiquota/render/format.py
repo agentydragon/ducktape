@@ -171,7 +171,8 @@ def format_reset_credit_summary(
     known = sorted(expiries)
     if known:
         shown = known if details else known[:1]
-        label = "known expiries" if details else "next known expiry"
+        complete = not expiry_lookup_failed and len(known) == count
+        label = "known expiries" if details else "next expiry" if complete else "next known expiry"
         parts.append(f"{label} {', '.join(format_deadline(expiry, now, tz, details=details) for expiry in shown)}")
     if expiry_lookup_failed:
         parts.append("expiry lookup failed")

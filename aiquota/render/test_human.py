@@ -251,6 +251,10 @@ def test_reset_credit_summary_is_compact_by_default_and_lists_all_expiries_in_de
     assert format_reset_credit_summary(3, expiries, False, _NOW, UTC, details=True) == (
         "3 · known expiries 2026-01-20 09:00 UTC, 2026-02-02 12:34 UTC · 1 expiry unknown"
     )
+    assert format_reset_credit_summary(2, expiries, False, _NOW, UTC) == "2 · next expiry Jan 20, 09:00"
+    assert format_reset_credit_summary(2, expiries, True, _NOW, UTC) == (
+        "2 · next known expiry Jan 20, 09:00 · expiry lookup failed"
+    )
     assert format_reset_credit_summary(2, [], True, _NOW, UTC) == "2 · expiry lookup failed"
     assert format_reset_credit_summary(0, expiries, False, _NOW, UTC) == "0"
 
@@ -363,4 +367,4 @@ def test_reset_expiry_time_uses_viewer_timezone() -> None:
     pacific = timezone(timedelta(hours=-8))
     expiry = datetime(2026, 1, 29, 5, 0, tzinfo=UTC)
 
-    assert format_reset_credit_summary(1, [expiry], False, _NOW, pacific) == ("1 · next known expiry Jan 28, 21:00")
+    assert format_reset_credit_summary(1, [expiry], False, _NOW, pacific) == ("1 · next expiry Jan 28, 21:00")
