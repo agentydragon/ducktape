@@ -1,10 +1,10 @@
-import EditorInit.BoundFunctions
+import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Bind
 import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.ESTree.Decode
 import EsmSplit.ESTreeUnits
 
-open CoreJS Lean EditorInit
+open CoreJS Lean
 
 private inductive Pending where
   | bind (pending : BoundFunctions.Pending)

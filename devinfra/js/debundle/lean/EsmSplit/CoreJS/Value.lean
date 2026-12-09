@@ -2,7 +2,7 @@ module
 
 public import EsmSplit.CoreJS.IntrinsicName
 public import EsmSplit.CoreJS.Number
-public import EsmSplit.CoreJS.RegExp
+public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp
 
 @[expose] public section
 

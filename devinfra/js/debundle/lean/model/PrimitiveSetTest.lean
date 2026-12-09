@@ -1,7 +1,7 @@
 module
 
 import EsmSplit.CoreJS.Eval
-import EsmSplit.CoreJS.SetMethods
+import EsmSplit.CoreJS.Runtime.ECMAScript.SetForEach
 
 public section
 

@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.ArrayCallbacks
+import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Callbacks
 import EsmSplit.CoreJS.Eval
 
 public section

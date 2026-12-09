@@ -2,26 +2,26 @@ module
 
 public import EditorInit.PageReads
 public import EditorInit.ReactRoot
-public import EditorInit.BoundFunctions
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Bind
 public import EditorInit.Dom
 public import EditorInit.HostErrors
 public import EditorInit.Listeners
 public import EditorInit.Numbers
 public import EditorInit.Text
-public import EsmSplit.CoreJS.ApplyArrayLike
-public import EsmSplit.CoreJS.ArrayCallbacks
-public import EsmSplit.CoreJS.ArrayConcat
-public import EsmSplit.CoreJS.ArrayPush
-public import EsmSplit.CoreJS.ArrayFlat
-public import EsmSplit.CoreJS.ArraySlice
-public import EsmSplit.CoreJS.ArraySequence
-public import EsmSplit.CoreJS.ArrayIncludes
-public import EsmSplit.CoreJS.MessageChannels
-public import EsmSplit.CoreJS.ObjectAssign
-public import EsmSplit.CoreJS.OwnEnumeration
-public import EsmSplit.CoreJS.SetMethods
-public import EsmSplit.CoreJS.StringCodeUnits
-public import EsmSplit.CoreJS.TypedArrays
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Apply
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Callbacks
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Concat
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Push
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Flat
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Slice
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Sequence
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Includes
+public import EsmSplit.CoreJS.Runtime.Web.MessageChannels
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.OwnEnumeration
+public import EsmSplit.CoreJS.Runtime.ECMAScript.SetForEach
+public import EsmSplit.CoreJS.Runtime.ECMAScript.StringCodeUnits
+public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays
 public import EsmSplit.CoreJS.HostPromise
 
 public section

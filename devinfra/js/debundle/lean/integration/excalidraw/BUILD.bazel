@@ -27,7 +27,7 @@ lean_library(
     srcs = ["EditorInit/Dom.lean"],
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_detached_canvas_image",
+        "//devinfra/js/debundle/lean:corejs_runtime_web_detached_canvas_image",
         "//devinfra/js/debundle/lean:corejs_value",
     ],
 )
@@ -73,14 +73,6 @@ lean_library(
     name = "editor_init_listeners",
     srcs = ["EditorInit/Listeners.lean"],
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_value"],
-)
-
-lean_library(
-    name = "editor_init_bound_functions",
-    srcs = ["EditorInit/BoundFunctions.lean"],
-    module_system = True,
-    visibility = ["//devinfra/js/debundle/lean/model:__pkg__"],
     deps = ["//devinfra/js/debundle/lean:corejs_value"],
 )
 
@@ -651,7 +643,6 @@ lean_library(
     srcs = ["EditorInit/Page.lean"],
     module_system = True,
     deps = [
-        ":editor_init_bound_functions",
         ":editor_init_deployment",
         ":editor_init_dom",
         ":editor_init_host_errors",
@@ -660,21 +651,22 @@ lean_library(
         ":editor_init_page_reads",
         ":editor_init_react_root",
         ":editor_init_text",
-        "//devinfra/js/debundle/lean:corejs_apply_array_like",
-        "//devinfra/js/debundle/lean:corejs_array_callbacks",
-        "//devinfra/js/debundle/lean:corejs_array_concat",
-        "//devinfra/js/debundle/lean:corejs_array_flat",
-        "//devinfra/js/debundle/lean:corejs_array_includes",
-        "//devinfra/js/debundle/lean:corejs_array_push",
-        "//devinfra/js/debundle/lean:corejs_array_sequence",
-        "//devinfra/js/debundle/lean:corejs_array_slice",
         "//devinfra/js/debundle/lean:corejs_host_promise",
-        "//devinfra/js/debundle/lean:corejs_message_channels",
-        "//devinfra/js/debundle/lean:corejs_object_assign",
-        "//devinfra/js/debundle/lean:corejs_own_enumeration",
-        "//devinfra/js/debundle/lean:corejs_set_methods",
-        "//devinfra/js/debundle/lean:corejs_string_code_units",
-        "//devinfra/js/debundle/lean:corejs_typed_arrays",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_callbacks",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_concat",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_flat",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_includes",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_push",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_sequence",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_slice",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_apply",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_bind",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_object_assign",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_object_own_enumeration",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_set_for_each",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_string_code_units",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_typed_arrays",
+        "//devinfra/js/debundle/lean:corejs_runtime_web_message_channels",
     ],
 )
 
@@ -738,8 +730,8 @@ lean_library(
         ":editor_init_page",
         ":registration_probe",
         "//devinfra/js/debundle/lean:corejs_intrinsic_initializer",
-        "//devinfra/js/debundle/lean:corejs_message_channels",
         "//devinfra/js/debundle/lean:corejs_run",
+        "//devinfra/js/debundle/lean:corejs_runtime_web_message_channels",
         "//devinfra/js/debundle/lean/operations:operations_discover",
         "//devinfra/js/debundle/lean/operations:operations_graph_trace",
         "//devinfra/js/debundle/lean/operations:operations_main",

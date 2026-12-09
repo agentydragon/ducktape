@@ -1,7 +1,7 @@
 module
 
 import EsmSplit.CoreJS.HostPromise
-import EsmSplit.CoreJS.DetachedCanvasImage
+import EsmSplit.CoreJS.Runtime.Web.DetachedCanvasImage
 import EsmSplit.CoreJS.Eval
 
 public section

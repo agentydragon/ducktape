@@ -52,7 +52,7 @@ test_runner(
     name = "typed_arrays_test_runner",
     src = "TypedArraysTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_typed_arrays"],
+    deps = ["//devinfra/js/debundle/lean:corejs_runtime_ecmascript_typed_arrays"],
 )
 
 js_test(
@@ -80,10 +80,10 @@ test_runner(
     name = "apply_array_like_test_runner",
     src = "ApplyArrayLikeTest.lean",
     deps = [
-        "//devinfra/js/debundle/lean:corejs_apply_array_like",
         "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_linked_input",
-        "//devinfra/js/debundle/lean:corejs_object_assign",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_apply",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_object_assign",
         "//devinfra/js/debundle/lean:estree_decode",
         "//devinfra/js/debundle/lean:estree_units",
     ],
@@ -146,9 +146,9 @@ executable_test(
     src = "DetachedCanvasImageStartupTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_detached_canvas_image",
         "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_host_promise",
+        "//devinfra/js/debundle/lean:corejs_runtime_web_detached_canvas_image",
     ],
 )
 
@@ -158,9 +158,9 @@ test_runner(
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_bind",
         "//devinfra/js/debundle/lean:estree_decode",
         "//devinfra/js/debundle/lean:estree_units",
-        "//devinfra/js/debundle/lean/integration/excalidraw:editor_init_bound_functions",
     ],
 )
 
@@ -193,8 +193,8 @@ executable_test(
     src = "ObjectDefinePropertiesTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_ecmascript_premises",
         "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_premises",
     ],
 )
 
@@ -203,8 +203,8 @@ executable_test(
     src = "OwnPropertyDescriptorsTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_ecmascript_premises",
         "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_premises",
     ],
 )
 
@@ -220,8 +220,8 @@ executable_test(
     src = "InheritedNativeApplyTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_ecmascript_premises",
         "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_premises",
     ],
 )
 
@@ -231,7 +231,7 @@ executable_test(
     module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
-        "//devinfra/js/debundle/lean:corejs_message_channels",
+        "//devinfra/js/debundle/lean:corejs_runtime_web_message_channels",
     ],
 )
 
@@ -240,8 +240,8 @@ executable_test(
     src = "OwnPropertySymbolsTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_ecmascript_premises",
         "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_premises",
     ],
 )
 
@@ -251,7 +251,7 @@ test_runner(
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_linked_input",
-        "//devinfra/js/debundle/lean:corejs_own_enumeration",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_object_own_enumeration",
         "//devinfra/js/debundle/lean:estree_decode",
         "//devinfra/js/debundle/lean:estree_units",
     ],
@@ -273,7 +273,7 @@ test_runner(
     module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
-        "//devinfra/js/debundle/lean:corejs_set_methods",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_set_for_each",
     ],
 )
 
@@ -282,8 +282,8 @@ test_runner(
     src = "ArrayCallbacksTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_array_callbacks",
         "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_callbacks",
     ],
 )
 
@@ -299,8 +299,8 @@ test_runner(
     src = "ArrayIncludesTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_array_includes",
         "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_includes",
     ],
 )
 
@@ -316,8 +316,8 @@ test_runner(
     src = "ArrayPushTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_array_push",
         "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_push",
     ],
 )
 
@@ -333,8 +333,8 @@ test_runner(
     src = "ArrayFlatTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_array_flat",
         "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_flat",
     ],
 )
 
@@ -350,8 +350,8 @@ test_runner(
     src = "ArrayConcatTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_array_concat",
         "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_concat",
     ],
 )
 
@@ -416,8 +416,8 @@ test_runner(
     src = "ErrorRealmTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_ecmascript_premises",
         "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_premises",
     ],
 )
 
@@ -425,7 +425,7 @@ test_runner(
     name = "string_code_units_test_runner",
     src = "StringCodeUnitsTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_string_code_units"],
+    deps = ["//devinfra/js/debundle/lean:corejs_runtime_ecmascript_string_code_units"],
 )
 
 js_test(
@@ -448,7 +448,7 @@ test_runner(
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_linked_input",
-        "//devinfra/js/debundle/lean:corejs_object_assign",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_object_assign",
         "//devinfra/js/debundle/lean:estree_decode",
         "//devinfra/js/debundle/lean:estree_units",
     ],
@@ -634,7 +634,7 @@ executable_test(
     src = "ProxyTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_ecmascript_premises",
         "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_premises",
     ],
 )
