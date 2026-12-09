@@ -106,13 +106,13 @@ func (t *tools) directTools(logger *slog.Logger, direct map[string]policyActionI
 				listed.Tools = filterDirectTools(listed.Tools, direct, nil)
 				return listed, nil
 			}
-			approvable := map[policyActionIdentity]bool{}
-			for _, identity := range policy.GetActionPolicy().GetAutoApprovable() {
+			candidates := map[policyActionIdentity]bool{}
+			for _, identity := range policy.GetActionPolicy().GetAutoApprovalCandidates() {
 				selector := policyActionIdentity{actionIdentity: actionIdentity{Group: identity.GetGroup(), Name: identity.GetName()}}
 				selector.executionProfileID = identity.GetExecutionProfileId()
-				approvable[selector] = true
+				candidates[selector] = true
 			}
-			listed.Tools = filterDirectTools(listed.Tools, direct, approvable)
+			listed.Tools = filterDirectTools(listed.Tools, direct, candidates)
 			return listed, nil
 		}
 	}
@@ -132,10 +132,10 @@ func directPolicySelector(identity actionIdentity, action *pb.Action) (policyAct
 	}
 }
 
-func filterDirectTools(tools []*mcp.Tool, direct map[string]policyActionIdentity, approvable map[policyActionIdentity]bool) []*mcp.Tool {
+func filterDirectTools(tools []*mcp.Tool, direct map[string]policyActionIdentity, candidates map[policyActionIdentity]bool) []*mcp.Tool {
 	return slices.DeleteFunc(tools, func(tool *mcp.Tool) bool {
 		selector, isDirect := direct[tool.Name]
-		return isDirect && !approvable[selector]
+		return isDirect && !candidates[selector]
 	})
 }
 

@@ -136,11 +136,11 @@ func TestDirectToolListingMatchesTheExactImplicitProfileSelector(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			catalog := proto.Clone(directCatalog).(*pb.ListActionGroupsResponse)
 			catalog.ActionGroups[0].Actions[0].AllowedProfileIds = slices.Clone(tc.allowedProfileIDs)
-			approval := &pb.AutoApprovableAction{Group: "test-mcp", Name: "alpha", ExecutionProfileId: tc.policyProfileID}
+			approval := &pb.AutoApprovalCandidate{Group: "test-mcp", Name: "alpha", ExecutionProfileId: tc.policyProfileID}
 			core := &recordingCore{}
 			session := newHarness(t, core.core(map[string]proto.Message{
 				"ListActionGroups": catalog,
-				"GetActionPolicy":  &pb.GetActionPolicyResponse{ActionPolicy: &pb.CallerActionPolicy{AutoApprovable: []*pb.AutoApprovableAction{approval}}},
+				"GetActionPolicy":  &pb.GetActionPolicyResponse{ActionPolicy: &pb.CallerActionPolicy{AutoApprovalCandidates: []*pb.AutoApprovalCandidate{approval}}},
 			}, noWatch), Options{MaxWaitSeconds: 30}).connect(t, callerToken)
 			listed, err := session.ListTools(t.Context(), nil)
 			if err != nil {
@@ -258,7 +258,7 @@ func TestDirectToolCatalogIsCompleteThroughTheSDKClient(t *testing.T) {
 	catalog := &pb.ListActionGroupsResponse{ActionGroups: []*pb.ActionGroup{group}}
 	policy := &pb.GetActionPolicyResponse{ActionPolicy: &pb.CallerActionPolicy{}}
 	for _, name := range group.DirectTools {
-		policy.ActionPolicy.AutoApprovable = append(policy.ActionPolicy.AutoApprovable, &pb.AutoApprovableAction{Group: group.Key, Name: name})
+		policy.ActionPolicy.AutoApprovalCandidates = append(policy.ActionPolicy.AutoApprovalCandidates, &pb.AutoApprovalCandidate{Group: group.Key, Name: name})
 	}
 	recorder := &recordingCore{}
 	session := newHarness(t, recorder.core(map[string]proto.Message{

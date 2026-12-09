@@ -53,7 +53,7 @@ func View(index *informer.Index, subject reader.Subject, viewer Reader) *action_
 	type candidate struct {
 		group, name, profileID string
 	}
-	approvable := sets.New[candidate]()
+	candidates := sets.New[candidate]()
 	for _, bound := range resolved {
 		view.Bindings = append(view.Bindings, binding(bound, viewer))
 		// In the order the provider walks them: binding, then set, then rule.
@@ -69,22 +69,22 @@ func View(index *informer.Index, subject reader.Subject, viewer Reader) *action_
 				}
 				for group, names := range numbered.Rule.Actions {
 					for name := range names {
-						approvable.Insert(candidate{group, name, profileID})
+						candidates.Insert(candidate{group, name, profileID})
 					}
 				}
 			}
 		}
 	}
-	sorted := approvable.UnsortedList()
+	sorted := candidates.UnsortedList()
 	slices.SortFunc(sorted, func(a, b candidate) int {
 		return cmp.Or(cmp.Compare(a.group, b.group), cmp.Compare(a.name, b.name), cmp.Compare(a.profileID, b.profileID))
 	})
 	for _, action := range sorted {
-		entry := &action_servicepb.AutoApprovableAction{Group: action.group, Name: action.name}
+		entry := &action_servicepb.AutoApprovalCandidate{Group: action.group, Name: action.name}
 		if action.profileID != "" {
 			entry.ExecutionProfileId = &action.profileID
 		}
-		view.AutoApprovable = append(view.AutoApprovable, entry)
+		view.AutoApprovalCandidates = append(view.AutoApprovalCandidates, entry)
 	}
 	return view
 }

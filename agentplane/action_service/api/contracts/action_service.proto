@@ -756,10 +756,9 @@ message ActionGroup {
   // The answering replica's view of an MCP group's connection; absent for a group without one.
   McpHealth health = 7;
   repeated Action actions = 8;
-  // Names of this group's Actions that are also direct tools: MCP tools of their own, named `<group>__<action>`, for
-  // a caller whose `CallerActionPolicy.auto_approvable` holds the Action. Reviewed, so an Action the backend adds is
-  // never one; sorted, and empty for a group with none. A name is a direct tool only while `actions` holds it, so
-  // none is while the group is unavailable. A group that lists any has no `__` in its key.
+  // Reviewed Action names exposed as MCP tools named `<group>__<action>`, sorted. MCP lists a tool for
+  // a caller when auto_approval_candidates includes the Action and its implicit profile (if any).
+  // Only currently offered Actions can be direct tools. A group that lists any has no `__` in its key.
   repeated string direct_tools = 9;
 }
 
@@ -876,14 +875,14 @@ message CallerActionPolicy {
   // The subject's unexpired, valid bindings in name order. Empty means every request waits for an operator.
   repeated CallerBinding bindings = 2;
   // Whether the service's copy of the policy objects is complete and still refreshed. While it is not, including
-  // when a watch has wedged, nothing auto-decides and `auto_approve_if` and `auto_approvable` are empty.
+  // when a watch has wedged, nothing auto-decides and `auto_approve_if` and `auto_approval_candidates` are empty.
   bool synced = 3;
   // In evaluation order; the first match approves.
   repeated EffectivePolicy auto_approve_if = 4;
-  // Every Action and profile some policy in `auto_approve_if` lists, sorted by group, name, then profile ID, whether or not the catalog
-  // offers it. A request for any other Action is never auto-decided; one for a listed Action is approved only if a
-  // policy listing it matches, which can depend on its arguments.
-  repeated AutoApprovableAction auto_approvable = 5;
+  // Distinct (group, name, execution profile ID) combinations named by at least one rule in auto_approve_if,
+  // sorted by those fields. Used for discovery even if the catalog does not currently offer the Action.
+  // An individual request is auto-approved only when it satisfies all conditions of a rule for that combination.
+  repeated AutoApprovalCandidate auto_approval_candidates = 5;
 }
 
 message CallerBinding {
@@ -929,7 +928,7 @@ enum ConditionStatus {
 }
 
 // A distinct Action and execution profile selected by at least one effective rule.
-message AutoApprovableAction {
+message AutoApprovalCandidate {
   string group = 1;
   string name = 2;
   optional string execution_profile_id = 3;

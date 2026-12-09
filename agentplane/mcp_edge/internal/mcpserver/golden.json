@@ -112,7 +112,7 @@
         "name": "test-caller"
        },
        "synced": true,
-       "autoApprovable": [
+       "autoApprovalCandidates": [
         {
          "group": "test-down",
          "name": "test-gone"
@@ -171,7 +171,7 @@
         "name": "test-caller"
        },
        "synced": true,
-       "autoApprovable": [
+       "autoApprovalCandidates": [
         {
          "group": "test-down",
          "name": "test-gone"
