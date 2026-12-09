@@ -59,10 +59,13 @@ def PromiseSlot.nodes : PromiseSlot → List HeapNode
 def ProxySlots.nodes (p : ProxySlots) : List HeapNode :=
   [.obj p.target, .obj p.handler]
 
+@[simp] def Obj.internalNodes (o : Obj) : List HeapNode :=
+  o.mapData.toList.flatMap (fun entries => entries.flatMap fun entry => entry.2.nodes) ++
+    o.promise.toList.flatMap PromiseSlot.nodes ++ o.proxy.toList.flatMap ProxySlots.nodes
+
 def Obj.nodes (o : Obj) : List HeapNode :=
   o.proto.toList.map HeapNode.obj ++ o.props.flatMap (fun p => p.2.nodes) ++
-    o.code.toList.flatMap Code.nodes ++
-    (o.promise.toList.flatMap PromiseSlot.nodes ++ o.proxy.toList.flatMap ProxySlots.nodes)
+    o.code.toList.flatMap Code.nodes ++ o.internalNodes
 
 /-- Test capture cells in place. Opaque hoists often share long capture lists. -/
 def Code.allNodes (code : Code) (p : HeapNode → Bool) : Bool :=
@@ -82,8 +85,9 @@ def Obj.allNodes (o : Obj) (p : HeapNode → Bool) : Bool :=
   o.proto.toList.all (p ∘ HeapNode.obj) &&
     o.props.all (fun prop => prop.2.nodes.all p) &&
     o.code.toList.all (fun code => code.allNodes p) &&
-    (o.promise.toList.all (fun slot => slot.nodes.all p) &&
-      o.proxy.toList.all (fun proxy => proxy.nodes.all p))
+    o.mapData.toList.all (fun entries => entries.all fun entry => entry.2.nodes.all p) &&
+    o.promise.toList.all (fun slot => slot.nodes.all p) &&
+    o.proxy.toList.all (fun proxy => proxy.nodes.all p)
 
 private theorem Obj.allNodes_eq (o : Obj) (p : HeapNode → Bool) :
     o.allNodes p = o.nodes.all p := by
@@ -289,9 +293,10 @@ private theorem Obj.allNodes_split (o : Obj) (p : HeapNode → Bool) :
   generalize o.proto.toList.all (p ∘ HeapNode.obj) = a
   generalize (o.props.all fun prop => prop.2.nodes.all p) = b
   generalize (o.code.toList.all fun code => code.allNodes p) = c
-  generalize ((o.promise.toList.all fun slot => slot.nodes.all p) &&
-    (o.proxy.toList.all fun proxy => proxy.nodes.all p)) = d
-  cases a <;> cases b <;> cases c <;> cases d <;> rfl
+  generalize (o.mapData.toList.all fun entries => entries.all fun entry => entry.2.nodes.all p) = d
+  generalize (o.promise.toList.all fun slot => slot.nodes.all p) = e
+  generalize (o.proxy.toList.all fun proxy => proxy.nodes.all p) = f
+  cases a <;> cases b <;> cases c <;> cases d <;> cases e <;> cases f <;> rfl
 
 private theorem Obj.code_allNodes {o : Obj} {p : HeapNode → Bool} {cells : List (Option Addr)}
     (hc : o.opaqueCells? = some cells) :

@@ -98,7 +98,7 @@ theorem constructedArray_nodes {A : HeapNode → Prop} (root : A (.obj arrayProt
     (length : Nat) (values : List Val) (safe : ∀ v ∈ values, SafeVal A v) :
     ∀ node ∈ (constructedArrayObject length values).nodes, A node := by
   intro node hn
-  simp only [constructedArrayObject, Obj.nodes, List.mem_append, List.mem_flatMap,
+  simp only [constructedArrayObject, Obj.nodes, Obj.internalNodes, List.nil_append, List.mem_append, List.mem_flatMap,
     List.mem_map, Option.toList_some, List.mem_singleton, Option.toList_none,
     List.flatMap_nil, List.mem_nil_iff, or_false] at hn
   rcases hn with hroot | ⟨p, hmem, hnode⟩
@@ -157,37 +157,73 @@ theorem reachFrame_readPrimitiveSet {r R cells A} (away : Away r R A)
       | exact reachFrame_typeError _
   all_goals exact reachFrame_typeError _
 
-private theorem reachFrame_readPrimitiveMap {r R cells A} (away : Away r R A)
+private theorem reachFrame_readMap {r R cells A} (away : Away r R A)
     (receiver : Val) (safe : SafeVal A receiver) :
-    ReachFrame G r R cells A (fun _ => True) (readPrimitiveMap receiver : M W (List (Primitive × Primitive))) := by
-  cases receiver <;> simp only [readPrimitiveMap]
-  case host =>
-    exact reachFrame_unknown r R cells A _ _
+    ReachFrame G r R cells A (fun entries => ∀ entry ∈ entries, SafeVal A entry.2)
+      (readMap receiver : M W (List (Primitive × Val))) := by
+  cases receiver <;> simp only [readMap]
+  case host => exact reachFrame_unknown r R cells A _ _
   case obj address =>
     apply (reachFrame_getObj away (safeVal_obj.1 safe)).bind
-    intro obj _
-    split <;>
-      first
-      | exact reachFrame_pure r R cells A _ trivial
-      | exact reachFrame_typeError _
+    intro obj nodes
+    split
+    · rename_i entries found
+      apply reachFrame_pure
+      intro entry mem node edge
+      apply nodes
+      simp only [Obj.nodes, Obj.internalNodes, List.mem_append, found, Option.toList_some, List.flatMap_cons,
+        List.flatMap_nil, List.append_nil]
+      exact Or.inr (Or.inl (Or.inl (List.mem_flatMap.2 ⟨entry, mem, edge⟩)))
+    · exact reachFrame_typeError _
   all_goals exact reachFrame_typeError _
 
+theorem insertMapEntry_safe {A : HeapNode → Prop} (key : Primitive) (value : Val)
+    (valueSafe : SafeVal A value) (entries : List (Primitive × Val))
+    (entriesSafe : ∀ entry ∈ entries, SafeVal A entry.2) :
+    ∀ entry ∈ insertMapEntry key value entries, SafeVal A entry.2 := by
+  induction entries with
+  | nil =>
+    intro entry mem
+    simp [insertMapEntry] at mem
+    subst entry
+    exact valueSafe
+  | cons head tail ih =>
+    obtain ⟨oldKey, oldValue⟩ := head
+    have tailSafe : ∀ e ∈ tail, SafeVal A e.2 := fun e mem => entriesSafe e (List.mem_cons_of_mem _ mem)
+    intro entry mem
+    simp only [insertMapEntry] at mem
+    split at mem
+    · rcases List.mem_cons.1 mem with rfl | mem
+      · exact valueSafe
+      · exact tailSafe _ mem
+    · rcases List.mem_cons.1 mem with rfl | mem
+      · exact entriesSafe _ (by simp)
+      · exact ih tailSafe _ mem
+
 private theorem reachFrame_mapSet {r R cells A} (away : Away r R A)
-    (receiver key value : Val) (safe : SafeVal A receiver) :
+    (receiver key value : Val) (safe : SafeVal A receiver) (valueSafe : SafeVal A value) :
     ReachFrame G r R cells A (SafeVal A) (mapSet receiver key value : M W Val) := by
   cases receiver <;> simp only [mapSet]
   case obj address =>
-    apply (reachFrame_readPrimitiveMap away (.obj address) safe).bind
-    intro entries _
+    apply (reachFrame_readMap away (.obj address) safe).bind
+    intro entries entriesSafe
     cases hk : key.primitive? with
     | none => exact reachFrame_unknown r R cells A _ _
     | some k =>
-      cases hv : value.primitive? with
-      | none => exact reachFrame_unknown r R cells A _ _
-      | some v =>
-        exact (reachFrame_writeObj away address (safeVal_obj.1 safe)
-          (fun o => {o with mapData := some (insertMapEntry k v entries)}) (fun _ _ h => Or.inl h)).bind
-          fun _ _ => reachFrame_pure r R cells A _ safe
+      apply (reachFrame_writeObj away address (safeVal_obj.1 safe)
+        (fun o => {o with mapData := some (insertMapEntry k value entries)}) ?_).bind
+      · intro _ _
+        exact reachFrame_pure r R cells A _ safe
+      · intro obj node mem
+        simp only [Obj.nodes, Obj.internalNodes, List.mem_append, Option.toList_some, List.flatMap_cons, List.flatMap_nil,
+          List.append_nil] at mem
+        simp only [Obj.nodes, Obj.internalNodes, List.mem_append]
+        rcases mem with old | ((map | promise) | proxy)
+        · exact Or.inl (Or.inl old)
+        · obtain ⟨e, he, hnode⟩ := List.mem_flatMap.1 map
+          exact Or.inr (insertMapEntry_safe k value valueSafe entries entriesSafe e he node hnode)
+        · exact Or.inl (Or.inr (Or.inl (Or.inr promise)))
+        · exact Or.inl (Or.inr (Or.inr proxy))
   case host => exact reachFrame_unknown r R cells A _ _
   all_goals exact reachFrame_typeError _
 
@@ -363,17 +399,23 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
         reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
     split
     · unfold mapGet
-      apply (reachFrame_readPrimitiveMap away this safeThis).bind
-      intro entries _
+      apply (reachFrame_readMap away this safeThis).bind
+      intro entries entriesSafe
       split
       · apply reachFrame_pure
         split
-        · rename_i key value _
-          cases value <;> simp [SafeVal, Primitive.val, Val.nodes]
+        · rename_i entry found
+          exact entriesSafe _ (List.mem_of_find?_eq_some found)
         · simp [SafeVal, Val.nodes]
       · exact reachFrame_unknown r R cells A _ _
     split
-    · exact reachFrame_mapSet away this (args.headD .undef) (args[1]?.getD .undef) safeThis
+    · apply reachFrame_mapSet away this (args.headD .undef) (args[1]?.getD .undef) safeThis
+      cases args with
+      | nil => simp [SafeVal, Val.nodes]
+      | cons first rest =>
+        cases rest with
+        | nil => simp [SafeVal, Val.nodes]
+        | cons v tail => exact safe v (by simp)
     split
     · unfold regexpWordReplaceCall at *
       cases args with

@@ -88,7 +88,7 @@ private theorem reachFrame_directProto {r R cells A} (away : Away r R A) {a : Ad
     exact Or.inr (hp b (Option.mem_toList.mp hb))
   · exact Or.inl (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ props)))
   · exact Or.inl (List.mem_append_left _ (List.mem_append_right _ code))
-  · exact Or.inl (List.mem_append_right _ (List.mem_append.mpr slots))
+  · exact Or.inl (List.mem_append_right _ slots)
 
 theorem evalFields_reachFrame_step {r R cells A n} (away : Away r R A) (env : Env) {a : Addr}
     (ha : A (.obj a)) (eval : ∀ e, ReachFrame G r R cells A (SafeVal A) (evalExpr n env e : M W Val))
