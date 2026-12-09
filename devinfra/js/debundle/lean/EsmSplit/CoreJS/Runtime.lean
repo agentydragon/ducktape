@@ -616,7 +616,7 @@ def intrinsicType? : String → Option TypeofTag
   | IntrinsicName.objectDefineProperties | IntrinsicName.objectFreeze
   | IntrinsicName.objectGetOwnPropertyDescriptors | IntrinsicName.objectGetOwnPropertyNames
   | IntrinsicName.objectGetOwnPropertySymbols | IntrinsicName.reflectOwnKeys
-  | IntrinsicName.throwTypeError => some .function
+  | IntrinsicName.throwTypeError | Promise.identity | Error.identity => some .function
   | IntrinsicName.math | IntrinsicName.reflect => some .object
   | id => if staticFunctionIdentities.contains id then some .function
     else (CollectionKind.ofHostHandle? id).map fun _ => .function
