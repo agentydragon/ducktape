@@ -14,6 +14,7 @@ go_library(
         "//agentplane/action_service/api/contracts:action_service_go_proto",
         "//agentplane/action_service/internal/executionprofile",
         "@com_github_dlclark_regexp2_v2//:regexp2",
+        "@com_github_google_uuid//:uuid",
         "@com_github_invopop_jsonschema//:jsonschema",
         "@com_github_santhosh_tekuri_jsonschema_v6//:jsonschema",
         "@in_gopkg_yaml_v3//:yaml_v3",

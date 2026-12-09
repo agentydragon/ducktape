@@ -246,12 +246,12 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 			return nil, err
 		}
 		request := &dispatcherpb.CreateSessionRequest{
-			SessionId:   args.SessionID,
+			SessionId:   args.SessionID.String(),
 			SetupScript: args.SetupScript,
 			Identity:    identity,
 			Spec: &sessionpb.SessionSpec{
 				Model:           args.Spec.Model,
-				Cwd:             strings.ReplaceAll(args.Spec.Cwd, "{session_id}", args.SessionID),
+				Cwd:             strings.ReplaceAll(args.Spec.Cwd, "{session_id}", args.SessionID.String()),
 				ReasoningEffort: args.Spec.ReasoningEffort, Instructions: args.AdditionalInstructions,
 			},
 		}
@@ -272,7 +272,7 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 			return nil, err
 		}
 		response, err := e.dispatcher.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{
-			CommandId: args.CommandID, SessionId: args.SessionID, ExpectedSandboxUid: args.Target.UID, Text: args.Text,
+			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: args.Target.UID, Text: args.Text,
 		})
 		if err != nil {
 			return nil, writeFailure("Session Dispatcher", err)
@@ -284,7 +284,7 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 			return nil, err
 		}
 		result, err := sessionclient.ObserveInput(ctx, e.dispatcher, e.history, sessionclient.ObserveInputRequest{
-			SessionID: args.SessionID, CommandID: args.CommandID, WaitSeconds: args.WaitSeconds, ResumeToken: args.ResumeToken,
+			SessionID: args.SessionID.String(), CommandID: args.CommandID.String(), WaitSeconds: args.WaitSeconds, ResumeToken: args.ResumeToken,
 		})
 		if err != nil {
 			if status.Code(err) == codes.NotFound {
@@ -303,16 +303,12 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 		if err != nil {
 			return nil, err
 		}
-		sessionID, err := uuid.Parse(args.SessionID)
-		if err != nil {
-			return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS, "session_id must be a UUID")
-		}
 		var pageCursor string
 		if args.PageCursor != nil {
 			pageCursor = *args.PageCursor
 		}
 		page, err := sessionclient.ReadTurns(ctx, e.history, sessionclient.ReadTurnsRequest{
-			SessionID: sessionID, Count: uint32(args.Count), PageCursor: pageCursor,
+			SessionID: args.SessionID, Count: uint32(args.Count), PageCursor: pageCursor,
 		})
 		if err != nil {
 			if status.Code(err) == codes.InvalidArgument {
@@ -328,7 +324,7 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 		if err != nil {
 			return nil, err
 		}
-		receipt, err := e.dispatcher.GetDispatch(ctx, &dispatcherpb.GetDispatchRequest{CommandId: args.CommandID})
+		receipt, err := e.dispatcher.GetDispatch(ctx, &dispatcherpb.GetDispatchRequest{CommandId: args.CommandID.String()})
 		if err != nil {
 			if status.Code(err) == codes.NotFound {
 				return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INPUT_NOT_FOUND, "no input command exists for this command ID")
@@ -336,13 +332,13 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 			return nil, readFailure("Session Dispatcher", err)
 		}
 		dispatch := receipt.GetDispatch()
-		if dispatch == nil || dispatch.GetCommandId() != args.CommandID || dispatch.GetSessionId() != args.SessionID {
+		if dispatch == nil || dispatch.GetCommandId() != args.CommandID.String() || dispatch.GetSessionId() != args.SessionID.String() {
 			return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INPUT_NOT_FOUND, "no input command belongs to the supplied Session")
 		}
 		if dispatch.GetOperation() != commandpb.Operation_OPERATION_SUBMIT_INPUT {
 			return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_NOT_INPUT, "command_id does not identify submitted input")
 		}
-		cancelled, err := e.dispatcher.CancelDispatch(ctx, &dispatcherpb.CancelDispatchRequest{CommandId: args.CommandID})
+		cancelled, err := e.dispatcher.CancelDispatch(ctx, &dispatcherpb.CancelDispatchRequest{CommandId: args.CommandID.String()})
 		if err != nil {
 			return nil, writeFailure("Session Dispatcher", err)
 		}
@@ -353,7 +349,7 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 			return nil, err
 		}
 		response, err := e.dispatcher.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{
-			CommandId: args.CommandID, SessionId: args.SessionID, ExpectedSandboxUid: args.Target.UID, TurnId: args.TurnID,
+			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: args.Target.UID, TurnId: args.TurnID,
 		})
 		if err != nil {
 			return nil, writeFailure("Session Dispatcher", err)
@@ -369,7 +365,7 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 		}
 		dispatcher := e.profileDispatcher(request)
 		response, err := dispatcher.ChangeModel(ctx, &dispatcherpb.ChangeModelRequest{
-			CommandId: args.CommandID, SessionId: args.SessionID, ExpectedSandboxUid: args.Target.UID, Model: args.Model,
+			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: args.Target.UID, Model: args.Model,
 		})
 		if err != nil {
 			return nil, writeFailure("Session Dispatcher", err)
@@ -385,7 +381,7 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 		}
 		dispatcher := e.profileDispatcher(request)
 		response, err := dispatcher.ChangeReasoningEffort(ctx, &dispatcherpb.ChangeReasoningEffortRequest{
-			CommandId: args.CommandID, SessionId: args.SessionID, ExpectedSandboxUid: args.Target.UID, Effort: args.Effort,
+			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: args.Target.UID, Effort: args.Effort,
 		})
 		if err != nil {
 			return nil, writeFailure("Session Dispatcher", err)
@@ -474,11 +470,7 @@ func (e *Executor) getSession(ctx context.Context, request store.ExecutionReques
 	if err != nil {
 		return nil, err
 	}
-	sessionID, err := uuid.Parse(args.SessionID)
-	if err != nil {
-		return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS, "session_id must be a UUID")
-	}
-	snapshot, err := sessionclient.GetSession(ctx, e.dispatcher, e.history, sessionID)
+	snapshot, err := sessionclient.GetSession(ctx, e.dispatcher, e.history, args.SessionID)
 	if err != nil {
 		// GetSession may return facts read before the context ended. Keep those facts and report
 		// the aggregate interruption without misattributing it to either source.

@@ -53,6 +53,9 @@ func TestInputDecoderRejectsUnknownFieldsAndInvalidEnums(t *testing.T) {
 	for _, raw := range []string{
 		`{"session_id":"11111111-1111-4111-8111-111111111111","command_id":"22222222-2222-4222-8222-222222222222","surprise":true}`,
 		`{"session_id":"not-a-uuid","command_id":"22222222-2222-4222-8222-222222222222"}`,
+		// Both are accepted by uuid.Parse but outside the Action's canonical wire format.
+		`{"session_id":"AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA","command_id":"22222222-2222-4222-8222-222222222222"}`,
+		`{"session_id":"11111111-1111-4111-8111-111111111111","command_id":"22222222222242228222222222222222"}`,
 	} {
 		if _, err := inputs.CancelInput.Decode(t.Context(), json.RawMessage(raw)); err == nil {
 			t.Errorf("CancelInput.Decode(%s) unexpectedly succeeded", raw)

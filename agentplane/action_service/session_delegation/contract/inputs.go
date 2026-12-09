@@ -7,6 +7,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/google/uuid"
 	"github.com/invopop/jsonschema"
 )
 
@@ -80,60 +81,60 @@ type SessionSpec struct {
 
 type CreateSessionArgs struct {
 	Target                 TargetRef   `json:"target"`
-	SessionID              string      `json:"session_id" jsonschema_description:"Caller-minted UUID. Repeating this exact request recovers the original Session; conflicting reuse fails." jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
+	SessionID              uuid.UUID   `json:"session_id" jsonschema_description:"Caller-minted UUID. Repeating this exact request recovers the original Session; conflicting reuse fails."`
 	Spec                   SessionSpec `json:"spec"`
 	AdditionalInstructions string      `json:"additional_instructions,omitempty" jsonschema_description:"Standing instructions added to the Session. This field does not submit input or start a model turn. After creation, call sessions__submit_input with the task to start work."`
 	SetupScript            *string     `json:"setup_script,omitempty" jsonschema:"maxLength=65536"`
 }
 
-type SubmitInputArgs struct {
+type SessionCommand struct {
 	Target    TargetRef `json:"target"`
-	SessionID string    `json:"session_id" jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
-	CommandID string    `json:"command_id" jsonschema_description:"Caller-minted UUID. Reuse it only to recover this exact command." jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
-	Text      string    `json:"text" jsonschema:"minLength=1"`
+	SessionID uuid.UUID `json:"session_id"`
+	CommandID uuid.UUID `json:"command_id" jsonschema_description:"Caller-minted UUID. Reuse it only to recover this exact command."`
+}
+
+type SubmitInputArgs struct {
+	SessionCommand
+	Text string `json:"text" jsonschema:"minLength=1"`
 }
 
 type ObserveInputArgs struct {
-	SessionID   string `json:"session_id" jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
-	CommandID   string `json:"command_id" jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
-	WaitSeconds int    `json:"wait_seconds" jsonschema:"minimum=0,maximum=30"`
-	ResumeToken string `json:"resume_token,omitempty" jsonschema:"minLength=1,maxLength=2048"`
+	SessionID   uuid.UUID `json:"session_id"`
+	CommandID   uuid.UUID `json:"command_id"`
+	WaitSeconds int       `json:"wait_seconds" jsonschema:"minimum=0,maximum=30"`
+	ResumeToken string    `json:"resume_token,omitempty" jsonschema:"minLength=1,maxLength=2048"`
 }
 
 type GetSessionArgs struct {
-	SessionID string `json:"session_id" jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
+	SessionID uuid.UUID `json:"session_id"`
 }
 
 type ReadTurnsArgs struct {
-	SessionID  string  `json:"session_id" jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
-	Count      int     `json:"count" jsonschema:"minimum=1,maximum=100"`
-	PageCursor *string `json:"page_cursor,omitempty" jsonschema_description:"Opaque page cursor returned by the prior sessions__read_turns call." jsonschema:"minLength=1"`
+	SessionID  uuid.UUID `json:"session_id"`
+	Count      int       `json:"count" jsonschema:"minimum=1,maximum=100"`
+	PageCursor *string   `json:"page_cursor,omitempty" jsonschema_description:"Opaque page cursor returned by the prior sessions__read_turns call." jsonschema:"minLength=1"`
 }
 
 type CancelInputArgs struct {
-	SessionID string `json:"session_id" jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
-	CommandID string `json:"command_id" jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
+	SessionID uuid.UUID `json:"session_id"`
+	CommandID uuid.UUID `json:"command_id"`
 }
 
 type InterruptTurnArgs struct {
 	Target    TargetRef `json:"target"`
-	SessionID string    `json:"session_id" jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
-	CommandID string    `json:"command_id" jsonschema_description:"Caller-minted idempotency UUID for this interrupt command." jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
+	SessionID uuid.UUID `json:"session_id"`
+	CommandID uuid.UUID `json:"command_id" jsonschema_description:"Caller-minted idempotency UUID for this interrupt command."`
 	TurnID    string    `json:"turn_id" jsonschema_description:"The exact active turn returned by a Session observation." jsonschema:"minLength=1"`
 }
 
 type ChangeModelArgs struct {
-	Target    TargetRef `json:"target"`
-	SessionID string    `json:"session_id" jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
-	CommandID string    `json:"command_id" jsonschema_description:"Caller-minted UUID. Reuse it only to recover this exact command." jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
-	Model     string    `json:"model" jsonschema:"minLength=1"`
+	SessionCommand
+	Model string `json:"model" jsonschema:"minLength=1"`
 }
 
 type ChangeReasoningEffortArgs struct {
-	Target    TargetRef `json:"target"`
-	SessionID string    `json:"session_id" jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
-	CommandID string    `json:"command_id" jsonschema_description:"Caller-minted UUID. Reuse it only to recover this exact command." jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
-	Effort    string    `json:"effort" jsonschema:"minLength=1"`
+	SessionCommand
+	Effort string `json:"effort" jsonschema:"minLength=1"`
 }
 
 type Inputs struct {

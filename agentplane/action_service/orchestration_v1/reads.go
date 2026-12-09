@@ -112,12 +112,12 @@ func (e *Executor) getSession(ctx context.Context, args contract.GetSessionArgs)
 		return SessionState{}, err
 	}
 	defer cancel()
-	environment, session, summary, err := e.sessionForRead(ctx, args.Sandbox, args.SessionID)
+	environment, session, summary, err := e.sessionForRead(ctx, args.Sandbox, args.SessionID.String())
 	if err != nil {
 		return SessionState{}, err
 	}
 	listed, err := e.dispatcher.ListDispatches(ctx, &dispatcherpb.ListDispatchesRequest{
-		Filter: &dispatcherpb.DispatchFilter{Scope: &dispatcherpb.DispatchFilter_SessionId{SessionId: args.SessionID}},
+		Filter: &dispatcherpb.DispatchFilter{Scope: &dispatcherpb.DispatchFilter_SessionId{SessionId: args.SessionID.String()}},
 	})
 	if err != nil {
 		return SessionState{}, readError("Session Dispatcher", err)
@@ -126,7 +126,7 @@ func (e *Executor) getSession(ctx context.Context, args contract.GetSessionArgs)
 	recent := dispatches[max(0, len(dispatches)-contract.RecentDispatches):]
 	var history map[string]*CommandHistory
 	if summary != nil && len(recent) > 0 {
-		history, err = e.commandHistory(ctx, args.SessionID, summary.GetCommittedCursor(), recent)
+		history, err = e.commandHistory(ctx, args.SessionID.String(), summary.GetCommittedCursor(), recent)
 		if err != nil {
 			return SessionState{}, err
 		}
