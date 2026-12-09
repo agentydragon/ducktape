@@ -27,6 +27,11 @@ the allowed IDs with `get_execution_profile` and pass one as `request.execution_
 corresponding rule in `get_action_policy` or `agentplane actions policy`. With caller Identity
 delegation, the destination checks your Identity even after the Action is approved.
 
+A direct MCP tool with a pinned profile names it in its description. Use that tool for the
+caller-scoped operation. To select another allowed authority, use generic `request_action` with
+the profile ID. For Session provisioning, inspect `orchestration_v1/launch_sandbox`: creating an
+Identity and assigning grants requires the broker. `list_launch_presets` reads static configuration.
+
 For shell clients, use `agentplane --json environments list`, `agentplane environments get` with the
 returned namespace/name/UID, and `agentplane actions show environments/list`. Use
 `agentplane session-dispatcher --help` for direct Dispatcher commands when its credentials are
@@ -114,7 +119,8 @@ Refresh the exact target from discovery with `environments__get`:
 
 When that descriptor reports `resume_eligibility.state` as
 `RESUME_ELIGIBILITY_STATE_AVAILABLE`, copy its current `resume_token` and
-request resume on the same exact target:
+request resume on the same exact target. For a service-profile resume, first get the exact target
+using the same service profile to obtain its current eligibility and token:
 
 ```json
 {

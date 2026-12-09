@@ -116,29 +116,37 @@ def test_basic_policy_auto_approves_only_same_principal_session_actions(
     catalog_manifests: list[dict[str, Any]],
 ) -> None:
     basic = find_resource(catalog_manifests, "PolicySet", BASIC_POLICY)
-    action_rules = [rule for rule in basic["spec"]["forProvider"]["rules"] if rule["type"] == "action_auto_approve"]
-    assert [rule["policy"] for rule in action_rules] == [
-        {
-            "type": "exact_actions",
-            "actions": {
-                "environments": ["get", "list", "resume"],
-                "sessions": [
-                    "cancel_input",
-                    "create",
-                    "get",
-                    "interrupt_turn",
-                    "observe_input",
-                    "read_turns",
-                    "submit_input",
-                ],
-            },
-        },
-        {
-            "type": "exact_actions",
-            "actions": {"sessions": ["change_model", "change_reasoning_effort"]},
-            "executionProfileId": "caller_identity",
-        },
+    settings = config_map_yaml(catalog_manifests, "actions-settings", "settings.yaml")
+    profiles = settings["execution_profiles"]
+    grants = [r["policy"] for r in basic["spec"]["forProvider"]["rules"] if r["type"] == "action_auto_approve"]
+    grant = one(grants)
+    assert grant["type"] == "exact_actions"
+    caller_profile = grant["executionProfileId"]
+    assert profiles[caller_profile]["mode"] == "caller_identity"
+    service_profile = one(key for key, profile in profiles.items() if profile["mode"] == "action_service")
+    assert set(grant["actions"]) == {"environments", "sessions", "orchestration_v1"}
+    for group, names in grant["actions"].items():
+        definitions = settings["action_groups"][group]["actions"]
+        assert set(names) == {
+            name for name, action in definitions.items() if caller_profile in action["allowed_profiles"]
+        }
+        for name in names:
+            action = definitions[name]
+            assert set(action["allowed_profiles"]) == {caller_profile, service_profile}
+            assert action["direct_tool_profile_id"] == caller_profile
+    assert settings["action_groups"]["orchestration_v1"]["actions"]["launch_sandbox"]["allowed_profiles"] == [
+        service_profile
     ]
+
+    # Any other standing grant selecting service authority for these groups would bypass operator review.
+    for obj in catalog_manifests:
+        if obj["kind"] == "PolicySet":
+            for rule in obj["spec"]["forProvider"]["rules"]:
+                if (
+                    rule["type"] == "action_auto_approve"
+                    and rule["policy"].get("executionProfileId") == service_profile
+                ):
+                    assert grant["actions"].keys().isdisjoint(rule["policy"]["actions"])
 
     # Standing Identity callers use the same reviewed Action approval policy in either catalog mode.
     for account in ("claude-ai", "haku-agent"):

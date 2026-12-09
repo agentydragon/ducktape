@@ -292,6 +292,8 @@ def test_staging_session_delegation_tools_and_peer_credentials(
     assert set(groups["environments"]["direct_tools"]) == {"get", "list", "resume"}
     assert groups["sessions"]["executor"]["kind"] == "session_delegation"
     assert set(groups["sessions"]["direct_tools"]) == {
+        "change_model",
+        "change_reasoning_effort",
         "cancel_input",
         "get",
         "interrupt_turn",
@@ -365,6 +367,7 @@ def test_orchestration_caller_profiles_generate_delegated_peers(scratch_app: App
     orchestration = replace(
         staging.ENV.actions.orchestration_v1,
         direct_tools=None,
+        direct_tool_profiles={},
         action_profiles={
             "launch_sandbox": frozenset({"broker"}),
             "get_session": frozenset({"caller", "broker"}),
