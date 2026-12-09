@@ -16,9 +16,9 @@ def objectProtoMethods : List String :=
 
 def objectPrototype : Obj :=
   { proto := none,
-  props :=
-    [intrinsicLink "constructor" .object] ++ hostMembers "Object.prototype" objectProtoMethods ++
-      [hostAccessor "Object.prototype" "__proto__"] }
+    props :=
+      [intrinsicLink "constructor" .object] ++ hostMembers "Object.prototype" objectProtoMethods ++
+        [hostAccessor "Object.prototype" "__proto__"] }
 
 end CoreJS
 
