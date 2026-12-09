@@ -2460,6 +2460,9 @@ def generate_manifests(root: Path) -> None:
         "nvidia-device-plugin": nvidia_device_plugin_kustomization,
         "oci-cache": oci_cache_kustomization,
         "ollama": ollama_kustomization,
+        # The Namespace object itself is created by the piraeus-operator chart, so that
+        # Kustomization gates the delegated RoleBindings for the classified storage namespace.
+        "piraeus-datastore": piraeus_operator_kustomization,
         "piraeus-operator": piraeus_operator_kustomization,
         "piraeus-cluster": piraeus_cluster_kustomization,
         "plaid-mcp": plaid_mcp_kustomization,
