@@ -227,7 +227,8 @@ The current Codex usage response also carries
 `rate_limit_reset_credits.available_count`. AIQuota displays this authoritative
 live count as banked resets in the CLI, GNOME popup and browser; it never
 redeems a credit. When the companion detail endpoint names an expiry for a
-currently available credit, those surfaces display it as a _known_ expiry. The
+currently available credit, those surfaces display the next expiry, labeling it
+as _known_ when the lookup is incomplete. The
 historical credit rows above remain available for analytics, but their detail
 list may be capped or omitted and is not used as the live count or assumed to
 be a complete expiry list. If fetching or parsing that supplemental detail fails,

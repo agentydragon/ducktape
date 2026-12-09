@@ -45,9 +45,7 @@ describe("formatResetCreditSummary", () => {
   const now = new Date("2026-01-15T12:00:00Z");
 
   it("keeps the main summary short and puts the complete known list in details", () => {
-    expect(formatResetCreditSummary(2, [firstExpiry, secondExpiry], false, now)).toBe(
-      "2 · next known expiry Jan 1, 15:20"
-    );
+    expect(formatResetCreditSummary(2, [firstExpiry, secondExpiry], false, now)).toBe("2 · next expiry Jan 1, 15:20");
     expect(formatResetCreditSummary(2, [firstExpiry, secondExpiry], false, now, true)).toBe(
       "2 · known expiries 2026-01-01 15:20 UTC, 2026-02-02 12:34 UTC"
     );
@@ -57,13 +55,16 @@ describe("formatResetCreditSummary", () => {
     expect(formatResetCreditSummary(2, [firstExpiry], false, now)).toBe(
       "2 · next known expiry Jan 1, 15:20 · 1 expiry unknown"
     );
-    expect(formatResetCreditSummary(1, [firstExpiry], false, now)).toBe("1 · next known expiry Jan 1, 15:20");
+    expect(formatResetCreditSummary(1, [firstExpiry], false, now)).toBe("1 · next expiry Jan 1, 15:20");
     expect(formatResetCreditSummary(2, [], false, now)).toBe("2 · 2 expiries unknown");
   });
 
   it("does not infer an unknown count when the expiry lookup fails", () => {
     expect(formatResetCreditSummary(2, [], true, now)).toBe("2 · expiry lookup failed");
     expect(formatResetCreditSummary(2, [firstExpiry], true, now)).toContain("expiry lookup failed");
+    expect(formatResetCreditSummary(2, [firstExpiry, secondExpiry], true, now)).toBe(
+      "2 · next known expiry Jan 1, 15:20 · expiry lookup failed"
+    );
   });
 
   it("keeps a zero reset count concise when the lookup succeeds", () => {
