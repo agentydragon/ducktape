@@ -32,6 +32,8 @@ def regexpSearch (source flags : String) (text : JSString) : Option Bool := do
   if flags.isEmpty then
     if let some pattern := AnchoredClassPattern.parse source then
       return pattern.test text
+    if let some bounds := boundedDecimalRange source then
+      return boundedDecimalTest bounds text
   let input ← text.toString?
   guard (flags == "" || flags == "i")
   guard ((source.toList ++ input.toList).all (fun c => c.toNat < 128))
