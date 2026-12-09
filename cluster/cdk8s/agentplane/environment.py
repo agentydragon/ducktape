@@ -10,6 +10,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
+from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySetSpecForProviderRules
 from cdk8s import Duration
 from cdk8s_plus_34 import DeploymentStrategy
 from cilium_crds.io.cilium import CiliumNetworkPolicySpecEgress
@@ -90,6 +91,7 @@ class CentralSamplerProps:
 
 @dataclass(frozen=True)
 class EgressProps:
+    basic_action_rules: Sequence[PolicySetSpecForProviderRules]
     # The interception CA's Secret/Bundle/ConfigMap name; the runner template
     # mounts the ConfigMap by the same name.
     ca_secret_name: str

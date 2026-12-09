@@ -24,7 +24,7 @@ from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletion
 from pydantic import AnyHttpUrl
 from source_watcher_crds.io.fluxcd.extensions.source import ArtifactGeneratorSpecArtifacts
 
-from agentplane.action_service.catalog import ActionGroup, McpExecutorBinding
+from agentplane.action_service.catalog import ActionGroup, ExecutionProfile, McpExecutorBinding
 from agentplane.action_service.mcp_settings import McpClientMetadataSettings, McpOAuthServer
 from agentplane.action_service.sandbox.binding import PodExecutorBinding
 from agentplane.action_service.sandbox.contract.actions import Action
@@ -78,6 +78,7 @@ from cluster.cdk8s.agentplane import (
     app as app_component,
     app_settings,
     command_sandbox,
+    egress,
     electric,
     environment_firecracker,
     environment_vm,
@@ -158,7 +159,7 @@ from cluster.cdk8s.haku_ci import egress_gateway, runner
 from cluster.cdk8s.litellm.secrets import ANTHROPIC_API_KEY
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.providers.agentplane.identity import Identity
-from cluster.cdk8s.providers.agentplane.policy_set import Rule
+from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf, Rule
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, IngressRule, NetworkPolicy
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
 from cluster.cdk8s.public_coder import egress as public_coder_egress
@@ -177,6 +178,24 @@ from model_catalog.catalog import (
 
 _HOSTNAME = "agentplane-staging.allegedly.works"
 _ACTIONS_HOSTNAME = "agentplane-actions-staging.allegedly.works"
+_CALLER_IDENTITY_PROFILE = "caller_identity"
+_ACTION_SERVICE_PROFILE = "action_service"
+_ACTION_EXECUTION_PROFILES = {
+    _CALLER_IDENTITY_PROFILE: ExecutionProfile(
+        mode="caller_identity",
+        description=(
+            "Use the Identity that submitted this Action request. "
+            "The Session Dispatcher checks the caller's Session and Environment access."
+        ),
+    ),
+    _ACTION_SERVICE_PROFILE: ExecutionProfile(
+        mode="action_service",
+        description=(
+            "Use the Agentplane Action Service workload SVID for this Session change. "
+            "Actions confirms the exact Environment UID before dispatch."
+        ),
+    ),
+}
 _NOTIFICATIONS_HOSTNAME = "agentplane-notifications-staging.allegedly.works"
 _AUTHENTIK = "https://auth.allegedly.works"
 _ACTIONS_OIDC_APP = f"{_AUTHENTIK}/application/o/agentplane-staging-actions"
@@ -685,6 +704,13 @@ def environment(*, identity_catalog: bool) -> Environment:
             ),
         ),
         egress=EgressProps(
+            basic_action_rules=(
+                egress.unprofiled_session_rule(),
+                AutoApproveIf.exact_actions(
+                    actions={"sessions": ["change_model", "change_reasoning_effort"]},
+                    execution_profile_id=_CALLER_IDENTITY_PROFILE,
+                ),
+            ),
             feature_gates=FeatureGates(git_smart_http=True, github_api=True),
             github_author_timeout_seconds=5,
             ca_secret_name=public_coder_egress.CA_BUNDLE_NAME,
@@ -716,6 +742,7 @@ def environment(*, identity_catalog: bool) -> Environment:
             caller_service_account_namespaces=frozenset({STAGING_NAMESPACE, haku_namespace.NAMESPACE}),
             mcp_servers=_MCP_SERVERS,
             action_groups=_ACTION_GROUPS,
+            execution_profiles=_ACTION_EXECUTION_PROFILES,
             mcp_client_metadata=McpClientMetadataSettings(
                 url=AnyHttpUrl(_MCP_CLIENT_METADATA_URL), client_name="Agentplane staging"
             ),
@@ -756,6 +783,7 @@ def environment(*, identity_catalog: bool) -> Environment:
             # Every Action but launch_sandbox, which always waits for the operator: the rest are auto-approved for
             # claude-ai (list_launch_presets) or by a launcher's grants, and answer in one call.
             orchestration_v1=OrchestrationProps(
+                hidden_actions=frozenset({"change_model", "change_reasoning_effort"}),
                 presets=app_settings.orchestration_presets(
                     sandbox_presets=config.sandbox_presets, thread_presets=config.thread_presets
                 ),
@@ -765,8 +793,6 @@ def environment(*, identity_catalog: bool) -> Environment:
                         "create_session",
                         "submit_input",
                         "interrupt_turn",
-                        "change_model",
-                        "change_reasoning_effort",
                         "get_session",
                         "list_sessions",
                         "read_turns",
@@ -788,7 +814,11 @@ def environment(*, identity_catalog: bool) -> Environment:
                             "interrupt_turn",
                         }
                     ),
-                }
+                },
+                session_action_profiles={
+                    action: frozenset({_CALLER_IDENTITY_PROFILE, _ACTION_SERVICE_PROFILE})
+                    for action in ("change_model", "change_reasoning_effort")
+                },
             ),
         ),
         mcp_edge=McpEdgeProps(

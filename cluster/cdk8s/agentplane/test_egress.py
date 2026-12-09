@@ -132,7 +132,12 @@ def test_basic_policy_auto_approves_only_same_principal_session_actions(
                     "submit_input",
                 ],
             },
-        }
+        },
+        {
+            "type": "exact_actions",
+            "actions": {"sessions": ["change_model", "change_reasoning_effort"]},
+            "executionProfileId": "caller_identity",
+        },
     ]
 
     # Standing Identity callers use the same reviewed Action approval policy in either catalog mode.

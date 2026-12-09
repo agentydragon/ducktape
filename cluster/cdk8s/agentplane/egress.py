@@ -274,7 +274,32 @@ def _egress_credentials(scope: Construct, *, namespace: str) -> None:
         )
 
 
-def _egress_policies(scope: Construct, *, namespace: str, litellm_host: str, litellm_cluster_internal: bool) -> None:
+def unprofiled_session_rule() -> PolicySetSpecForProviderRules:
+    """Auto-approve these unprofiled Actions at the caller's verified Identity."""
+    return AutoApproveIf.exact_actions(
+        actions={
+            "environments": ["get", "list", "resume"],
+            "sessions": [
+                "cancel_input",
+                "create",
+                "get",
+                "interrupt_turn",
+                "observe_input",
+                "read_turns",
+                "submit_input",
+            ],
+        }
+    )
+
+
+def _egress_policies(
+    scope: Construct,
+    *,
+    namespace: str,
+    litellm_host: str,
+    litellm_cluster_internal: bool,
+    basic_action_rules: Sequence[PolicySetSpecForProviderRules],
+) -> None:
     PolicySet(
         scope,
         "egresspolicy-inference-experiments",
@@ -339,30 +364,11 @@ def _egress_policies(scope: Construct, *, namespace: str, litellm_host: str, lit
         metadata=ApiObjectMetadata(name=PUBLIC_INTERNET_POLICY, namespace=namespace),
         spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=[Rule.egress(hosts=["*"])])),
     )
-    basic_action_rules = [
-        # These caller-authorized Action adapters use the same Dispatcher/Discovery APIs at the
-        # effective caller's own authority. The receivers check the caller UID and resource
-        # ownership; this exact list grants no provisioning, broker or unrelated Actions.
-        AutoApproveIf.exact_actions(
-            actions={
-                "environments": ["get", "list", "resume"],
-                "sessions": [
-                    "cancel_input",
-                    "create",
-                    "get",
-                    "interrupt_turn",
-                    "observe_input",
-                    "read_turns",
-                    "submit_input",
-                ],
-            }
-        )
-    ]
     PolicySet(
         scope,
         "egresspolicy-basic",
         metadata=ApiObjectMetadata(name=BASIC_POLICY, namespace=namespace),
-        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=basic_action_rules)),
+        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=list(basic_action_rules))),
     )
     PolicySet(
         scope,
@@ -655,6 +661,7 @@ class Egress(Construct):
             namespace=env.namespace,
             litellm_host=litellm_host or litellm.SERVICE.fqdn,
             litellm_cluster_internal=litellm_cluster_internal,
+            basic_action_rules=env.egress.basic_action_rules,
         )
 
     def add_platform_resources(self) -> None:
