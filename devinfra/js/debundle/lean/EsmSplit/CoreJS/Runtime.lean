@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Number
+public import EsmSplit.CoreJS.Realm
 public import EsmSplit.CoreJS.State
 
 @[expose] public section
@@ -618,7 +619,7 @@ def intrinsicType? : String → Option TypeofTag
   | IntrinsicName.throwTypeError => some .function
   | IntrinsicName.math | IntrinsicName.reflect => some .object
   | id => if staticFunctionIdentities.contains id then some .function
-    else (CollectionKind.ofIdentity? id).map fun _ => .function
+    else (CollectionKind.ofHostHandle? id).map fun _ => .function
 
 def HostValue.typeof? (hostTypeof : String → Option String) : HostValue → Option String
   | .identity id => ((intrinsicType? id).map TypeofTag.text).orElse fun _ => hostTypeof id
@@ -1006,7 +1007,7 @@ def constructHost (other : M W Val) (name : String) (newTarget : Val) (args : Li
   else if name == "Proxy" && newTarget == .host "Proxy" then
     constructProxy args
   else
-    match CollectionKind.ofIdentity? name, newTarget, args with
+    match CollectionKind.ofHostHandle? name, newTarget, args with
     | some k, .host target, [] =>
       if target == name then do
         let a ← alloc (collectionObject k)

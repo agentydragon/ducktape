@@ -1,0 +1,89 @@
+module
+
+public import EsmSplit.CoreJS.RealmLayout
+
+@[expose] public section
+
+/-! The initial function, iterator, and generator prototypes. -/
+
+namespace CoreJS
+
+def FuncKind.hasOwnPrototype : FuncKind → Bool
+  | .normal | .generator | .asyncGenerator => true
+  | _ => false
+
+def FuncKind.instanceProto : FuncKind → Addr
+  | .generator => generatorProto
+  | .asyncGenerator => asyncGeneratorProto
+  | _ => objectProto
+
+def Func.intrinsicProto (f : Func) : Addr :=
+  if f.kind.isAsync then asyncFunctionProto
+  else
+    if f.kind == .asyncGenerator then asyncGeneratorFunctionProto
+    else if f.kind == .generator then generatorFunctionProto else functionProto
+
+def functionPrototype : Obj :=
+  { proto := some objectProto, code := some (.host "Function.prototype"),
+    props :=
+      [(PropertyKey.str "length", Property.data (.num 0) false false true),
+          ("name", .data (.str "") false false true),
+          (.wellKnownSymbol .hasInstance,
+            .data (.host "Function.prototype[Symbol.hasInstance]") false false false),
+          hostAccessor "Function.prototype" "arguments",
+          hostAccessor "Function.prototype" "caller"] ++
+        hostMembers "Function.prototype" ["apply", "bind", "call"] ++
+        [intrinsicLink "constructor" .function] ++ hostMembers "Function.prototype" ["toString"] }
+
+/-- Own properties of %AsyncFunction.prototype%. -/
+def asyncFunctionPrototype : Obj :=
+  { proto := some functionProto,
+    props :=
+      [("constructor", .data (.host "AsyncFunction") false false true), stringTag "AsyncFunction"] }
+
+def hostTagAccessor : PropertyKey × Property :=
+  (.wellKnownSymbol .toStringTag,
+    .accessor (.host "get Iterator.prototype[Symbol.toStringTag]")
+      (.host "set Iterator.prototype[Symbol.toStringTag]") false true)
+
+/-- The modeled properties on the synchronous generator prototype chain. -/
+def iteratorPrototype : Obj :=
+  { proto := some objectProto,
+    props :=
+      [hostAccessor "Iterator.prototype" "constructor"] ++
+        hostMembers "Iterator.prototype"
+          ["reduce", "toArray", "forEach", "some", "every", "find", "map", "filter", "take", "drop",
+            "flatMap"] ++
+        [hostIterator IntrinsicName.iteratorPrototypeIterator, hostTagAccessor] }
+
+def generatorBase (parent fn : Addr) (brand : String) : Obj :=
+  { proto := some parent,
+    props :=
+      [(PropertyKey.str "constructor", Property.data (.obj fn) false false true)] ++
+        hostMembers (brand ++ ".prototype") ["next", "return", "throw"] ++
+        [stringTag brand] }
+
+def generatorFunctionBase (parent : Addr) (name : String) : Obj :=
+  { proto := some functionProto,
+    props :=
+      [("prototype", .data (.obj parent) false false true),
+        ("constructor", .data (.host name) false false true), stringTag name] }
+
+def generatorPrototype :=
+  generatorBase iteratorProto generatorFunctionProto "Generator"
+
+def generatorFunctionPrototype :=
+  generatorFunctionBase generatorProto "GeneratorFunction"
+
+def asyncIteratorPrototype : Obj :=
+  { proto := some objectProto, props := [] }
+
+def asyncGeneratorPrototype :=
+  generatorBase asyncIteratorProto asyncGeneratorFunctionProto "AsyncGenerator"
+
+def asyncGeneratorFunctionPrototype :=
+  generatorFunctionBase asyncGeneratorProto "AsyncGeneratorFunction"
+
+end CoreJS
+
+end

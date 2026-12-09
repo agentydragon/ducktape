@@ -26,7 +26,7 @@ private theorem constructEmpty (k : CollectionKind) (fallback : M w Val) :
   have notRegExp : (k.identity == IntrinsicName.regExp) = false := by cases k <;> decide
   have notProxy : (k.identity == "Proxy") = false := by cases k <;> decide
   simp only [notArray, notRegExp, notProxy, Bool.false_and]
-  rw [ofIdentity?_identity]
+  rw [ofHostHandle?_identity]
   simp
 
 /-- At this evaluation site the global lookup returns the intrinsic without

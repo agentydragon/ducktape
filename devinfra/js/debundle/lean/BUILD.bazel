@@ -2169,12 +2169,66 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_realm_layout",
+    srcs = ["EsmSplit/CoreJS/RealmLayout.lean"],
+    module_system = True,
+    deps = [":corejs_object_model"],
+)
+
+lean_library(
+    name = "corejs_runtime_ecmascript_array_prototype",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/Prototype.lean"],
+    module_system = True,
+    deps = [":corejs_realm_layout"],
+)
+
+lean_library(
+    name = "corejs_runtime_ecmascript_collections",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Collections.lean"],
+    module_system = True,
+    deps = [":corejs_realm_layout"],
+)
+
+lean_library(
+    name = "corejs_runtime_ecmascript_function_prototypes",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Function/Prototypes.lean"],
+    module_system = True,
+    deps = [":corejs_realm_layout"],
+)
+
+lean_library(
+    name = "corejs_runtime_ecmascript_object_prototype",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Object/Prototype.lean"],
+    module_system = True,
+    deps = [":corejs_realm_layout"],
+)
+
+lean_library(
+    name = "corejs_runtime_ecmascript_reg_exp_prototype",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/RegExpPrototype.lean"],
+    module_system = True,
+    deps = [":corejs_realm_layout"],
+)
+
+lean_library(
+    name = "corejs_runtime_ecmascript_typed_array_prototypes",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/TypedArrayPrototypes.lean"],
+    module_system = True,
+    deps = [":corejs_realm_layout"],
+)
+
+lean_library(
     name = "corejs_realm",
     srcs = ["EsmSplit/CoreJS/Realm.lean"],
     module_system = True,
     deps = [
-        ":corejs_object_model",
+        ":corejs_runtime_ecmascript_array_prototype",
+        ":corejs_runtime_ecmascript_collections",
+        ":corejs_runtime_ecmascript_function_prototypes",
+        ":corejs_runtime_ecmascript_object_prototype",
         ":corejs_runtime_ecmascript_promise_intrinsics",
+        ":corejs_runtime_ecmascript_reg_exp_prototype",
+        ":corejs_runtime_ecmascript_typed_array_prototypes",
     ],
 )
 
@@ -2190,7 +2244,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/State.lean"],
     module_system = True,
     deps = [
-        ":corejs_realm",
+        ":corejs_realm_layout",
         ":corejs_world",
     ],
 )
@@ -2201,6 +2255,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_number",
+        ":corejs_realm",
         ":corejs_state",
     ],
 )
