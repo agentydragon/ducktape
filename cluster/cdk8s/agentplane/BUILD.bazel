@@ -1304,6 +1304,7 @@ py_test(
     env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
     deps = [
         ":conftest",
+        ":egress",
         ":namespaces",
         ":policy_controller",
         "//:conftest",

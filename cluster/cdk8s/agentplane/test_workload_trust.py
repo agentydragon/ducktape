@@ -193,7 +193,7 @@ def test_mcp_tls_listener_uses_its_mounted_certificate_and_only_admits_app(stagi
         ("history-service", "history-service-config", "config.yaml", HISTORY_SERVICE_URI),
         ("llm-ingress", "llm-ingress-settings", "settings.yaml", LLM_INGRESS_URI),
         ("notifications", "notifications-settings", "settings.yaml", NOTIFICATIONS_URI),
-        (egress.NAME, "egress-go-settings", "settings.yaml", EGRESS_PROXY_URI),
+        (egress.NAME, egress.POSTGRES_SETTINGS_CONFIG_MAP, "settings.yaml", EGRESS_PROXY_URI),
         ("actions", "actions-settings", "settings.yaml", ACTIONS_URI),
         # The Session Dispatcher calls out only as the gateway Sessions SVID.
         (runner_gateway.NAME, "sessions-settings", "settings.yaml", GATEWAY_SESSIONS_URI),

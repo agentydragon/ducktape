@@ -3,6 +3,7 @@
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from pathlib import PurePosixPath
 from uuid import uuid4
 
 import yaml
@@ -11,6 +12,7 @@ from tenacity import AsyncRetrying, retry_if_exception_type, retry_if_result, st
 
 from agentplane.action_service.api.contracts import action_service_pb2
 from agentplane.crd_group import GROUP
+from agentplane.egress.settings import Settings as EgressSettings
 from agentplane.net.peertls.config import ACTIONS_URI, HISTORY_SERVICE_URI, LLM_INGRESS_URI, NOTIFICATIONS_URI
 from agentplane.system_tests.deployment import svid_box
 from agentplane.system_tests.driver.action_cli import CLI, submission
@@ -63,6 +65,19 @@ async def _overlapping_policy_replicas(cluster: Cluster) -> AsyncIterator[Callab
         raise
     else:
         await restore()
+
+
+async def _mounted_config_map(cluster: Cluster, deployment: str, container: str, config_env: str) -> str:
+    """Find the ConfigMap actually mounted for a service's configuration file."""
+    pod = json.loads(await cluster.kubectl("get", f"deployment/{deployment}", "-o", "json"))["spec"]["template"]["spec"]
+    (service,) = [item for item in pod["containers"] if item["name"] == container]
+    (config_file,) = [item["value"] for item in service["env"] if item["name"] == config_env]
+    directory = PurePosixPath(config_file).parent
+    (mount,) = [item for item in service["volumeMounts"] if PurePosixPath(item["mountPath"]) == directory]
+    (volume,) = [item for item in pod["volumes"] if item["name"] == mount["name"]]
+    name = volume["configMap"]["name"]
+    assert isinstance(name, str)
+    return name
 
 
 @asynccontextmanager
@@ -447,7 +462,8 @@ async def live_session_continues_after_the_reader_roll(
                 await check_next_turn("after-notifications-rbac", "Read the marker after Notifications RBAC cleanup.")
             await check_subscription()
             # Replace and restore the Egress Pod template with selector-free settings.
-            async with _roll_settings(cluster, "egress", "egress-go-settings", "settings.yaml", {}):
+            egress_settings = await _mounted_config_map(cluster, "egress", "proxy", EgressSettings.config_file_env)
+            async with _roll_settings(cluster, "egress", egress_settings, "settings.yaml", {}):
                 assert await credential_id() == original_credential_id
                 await check_next_turn("after-egress-settings-roll", "Read the marker after the Egress rollout.")
             assert await credential_id() == original_credential_id

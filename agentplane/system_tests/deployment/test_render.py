@@ -42,6 +42,7 @@ from agentplane.system_tests.vm.block_storage import STORAGE_CLASS
 from agentplane.system_tests.vm.configuration import OOM_TEMPLATE, SUPERVISION_KERNEL_ARG, SUPERVISION_TEMPLATE
 from cluster.cdk8s.agentplane import (
     central_sampler,
+    egress,
     environment_firecracker,
     environment_service,
     environment_vm,
@@ -225,7 +226,9 @@ def test_pod_platform_fixture_keeps_native_trust_and_cli_routes(runfiles: Runfil
         ("Certificate", "environments-client-workload"),
     ):
         assert _resource(fixture.objects, kind, name) == _resource(full.objects, kind, name)
-    egress_settings = _resource(fixture.objects, "ConfigMap", "egress-go-settings")["data"]["settings.yaml"]
+    egress_settings = _resource(fixture.objects, "ConfigMap", egress.POSTGRES_SETTINGS_CONFIG_MAP)["data"][
+        "settings.yaml"
+    ]
     passthrough = {
         target.rsplit(":", 1)[0].split(".", 1)[0]
         for target in yaml.safe_load(egress_settings)["tls_passthrough_targets"]
@@ -405,7 +408,9 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     assert edge_settings_env == {mcp_edge.Settings.config_file_env, mcp_edge.DATABASE_URL_ENV}
     egress_pod = _resource(docs, "Deployment", "egress")["spec"]["template"]["spec"]
     proxy = next(container for container in egress_pod["containers"] if container["name"] == "proxy")
-    egress_config = yaml.safe_load(_resource(docs, "ConfigMap", "egress-go-settings")["data"]["settings.yaml"])
+    egress_config = yaml.safe_load(
+        _resource(docs, "ConfigMap", egress.POSTGRES_SETTINGS_CONFIG_MAP)["data"]["settings.yaml"]
+    )
     assert egress_config["forward"]["listen_address"] == "0.0.0.0:8888"
     assert egress_config["rules_namespace"] == NAMESPACE
     assert "resolve_workloads_via_policy_service" not in egress_config

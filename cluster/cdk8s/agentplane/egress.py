@@ -90,6 +90,7 @@ from cluster.cdk8s.settings_file import SettingsFile
 
 _PLACEHOLDER_TAG = "unset"  # always overridden by image-pins/kustomization.yaml
 NAME = "egress"
+POSTGRES_SETTINGS_CONFIG_MAP = f"{NAME}-go-settings-postgres"
 _PROXY_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-egress-proxy"
 _LABELS = {"app.kubernetes.io/name": NAME}
 PROXY_PORT = 8888
@@ -666,7 +667,7 @@ class Egress(Construct):
         settings_file = SettingsFile(
             self,
             "settings-postgres",
-            metadata=ApiObjectMetadata(name=f"{NAME}-go-settings-postgres", namespace=env.namespace),
+            metadata=ApiObjectMetadata(name=POSTGRES_SETTINGS_CONFIG_MAP, namespace=env.namespace),
             content=yaml_config(postgres_settings),
             path="/etc/agentplane-egress/settings/settings.yaml",
         )
