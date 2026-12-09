@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.StringCodeUnits
+import EsmSplit.CoreJS.Runtime.ECMAScript.StringCodeUnits
 
 public section
 

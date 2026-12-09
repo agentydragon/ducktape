@@ -4,14 +4,14 @@ public import EsmSplit.CoreJS.Value
 
 public section
 
-/-! The editor's bound callbacks forward ordinary calls to a modeled function
+/-! Modeled bound functions forward ordinary calls to a modeled function
 with the remembered receiver and arguments. Binding requires own prototype,
 name, and length keys and numeric length metadata within the supported range.
 The model declines binding opaque functions and constructing bound functions. -/
 
 open CoreJS
 
-namespace EditorInit.BoundFunctions
+namespace CoreJS.BoundFunctions
 
 structure Call where
   target : WVal
@@ -49,7 +49,7 @@ def isIdentity (name : String) : Bool := (index? name).isSome
 private def find? (state : State) (name : String) : Option Entry :=
   index? name >>= fun index => state.entries[index]?
 
-/-- The allocated identities that the listener model may retain. -/
+/-- The allocated identities that a world may retain. -/
 def identities (state : State) : List String :=
   (List.range state.entries.size).map identity
 
@@ -103,6 +103,6 @@ def resume (state : State) (pending : Pending) (reply : Told) : Next :=
     (.done (.host (identity state.entries.size)), none, {entries := state.entries.push entry})
   | _, _ => (.unknown "unexpected Function.prototype.bind observation", none, state)
 
-end EditorInit.BoundFunctions
+end CoreJS.BoundFunctions
 
 end

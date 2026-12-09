@@ -5963,7 +5963,8 @@
        "": "empty key"
       },
       "title": "Direct tool call",
-      "decidedOnly": true
+      "decidedOnly": true,
+      "requireUnprofiled": true
      },
      "response": {
       "actionRequest": {
@@ -6177,7 +6178,8 @@
       },
       "arguments": {},
       "title": "Direct tool call",
-      "decidedOnly": true
+      "decidedOnly": true,
+      "requireUnprofiled": true
      },
      "response": {
       "actionRequest": {
@@ -6321,7 +6323,8 @@
       },
       "arguments": {},
       "title": "Direct tool call",
-      "decidedOnly": true
+      "decidedOnly": true,
+      "requireUnprofiled": true
      },
      "response": {
       "actionRequest": {
@@ -6480,7 +6483,8 @@
       },
       "arguments": {},
       "title": "Direct tool call",
-      "decidedOnly": true
+      "decidedOnly": true,
+      "requireUnprofiled": true
      },
      "response": {
       "actionRequest": {
@@ -6613,7 +6617,8 @@
       },
       "arguments": {},
       "title": "Direct tool call",
-      "decidedOnly": true
+      "decidedOnly": true,
+      "requireUnprofiled": true
      },
      "code": "PERMISSION_DENIED",
      "message": "test-binding: lists test-mcp/alpha only; test reason é"
@@ -6650,7 +6655,8 @@
        "count": 11
       },
       "title": "Direct tool call",
-      "decidedOnly": true
+      "decidedOnly": true,
+      "requireUnprofiled": true
      },
      "code": "INVALID_ARGUMENT",
      "message": "arguments do not match the advertised Action schema"
@@ -6687,7 +6693,8 @@
        "message": "test"
       },
       "title": "Direct tool call",
-      "decidedOnly": true
+      "decidedOnly": true,
+      "requireUnprofiled": true
      },
      "code": "UNAVAILABLE",
      "message": "ActionGroup is temporarily unavailable"

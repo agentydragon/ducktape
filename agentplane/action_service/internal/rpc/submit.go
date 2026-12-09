@@ -58,6 +58,9 @@ func (s *Service) SubmitActionRequest(ctx context.Context, request *action_servi
 	if err != nil {
 		return nil, err
 	}
+	if request.GetRequireUnprofiled() && (request.ExecutionProfileId != nil || len(definition.AllowedProfiles) != 0) {
+		return nil, invalidRequest("require_unprofiled requires an unprofiled Action and no execution_profile_id")
+	}
 	input.ExecutionProfile, err = s.executionProfile(definition, request.ExecutionProfileId)
 	if err != nil {
 		return nil, err

@@ -21,6 +21,10 @@ Discover profiles with `agentplane actions profiles` or MCP `list_execution_prof
 with `agentplane actions profile ID` or MCP `get_execution_profile`. Submit a multi-profile Action
 with `--profile ID` or `request.execution_profile_id`. Auto-approval requires a rule matching that profile ID, Action and arguments.
 
+Session and Environment results reflect the selected principal. Follow pagination within that scope.
+An empty list or `NOT_FOUND` can mean the target is outside your view. See `session_delegation` for
+the scopes of Environment, Dispatcher and History reads and for operator-approved lookup.
+
 Prefer your own Kubernetes access, allowed egress credentials, or matching auto-approved Actions
 before submitting a request that needs an operator click. A submitted request's decision and
 execution result are authoritative; approval alone is not success.

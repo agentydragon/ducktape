@@ -15,6 +15,7 @@ const native = [
   Number("-0", 4),
   Math.clz32(),
   ...[0, 1, -1, 2147483648, 4294967297, "4", 0.75, NaN].map(Math.clz32),
+  ...[Math.abs, Math.floor].flatMap((fn) => [fn(), fn(-0), fn(-1.75), fn("1.75"), fn(Infinity)]),
   parseFloat(),
   ...[
     "3.125.9",

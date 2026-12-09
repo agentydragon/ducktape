@@ -8,33 +8,6 @@ open CoreJS
 
 namespace EditorInit
 
-/-- The one-string-argument forms used in browser feature detection. String
-indices are UTF-16 code unit indices, including for isolated surrogates. -/
-def stringSearch (fn : String) (receiver : Primitive) (args : List Primitive) : Option HostResult := do
-  let .str input := receiver | none
-  let [.str query] := args | none
-  let source := input.units
-  let needle := query.units
-  let atIndex := fun (i : Nat) => needle.isPrefixOf (source.drop i)
-  match fn with
-  | "String.prototype.startsWith" => return .ret (.bool (atIndex 0))
-  | "String.prototype.includes" => return .ret (.bool ((List.range (source.length + 1)).any atIndex))
-  | "String.prototype.indexOf" =>
-    match (List.range (source.length + 1)).find? atIndex with
-    | some i => return .ret (.num (Float.ofNat i))
-    | none => return .ret (.num (-1))
-  | _ => none
-
-/-- React derives DOM event names and their registration names using default Unicode
-case conversion. ASCII needs only the simple one-to-one mappings. -/
-def asciiCase (fn : String) (receiver : Primitive) (args : List Primitive) : Option HostResult := do
-  guard (args.isEmpty && (fn == "String.prototype.toLowerCase" || fn == "String.prototype.toUpperCase"))
-  let .str input := receiver | none
-  guard (input.units.all (fun unit => unit.toNat < 128))
-  let text ← input.toString?
-  let converted := if fn == "String.prototype.toUpperCase" then text.toUpper else text.toLower
-  return .ret (.str converted)
-
 private def word (c : Char) : Bool := c.isAlphanum || c == '_'
 
 /-- Literal-only alternatives on ASCII input. Each alternative can be anchored
@@ -66,28 +39,6 @@ def regexpSearch (source flags : String) (text : JSString) : Option Bool := do
   let input := (if insensitive then input.toLower else input).toList
   let found ← (source.splitOn "|").mapM fun part => literalAlternative input part insensitive
   return found.any id
-
-/-- Encode the UTF-8 octets of a well-formed JavaScript string, preserving the
-ECMAScript uriComponentUnescaped characters. Isolated surrogates raise URIError. -/
-def encodeComponent (input : JSString) : Request := Id.run do
-  let some text := input.toString? | return .throw (.error .uri "URI malformed")
-  let hex := fun n => Char.ofNat (if n < 10 then 48 + n else 55 + n)
-  let mut output := ""
-  for byte in text.toUTF8 do
-    let n := byte.toNat
-    let c := Char.ofNat n
-    if n < 128 && (c.isAlphanum || "-_.!~*'()".contains c) then
-      output := output.push c
-    else
-      output := ((output.push '%').push (hex (n / 16))).push (hex (n % 16))
-  return .done (.prim (.str output))
-
-/-- The case mapping used by startup is ASCII, with no explicit locale.
-Lowercase `i` is locale-sensitive (for example in Turkish and Azerbaijani). -/
-def asciiLocaleUpperCase (text : JSString) : Option JSString := do
-  let value ← text.toString?
-  guard (value.toList.all (fun c => c.toNat < 0x80 && c != 'i'))
-  return (value.toUpper : JSString)
 
 end EditorInit
 

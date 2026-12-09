@@ -1,7 +1,7 @@
 module
 
 import EsmSplit.CoreJS.Eval
-import EsmSplit.CoreJS.MessageChannels
+import EsmSplit.CoreJS.Runtime.Web.MessageChannels
 
 public section
 
