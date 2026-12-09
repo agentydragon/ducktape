@@ -229,9 +229,8 @@ resolved sets and effective rules. These diagnostics come from the same current 
 admission; the Action Service does not persist a readiness condition. It never judges a binding's
 `expiresAt`: the Policy Controller deletes an expired binding.
 
-The rule type selects the profile scope. `action_auto_approve` requires an unprofiled request.
-`action_auto_approve_profile` requires an exact `policy.executionProfileId` matching the resolved
-profile. Within that scope, `exact_actions` matches a listed Action by name; `argument_schema`
+An `action_auto_approve` rule with a string `policy.executionProfileId` matches that exact resolved
+profile ID. A null or omitted selector matches only unprofiled requests. Within that scope, `exact_actions` matches a listed Action by name; `argument_schema`
 also requires the arguments to satisfy a JSON Schema with plain JSON Schema semantics, so
 `properties` alone never implies presence. `github_repository` requires a listed GitHub MCP call to
 target one configured `owner`/`repository`: string `owner`/`repo` arguments compared
@@ -244,7 +243,7 @@ service-call tool, `ha_call_service`, to configured entities and the services co
 the call must name exactly one configured entity, that entity's own domain and one of its
 services, and carry no argument the kind has not reviewed and no `data` that retargets it;
 anything else matches nothing and stays on the human path. This version decides from
-the two Action auto-approval rule types; there is no deny form.
+`action_auto_approve` rules; there is no deny form.
 
 Policies are evaluated once, at admission, against the objects as the service holds them then:
 the caller's bindings, whose subject is matched from the verified direct caller or the effective

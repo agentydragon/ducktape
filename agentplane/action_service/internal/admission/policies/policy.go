@@ -63,7 +63,7 @@ func ParseRule(rule policyapi.Rule, patternBudget time.Duration) (Policy, error)
 	if spec == nil {
 		return Policy{}, errors.New("an action_auto_approve rule needs a policy")
 	}
-	if !rule.ValidAutoApprovalProfile() {
+	if !spec.ValidExecutionProfileID() {
 		return Policy{}, fmt.Errorf("invalid executionProfileId for %q policy rule", rule.Type)
 	}
 	actions, err := parseActions(spec.Actions)

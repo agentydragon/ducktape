@@ -164,7 +164,7 @@ func TestWatchedAutoApprovalRulesKeepTheirExecutionProfileScope(t *testing.T) {
 	f.seed(f.policySet("legacy-rule", exactActions()))
 	f.seed(f.policyBinding(f.policy, "legacy-grant", legacy, "legacy-rule"))
 	f.seed(f.policySet("profiled-rule", policyapi.Rule{
-		Type: policyapi.ActionAutoApproveProfileRuleType,
+		Type: policyapi.ActionAutoApproveRuleType,
 		Policy: &policyapi.ActionPolicy{
 			Type: string(store.PolicyArgumentSchema), Actions: map[string]policyapi.ActionNames{testAction.Group: {testAction.Name}},
 			ExecutionProfileID: new("caller"), Schema: &runtime.RawExtension{Raw: []byte(`{"required":["model"],"properties":{"model":{"const":"approved"}}}`)},
@@ -193,21 +193,6 @@ func TestWatchedAutoApprovalRulesKeepTheirExecutionProfileScope(t *testing.T) {
 		if _, allowed := decision.(policies.Allow); allowed != check.allowed {
 			t.Errorf("%s with profile %v and model %q: got %T, want allowed=%t", check.subject.Name, check.profile, check.model, decision, check.allowed)
 		}
-	}
-}
-
-func TestIndexRefusesAScopedRuleWithAPrunedSelector(t *testing.T) {
-	index := NewIndex(time.Second)
-	pruned := exactActions()
-	pruned.Type = policyapi.ActionAutoApproveProfileRuleType
-	const set = "pruned-profile-rule"
-	index.Rules.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Name: set},
-		Spec:       policyapi.PolicySetSpec{Rules: []policyapi.Rule{pruned}},
-	})
-	resolved := index.Rules.Resolve([]string{set})
-	if len(resolved.Sets) != 0 || len(resolved.Refused) != 1 {
-		t.Fatalf("profile-scoped set with a pruned selector unexpectedly resolved: %+v", resolved)
 	}
 }
 

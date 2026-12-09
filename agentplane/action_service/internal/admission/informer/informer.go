@@ -30,7 +30,7 @@ type Index struct {
 // to list or watch. patternBudget bounds argument_schema policies' regex matches.
 func NewIndex(patternBudget time.Duration) *Index {
 	parse := func(rule policyapi.Rule) (policies.Policy, error) { return policies.ParseRule(rule, patternBudget) }
-	return &Index{Rules: reader.NewIndex(policies.RuleType, parse, policyapi.ActionAutoApproveProfileRuleType), Health: watchhealth.New()}
+	return &Index{Rules: reader.NewIndex(policies.RuleType, parse), Health: watchhealth.New()}
 }
 
 // AdmitsIdentity reports whether an Identity incarnation may call the service: a live PolicyBinding of the policy

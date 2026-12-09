@@ -73,7 +73,7 @@ function schemaConstraints(schema: JsonObject): string[] {
 function actionExecutionProfileScope(rule: Rule): string {
   const id = rule.policy?.executionProfileId;
   if (id) return `Execution profile · ${id}`;
-  return rule.type === "action_auto_approve_profile" ? "Profile ID missing" : "Unprofiled requests only";
+  return "Unprofiled requests only";
 }
 
 function JsonSchemaSummary({ schema }: { schema: JsonObject | null }): JSX.Element {
@@ -200,8 +200,7 @@ function summarizeRule(rule: Rule): { type: string; scope: string; truncated: bo
       );
       return { type: "Egress", scope: scope.value, truncated: scope.truncated };
     }
-    case "action_auto_approve":
-    case "action_auto_approve_profile": {
+    case "action_auto_approve": {
       const policy = rule.policy;
       if (!policy)
         return {
@@ -211,7 +210,7 @@ function summarizeRule(rule: Rule): { type: string; scope: string; truncated: bo
         };
       const actions = actionScope(policy.actions);
       const executionProfile = actionExecutionProfileScope(rule);
-      const profileType = rule.type === "action_auto_approve_profile" ? ` · ${executionProfile}` : "";
+      const profileType = policy.executionProfileId ? ` · ${executionProfile}` : "";
       const withProfile = (scope: string) => `${executionProfile}; ${scope}`;
       switch (policy.type) {
         case "exact_actions":
@@ -506,8 +505,7 @@ function renderRuleDetails({
           <CredentialDetails name={rule.credentialRef?.name} credentials={credentials} />
         </Stack>
       );
-    case "action_auto_approve":
-    case "action_auto_approve_profile": {
+    case "action_auto_approve": {
       const details = renderActionPolicyDetails({ rule });
       return details === null ? null : (
         <Stack gap="xs">

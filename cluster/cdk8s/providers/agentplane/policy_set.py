@@ -66,12 +66,7 @@ class Rule:
     def action_auto_approve(*, policy: PolicySetSpecForProviderRulesPolicy) -> PolicySetSpecForProviderRules:
         """Has the Action Service auto-approve a request `policy` matches."""
         return PolicySetSpecForProviderRules(
-            type=(
-                PolicySetSpecForProviderRulesType.ACTION_UNDERSCORE_AUTO_UNDERSCORE_APPROVE_UNDERSCORE_PROFILE
-                if policy.execution_profile_id is not None
-                else PolicySetSpecForProviderRulesType.ACTION_UNDERSCORE_AUTO_UNDERSCORE_APPROVE
-            ),
-            policy=policy,
+            type=PolicySetSpecForProviderRulesType.ACTION_UNDERSCORE_AUTO_UNDERSCORE_APPROVE, policy=policy
         )
 
     @staticmethod

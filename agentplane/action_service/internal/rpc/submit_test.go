@@ -124,9 +124,8 @@ test-group:
 	}
 	s := serveWith(t, configured)
 	callerRule := exactActions("test-group", "change", "single")
-	callerRule.Type = policyapi.ActionAutoApproveProfileRuleType
 	callerRule.Policy.ExecutionProfileID = new("caller")
-	serviceRule := policyapi.Rule{Type: policyapi.ActionAutoApproveProfileRuleType, Policy: &policyapi.ActionPolicy{
+	serviceRule := policyapi.Rule{Type: policyapi.ActionAutoApproveRuleType, Policy: &policyapi.ActionPolicy{
 		Type: "argument_schema", Actions: map[string]policyapi.ActionNames{"test-group": {"change"}},
 		ExecutionProfileID: new("service"),
 		Schema:             &runtime.RawExtension{Raw: []byte(`{"properties":{"target":{"const":"reviewed"}},"required":["target"]}`)},

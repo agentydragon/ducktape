@@ -27,10 +27,9 @@ type RoleRef struct {
 // +kubebuilder:validation:XValidation:rule="self.type == 'session_inbox_access' ? (has(self.operations) && has(self.targets) && !has(self.environments) && self.operations.all(o, o == 'send_message')) : self.type == 'environment' ? (has(self.operations) && has(self.environments) && !has(self.targets) && self.operations.all(o, o == 'resume' || o == 'bind_session')) : (!has(self.operations) && !has(self.targets) && !has(self.environments))",message="Rule fields must match type."
 // +kubebuilder:validation:XValidation:rule="self.type != 'environment' || !self.operations.exists(o, o == 'bind_session') || self.environments.all(e, !has(e.sandbox) || has(e.boundIdentity))",message="bind_session on a named Sandbox must name its bound Identity."
 // +kubebuilder:validation:XValidation:rule="has(self.gitSmartHttp) == (self.type == 'gitSmartHttp') && has(self.githubApi) == (self.type == 'githubApi')",message="Protocol settings must match rule type."
-// +kubebuilder:validation:XValidation:rule="has(self.policy) && has(self.policy.executionProfileId) == (self.type == 'action_auto_approve_profile') || !has(self.policy) && self.type != 'action_auto_approve_profile'",message="executionProfileId is required only on an action_auto_approve_profile rule."
 type Rule struct {
 	// Type selects the consumer that handles this rule.
-	// +kubebuilder:validation:Enum=kubernetes_role_binding;kubernetes_cluster_role_binding;egress;action_auto_approve;action_auto_approve_profile;session_inbox_access;environment;gitSmartHttp;githubApi
+	// +kubebuilder:validation:Enum=kubernetes_role_binding;kubernetes_cluster_role_binding;egress;action_auto_approve;session_inbox_access;environment;gitSmartHttp;githubApi
 	Type string `json:"type" proto:"1"`
 	// Role names the Role or ClusterRole to bind; the named object must already exist.
 	Role *RoleRef `json:"role,omitempty" proto:"2"`
@@ -227,34 +226,19 @@ type ActionPolicy struct {
 	// Entities maps Home Assistant entity ids to the services allowed for each.
 	// +kubebuilder:validation:MinProperties=1
 	Entities map[string]ActionNames `json:"entities,omitempty" proto:"6"`
-	// ExecutionProfileID matches the selected execution profile by exact ID. Rules with this selector use
-	// action_auto_approve_profile, which older Action Service replicas ignore.
+	// ExecutionProfileID matches the resolved profile ID. Null or omission matches only unprofiled requests.
+	// +nullable
 	// +kubebuilder:validation:MaxLength=200
 	// +kubebuilder:validation:Pattern=`^[a-z][a-z0-9_-]*$`
 	ExecutionProfileID *string `json:"executionProfileId,omitempty" proto:"7"`
 }
 
-const (
-	ActionAutoApproveRuleType        = "action_auto_approve"
-	ActionAutoApproveProfileRuleType = "action_auto_approve_profile"
-)
+const ActionAutoApproveRuleType = "action_auto_approve"
 
 var executionProfileIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,199}$`)
 
-// ValidAutoApprovalProfile requires scoped rules to retain their selector across policy transport and storage.
-func (r Rule) ValidAutoApprovalProfile() bool {
-	if r.Policy == nil {
-		return false
-	}
-	id := r.Policy.ExecutionProfileID
-	switch r.Type {
-	case ActionAutoApproveRuleType:
-		return id == nil
-	case ActionAutoApproveProfileRuleType:
-		return id != nil && executionProfileIDPattern.MatchString(*id)
-	default:
-		return false
-	}
+func (p *ActionPolicy) ValidExecutionProfileID() bool {
+	return p.ExecutionProfileID == nil || executionProfileIDPattern.MatchString(*p.ExecutionProfileID)
 }
 
 // PolicySetSpec contains the reusable policy rules.

@@ -131,7 +131,7 @@ approval and its eventual execution retain the selected context.
 authenticated caller. In `action_service` mode Actions uses its workload SVID.
 
 For either mode, the caller's bound auto-approval rule must match the **resolved profile ID**, the
-Action and its arguments. An ordinary `action_auto_approve` rule matches only unprofiled requests.
+Action and its arguments. A null or omitted `policy.executionProfileId` matches only unprofiled requests.
 A request without a matching rule waits for the operator, or is refused when submitted as
 `decided_only`. Use `agentplane actions policy` or MCP `get_action_policy` to inspect the caller's
 effective rules.
@@ -156,20 +156,27 @@ action_groups:
         allowed_profiles: [caller_identity, action_service]
 ```
 
-A PolicySet rule can auto-approve that Action for the caller profile:
+Example PolicySet rules for an unprofiled read and a caller-profile model change:
 
 ```yaml
-type: action_auto_approve_profile
-policy:
-  type: exact_actions
-  executionProfileId: caller_identity
-  actions:
-    sessions: [change_model]
+rules:
+  - type: action_auto_approve
+    policy:
+      type: exact_actions
+      executionProfileId: null
+      actions:
+        sessions: [read_turns]
+  - type: action_auto_approve
+    policy:
+      type: exact_actions
+      executionProfileId: caller_identity
+      actions:
+        sessions: [change_model]
 ```
 
-A service-profile request for the same Action still needs an operator decision unless a separate
-rule matches it. Install the PolicySet CRD and roll Policy Service, the Crossplane provider and
-Actions before publishing profile-scoped grants.
+Install the selector-aware PolicySet CRD and roll PolicyService, the Crossplane provider and Actions
+before publishing rules with a named selector. Older readers can ignore the field and broaden a
+grant. Withdraw those rules before rolling back to a version that ignores the selector.
 
 ## Cancellation
 
@@ -506,7 +513,7 @@ is accepted.
 Identities and maintains the effective Action-rule index. The generated policy view and admission use
 the same missing, refused and resolved-set information; the Action Service does not write PolicyBinding
 status. The Go
-[`policies.Provider`](internal/admission/policies/provider.go) evaluates both types of Action auto-approval rule at admission;
+[`policies.Provider`](internal/admission/policies/provider.go) evaluates `action_auto_approve` rules at admission;
 a matching allow records `PolicyEvidence`, including the matched rule and any resolved GitHub
 repository. A set has no deny form: no match leaves the request for a human. The Go
 [`rpc.SubmitActionRequest`](internal/rpc/submit.go) validates arguments and decides before persistence.

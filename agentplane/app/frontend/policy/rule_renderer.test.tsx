@@ -70,7 +70,7 @@ it("renders every supported rule family with its configured scope and restrictio
       policy: { type: "exact_actions", actions: { test_group: ["read", "write"] } },
     }),
     fromJson(RuleSchema, {
-      type: "action_auto_approve_profile",
+      type: "action_auto_approve",
       policy: {
         type: "exact_actions",
         executionProfileId: "action_service",
@@ -168,8 +168,7 @@ it("renders every supported rule family with its configured scope and restrictio
     ]) {
       expect(container.textContent).toContain(label);
     }
-    expect(container.querySelectorAll('[data-policy-rule="action_auto_approve"]')).toHaveLength(5);
-    expect(container.querySelectorAll('[data-policy-rule="action_auto_approve_profile"]')).toHaveLength(1);
+    expect(container.querySelectorAll('[data-policy-rule="action_auto_approve"]')).toHaveLength(6);
     expect(container.querySelectorAll("button")).toHaveLength(12);
   } finally {
     await unmount(container, root);
@@ -178,7 +177,7 @@ it("renders every supported rule family with its configured scope and restrictio
 
 it("includes the selected execution profile in the policy rule list title", () => {
   const rule = fromJson(RuleSchema, {
-    type: "action_auto_approve_profile",
+    type: "action_auto_approve",
     policy: {
       type: "exact_actions",
       executionProfileId: "action_service",

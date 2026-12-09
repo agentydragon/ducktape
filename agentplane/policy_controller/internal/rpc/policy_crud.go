@@ -373,8 +373,8 @@ func validateRules(rules []policyapi.Rule) error {
 		case "egress":
 			valid = len(rule.Hosts) > 0 && len(rule.Hosts) <= 256 && !slices.Contains(rule.Hosts, "") &&
 				(!slices.Contains(rule.Hosts, "*") || (!rule.ClusterInternal && rule.CredentialRef == nil))
-		case policyapi.ActionAutoApproveRuleType, policyapi.ActionAutoApproveProfileRuleType:
-			valid = rule.ValidAutoApprovalProfile() && rule.Policy.Type != "" && len(rule.Policy.Actions) != 0
+		case policyapi.ActionAutoApproveRuleType:
+			valid = rule.Policy != nil && rule.Policy.ValidExecutionProfileID() && rule.Policy.Type != "" && len(rule.Policy.Actions) != 0
 		case "session_inbox_access":
 			valid = slices.Equal(rule.Operations, []string{"send_message"}) && rule.Targets != nil &&
 				(rule.Targets.AllSandboxes || len(rule.Targets.Sandboxes) != 0 || len(rule.Targets.InboxTags) != 0)

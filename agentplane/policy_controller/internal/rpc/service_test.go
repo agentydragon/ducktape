@@ -497,7 +497,7 @@ func TestGeneratedSpecPreservesCRDJSON(t *testing.T) {
 		policyapi.Rule{Type: "kubernetes_role_binding", Role: &policyapi.RoleRef{Kind: "Role", Name: "reader"}, Namespaces: []string{"tools"}},
 		policyapi.Rule{Type: "session_inbox_access", Operations: []string{"send_message"}, Targets: &policyapi.SandboxTargets{Sandboxes: []policyapi.SandboxTarget{{Name: "worker", UID: "worker-uid"}}, InboxTags: []string{"tag"}}},
 		policyapi.Rule{Type: "action_auto_approve", Policy: &policyapi.ActionPolicy{Type: "argument_schema", Actions: map[string]policyapi.ActionNames{"group": {"inspect"}}, Schema: &runtime.RawExtension{Raw: []byte(`{"type":"object","required":["owner"],"properties":{"owner":{"const":"team"}}}`)}}},
-		policyapi.Rule{Type: policyapi.ActionAutoApproveProfileRuleType, Policy: &policyapi.ActionPolicy{
+		policyapi.Rule{Type: policyapi.ActionAutoApproveRuleType, Policy: &policyapi.ActionPolicy{
 			Type: "exact_actions", Actions: map[string]policyapi.ActionNames{"group": {"change"}}, ExecutionProfileID: new("caller"),
 		}},
 	)
@@ -527,19 +527,17 @@ func TestGeneratedSpecPreservesCRDJSON(t *testing.T) {
 
 func TestAutoApprovalProfileSelectorSurvivesCRUDValidation(t *testing.T) {
 	for _, check := range []struct {
-		kind string
 		id   *string
 		want codes.Code
 	}{
-		{policyapi.ActionAutoApproveRuleType, nil, codes.OK},
-		{policyapi.ActionAutoApproveRuleType, new("caller"), codes.InvalidArgument},
-		{policyapi.ActionAutoApproveProfileRuleType, nil, codes.InvalidArgument},
-		{policyapi.ActionAutoApproveProfileRuleType, new(""), codes.InvalidArgument},
-		{policyapi.ActionAutoApproveProfileRuleType, new("caller"), codes.OK},
+		{nil, codes.OK},
+		{new("caller"), codes.OK},
+		{new(""), codes.InvalidArgument},
+		{new("*"), codes.InvalidArgument},
 	} {
 		source := policySet("profile-validation")
 		source.Spec.Rules = []policyapi.Rule{{
-			Type: check.kind, Policy: &policyapi.ActionPolicy{
+			Type: policyapi.ActionAutoApproveRuleType, Policy: &policyapi.ActionPolicy{
 				Type: "exact_actions", Actions: map[string]policyapi.ActionNames{"group": {"change"}}, ExecutionProfileID: check.id,
 			},
 		}}
@@ -549,7 +547,7 @@ func TestAutoApprovalProfileSelectorSurvivesCRUDValidation(t *testing.T) {
 		}
 		s := &Service{namespace: "policies"}
 		if _, err := s.policySetSpec(source.Name, message.Spec); status.Code(err) != check.want {
-			t.Errorf("rule %s with scope %v: got %v, want %s", check.kind, check.id, err, check.want)
+			t.Errorf("profile selector %v: got %v, want %s", check.id, err, check.want)
 		}
 	}
 }

@@ -22,9 +22,9 @@ provider reconciles.
 | `PolicyBinding` | `subject` (an Identity `name`, or a ServiceAccount `{namespace, name}`), `policySets`, `expiresAt` |
 
 Both are shared with the other rule types' readers ([Policy Controller](../policy_controller/SPEC.md));
-the Action Service reads two rule types. `action_auto_approve` matches unprofiled requests.
-`action_auto_approve_profile` matches the exact `policy.executionProfileId` resolved at admission,
-including a sole profile selected implicitly. Both rule types also evaluate the Action and its
+the Action Service reads `action_auto_approve` rules. Set `policy.executionProfileId` to a profile ID
+to match it exactly, including when the Action selects its sole profile implicitly. A null or omitted
+selector matches only unprofiled requests. Each rule also checks the Action and its configured
 argument or resource constraints. A profile with no matching grant takes the ordinary operator
 approval path. [Example PolicySet rule](../action_service/README.md#execution-profiles)
 

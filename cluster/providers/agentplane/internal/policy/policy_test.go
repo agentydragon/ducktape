@@ -76,7 +76,7 @@ func TestPolicySetLifecycle(t *testing.T) {
 func TestPolicySetCarriesProfileScopeToPolicyService(t *testing.T) {
 	policySet := &v1alpha1.PolicySet{Spec: v1alpha1.PolicySetSpec{
 		ForProvider: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
-			Type: policyapi.ActionAutoApproveProfileRuleType,
+			Type: policyapi.ActionAutoApproveRuleType,
 			Policy: &policyapi.ActionPolicy{
 				Type: "exact_actions", Actions: map[string]policyapi.ActionNames{"sessions": {"change_model"}},
 				ExecutionProfileID: new("caller"),
@@ -87,7 +87,7 @@ func TestPolicySetCarriesProfileScopeToPolicyService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := wire.GetRules()[0]; got.GetType() != "action_auto_approve_profile" || got.GetPolicy().GetExecutionProfileId() != "caller" {
+	if got := wire.GetRules()[0]; got.GetPolicy().GetExecutionProfileId() != "caller" {
 		t.Fatalf("PolicyService received %v", got)
 	}
 }
