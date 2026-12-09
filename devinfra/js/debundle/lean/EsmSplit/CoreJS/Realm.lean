@@ -26,7 +26,7 @@ def realmSlotObject : RealmSlot → Obj
   | .globalObject => { proto := none, props := [] }
   | .promisePrototype => Promise.prototype objectProto
   | .collectionPrototype k => collectionPrototype k
-  | .chromium slot => ChromiumRealmSlot.object slot
+  | .chromium slot => chromiumRealmSlotObject slot
   | .integerViewBase => integerViewBaseObject
   | .integerViewBaseConstructor => integerViewBaseConstructorObject
   | .integerViewPrototype kind => integerViewPrototypeObject kind

@@ -10,7 +10,7 @@ public import EsmSplit.CoreJS.Runtime.Web.Error
 
 namespace CoreJS
 
-def ChromiumRealmSlot.object : ChromiumRealmSlot → Obj
+def chromiumRealmSlotObject : ChromiumRealmSlot → Obj
   | .errorPrototype => errorPrototypeFor objectProto (.obj chromiumErrorConstructor)
   | .errorConstructor => chromiumErrorConstructorObjectFor functionProto chromiumErrorProto
   | .nativeErrorPrototype kind =>
