@@ -1,7 +1,7 @@
 import EsmSplit.CoreJS.ApplyArrayLike
 import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.LinkedInput
-import EsmSplit.CoreJS.Runtime.ECMAScript.Object.ObjectAssign
+import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign
 import EsmSplit.ESTree.Decode
 import EsmSplit.ESTreeUnits
 

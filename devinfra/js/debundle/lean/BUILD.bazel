@@ -883,35 +883,35 @@ lean_library(
 
 lean_library(
     name = "corejs_runtime_ecmascript_array_push",
-    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/ArrayPush.lean"],
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/Push.lean"],
     module_system = True,
     deps = [":corejs_value"],
 )
 
 lean_library(
     name = "corejs_runtime_ecmascript_array_sequence",
-    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/ArraySequence.lean"],
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/Sequence.lean"],
     module_system = True,
     deps = [":corejs_value"],
 )
 
 lean_library(
     name = "corejs_runtime_ecmascript_array_flat",
-    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/ArrayFlat.lean"],
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/Flat.lean"],
     module_system = True,
     deps = [":corejs_value"],
 )
 
 lean_library(
     name = "corejs_runtime_ecmascript_array_slice",
-    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/ArraySlice.lean"],
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/Slice.lean"],
     module_system = True,
     deps = [":corejs_value"],
 )
 
 lean_library(
     name = "corejs_runtime_ecmascript_array_concat",
-    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/ArrayConcat.lean"],
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/Concat.lean"],
     module_system = True,
     deps = [":corejs_value"],
 )
@@ -2153,14 +2153,14 @@ lean_library(
 
 lean_library(
     name = "corejs_runtime_ecmascript_array_callbacks",
-    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/ArrayCallbacks.lean"],
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/Callbacks.lean"],
     module_system = True,
     deps = [":corejs_value"],
 )
 
 lean_library(
     name = "corejs_runtime_ecmascript_array_includes",
-    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/ArrayIncludes.lean"],
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/Includes.lean"],
     module_system = True,
     deps = [":corejs_value"],
 )
@@ -2181,7 +2181,7 @@ lean_library(
 
 lean_library(
     name = "corejs_runtime_ecmascript_object_assign",
-    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Object/ObjectAssign.lean"],
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Object/Assign.lean"],
     module_system = True,
     deps = [":corejs_value"],
 )

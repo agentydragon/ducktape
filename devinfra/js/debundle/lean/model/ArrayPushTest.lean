@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.Runtime.ECMAScript.Array.ArrayPush
+import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Push
 import EsmSplit.CoreJS.Eval
 
 public section
