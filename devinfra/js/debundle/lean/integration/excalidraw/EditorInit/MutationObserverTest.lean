@@ -30,10 +30,12 @@ private def startup : M world (List Val) := do
   let second ← newObserver callback
   let document := Val.host "document"
   let div ← eval (.callMethod (.host "document") (.str "createElement") [.str "div"])
+  let text ← eval (.callMethod (.host "document") (.str "createTextNode") [.str ""])
   let result ← observe first document characterData
   let _ ← observe first document characterData
   let _ ← observe second div characterData
-  return [first, second, div, result]
+  let _ ← observe second text characterData
+  return [first, second, div, text, result]
 
 private def throwsThenRegisters : M world Val := do
   let observer ← newObserver callback
@@ -47,10 +49,12 @@ def main : IO Unit := do
   let initial := {initialState world 1 [] with region := 1}
   match startup initial with
   | .ok values state =>
-    unless values == [.host "dom.mutationObserver.0", .host "dom.mutationObserver.1", .host "dom.element.0", .undef] &&
+    unless values == [.host "dom.mutationObserver.0", .host "dom.mutationObserver.1", .host "dom.element.0",
+        .host "dom.textNode.0", .undef] &&
         state.world.state.mutationObservers.callbacks.size == 2 &&
         state.world.state.mutationObservers.observations ==
-          [("dom.mutationObserver.1", "dom.element.0"), ("dom.mutationObserver.0", "document")] do
+          [("dom.mutationObserver.1", "dom.textNode.0"), ("dom.mutationObserver.1", "dom.element.0"),
+            ("dom.mutationObserver.0", "document")] do
       throw (IO.userError "MutationObserver setup lost an identity, callback or registration")
   | .unknown reason _ => throw (IO.userError reason.message)
   | _ => throw (IO.userError "MutationObserver setup did not return normally")
@@ -74,5 +78,13 @@ def main : IO Unit := do
     unless state.world.state.pending.isEmpty && state.world.state.mutationObservers.observations.isEmpty do
       throw (IO.userError "unsupported options left a registration or pending request")
   | _ => throw (IO.userError "MutationObserver registered unsupported options")
+  let unallocated := do
+    let observer ← newObserver callback
+    observe observer (.host "dom.textNode.0") characterData
+  match unallocated initial with
+  | .unknown _ state =>
+    unless state.world.state.mutationObservers.observations.isEmpty do
+      throw (IO.userError "an unallocated text node left a registration")
+  | _ => throw (IO.userError "MutationObserver accepted an unallocated text node")
 
 end

@@ -81,7 +81,10 @@ import_order:
   writeFileSync(
     entry,
     `const answer = 42;
-new window.MutationObserver(() => {}).observe(document, { characterData: true });
+const text = document.createTextNode("");
+new window.MutationObserver(() => {}).observe(text, { characterData: true });
+text.data = 1;
+if (text.data !== "1") throw "text mutation did not finish synchronously";
 export { answer };`
   );
   const observed = spawnSync(process.env.EDITOR_INIT_RUNNER, [entry], { encoding: "utf8" });

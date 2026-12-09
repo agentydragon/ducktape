@@ -28,7 +28,8 @@ def isNode (state : State) (name : String) : Bool :=
   name == "document" ||
     (List.range state.divCount).any (fun id => name == elementName id) ||
     (List.range state.canvasImage.canvases).any (fun id => name == DetachedCanvasImage.canvasName id) ||
-    (List.range state.canvasImage.images.size).any (fun id => name == DetachedCanvasImage.imageName id)
+    (List.range state.canvasImage.images.size).any (fun id => name == DetachedCanvasImage.imageName id) ||
+    (state.textNodes.nodeIndex name).isSome
 
 private def hostFunction (name : String) : Bool :=
   ["Element", "Element.prototype.replaceChildren",
