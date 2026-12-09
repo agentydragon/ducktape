@@ -3,6 +3,7 @@ import { ValueSchema } from "@bufbuild/protobuf/wkt";
 
 import {
   ExecutionErrorSchema,
+  ExecutionProfileMode,
   McpLifecycle,
   McpUnavailableReason,
   type ActionIdentity,
@@ -49,6 +50,39 @@ export function actionCaller(request: ActionRequest): ActionCaller {
   }
   if (request.callerIdentity !== undefined) return { kind: "identity", identity: request.callerIdentity };
   return { kind: "unknown" };
+}
+
+/** The principal selected by a request's execution profile, when the receipt lets us identify it. */
+export function executionPrincipal(
+  request: ActionRequest
+): { label: string; canApprove: boolean; unavailableReason?: string } | undefined {
+  const profile = request.executionProfile;
+  if (profile === undefined) return undefined;
+
+  switch (profile.mode) {
+    case ExecutionProfileMode.CALLER_IDENTITY: {
+      const caller = actionCaller(request);
+      if (caller.kind === "identity") {
+        return {
+          label: `Calling Identity ${caller.identity.name} · UID ${caller.identity.uid}`,
+          canApprove: true,
+        };
+      }
+      return {
+        label: "Calling Identity (not recorded on this request)",
+        canApprove: false,
+        unavailableReason: "The request does not identify the caller Identity selected by this profile.",
+      };
+    }
+    case ExecutionProfileMode.ACTION_SERVICE:
+      return { label: "Agentplane Action Service workload", canApprove: true };
+    default:
+      return {
+        label: "Unknown execution principal",
+        canApprove: false,
+        unavailableReason: "The selected profile does not identify an execution principal this app can verify.",
+      };
+  }
 }
 
 export function mcpLifecycleLabel(value: McpLifecycle): string {

@@ -27,24 +27,34 @@ authority boundary.
 Action group/action names remain the approved contract names. MCP Edge exposes each configured
 direct tool as `<group>__<action>`:
 
-| Action                    | Direct MCP tool            | Current executor |
-| ------------------------- | -------------------------- | ---------------- |
-| `environments/list`       | `environments__list`       | Offered          |
-| `environments/get`        | `environments__get`        | Offered          |
-| `environments/resume`     | `environments__resume`     | Offered          |
-| `sessions/create`         | `sessions__create`         | Offered          |
-| `sessions/submit_input`   | `sessions__submit_input`   | Offered          |
-| `sessions/observe_input`  | `sessions__observe_input`  | Offered          |
-| `sessions/get`            | `sessions__get`            | Offered          |
-| `sessions/read_turns`     | `sessions__read_turns`     | Offered          |
-| `sessions/cancel_input`   | `sessions__cancel_input`   | Offered          |
-| `sessions/interrupt_turn` | `sessions__interrupt_turn` | Offered          |
+| Action                             | Direct MCP tool            | Current executor |
+| ---------------------------------- | -------------------------- | ---------------- |
+| `environments/list`                | `environments__list`       | Offered          |
+| `environments/get`                 | `environments__get`        | Offered          |
+| `environments/resume`              | `environments__resume`     | Offered          |
+| `sessions/create`                  | `sessions__create`         | Offered          |
+| `sessions/submit_input`            | `sessions__submit_input`   | Offered          |
+| `sessions/observe_input`           | `sessions__observe_input`  | Offered          |
+| `sessions/get`                     | `sessions__get`            | Offered          |
+| `sessions/read_turns`              | `sessions__read_turns`     | Offered          |
+| `sessions/cancel_input`            | `sessions__cancel_input`   | Offered          |
+| `sessions/interrupt_turn`          | `sessions__interrupt_turn` | Offered          |
+| `sessions/change_model`            | Generic `request_action`   | Profile-aware    |
+| `sessions/change_reasoning_effort` | Generic `request_action`   | Profile-aware    |
 
 The schemas are defined by the typed Go input records in `contract/inputs.go`; unknown fields are
 rejected. Target references include namespace, name and immutable UID. Session and command IDs are
 caller-minted UUIDs. Creation accepts one offered runtime configuration and optional setup script;
 `additional_instructions` is an additive standing brief and does not start a turn. Submit the first
 task separately with `sessions__submit_input`.
+
+`change_model` and `change_reasoning_effort` support caller and service modes. A deployment configures the allowed profiles. Discover their IDs and
+descriptions with `list_execution_profiles`; `get_action` lists the profile IDs accepted by each
+Action. A generic MCP `request_action` puts the selected `execution_profile_id` beside `action` and
+`arguments`, not inside Action arguments. `caller_identity` uses the caller's normal Dispatcher
+authorization. `action_service` uses the Action Service's principal after confirming the exact
+Environment UID. Either mode needs a matching profile-scoped policy rule for auto-approval. These two multi-profile Actions are not
+registered as direct tools while direct-tool profile selection remains undecided.
 
 `environments__list` returns the owning Discovery page; `environments__get` immediately refreshes
 one exact incarnation. It has no wait fields and never resumes a target. `environments__resume` sends

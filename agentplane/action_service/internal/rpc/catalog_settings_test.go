@@ -17,7 +17,7 @@ func parseCatalog(document string) (*catalog.Catalog, error) {
 	if err := decoder.Decode(&settings); err != nil {
 		return nil, err
 	}
-	return catalog.New(settings, time.Second)
+	return catalog.New(settings, nil, time.Second)
 }
 
 func newCatalog(t *testing.T, document string) *catalog.Catalog {

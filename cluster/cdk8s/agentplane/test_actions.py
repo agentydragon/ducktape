@@ -114,6 +114,7 @@ def test_workload_tls_is_mounted_when_optional_secrets_are_unconfigured(scratch_
         database_url=EnvValue.from_value("postgres://unused"),
         history=history_service.service(env.namespace),
         dispatcher=runner_gateway.sessions_service(env.namespace),
+        environment_service_endpoint=environment_service.environments_service(env.namespace),
         placement=None,
         registry_secret_name=None,
     )

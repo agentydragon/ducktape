@@ -156,7 +156,7 @@ func TestExecutionHeartbeatMigrationPreservesExecutionsAndExecutorLiveness(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.Down(t.Context()); err != nil {
+	if _, err := provider.DownTo(t.Context(), 12); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := priorProvider.Up(t.Context()); err != nil {

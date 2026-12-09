@@ -20,7 +20,7 @@ import (
 // lower-case enum values. Free-form values (arguments, schemas) stay structpb values, which marshal
 // themselves; an Execution's error is its ProtoJSON.
 
-var defaultReceiptFields = []string{"id", "state", "version", "created_at", "updated_at"}
+var defaultReceiptFields = []string{"id", "state", "version", "created_at", "updated_at", "execution_profile"}
 
 // shown is a field include_fields selects: one left unselected is omitted, and one selected but absent reads null.
 type shown[T any] struct {
@@ -35,24 +35,26 @@ func (s shown[T]) IsZero() bool { return !s.ok }
 func (s shown[T]) MarshalJSON() ([]byte, error) { return json.Marshal(s.value) }
 
 type receipt struct {
-	ID        shown[uuid.UUID]      `json:"id,omitzero"`
-	State     shown[string]         `json:"state,omitzero"`
-	Version   shown[int64]          `json:"version,omitzero"`
-	CreatedAt shown[time.Time]      `json:"created_at,omitzero"`
-	UpdatedAt shown[time.Time]      `json:"updated_at,omitzero"`
-	Input     shown[requestInput]   `json:"input,omitzero"`
-	Caller    shown[serviceAccount] `json:"caller,omitzero"`
-	CallerUID shown[*string]        `json:"caller_uid,omitzero"`
-	Decision  shown[*decision]      `json:"decision,omitzero"`
-	Execution shown[*execution]     `json:"execution,omitzero"`
+	ID               shown[uuid.UUID]             `json:"id,omitzero"`
+	State            shown[string]                `json:"state,omitzero"`
+	Version          shown[int64]                 `json:"version,omitzero"`
+	CreatedAt        shown[time.Time]             `json:"created_at,omitzero"`
+	UpdatedAt        shown[time.Time]             `json:"updated_at,omitzero"`
+	Input            shown[requestInput]          `json:"input,omitzero"`
+	Caller           shown[serviceAccount]        `json:"caller,omitzero"`
+	CallerUID        shown[*string]               `json:"caller_uid,omitzero"`
+	Decision         shown[*decision]             `json:"decision,omitzero"`
+	Execution        shown[*execution]            `json:"execution,omitzero"`
+	ExecutionProfile shown[*executionProfileView] `json:"execution_profile,omitzero"`
 }
 
 type requestInput struct {
-	IdempotencyKey string           `json:"idempotency_key"`
-	Action         actionIdentity   `json:"action"`
-	Arguments      *structpb.Struct `json:"arguments"`
-	Title          string           `json:"title"`
-	Description    *string          `json:"description"`
+	IdempotencyKey     string           `json:"idempotency_key"`
+	Action             actionIdentity   `json:"action"`
+	Arguments          *structpb.Struct `json:"arguments"`
+	Title              string           `json:"title"`
+	Description        *string          `json:"description"`
+	ExecutionProfileID *string          `json:"execution_profile_id"`
 }
 
 type serviceAccount struct {
@@ -174,27 +176,31 @@ type actionLists map[string][]string
 
 // actionsRule is a rule that names only Actions: exact_actions and github_public_repository.
 type actionsRule struct {
-	Type    string      `json:"type"`
-	Actions actionLists `json:"actions"`
+	Type               string      `json:"type"`
+	Actions            actionLists `json:"actions"`
+	ExecutionProfileID *string     `json:"execution_profile_id,omitempty"`
 }
 
 type argumentSchemaRule struct {
-	Type           string           `json:"type"`
-	Actions        actionLists      `json:"actions"`
-	ArgumentSchema *structpb.Struct `json:"argument_schema"`
+	Type               string           `json:"type"`
+	Actions            actionLists      `json:"actions"`
+	ArgumentSchema     *structpb.Struct `json:"argument_schema"`
+	ExecutionProfileID *string          `json:"execution_profile_id,omitempty"`
 }
 
 type githubRepositoryRule struct {
-	Type       string      `json:"type"`
-	Actions    actionLists `json:"actions"`
-	Owner      string      `json:"owner"`
-	Repository string      `json:"repository"`
+	Type               string      `json:"type"`
+	Actions            actionLists `json:"actions"`
+	Owner              string      `json:"owner"`
+	Repository         string      `json:"repository"`
+	ExecutionProfileID *string     `json:"execution_profile_id,omitempty"`
 }
 
 type homeAssistantEntityControlRule struct {
-	Type     string      `json:"type"`
-	Actions  actionLists `json:"actions"`
-	Entities actionLists `json:"entities"`
+	Type               string      `json:"type"`
+	Actions            actionLists `json:"actions"`
+	Entities           actionLists `json:"entities"`
+	ExecutionProfileID *string     `json:"execution_profile_id,omitempty"`
 }
 
 // viewDecoder turns core answers into views, keeping the first answer it could not read: an enum outside the
@@ -276,12 +282,17 @@ func (d *viewDecoder) receiptView(request *pb.ActionRequest, fields []string) re
 		case "updated_at":
 			view.UpdatedAt = show(d.time(request.GetUpdatedAt()))
 		case "input":
+			var profileID *string
+			if profile := request.GetExecutionProfile(); profile != nil {
+				profileID = &profile.Id
+			}
 			view.Input = show(requestInput{
-				IdempotencyKey: request.GetIdempotencyKey(),
-				Action:         actionIdentity{Group: request.GetAction().GetGroup(), Name: request.GetAction().GetName()},
-				Arguments:      object(request.GetArguments()),
-				Title:          request.GetTitle(),
-				Description:    request.Description,
+				IdempotencyKey:     request.GetIdempotencyKey(),
+				Action:             actionIdentity{Group: request.GetAction().GetGroup(), Name: request.GetAction().GetName()},
+				Arguments:          object(request.GetArguments()),
+				Title:              request.GetTitle(),
+				Description:        request.Description,
+				ExecutionProfileID: profileID,
 			})
 		case "caller":
 			view.Caller = show(accountView(request.GetCaller()))
@@ -291,6 +302,13 @@ func (d *viewDecoder) receiptView(request *pb.ActionRequest, fields []string) re
 			view.Decision = show(d.decisionView(request.GetDecision()))
 		case "execution":
 			view.Execution = show(d.executionView(request.GetExecution()))
+		case "execution_profile":
+			var profile *executionProfileView
+			if from := request.GetExecutionProfile(); from != nil {
+				decoded := profileView(from)
+				profile = &decoded
+			}
+			view.ExecutionProfile = show(profile)
 		default:
 			d.fail("receipt field %q", field)
 		}
@@ -459,29 +477,36 @@ func (d *viewDecoder) policyView(policy *pb.CallerActionPolicy, fields []string)
 }
 
 func (d *viewDecoder) ruleView(policy *pb.Policy) any {
+	var profileID *string
+	if policy != nil {
+		profileID = policy.ExecutionProfileId
+	}
 	switch kind := policy.GetKind().(type) {
 	case *pb.Policy_ExactActions:
-		return actionsRule{Type: "exact_actions", Actions: d.actionLists(kind.ExactActions.GetActions())}
+		return actionsRule{Type: "exact_actions", Actions: d.actionLists(kind.ExactActions.GetActions()), ExecutionProfileID: profileID}
 	case *pb.Policy_ArgumentSchema:
 		return argumentSchemaRule{
-			Type:           "argument_schema",
-			Actions:        d.actionLists(kind.ArgumentSchema.GetActions()),
-			ArgumentSchema: object(kind.ArgumentSchema.GetArgumentSchema()),
+			Type:               "argument_schema",
+			Actions:            d.actionLists(kind.ArgumentSchema.GetActions()),
+			ArgumentSchema:     object(kind.ArgumentSchema.GetArgumentSchema()),
+			ExecutionProfileID: profileID,
 		}
 	case *pb.Policy_GithubRepository:
 		return githubRepositoryRule{
-			Type:       "github_repository",
-			Actions:    d.actionLists(kind.GithubRepository.GetActions()),
-			Owner:      kind.GithubRepository.GetOwner(),
-			Repository: kind.GithubRepository.GetRepository(),
+			Type:               "github_repository",
+			Actions:            d.actionLists(kind.GithubRepository.GetActions()),
+			Owner:              kind.GithubRepository.GetOwner(),
+			Repository:         kind.GithubRepository.GetRepository(),
+			ExecutionProfileID: profileID,
 		}
 	case *pb.Policy_GithubPublicRepository:
-		return actionsRule{Type: "github_public_repository", Actions: d.actionLists(kind.GithubPublicRepository.GetActions())}
+		return actionsRule{Type: "github_public_repository", Actions: d.actionLists(kind.GithubPublicRepository.GetActions()), ExecutionProfileID: profileID}
 	case *pb.Policy_HomeAssistantEntityControl:
 		return homeAssistantEntityControlRule{
-			Type:     "home_assistant_entity_control",
-			Actions:  d.actionLists(kind.HomeAssistantEntityControl.GetActions()),
-			Entities: d.entityLists(kind.HomeAssistantEntityControl.GetEntities()),
+			Type:               "home_assistant_entity_control",
+			Actions:            d.actionLists(kind.HomeAssistantEntityControl.GetActions()),
+			Entities:           d.entityLists(kind.HomeAssistantEntityControl.GetEntities()),
+			ExecutionProfileID: profileID,
 		}
 	default:
 		d.fail("core answered policy %T, outside the contract", kind)

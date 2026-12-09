@@ -37,6 +37,7 @@ class Flag(StrEnum):
     COMMAND_SUBMISSION_REFUSED = "commandSubmissionRefused"
     DISPATCH_WATCH_UNAVAILABLE = "dispatchWatchUnavailable"
     PENDING_ACTIONS = "pendingActions"
+    PROFILED_ACTION = "profiledAction"
     # Two opted-in reads ahead of PENDING_ACTIONS: a queue that overflows the attention strip even
     # after one decision.
     PENDING_ACTION_OVERFLOW = "pendingActionOverflow"

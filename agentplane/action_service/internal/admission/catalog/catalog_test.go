@@ -16,7 +16,7 @@ func parse(document string) (*Catalog, error) {
 	if err := decoder.Decode(&settings); err != nil {
 		return nil, err
 	}
-	return New(settings, testPatternBudget)
+	return New(settings, nil, testPatternBudget)
 }
 
 func TestResolveFindsOnlyTheActionsOfAvailableGroups(t *testing.T) {
@@ -44,6 +44,34 @@ func TestResolveFindsOnlyTheActionsOfAvailableGroups(t *testing.T) {
 	} {
 		if _, _, err := c.Resolve(unresolved.group, unresolved.action); !errors.Is(err, unresolved.want) {
 			t.Errorf("Resolve(%s, %s) = %v, want %v", unresolved.group, unresolved.action, err, unresolved.want)
+		}
+	}
+}
+
+func TestDirectToolsRequireAtMostOneProfile(t *testing.T) {
+	var settings Settings
+	if err := yaml.Unmarshal([]byte(`
+sessions:
+  title: Sessions
+  description: Control a Session
+  executor: {kind: session_delegation, description: Dispatcher}
+  direct_tools: [change_model]
+`), &settings); err != nil {
+		t.Fatal(err)
+	}
+	profiles := ExecutionProfiles{
+		"user":     {Mode: "caller_identity", Description: "Use caller authority"},
+		"operator": {Mode: "action_service", Description: "Use service authority"},
+	}
+	for _, tc := range []struct {
+		allowed []string
+		valid   bool
+	}{{[]string{"user"}, true}, {[]string{"user", "operator"}, false}, {[]string{"operator"}, true}} {
+		group := settings["sessions"]
+		group.Actions = map[string]actionSettings{"change_model": {AllowedProfiles: &tc.allowed}}
+		settings["sessions"] = group
+		if _, err := New(settings, profiles, testPatternBudget); (err == nil) != tc.valid {
+			t.Errorf("direct tool with profiles %v: err = %v", tc.allowed, err)
 		}
 	}
 }
@@ -81,7 +109,7 @@ func TestRefusalsDoNotEchoValues(t *testing.T) {
 			if err := yaml.Unmarshal([]byte(document), &settings); err != nil {
 				t.Fatal(err)
 			}
-			_, err := New(settings, testPatternBudget)
+			_, err := New(settings, nil, testPatternBudget)
 			if err == nil {
 				t.Fatal("accepted")
 			}

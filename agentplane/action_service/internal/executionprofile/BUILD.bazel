@@ -1,0 +1,9 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "executionprofile",
+    srcs = ["profile.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/action_service/internal/executionprofile",
+    visibility = ["//agentplane/action_service:__subpackages__"],
+    deps = ["//agentplane/action_service/api/contracts:action_service_go_proto"],
+)

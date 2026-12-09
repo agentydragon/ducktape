@@ -110,10 +110,13 @@ def environment_service_authority(
         if ServiceAccountRef(namespace=env.namespace, name=actions.NAME) in launchers
         else frozenset()
     )
+    action_service_profiles = frozenset({ACTIONS_URI}) if actions.action_service_profile_enabled(env) else frozenset()
     return EnvironmentServiceAuthority(
         # The Session Dispatcher reads its Sandbox inventory, bindings and inbox tags here; the Policy Controller reads
         # the Environments its launcher grants, Sandbox grants and registrations name.
-        service_readers=frozenset({APP_URI, GATEWAY_SESSIONS_URI, POLICY_CONTROLLER_URI}) | orchestration,
+        service_readers=frozenset({APP_URI, GATEWAY_SESSIONS_URI, POLICY_CONTROLLER_URI})
+        | orchestration
+        | action_service_profiles,
         service_managers=frozenset({APP_URI}),
         service_launchers=orchestration,
         service_operators=operator_service_callers,

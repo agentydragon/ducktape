@@ -86,6 +86,8 @@ import {
   ActionSchema,
   ActionIdentitySchema,
   ActionRequestSchema,
+  ExecutionProfileSchema,
+  ExecutionProfileMode,
   ListActionRequestHistoryResponseSchema,
   ActionState,
   ExecutorKind,
@@ -1380,6 +1382,7 @@ type Flag =
   | "commandSubmissionRefused"
   | "dispatchWatchUnavailable"
   | "pendingActions"
+  | "profiledAction"
   | "pendingActionOverflow"
   | "compactPodAction"
   | "gmailDraftHistory"
@@ -1427,6 +1430,15 @@ function mcpLinkages(): McpServerLinkage[] {
 
 function pendingActions(): ActionRequest[] {
   const pending = ACTIONS.filter((request) => request.state === ActionState.DECISION_PENDING);
+  if (flags.has("profiledAction")) {
+    const profiled = clone(ActionRequestSchema, SSH_PENDING_ACTION);
+    profiled.executionProfile = create(ExecutionProfileSchema, {
+      id: "action_service",
+      description: "Use the Agentplane Action Service workload authority.",
+      mode: ExecutionProfileMode.ACTION_SERVICE,
+    });
+    return [profiled];
+  }
   return previewAction !== null
     ? [previewAction]
     : flags.has("compactPodAction")

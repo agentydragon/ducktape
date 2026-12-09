@@ -68,6 +68,46 @@ type schemaValidationView struct {
 	Detail *string `json:"detail,omitempty"`
 }
 
+type executionProfileView struct {
+	ID          string `json:"id"`
+	Description string `json:"description"`
+	Mode        string `json:"mode"`
+}
+
+func profileView(profile *pb.ExecutionProfile) executionProfileView {
+	return executionProfileView{
+		ID:          profile.GetId(),
+		Description: profile.GetDescription(),
+		Mode:        strings.ToLower(strings.TrimPrefix(profile.GetMode().String(), "EXECUTION_PROFILE_MODE_")),
+	}
+}
+
+func (t *tools) listExecutionProfiles(ctx context.Context, _ struct{}) (*mcp.CallToolResult, error) {
+	response, err := t.core.ListExecutionProfiles(ctx, &pb.ListExecutionProfilesRequest{})
+	if err != nil {
+		return nil, err
+	}
+	profiles := make([]executionProfileView, 0, len(response.GetExecutionProfiles()))
+	for _, profile := range response.GetExecutionProfiles() {
+		profiles = append(profiles, profileView(profile))
+	}
+	return actionresult.StructuredResult(struct {
+		ExecutionProfiles []executionProfileView `json:"execution_profiles"`
+	}{ExecutionProfiles: profiles})
+}
+
+type getExecutionProfileInput struct {
+	ProfileID string `json:"profile_id"`
+}
+
+func (t *tools) getExecutionProfile(ctx context.Context, input getExecutionProfileInput) (*mcp.CallToolResult, error) {
+	response, err := t.core.GetExecutionProfile(ctx, &pb.GetExecutionProfileRequest{ProfileId: input.ProfileID})
+	if err != nil {
+		return nil, err
+	}
+	return actionresult.StructuredResult(profileView(response.GetExecutionProfile()))
+}
+
 // schemaValidation translates a missing or unrecognized status to unknown, never to enforced.
 func schemaValidation(validation *pb.InputSchemaValidation) schemaValidationView {
 	view := schemaValidationView{Status: "unknown"}
@@ -167,11 +207,12 @@ func (t *policyTarget) UnmarshalJSON(data []byte) error {
 
 type requestActionInput struct {
 	Request struct {
-		IdempotencyKey string         `json:"idempotency_key"`
-		Action         actionIdentity `json:"action"`
-		Arguments      map[string]any `json:"arguments"`
-		Title          string         `json:"title"`
-		Description    *string        `json:"description"`
+		IdempotencyKey     string         `json:"idempotency_key"`
+		Action             actionIdentity `json:"action"`
+		Arguments          map[string]any `json:"arguments"`
+		Title              string         `json:"title"`
+		Description        *string        `json:"description"`
+		ExecutionProfileID *string        `json:"execution_profile_id"`
 	} `json:"request"`
 	Wait          waitOptions `json:"wait"`
 	IncludeFields []string    `json:"include_fields"`
@@ -258,13 +299,22 @@ type actionSummary struct {
 	Group                 string                  `json:"group"`
 	Name                  string                  `json:"name"`
 	Available             bool                    `json:"available"`
+	AllowedProfiles       []string                `json:"allowed_profiles"`
 	InputSchema           shown[*structpb.Struct] `json:"input_schema,omitzero"`
 	Description           shown[string]           `json:"description,omitzero"`
 	InputSchemaValidation schemaValidationView    `json:"input_schema_validation"`
 }
 
 func summarize(group string, available bool, action *pb.Action, fields []string) actionSummary {
-	view := actionSummary{Group: group, Name: action.GetName(), Available: available, InputSchemaValidation: schemaValidation(action.GetInputSchemaValidation())}
+	allowedProfiles := slices.Clone(action.GetAllowedProfileIds())
+	if allowedProfiles == nil {
+		allowedProfiles = []string{}
+	}
+	view := actionSummary{
+		Group: group, Name: action.GetName(), Available: available,
+		AllowedProfiles:       allowedProfiles,
+		InputSchemaValidation: schemaValidation(action.GetInputSchemaValidation()),
+	}
 	if slices.Contains(fields, "input_schema") {
 		view.InputSchema = show(object(action.GetInputSchema()))
 	}
@@ -308,11 +358,12 @@ func (t *tools) requestAction(ctx context.Context, input requestActionInput) (*m
 		return nil, fmt.Errorf("arguments: %w", err)
 	}
 	submitted, err := t.core.SubmitActionRequest(ctx, &pb.SubmitActionRequestRequest{
-		IdempotencyKey: input.Request.IdempotencyKey,
-		Action:         &pb.ActionIdentity{Group: input.Request.Action.Group, Name: input.Request.Action.Name},
-		Arguments:      arguments,
-		Title:          input.Request.Title,
-		Description:    input.Request.Description,
+		IdempotencyKey:     input.Request.IdempotencyKey,
+		Action:             &pb.ActionIdentity{Group: input.Request.Action.Group, Name: input.Request.Action.Name},
+		Arguments:          arguments,
+		Title:              input.Request.Title,
+		Description:        input.Request.Description,
+		ExecutionProfileId: input.Request.ExecutionProfileID,
 	})
 	if err != nil {
 		return nil, submitError(err)

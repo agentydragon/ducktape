@@ -13,6 +13,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/executionprofile"
 	sessionclient "github.com/agentydragon/ducktape/agentplane/action_service/internal/sessionclient"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
@@ -36,11 +37,13 @@ import (
 // Executor forwards the identity recorded when an Action was admitted. Its destination clients use only
 // Actions' projected audience credentials plus that explicit, per-call delegation envelope.
 type Executor struct {
-	group       string
-	environment environmentpb.EnvironmentServiceClient
-	dispatcher  dispatcherpb.SessionDispatcherClient
-	history     historypb.HistoryServiceClient
-	inputs      contract.Inputs
+	group              string
+	environment        environmentpb.EnvironmentServiceClient
+	dispatcher         dispatcherpb.SessionDispatcherClient
+	history            historypb.HistoryServiceClient
+	serviceEnvironment environmentpb.EnvironmentServiceClient
+	serviceDispatcher  dispatcherpb.SessionDispatcherClient
+	inputs             contract.Inputs
 }
 
 func NewExecutor(
@@ -50,11 +53,44 @@ func NewExecutor(
 	history historypb.HistoryServiceClient,
 	patternBudget time.Duration,
 ) (*Executor, error) {
+	return NewExecutorWithProfiles(group, environment, dispatcher, history, nil, nil, patternBudget)
+}
+
+// NewExecutorWithProfiles also receives the Action Service's direct service clients. They are used only by
+// explicitly selected action_service profiles on the reviewed model and reasoning-effort Actions.
+func NewExecutorWithProfiles(
+	group string,
+	environment environmentpb.EnvironmentServiceClient,
+	dispatcher dispatcherpb.SessionDispatcherClient,
+	history historypb.HistoryServiceClient,
+	serviceEnvironment environmentpb.EnvironmentServiceClient,
+	serviceDispatcher dispatcherpb.SessionDispatcherClient,
+	patternBudget time.Duration,
+) (*Executor, error) {
 	inputs, err := contract.NewInputs(patternBudget)
 	if err != nil {
 		return nil, err
 	}
-	return &Executor{group: group, environment: environment, dispatcher: dispatcher, history: history, inputs: inputs}, nil
+	return &Executor{
+		group: group, environment: environment, dispatcher: dispatcher, history: history,
+		serviceEnvironment: serviceEnvironment, serviceDispatcher: serviceDispatcher, inputs: inputs,
+	}, nil
+}
+
+// SupportsExecutionProfile reports the profile modes this executor actually applies. Refuse other configurations
+// at startup so a catalog cannot advertise a profile whose executor ignores it.
+func (e *Executor) SupportsExecutionProfile(action string, mode executionprofile.Mode) bool {
+	if e.group != contract.GroupSessions || action != contract.ActionChangeModel && action != contract.ActionChangeEffort {
+		return false
+	}
+	switch mode {
+	case executionprofile.CallerIdentity:
+		return true
+	case executionprofile.ActionService:
+		return e.serviceEnvironment != nil && e.serviceDispatcher != nil
+	default:
+		return false
+	}
 }
 
 // Actions are only the implemented, reviewed operations belonging to this ActionGroup.
@@ -76,11 +112,15 @@ func (e *Executor) Execute(ctx context.Context, request store.ExecutionRequest, 
 }
 
 func (e *Executor) attempt(ctx context.Context, request store.ExecutionRequest) (store.ExecutionOutcome, error) {
-	delegated, err := e.delegatedContext(ctx, request)
+	backendContext, err := e.executionContext(ctx, request)
 	if err != nil {
+		var refused *refusal
+		if errors.As(err, &refused) {
+			return worker.Failed(refused.kind, refused.message), nil
+		}
 		return worker.Failed(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_CALLER_IDENTITY_UNAVAILABLE, err.Error()), nil
 	}
-	result, err := e.dispatch(delegated, request)
+	result, err := e.dispatch(backendContext, request)
 	var refused *refusal
 	var resumeOutcome *resumeOutcomeError
 	switch {
@@ -94,6 +134,31 @@ func (e *Executor) attempt(ctx context.Context, request store.ExecutionRequest) 
 		return store.ExecutionOutcome{}, err
 	default:
 		return worker.Succeeded(result, nil)
+	}
+}
+
+// executionContext chooses the one admitted authority. Unprofiled Actions retain caller delegation. Profile-aware
+// Actions fail closed when their request omitted a profile or names a mode this executor does not apply.
+func (e *Executor) executionContext(ctx context.Context, request store.ExecutionRequest) (context.Context, error) {
+	profileAction := e.group == contract.GroupSessions &&
+		(request.Action.Name == contract.ActionChangeModel || request.Action.Name == contract.ActionChangeEffort)
+	if request.ExecutionProfile == nil {
+		// Actions whose catalog has not declared profiles retain the established caller-delegated behavior.
+		return e.delegatedContext(ctx, request)
+	}
+	if !profileAction {
+		return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "this Action does not support execution profiles")
+	}
+	switch request.ExecutionProfile.Mode {
+	case executionprofile.CallerIdentity:
+		return e.delegatedContext(ctx, request)
+	case executionprofile.ActionService:
+		if e.serviceEnvironment == nil || e.serviceDispatcher == nil {
+			return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE, "the selected service profile is not configured")
+		}
+		return ctx, nil
+	default:
+		return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "the stored execution profile mode is not supported")
 	}
 }
 
@@ -181,12 +246,12 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 			return nil, err
 		}
 		request := &dispatcherpb.CreateSessionRequest{
-			SessionId:   args.SessionID,
+			SessionId:   args.SessionID.String(),
 			SetupScript: args.SetupScript,
 			Identity:    identity,
 			Spec: &sessionpb.SessionSpec{
 				Model:           args.Spec.Model,
-				Cwd:             strings.ReplaceAll(args.Spec.Cwd, "{session_id}", args.SessionID),
+				Cwd:             strings.ReplaceAll(args.Spec.Cwd, "{session_id}", args.SessionID.String()),
 				ReasoningEffort: args.Spec.ReasoningEffort, Instructions: args.AdditionalInstructions,
 			},
 		}
@@ -207,7 +272,7 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 			return nil, err
 		}
 		response, err := e.dispatcher.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{
-			CommandId: args.CommandID, SessionId: args.SessionID, ExpectedSandboxUid: args.Target.UID, Text: args.Text,
+			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: args.Target.UID, Text: args.Text,
 		})
 		if err != nil {
 			return nil, writeFailure("Session Dispatcher", err)
@@ -219,7 +284,7 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 			return nil, err
 		}
 		result, err := sessionclient.ObserveInput(ctx, e.dispatcher, e.history, sessionclient.ObserveInputRequest{
-			SessionID: args.SessionID, CommandID: args.CommandID, WaitSeconds: args.WaitSeconds, ResumeToken: args.ResumeToken,
+			SessionID: args.SessionID.String(), CommandID: args.CommandID.String(), WaitSeconds: args.WaitSeconds, ResumeToken: args.ResumeToken,
 		})
 		if err != nil {
 			if status.Code(err) == codes.NotFound {
@@ -238,16 +303,12 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 		if err != nil {
 			return nil, err
 		}
-		sessionID, err := uuid.Parse(args.SessionID)
-		if err != nil {
-			return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS, "session_id must be a UUID")
-		}
 		var pageCursor string
 		if args.PageCursor != nil {
 			pageCursor = *args.PageCursor
 		}
 		page, err := sessionclient.ReadTurns(ctx, e.history, sessionclient.ReadTurnsRequest{
-			SessionID: sessionID, Count: uint32(args.Count), PageCursor: pageCursor,
+			SessionID: args.SessionID, Count: uint32(args.Count), PageCursor: pageCursor,
 		})
 		if err != nil {
 			if status.Code(err) == codes.InvalidArgument {
@@ -263,7 +324,7 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 		if err != nil {
 			return nil, err
 		}
-		receipt, err := e.dispatcher.GetDispatch(ctx, &dispatcherpb.GetDispatchRequest{CommandId: args.CommandID})
+		receipt, err := e.dispatcher.GetDispatch(ctx, &dispatcherpb.GetDispatchRequest{CommandId: args.CommandID.String()})
 		if err != nil {
 			if status.Code(err) == codes.NotFound {
 				return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INPUT_NOT_FOUND, "no input command exists for this command ID")
@@ -271,13 +332,13 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 			return nil, readFailure("Session Dispatcher", err)
 		}
 		dispatch := receipt.GetDispatch()
-		if dispatch == nil || dispatch.GetCommandId() != args.CommandID || dispatch.GetSessionId() != args.SessionID {
+		if dispatch == nil || dispatch.GetCommandId() != args.CommandID.String() || dispatch.GetSessionId() != args.SessionID.String() {
 			return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INPUT_NOT_FOUND, "no input command belongs to the supplied Session")
 		}
 		if dispatch.GetOperation() != commandpb.Operation_OPERATION_SUBMIT_INPUT {
 			return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_NOT_INPUT, "command_id does not identify submitted input")
 		}
-		cancelled, err := e.dispatcher.CancelDispatch(ctx, &dispatcherpb.CancelDispatchRequest{CommandId: args.CommandID})
+		cancelled, err := e.dispatcher.CancelDispatch(ctx, &dispatcherpb.CancelDispatchRequest{CommandId: args.CommandID.String()})
 		if err != nil {
 			return nil, writeFailure("Session Dispatcher", err)
 		}
@@ -288,7 +349,39 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 			return nil, err
 		}
 		response, err := e.dispatcher.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{
-			CommandId: args.CommandID, SessionId: args.SessionID, ExpectedSandboxUid: args.Target.UID, TurnId: args.TurnID,
+			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: args.Target.UID, TurnId: args.TurnID,
+		})
+		if err != nil {
+			return nil, writeFailure("Session Dispatcher", err)
+		}
+		return protoEnvelope("dispatch", response.GetDispatch())
+	case contract.ActionChangeModel:
+		args, err := e.inputs.ChangeModel.Decode(ctx, request.Arguments)
+		if err != nil {
+			return nil, err
+		}
+		if err := e.checkBrokeredTarget(ctx, request, args.Target); err != nil {
+			return nil, err
+		}
+		dispatcher := e.profileDispatcher(request)
+		response, err := dispatcher.ChangeModel(ctx, &dispatcherpb.ChangeModelRequest{
+			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: args.Target.UID, Model: args.Model,
+		})
+		if err != nil {
+			return nil, writeFailure("Session Dispatcher", err)
+		}
+		return protoEnvelope("dispatch", response.GetDispatch())
+	case contract.ActionChangeEffort:
+		args, err := e.inputs.ChangeEffort.Decode(ctx, request.Arguments)
+		if err != nil {
+			return nil, err
+		}
+		if err := e.checkBrokeredTarget(ctx, request, args.Target); err != nil {
+			return nil, err
+		}
+		dispatcher := e.profileDispatcher(request)
+		response, err := dispatcher.ChangeReasoningEffort(ctx, &dispatcherpb.ChangeReasoningEffortRequest{
+			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: args.Target.UID, Effort: args.Effort,
 		})
 		if err != nil {
 			return nil, writeFailure("Session Dispatcher", err)
@@ -297,6 +390,37 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 	default:
 		return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, "this executor does not expose %q", request.Action.Name)
 	}
+}
+
+func (e *Executor) profileDispatcher(request store.ExecutionRequest) dispatcherpb.SessionDispatcherClient {
+	if request.ExecutionProfile != nil && request.ExecutionProfile.Mode == executionprofile.ActionService {
+		return e.serviceDispatcher
+	}
+	return e.dispatcher
+}
+
+// checkBrokeredTarget pins the broader service profile to a freshly confirmed Environment UID before its
+// privileged Dispatcher call. The Dispatcher checks the same UID again when admitting the command.
+func (e *Executor) checkBrokeredTarget(
+	ctx context.Context, request store.ExecutionRequest, target contract.TargetRef,
+) error {
+	if request.ExecutionProfile == nil || request.ExecutionProfile.Mode != executionprofile.ActionService {
+		return nil
+	}
+	response, err := e.serviceEnvironment.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Target: &identitypb.EnvironmentTarget{
+		Namespace: target.Namespace, Name: target.Name, Uid: target.UID,
+	}})
+	if err != nil {
+		if status.Code(err) == codes.NotFound {
+			return refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND, "the exact target environment is no longer available")
+		}
+		return readFailure("Environment Service", err)
+	}
+	descriptor := response.GetTarget()
+	if descriptor.GetNamespace() != target.Namespace || descriptor.GetName() != target.Name || descriptor.GetUid() != target.UID {
+		return refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND, "the Environment Service did not confirm the exact target incarnation")
+	}
+	return nil
 }
 
 func (e *Executor) getEnvironment(ctx context.Context, request store.ExecutionRequest) (any, error) {
@@ -346,11 +470,7 @@ func (e *Executor) getSession(ctx context.Context, request store.ExecutionReques
 	if err != nil {
 		return nil, err
 	}
-	sessionID, err := uuid.Parse(args.SessionID)
-	if err != nil {
-		return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS, "session_id must be a UUID")
-	}
-	snapshot, err := sessionclient.GetSession(ctx, e.dispatcher, e.history, sessionID)
+	snapshot, err := sessionclient.GetSession(ctx, e.dispatcher, e.history, args.SessionID)
 	if err != nil {
 		// GetSession may return facts read before the context ended. Keep those facts and report
 		// the aggregate interruption without misattributing it to either source.
@@ -412,7 +532,7 @@ func writeFailure(source string, err error) error {
 	case codes.AlreadyExists:
 		return refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ID_REUSED, "%s reports that a caller ID was used for different work", source)
 	case codes.PermissionDenied, codes.Unauthenticated:
-		return refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_BACKEND_REFUSED, "%s refused the delegated caller", source)
+		return refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_BACKEND_REFUSED, "%s refused the request", source)
 	case codes.FailedPrecondition:
 		return refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "%s rejected the current resource state", source)
 	case codes.ResourceExhausted:

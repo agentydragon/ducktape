@@ -1,4 +1,4 @@
-import { Box, Code, Group, Stack, Text } from "@mantine/core";
+import { Alert, Box, Code, Group, Stack, Text } from "@mantine/core";
 import type { JSX, ReactNode } from "react";
 
 import { serviceAccountKey } from "../connections/service_accounts";
@@ -9,7 +9,7 @@ import { JsonBlock } from "../ui/text_block";
 import { RawSwitch } from "../ui/raw_switch";
 import { ActionState, type ActionRequest } from "../../../action_service/api/contracts/action_service_pb";
 import { timestampText } from "../transport/response_fields";
-import { actionArguments, actionCaller, actionIdentity, type ActionCaller } from "./presentation";
+import { actionArguments, actionCaller, actionIdentity, executionPrincipal, type ActionCaller } from "./presentation";
 import { useActionRendering, type RenderedActionCall } from "./rendering/dispatch";
 
 /** Who asked and when, on one summary line ("claude-ai · 2 min ago"), over the request's own
@@ -119,6 +119,7 @@ export function ActionCall({
   const action = actionIdentity(request);
   const args = actionArguments(request);
   const actionLabel = rendering.renderActionLabel(action, args, request.id);
+  const principal = executionPrincipal(request);
   const prettyArguments = rendering.renderDetailsArguments(
     action,
     args,
@@ -173,6 +174,28 @@ export function ActionCall({
               </Text>
             </ClampedBlock>
           </Box>
+        )}
+        {request.executionProfile && (
+          <Stack gap={2} data-testid="action-execution-profile">
+            <Text size="sm" fw={600}>
+              Execution profile · <Code>{request.executionProfile.id}</Code>
+            </Text>
+            <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
+              {request.executionProfile.description}
+            </Text>
+            {principal && (
+              <Text size="xs" style={{ overflowWrap: "anywhere" }}>
+                Selected principal · {principal.label}
+              </Text>
+            )}
+            {principal?.unavailableReason && (
+              <Alert color="red" p="xs" title="Principal could not be verified">
+                {principal.unavailableReason}
+                {request.state === ActionState.DECISION_PENDING &&
+                  " This request cannot be approved until its execution context is clear."}
+              </Alert>
+            )}
+          </Stack>
         )}
         <RequestAuditDetails request={request} />
       </Stack>

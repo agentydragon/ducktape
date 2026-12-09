@@ -9,6 +9,7 @@ import pytest
 import pytest_bazel
 from more_itertools import one
 
+from agentplane.action_service.catalog import ExecutionProfile
 from agentplane.action_service.settings import Settings as ActionSettings
 from agentplane.app.settings import Settings as AppSettings
 from agentplane.environments.settings import Settings
@@ -233,7 +234,7 @@ def test_actions_service_launcher_and_reader_require_its_existing_namespaced_lau
     launcher: ServiceAccountRef | None, allowed: bool
 ) -> None:
     authority = sandbox_controller.environment_service_authority(
-        replace(staging.ENV, namespace="receiver-test"),
+        replace(staging.ENV, namespace="receiver-test", actions=replace(staging.ENV.actions, session_delegation=None)),
         launchers=() if launcher is None else (launcher,),
         operator_service_callers=frozenset(),
         wake_service_callers=frozenset(),
@@ -242,6 +243,29 @@ def test_actions_service_launcher_and_reader_require_its_existing_namespaced_lau
     assert authority.service_delegation is None
     assert authority.service_launchers == (frozenset({ACTIONS_URI}) if allowed else frozenset())
     assert (ACTIONS_URI in authority.service_readers) == allowed
+    assert ACTIONS_URI not in authority.service_managers
+    assert ACTIONS_URI not in authority.service_operators
+
+
+def test_action_service_profile_grants_read_only_environment_authority() -> None:
+    env = staging.ENV
+    assert env.actions.session_delegation is not None
+    configured = replace(
+        env.actions,
+        execution_profiles={"operator": ExecutionProfile(mode="action_service", description="Use service authority")},
+        session_delegation=replace(
+            env.actions.session_delegation, session_action_profiles={"change_model": frozenset({"operator"})}
+        ),
+    )
+    authority = sandbox_controller.environment_service_authority(
+        replace(env, actions=configured),
+        launchers=(),
+        operator_service_callers=frozenset(),
+        wake_service_callers=frozenset(),
+        delegate_to_actions=False,
+    )
+    assert ACTIONS_URI in authority.service_readers
+    assert ACTIONS_URI not in authority.service_launchers
     assert ACTIONS_URI not in authority.service_managers
     assert ACTIONS_URI not in authority.service_operators
 

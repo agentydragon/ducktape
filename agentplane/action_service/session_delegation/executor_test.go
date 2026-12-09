@@ -16,6 +16,7 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/action_service/session_delegation/contract"
@@ -380,7 +381,7 @@ func TestEachExecutorOffersOnlyItsOwnActionGroup(t *testing.T) {
 		want  []string
 	}{
 		{group: "environments", want: []string{"get", "list", "resume"}},
-		{group: "sessions", want: []string{"cancel_input", "create", "get", "interrupt_turn", "observe_input", "read_turns", "submit_input"}},
+		{group: "sessions", want: []string{"cancel_input", "change_model", "change_reasoning_effort", "create", "get", "interrupt_turn", "observe_input", "read_turns", "submit_input"}},
 	} {
 		t.Run(test.group, func(t *testing.T) {
 			executor, err := NewExecutor(test.group, nil, nil, nil, time.Second)
@@ -743,5 +744,61 @@ func TestAnIdentityCallersRequestIsDelegatedAsItsIdentity(t *testing.T) {
 	outcome, err = executor.attempt(t.Context(), request)
 	if err != nil || outcome.State != store.ExecutionFailed || backend.submitCalls != 1 {
 		t.Fatalf("a caller of unknown kind: outcome=%+v error=%v submits=%d; want failure before any call", outcome, err, backend.submitCalls)
+	}
+}
+
+type serviceProfileBackend struct {
+	environmentpb.UnimplementedEnvironmentServiceServer
+	dispatcherpb.UnimplementedSessionDispatcherServer
+	target    *identitypb.EnvironmentTarget
+	confirmed *identitypb.EnvironmentTarget
+	command   *dispatcherpb.ChangeModelRequest
+}
+
+func (b *serviceProfileBackend) GetEnvironment(_ context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentDescriptor, error) {
+	b.target = request.GetTarget()
+	return &environmentpb.EnvironmentDescriptor{Target: b.confirmed}, nil
+}
+
+func (b *serviceProfileBackend) ChangeModel(_ context.Context, request *dispatcherpb.ChangeModelRequest) (*dispatcherpb.ChangeModelResponse, error) {
+	b.command = request
+	return &dispatcherpb.ChangeModelResponse{Dispatch: &dispatcherpb.Dispatch{CommandId: request.CommandId}}, nil
+}
+
+func TestServiceProfileConfirmsTargetBeforeDispatch(t *testing.T) {
+	target := &identitypb.EnvironmentTarget{Namespace: testCallerNamespace, Name: testCallerName, Uid: "original-uid"}
+	for _, confirmedUID := range []string{"original-uid", "replacement-uid"} {
+		t.Run(confirmedUID, func(t *testing.T) {
+			backend := &serviceProfileBackend{confirmed: proto.CloneOf(target)}
+			backend.confirmed.Uid = confirmedUID
+			server := grpc.NewServer()
+			environmentpb.RegisterEnvironmentServiceServer(server, backend)
+			dispatcherpb.RegisterSessionDispatcherServer(server, backend)
+			conn := grpcserver.ConnectInMemory(t, server)
+			executor, err := NewExecutorWithProfiles(contract.GroupSessions, nil, nil, nil,
+				environmentpb.NewEnvironmentServiceClient(conn), dispatcherpb.NewSessionDispatcherClient(conn), time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request := requestFor(contract.ActionChangeModel, map[string]any{
+				"target":     contract.TargetRef{Namespace: target.Namespace, Name: target.Name, UID: target.Uid},
+				"session_id": testSessionID, "command_id": testCommandID, "model": "test-model",
+			})
+			request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService}
+			outcome, err := executor.attempt(t.Context(), request)
+			if err != nil || !proto.Equal(backend.target, target) {
+				t.Fatalf("environment read = %v, outcome = %v, err = %v", backend.target, outcome, err)
+			}
+			if confirmedUID != target.Uid {
+				if backend.command != nil || outcome.State != store.ExecutionFailed {
+					t.Fatalf("replaced target: command %v, outcome %v", backend.command, outcome)
+				}
+				return
+			}
+			want := &dispatcherpb.ChangeModelRequest{ExpectedSandboxUid: target.Uid, SessionId: testSessionID, CommandId: testCommandID, Model: "test-model"}
+			if outcome.State != store.ExecutionSucceeded || !proto.Equal(backend.command, want) {
+				t.Fatalf("command = %v, outcome = %v", backend.command, outcome)
+			}
+		})
 	}
 }

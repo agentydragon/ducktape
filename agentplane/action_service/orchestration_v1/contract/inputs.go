@@ -7,6 +7,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/google/uuid"
 	"github.com/invopop/jsonschema"
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -56,7 +57,7 @@ type LaunchArgs struct {
 
 type CreateSessionArgs struct {
 	Sandbox     SandboxRef  `json:"sandbox" jsonschema_description:"The Sandbox as launch_sandbox returned it: its name and the UID of that incarnation. A Sandbox deleted and launched again under the name is another one, and is refused."`
-	SessionID   string      `json:"session_id" jsonschema_description:"A fresh UUID you mint for the Session. Repeating a call with the same ID and fields opens it once; the same ID with other fields is refused." jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
+	SessionID   uuid.UUID   `json:"session_id" jsonschema_description:"A fresh UUID you mint for the Session. Repeating a call with the same ID and fields opens it once; the same ID with other fields is refused."`
 	Spec        SessionSpec `json:"spec" jsonschema_description:"What the Session runs: its harness, model and working directory, fixed when it opens."`
 	SetupScript *string     `json:"setup_script,omitempty" jsonschema_description:"Shell source run once before the harness starts. When using a reviewed launch preset, copy its create_session.setup_script verbatim; an explicit value replaces the preset and is not merged with it." jsonschema:"maxLength=65536"`
 }
@@ -71,48 +72,48 @@ type SessionSpec struct {
 
 type SubmitInputArgs struct {
 	Sandbox   SandboxRef `json:"sandbox" jsonschema_description:"The Sandbox as launch_sandbox returned it: its name and the UID of that incarnation. A Sandbox deleted and launched again under the name is another one, and is refused."`
-	SessionID string     `json:"session_id" jsonschema_description:"The Session's ID, as create_session was given it." jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
-	CommandID string     `json:"command_id" jsonschema_description:"A fresh UUID you mint for this command. Repeating a call with the same ID and fields does not send it twice; the same ID with other fields is refused." jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
+	SessionID uuid.UUID  `json:"session_id" jsonschema_description:"The Session's ID, as create_session was given it."`
+	CommandID uuid.UUID  `json:"command_id" jsonschema_description:"A fresh UUID you mint for this command. Repeating a call with the same ID and fields does not send it twice; the same ID with other fields is refused."`
 	Text      string     `json:"text" jsonschema:"minLength=1"`
 }
 
 type InterruptTurnArgs struct {
 	Sandbox   SandboxRef `json:"sandbox" jsonschema_description:"The Sandbox as launch_sandbox returned it: its name and the UID of that incarnation. A Sandbox deleted and launched again under the name is another one, and is refused."`
-	SessionID string     `json:"session_id" jsonschema_description:"The Session's ID, as create_session was given it." jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
-	CommandID string     `json:"command_id" jsonschema_description:"A fresh UUID you mint for this command. Repeating a call with the same ID and fields does not send it twice; the same ID with other fields is refused." jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
+	SessionID uuid.UUID  `json:"session_id" jsonschema_description:"The Session's ID, as create_session was given it."`
+	CommandID uuid.UUID  `json:"command_id" jsonschema_description:"A fresh UUID you mint for this command. Repeating a call with the same ID and fields does not send it twice; the same ID with other fields is refused."`
 	TurnID    string     `json:"turn_id" jsonschema_description:"The running turn to interrupt." jsonschema:"minLength=1"`
 }
 
 type ChangeModelArgs struct {
 	Sandbox   SandboxRef `json:"sandbox" jsonschema_description:"The Sandbox as launch_sandbox returned it: its name and the UID of that incarnation. A Sandbox deleted and launched again under the name is another one, and is refused."`
-	SessionID string     `json:"session_id" jsonschema_description:"The Session's ID, as create_session was given it." jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
-	CommandID string     `json:"command_id" jsonschema_description:"A fresh UUID you mint for this command. Repeating a call with the same ID and fields does not send it twice; the same ID with other fields is refused." jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
+	SessionID uuid.UUID  `json:"session_id" jsonschema_description:"The Session's ID, as create_session was given it."`
+	CommandID uuid.UUID  `json:"command_id" jsonschema_description:"A fresh UUID you mint for this command. Repeating a call with the same ID and fields does not send it twice; the same ID with other fields is refused."`
 	Model     string     `json:"model" jsonschema:"minLength=1"`
 }
 
 type ChangeReasoningEffortArgs struct {
 	Sandbox   SandboxRef `json:"sandbox" jsonschema_description:"The Sandbox as launch_sandbox returned it: its name and the UID of that incarnation. A Sandbox deleted and launched again under the name is another one, and is refused."`
-	SessionID string     `json:"session_id" jsonschema_description:"The Session's ID, as create_session was given it." jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
-	CommandID string     `json:"command_id" jsonschema_description:"A fresh UUID you mint for this command. Repeating a call with the same ID and fields does not send it twice; the same ID with other fields is refused." jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
+	SessionID uuid.UUID  `json:"session_id" jsonschema_description:"The Session's ID, as create_session was given it."`
+	CommandID uuid.UUID  `json:"command_id" jsonschema_description:"A fresh UUID you mint for this command. Repeating a call with the same ID and fields does not send it twice; the same ID with other fields is refused."`
 	Effort    string     `json:"effort" jsonschema:"minLength=1"`
 }
 
 type ReadTurnsArgs struct {
 	Sandbox   SandboxRef `json:"sandbox" jsonschema_description:"The Sandbox as launch_sandbox returned it: its name and the UID of that incarnation. A Sandbox deleted and launched again under the name is another one, and is refused."`
-	SessionID string     `json:"session_id" jsonschema_description:"The Session's ID, as create_session was given it." jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
+	SessionID uuid.UUID  `json:"session_id" jsonschema_description:"The Session's ID, as create_session was given it."`
 	Count     int        `json:"count" jsonschema_description:"How many recent turns to read, oldest first." jsonschema:"minimum=1,maximum=100"`
 }
 
 type WaitForTurnArgs struct {
 	Sandbox     SandboxRef `json:"sandbox" jsonschema_description:"The Sandbox as launch_sandbox returned it: its name and the UID of that incarnation. A Sandbox deleted and launched again under the name is another one, and is refused."`
-	SessionID   string     `json:"session_id" jsonschema_description:"The Session's ID, as create_session was given it." jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
+	SessionID   uuid.UUID  `json:"session_id" jsonschema_description:"The Session's ID, as create_session was given it."`
 	ResumeToken string     `json:"resume_token" jsonschema_description:"The opaque token returned by read_turns or wait_for_turn for this Session." jsonschema:"minLength=1,maxLength=2048"`
 	WaitSeconds float64    `json:"wait_seconds" jsonschema_description:"Maximum wait, also capped below the deployment direct-tool budget." jsonschema:"exclusiveMinimum=0,maximum=30"`
 }
 
 type GetSessionArgs struct {
 	Sandbox   SandboxRef `json:"sandbox" jsonschema_description:"The Sandbox as launch_sandbox returned it: its name and the UID of that incarnation. A Sandbox deleted and launched again under the name is another one, and is refused."`
-	SessionID string     `json:"session_id" jsonschema_description:"The Session's ID, as create_session was given it." jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
+	SessionID uuid.UUID  `json:"session_id" jsonschema_description:"The Session's ID, as create_session was given it."`
 }
 
 type ListSessionsArgs struct {

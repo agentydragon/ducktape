@@ -179,7 +179,7 @@ writes by older replicas during a roll. The service never looks up a same-name l
 it in, and a caller-delegating executor must refuse requests whose required caller proof is absent.
 
 The optional `session_delegation_service` setting admits only the Central Sampler's exact service
-SVID, `spiffe://agentplane/central-sampler`, on `ListActionGroups`, `SubmitActionRequest`,
+SVID, `spiffe://agentplane/central-sampler`, on `ListActionGroups`, `ListExecutionProfiles`, `GetExecutionProfile`, `SubmitActionRequest`,
 `ListActionRequests`, `GetActionRequest`, and `WatchActionRequest`. These calls require typed Session
 provenance and a live effective Identity; the sampler gains no direct read, caller, or operator role.
 Its admitted service actor and Session UUID are retained as optional receipt attribution, while the
@@ -218,7 +218,7 @@ caller-authored event actors record their verified UID when known.
 
 ## Action policies
 
-A `PolicySet` holds typed policies as `action_auto_approve` rules; a `PolicyBinding` joins either
+A `PolicySet` holds typed Action auto-approval rules. A `PolicyBinding` joins either
 an Identity or a namespaced ServiceAccount subject to sets by name, optionally until `expiresAt`.
 PolicyService stores both in PostgreSQL and streams them to the Action Service for its configured
 policy namespace. Crossplane declarations can manage records through PolicyService.
@@ -230,7 +230,8 @@ resolved sets and effective rules. These diagnostics come from the same current 
 admission; the Action Service does not persist a readiness condition. It never judges a binding's
 `expiresAt`: the Policy Controller deletes an expired binding.
 
-Five policy kinds exist. `exact_actions` matches a listed Action by name alone; `argument_schema`
+An `action_auto_approve` rule with a string `policy.executionProfileId` matches that exact resolved
+profile ID. A null or omitted selector matches only unprofiled requests. Within that scope, `exact_actions` matches a listed Action by name; `argument_schema`
 also requires the arguments to satisfy a JSON Schema with plain JSON Schema semantics, so
 `properties` alone never implies presence. `github_repository` requires a listed GitHub MCP call to
 target one configured `owner`/`repository`: string `owner`/`repo` arguments compared
@@ -243,12 +244,12 @@ service-call tool, `ha_call_service`, to configured entities and the services co
 the call must name exactly one configured entity, that entity's own domain and one of its
 services, and carry no argument the kind has not reviewed and no `data` that retargets it;
 anything else matches nothing and stays on the human path. This version decides from
-`action_auto_approve` rules only; there is no deny form.
+`action_auto_approve` rules; there is no deny form.
 
 Policies are evaluated once, at admission, against the objects as the service holds them then:
 the caller's bindings, whose subject is matched from the verified direct caller or the effective
 Identity on a delegated MCP request, and never from an untrusted request field; the existing valid
-sets they name; and the first `action_auto_approve` policy that matches. A match
+sets they name; and the first auto-approval rule that matches. A match
 auto-approves with an Execution. No match leaves the request on the human path. A pattern
 evaluation failure stops the policy chain and leaves the request on the human path, or refuses a
 `decided_only` request before persistence. Until the watch has synced, every caller is human-only.
@@ -441,14 +442,23 @@ other incarnation and reads only that incarnation's Sessions. A repeated launch 
 Sandbox; any other launch of a taken name is refused, and a launch may not bind a PolicySet a
 Sandbox owns.
 
-## Same-principal Session delegation Actions
+## Session delegation Actions
 
-A `session_delegation` group forwards the Action caller's exact Identity incarnation; a retained
+By default a `session_delegation` group forwards the Action caller's exact Identity incarnation; a retained
 ServiceAccount-subject caller is refused. Each outbound call authenticates as the Action Service
 actor and carries the effective Identity, Action request UUID and Execution UUID in the shared
 delegation envelope. Discovery, Dispatcher and History apply their normal resource checks to that
 effective caller; privileged actor membership does not widen the Identity's authority. Missing
 Identity UIDs fail closed, and ambiguous mutation replies end as `execution_unknown` without replay.
+
+The model and reasoning-effort Actions support per-Action profile allowlists. Discovery lists the
+allowed IDs. Submission rejects an explicit profile on an unprofiled Action, selects a sole allowed
+profile implicitly, and requires an explicit choice among multiple profiles. The request pins its
+profile at admission. Auto-approval matches the resolved profile ID, Action and arguments together.
+Unprofiled rules match only unprofiled requests. A request with no matching rule waits for an operator
+unless the caller required a policy decision. Before dispatch, Actions verifies the exact Environment namespace, name and UID
+with Environment Service and passes that UID as a Dispatcher precondition. Caller-mode requests use
+the normal delegated checks. Neither path retries with another principal.
 
 The reviewed `environments` group lists and reads eligible targets. These reads admit the current
 Identity's exact self-read and return the current snapshot immediately; they neither wait nor

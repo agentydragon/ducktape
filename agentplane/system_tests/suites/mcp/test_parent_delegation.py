@@ -34,7 +34,17 @@ from agentplane.testing.scripted_model import ModelRequest, ScriptedModel, Shell
 # gazelle:include_dep //agentplane/system_tests:app_fixtures
 pytest_plugins = ("agentplane.system_tests.deployment.pytest_plugin", "agentplane.system_tests.app_fixtures")
 
-_SESSION_ACTIONS = {"create", "submit_input", "observe_input", "get", "read_turns", "cancel_input", "interrupt_turn"}
+_SESSION_ACTIONS = {
+    "create",
+    "submit_input",
+    "observe_input",
+    "get",
+    "read_turns",
+    "cancel_input",
+    "interrupt_turn",
+    "change_model",
+    "change_reasoning_effort",
+}
 
 
 def _text_command(*args: str) -> str:

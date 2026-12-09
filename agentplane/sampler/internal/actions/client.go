@@ -146,6 +146,20 @@ func (s *Session) Catalog(ctx context.Context) ([]*action_servicepb.ActionGroup,
 	return response.GetActionGroups(), nil
 }
 
+// ExecutionProfiles reads the caller-visible profile descriptions. Profiles contain no credentials; Actions
+// choose the subset each caller may select.
+func (s *Session) ExecutionProfiles(ctx context.Context) ([]*action_servicepb.ExecutionProfile, error) {
+	callCtx, err := s.delegatedContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	response, err := s.client.service.ListExecutionProfiles(callCtx, &action_servicepb.ListExecutionProfilesRequest{})
+	if err != nil {
+		return nil, err
+	}
+	return response.GetExecutionProfiles(), nil
+}
+
 // Submit submits a request once. A failed response is returned as-is so callers can recover by the same key.
 func (s *Session) Submit(ctx context.Context, request *action_servicepb.SubmitActionRequestRequest) (*action_servicepb.ActionRequest, error) {
 	if request == nil {

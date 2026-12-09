@@ -61,13 +61,13 @@ func NewProvider(visibility *Visibility) *Provider {
 }
 
 // Decide walks the bindings, then each binding's sets, then each set's policies, and allows on the first match.
-func (p *Provider) Decide(ctx context.Context, bindings []Binding, action store.ActionIdentity, arguments map[string]any) Decision {
+func (p *Provider) Decide(ctx context.Context, bindings []Binding, action store.ActionIdentity, executionProfileID *string, arguments map[string]any) Decision {
 	var declined []string
 	for _, binding := range bindings {
 		for _, set := range binding.PolicySets {
 			for _, numbered := range set.Policies {
 				policy := numbered.Rule
-				switch outcome := policy.evaluate(ctx, action, arguments, p.visibility).(type) {
+				switch outcome := policy.evaluate(ctx, action, executionProfileID, arguments, p.visibility).(type) {
 				case Matched:
 					description := truncated(fmt.Sprintf("binding %s/%s set %s %s[%d] %s: %s",
 						binding.Namespace, binding.Name, set.Name, store.PolicySourceRules, numbered.Number,

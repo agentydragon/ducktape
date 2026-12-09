@@ -72,11 +72,11 @@ func (e *Executor) readTurns(ctx context.Context, args contract.ReadTurnsArgs) (
 		return Turns{}, err
 	}
 	defer cancel()
-	if _, _, _, err := e.sessionForRead(ctx, args.Sandbox, args.SessionID); err != nil {
+	if _, _, _, err := e.sessionForRead(ctx, args.Sandbox, args.SessionID.String()); err != nil {
 		return Turns{}, err
 	}
 	stream, err := e.history.FollowSession(ctx, &historypb.FollowSessionRequest{
-		SessionId: args.SessionID,
+		SessionId: args.SessionID.String(),
 		Start:     &historypb.FollowSessionRequest_Back{Back: &historypb.StartBack{Kind: historypb.EventKind_EVENT_KIND_TURN_STARTED, Count: uint32(args.Count)}},
 		Kinds:     []historypb.EventKind{historypb.EventKind_EVENT_KIND_HARNESS_USER_MESSAGE_CONFIRMED, historypb.EventKind_EVENT_KIND_TURN_STARTED, historypb.EventKind_EVENT_KIND_TURN_COMPLETED, historypb.EventKind_EVENT_KIND_ITEM_STARTED, historypb.EventKind_EVENT_KIND_ITEM_COMPLETED},
 	})
@@ -104,7 +104,7 @@ func (e *Executor) readTurns(ctx context.Context, args contract.ReadTurnsArgs) (
 			if partial := projection.Partial(); partial != nil {
 				result.Turns = append(result.Turns, *partial)
 			}
-			result.ResumeToken = resumeToken(args.Sandbox, args.SessionID, frame.GetThroughCursor())
+			result.ResumeToken = resumeToken(args.Sandbox, args.SessionID.String(), frame.GetThroughCursor())
 			return result, nil
 		case *historypb.FollowSessionResponse_ReconnectRequired:
 			// A bounded read must finish in this Action, rather than returning a partial turn listing.
@@ -116,7 +116,7 @@ func (e *Executor) readTurns(ctx context.Context, args contract.ReadTurnsArgs) (
 }
 
 func (e *Executor) waitForTurn(parent context.Context, args contract.WaitForTurnArgs) (TurnWait, error) {
-	cursor, err := resumeCursor(args.ResumeToken, args.Sandbox, args.SessionID)
+	cursor, err := resumeCursor(args.ResumeToken, args.Sandbox, args.SessionID.String())
 	if err != nil {
 		return TurnWait{}, err
 	}
@@ -125,15 +125,15 @@ func (e *Executor) waitForTurn(parent context.Context, args contract.WaitForTurn
 		return TurnWait{}, err
 	}
 	defer cancelRead()
-	if _, _, _, err := e.sessionForRead(readCtx, args.Sandbox, args.SessionID); err != nil {
+	if _, _, _, err := e.sessionForRead(readCtx, args.Sandbox, args.SessionID.String()); err != nil {
 		return TurnWait{}, err
 	}
 	ctx, cancel := context.WithTimeout(readCtx, time.Duration(args.WaitSeconds*float64(time.Second)))
 	defer cancel()
 	deadline, _ := ctx.Deadline()
-	result := TurnWait{ResumeToken: resumeToken(args.Sandbox, args.SessionID, cursor)}
+	result := TurnWait{ResumeToken: resumeToken(args.Sandbox, args.SessionID.String(), cursor)}
 	for {
-		stream, err := e.history.FollowSession(ctx, &historypb.FollowSessionRequest{SessionId: args.SessionID, Start: &historypb.FollowSessionRequest_AfterCursor{AfterCursor: cursor}, Kinds: []historypb.EventKind{historypb.EventKind_EVENT_KIND_TURN_COMPLETED}, Follow: true})
+		stream, err := e.history.FollowSession(ctx, &historypb.FollowSessionRequest{SessionId: args.SessionID.String(), Start: &historypb.FollowSessionRequest_AfterCursor{AfterCursor: cursor}, Kinds: []historypb.EventKind{historypb.EventKind_EVENT_KIND_TURN_COMPLETED}, Follow: true})
 		if err == nil {
 			for {
 				var frame *historypb.FollowSessionResponse
@@ -148,12 +148,12 @@ func (e *Executor) waitForTurn(parent context.Context, args contract.WaitForTurn
 						if completed.GetError() != "" {
 							result.Turn.Error = new(completed.GetError())
 						}
-						result.ResumeToken = resumeToken(args.Sandbox, args.SessionID, entry.GetCursor())
+						result.ResumeToken = resumeToken(args.Sandbox, args.SessionID.String(), entry.GetCursor())
 						return result, nil
 					}
 				}
 				cursor = frame.GetThroughCursor()
-				result.ResumeToken = resumeToken(args.Sandbox, args.SessionID, cursor)
+				result.ResumeToken = resumeToken(args.Sandbox, args.SessionID.String(), cursor)
 				if _, renew := frame.GetFrame().(*historypb.FollowSessionResponse_ReconnectRequired); renew {
 					break
 				}

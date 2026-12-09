@@ -111,7 +111,7 @@ func TestPoliciesEvaluateAccordingToFixture(t *testing.T) {
 				refused := "refused: " + err.Error()
 				got.Raised = &refused
 			} else {
-				got = outcomeOf(policy.evaluate(t.Context(), vector.Action, arguments(t, vector.Arguments), fakeGitHub(t, vector.Visibility)))
+				got = outcomeOf(policy.evaluate(t.Context(), vector.Action, nil, arguments(t, vector.Arguments), fakeGitHub(t, vector.Visibility)))
 			}
 			want := vector.Outcome
 			if vector.Rule.Policy.Type == string(store.PolicyArgumentSchema) {
@@ -150,7 +150,7 @@ func TestProviderDecidesAccordingToFixture(t *testing.T) {
 			}
 			provider := NewProvider(fakeGitHub(t, vector.Visibility))
 			var got decisionOutcome
-			switch decision := provider.Decide(t.Context(), bindings, vector.Action, arguments(t, vector.Arguments)).(type) {
+			switch decision := provider.Decide(t.Context(), bindings, vector.Action, nil, arguments(t, vector.Arguments)).(type) {
 			case Allow:
 				code := decision.Vote.Policy.ReasonCode.String()
 				got = decisionOutcome{

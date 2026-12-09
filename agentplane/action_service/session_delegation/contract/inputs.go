@@ -7,6 +7,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/google/uuid"
 	"github.com/invopop/jsonschema"
 )
 
@@ -25,6 +26,8 @@ const (
 	ActionReadTurns     = "read_turns"
 	ActionCancelInput   = "cancel_input"
 	ActionInterruptTurn = "interrupt_turn"
+	ActionChangeModel   = "change_model"
+	ActionChangeEffort  = "change_reasoning_effort"
 )
 
 // Harness is a named protobuf Harness enum value, as JSON Schema exposes it to a tool caller.
@@ -78,46 +81,60 @@ type SessionSpec struct {
 
 type CreateSessionArgs struct {
 	Target                 TargetRef   `json:"target"`
-	SessionID              string      `json:"session_id" jsonschema_description:"Caller-minted UUID. Repeating this exact request recovers the original Session; conflicting reuse fails." jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
+	SessionID              uuid.UUID   `json:"session_id" jsonschema_description:"Caller-minted UUID. Repeating this exact request recovers the original Session; conflicting reuse fails."`
 	Spec                   SessionSpec `json:"spec"`
 	AdditionalInstructions string      `json:"additional_instructions,omitempty" jsonschema_description:"Standing instructions added to the Session. This field does not submit input or start a model turn. After creation, call sessions__submit_input with the task to start work."`
 	SetupScript            *string     `json:"setup_script,omitempty" jsonschema:"maxLength=65536"`
 }
 
-type SubmitInputArgs struct {
+type SessionCommand struct {
 	Target    TargetRef `json:"target"`
-	SessionID string    `json:"session_id" jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
-	CommandID string    `json:"command_id" jsonschema_description:"Caller-minted UUID. Reuse it only to recover this exact command." jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
-	Text      string    `json:"text" jsonschema:"minLength=1"`
+	SessionID uuid.UUID `json:"session_id"`
+	CommandID uuid.UUID `json:"command_id" jsonschema_description:"Caller-minted UUID. Reuse it only to recover this exact command."`
+}
+
+type SubmitInputArgs struct {
+	SessionCommand
+	Text string `json:"text" jsonschema:"minLength=1"`
 }
 
 type ObserveInputArgs struct {
-	SessionID   string `json:"session_id" jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
-	CommandID   string `json:"command_id" jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
-	WaitSeconds int    `json:"wait_seconds" jsonschema:"minimum=0,maximum=30"`
-	ResumeToken string `json:"resume_token,omitempty" jsonschema:"minLength=1,maxLength=2048"`
+	SessionID   uuid.UUID `json:"session_id"`
+	CommandID   uuid.UUID `json:"command_id"`
+	WaitSeconds int       `json:"wait_seconds" jsonschema:"minimum=0,maximum=30"`
+	ResumeToken string    `json:"resume_token,omitempty" jsonschema:"minLength=1,maxLength=2048"`
 }
 
 type GetSessionArgs struct {
-	SessionID string `json:"session_id" jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
+	SessionID uuid.UUID `json:"session_id"`
 }
 
 type ReadTurnsArgs struct {
-	SessionID  string  `json:"session_id" jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
-	Count      int     `json:"count" jsonschema:"minimum=1,maximum=100"`
-	PageCursor *string `json:"page_cursor,omitempty" jsonschema_description:"Opaque page cursor returned by the prior sessions__read_turns call." jsonschema:"minLength=1"`
+	SessionID  uuid.UUID `json:"session_id"`
+	Count      int       `json:"count" jsonschema:"minimum=1,maximum=100"`
+	PageCursor *string   `json:"page_cursor,omitempty" jsonschema_description:"Opaque page cursor returned by the prior sessions__read_turns call." jsonschema:"minLength=1"`
 }
 
 type CancelInputArgs struct {
-	SessionID string `json:"session_id" jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
-	CommandID string `json:"command_id" jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
+	SessionID uuid.UUID `json:"session_id"`
+	CommandID uuid.UUID `json:"command_id"`
 }
 
 type InterruptTurnArgs struct {
 	Target    TargetRef `json:"target"`
-	SessionID string    `json:"session_id" jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
-	CommandID string    `json:"command_id" jsonschema_description:"Caller-minted idempotency UUID for this interrupt command." jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
+	SessionID uuid.UUID `json:"session_id"`
+	CommandID uuid.UUID `json:"command_id" jsonschema_description:"Caller-minted idempotency UUID for this interrupt command."`
 	TurnID    string    `json:"turn_id" jsonschema_description:"The exact active turn returned by a Session observation." jsonschema:"minLength=1"`
+}
+
+type ChangeModelArgs struct {
+	SessionCommand
+	Model string `json:"model" jsonschema:"minLength=1"`
+}
+
+type ChangeReasoningEffortArgs struct {
+	SessionCommand
+	Effort string `json:"effort" jsonschema:"minLength=1"`
 }
 
 type Inputs struct {
@@ -131,6 +148,8 @@ type Inputs struct {
 	ReadTurns         catalog.Input[ReadTurnsArgs]
 	CancelInput       catalog.Input[CancelInputArgs]
 	InterruptTurn     catalog.Input[InterruptTurnArgs]
+	ChangeModel       catalog.Input[ChangeModelArgs]
+	ChangeEffort      catalog.Input[ChangeReasoningEffortArgs]
 }
 
 // patternBudget bounds each input schema's regex matches, as catalog.CompileSchema takes it.
@@ -187,6 +206,16 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 		"Interrupt session turn", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(true), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}
+	if inputs.ChangeModel, err = newInput[ChangeModelArgs](patternBudget, ActionChangeModel,
+		"Queue a model change for the Session's next turns. Supply the exact target environment, Session UUID, a caller-minted command UUID, and model. The result is a Dispatcher receipt, not proof that the change was applied.",
+		"Change session model", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
+		return Inputs{}, err
+	}
+	if inputs.ChangeEffort, err = newInput[ChangeReasoningEffortArgs](patternBudget, ActionChangeEffort,
+		"Queue a reasoning-effort change for the Session's next turns. Supply the exact target environment, Session UUID, a caller-minted command UUID, and effort. The result is a Dispatcher receipt, not proof that the change was applied.",
+		"Change session reasoning effort", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
+		return Inputs{}, err
+	}
 	return inputs, nil
 }
 
@@ -218,5 +247,7 @@ func (inputs Inputs) SessionActions() map[string]catalog.ActionDefinition {
 		inputs.ReadTurns.Name():     inputs.ReadTurns.Definition(),
 		inputs.CancelInput.Name():   inputs.CancelInput.Definition(),
 		inputs.InterruptTurn.Name(): inputs.InterruptTurn.Definition(),
+		inputs.ChangeModel.Name():   inputs.ChangeModel.Definition(),
+		inputs.ChangeEffort.Name():  inputs.ChangeEffort.Definition(),
 	}
 }
