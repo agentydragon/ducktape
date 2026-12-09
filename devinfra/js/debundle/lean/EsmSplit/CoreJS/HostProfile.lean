@@ -95,55 +95,25 @@ def opaqueBinding (profile : HostProfile) (name : String) : Bool :=
   profile == .browserPage &&
     (BrowserGlobals.opaqueBindings.contains name || BrowserGlobals.shims.contains name)
 
-def bindingIdentity (profile : HostProfile) (name : String) : Option String := do
-  if profile == .ecmascript then
-    if name == "Symbol" then
-      return IntrinsicName.symbol
-    guard (name == "Object")
-    return IntrinsicName.object
-  guard (profile == .browserPage)
-  if aliases.contains name then
-    return "window"
-  if name == "Array" then
-    return IntrinsicName.array
-  if name == "Symbol" then
-    return IntrinsicName.symbol
-  guard (BrowserGlobals.functions.contains name || BrowserGlobals.objects.contains name)
-  return "window." ++ name
+def recognizesBinding (profile : HostProfile) (name : String) : Bool :=
+  match profile with
+  | .ecmascript => name == "Symbol" || name == "Object"
+  | .browserPage => aliases.contains name || BrowserGlobals.functions.contains name ||
+      BrowserGlobals.objects.contains name
+  | _ => false
 
 /-- The browser-page profile takes spellings from the browser catalog. The three immutable ECMAScript bindings keep
 their literal lowering in both browser-page and open-world profiles. -/
 def observesAmbient (profile : HostProfile) (name : String) : Bool :=
   match profile with
-  | .worldReferences => (HostProfile.browserPage.bindingIdentity name).isSome
+  | .worldReferences => HostProfile.browserPage.recognizesBinding name
   | .openWorldReferences => !["undefined", "Infinity", "NaN"].contains name
   | .nodeRecording => name == "Symbol"
   | _ => false
 
 /-- A reference to the ambient binding `name` lowers as a read from the world. -/
 def readsBinding (profile : HostProfile) (name : String) : Bool :=
-  profile.observesAmbient name || (profile.bindingIdentity name).isSome
-
-def identity (profile : HostProfile) : HostRef → Option String
-  | .binding name => profile.bindingIdentity name
-  | .property "window" name => do
-    guard (profile == .browserPage)
-    profile.bindingIdentity name
-  | .property IntrinsicName.array key => do
-    guard (profile == .browserPage)
-    if key == "from" then
-      return "%Array.from%"
-    guard (((BrowserGlobals.methods.lookup "Array").getD []).contains key)
-    return "window.Array." ++ key
-  | .property "Symbol" member => do
-    guard (profile == .browserPage)
-    return (← WellKnownSymbol.ofMember? member).description
-  | .property receiver key => do
-    guard (profile == .browserPage)
-    let owner ← receiver.dropPrefix? "window."
-    guard (((BrowserGlobals.methods.lookup owner.toString).getD []).contains key)
-    return receiver ++ "." ++ key
-  | .importMeta _ => none
+  profile.observesAmbient name || profile.recognizesBinding name
 
 /-- An allowed opaque constructor can be retained in deferred code. A reached lookup ends
 the modeled execution before argument evaluation, even inside a catch clause. -/
@@ -196,20 +166,6 @@ def assumptions (p : HostPremises) : List String :=
             | "window" => "the same page object"
             | _ => s!"the stable host reference {id}"
       s!"{read} returns {result} without observable effects throughout initialization")
-
-/-- This world selects candidate premises. The certificate independently checks execution
-for every world satisfying just the observations made by the two initializers. -/
-def observations (profile : HostProfile) : World where
-  σ := HostPremises
-  init := {}
-  step := fun name this args st => ((World.probe.step name this args ()).1, st)
-  talk := fun request st => ((World.probe.talk request ()).1, st)
-  globalTypeof := fun name st => do
-    let value ← profile.bindingType name
-    return (.ret (.str value), { st with typeofBindings := st.typeofBindings.insert (name, value) })
-  hostRef := fun ref st => do
-    let identity ← profile.identity ref
-    return (.identity identity, { st with refs := st.refs.insert (ref, .identity identity) })
 
 /-- Each used observation returns the specified result and preserves every host state. -/
 def Satisfied (p : HostPremises) (w : World) : Prop :=
