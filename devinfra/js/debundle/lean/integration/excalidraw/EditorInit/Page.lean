@@ -60,6 +60,7 @@ inductive Continuation where
   | ownNames
   | hasOwn (key : String)
   | objectAssign (pending : ObjectAssign.Pending)
+  | objectNewTargetPrototype
 
 structure PageState where
   /-- Ordered calls shared with the browser recorder at synchronous module return. -/
@@ -233,6 +234,9 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       match s.pending with
       | .setIteration p :: rest => continueWith .setIteration {s with pending := rest} (SetMethods.resume p (.setEntry entry))
       | _ => (.unknown "unexpected Set iteration entry", s)
+    | .host IntrinsicName.object target@(.handle _) _ true =>
+      -- A different new target allocates from its prototype without coercing the first argument.
+      (.get target (propertyName "prototype"), {s with pending := .objectNewTargetPrototype :: s.pending})
     | .host "%Error%" _ [.prim (.str message)] false =>
       let (request, messages) := HostErrors.call s.errorMessages message
       (request, {s with errorMessages := messages})
@@ -397,6 +401,12 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       | .eventOptions r :: rest => eventRequest {s with pending := rest} (r.resume v s.events)
       | .objectAssign pending :: rest =>
         continueWith .objectAssign {s with pending := rest} (ObjectAssign.resume pending (.value v))
+      | .objectNewTargetPrototype :: rest =>
+        match v with
+        | .handle _ => (.newObject (some v), {s with pending := .forward :: rest})
+        | .prim _ => (.newObject none, {s with pending := .forward :: rest})
+        | .host _ | .error .. =>
+          (.unknown "Object constructor has an unmodeled new-target prototype", {s with pending := rest})
       | .forward :: rest => (.done v, {s with pending := rest})
       | .proxyType target handler :: rest =>
         match v with

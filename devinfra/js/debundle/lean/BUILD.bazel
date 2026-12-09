@@ -1128,6 +1128,7 @@ lean_library(
     deps = [
         ":corejs_fresh_enum",
         ":corejs_guarded_property_write",
+        ":corejs_property_read_footprint",
         ":corejs_ready_completion",
     ],
 )
