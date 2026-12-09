@@ -28,6 +28,40 @@ const body = (before, after) => `!(function () {
   host.buildIds = host.buildIds || {};
   host.buildIds[key] = "example";
 })();`;
+
+const liveMapValues =
+  body("", "") +
+  `
+const retained = {};
+const map = new Map([["first", "original"], ["second", "old"]]);
+const values = map.values();
+const next = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(values), "next").value;
+if (typeof next !== "function" || next !== values.next || values[Symbol.iterator]() !== values) throw 1;
+if (values.next().value !== "original") throw 2;
+map.set("second", retained);
+map.set("third", "appended");
+const second = values.next();
+const third = values.next();
+if (second.done || second.value !== retained || third.done || third.value !== "appended") throw 3;
+const last = values.next();
+if (!last.done || last.value !== undefined) throw 4;
+map.set("late", 9);
+if (!values.next().done) throw 5;
+(function () {
+  let sequence = "";
+  for (const value of new Map([[1, "a"], [2, "b"]]).values()) sequence += value;
+  if (sequence !== "ab") throw 6;
+  const lookalike = { next };
+  let badReceiver = false;
+  try { lookalike.next(); } catch { badReceiver = true; }
+  if (!badReceiver) throw 7;
+})();
+`;
+native(liveMapValues);
+const iterated = run(liveMapValues);
+assert.equal(iterated.status, 0, iterated.stderr);
+assert.equal(JSON.parse(iterated.stdout).ending, "normal", iterated.stdout);
+
 for (const padding of ["", "\n\n// 🚲\n"]) {
   const source = padding + body("", "");
   const [[stack, debugId]] = Object.entries(native(source));
@@ -95,6 +129,28 @@ native(bigint);
 const bigints = run(bigint);
 assert.equal(bigints.status, 0, bigints.stderr);
 assert.equal(JSON.parse(bigints.stdout).ending, "normal", bigints.stdout);
+
+const sortTuples =
+  body("", "") +
+  `
+const first = [2, "first"];
+const second = [2, "second"];
+const third = [-1, "third"];
+const tuples = [first, second, third];
+if (tuples.sort((a, b) => a[0] - b[0]) !== tuples ||
+    tuples[0] !== third || tuples[1] !== first || tuples[2] !== second) throw 1;
+`;
+native(sortTuples);
+const sort = run(sortTuples);
+assert.equal(sort.status, 0, sort.stderr);
+assert.equal(JSON.parse(sort.stdout).ending, "normal", sort.stdout);
+
+const unsupportedSort = run(body("", "") + "const tuples = [[2], [1]]; tuples.sort((a, b) => a[0] + b[0]);");
+assert.equal(unsupportedSort.status, 0, unsupportedSort.stderr);
+assert.equal(
+  JSON.parse(unsupportedSort.stdout).ending,
+  "Array.sort needs a pure numeric tuple comparator or a deployment observation"
+);
 
 // Template objects are allocated before real source units, even when their
 // tagged literal appears later. They must not supply the capture location.

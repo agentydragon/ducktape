@@ -2076,7 +2076,10 @@ lean_library(
     name = "corejs_regexp",
     srcs = ["EsmSplit/CoreJS/RegExp.lean"],
     module_system = True,
-    deps = [":corejs_syntax"],
+    deps = [
+        ":corejs_syntax",
+        "//devinfra/js/debundle/lean/native_js:regexp",
+    ],
 )
 
 lean_library(
