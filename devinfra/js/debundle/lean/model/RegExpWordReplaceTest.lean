@@ -28,6 +28,9 @@ private def scenario : M World.probe (List Val) := do
   let constructed ← callFn 80 method input [regexp, .str "x"]
   pure [label.1, label.2, names.1, constructed]
 
+private def literalClass : M World.probe (Val × Val) :=
+  replaceWith "[a|_\\[\\]]" "g" "🙂a|b_[Q]" "-"
+
 private def dirtyLastIndex : M World.probe Val := do
   let regexp ← regexpLiteral "\\bcat\\b" "g"
   let call := callFn 80
@@ -96,6 +99,11 @@ private def renderOutcome {W : World} (computation : M W Val) : String :=
 
 def main : IO Unit := do
   let state := { initialState World.probe 1 [] with region := 1 }
+  match literalClass state with
+  | .ok (text, lastIndex) _ =>
+    IO.println (render text)
+    IO.println (render lastIndex)
+  | _ => throw (IO.userError "literal character class replacement did not complete")
   match scenario state with
   | .ok values _ =>
     let refused :=

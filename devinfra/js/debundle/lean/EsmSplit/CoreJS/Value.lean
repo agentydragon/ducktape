@@ -1569,10 +1569,10 @@ def guardedWordReplacement (obj proto : Obj) (text literal : JSString) :
   let rx ← obj.regexp
   let [(PropertyKey.str "lastIndex", Property.data (.num index) true false false)] := obj.props | none
   guard (index.toBits == 0 && obj.proto == some regexpProto && proto.props == regexpPrototype.props)
-  return (rx.flags.contains 'g', ← rx.replaceWords text literal)
+  return (rx.flags.contains 'g', ← rx.replaceLiteral text literal)
 
 /-- Handle the intrinsic String replacement path only for an ordinary, untouched RegExp,
-an ASCII literal replacement, and patterns accepted by `RegExpData.replaceWords`. -/
+a literal replacement, and patterns accepted by `RegExpData.replaceLiteral`. -/
 def regexpWordReplace (receiver search replacement : Val) : M W Val :=
   match search, receiver, replacement with
   | .obj a, .str text, .str literal => do
