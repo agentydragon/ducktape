@@ -53,12 +53,12 @@
       "sha256": "4EEHz2QLWv4E08sU53kYLu/kg9J5VKzs+J0V8CTs1oM="
     },
     "aiquota-extension": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Faiquota%2Fsha256-0ca25bef518a/aiquota.zip",
-      "sha256": "vhuETmqZPyjoF74r+H3FqGIpaJtNZBVF6ZKcyDQn0RA="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Faiquota%2Fsha256-0db58e1b54ff/aiquota.zip",
+      "sha256": "4zZ9y2SiviraOSaWFVEYPhMcIioSB4Do58LVn1m6fNw="
     },
     "aiquota": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Faiquota%2Fsha256-0ca25bef518a/aiquota-0.1.0-py3-none-any.whl",
-      "sha256": "w0CwGvRhMSwuTDmnMDhCo/8FlmQ8Vh5D455Ih/901p0="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Faiquota%2Fsha256-0db58e1b54ff/aiquota-0.1.0-py3-none-any.whl",
+      "sha256": "6lTbFp3smkBJxG3mmd45yuBifK6qDd+lTp3euO5blbA="
     },
     "debundle": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdebundle%2Fsha256-951878501e12/debundle",
