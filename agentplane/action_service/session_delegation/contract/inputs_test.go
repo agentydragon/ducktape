@@ -22,7 +22,7 @@ func TestInputsUseApprovedActionNamesAndSchemas(t *testing.T) {
 	if got, want := slices.Sorted(maps.Keys(environments)), []string{"get", "list", "resume"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("environment actions = %v, want %v", got, want)
 	}
-	if got, want := slices.Sorted(maps.Keys(sessions)), []string{"cancel_input", "change_model", "change_reasoning_effort", "create", "get", "interrupt_turn", "observe_input", "read_turns", "submit_input"}; !reflect.DeepEqual(got, want) {
+	if got, want := slices.Sorted(maps.Keys(sessions)), []string{"cancel_input", "change_model", "change_reasoning_effort", "create", "get", "get_dispatch", "get_session", "interrupt_turn", "list_sessions", "observe_input", "read_turns", "submit_input"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("session actions = %v, want %v", got, want)
 	}
 	assertProperties(t, inputs.ListEnvironments.Definition().InputSchema, []string{"limit", "page_token"}, []string{"limit"})

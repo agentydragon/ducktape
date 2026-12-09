@@ -428,7 +428,7 @@ func TestEachExecutorOffersOnlyItsOwnActionGroup(t *testing.T) {
 		want  []string
 	}{
 		{group: "environments", want: []string{"get", "list", "resume"}},
-		{group: "sessions", want: []string{"cancel_input", "change_model", "change_reasoning_effort", "create", "get", "interrupt_turn", "observe_input", "read_turns", "submit_input"}},
+		{group: "sessions", want: []string{"cancel_input", "change_model", "change_reasoning_effort", "create", "get", "get_dispatch", "get_session", "interrupt_turn", "list_sessions", "observe_input", "read_turns", "submit_input"}},
 	} {
 		t.Run(test.group, func(t *testing.T) {
 			executor, err := NewExecutorWithProfiles(test.group, Peers{}, Peers{

@@ -15,7 +15,10 @@ py_library(
 
 go_library(
     name = "session_delegation",
-    srcs = ["executor.go"],
+    srcs = [
+        "executor.go",
+        "executor_read.go",
+    ],
     importpath = "github.com/agentydragon/ducktape/agentplane/action_service/session_delegation",
     deps = [
         "//agentplane/action_service/api/contracts:action_service_go_proto",
@@ -118,6 +121,7 @@ go_test(
         "@io_k8s_apimachinery//pkg/util/sets",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//credentials",
+        "@org_golang_google_protobuf//encoding/protojson",
         "@org_golang_google_protobuf//proto",
     ],
 )

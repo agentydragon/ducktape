@@ -73,7 +73,7 @@ func RequiredServicePeers(group, action string) ServicePeerRequirements {
 			return ServicePeerRequirements{Dispatcher: true, History: true}
 		case contract.ActionReadTurns:
 			return ServicePeerRequirements{History: true}
-		case contract.ActionCancelInput:
+		case contract.ActionCancelInput, contract.ActionDispatcherSession, contract.ActionGetDispatch, contract.ActionListSessions:
 			return ServicePeerRequirements{Dispatcher: true}
 		}
 	}
@@ -333,6 +333,27 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 			return result, nil
 		}
 		return result, nil
+	case contract.ActionDispatcherSession:
+		args, err := e.inputs.DispatcherSession.Decode(ctx, request.Arguments)
+		if err != nil {
+			return nil, err
+		}
+		response, err := peers.Dispatcher.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: args.SessionID})
+		return rpcReadResult("Session Dispatcher", response, err)
+	case contract.ActionListSessions:
+		args, err := e.inputs.ListSessions.Decode(ctx, request.Arguments)
+		if err != nil {
+			return nil, err
+		}
+		response, err := peers.Dispatcher.ListSessions(ctx, &dispatcherpb.ListSessionsRequest{Limit: args.Limit, PageToken: args.PageToken})
+		return rpcReadResult("Session Dispatcher", response, err)
+	case contract.ActionGetDispatch:
+		args, err := e.inputs.GetDispatch.Decode(ctx, request.Arguments)
+		if err != nil {
+			return nil, err
+		}
+		response, err := peers.Dispatcher.GetDispatch(ctx, &dispatcherpb.GetDispatchRequest{CommandId: args.CommandID})
+		return rpcReadResult("Session Dispatcher", response, err)
 	case contract.ActionReadTurns:
 		args, err := e.inputs.ReadTurns.Decode(ctx, request.Arguments)
 		if err != nil {
