@@ -622,6 +622,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_push",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_sequence",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_slice",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_finalization_registry",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_apply",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_bind",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_object_assign",
@@ -685,6 +686,16 @@ executable_test(
     deps = [
         ":editor_init_page",
         "//devinfra/js/debundle/lean:corejs_run",
+    ],
+)
+
+executable_test(
+    name = "editor_init_finalization_registry_test",
+    src = "EditorInit/FinalizationRegistryTest.lean",
+    module_system = True,
+    deps = [
+        ":editor_init_page",
+        "//devinfra/js/debundle/lean:corejs_eval",
     ],
 )
 

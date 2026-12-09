@@ -3,6 +3,7 @@ module
 public import EditorInit.PageReads
 public import EditorInit.ReactRoot
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Bind
+public import EsmSplit.CoreJS.Runtime.ECMAScript.FinalizationRegistry
 public import EditorInit.HostErrors
 public import EsmSplit.CoreJS.Runtime.Web.EventTarget
 public import EsmSplit.CoreJS.Runtime.ECMAScript.PrimitiveCalls
@@ -57,6 +58,7 @@ inductive Continuation where
   | enqueueMicrotask (handle : Nat)
   | listenerKind (receiver : WVal) (args : List WVal)
   | bind (pending : BoundFunctions.Pending)
+  | finalizationRegistry (callback : WVal)
   | optionKind (receiver : WVal) (args : List WVal) (kind : String)
   | ownEnumeration (pending : OwnEnumeration.Pending)
   | arrayCallbacks (p : ArrayCallbacks.Pending)
@@ -100,6 +102,7 @@ structure PageState where
   /-- The supported Function.prototype.bind instances retain their original call target and arguments. -/
   boundFunctions : BoundFunctions.State := {}
   promises : PromiseSetup.State := {}
+  finalizationRegistries : FinalizationRegistry.State := {}
   /-- Each allocated proxy is distinct and keeps its target and handler alive. -/
   proxies : Array (WVal × WVal) := #[]
   /-- Outstanding primitive requests, including reentry through getters. -/
@@ -205,6 +208,7 @@ def domFeatures : DOM.Features := {
     ((embeddingRead r).map (·, s)).orElse fun _ => do
       if let .property owner key := r then
         if let some value := s.mutationObservers.ref owner key then return (value, s)
+        if let some value := s.finalizationRegistries.ref owner key then return (value, s)
         if let some value := TypedArrays.read s.memory owner key then return (value, s)
         if let some value := MessageChannels.portRef s.channels owner key then
           return (value, {s with calls := s.calls.push key})
@@ -247,11 +251,13 @@ def domFeatures : DOM.Features := {
       some { identity := name }
     else if MutationObserver.isObserverIdentity name || name == MutationObserver.observe then
       some { identity := name }
+    else if FinalizationRegistry.isIdentity name || name == IntrinsicName.finalizationRegistry then
+      some { identity := name }
     else ((MessageChannels.identity? name).orElse fun _ => DOM.hostObject domFeatures name).orElse fun _ => HostErrors.identity? name
   hostTypeof := fun n =>
       if BoundFunctions.isIdentity n || PromiseSetup.isResolver n || n.startsWith "callable proxy " || n == "Error.captureStackTrace" ||
           (errorRealmConstructor? n).isSome || HostPremises.mapIteratorFunctions.contains n || n == IntrinsicName.arrayPrototypeSlice then some "function"
-      else if n == "root" || MutationObserver.isObserverIdentity n || n.startsWith "object proxy " ||
+      else if n == "root" || MutationObserver.isObserverIdentity n || FinalizationRegistry.isIdentity n || n.startsWith "object proxy " ||
           ((MessageChannels.identity? n).isSome || (HostErrors.identity? n).isSome) then some "object"
       else DOM.hostTypeof domFeatures n
   hostInObject := fun n => DOM.canObserveIn n
@@ -274,6 +280,8 @@ def domFeatures : DOM.Features := {
       (request, {s with channels, calls := s.calls.push "MessageChannel"})
     else if let some next := MutationObserver.start (fun name => name == "root" || DOM.isNode s.dom name) msg s.mutationObservers then
       mutationObserverStep s next
+    else if let some (request, callback) := FinalizationRegistry.start msg then
+      (request, {s with pending := .finalizationRegistry callback :: s.pending})
     else
     if let some next := RegExpMatch.start msg then continueWith .regexMatch s next
     else match msg with
@@ -397,6 +405,9 @@ def domFeatures : DOM.Features := {
         promiseStep {s with pending := rest} (PromiseSetup.resume pending v s.promises)
       | .bind pending :: rest =>
         bindStep {s with pending := rest} (BoundFunctions.resume s.boundFunctions pending (.value v))
+      | .finalizationRegistry callback :: rest =>
+        let (request, finalizationRegistries) := FinalizationRegistry.resume callback v s.finalizationRegistries
+        (request, {s with finalizationRegistries, pending := rest})
       | .enqueueMicrotask handle :: rest =>
         let callable := match v with
           | .prim (.str kind) => kind == "function"
