@@ -13145,6 +13145,7 @@ spec:
           - nvidia-device-plugin
           - oci-cache
           - ollama
+          - piraeus-datastore
           - proxmox-proxy
           - study-casino
           - tana-mcp
@@ -13179,6 +13180,7 @@ spec:
           - nvidia-device-plugin
           - oci-cache
           - ollama
+          - piraeus-datastore
           - proxmox-proxy
           - public-coder-agent
           - study-casino
@@ -13252,6 +13254,7 @@ spec:
           - nvidia-device-plugin
           - oci-cache
           - ollama
+          - piraeus-datastore
           - proxmox-proxy
           - study-casino
           - tana-mcp
@@ -13286,6 +13289,7 @@ spec:
           - nvidia-device-plugin
           - oci-cache
           - ollama
+          - piraeus-datastore
           - proxmox-proxy
           - public-coder-agent
           - study-casino
@@ -13389,6 +13393,7 @@ spec:
           - nvidia-device-plugin
           - oci-cache
           - ollama
+          - piraeus-datastore
           - proxmox-proxy
           - study-casino
           - tana-mcp
@@ -13423,6 +13428,7 @@ spec:
           - nvidia-device-plugin
           - oci-cache
           - ollama
+          - piraeus-datastore
           - proxmox-proxy
           - public-coder-agent
           - study-casino
