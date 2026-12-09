@@ -51,6 +51,16 @@ _TEST_DBUS_PATH = "/works/allegedly/AiQuotaTest"
 _FAKE_DBUS_DEST = "works.allegedly.AiQuotaFake"
 _FAKE_DBUS_PATH = "/works/allegedly/AiQuotaFake"
 _FAKE_DBUS_SERVICE = "ducktape/aiquota/gnome/fake-daemon.js"
+_SETTINGS_SCHEMA = "org.gnome.shell.extensions.aiquota"
+
+
+def _configure_personal_settings(session: GnomeSession) -> None:
+    for key, value in (
+        ("panel-show-pace-unit", "false"),
+        ("popup-use-exhaustion-icon", "true"),
+        ("popup-show-reset-in", "false"),
+    ):
+        session.gsettings("set", _SETTINGS_SCHEMA, key, value)
 
 
 @dataclass(frozen=True)
@@ -140,6 +150,7 @@ def session(
         object_path=_TEST_DBUS_PATH,
         environment={"AI_QUOTA_FIXTURE": f"/fixtures/{_EMPTY_FIXTURE}.json"},
         display_size=(1280, 1024),
+        before_start=_configure_personal_settings,
     ) as session:
         yield session
 
@@ -488,30 +499,64 @@ def test_panel_pace_unit_setting(session: GnomeSession, capture_menu: GnomeMenuC
     claude = _ProviderPopup(session, "claude")
     codex = _ProviderPopup(session, "codex")
     zai = _ProviderPopup(session, "zai")
-    assert claude.panel == "+10 pp"
-    assert codex.panel == "+18 pp"
-    assert zai.panel == "-15 pp"
+    assert claude.panel == "+10"
+    assert codex.panel == "+18"
+    assert zai.panel == "-15"
     setting = ("set", "org.gnome.shell.extensions.aiquota", "panel-show-pace-unit")
     try:
-        session.gsettings(*setting, "false")
+        session.gsettings(*setting, "true")
         wait_until(
-            lambda: claude.panel == "+10" and codex.panel == "+18" and zai.panel == "-15", "panel did not update"
+            lambda: claude.panel == "+10 pp" and codex.panel == "+18 pp" and zai.panel == "-15 pp",
+            "panel did not update",
         )
         assert "+10 pp" in claude.details
+        session.gsettings(*setting, "false")
+        wait_until(lambda: claude.panel == "+10", "panel did not restore compact pace")
         geometry = session.open_menu()
         capture_menu.capture(geometry, label="Panel pace without unit", checkpoint="compact-pace")
     finally:
         session.close_menu()
-        session.gsettings(*setting, "true")
-        wait_until(lambda: claude.panel == "+10 pp", "panel did not restore pace units")
+        session.gsettings(*setting, "false")
+        wait_until(lambda: claude.panel == "+10", "panel did not restore compact pace")
+
+
+def test_popup_label_settings_update_live(session: GnomeSession) -> None:
+    _reload_fixture(session, "binding_summary")
+    claude = _ProviderPopup(session, "claude")
+    assert "↻ 2h 30m" in claude.windows[0]
+    assert "📉 ~1h 40m" in claude.windows[0]
+    try:
+        session.gsettings("set", _SETTINGS_SCHEMA, "popup-show-reset-in", "true")
+        session.gsettings("set", _SETTINGS_SCHEMA, "popup-use-exhaustion-icon", "false")
+        wait_until(
+            lambda: "↻ in 2h 30m" in claude.windows[0] and "0% left in ~1h 40m" in claude.windows[0],
+            "popup labels did not update",
+        )
+    finally:
+        session.gsettings("set", _SETTINGS_SCHEMA, "popup-show-reset-in", "false")
+        session.gsettings("set", _SETTINGS_SCHEMA, "popup-use-exhaustion-icon", "true")
+        wait_until(
+            lambda: "↻ 2h 30m" in claude.windows[0] and "📉 ~1h 40m" in claude.windows[0],
+            "popup labels did not restore",
+        )
+
+
+def test_icon_setting_falls_back_for_older_server_views(session: GnomeSession, fixture_json_dir: Path) -> None:
+    _reload_fixture(session, "binding_summary")
+    data = json.loads((fixture_json_dir / "binding_summary.json").read_text())
+    claude = next(provider for provider in data["providers"] if provider["provider"] == "claude")
+    for window in claude["display_windows"]:
+        window.pop("exhaustion_duration", None)
+    session.call("SetViewForTest", json.dumps(data))
+    assert "0% left in ~1h 40m" in _ProviderPopup(session, "claude").windows[0]
 
 
 def test_binding_summary(session: GnomeSession) -> None:
     _reload_fixture(session, "binding_summary")
-    assert "+10 pp" in _ProviderPopup(session, "claude").panel
-    assert any(re.search(r"↻ in .*\s+with ~50% unused", row) for row in _ProviderPopup(session, "claude").windows)
-    assert "+18 pp" in _ProviderPopup(session, "codex").panel
-    assert "-15 pp" in _ProviderPopup(session, "zai").panel
+    assert _ProviderPopup(session, "claude").panel == "+10"
+    assert any(re.search(r"↻ .*\s+with ~50% unused", row) for row in _ProviderPopup(session, "claude").windows)
+    assert _ProviderPopup(session, "codex").panel == "+18"
+    assert _ProviderPopup(session, "zai").panel == "-15"
     assert "Forecasts use average usage since the window started." in _ProviderPopup(session, "claude").details
 
 
@@ -730,10 +775,11 @@ def test_quota_row_escapes_markup_and_keeps_plain_text(
     claude = next(provider for provider in data["providers"] if provider["provider"] == "claude")
     claude["display_windows"][0]["label"] = "Very long window <work & test>"
     claude["display_windows"][0]["forecast"] = "0% left in ~1h <estimate>"
+    claude["display_windows"][0]["exhaustion_duration"] = "1h <estimate>"
     session.call("SetViewForTest", json.dumps(data))
     row = _ProviderPopup(session, "claude").windows[0]
     assert "Very long window <work & test>: 50%" in row
-    assert "0% left in ~1h <estimate>" in row
+    assert "📉 ~1h <estimate>" in row
     menu = session.open_menu()
     try:
         capture_menu.capture(menu, label="Long quota label", checkpoint="long-label")
@@ -902,6 +948,7 @@ def test_client_freshness_deadline_suppresses_cached_projections(session: GnomeS
     codex = _ProviderPopup(session, "codex")
     rows = "\n".join(codex.windows)
     assert "0% left in" not in rows
+    assert "📉" not in rows
     assert "on pace" not in rows
     assert " pace:" not in codex.details
 

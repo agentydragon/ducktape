@@ -251,7 +251,10 @@ const QuotaIndicator = GObject.registerClass(
       this._iconsDir = `${extension.path}/icons`;
       this._openPreferences = () => extension.openPreferences();
       this._settings = extension.getSettings();
-      this._settingsChangedId = this._settings.connect("changed::panel-show-pace-unit", () => this._renderPanel());
+      this._settingsChangedId = this._settings.connect("changed", (_settings, key) => {
+        if (key === "panel-show-pace-unit") this._renderPanel();
+        if (key === "popup-use-exhaustion-icon" || key === "popup-show-reset-in") this._renderPopup();
+      });
       this._displayTickId = null;
       this._destroyed = false;
       this._proxy = null;
@@ -941,6 +944,7 @@ const QuotaIndicator = GObject.registerClass(
         reset: w.reset,
         pace: w.pace,
         forecast: w.forecast,
+        exhaustionDuration: w.exhaustion_duration ?? null,
         tint: w.tint,
         elapsed: w.elapsed,
         exhausted: w.exhausted,
@@ -1335,9 +1339,14 @@ const QuotaIndicator = GObject.registerClass(
       const liveState = withLiveReset(state, staleAgeSeconds != null);
       const reading = `${escapeMarkup(state.label)}: <b>${escapeMarkup(liveState.used)}%</b>`;
       item._summaryLabel.clutter_text.set_markup(reading);
-      const reset = liveState.reset === "awaiting update" ? liveState.reset : `↻ in ${liveState.reset}`;
+      const reset =
+        liveState.reset === "awaiting update"
+          ? liveState.reset
+          : `↻ ${this._settings.get_boolean("popup-show-reset-in") ? "in " : ""}${liveState.reset}`;
       item._resetLabel.set_text(reset);
-      const forecast = staleAgeSeconds == null ? (liveState.forecast ?? "") : "";
+      let forecast = staleAgeSeconds == null ? (liveState.forecast ?? "") : "";
+      if (forecast && liveState.exhaustionDuration && this._settings.get_boolean("popup-use-exhaustion-icon"))
+        forecast = `📉 ~${liveState.exhaustionDuration}`;
       item._forecastLabel.set_text(forecast);
       if (forecast && liveState.exhausted && !liveState.resetPending)
         item._forecastLabel.add_style_class_name("quota-popup-exhausted");
