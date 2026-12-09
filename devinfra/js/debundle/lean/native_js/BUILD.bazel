@@ -34,6 +34,7 @@ lean_library(
     name = "regexp",
     srcs = ["NativeJs/RegExp.lean"],
     module_system = True,
+    visibility = ["//devinfra/js/debundle/lean:__pkg__"],
     deps = [
         ":unicode",
         "//devinfra/js/debundle/lean:corejs_jsstring",

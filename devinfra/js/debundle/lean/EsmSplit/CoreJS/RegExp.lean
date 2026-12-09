@@ -1,10 +1,21 @@
 module
 
 public import EsmSplit.CoreJS.Syntax
+import NativeJs.RegExp
 
 public section
 
 namespace CoreJS
+
+private def sourceSafe : List Char → Bool
+  | [] => true
+  | '\\' :: c :: rest => !(['\n', '\r', Char.ofNat 0x2028, Char.ofNat 0x2029].contains c) && sourceSafe rest
+  | c :: rest => !(['/', '\n', '\r', Char.ofNat 0x2028, Char.ofNat 0x2029].contains c) && sourceSafe rest
+
+/-- Validate construction independently of whether the evaluator can execute a
+match. Restrict to source text whose observable spelling is unchanged. -/
+def validConstructedSource (source flags : String) : Bool :=
+  !source.isEmpty && sourceSafe source.toList && (NativeJs.RegExp.validate source flags).isOk
 
 private def classEndpoint (unit : UInt16) : Bool :=
   let n := unit.toNat

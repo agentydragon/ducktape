@@ -30,7 +30,10 @@ private def scenario : M World.probe (List Val) := do
     [.str "[\\u0300-\\u036f\\ufe20-\\ufe2f\\u20d0-\\u20ff]", .str "g"]
   let alternateRange ← construct 30 regexpConstructor [.str "[a-z]", .str "g"]
   let anchoredSequence ← callFn 30 regexpConstructor .undef [.str "^[A-Z][a-z]*$"]
-  return (← observe combiningMarks) ++ (← observe alternateRange) ++ (← observe anchoredSequence)
+  let composedSource := "^(?:" ++ "cat|dog" ++ ")$"
+  let composed ← construct 30 regexpConstructor [.str composedSource, .str "i"]
+  return (← observe combiningMarks) ++ (← observe alternateRange) ++ (← observe anchoredSequence) ++
+    (← observe composed)
 
 private def render : Val → String
   | .str value => value.toString?.getD "ill-formed string"
@@ -59,7 +62,9 @@ def main (args : List String) : IO Unit := do
     let refused :=
       [outcomeKind (callFn 30 regexpConstructor .undef [.str "[\\u036f-\\u0300]", .str "g"]),
         outcomeKind (construct 30 regexpConstructor [.str "[\\u0300-\\u036f", .str "g"]),
-        outcomeKind (construct 30 regexpConstructor [.str "[a-z]", .str "gi"])]
+        outcomeKind (construct 30 regexpConstructor [.str "(?:cat|dog", .str "i"]),
+        outcomeKind (construct 30 regexpConstructor [.str "[a-z]", .str "gi"]),
+        outcomeKind (construct 30 regexpConstructor [.str "a/b", .str "i"])]
     IO.println (String.intercalate "\n" ((values.map render) ++ refused))
   | .throw _ _ => throw (IO.userError "RegExp observations unexpectedly threw")
   | .unknown why _ => throw (IO.userError why.message)
