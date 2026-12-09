@@ -2344,6 +2344,17 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_runtime_host_properties",
+    srcs = ["EsmSplit/CoreJS/Runtime/Host/Properties.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_number",
+        ":corejs_runtime_host",
+        ":corejs_runtime_web_dom_exception",
+    ],
+)
+
+lean_library(
     name = "corejs_runtime",
     srcs = ["EsmSplit/CoreJS/Runtime.lean"],
     module_system = True,
@@ -2353,6 +2364,7 @@ lean_library(
         ":corejs_runtime_ecmascript_array_construction",
         ":corejs_runtime_ecmascript_reg_exp_operations",
         ":corejs_runtime_ecmascript_symbol",
+        ":corejs_runtime_host_properties",
         ":corejs_runtime_operators",
         ":corejs_state",
     ],

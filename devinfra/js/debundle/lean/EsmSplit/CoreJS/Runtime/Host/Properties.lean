@@ -1,0 +1,153 @@
+module
+
+public import EsmSplit.CoreJS.Number
+public import EsmSplit.CoreJS.Runtime.Host
+public import EsmSplit.CoreJS.Runtime.Web.DOMException
+
+@[expose] public section
+
+/-! Property reads on opaque host identities and their links to modeled realm objects. -/
+
+namespace CoreJS
+
+variable {W : World}
+
+/-- Addresses of the modeled realm constructors, keyed by observed identity. -/
+def errorRealmConstructor? : String → Option {a : Addr // a.region = 0}
+  | Error.identity => some ⟨chromiumErrorConstructor, rfl⟩
+  | DOMException.identity => some ⟨domExceptionConstructor, rfl⟩
+  | name => (NativeErrorKind.all.find? (·.identity == name)).map fun k => ⟨nativeErrorConstructor k, rfl⟩
+
+def errorRealmAddr? : Val → Option Addr
+  | .host name => (errorRealmConstructor? name).map Subtype.val
+  | _ => none
+
+theorem errorRealmAddr?_region {v a} (found : errorRealmAddr? v = some a) : a.region = 0 := by
+  cases v <;> try cases found
+  case host name =>
+    obtain ⟨entry, _, rfl⟩ := Option.map_eq_some_iff.mp found
+    exact entry.property
+
+def IntegerViewKind.ofIntrinsicName? : String → Option IntegerViewKind
+  | "%Uint8Array%" => some .uint8
+  | "%Uint16Array%" => some .uint16
+  | "%Int32Array%" => some .int32
+  | "%Uint32Array%" => some .uint32
+  | _ => none
+
+def integerViewRealmAddr? : Val → Option Addr
+  | .host name => (IntegerViewKind.ofIntrinsicName? name).map integerViewConstructor
+  | _ => none
+
+def modeledRealmAddr? (value : Val) : Option Addr :=
+  if value == .host IntrinsicName.functionPrototypeToString then some functionToString
+  else (integerViewRealmAddr? value).orElse fun _ => errorRealmAddr? value
+
+/-- Global bindings and host properties can both name the same realm object.
+Raw observations are also used to check host premises and keep their original form. -/
+def readObservedRef (ref : HostRef) : M W Val := do
+  let value ← readHostRef ref
+  if value == .host IntrinsicName.functionPrototypeToString then return .obj functionToString
+  return (integerViewRealmAddr? value).elim
+    (if W.errorRealm.isSome then (errorRealmAddr? value).elim value .obj else value) .obj
+
+/-- Properties whose observation returns a host value directly. Reads of
+modeled intrinsic prototypes validate the handle and return a heap object. -/
+def observedHostProperty (owner key : String) : Bool :=
+  owner == "window" || owner.startsWith "window." || (owner == IntrinsicName.array && key != "prototype") ||
+    (owner == IntrinsicName.object &&
+      (key == "defineProperties" || key == "defineProperty" || key == "freeze" || key == "getOwnPropertyDescriptors")) ||
+    (owner == IntrinsicName.symbol && (key == "for" || key == "keyFor")) ||
+    ((hostNamespaces.lookup (if owner == IntrinsicName.math then "Math" else owner)).getD []).contains key
+
+/-- A well-known symbol read from the intrinsic `Symbol`. One in every realm needs no host
+observation. The host answers whether its intrinsic has a newer one. -/
+def symbolMember (k : String) : M W Val :=
+  match WellKnownSymbol.ofMember? k with
+  | some sym =>
+    if sym.inEveryRealm then pure (.wellKnownSymbol sym)
+    else do
+      if (← readHostRef (.property IntrinsicName.symbol k)) == .host sym.description then
+        pure (.wellKnownSymbol sym)
+      else unknown s!"ambient {sym.description} has an unsupported identity"
+  | none => unknown "a property of host value %Symbol%"
+
+/-- Non-writable, non-configurable intrinsic data properties defined by
+ECMAScript. Their values are fixed once the intrinsic identity is known. -/
+def intrinsicConstant? (owner key : String) : Option HostValue :=
+  match owner, key with
+  | IntrinsicName.math, "PI" => some (.number 0x400921fb54442d18)
+  | "Number", "EPSILON" => some (.number 0x3cb0000000000000)
+  | "Number", "MAX_SAFE_INTEGER" => some (.number 0x433fffffffffffff)
+  | "Number", "MIN_SAFE_INTEGER" => some (.number 0xc33fffffffffffff)
+  | "Number", "MAX_VALUE" => some (.number 0x7fefffffffffffff)
+  | "Number", "MIN_VALUE" => some (.number 0x0000000000000001)
+  | "Number", "NaN" => some (.number Num.nan.toBits)
+  | "Number", "NEGATIVE_INFINITY" => some (.number 0xfff0000000000000)
+  | "Number", "POSITIVE_INFINITY" => some (.number 0x7ff0000000000000)
+  | _, _ => none
+
+/-- Check that a method observation still agrees with the modeled
+Function.prototype after any heap writes. -/
+def inheritedFunctionMethodIntact (key name : String) : M W Bool := do
+  return match (← getObj functionProto).props.lookup (.str key) with
+  | some (.data (.host current) ..) => current == name
+  | _ => false
+
+def readInheritedHostMethod (owner key : String) : M W Val := do
+  let name := s!"Function.prototype.{key}"
+  let observed ← readObservedRef (.property owner key)
+  if observed == .host name then
+    if ← inheritedFunctionMethodIntact key name then pure observed
+    else unknown s!"cannot verify {owner}.{key} after Function.prototype.{key} changed"
+  else pure observed
+
+/-- Resolve the observed inherited method only while the heap still has it. -/
+def readObjectToString : M W Val := do
+  let observed ← readObservedRef (.property IntrinsicName.object "toString")
+  if observed == .obj functionToString then
+    let current := (← getObj functionProto).props.lookup (.str "toString")
+    let intact := current.any fun
+      | .data value .. => value == observed
+      | _ => false
+    if intact then pure observed
+    else unknown "cannot verify Object.toString after Function.prototype.toString changed"
+  else pure observed
+
+/-- Resolve a constructor's observed prototype to its heap object, which
+participates in ordinary prototype reads and writes. -/
+def readIntrinsicPrototype (constructor : String) (prototype : Addr) : M W Val := do
+  let owner := IntrinsicName.ofPath constructor
+  if (← readHostRef (.property owner "prototype")) == .host (IntrinsicName.ofPath s!"{constructor}.prototype") then
+    pure (.obj prototype)
+  else
+    unknown s!"ambient {constructor}.prototype has an unsupported identity"
+
+/-- A member of a global of the host: a function the world answers for, a well-known symbol,
+an ECMAScript constant of an intrinsic (`intrinsicConstant?`), or else what the world observes. -/
+def hostMember (name k : String) : M W Val :=
+  if observedHostProperty name k then readObservedRef (.property name k)
+  else
+    if name == IntrinsicName.symbol then symbolMember k
+    else
+      match intrinsicConstant? name k with
+      | some value => pure value.val
+      | none =>
+        if name == IntrinsicName.object && k == "prototype" then
+          readIntrinsicPrototype "Object" objectProto
+        else if name == IntrinsicName.array && k == "prototype" then
+          readIntrinsicPrototype "Array" arrayProto
+        else if name == IntrinsicName.function && k == "prototype" then
+          readIntrinsicPrototype "Function" functionProto
+        else if name == Error.identity && k == "prototype" then
+          readIntrinsicPrototype "Error" errorProto
+        else if name == IntrinsicName.object && k == "toString" then
+          readObjectToString
+        else if (k == "apply" && (name == "%Object.assign%" || name == "%String.fromCharCode%")) ||
+            (k == "bind" && name == IntrinsicName.objectSetPrototypeOf) then
+          readInheritedHostMethod name k
+        else readObservedRef (.property name k)
+
+end CoreJS
+
+end
