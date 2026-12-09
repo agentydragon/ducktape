@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.IntrinsicName
-public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp
+public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Pattern
 
 @[expose] public section
 

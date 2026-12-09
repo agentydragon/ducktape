@@ -1,13 +1,13 @@
 module
 
 public import EsmSplit.CoreJS.Number
-public import EsmSplit.CoreJS.Runtime.Host
+public import EsmSplit.CoreJS.Runtime.Host.Interaction
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Prototypes
 public import EsmSplit.CoreJS.Runtime.Web.DOMException
 public import EsmSplit.CoreJS.Runtime.Web.Realm
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Prototype
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Prototype
-public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrayPrototypes
+public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Prototypes
 
 @[expose] public section
 

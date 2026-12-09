@@ -61,11 +61,13 @@ alone does not establish them away.
 ## Existing model and the boundary
 
 [`FromESTree.reference`](../EsmSplit/CoreJS/FromESTree.lean) refuses an
-unrecognized global under the empty profile. `World.hostRef` in
-[`Runtime.lean`](../EsmSplit/CoreJS/Runtime.lean) can change host state, but its
-successful result is only a named host identity or number; absence becomes
-`unknown`. It cannot directly return an arbitrary modeled object, `undefined`
-or a JavaScript throw, or express a getter callback into program cells.
+unrecognized global under the empty profile. The direct read hook
+[`World.hostRef`](../EsmSplit/CoreJS/World.lean) can change host state and return
+a named host identity, the exact bits of a Number, or `undefined`. The
+[host interaction layer](../EsmSplit/CoreJS/Runtime/Host/Interaction.lean) can
+also ask for a represented value when a direct property observation is absent.
+An unanswered read ends as `unknown`.
+
 `opaqueAmbientRef` also ends a reached read as `unknown`. Equality of two such
 unknown results alone does not establish the real program's subsequent
 effects. The ordinary constructor currently refuses structural/host options.
