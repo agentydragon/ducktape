@@ -127,7 +127,9 @@ test("the stock CLI uses only the selected startup type observations", () => {
     "entry.mjs": `const marker = 1;
       if (typeof Object !== "function" || typeof Object.is !== "function") throw 0;
       if (typeof Symbol !== "function" || typeof Symbol.for !== "function") throw 1;
-      if (typeof document !== "object") throw 2;
+      if (typeof Number !== "function" || typeof Math.abs !== "function" || typeof Math.floor !== "function") throw 2;
+      if (typeof BigInt !== "function") throw 3;
+      if (typeof document !== "object") throw 4;
       export { marker };`,
   };
   const language = ["--host-promise", "ecmascript"];

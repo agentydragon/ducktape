@@ -1785,7 +1785,7 @@ def TypeofTag.text : TypeofTag → String
 /-- Type of a known intrinsic identity, independent of which binding or
 property produced it. Opaque identities still require a world observation. -/
 def intrinsicType? : String → Option TypeofTag
-  | IntrinsicName.symbol | IntrinsicName.symbolFor | IntrinsicName.symbolKeyFor
+  | "Number" | IntrinsicName.symbol | IntrinsicName.symbolFor | IntrinsicName.symbolKeyFor
   | IntrinsicName.array | IntrinsicName.arrayIsArray | IntrinsicName.regExp
   | IntrinsicName.function | IntrinsicName.object | IntrinsicName.objectCreate
   | IntrinsicName.objectDefineProperties | IntrinsicName.objectFreeze
