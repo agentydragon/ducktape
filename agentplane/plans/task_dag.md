@@ -535,7 +535,7 @@ flowchart TD
     SESSION_TOOL_SURFACE_CONVERGENCE_DESIGN[Decision recorded; remaining interface review open]
     SESSION_TOOL_SURFACE_CONSOLIDATION[Blocked: retire orchestration_v1 onto the backend APIs]
     SESSION_TOOL_SURFACE_CONVERGENCE_DESIGN --> SESSION_TOOL_SURFACE_CONSOLIDATION
-    ACTION_PROTO_CONTRACT_DESIGN[Later decision: protobuf wrapper Actions and generated schemas]
+    ACTION_PROTO_CONTRACT_DESIGN[Later design: deriving RPC-backed Actions and MCP tools from protobuf]
     ENVIRONMENT_SHARED_IDENTITY[Blocked: environments sharing an Identity]
     ENVIRONMENT_TEMPLATE_CATALOGUE_DESIGN[Later decision: catalogue ownership and publication]
     ENVIRONMENT_MANAGEMENT[Deferred: environment catalogue and creation]
@@ -788,15 +788,26 @@ production caller depending on the retired group. Split implementation into inde
 PRs after the design is selected. This node records the requested consolidation, not authorization
 to delete unique operations or change authority before review.
 
-### `ACTION_PROTO_CONTRACT_DESIGN` — protobuf contracts for Action inputs and outputs
+### `ACTION_PROTO_CONTRACT_DESIGN` — generating RPC-backed Actions and MCP tools
 
-**Later decision; operator request, 2026-11-02 UTC.** Consider making Actions thin wrappers around
-backend RPCs, using protobuf request and response messages as their input and output contracts and
-generating the published Action/MCP schemas from those descriptors. Compare direct protobuf
-contracts with generated adapters to remove parallel handwritten schemas. Review concrete examples
-covering both inputs and outputs, including field presence, validation and Action-specific
-approval/authorization metadata, before selecting a pattern. This does not block current resume
-or delegation work.
+**Later design decision.** Compare a handwritten adapter with a generated Action, MCP tool and JSON
+Schema for one unary RPC. Start with [`ListEnvironments`](../environments/v1/environment_service.proto)
+and its [Action input](../action_service/session_delegation/contract/inputs.go). Show the tool an
+agent would discover, a sample call, and its result.
+
+- Trace a method comment and a request field comment into MCP tool and JSON Schema `description`
+  fields. Protobuf can carry comments in `FileDescriptorProto.source_code_info` when descriptor sets
+  include source info (`protoc --include_source_info`). Check what the Bazel targets actually retain.
+  Compare build-time extraction with explicit protobuf options where a tool needs different wording.
+- Check input and output fidelity: field names, presence, `oneof`, defaults, ProtoJSON encoding,
+  validation constraints, pagination and which resources the caller can see. Record what needs an
+  explicit override to preserve an existing tool contract.
+- Decide how an RPC is selected for publication and where tool naming, execution profiles and Action
+  approval metadata live. Identify workflows that combine calls or add semantics, such as Sandbox
+  launch, and whether streaming RPCs fit the proposed interface.
+
+Deliver a design note with the worked example, alternatives, tradeoffs and a recommendation. Generator
+implementation and migration are separate decisions; current Action work can proceed independently.
 
 ### `THREAD_CREATE_AUTHORIZATION` — caller-privilege delegation capstone
 
