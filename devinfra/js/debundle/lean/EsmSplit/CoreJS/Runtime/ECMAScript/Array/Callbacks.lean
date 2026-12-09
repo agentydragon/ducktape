@@ -90,7 +90,7 @@ def resume (pending : Pending) (value : WVal) : Next :=
   | .predicate t item, result =>
     let keep := match result with
       | .prim value => (toBoolean value.val).toOption
-      | .handle _ | .error .. => some true
+      | .handle _ | .error .. | .wellKnownSymbol _ => some true
       | .host _ => none
     match keep with
     | some true => next {t with index := t.index + 1, values := item :: t.values}

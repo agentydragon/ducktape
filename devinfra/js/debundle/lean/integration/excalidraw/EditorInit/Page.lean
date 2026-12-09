@@ -21,6 +21,7 @@ public import EsmSplit.CoreJS.Runtime.Web.MutationObserver
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.OwnEnumeration
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Promise.Setup
+public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExpMatch
 public import EsmSplit.CoreJS.Runtime.ECMAScript.SetForEach
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays
 public import EsmSplit.CoreJS.HostPromise
@@ -52,6 +53,7 @@ inductive Continuation where
   | arrayIncludes (p : ArrayIncludes.Pending)
   | setIteration (p : SetMethods.Pending)
   | regexExec (read : RegexRead)
+  | regexMatch (pending : RegExpMatch.Pending)
   | regexIndex (read : RegexRead)
   | regexSource (read : RegexRead)
   | regexFlag (read : RegexRead) (flag : Char) (rest : List Char)
@@ -252,7 +254,8 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
     else if let some next := MutationObserver.start (fun name => name == "root" || Dom.isNode s.dom name) msg s.mutationObservers then
       mutationObserverStep s next
     else
-    match msg with
+    if let some next := RegExpMatch.start msg then continueWith .regexMatch s next
+    else match msg with
     | .numbers _ => (.unknown "unexpected typed-array snapshot", s)
     | .setEntry entry =>
       match s.pending with
@@ -408,6 +411,7 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
         if v matches .host "RegExp.prototype.exec" then
           (.get r.receiver (propertyName "lastIndex"), {s with pending := .regexIndex r :: rest})
         else (.unknown "RegExp.test with a replaced exec", s)
+      | .regexMatch p :: rest => continueWith .regexMatch {s with pending := rest} (RegExpMatch.resume p v)
       | .regexIndex r :: rest =>
         if (match v with | .prim (.num n) => n == 0 | _ => false) then
           (.prim (.regExpGet .source) [r.receiver], {s with pending := .regexSource r :: rest})
@@ -434,7 +438,7 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       | .objectNewTargetPrototype :: rest =>
         match v with
         | .handle _ => (.newObject (some v), {s with pending := .forward :: rest})
-        | .prim _ => (.newObject none, {s with pending := .forward :: rest})
+        | .prim _ | .wellKnownSymbol _ => (.newObject none, {s with pending := .forward :: rest})
         | .host _ | .error .. =>
           (.unknown "Object constructor has an unmodeled new-target prototype", {s with pending := rest})
       | .forward :: rest => (.done v, {s with pending := rest})

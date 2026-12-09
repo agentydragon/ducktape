@@ -197,7 +197,7 @@ theorem frames_fromW (r : Nat) (R : Addr → Prop) (v : WVal) : Frames r R (from
       simp only [fromW]
       split <;> exact Preserves.refl r R s
   | error => exact frames_pure r R _
-  | host => exact frames_pure r R _
+  | host | wellKnownSymbol => exact frames_pure r R _
 
 theorem frames_toldOf (r : Nat) (R : Addr → Prop) (result : Except Val Told) :
     Frames r R (toldOf result : M W Told) := by

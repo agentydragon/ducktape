@@ -17,7 +17,9 @@ def regexpPrototype : Obj :=
     props :=
       [intrinsicLink "constructor" .regExp] ++ hostMembers "RegExp.prototype" ["exec"] ++ getters ++
         hostMembers "RegExp.prototype" ["compile", "toString", "test"] ++
-        [(.wellKnownSymbol .replace,
+        [(.wellKnownSymbol .matchSymbol,
+            .data (.host "RegExp.prototype[Symbol.match]") true false true),
+         (.wellKnownSymbol .replace,
             .data (.host "RegExp.prototype[Symbol.replace]") true false true)] }
 
 def regexpGetterObject (name : String) (getter : RegExpGetter) : Obj :=
