@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.ECMAScriptPremises
+import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
 import EsmSplit.CoreJS.Eval
 
 public section

@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.ArrayConcat
+import EsmSplit.CoreJS.Runtime.ECMAScript.Array.ArrayConcat
 import EsmSplit.CoreJS.Eval
 
 public section
