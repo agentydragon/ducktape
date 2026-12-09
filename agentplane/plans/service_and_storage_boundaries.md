@@ -701,6 +701,26 @@ receipt, Actions can resolve a retry using the submission key in its own databas
 Connection update has to commit alongside acceptance today. A one-use Connection grant that
 had to be consumed when accepting an Action would change that analysis.
 
+### How should Actions expose Agentplane services?
+
+**Direction:** For first-party services, prefer one Action group per owning gRPC service and one
+Action per published RPC. Preserve the backend request, response and semantics: the same target
+and preconditions, visibility, pagination, and distinction between command acceptance and completion.
+Action admission, execution profile, approval and receipt remain the outer contract. Choose which
+RPCs to publish explicitly. Handwritten facades can converge before the generator design is settled.
+
+Today both `sessions` and `orchestration_v1` mix direct calls and composed workflows. Move
+`sessions` toward the Session Dispatcher interface. Retained History has its own service and
+authorization scope; expose its reads independently so clients can compose live and historical
+views. For example, replacing today's combined `sessions/get` requires both a Dispatcher
+`GetSession` facade and a History summary for clients that use both parts.
+
+Retire `orchestration_v1` operation by operation once ordinary service Actions and backend-enforced
+RBAC can express its workflows. For launch, specify who can create the child Identity, bind which
+PolicySets, create the Environment and grant the launcher access to that exact incarnation. Preserve
+retry/recovery and cleanup across those steps. An approved call under service authority alone does
+not supply that delegation model. [Migration candidates and retirement criteria](task_dag.md#session_tool_surface_consolidation--consolidate-orchestration-and-session-delegation)
+
 ### How should an Action choose its authority?
 
 The Action Service is an agent-facing path into Agentplane. Some Actions forward the caller's
@@ -749,14 +769,10 @@ A flat direct MCP tool submits the profile pinned for that tool; generic `reques
 caller choose any allowed profile. Both paths evaluate the caller's bound policy. Ownership,
 scoping, revocation and audit for future linked-credential profiles remain open.
 
-The first multi-profile Actions are `sessions/change_model` and
-`sessions/change_reasoning_effort`. Each accepts `caller_identity` or `action_service`; the
-Action Service confirms the exact Environment UID before making a brokered Dispatcher call. Their
-old `orchestration_v1` names can be hidden from new discovery and submission while the executor route
-remains for already-admitted requests. `launch_sandbox` stays in `orchestration_v1`. Other Session
-operations need an operation-by-operation contract and target-scope review before they accept either
-profile. The [Session tool surface review](task_dag.md#session_tool_surface_convergence_design--review-a-common-agentplane-tool-surface)
-tracks the remaining operation and credential review.
+Execution profiles already serve Environment, Session and orchestration operations. Profile selection
+and the facade's shape are independent: the owning backend checks the acting principal even when an
+Action wraps a single RPC. [Current service Actions](../action_service/session_delegation/README.md)
+· [Orchestration contracts](../action_service/orchestration_v1/README.md)
 
 ### What does an Identity reference mean after deletion and recreation?
 

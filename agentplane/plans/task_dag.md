@@ -533,7 +533,7 @@ flowchart TD
     PLATFORM_GUIDANCE_SINGLE_OWNER[Later refactor: one platform-guidance owner]
     PLATFORM_GUIDANCE_OWNERSHIP_DESIGN --> PLATFORM_GUIDANCE_SINGLE_OWNER
     SESSION_TOOL_SURFACE_CONVERGENCE_DESIGN[Decision recorded; remaining interface review open]
-    SESSION_TOOL_SURFACE_CONSOLIDATION[Blocked: retire orchestration_v1 onto the backend APIs]
+    SESSION_TOOL_SURFACE_CONSOLIDATION[Ready in slices: service RPC facades; broker retirement awaits RBAC]
     SESSION_TOOL_SURFACE_CONVERGENCE_DESIGN --> SESSION_TOOL_SURFACE_CONSOLIDATION
     ACTION_SERVICE_RPC_SCOPING[Maybe later: limit direct Actions service authority by RPC]
     ACTION_PROTO_CONTRACT_DESIGN[Later design: deriving RPC-backed Actions and MCP tools from protobuf]
@@ -709,28 +709,21 @@ delegation/environment tools. Do not assume either tool set is a subset of the o
 and provisioning, model change, listing, history reads,
 observation, control and recovery, along with workload/CLI/external-MCP usability. Compare the
 operator-broker authority and approval semantics with caller-privilege enforcement; make no
-implicit authority translation. The initial execution-profile contract is implemented for
-`sessions/change_model` and `sessions/change_reasoning_effort`: each accepts `caller_identity` or
-`action_service`, auto-approval can select either profile explicitly, and selection is in the Action
-request envelope. Action introspection returns accepted profile IDs; `list_execution_profiles` and
-`get_execution_profile` expose profile descriptions. MCP Edge's generic `request_action` and the CLI
-support selection. Actions without `allowed_profiles` remain unprofiled. Pending requests retain a
-profile snapshot, and hidden `orchestration_v1` routes remain available to requests already admitted.
-Other Session operations and full retirement still need review. Use a pinned profile for each flat direct tool.
-Resolve the shared Action authority contract in the [service and storage boundary
-review](service_and_storage_boundaries.md#how-should-an-action-choose-its-authority).
+implicit authority translation. Execution profiles now select caller or service authority for the
+reviewed service-backed Actions; a flat direct MCP tool can pin one allowed profile. The target
+group boundaries and migration order are recorded in the
+[facade direction](service_and_storage_boundaries.md#how-should-actions-expose-agentplane-services).
 The review also links the [approved delegation contract](session_delegation_workflows.md) and
 [`ORCHESTRATION_V1_BACKEND_GRANTS`](#orchestration_v1_backend_grants--orchestration_v1-operations-on-backend-grants).
 
 #### Capability and authority review
 
-[Orchestration](../action_service/orchestration_v1/README.md) runs approved Actions with the Action
-Service's direct backend roles. [Session delegation](../action_service/session_delegation/README.md)
-forwards the authenticated caller's Identity UID and Action provenance. The owning services enforce
-their caller policies. The [Session CLI](../docs/agent_cli.md#commands) can call several of those
-APIs directly and can also submit catalogued Actions.
+Both [orchestration](../action_service/orchestration_v1/README.md) and
+[Session delegation](../action_service/session_delegation/README.md) include workflows spanning
+multiple calls. Both can use execution profiles for supported operations. Compare each operation's
+inputs, observable results and backend authorization when choosing its destination.
 
-| Workflow                      | Brokered `orchestration_v1`                                                                                                                                                                                                                                                             | Caller-privilege surface and migration gap                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Workflow                      | `orchestration_v1` workflow                                                                                                                                                                                                                                                             | Replacement path and migration gap                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Discover and provision        | `list_launch_presets` returns concrete launch and Session defaults. Approved `launch_sandbox` creates a child Identity, binds chosen PolicySets, creates the Sandbox and can grant the launcher exact-UID access. [Launch implementation](../action_service/orchestration_v1/launch.go) | `environments/list`, `get` and `resume` reuse existing environments. EnvironmentService's template-name and create RPCs are for configured services. The reviewed same-Identity provisioning path still needs a published, revision-pinned catalogue and a recoverable human-approved create. Preserving distinct-Identity workers also needs reviewed launch and delegation policy. [Environment management](../environments/internal/service/management.go)                                                                                                                                                                                                                                                                                                                                                     |
 | Open a Session                | `create_session` opens native or Central Sampler Sessions as the target Sandbox's Identity.                                                                                                                                                                                             | `sessions/create` opens a native or central Session on an environment acting as the caller under a current `bind_session` grant. The Dispatcher can admit a Session on a different bound Identity with an explicit grant and exact target Identity UID. The creator receives its own creation receipt and Session control belongs to the execution Identity. Delegated discovery currently supplies only same-Identity targets. [Dispatcher admission](../session_dispatcher/dispatcher/SPEC.md#session-binding)                                                                                                                                                                                                                                                                                                  |
@@ -740,18 +733,14 @@ APIs directly and can also submit catalogued Actions.
 | Read retained state and turns | `get_session` includes live Sandbox readiness, recent dispatches and observed History effects. `read_turns` checks the live Sandbox and anchors a continuation to its UID.                                                                                                              | `sessions/get` returns separate Dispatcher and History facts without a live Sandbox lookup. `sessions/read_turns` shares the turn projection and exposes partial coverage and gaps. Use owning APIs for additional readiness or recent dispatch details. Preserve replaced-Sandbox protections and review any cross-Identity reads under the existing History policy hold. [Delegation read contract](../action_service/session_delegation/README.md#reviewed-operations)                                                                                                                                                                                                                                                                                                                                         |
 | Wait or cancel                | `wait_for_turn` returns the first completion after a History cursor, including turns unrelated to a submitted command.                                                                                                                                                                  | `sessions/observe_input` correlates a caller-held input ID to its turn. A general completion wait can use History's scoped `FollowSession` with the completion filter, preserving cursor and renewal behavior. `sessions/cancel_input` adds queued-only cancellation before possible forwarding. Turn interruption and Action request cancellation remain separate operations. [Orchestration wait contract](../action_service/orchestration_v1/README.md#reading-and-waiting-for-turns) [History stream](../history_service/api/history/history_service.proto)                                                                                                                                                                                                                                                   |
 
-Keep the broker where workflows require fresh worker Identities, caller-driven Central Sampler
-creation, or cross-Identity control and History. The existing owner-authorized RPCs can support thin CLI and MCP
-clients independently. Review which legacy list, wait and command-effect views callers need, and
-preserve those capabilities when migrating entry points. Do not treat same-principal and brokered
-Actions as interchangeable before the authority contract is resolved. Fresh provisioning and wider
-backend grants retain the decision gates in the nodes below.
+The broker still covers provisioning and compound reads. Preserve the list, wait and command-effect
+views that callers need while moving individual reads and commands to their service facades.
 
 Before retirement, inventory staged direct tools, approval policies, stored launcher grants and
 clients. Verify replacements through workload CLI and external MCP with the app unavailable. Cover
 denied and revoked access, replaced incarnations, and lost replies. Then remove the broker's tool
-settings and direct service roles, preserve historical Action receipts and required typed inbox
-grants, and keep the delegated backend paths. [Staging tools](../../cluster/cdk8s/agentplane/staging.py)
+settings and grants used exclusively by the retired broker. Preserve historical Action receipts,
+required inbox grants and the service roles used by replacement Actions. [Staging tools](../../cluster/cdk8s/agentplane/staging.py)
 [Direct Dispatcher roles](../../cluster/cdk8s/agentplane/runner_gateway_workload.py)
 [History roles](../../cluster/cdk8s/agentplane/history_service.py)
 
@@ -760,21 +749,29 @@ Implementation is tracked by `SESSION_TOOL_SURFACE_CONSOLIDATION`.
 
 ### `SESSION_TOOL_SURFACE_CONSOLIDATION` — consolidate orchestration and Session delegation
 
-**Operator-requested follow-up, 2026-11-11; blocked on `SESSION_TOOL_SURFACE_CONVERGENCE_DESIGN`'s
-remaining operation-by-operation review.**
-Consolidate the overlapping `orchestration_v1` and `session_delegation` executors and published
-Action/MCP tools under the reviewed capability and authority map. Prefer retiring the older
-`orchestration_v1` group once its required workflows have replacements. Its operator-broker
-Decision authority is distinct from Session delegation's backend-enforced caller authority; shared
-code does not make those grants interchangeable.
+**Ready in slices.** Use the [service facade direction](service_and_storage_boundaries.md#how-should-actions-expose-agentplane-services)
+to review these first changes. Each can be tried with a handwritten unary adapter.
 
-The first execution-profile slice is implemented: `sessions/change_model` and
-`sessions/change_reasoning_effort` accept either `caller_identity` or `action_service`, with
-approval determined by the resolved profile ID, Action and arguments. Enable the staging profiles and hide their old `orchestration_v1` Actions after Actions, MCP Edge,
-the app, and Central Sampler have rolled. Already-admitted requests retain their executor route; unique
-`launch_sandbox` remains. The generic MCP `request_action` tool and CLI carry explicit profile IDs.
-Profile lifecycle and scoping remain open in the
-[Action authority review](service_and_storage_boundaries.md#how-should-an-action-choose-its-authority).
+1. **Align an existing Action.** `environments/list` already calls `EnvironmentService.ListEnvironments`
+   once and returns its response. Compare the Action's `after` with the RPC's `page_token`; preserve
+   the limit, continuation token and caller-filtered results. `environments/get` is another near match;
+   retain its exact namespace/name/UID check. [Executor](../action_service/session_delegation/executor.go)
+   · [Environment RPCs](../environments/v1/environment_service.proto)
+2. **Extend the Dispatcher facade.** Expose `GetDispatch` as a read Action so callers can recover a
+   command receipt by ID. Next consider `ListSessions` for paginated Dispatcher inventory. Keep its
+   owner scope and continuation semantics visible; `orchestration_v1/list_sessions` instead searches
+   retained History by Sandbox UID. Verify receiver authorization for each offered profile.
+   [Dispatcher RPCs](../session_dispatcher/dispatcher/api/session/session_dispatcher.proto)
+3. **Give History its own facade.** Start with `HistoryService.GetSessionSummary`, which the composite
+   Session read already consumes. Offer it alongside the Dispatcher record before migrating
+   `sessions/get` callers. Evaluate paginated `ReadSessionEvents` separately from the compact turn
+   projection in `sessions/read_turns`. [History RPCs](../history_service/api/history/history_service.proto)
+   · [Session Action contracts](../action_service/session_delegation/README.md)
+
+For each slice, exercise discovery, authorized and foreign-target reads, and the actual result shape
+through the CLI or MCP. A read facade can land while launcher RBAC, workflow composition and
+[wrapper generation](#action_proto_contract_design--generating-rpc-backed-actions-and-mcp-tools)
+are still under design.
 
 Preserve or explicitly replace launch/provisioning, model and reasoning-effort changes, Session
 listing, retained reads, input observation, turn waiting and cancellation. Migrate configured direct
@@ -949,14 +946,14 @@ does not grant history read, messaging, credentials or execution of another prin
 ### `ORCHESTRATION_V1_BACKEND_GRANTS` — `orchestration_v1` operations on backend grants
 
 **Blocked; one operation at a time as each backend rule lands.** The
-[`orchestration_v1` group](../action_service/orchestration_v1/README.md) runs every operation as the operator's act,
-with the Action Service trusted by the Dispatcher and History ([ADR](../docs/adr_orchestration_v1.md)). Move each to
+[`orchestration_v1` group](../action_service/orchestration_v1/README.md) supports caller and service profiles for Session
+operations. Launch and its grants use service authority ([ADR](../docs/adr_orchestration_v1.md)). Move each remaining broker-only capability to
 a grant its backend checks: Session creation and commands after `THREAD_CREATE_AUTHORIZATION` and
 `DISPATCHER_SEND_AUTHORIZATION_GENERALIZE`, Session reads after `THREAD_READ_POLICY`, launch after
 `AGENT_SANDBOX_LAUNCH`. The executor then calls as the caller, launcher grants write the backend rule instead of an
 `argument_schema` auto-approval ([target shape](../docs/adr_orchestration_v1.md#why-shape-matching-is-a-stopgap)), and
-`send_message` joins the group. Exit: the Action Service is in neither the Dispatcher's callers and wake callers nor
-History's readers, and no launcher grant matches argument shapes. The original grant sketch targeted
+`send_message` joins the group. Exit: backend resource grants express launcher access, including wake authority, and replace the
+argument-shaped launcher grants. Remove broker-only privileges when their final consumer migrates. The original grant sketch targeted
 Sandboxes with a ServiceAccount subject; reconcile it with `SESSION_ACCESS_GROUPING_DESIGN` and
 `DELIVERY_DESTINATION_AUTHORITY_DESIGN` before applying it to Environment-independent Sessions; the
 Session permission target and principal representation remain open.
