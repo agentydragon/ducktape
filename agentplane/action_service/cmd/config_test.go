@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -504,6 +505,72 @@ func TestEnvironmentServicePeerIsOptionalAndPinsControllerSVID(t *testing.T) {
 				t.Fatal("accepted invalid environment_service configuration")
 			}
 		})
+	}
+}
+
+func TestServiceProfileRequiresOnlyTheDirectPeersItsActionCalls(t *testing.T) {
+	const profile = `execution_profiles:
+  selected:
+    mode: action_service
+    description: Use service authority.
+session_delegation_dispatcher:
+  target: test-dispatcher:8080
+  token_file: /test/delegated-dispatcher-token
+  request_timeout_s: 10
+session_delegation_history:
+  target: test-history:8080
+  token_file: /test/delegated-history-token
+  request_timeout_s: 10
+action_groups:
+  %s:
+    title: Existing operations
+    description: Operate on an existing resource.
+    executor: {kind: session_delegation, description: Existing resources}
+    actions:
+      %s: {allowed_profiles: [selected]}
+`
+	peer := func(key, server string) string {
+		return fmt.Sprintf(`%s:
+  target: test-peer:8080
+  request_timeout_s: 10
+  tls:
+    ca_file: /trust/ca.pem
+    server_uri: %s
+    cert_file: /svid/actions.crt
+    key_file: /svid/actions.key
+    client_uri: spiffe://agentplane/actions
+`, key, server)
+	}
+	environment := peer("environment_service", peertls.SandboxControllerURI)
+	dispatcher := peer("session_service_dispatcher", peertls.SessionDispatcherURI)
+	history := peer("session_service_history", peertls.HistoryIngressURI)
+	for _, test := range []struct {
+		group, action  string
+		peers, missing string
+	}{
+		{"environments", "list", environment, "environment_service"},
+		{"sessions", "create", environment + dispatcher, "environment_service"},
+		{"sessions", "cancel_input", dispatcher, "session_service_dispatcher"},
+		{"sessions", "read_turns", history, "session_service_history"},
+		{"sessions", "observe_input", dispatcher + history, "session_service_dispatcher"},
+	} {
+		t.Run(test.group+"/"+test.action, func(t *testing.T) {
+			settings := requiredFile + fmt.Sprintf(profile, test.group, test.action)
+			if _, err := loadTestConfig(t, settings+test.peers); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := loadTestConfig(t, settings); err == nil || !strings.HasPrefix(err.Error(), test.missing+" is required") {
+				t.Fatalf("load without direct peers = %v, want required %s", err, test.missing)
+			}
+		})
+	}
+	readTurns := requiredFile + fmt.Sprintf(profile, "sessions", "read_turns")
+	if _, err := loadTestConfig(t, readTurns+history+dispatcher); err == nil || !strings.HasPrefix(err.Error(), "session_service_dispatcher is set") {
+		t.Fatalf("load with unused Dispatcher peer = %v", err)
+	}
+	wrongHistory := peer("session_service_history", peertls.AppURI)
+	if _, err := loadTestConfig(t, readTurns+wrongHistory); err == nil || !strings.HasPrefix(err.Error(), "session_service_history.tls.server_uri") {
+		t.Fatalf("load with untrusted History peer = %v", err)
 	}
 }
 

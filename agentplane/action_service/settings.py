@@ -17,6 +17,7 @@ from agentplane.identity.operator.settings import OperatorOidcSettings
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     CENTRAL_SAMPLER_URI,
+    HISTORY_SERVICE_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
     ClientTLS,
@@ -26,6 +27,20 @@ from agentplane.net.peertls.config import (
 
 DEFAULT_DIRECT_WAIT_SECONDS = 30.0
 DEFAULT_ARGUMENT_PATTERN_BUDGET_SECONDS = 1.0
+
+# Each supported Action and the direct peer settings its service profile calls.
+_SERVICE_PROFILE_PEERS = {
+    "environments": {name: {"environment_service"} for name in ("list", "get", "resume")},
+    "sessions": {
+        **{
+            name: {"environment_service", "session_service_dispatcher"}
+            for name in ("create", "submit_input", "interrupt_turn", "change_model", "change_reasoning_effort")
+        },
+        **{name: {"session_service_dispatcher", "session_service_history"} for name in ("get", "observe_input")},
+        "cancel_input": {"session_service_dispatcher"},
+        "read_turns": {"session_service_history"},
+    },
+}
 
 
 class ServicePeer(BaseModel):
@@ -143,6 +158,9 @@ class Settings(BaseModel):
         default=None,
         description="Session Dispatcher peer called with the Actions service SVID for action_service profiles.",
     )
+    session_service_history: ServicePeer | None = Field(
+        default=None, description="History peer called with the Actions service SVID for action_service profiles."
+    )
     environment_service: EnvironmentServicePeer | None = Field(
         default=None,
         description="Optional separate Sandbox Controller EnvironmentService endpoint; omission uses the configured Dispatcher peer.",
@@ -166,11 +184,9 @@ class Settings(BaseModel):
                         f"action_groups.{group_key}.actions.{action_key}.allowed_profiles names unconfigured "
                         f"profiles: {sorted(unknown)}"
                     )
-                if (
-                    group_key != "sessions"
-                    or not isinstance(group.executor, SessionDelegationExecutorBinding)
-                    or action_key not in {"change_model", "change_reasoning_effort"}
-                ):
+                if not isinstance(
+                    group.executor, SessionDelegationExecutorBinding
+                ) or action_key not in _SERVICE_PROFILE_PEERS.get(group_key, {}):
                     raise ValueError(
                         f"action_groups.{group_key}.actions.{action_key} does not have a profile-aware executor"
                     )
@@ -178,28 +194,26 @@ class Settings(BaseModel):
 
     @model_validator(mode="after")
     def action_service_profile_peers(self) -> Self:
-        profiles = self.execution_profiles
-        needs_action_service = any(
-            profiles[profile_id].mode == "action_service"
-            for group in self.action_groups.values()
-            for action in group.actions.values()
-            for profile_id in action.allowed_profiles or ()
-        )
-        if (self.session_service_dispatcher is not None) != needs_action_service:
-            raise ValueError(
-                "configure session_service_dispatcher exactly when an Action accepts an action_service profile"
+        required = {
+            peer
+            for group_key, group in self.action_groups.items()
+            for action_key, action in group.actions.items()
+            if any(
+                self.execution_profiles[profile_id].mode == "action_service"
+                for profile_id in action.allowed_profiles or ()
             )
-        if needs_action_service:
-            if self.environment_service is None:
-                raise ValueError("configure environment_service when an Action accepts an action_service profile")
-            peer = self.session_service_dispatcher
-            if (
-                peer is None
-                or peer.tls is None
-                or peer.tls.server_uri != SESSION_DISPATCHER_URI
-                or not peer.tls.uses_svid
-            ):
-                raise ValueError("session_service_dispatcher must present the Actions SVID to the Session Dispatcher")
+            for peer in _SERVICE_PROFILE_PEERS[group_key][action_key]
+        }
+        if "environment_service" in required and self.environment_service is None:
+            raise ValueError("configure environment_service when an Action with an action_service profile calls it")
+        for key, peer, server_uri in (
+            ("session_service_dispatcher", self.session_service_dispatcher, SESSION_DISPATCHER_URI),
+            ("session_service_history", self.session_service_history, HISTORY_SERVICE_URI),
+        ):
+            if (peer is not None) != (key in required):
+                raise ValueError(f"configure {key} exactly when an Action with an action_service profile calls it")
+            if peer is not None and (peer.tls is None or peer.tls.server_uri != server_uri or not peer.tls.uses_svid):
+                raise ValueError(f"{key} must present the Actions SVID to {server_uri}")
         return self
 
     @model_validator(mode="after")
