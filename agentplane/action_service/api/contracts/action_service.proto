@@ -760,7 +760,7 @@ message ActionGroup {
   McpHealth health = 7;
   repeated Action actions = 8;
   // Reviewed Action names exposed as MCP tools named `<group>__<action>`, sorted. MCP lists a tool for
-  // a caller when auto_approval_candidates includes the Action and its implicit profile (if any).
+  // a caller when auto_approval_candidates includes the Action and the profile selected for its direct tool (if any).
   // Only currently offered Actions can be direct tools. A group that lists any has no `__` in its key.
   repeated string direct_tools = 9;
 }
