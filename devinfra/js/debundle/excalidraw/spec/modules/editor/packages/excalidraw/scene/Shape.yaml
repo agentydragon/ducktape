@@ -46,9 +46,12 @@ source_matches:
         DECLARATORS_AFTER;
     bindings: [getArrowheadShapes, _generateElementShape, generateElbowArrowShape]
 
-# Enter comparisons ahead of the renderer so it stays pending through the
-# renderer's recursive visit to the original editor chunk.
+# Enter the cycle through the points consumers so they evaluate after the
+# renderer allocates its WeakMap and the points helpers initialize.
 imports:
+  - module: packages/excalidraw/element/resizeelements
+  - module: packages/excalidraw/data/restore
+  - module: packages/excalidraw/points
   - module: packages/excalidraw/scene/comparisons
   - module: packages/excalidraw/renderer/renderelement
   - module: vendor/points_on_curve/lib/index

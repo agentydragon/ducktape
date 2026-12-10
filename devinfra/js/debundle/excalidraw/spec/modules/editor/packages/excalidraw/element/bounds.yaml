@@ -85,6 +85,14 @@ source_matches:
       - getDraggedElementsBounds
 
   - match: |
+      var getResizedElementAbsoluteCoords = (element, width, height, normalizePoints) => {
+        if (!(isLinearElement(element) || isFreeDrawElement(element)))
+          return [element.x, element.y, element.x + width, element.y + height];
+        STMT_LIST;
+      };
+    bindings: [getResizedElementAbsoluteCoords]
+
+  - match: |
       var getElementPointsCoords = (element, points) => {
         let generator = rough.generator(), shape = element.roundness == null
           ? generator.linearPath(points, generateRoughOptions(element)) : generator.curve(points, generateRoughOptions(element)),
