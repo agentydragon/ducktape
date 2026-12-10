@@ -14,7 +14,7 @@ namespace EditorInit
 
 def promises : List HostPromise :=
   [HostPromise.ecmascript, .importMetaAbsent "env", HostPromise.windowStartup,
-    HostPromise.typeofRequireUndefined]
+    HostPromise.typeofRequireUndefined, HostPromise.typeofUndefined "DO_NOT_EXPORT_CRC"]
 
 def startupFacts := HostPromise.premisesFor promises
 

@@ -240,7 +240,7 @@ def domFeatures : DOM.Features := {
         fun _ => HostErrors.read s.errorMessages owner key).map (·, s)
   globalTypeof := fun n s =>
     let type :=
-      if ["DO_NOT_EXPORT_CRC", "Buffer", "define", "exports", "module", "global",
+      if ["Buffer", "define", "exports", "module", "global",
           "setImmediate", "__REACT_DEVTOOLS_GLOBAL_HOOK__"].contains n then some "undefined"
       else DOM.globalTypeof domFeatures n
     type.map fun t => (.ret (.str t), s)
