@@ -68,6 +68,20 @@ test("the reference world runs locale-independent uppercase", () => {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("the reference world encodes URI components and throws on malformed UTF-16", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      if (encodeURIComponent("é /+") !== "%C3%A9%20%2F%2B") throw 1;
+      let threw = false;
+      try { encodeURIComponent("\\ud800"); } catch { threw = true; }
+      if (!threw) throw 2;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("a model stop: a move before it is covered", () => {
   const verdict = split(truncating, [0]);
   assert.equal(verdict.guarantees[0].coverage, "before-stop");
