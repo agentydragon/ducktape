@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.ObjectModel
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Error
+public import EsmSplit.CoreJS.Runtime.Web.DOMException
 
 @[expose] public section
 
@@ -78,6 +79,8 @@ inductive RealmSlot where
   | mapIteratorPrototype
   | objectConstructorLink
   | errorConstructorLink
+  | domExceptionConstructorLink
+  | domExceptionHostPrototype
   | functionToString
   deriving DecidableEq, BEq, Repr
 
@@ -90,7 +93,8 @@ def realmSlots : List RealmSlot :=
     IntegerViewKind.all.map .integerViewPrototype ++ IntegerViewKind.all.map .integerViewConstructor ++
     NativeErrorKind.all.map (fun kind => .chromium (.nativeErrorPrototype kind)) ++
     NativeErrorKind.all.map (fun kind => .chromium (.nativeErrorConstructor kind)) ++
-    [.mapIteratorPrototype, .objectConstructorLink, .functionToString, .errorConstructorLink]
+    [.mapIteratorPrototype, .objectConstructorLink, .functionToString, .errorConstructorLink,
+      .domExceptionConstructorLink, .domExceptionHostPrototype]
 
 def realmSlotAddr (slot : RealmSlot) (_present : realmSlots.contains slot = true) : Addr :=
   ⟨0, arrayIteratorProto.index + 1 + realmSlots.idxOf slot⟩
@@ -145,12 +149,19 @@ def objectConstructorLink : Addr := realmSlotAddr .objectConstructorLink (by dec
 
 def functionToString : Addr := realmSlotAddr .functionToString (by decide)
 
+/-- A prototype-chain link to the host DOMException constructor. -/
+def domExceptionConstructorLink : Addr := realmSlotAddr .domExceptionConstructorLink (by decide)
+
+/-- The observed DOMException prototype in a standard Window world. -/
+def domExceptionHostProto : Addr := realmSlotAddr .domExceptionHostPrototype (by decide)
+
 /-- A prototype-chain link to the host-owned %Error% constructor. -/
 def errorConstructorLink : Addr := realmSlotAddr .errorConstructorLink (by decide)
 
 /-- Decode a prototype link when JavaScript observes the parent value. -/
 def prototypeValue (parent : Addr) : Val :=
   if parent == objectConstructorLink then .host IntrinsicName.object
+  else if parent == domExceptionConstructorLink then .host DOMException.identity
   else if parent == errorConstructorLink then .host Error.identity
   else .obj parent
 

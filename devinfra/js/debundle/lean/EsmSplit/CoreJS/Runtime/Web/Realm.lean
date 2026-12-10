@@ -17,7 +17,7 @@ def chromiumRealmSlotObject : ChromiumRealmSlot → Obj
     nativeErrorPrototypeFor chromiumErrorProto (nativeErrorConstructor kind) kind
   | .nativeErrorConstructor kind =>
     nativeErrorConstructorFor chromiumErrorConstructor (nativeErrorProto kind) kind
-  | .domExceptionPrototype => domExceptionPrototypeFor chromiumErrorProto domExceptionConstructor
+  | .domExceptionPrototype => domExceptionPrototypeFor chromiumErrorProto (.obj domExceptionConstructor)
   | .domExceptionConstructor => domExceptionConstructorObjectFor functionProto domExceptionProto
 
 /-- Addresses of the Chromium realm's Error constructors, keyed by observed identity. -/
