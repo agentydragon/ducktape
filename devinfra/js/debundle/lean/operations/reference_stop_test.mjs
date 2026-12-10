@@ -121,6 +121,25 @@ test("the reference world runs Object.assign with nested copies and setters", ()
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("a named Window property promise supplies the same startup read", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      if ((window.exportSource || "default") !== "default") throw 1;
+      export { marker };`,
+  };
+  const flags = ["--host-promise", "window-startup"];
+  const verdict = split(files, [0], [...flags, "--host-promise", "window-property-undefined:exportSource"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+
+  const declined = split(
+    files,
+    [0],
+    ["--placement-only", ...flags, "--host-promise", "window-property-undefined:other"]
+  );
+  assert.match(declined.reference.reason, /window\.exportSource/);
+});
+
 test("a host binding other than an intrinsic is declined", () => {
   const verdict = split(
     {
