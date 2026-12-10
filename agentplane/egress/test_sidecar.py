@@ -87,6 +87,13 @@ async def test_readiness_tracks_listener_startup_and_shutdown(proxy_config: Prox
         await get_readiness(relay.readiness_listener)
 
 
+async def test_sidecar_starts_with_future_settings(proxy_config: Proxy) -> None:
+    async with sidecar_process(
+        proxy=proxy_config, extra_settings={"future_listener": {"address": "127.0.0.1:15432"}}
+    ) as relay:
+        assert await get_readiness(relay.readiness_listener) == 200
+
+
 async def test_sigterm_shutdown_closes_an_active_tunnel(proxy_config: Proxy) -> None:
     async with sidecar_process(proxy=proxy_config) as relay:
         reader, writer = await asyncio.open_connection(relay.proxy_listener.host, relay.proxy_listener.port)
