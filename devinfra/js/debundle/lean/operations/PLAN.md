@@ -20,6 +20,10 @@
 - Make the [success contract](../SPEC.md#what-success-must-mean) the publication default in both the CLI and the Bazel action. See [publication gates](#publication-gates).
 - C/E: [setup-time initializers](plans/setup_time_initializers.md).
 - [Schedule-check scaling](plans/schedule_check_scaling.md).
+- The exact schedule checker can exchange a closure initializer with an alias
+  of an already initialized mutable binding. It checks that the closure's region
+  differs from the alias input's region. The [startup tests](certified_startup_test.mjs)
+  exercise both orders and the refusal to exchange an alias with its source initializer.
 - [Lean pipeline performance opportunities](plans/lean_pipeline_performance_2026_12_06.md): measured selector migration baseline and ranked experiments.
 - Extend [constructor-site replay](../integration/excalidraw/README.md#empty-collection-constructors) to other writable startup reads. A browser observation at one placement cannot supply an all-states host promise.
 - Implement [proven function facts](plans/proven_function_facts.md) over app and vendor code together, without adding a trusted promise.
