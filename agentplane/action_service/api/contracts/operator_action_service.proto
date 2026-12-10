@@ -66,10 +66,11 @@ service OperatorActionService {
     option (google.api.http) = {get: "/v1/operator/action-requests/{request_id}/github-push-files-preview"};
   }
 
-  // The command a recorded exec Action runs, redrawn one statement per line. A Kubernetes pod
-  // exec saves an argv array and an SSH exec saves the string a login shell receives; a preview
-  // shows the shell either way. Nothing is fetched: it is layout over the saved arguments, so a
-  // command that does not parse has no preview and the caller shows what was recorded.
+  // The command a recorded request carries, redrawn one statement per line. A pod exec saves an
+  // argv array and an SSH exec saves the string a login shell receives; either is drawn as the
+  // shell it runs, whoever recorded it. Nothing is fetched: it is layout over the saved arguments,
+  // so arguments that carry no command, or a command that does not parse, have no preview and the
+  // reader sees what was recorded.
   rpc GetShellCommandPreview(GetShellCommandPreviewRequest) returns (GetShellCommandPreviewResponse) {
     option (google.api.http) = {get: "/v1/operator/action-requests/{request_id}/shell-command-preview"};
   }
@@ -214,8 +215,8 @@ message GetShellCommandPreviewRequest {
 }
 
 message GetShellCommandPreviewResponse {
-  // Absent when the saved arguments carry no command for this Action shape, are too large to
-  // parse, or do not parse as shell.
+  // Absent when the saved arguments carry no command, carry more than this service will parse,
+  // or carry text that is not shell.
   ShellCommandPreview preview = 1;
 }
 
