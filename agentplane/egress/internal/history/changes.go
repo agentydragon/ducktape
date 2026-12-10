@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/database"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -121,7 +122,7 @@ type pendingChanges struct {
 // NewChanges follows committed decisions from any replica. It opens its listener lazily for the
 // first watch, so an unused admin endpoint does not hold a database connection.
 func NewChanges(databaseURL string, heartbeat time.Duration) (*Changes, error) {
-	dsn, err := connectionString(databaseURL, "agentplane-egress-decision-changes")
+	dsn, err := database.URL(databaseURL, "agentplane-egress-decision-changes")
 	if err != nil {
 		return nil, err
 	}

@@ -16,6 +16,7 @@ go_library(
         "//agentplane/egress/api/admin:egress_admin_go_proto",
         "//agentplane/egress/api/rules:egress_rules_go_proto",
         "//agentplane/egress/internal/admin",
+        "//agentplane/egress/internal/database",
         "//agentplane/egress/internal/history",
         "//agentplane/egress/internal/history/migrations:history_migrations",
         "//agentplane/egress/internal/identity",

@@ -6,28 +6,21 @@ package history
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
-	"net"
-	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/database"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
-	"github.com/lib/pq"
 )
 
 // decisionsChannel is notified with every committed batch, to every replica listening.
 const decisionsChannel = "agentplane_egress_decisions"
 
 const (
-	// operationTimeout bounds each database operation, and the wait for a connection to run it.
-	operationTimeout = 2 * time.Second
-	maxConnections   = 2
 	// MaxCapacity is the most decisions a read returns.
 	MaxCapacity = 1000
 	// appendChunk keeps a statement under PostgreSQL's 65535 parameter limit.
@@ -40,89 +33,6 @@ const columns = "event_id, decided_at, producer_id, subject_namespace, subject_n
 	"impersonated_namespace, impersonated_name, subject_identity"
 
 const columnCount = 21
-
-// Open opens the history database with a small pool and bounded connects and socket I/O.
-func Open(databaseURL string) (*sql.DB, error) {
-	dsn, err := connectionString(databaseURL, "agentplane-egress-decision-history")
-	if err != nil {
-		return nil, err
-	}
-	connector, err := pq.NewConnector(dsn)
-	if err != nil {
-		return nil, err
-	}
-	connector.Dialer(historyDialer{})
-	db := sql.OpenDB(connector)
-	db.SetMaxOpenConns(maxConnections)
-	return db, nil
-}
-
-// lib/pq normally handles a context deadline by sending PostgreSQL a separate cancel
-// request. When the network drops packets that cancel cannot reach the server, so also
-// bound reads and writes on the original socket. In particular a lost COMMIT reply must
-// fail closed and free the connection rather than stall a pool slot indefinitely.
-type historyDialer struct{ net.Dialer }
-
-func (d historyDialer) Dial(network, address string) (net.Conn, error) {
-	return d.DialContext(context.Background(), network, address)
-}
-
-func (d historyDialer) DialTimeout(network, address string, timeout time.Duration) (net.Conn, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	return d.DialContext(ctx, network, address)
-}
-
-func (d historyDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
-	conn, err := d.Dialer.DialContext(ctx, network, address)
-	if err != nil {
-		return nil, err
-	}
-	return boundedConn{Conn: conn}, nil
-}
-
-type boundedConn struct{ net.Conn }
-
-func (c boundedConn) Read(buf []byte) (int, error) {
-	if err := c.SetReadDeadline(time.Now().Add(operationTimeout)); err != nil {
-		return 0, err
-	}
-	return c.Conn.Read(buf)
-}
-
-func (c boundedConn) Write(buf []byte) (int, error) {
-	if err := c.SetWriteDeadline(time.Now().Add(operationTimeout)); err != nil {
-		return 0, err
-	}
-	return c.Conn.Write(buf)
-}
-
-// connectionString adds the connect timeout and application name to a postgres URL unless it sets
-// them. The URL is never part of an error: it carries the password.
-func connectionString(databaseURL, applicationName string) (string, error) {
-	parsed, err := url.Parse(databaseURL)
-	if err != nil {
-		var urlErr *url.Error
-		if errors.As(err, &urlErr) {
-			err = urlErr.Err
-		}
-		return "", fmt.Errorf("invalid database URL: %w", err)
-	}
-	if parsed.Scheme != "postgres" && parsed.Scheme != "postgresql" {
-		return "", fmt.Errorf("database URL must use the postgres or postgresql scheme, not %q", parsed.Scheme)
-	}
-	query := parsed.Query()
-	for key, value := range map[string]string{
-		"connect_timeout":  strconv.Itoa(int(operationTimeout.Seconds())),
-		"application_name": applicationName,
-	} {
-		if !query.Has(key) {
-			query.Set(key, value)
-		}
-	}
-	parsed.RawQuery = query.Encode()
-	return parsed.String(), nil
-}
 
 // Store is the decision table. Appends are idempotent on the event ID, so a write whose
 // acknowledgement was lost can simply be sent again.
@@ -188,7 +98,7 @@ func (s *Store) ProbeWrite(ctx context.Context) error {
 }
 
 func (s *Store) write(ctx context.Context, write func(context.Context, *sql.Tx) error) error {
-	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
+	ctx, cancel := context.WithTimeout(ctx, database.OperationTimeout)
 	defer cancel()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -280,7 +190,7 @@ func scanRecord(rows *sql.Rows) (decision.Record, error) {
 // Recent is one subject's retained decisions, oldest first and at most the store's capacity of the
 // latest, or -- for a nil subject -- those of refusals that never authenticated.
 func (s *Store) Recent(ctx context.Context, subject decision.Subject) ([]decision.Record, error) {
-	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
+	ctx, cancel := context.WithTimeout(ctx, database.OperationTimeout)
 	defer cancel()
 	var where string
 	var args []any
@@ -324,7 +234,7 @@ func (s *Store) ByEventIDs(ctx context.Context, eventIDs []uuid.UUID) ([]decisio
 	if len(eventIDs) == 0 {
 		return []decision.Record{}, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
+	ctx, cancel := context.WithTimeout(ctx, database.OperationTimeout)
 	defer cancel()
 	args := make([]any, len(eventIDs))
 	placeholders := make([]string, len(eventIDs))
@@ -356,7 +266,7 @@ func (s *Store) ByEventIDs(ctx context.Context, eventIDs []uuid.UUID) ([]decisio
 // Readable checks that the history table can be queried without loading a subject window. Watch
 // heartbeats use it to retain their history-read health contract at a bounded, shared cost.
 func (s *Store) Readable(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
+	ctx, cancel := context.WithTimeout(ctx, database.OperationTimeout)
 	defer cancel()
 	var exists bool
 	return s.db.QueryRowContext(
@@ -369,7 +279,7 @@ func (s *Store) Readable(ctx context.Context) error {
 // Cleanup deletes one batch of expired decisions. Fixed-size, SKIP LOCKED batches keep concurrent
 // replicas' cleanup bounded and non-exclusive.
 func (s *Store) Cleanup(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
+	ctx, cancel := context.WithTimeout(ctx, database.OperationTimeout)
 	defer cancel()
 	_, err := s.db.ExecContext(ctx, `
 DELETE FROM egress_decision WHERE event_id IN (

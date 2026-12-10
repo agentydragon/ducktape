@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/admin"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/database"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/history"
 	historymigrations "github.com/agentydragon/ducktape/agentplane/egress/internal/history/migrations"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
@@ -278,7 +279,7 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 		return err
 	}
 
-	db, err := history.Open(c.DatabaseURL)
+	db, err := database.Open(c.DatabaseURL, "agentplane-egress-decision-history")
 	if err != nil {
 		return err
 	}
