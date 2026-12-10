@@ -147,6 +147,7 @@ _OPERATIONS_HOST_PROMISES = [
     "import-meta-absent-env",
     "window-startup",
     "typeof-require-undefined",
+    "typeof-undefined:DO_NOT_EXPORT_CRC",
 ]
 
 _OPERATIONS_MODULES = glob(["spec/modules/**/*.yaml"])

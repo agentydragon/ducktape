@@ -14,7 +14,7 @@ import { pathToFileURL } from "node:url";
   writeFileSync(
     entry,
     `const answer = 42;
-if (typeof require !== "undefined") throw "unexpected loader";
+if (typeof require !== "undefined" || typeof DO_NOT_EXPORT_CRC !== "undefined") throw "unexpected loader";
 export { answer };`
   );
   writeFileSync(
@@ -61,7 +61,13 @@ import_order:
       ],
       { encoding: "utf8" }
     );
-  const pagePromises = ["ecmascript", "import-meta-absent-env", "window-startup", "typeof-require-undefined"];
+  const pagePromises = [
+    "ecmascript",
+    "import-meta-absent-env",
+    "window-startup",
+    "typeof-require-undefined",
+    "typeof-undefined:DO_NOT_EXPORT_CRC",
+  ];
   const certifiedOutput = path.join(certificateFixture, "certified");
   const certified = certify(certifiedOutput, pagePromises);
   assert.equal(certified.status, 0, certified.stderr || certified.stdout);

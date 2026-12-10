@@ -261,6 +261,8 @@ js_test(
         "window-startup",
         "--host-promise",
         "typeof-require-undefined",
+        "--host-promise",
+        "typeof-undefined:DO_NOT_EXPORT_CRC",
     ],
     data = [
         "chunk_paths.mjs",

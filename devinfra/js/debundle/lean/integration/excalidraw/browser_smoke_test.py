@@ -715,6 +715,8 @@ def build_operations_split(
             "window-startup",
             "--host-promise",
             "typeof-require-undefined",
+            "--host-promise",
+            "typeof-undefined:DO_NOT_EXPORT_CRC",
             "--spec-config",
             config,
             "--modules-root",
