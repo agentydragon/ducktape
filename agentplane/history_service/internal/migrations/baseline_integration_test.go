@@ -164,3 +164,30 @@ func TestBlockInventoryColumnsOnUpgrade(t *testing.T) {
 		t.Fatal("unknown version kept stale metadata")
 	}
 }
+
+func TestHistoryEntityJSONCutoverKeepsLegacyAndOpaqueState(t *testing.T) {
+	db := baselineDB(t)
+	upTo(t, db, 24)
+	id := uuid.New()
+	postgres.Exec(t, db, `INSERT INTO thread_entity (thread_id, projection_epoch, entity_kind, entity_id,
+		cursor, revision_cursor, pending, state, entity_index) VALUES
+		($1, 'e', 'view_state', 'current', 1, 1, false, '{"controls":{}}'::jsonb, 1)`, id)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	var wire string
+	if err := db.QueryRowContext(t.Context(), `SELECT state FROM thread_entity WHERE thread_id=$1`, id).Scan(&wire); err != nil {
+		t.Fatal(err)
+	}
+	if wire != `{"controls": {}}` {
+		t.Fatalf("retained state = %s", wire)
+	}
+	const opaque = `{ "message" : "before\ud800after" }`
+	postgres.Exec(t, db, `UPDATE thread_entity SET state=$2 WHERE thread_id=$1`, id, opaque)
+	if err := db.QueryRowContext(t.Context(), `SELECT state FROM thread_entity WHERE thread_id=$1`, id).Scan(&wire); err != nil {
+		t.Fatal(err)
+	}
+	if wire != opaque {
+		t.Fatalf("raw state = %s, want %s", wire, opaque)
+	}
+}

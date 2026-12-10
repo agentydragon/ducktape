@@ -10,7 +10,7 @@ from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, Index, Text, text
-from sqlalchemy.dialects.postgresql import JSON, JSONB, UUID as PGUUID
+from sqlalchemy.dialects.postgresql import JSON, UUID as PGUUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 # The projection epoch the Go fold stamps its rows with (`FoldEpoch` in `internal/projection/runner.go`).
@@ -99,7 +99,7 @@ class ThreadEntity(Base):
     revision_cursor: Mapped[int] = mapped_column(BigInteger)
     pending: Mapped[bool] = mapped_column(Boolean)
     # ProtoJSON for the matching ThreadEntity oneof submessage.
-    state: Mapped[dict[str, object]] = mapped_column(JSONB)
+    state: Mapped[dict[str, object]] = mapped_column(JSON)
     # A dense position in the thread, assigned once and never revised, over every kind rather than
     # only the rendered ones -- so a range of it is every row in that stretch of the thread,
     # whatever it is. A cursor cannot stand in: how many rows a cursor range covers
