@@ -14,6 +14,7 @@
       "netscape": false,
       "ResizeObserver": true,
       "showOpenFilePicker": true
-    }
+    },
+    "clipboard": false
   }
 }
