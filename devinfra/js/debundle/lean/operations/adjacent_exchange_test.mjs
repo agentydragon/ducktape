@@ -177,3 +177,31 @@ test("reject an enum arrow writing a different receiver even with a null-prototy
   );
   assert.equal(existsSync(out), false);
 });
+
+const alias = "var alias = implementation;";
+const literal = 'var asset = "./font.woff2";';
+
+for (const [label, first, second] of [
+  ["a string ahead of an initialized alias", alias, literal],
+  ["an initialized alias ahead of a string", literal, alias],
+]) {
+  test(`exchange ${label}`, () => {
+    const source = `var implementation = class Implementation {}; ${first} ${second}
+      export const result = [alias === implementation, asset];`;
+    const { entry, out, run } = split(source, [0, 2]);
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    assert.equal(JSON.parse(run.stdout).guarantee, "all-outcomes");
+    const before = observeModule(entry);
+    assert.deepEqual(before, { output: "", exports: { result: [true, "./font.woff2"] } });
+    assert.deepEqual(observeModule(path.join(out, "entry.mjs")), before);
+  });
+}
+
+test("an alias cannot cross the literal that initializes its source", () => {
+  const source = `var alias = asset; ${literal} export const result = typeof alias;`;
+  const { entry, out, run } = split(source, [1]);
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.equal(JSON.parse(run.stdout).status, "rejected");
+  assert.deepEqual(observeModule(entry), { output: "", exports: { result: "undefined" } });
+  assert.equal(existsSync(out), false);
+});

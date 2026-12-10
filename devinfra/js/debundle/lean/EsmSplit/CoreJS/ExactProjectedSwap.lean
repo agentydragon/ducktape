@@ -491,18 +491,19 @@ private def alias? (ready : State World.probe) : (u : LinkedUnit) → Option (Al
     | _, _ => none
   | _ => none
 
-private def recordUnit (u : LinkedUnit) : Bool :=
+private def literalOrRecordUnit (u : LinkedUnit) : Bool :=
   match u.stmt with
   | .decl _ _ (.obj _) => true
+  | .decl _ _ e => e.isLiteral
   | _ => false
 
-private def checkAliasRecordSwap (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
+private def checkAliasSwap (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
     Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) := do
-  guard (recordUnit b)
+  guard (literalOrRecordUnit b)
   let alias ← alias? ready a
   if valid : a.id ≠ b.id ∧ alias.source.region ≠ b.id + 1 ∧ localPivotOk b = true then
-    let ⟨record⟩ ← uniform? ready b
-    return ⟨swapUniform pre alias.uniform record fun w n =>
+    let ⟨other⟩ ← uniform? ready b
+    return ⟨swapUniform pre alias.uniform other fun w n =>
       local_units_commute valid.1 (alias.frames w n) (localPivotOk_sound valid.2.2 n)
         (fun _ equal => equal ▸ valid.2.1) nofun⟩
   else none
@@ -517,8 +518,8 @@ private def replay (ready : State World.probe) (units : List LinkedUnit) :
     | a :: b :: tail =>
       let pre := units.take index
       let some ⟨step⟩ := checkClosureSwap ready pre a b <|>
-          checkAliasRecordSwap ready pre a b <|>
-          ((checkAliasRecordSwap ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
+          checkAliasSwap ready pre a b <|>
+          ((checkAliasSwap ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
           check {} ready (pre ++ [a, b]) (pre ++ [b, a]) (index + 2) |
         throw { reason := s!"move changes executable source order: cannot exchange units {a.id} and {b.id}"
                 units := [a.id, b.id] }
