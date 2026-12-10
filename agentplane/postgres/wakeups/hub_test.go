@@ -3,7 +3,10 @@ package wakeups
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"sync"
 	"testing"
 	"time"
@@ -176,6 +179,35 @@ func TestEverySubscriberWakesAfterTheConnectionIsLostAndListeningContinues(t *te
 	awaitWakeup(t, onA)
 }
 
+func TestCloseAfterReconnectClosesTheReconnectedSocket(t *testing.T) {
+	const applicationName = "test-wakeups-close-reconnected"
+	db, hub := openDB(t), listen(t, applicationName, "test_wakeups_close_reconnected")
+	initialGeneration := hub.Generation()
+	if _, err := db.ExecContext(t.Context(),
+		"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1", applicationName); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(awaitBound)
+	for !hub.Connected() || hub.Generation() < initialGeneration+2 {
+		if time.Now().After(deadline) {
+			t.Fatal("listener did not reconnect")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := hub.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if hub.Ping() == nil {
+		t.Fatal("closed listener answered a ping")
+	}
+	hub.listenerDialer.mu.Lock()
+	connections := len(hub.listenerDialer.connections)
+	hub.listenerDialer.mu.Unlock()
+	if connections != 0 {
+		t.Fatalf("listener close left %d tracked sockets open", connections)
+	}
+}
+
 func TestPingSucceedsOnALiveConnectionAndFailsOnceTheHubIsClosed(t *testing.T) {
 	hub := listen(t, "test-wakeups-ping", "test_wakeups_a")
 	if !hub.Connected() {
@@ -282,5 +314,51 @@ func TestPayloadSubscriptionHandsOffEveryDistinctCommittedKey(t *testing.T) {
 		if !seen[fmt.Sprint(i)] {
 			t.Fatalf("lost key %d", i)
 		}
+	}
+}
+
+func TestListenStartupCanBeCanceledDuringHandshake(t *testing.T) {
+	blackhole, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer blackhole.Close()
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		connection, err := blackhole.Accept()
+		if err == nil {
+			accepted <- connection
+		}
+	}()
+
+	databaseURL, err := url.Parse("postgres://listener-test@" + blackhole.Addr().String() + "/unavailable?sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		hub, err := Listen(ctx, databaseURL.String(), "blocked_handshake")
+		if hub != nil {
+			_ = hub.Close()
+		}
+		result <- err
+	}()
+	select {
+	case connection := <-accepted:
+		defer connection.Close()
+	case err := <-result:
+		t.Fatalf("listener startup returned before connecting to the unavailable database: %v", err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("listener did not attempt a database connection")
+	}
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("startup error = %v, want context deadline exceeded", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("listener startup did not stop after its context expired")
 	}
 }
