@@ -196,9 +196,11 @@ private abbrev EqualRuns (ready : State World.probe) (a b : List LinkedUnit) :=
 /-- At a given bound the unit exhausts fuel in every state, or completes after
 every successful linked prefix. The prefix may already have run the other unit. -/
 private def Uniform (ready : State World.probe) (u : LinkedUnit) :=
-  ∀ w n, unitStep (W := w) n u = outOfFuel ∨
-    ∀ display pre (s : State w), runUnits n pre (linkState w display ready) = .ok () s →
-      ∃ f t, unitStep n u s = .ok f t
+  ∀ w n,
+    (∀ display pre (s : State w), runUnits n pre (linkState w display ready) = .ok () s →
+      unitStep n u s = .fuel) ∨
+    (∀ display pre (s : State w), runUnits n pre (linkState w display ready) = .ok () s →
+      ∃ f t, unitStep n u s = .ok f t)
 
 private theorem sizedAfterPrefix {ready : State World.probe} {r : Nat}
     (heap : r + 1 < ready.heap.size) (cells : r + 1 < ready.cells.size) {s : State w}
@@ -207,6 +209,126 @@ private theorem sizedAfterPrefix {ready : State World.probe} {r : Nat}
   obtain ⟨hh, hc⟩ := runUnits_preservesRegionCounts run
   exact ⟨by change (s.heap[r + 1]?).isSome; simp [hh, heap, linkState],
     by change (s.cells[r + 1]?).isSome; simp [hc, cells, linkState], Nat.succ_ne_zero _⟩
+
+/-- The fields of a record with static keys and primitive literal values. -/
+private inductive LiteralFields : List PropDef → List String → Prop where
+  | nil : LiteralFields [] []
+  | cons {key value name props names} : key.toString? = some name →
+      value.isLiteral = true → LiteralFields props names →
+      LiteralFields (.init (.str key) value :: props) (name :: names)
+
+private def literalFields? : (props : List PropDef) → Option ((names : List String) ×' LiteralFields props names)
+  | [] => some ⟨[], .nil⟩
+  | .init (.str key) value :: props => do
+    match decoded : key.toString? with
+    | none => none
+    | some name =>
+      if literal : value.isLiteral = true then do
+        let ⟨names, checked⟩ ← literalFields? props
+        return ⟨name :: names, .cons decoded literal checked⟩
+      else none
+  | _ => none
+
+private theorem LiteralFields.allocOnly {props names} (checked : LiteralFields props names) :
+    (Expr.obj props).allocOnly = true := by
+  induction checked with
+  | nil => rfl
+  | @cons key value name props names decoded literal _ ih =>
+    have valueAlloc : value.allocOnly = true := by
+      cases value <;> simp_all [Expr.isLiteral, Expr.allocOnly]
+    simpa [Expr.allocOnly, allocOnlyProps, Expr.propertyKey, valueAlloc] using ih
+
+/-- With literal keys and values, each field consumes one level of the
+property evaluator's bound. Even an empty list needs one level. -/
+private theorem LiteralFields.evaluate {w : World} {props names}
+    (checked : LiteralFields props names) (distinct : names.Nodup)
+    (env : Env) (a : Addr) (fuel : Nat) (s : State w) (sized : Sized s)
+    (fresh : Fresh s a names) :
+    if fuel ≤ props.length then evalProps fuel env a props s = .fuel
+    else ∃ t, evalProps fuel env a props s = .ok () t ∧ Sized t := by
+  induction checked generalizing fuel s with
+  | nil =>
+    cases fuel with
+    | zero => rfl
+    | succ n => exact ⟨s, rfl, sized⟩
+  | @cons key value name props names decoded literal _ ih =>
+    match fuel with
+    | 0 => rfl
+    | 1 =>
+      simp only [List.length_cons, Nat.succ_le_succ_iff, Nat.zero_le, ite_true]
+      rfl
+    | n + 2 =>
+      have valueRun : ∃ v, evalExpr (W := w) (n + 1) env value = pure v := by
+        cases value <;> simp_all [Expr.isLiteral, evalExpr] <;> exact ⟨_, rfl⟩
+      obtain ⟨v, hv⟩ := valueRun
+      obtain ⟨t, wrote, sizedT, _, _, freshT⟩ :=
+        createData_fresh (v := v) fresh (List.nodup_cons.mp distinct).1 sized
+      have step : evalProps (n + 2) env a (.init (.str key) value :: props) s =
+          evalProps (n + 1) env a props t := by
+        simp only [evalProps, M.bind_apply]
+        change (toKey (.str key) >>= fun k =>
+          evalExpr (n + 1) env value >>= fun v =>
+            createData a k v >>= fun _ => evalProps (n + 1) env a props) s = _
+        rw [M.bind_apply, toKey_literal decoded]
+        change (evalExpr (n + 1) env value >>= fun v =>
+          createData a (.str name) v >>= fun _ => evalProps (n + 1) env a props) s = _
+        rw [hv, pure_bind, M.bind_apply, wrote]
+      simpa only [List.length_cons, Nat.succ_le_succ_iff, step] using
+        ih (List.nodup_cons.mp distinct).2 (n + 1) t sizedT freshT
+
+private theorem LiteralFields.evalRecord {w : World} {props names}
+    (checked : LiteralFields props names) (distinct : names.Nodup)
+    (env : Env) (fuel : Nat) (s : State w) (sized : Sized s) :
+    if fuel ≤ props.length + 1 then evalExpr fuel env (.obj props) s = .fuel
+    else ∃ v t, evalExpr fuel env (.obj props) s = .ok v t ∧ Sized t := by
+  cases fuel with
+  | zero => rfl
+  | succ n =>
+    obtain ⟨a, t, allocated, sizedT, _⟩ :=
+      total_alloc (W := w) { proto := some objectProto, props := [] } s sized
+    have fresh : Fresh t a names :=
+      ⟨_, alloc_objAt allocated, rfl, rfl, rfl, rfl, alloc_region allocated ▸ sized.2.2, fun _ _ => rfl⟩
+    have fields := checked.evaluate distinct env a n t sizedT fresh
+    by_cases h : n ≤ props.length
+    · simp only [h, ite_true] at fields
+      simp only [Nat.succ_le_succ_iff, h, ite_true, evalExpr, M.bind_apply, allocated, fields]
+    · simp only [h, ite_false] at fields
+      obtain ⟨u, run, sizedU⟩ := fields
+      simp only [Nat.succ_le_succ_iff, h, ite_false, evalExpr, M.bind_apply, allocated, run]
+      exact ⟨.obj a, u, rfl, sizedU⟩
+
+private theorem uniformRecord {ready : State World.probe} {id : Nat} {kind : DeclKind}
+    {name : Name} {env : Env} {cell : Addr} {props names}
+    (linked : env.vars.lookup name = some cell) (writable : kind = .var → Writable ready cell)
+    (rows : id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size)
+    (checked : LiteralFields props names) (distinct : names.Nodup) :
+    Uniform ready (id, .decl kind name (.obj props), env) := by
+  intro w n
+  match n with
+  | 0 => exact .inl (fun _ _ _ _ => rfl)
+  | n + 1 =>
+    by_cases h : n ≤ props.length + 1
+    · left
+      intro display pre s run
+      have eval := checked.evalRecord distinct env n _ (sizedAfterPrefix rows.1 rows.2 run)
+      simp only [h, ite_true] at eval
+      change runUnit (W := w) (n + 1) env id (.decl kind name (.obj props)) s = _
+      rw [runUnit, inRegion_result]
+      cases kind <;> simp only [execStmt, M.bind_apply, eval]
+    · right
+      intro display pre s run
+      have eval := checked.evalRecord distinct env n _ (sizedAfterPrefix rows.1 rows.2 run)
+      simp only [h, ite_false] at eval
+      obtain ⟨v, t, evaluated, sizedT⟩ := eval
+      let active : State w := { s with region := id + 1 }
+      have keep := (allocOnly_keeps n).1 env (.obj props) active active
+        checked.allocOnly (Extends.refl active)
+      rw [evaluated] at keep
+      have initial : kind = .var → Writable (linkState w display ready) cell := writable
+      have own : DeclReady env kind name { s with region := id + 1 } :=
+        ⟨cell, linked, fun hk => (show Writable s cell from runUnits_preservesWritable run (initial hk))⟩
+      obtain ⟨f, u, finished, _⟩ := decl_finish evaluated sizedT keep own
+      exact ⟨f, _, runUnit_of finished⟩
 
 private def uniform? (ready : State World.probe) : (u : LinkedUnit) → Option (PLift (Uniform ready u))
   | (id, .decl kind name e, env) => do
@@ -221,8 +343,8 @@ private def uniform? (ready : State World.probe) : (u : LinkedUnit) → Option (
             subst e
             intro w n
             match n with
-            | 0 => exact .inl rfl
-            | 1 => exact .inl (by cases kind <;> rfl)
+            | 0 => exact .inl (fun _ _ _ _ => rfl)
+            | 1 => exact .inl (fun _ _ _ _ => by cases kind <;> rfl)
             | n + 2 =>
               right
               intro display pre s run
@@ -235,12 +357,21 @@ private def uniform? (ready : State World.probe) : (u : LinkedUnit) → Option (
                 (by simp [Keyed, Expr.keyReads]) own
               exact ⟨f, _, runUnit_of h⟩⟩
         else none
+      | .obj props => do
+        let ⟨names, checked⟩ ← literalFields? props
+        if rows : id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size then
+          if distinct : names.Nodup then
+            return ⟨by
+              subst e
+              exact uniformRecord linked writable rows checked distinct⟩
+          else none
+        else none
       | _ =>
         let closed ← checkClosed e
         return ⟨by
           intro w n
           rcases runDecl (w := w) (kind := kind) closed linked n id with stop | done
-          · exact .inl stop
+          · exact .inl (fun _ _ s _ => congrFun stop s)
           · right
             intro display pre s run
             have initial : kind = .var → Writable (linkState w display ready) c := writable
@@ -268,13 +399,24 @@ private def checkClosureSwap (ready : State World.probe) (pre : List LinkedUnit)
       cases run : runUnits n pre (linkState w display ready) with
       | throw | unknown | fuel | violated => rfl
       | ok _ s =>
-        simp only [runUnits_cons_apply]
+        change runUnits n [a, b] s = runUnits n [b, a] s
+        rw [runUnits_cons_apply n a [b] s, runUnits_cons_apply n b [a] s]
         rcases first w n with stopA | okA <;> rcases second w n with stopB | okB
-        · rw [stopA, stopB]
+        · rw [stopA display pre s run, stopB display pre s run]
         · obtain ⟨f, t, step⟩ := okB display pre s run
-          rw [stopA, step]; rfl
+          have afterB : runUnits n (pre ++ [b]) (linkState w display ready) = .ok () t := by
+            simp only [runUnits_append, M.bind_apply, run, runUnits_cons_apply, step]
+            rfl
+          rw [stopA display pre s run, step]
+          change (.fuel : Res w Unit) = runUnits n [a] t
+          rw [runUnits_cons_apply, stopA display _ t afterB]
         · obtain ⟨f, t, step⟩ := okA display pre s run
-          rw [stopB, step]; rfl
+          have afterA : runUnits n (pre ++ [a]) (linkState w display ready) = .ok () t := by
+            simp only [runUnits_append, M.bind_apply, run, runUnits_cons_apply, step]
+            rfl
+          rw [stopB display pre s run, step]
+          change runUnits n [b] t = (.fuel : Res w Unit)
+          rw [runUnits_cons_apply, stopB display _ t afterA]
         · obtain ⟨f, t, stepA⟩ := okA display pre s run
           have afterA : runUnits n (pre ++ [a]) (linkState w display ready) = .ok () t := by
             simp only [runUnits_append, M.bind_apply, run, runUnits_cons_apply, stepA]
@@ -283,6 +425,7 @@ private def checkClosureSwap (ready : State World.probe) (pre : List LinkedUnit)
           obtain ⟨t', stepB', stepA'⟩ :=
             local_units_commute valid.1 (localPivotOk_sound valid.2.1 n)
               (localPivotOk_sound valid.2.2 n) nofun nofun s t final f g stepA stepB
+          simp only [runUnits_cons_apply]
           simp only [unitStep] at stepA stepB ⊢
           simp only [stepA, stepB, stepB', stepA']⟩
   else none
