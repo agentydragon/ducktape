@@ -3,6 +3,7 @@ package pgtest
 
 import (
 	"crypto/tls"
+	"io"
 	"net"
 	"sync"
 	"testing"
@@ -12,11 +13,14 @@ import (
 )
 
 type Script struct {
-	Key      pgproto3.BackendKeyData
-	Password string // Empty skips authentication.
-	Accept   func()
-	Startup  func(string, *pgproto3.StartupMessage)
-	Cancel   func(pgproto3.CancelRequest)
+	RefuseTLS    bool
+	StallTLS     bool // Accept SSLRequest without completing the TLS handshake.
+	StartupError *pgproto3.ErrorResponse
+	Key          pgproto3.BackendKeyData
+	Password     string // Empty skips authentication.
+	Accept       func()
+	Startup      func(string, *pgproto3.StartupMessage)
+	Cancel       func(pgproto3.CancelRequest)
 }
 
 func Start(t *testing.T, certificate tls.Certificate, script Script) uint16 {
@@ -66,7 +70,15 @@ func serve(conn net.Conn, certificate tls.Certificate, script Script) {
 	if _, ok := message.(*pgproto3.SSLRequest); !ok {
 		return
 	}
+	if script.RefuseTLS {
+		_, _ = conn.Write([]byte{'N'})
+		return
+	}
 	if _, err := conn.Write([]byte{'S'}); err != nil {
+		return
+	}
+	if script.StallTLS {
+		_, _ = io.Copy(io.Discard, conn)
 		return
 	}
 	secured := tls.Server(conn, &tls.Config{Certificates: []tls.Certificate{certificate}})
@@ -85,6 +97,11 @@ func serve(conn net.Conn, certificate tls.Certificate, script Script) {
 		}
 		return
 	case *pgproto3.StartupMessage:
+		if script.StartupError != nil {
+			backend.Send(script.StartupError)
+			_ = backend.Flush()
+			return
+		}
 		if script.Startup != nil {
 			script.Startup(secured.ConnectionState().ServerName, m)
 		}

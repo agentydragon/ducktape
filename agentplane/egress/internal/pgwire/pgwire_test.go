@@ -10,10 +10,8 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
-	"io"
 	"math/big"
 	"net"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -100,8 +98,8 @@ func TestServeConnUsesSNIIdentityAndAnIndependentUpstreamPassword(t *testing.T) 
 
 	// Send the first post-auth message in the same TLS write as the final SCRAM frame.
 	payload := []byte{0, 0xff, 0x80, 0, 'a'}
-	clientConn, frontend := connectAndStartSCRAM(t, proxyAddress, roots, proxySNI, clientPassword)
-	if _, err := finishSCRAM(t, clientConn, frontend, clientPassword, &pgproto3.Bind{
+	clientConn, frontend := connectAndStartSCRAM(t, proxyAddress, roots, proxySNI)
+	if err := finishSCRAM(t, clientConn, frontend, clientPassword, &pgproto3.Bind{
 		ParameterFormatCodes: []int16{1}, Parameters: [][]byte{payload},
 	}); err != nil {
 		t.Fatal(err)
@@ -186,11 +184,11 @@ func TestServeConnRejectsWrongPlaceholderBeforeAdmissionOrDial(t *testing.T) {
 	}, nil)
 	defer proxy.Close()
 
-	clientConn, frontend := connectAndStartSCRAM(t, proxyAddress, roots, proxySNI, clientPassword)
+	clientConn, frontend := connectAndStartSCRAM(t, proxyAddress, roots, proxySNI)
 	defer clientConn.Close()
 	// Finish SCRAM with the supplied placeholder. The proxy must reject it
 	// before calling AfterAuthentication or opening the upstream socket.
-	_, err := finishSCRAM(t, clientConn, frontend, clientPassword)
+	err := finishSCRAM(t, clientConn, frontend, clientPassword)
 	if err == nil {
 		t.Fatal("wrong placeholder authenticated")
 	}
@@ -237,9 +235,9 @@ func TestServeConnSupportsDirectTLSNegotiation(t *testing.T) {
 	}, nil)
 	defer proxy.Close()
 
-	clientConn, frontend := connectAndStartSCRAMDirect(t, proxyAddress, roots, proxySNI, clientPassword)
+	clientConn, frontend := connectAndStartSCRAMDirect(t, proxyAddress, roots, proxySNI)
 	defer clientConn.Close()
-	if _, err := finishSCRAM(t, clientConn, frontend, clientPassword); err != nil {
+	if err := finishSCRAM(t, clientConn, frontend, clientPassword); err != nil {
 		t.Fatal(err)
 	}
 	readStartupComplete(t, frontend)
@@ -407,36 +405,36 @@ func TestSetupHandoffRejectsExpiredOrRacingDeadline(t *testing.T) {
 
 func TestServeConnReportsSanitizedUpstreamFailureCategories(t *testing.T) {
 	certificate, roots := testCertificate(t, proxySNI, upstreamSNI)
-	emptyRoots := x509.NewCertPool()
+	const serverErrorSecret = "password=" + actualPassword + " SQL=SELECT private_value"
 
 	tests := []struct {
-		name              string
-		mode              upstreamFailureTestMode
-		wantState         string
-		wantMessage       string
-		upstreamRoots     *x509.CertPool
-		handshakeTimeout  time.Duration
-		serverErrorSecret string
+		name             string
+		script           pgtest.Script
+		refuseTCP        bool
+		wantState        string
+		wantMessage      string
+		upstreamRoots    *x509.CertPool
+		handshakeTimeout time.Duration
 	}{
 		{
-			name:              "authentication rejection",
-			mode:              upstreamServerAuthenticationRejected,
-			wantState:         "28P01",
-			wantMessage:       "postgres upstream authentication was rejected",
-			upstreamRoots:     roots,
-			serverErrorSecret: "password=" + actualPassword + " SQL=SELECT private_value",
+			name: "authentication rejection",
+			script: pgtest.Script{StartupError: &pgproto3.ErrorResponse{
+				Severity: "FATAL", Code: "28P01", Message: serverErrorSecret,
+			}},
+			wantState:     "28P01",
+			wantMessage:   "postgres upstream authentication was rejected",
+			upstreamRoots: roots,
 		},
 		{
 			name:             "TLS certificate validation",
-			mode:             upstreamServerAuthenticationRejected,
 			wantState:        "08001",
 			wantMessage:      "postgres upstream TLS certificate validation failed",
-			upstreamRoots:    emptyRoots,
+			upstreamRoots:    x509.NewCertPool(),
 			handshakeTimeout: 3 * time.Second,
 		},
 		{
 			name:             "connection refused",
-			mode:             upstreamServerRefused,
+			refuseTCP:        true,
 			wantState:        "08001",
 			wantMessage:      "postgres upstream connection was refused",
 			upstreamRoots:    roots,
@@ -444,7 +442,7 @@ func TestServeConnReportsSanitizedUpstreamFailureCategories(t *testing.T) {
 		},
 		{
 			name:             "connection timeout",
-			mode:             upstreamServerStallsTLS,
+			script:           pgtest.Script{StallTLS: true},
 			wantState:        "08001",
 			wantMessage:      "postgres upstream connection timed out",
 			upstreamRoots:    roots,
@@ -452,7 +450,7 @@ func TestServeConnReportsSanitizedUpstreamFailureCategories(t *testing.T) {
 		},
 		{
 			name:             "other connection failure",
-			mode:             upstreamServerRejectsTLS,
+			script:           pgtest.Script{RefuseTLS: true},
 			wantState:        "08001",
 			wantMessage:      "postgres upstream connection failed",
 			upstreamRoots:    roots,
@@ -463,10 +461,10 @@ func TestServeConnReportsSanitizedUpstreamFailureCategories(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			port := uint16(0)
-			if test.mode == upstreamServerRefused {
+			if test.refuseTCP {
 				port = unusedTCPPort(t)
 			} else {
-				port = startUpstreamFailureServer(t, certificate, test.mode, test.serverErrorSecret)
+				port = pgtest.Start(t, certificate, test.script)
 			}
 			target := &Upstream{
 				Host:           upstreamSNI,
@@ -488,9 +486,9 @@ func TestServeConnReportsSanitizedUpstreamFailureCategories(t *testing.T) {
 			}, nil, timeout)
 			defer proxy.Close()
 
-			clientConn, frontend := connectAndStartSCRAM(t, proxyAddress, roots, proxySNI, clientPassword)
+			clientConn, frontend := connectAndStartSCRAM(t, proxyAddress, roots, proxySNI)
 			defer clientConn.Close()
-			if _, err := finishSCRAM(t, clientConn, frontend, clientPassword); err != nil {
+			if err := finishSCRAM(t, clientConn, frontend, clientPassword); err != nil {
 				t.Fatalf("client SCRAM failed before upstream failure: %v", err)
 			}
 			message, err := frontend.Receive()
@@ -504,7 +502,7 @@ func TestServeConnReportsSanitizedUpstreamFailureCategories(t *testing.T) {
 			if response.Code != test.wantState || response.Message != test.wantMessage {
 				t.Fatalf("client error = SQLSTATE %q, message %q; want %q, %q", response.Code, response.Message, test.wantState, test.wantMessage)
 			}
-			for _, secret := range []string{actualPassword, clientPassword, upstreamSNI, requestedUser, requestedDB, test.serverErrorSecret} {
+			for _, secret := range []string{actualPassword, clientPassword, upstreamSNI, requestedUser, requestedDB, serverErrorSecret} {
 				if secret != "" && strings.Contains(response.Message, secret) {
 					t.Fatalf("client error exposed %q: %q", secret, response.Message)
 				}
@@ -518,7 +516,7 @@ func TestServeConnReportsSanitizedUpstreamFailureCategories(t *testing.T) {
 				if got := serveErr.Error(); got != test.wantMessage {
 					t.Fatalf("operator log reason = %q, want %q", got, test.wantMessage)
 				}
-				for _, secret := range []string{actualPassword, clientPassword, upstreamSNI, requestedUser, requestedDB, test.serverErrorSecret} {
+				for _, secret := range []string{actualPassword, clientPassword, upstreamSNI, requestedUser, requestedDB, serverErrorSecret} {
 					if secret != "" && strings.Contains(serveErr.Error(), secret) {
 						t.Fatalf("ServeConn error exposed %q: %q", secret, serveErr)
 					}
@@ -530,90 +528,16 @@ func TestServeConnReportsSanitizedUpstreamFailureCategories(t *testing.T) {
 	}
 }
 
-type upstreamFailureTestMode uint8
-
-const (
-	upstreamServerAuthenticationRejected upstreamFailureTestMode = iota
-	upstreamServerStallsTLS
-	upstreamServerRejectsTLS
-	upstreamServerRefused
-)
-
 func unusedTCPPort(t *testing.T) uint16 {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, err := net.ListenTCP("tcp", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	port, err := strconv.ParseUint(strings.Split(listener.Addr().String(), ":")[1], 10, 16)
-	if err != nil {
-		_ = listener.Close()
-		t.Fatal(err)
-	}
+	port := listener.Addr().(*net.TCPAddr).Port
 	if err := listener.Close(); err != nil {
 		t.Fatal(err)
 	}
-	return uint16(port)
-}
-
-func startUpstreamFailureServer(t *testing.T, certificate tls.Certificate, mode upstreamFailureTestMode, serverError string) uint16 {
-	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port, err := strconv.ParseUint(strings.Split(listener.Addr().String(), ":")[1], 10, 16)
-	if err != nil {
-		_ = listener.Close()
-		t.Fatal(err)
-	}
-	finished := make(chan struct{})
-	go func() {
-		defer close(finished)
-		conn, err := listener.Accept()
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-		_ = conn.SetDeadline(time.Now().Add(4 * time.Second))
-		startupBackend := pgproto3.NewBackend(conn, conn)
-		message, err := startupBackend.ReceiveStartupMessage()
-		if err != nil {
-			return
-		}
-		if _, ok := message.(*pgproto3.SSLRequest); !ok {
-			return
-		}
-		if mode == upstreamServerRejectsTLS {
-			_ = writeAll(conn, []byte{'N'})
-			return
-		}
-		if err := writeAll(conn, []byte{'S'}); err != nil {
-			return
-		}
-		if mode == upstreamServerStallsTLS {
-			_, _ = io.Copy(io.Discard, conn)
-			return
-		}
-		tlsConn := tls.Server(conn, &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12})
-		if err := tlsConn.Handshake(); err != nil {
-			return
-		}
-		backend := pgproto3.NewBackend(tlsConn, tlsConn)
-		if _, err := backend.ReceiveStartupMessage(); err != nil {
-			return
-		}
-		backend.Send(&pgproto3.ErrorResponse{Severity: "FATAL", Code: "28P01", Message: serverError})
-		_ = backend.Flush()
-	}()
-	t.Cleanup(func() {
-		_ = listener.Close()
-		select {
-		case <-finished:
-		case <-time.After(5 * time.Second):
-			t.Errorf("fake upstream failure server did not stop")
-		}
-	})
 	return uint16(port)
 }
 
@@ -656,15 +580,15 @@ func startProxyWithHandshakeTimeout(t *testing.T, certificate tls.Certificate, c
 	return server, listener.Addr().String()
 }
 
-func connectAndStartSCRAM(t *testing.T, address string, roots *x509.CertPool, serverName, password string) (*tls.Conn, *pgproto3.Frontend) {
-	return connectAndStartSCRAMMode(t, address, roots, serverName, password, false)
+func connectAndStartSCRAM(t *testing.T, address string, roots *x509.CertPool, serverName string) (*tls.Conn, *pgproto3.Frontend) {
+	return connectAndStartSCRAMMode(t, address, roots, serverName, false)
 }
 
-func connectAndStartSCRAMDirect(t *testing.T, address string, roots *x509.CertPool, serverName, password string) (*tls.Conn, *pgproto3.Frontend) {
-	return connectAndStartSCRAMMode(t, address, roots, serverName, password, true)
+func connectAndStartSCRAMDirect(t *testing.T, address string, roots *x509.CertPool, serverName string) (*tls.Conn, *pgproto3.Frontend) {
+	return connectAndStartSCRAMMode(t, address, roots, serverName, true)
 }
 
-func connectAndStartSCRAMMode(t *testing.T, address string, roots *x509.CertPool, serverName, password string, directTLS bool) (*tls.Conn, *pgproto3.Frontend) {
+func connectAndStartSCRAMMode(t *testing.T, address string, roots *x509.CertPool, serverName string, directTLS bool) (*tls.Conn, *pgproto3.Frontend) {
 	t.Helper()
 	raw, err := net.DialTimeout("tcp", address, 2*time.Second)
 	if err != nil {
@@ -720,70 +644,70 @@ func connectAndStartSCRAMMode(t *testing.T, address string, roots *x509.CertPool
 	return conn, frontend
 }
 
-func finishSCRAM(t *testing.T, conn *tls.Conn, frontend *pgproto3.Frontend, password string, following ...pgproto3.FrontendMessage) (*pgproto3.BackendKeyData, error) {
+func finishSCRAM(t *testing.T, conn *tls.Conn, frontend *pgproto3.Frontend, password string, following ...pgproto3.FrontendMessage) error {
 	t.Helper()
 	message, err := frontend.Receive()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if _, ok := message.(*pgproto3.AuthenticationSASL); !ok {
-		return nil, errors.New("server did not request SCRAM")
+		return errors.New("server did not request SCRAM")
 	}
 	state := conn.ConnectionState()
 	binding, err := scram.NewTLSServerEndpointBinding(&state)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	client, err := scram.SHA256.NewClient("", password, "")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	conversation := client.NewConversationWithChannelBinding(binding)
 	first, err := conversation.Step("")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	frontend.Send(&pgproto3.SASLInitialResponse{AuthMechanism: "SCRAM-SHA-256-PLUS", Data: []byte(first)})
 	if err := frontend.Flush(); err != nil {
-		return nil, err
+		return err
 	}
 	message, err = frontend.Receive()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	challenge, ok := message.(*pgproto3.AuthenticationSASLContinue)
 	if !ok {
-		return nil, errors.New("server did not continue SCRAM")
+		return errors.New("server did not continue SCRAM")
 	}
 	final, err := conversation.Step(string(challenge.Data))
 	if err != nil {
-		return nil, err
+		return err
 	}
 	frontend.Send(&pgproto3.SASLResponse{Data: []byte(final)})
 	for _, message := range following {
 		frontend.Send(message)
 	}
 	if err := frontend.Flush(); err != nil {
-		return nil, err
+		return err
 	}
 	message, err = frontend.Receive()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	finalMessage, ok := message.(*pgproto3.AuthenticationSASLFinal)
 	if !ok {
 		if pgErr, ok := message.(*pgproto3.ErrorResponse); ok {
-			return nil, errors.New(pgErr.Message)
+			return errors.New(pgErr.Message)
 		}
-		return nil, errors.New("server did not finish SCRAM")
+		return errors.New("server did not finish SCRAM")
 	}
 	if _, err := conversation.Step(string(finalMessage.Data)); err != nil {
-		return nil, err
+		return err
 	}
 	if !conversation.Valid() {
-		return nil, errors.New("server SCRAM signature did not verify")
+		return errors.New("server SCRAM signature did not verify")
 	}
-	return nil, nil
+	return nil
 }
 
 func readStartupComplete(t *testing.T, frontend *pgproto3.Frontend) (*pgproto3.BackendKeyData, map[string]string) {

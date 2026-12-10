@@ -736,23 +736,6 @@ func TestSidecarShutdownClosesActiveTunnel(t *testing.T) {
 	}
 }
 
-func TestSidecarConnectRefusalIsRelayedAndEndsTheConnection(t *testing.T) {
-	central := startTestCentralProxy(t)
-	address := startTestSidecar(t, central)
-	head, conn, reader := connectThroughSidecar(t, address, "refused.test")
-	defer conn.Close()
-	response, err := http.ReadResponse(bufio.NewReader(strings.NewReader(string(head))), &http.Request{Method: http.MethodConnect})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if response.StatusCode != http.StatusForbidden || response.Header.Get("x-agentplane-egress") != diagnostics.Encode(diagnostics.Refusal{Source: diagnostics.Egress, Reason: "no-rule"}) {
-		t.Fatalf("CONNECT refusal = %q", head)
-	}
-	if _, err := reader.ReadByte(); err != io.EOF {
-		t.Fatalf("after refusal, ReadByte error = %v, want EOF", err)
-	}
-}
-
 func TestSidecarConnectHandshakeEndsWhenTheWorkloadHangsUp(t *testing.T) {
 	central := startTestCentralProxy(t)
 	address := startTestSidecar(t, central)
@@ -769,28 +752,77 @@ func TestSidecarConnectHandshakeEndsWhenTheWorkloadHangsUp(t *testing.T) {
 	}
 }
 
-func TestSidecarConnectHandshakeUsesConfiguredTimeout(t *testing.T) {
-	central := startTestCentralProxy(t)
-	c := testSidecarConfig(central.listener.Addr().String(), central.client)
-	c.Proxy.ConnectHandshakeTimeoutSeconds = 1
-	s, err := newSidecar(c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	head, conn, _ := connectThroughSidecar(t, serveTestSidecar(t, s), "stall.test")
-	defer conn.Close()
-	response, err := http.ReadResponse(bufio.NewReader(strings.NewReader(string(head))), &http.Request{Method: http.MethodConnect})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if response.StatusCode != http.StatusBadGateway || response.Header.Get(refusedHeader) != diagnostics.Encode(diagnostics.Refusal{Source: diagnostics.Sidecar, Reason: "proxy-unreachable"}) {
-		t.Fatalf("CONNECT response = %q", head)
-	}
-	central.nextRequest(t)
-	select {
-	case <-central.stallEnded:
-	case <-time.After(5 * time.Second):
-		t.Fatal("sidecar kept the hop open after the handshake expired")
+func TestSidecarConnectFailureClosesTheTunnel(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		host   string
+		status int
+		detail diagnostics.Refusal
+		stall  bool
+	}{
+		{"refused", "refused.test", http.StatusForbidden, diagnostics.Refusal{Source: diagnostics.Egress, Reason: "no-rule"}, false},
+		{"timeout", "stall.test", http.StatusBadGateway, diagnostics.Refusal{Source: diagnostics.Sidecar, Reason: "proxy-unreachable"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, protocol := range []string{"http", "postgres"} {
+				t.Run(protocol, func(t *testing.T) {
+					central := startTestCentralProxy(t)
+					c := testSidecarConfig(central.listener.Addr().String(), central.client)
+					c.Proxy.ConnectHandshakeTimeoutSeconds = 1
+					target := tc.host + ":443"
+					if protocol == "postgres" {
+						target = postgresAuthority
+					}
+					if tc.stall {
+						central.setStallTarget(target)
+					} else {
+						central.setRefuseTarget(target)
+					}
+
+					if protocol == "http" {
+						s, err := newSidecar(c)
+						if err != nil {
+							t.Fatal(err)
+						}
+						head, conn, reader := connectThroughSidecar(t, serveTestSidecar(t, s), tc.host)
+						defer conn.Close()
+						response, err := http.ReadResponse(bufio.NewReader(strings.NewReader(string(head))), &http.Request{Method: http.MethodConnect})
+						if err != nil {
+							t.Fatal(err)
+						}
+						if response.StatusCode != tc.status || response.Header.Get(refusedHeader) != diagnostics.Encode(tc.detail) {
+							t.Fatalf("CONNECT failure = %q", head)
+						}
+						if !tc.stall {
+							if _, err := reader.ReadByte(); err != io.EOF {
+								t.Fatalf("after refusal, ReadByte error = %v, want EOF", err)
+							}
+						}
+					} else {
+						_, address, _ := startTestPostgresRelay(t, c)
+						client := dialSidecar(t, address)
+						_, _ = io.WriteString(client, "postgres startup bytes")
+						var byteRead [1]byte
+						n, err := client.Read(byteRead[:])
+						var netErr net.Error
+						if n != 0 || err == nil || (errors.As(err, &netErr) && netErr.Timeout()) {
+							t.Fatalf("PostgreSQL relay read %d bytes, err = %v; want connection closed without a response", n, err)
+						}
+					}
+
+					if request := central.nextRequest(t); request.target != target {
+						t.Fatalf("central CONNECT target = %q, want %q", request.target, target)
+					}
+					if tc.stall {
+						select {
+						case <-central.stallEnded:
+						case <-time.After(5 * time.Second):
+							t.Fatal("sidecar kept the hop open after the configured timeout")
+						}
+					}
+				})
+			}
+		})
 	}
 }
 

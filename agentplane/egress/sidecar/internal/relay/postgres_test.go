@@ -11,13 +11,9 @@ import (
 	"time"
 )
 
-func startTestPostgresRelay(t *testing.T, central *testCentralProxy, configure func(*config)) (*sidecar, string, <-chan error) {
+func startTestPostgresRelay(t *testing.T, c config) (*sidecar, string, <-chan error) {
 	t.Helper()
-	c := testSidecarConfig(central.listener.Addr().String(), central.client)
 	c.PostgresListenAddress = "127.0.0.1:0"
-	if configure != nil {
-		configure(&c)
-	}
 	s, err := newSidecar(c)
 	if err != nil {
 		t.Fatalf("configure PostgreSQL relay: %v", err)
@@ -50,7 +46,7 @@ func startTestPostgresRelay(t *testing.T, central *testCentralProxy, configure f
 
 func TestPostgresRelayUsesFixedAuthenticatedRouteForEachConnection(t *testing.T) {
 	central := startTestCentralProxy(t)
-	_, address, _ := startTestPostgresRelay(t, central, nil)
+	_, address, _ := startTestPostgresRelay(t, testSidecarConfig(central.listener.Addr().String(), central.client))
 
 	startup := make([]byte, 8)
 	binary.BigEndian.PutUint32(startup[:4], uint32(len(startup)))
@@ -86,14 +82,8 @@ func TestPostgresRelayUsesFixedAuthenticatedRouteForEachConnection(t *testing.T)
 
 func relayPostgresPacket(t *testing.T, address string, packet []byte) {
 	t.Helper()
-	client, err := net.DialTimeout("tcp", address, 5*time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
+	client := dialSidecar(t, address)
 	defer client.Close()
-	if err := client.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := client.Write(packet); err != nil {
 		t.Fatal(err)
 	}
@@ -106,59 +96,11 @@ func relayPostgresPacket(t *testing.T, address string, packet []byte) {
 	}
 }
 
-func TestPostgresRelayFailsClosedWhenCentralRefuses(t *testing.T) {
-	central := startTestCentralProxy(t)
-	central.setRefuseTarget(postgresAuthority)
-	_, address, _ := startTestPostgresRelay(t, central, nil)
-	client, err := net.DialTimeout("tcp", address, 5*time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer client.Close()
-	_ = client.SetDeadline(time.Now().Add(5 * time.Second))
-	_, _ = client.Write([]byte("postgres startup bytes"))
-	if _, err := client.Read(make([]byte, 1)); err == nil {
-		t.Fatal("relay sent PostgreSQL bytes after the central proxy refused CONNECT")
-	}
-	request := central.nextRequest(t)
-	if request.target != postgresAuthority {
-		t.Fatalf("central refusal target = %q", request.target)
-	}
-}
-
-func TestPostgresRelayBoundsCentralConnectHandshake(t *testing.T) {
-	central := startTestCentralProxy(t)
-	central.setStallTarget(postgresAuthority)
-	_, address, _ := startTestPostgresRelay(t, central, func(c *config) {
-		c.Proxy.ConnectHandshakeTimeoutSeconds = 1
-	})
-	client, err := net.DialTimeout("tcp", address, 5*time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer client.Close()
-	_ = client.SetDeadline(time.Now().Add(5 * time.Second))
-	_, _ = client.Write([]byte("postgres startup bytes"))
-	central.nextRequest(t)
-	if _, err := client.Read(make([]byte, 1)); err == nil {
-		t.Fatal("client connection stayed open after the CONNECT handshake timed out")
-	}
-	select {
-	case <-central.stallEnded:
-	case <-time.After(5 * time.Second):
-		t.Fatal("sidecar kept the central hop open after the configured timeout")
-	}
-}
-
 func TestPostgresRelayShutdownClosesAndDrainsActiveConnections(t *testing.T) {
 	central := startTestCentralProxy(t)
-	s, address, done := startTestPostgresRelay(t, central, nil)
-	client, err := net.DialTimeout("tcp", address, 5*time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s, address, done := startTestPostgresRelay(t, testSidecarConfig(central.listener.Addr().String(), central.client))
+	client := dialSidecar(t, address)
 	defer client.Close()
-	_ = client.SetDeadline(time.Now().Add(5 * time.Second))
 	if _, err := client.Write([]byte("startup")); err != nil {
 		t.Fatal(err)
 	}
