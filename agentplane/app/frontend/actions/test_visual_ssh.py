@@ -29,7 +29,12 @@ class TestActionPresentations(ActionPresentationCases):
         ActionExample(
             "ssh",
             "exec",
-            {"host": "archive.example.com", "user": "backup", "command": "ls -lh /srv/backups", "timeout_seconds": 30},
+            {
+                "host": "archive.example.com",
+                "user": "backup",
+                "command": "cd /srv/backups && ls -lh | tail -5 && df -h /srv | tail -1",
+                "timeout_seconds": 30,
+            },
             {
                 "host": "archive.example.com",
                 "user": "backup",
@@ -40,6 +45,11 @@ class TestActionPresentations(ActionPresentationCases):
                 "stderr_truncated": False,
             },
             "daily.tar.zst",
+            live_preview=(
+                "shell-command-preview",
+                {"shellText": "cd /srv/backups\nls -lh | tail -5\ndf -h /srv | tail -1\n", "changed": True},
+                "ls -lh | tail -5",
+            ),
         ),
     )
 

@@ -83,9 +83,19 @@ class TestActionPresentations(ActionPresentationCases):
         ActionExample(
             "kubernetes_admin",
             "pods_exec",
-            {"name": "web-0", "namespace": "apps", "container": "main", "command": ["printf", "%s", "hello world"]},
+            {
+                "name": "web-0",
+                "namespace": "apps",
+                "container": "main",
+                "command": ["sh", "-c", "cd /var/log && printf %s hello world"],
+            },
             "hello world",
             "hello world",
+            live_preview=(
+                "shell-command-preview",
+                {"program": "sh -c", "shellText": "cd /var/log\nprintf %s hello world\n", "changed": True},
+                "printf %s hello world",
+            ),
         ),
         ActionExample(
             "kubernetes_admin",

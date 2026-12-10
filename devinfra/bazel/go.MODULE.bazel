@@ -550,6 +550,7 @@ go_deps.module(
 use_repo(
     go_deps,
     "cc_mvdan_garble",
+    "cc_mvdan_sh_v3",
     "co_honnef_go_tools",
     "com_github_anthropics_anthropic_sdk_go_v2",
     "com_github_aymanbagabas_go_osc52_v2",

@@ -413,6 +413,7 @@ ts_library(
         ":entry",
         ":presentation",
         ":result_entry",
+        ":shell_command_preview",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
@@ -438,6 +439,17 @@ agentplane_vitest_test(
         "//agentplane/action_service/api/contracts:action_service_pb",
         "//agentplane/app/frontend/actions:call_tool_result",
         "//agentplane/app/frontend/actions/testing:harness",
+    ],
+)
+
+ts_library(
+    name = "shell_command_preview",
+    srcs = ["shell_command_preview.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@tanstack/react-query",
+        "//agentplane/app/frontend/actions:action_client",
+        "//agentplane/app/frontend/ui:shell_command_view",
     ],
 )
 
@@ -474,6 +486,7 @@ ts_library(
         ":entry",
         ":presentation",
         ":result_entry",
+        ":shell_command_preview",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",

@@ -66,6 +66,14 @@ service OperatorActionService {
     option (google.api.http) = {get: "/v1/operator/action-requests/{request_id}/github-push-files-preview"};
   }
 
+  // The command a recorded exec Action runs, redrawn one statement per line. A Kubernetes pod
+  // exec saves an argv array and an SSH exec saves the string a login shell receives; a preview
+  // shows the shell either way. Nothing is fetched: it is layout over the saved arguments, so a
+  // command that does not parse has no preview and the caller shows what was recorded.
+  rpc GetShellCommandPreview(GetShellCommandPreviewRequest) returns (GetShellCommandPreviewResponse) {
+    option (google.api.http) = {get: "/v1/operator/action-requests/{request_id}/shell-command-preview"};
+  }
+
   // Live names of nodes or a workspace named by a supported recorded Tana request.
   // An unavailable node or backend is omitted. The receipt's arguments remain authoritative.
   rpc GetTanaNodeSummaries(GetTanaNodeSummariesRequest) returns (GetTanaNodeSummariesResponse) {
@@ -198,6 +206,29 @@ message GetGitHubPushFilesPreviewResponse {
 message GitHubPushFileBaseline {
   string path = 1;
   string content = 2;
+}
+
+message GetShellCommandPreviewRequest {
+  // UUID.
+  string request_id = 1;
+}
+
+message GetShellCommandPreviewResponse {
+  // Absent when the saved arguments carry no command for this Action shape, are too large to
+  // parse, or do not parse as shell.
+  ShellCommandPreview preview = 1;
+}
+
+message ShellCommandPreview {
+  // The interpreter that receives shell_text as its -c argument, such as "bash -lc". Absent when
+  // the saved command is shell text in its own right, as an SSH exec saves it.
+  optional string program = 1;
+  // The command with one statement per line. It is equivalent to the saved command, not equal to
+  // it: quoting and spacing may differ.
+  string shell_text = 2;
+  // Whether the redraw moved any bytes, so a view can say the command was laid out for
+  // reading rather than shown exactly as recorded.
+  bool changed = 3;
 }
 
 message GetTanaNodeSummariesRequest {

@@ -141,6 +141,10 @@ require (
 	github.com/vishvananda/netlink v1.3.1
 )
 
+// Direct dependencies for agentplane/action_service/internal/shellpreview, which redraws an
+// Action's recorded shell command for the operator.
+require mvdan.cc/sh/v3 v3.14.1
+
 // Indirect dependencies (merged from genkit and worthy go.mods)
 require (
 	github.com/Azure/go-ansiterm v0.0.0-20261006220739-8c912ac31dd4 // indirect

@@ -3,7 +3,7 @@ import { act, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import producerFixture from "../../../../../../ssh_mcp_server/exec_payload_fixture.json";
-import { mount } from "../../testing/harness";
+import { answerApi, mount } from "../../testing/harness";
 import { renderPreview } from "../entry";
 import { renderResultPreview } from "../result_entry";
 import { execArgumentsPreview, execCollapsedPreview, execResultPreview } from "./exec";
@@ -142,5 +142,33 @@ describe("ssh exec result", () => {
   it("takes no value shaped otherwise", () => {
     expect(renderResultPreview(execResultPreview, { ...VALUE, test_extra: true })).toBeUndefined();
     expect(renderResultPreview(execResultPreview, { ...VALUE, exit_code: "test-not-a-number" })).toBeUndefined();
+  });
+});
+/** The command block as its lines read, with the trailing newline of a script kept as a last line. */
+function shownCommand(view: HTMLElement): string[] {
+  return [...view.querySelectorAll(".ui-code-block .cm-line")].map((line) => line.textContent ?? "");
+}
+
+describe("ssh exec command layout", () => {
+  const oneLine = { ...ARGUMENTS, command: "set +e; uptime; dmesg | tail -3" };
+
+  it("lays the saved one-liner out and says the recorded command is what runs", async () => {
+    answerApi(({ path }) =>
+      path.endsWith("/request-1/shell-command-preview")
+        ? { preview: { shellText: "set +e\nuptime\ndmesg | tail -3\n", changed: true } }
+        : undefined
+    );
+    const container = await drawn(renderPreview(execArgumentsPreview, oneLine, "request-1"));
+    await vi.waitFor(() => expect(shownCommand(container)).toEqual(["set +e", "uptime", "dmesg | tail -3", ""]));
+    expect(container.textContent).toContain("laid out for reading, the command runs as recorded");
+    expect(container.textContent).not.toContain("runs as sh -c");
+  });
+
+  it("shows the command exactly as saved when the service has no layout for it", async () => {
+    answerApi(() => undefined);
+    const container = await drawn(renderPreview(execArgumentsPreview, oneLine, "request-1"));
+    await vi.waitFor(() => expect(shownCommand(container).length).toBeGreaterThan(0));
+    expect(shownCommand(container)).toEqual(["set +e; uptime; dmesg | tail -3"]);
+    expect(container.textContent).not.toContain("laid out for reading");
   });
 });

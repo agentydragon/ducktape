@@ -142,7 +142,7 @@ export function actionReceipt(
 export function actionIntegrationSummaryRoute(current: () => Record<string, JsonValue> | null): Route {
   return [
     "GET",
-    /^\/upstream\/actions\/v1\/operator\/action-requests\/[^/]+\/(gmail-thread-summaries|gmail-resource-summaries|github-label-summaries|github-push-files-preview|tana-node-summaries|google-calendar-event-preview|grocy-reference-summaries)$/,
+    /^\/upstream\/actions\/v1\/operator\/action-requests\/[^/]+\/(gmail-thread-summaries|gmail-resource-summaries|github-label-summaries|github-push-files-preview|shell-command-preview|tana-node-summaries|google-calendar-event-preview|grocy-reference-summaries)$/,
     (match) => current()?.[match[1]!],
   ];
 }
