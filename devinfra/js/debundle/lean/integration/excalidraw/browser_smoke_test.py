@@ -717,6 +717,8 @@ def build_operations_split(
             "typeof-require-undefined",
             "--host-promise",
             "typeof-undefined:DO_NOT_EXPORT_CRC",
+            "--host-promise",
+            "typeof-undefined:Buffer",
             "--spec-config",
             config,
             "--modules-root",

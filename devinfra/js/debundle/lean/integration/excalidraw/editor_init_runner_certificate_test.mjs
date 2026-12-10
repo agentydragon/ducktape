@@ -67,6 +67,7 @@ import_order:
     "window-startup",
     "typeof-require-undefined",
     "typeof-undefined:DO_NOT_EXPORT_CRC",
+    "typeof-undefined:Buffer",
   ];
   const certifiedOutput = path.join(certificateFixture, "certified");
   const certified = certify(certifiedOutput, pagePromises);
@@ -74,6 +75,7 @@ import_order:
   const verdict = JSON.parse(certified.stdout);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.equal(verdict.certificateStartup.candidateReplayMatched, true);
+  assert.ok(verdict.hostPromises.some(({ id }) => id === "typeof-undefined:Buffer"));
   assert.deepEqual(
     verdict.moves.map((move) => move.units),
     [[0]]
