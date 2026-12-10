@@ -149,6 +149,7 @@ _OPERATIONS_HOST_PROMISES = [
     "typeof-require-undefined",
     "typeof-undefined:DO_NOT_EXPORT_CRC",
     "typeof-undefined:Buffer",
+    "window-property-undefined:EXCALIDRAW_EXPORT_SOURCE",
 ]
 
 _OPERATIONS_MODULES = glob(["spec/modules/**/*.yaml"])
