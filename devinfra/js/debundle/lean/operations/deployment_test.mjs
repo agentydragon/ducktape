@@ -6,6 +6,7 @@ import { test } from "node:test";
 
 const entry = `
   const marker = [1];
+  if (!self || !window || self !== window || window !== globalThis) throw 10;
   if (navigator.userAgent === "Agent A") {
     if (navigator.platform !== "Platform A") throw 1;
     if (location.origin !== "https://a.example") throw 2;
