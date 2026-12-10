@@ -90,7 +90,8 @@ import_order:
     - packages/excalidraw/element/showselectedshapeactions
     - packages/excalidraw/element/elementlink
     - packages/excalidraw/workers
-    - packages/excalidraw/subset/subset-main
+    # Keep subset-main in the editor body. Its caches initialize after the
+    # Worker feature probe, and its private loaders write those live cells.
     - packages/excalidraw/fonts/cascadia/index
     - packages/excalidraw/fonts/comicshanns/index
     - packages/excalidraw/fonts/excalifont/index
@@ -535,7 +536,6 @@ chunk_imports:
     - module: packages/excalidraw/element/showselectedshapeactions
     - module: packages/excalidraw/element/elementlink
     - module: packages/excalidraw/workers
-    - module: packages/excalidraw/subset/subset-main
     - module: packages/excalidraw/fonts/cascadia/index
     - module: packages/excalidraw/fonts/comicshanns/index
     - module: packages/excalidraw/fonts/excalifont/index
