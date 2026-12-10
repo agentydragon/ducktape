@@ -225,6 +225,10 @@ def ecmascript := HostPromise.observations "ecmascript" HostPremises.ecmascript
 
 def windowStartup := HostPromise.observations "window-startup" HostPremises.windowStartup
 
+/-- An effect-free `typeof` observation of the named ambient binding. -/
+def typeofUndefined (binding : String) : HostPromise :=
+  .observations s!"typeof-undefined:{binding}" { typeofBindings := [(binding, .undefined)] }
+
 /-- An effect-free ambient `typeof require` observation, as in an ES module
 deployment without a loader-provided `require` binding. -/
 def typeofRequireUndefined :=
@@ -237,12 +241,17 @@ def catalog : List HostPromise :=
 
 def ofId (name : String) : Except String HostPromise :=
   let keyPrefix := "object-prototype-own-absent:"
+  let typeofPrefix := "typeof-undefined:"
   if name.startsWith keyPrefix then
     pure (.objectPrototypeOwnAbsent (name.drop keyPrefix.length).toString)
+  else if name.startsWith typeofPrefix then do
+    let binding := (name.drop typeofPrefix.length).toString
+    if binding.isEmpty then throw s!"host promise `{name}` requires an ambient binding name"
+    pure (typeofUndefined binding)
   else
     match catalog.find? (·.id == name) with
     | some p => pure p
-    | none => throw s!"unknown host promise `{name}` (known: {", ".intercalate (catalog.map (·.id))}, {keyPrefix}<key>)"
+    | none => throw s!"unknown host promise `{name}` (known: {", ".intercalate (catalog.map (·.id))}, {keyPrefix}<key>, {typeofPrefix}<name>)"
 
 end HostPromise
 

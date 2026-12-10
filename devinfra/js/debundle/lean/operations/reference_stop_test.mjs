@@ -154,3 +154,22 @@ test("the optional require premise supplies only the ambient typeof observation"
     ["typeof-require-undefined"]
   );
 });
+
+test("named typeof promises supply observations for each selected binding", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      if (typeof deploymentFlag !== "undefined") throw 0;
+      if (typeof loaderHook !== "undefined") throw 1;
+      export { marker };`,
+  };
+  const first = ["--host-promise", "typeof-undefined:deploymentFlag"];
+  const second = ["--host-promise", "typeof-undefined:loaderHook"];
+  assert.match(split(files, [0]).reference.reason, /typeof deploymentFlag/);
+  assert.match(split(files, [0], ["--placement-only", ...first]).reference.reason, /typeof loaderHook/);
+  const promised = split(files, [0], [...first, ...second]);
+  assert.equal(promised.reference.end, "normal", JSON.stringify(promised.reference));
+  assert.deepEqual(
+    promised.hostPromises.map(({ id }) => id),
+    ["typeof-undefined:deploymentFlag", "typeof-undefined:loaderHook"]
+  );
+});
