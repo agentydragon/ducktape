@@ -5,7 +5,7 @@ public import EditorInit.ReactRoot
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Bind
 public import EditorInit.Dom
 public import EditorInit.HostErrors
-public import EditorInit.Listeners
+public import EsmSplit.CoreJS.Runtime.Web.EventTarget
 public import EsmSplit.CoreJS.Runtime.ECMAScript.PrimitiveCalls
 public import EditorInit.Text
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Apply
@@ -31,6 +31,21 @@ public section
 open CoreJS CoreJS.NativePrimitiveCalls
 
 namespace EditorInit
+
+/-- Argument shape recorded by the browser wrapper without reading option properties. -/
+structure ListenerArguments where
+  listenerKind : String
+  option : Lean.Json
+  deriving Lean.ToJson
+
+structure PageEvents extends EventTarget.State where
+  arguments : Array ListenerArguments := #[]
+
+def eventTargetKind : String → Option EventTarget.TargetKind
+  | "window" => some .window
+  | "document" => some .document
+  | "root" => some .other
+  | _ => none
 
 structure RegexRead where
   receiver : WVal
@@ -60,7 +75,7 @@ inductive Continuation where
   | apply (pending : ApplyArrayLike.Pending)
   | forward
   | proxyType (target handler : WVal)
-  | eventOptions (read : OptionsRead)
+  | eventOptions (read : EventTarget.OptionsRead)
   | mutationObserver (pending : MutationObserver.Pending)
   | hasOwn (key : String)
   | objectAssign (pending : ObjectAssign.Pending)
@@ -70,7 +85,7 @@ inductive Continuation where
 structure PageState where
   /-- Ordered calls shared with the browser recorder at synchronous module return. -/
   calls : Array String := #[]
-  events : Events := {}
+  events : PageEvents := {}
   dom : Dom.State := {}
   reactRoot : ReactRoot.State := {}
   memory : TypedArrays.Memory := { littleEndian := true }
@@ -122,18 +137,19 @@ def startPromise (msg : Told) (s : PageState) : Option (Request × PageState) :=
   let .host fn receiver args construct := msg | none
   return promiseStep s (← PromiseSetup.start fn receiver args construct s.promises)
 
-def eventRequest (s : PageState) (result : EventStep × Events) : Request × PageState :=
-  let s := {s with events := result.2}
+def eventRequest (s : PageState) (result : EventTarget.EventStep × EventTarget.State) : Request × PageState :=
+  let s := {s with events := {s.events with toState := result.2}}
   match result.1 with
   | .finish request => (request, s)
   | .read r => (.get r.options (propertyName r.member), {s with pending := .eventOptions r :: s.pending})
 
 def addListener (s : PageState) (receiver : WVal) (args : List WVal) (kind : String)
     (option : Lean.Json) : Request × PageState :=
-  let (step, events) := listenerCall (BoundFunctions.identities s.boundFunctions) false receiver args s.events
-  let events := if events.calls.size == s.events.calls.size then events
-    else {events with arguments := events.arguments.push ⟨kind, option⟩}
-  eventRequest s (step, events)
+  let (step, listeners) := EventTarget.listenerCall eventTargetKind (BoundFunctions.identities s.boundFunctions)
+    false receiver args s.events.toState
+  let s := if listeners.calls.size == s.events.calls.size then s
+    else {s with events := {s.events with arguments := s.events.arguments.push ⟨kind, option⟩}}
+  eventRequest s (step, listeners)
 
 def regexFlags (read : RegexRead) (s : PageState) : List Char → Request × PageState
   | flag :: rest =>
@@ -300,7 +316,8 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       (.prim .valueTypeof [args.getD 1 (.prim .undef)], {s with calls := s.calls.push "addEventListener", pending := .listenerKind self args :: s.pending})
     | .host "EventTarget.prototype.removeEventListener" self args false =>
       eventRequest {s with calls := s.calls.push "removeEventListener"}
-        (listenerCall (BoundFunctions.identities s.boundFunctions) true self args s.events)
+        (EventTarget.listenerCall eventTargetKind (BoundFunctions.identities s.boundFunctions)
+          true self args s.events.toState)
     | .host "Proxy" _ [target@(.handle _), handler@(.handle _)] true =>
       (.prim .valueTypeof [target], {s with pending := .proxyType target handler :: s.pending})
     | .host Object.assignHandle _ args false =>
@@ -432,7 +449,7 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
         continueWith .apply {s with pending := rest} (ApplyArrayLike.resume pending (.value v))
       | .mutationObserver p :: rest =>
         mutationObserverStep {s with pending := rest} (MutationObserver.resume p v s.mutationObservers)
-      | .eventOptions r :: rest => eventRequest {s with pending := rest} (r.resume v s.events)
+      | .eventOptions r :: rest => eventRequest {s with pending := rest} (r.resume v s.events.toState)
       | .objectAssign pending :: rest =>
         continueWith .objectAssign {s with pending := rest} (ObjectAssign.resume pending (.value v))
       | .objectNewTargetPrototype :: rest =>

@@ -60,6 +60,13 @@ declares which facts its deployment satisfies. An unselected or unobserved API
 must remain unanswered; the browser name catalog alone is not evidence of its
 availability.
 
+The [DOM EventTarget capability](../EsmSplit/CoreJS/Runtime/Web/EventTarget.lean) implements
+synchronous listener registration, removal and options-dictionary reads. Each
+page identifies the receivers it exposes and their DOM roles for the default
+passive calculation. [Capability tests](../model/EventTargetTest.lean) check the
+dictionary read order, duplicate and capture handling, and the option values a
+page may supply.
+
 ## Deployment-level evidence
 
 The [initializer call rule](../EsmSplit/CoreJS/InitializerCallBody.lean)
