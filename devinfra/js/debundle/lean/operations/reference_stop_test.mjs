@@ -98,6 +98,29 @@ test("the reference world runs apply with nested host calls and typed arrays", (
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("the reference world runs Object.assign with nested copies and setters", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      let writes = 0;
+      const target = { set first(value) { writes = value; } };
+      const source = {
+        get first() { return Object.assign({}, { value: 42 }).value; },
+        get second() { return writes + 1; },
+      };
+      Object.defineProperty(source, "hidden", { value: true });
+      if (Object.assign(target, null, source) !== target) throw 0;
+      if (writes !== 42 || target.second !== 43 || "hidden" in target) throw 1;
+      let caught = false;
+      try { Object.assign(target, { get broken() { throw 2; } }); }
+      catch (error) { caught = error === 2; }
+      if (!caught || Object.assign({}, { value: 3 }).value !== 3) throw 3;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("a host binding other than an intrinsic is declined", () => {
   const verdict = split(
     {

@@ -4,6 +4,7 @@ public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Apply
 public import EsmSplit.CoreJS.Runtime.ECMAScript.NativeCalls
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign
 public import EsmSplit.CoreJS.Runtime.ECMAScript.PrimitiveCalls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Operations
 public import Lean.Data.Json
@@ -26,12 +27,13 @@ private inductive ReferencePending where
   | forward
   | typedArrayCopy
   | apply (pending : ApplyArrayLike.Pending)
+  | assign (pending : ObjectAssign.Pending)
 
 private structure ReferenceState where
   memory : TypedArrays.Memory := { littleEndian := true }
   pending : List ReferencePending := []
 
-/-- Keep an outer apply step pending while a getter or target makes nested host requests. -/
+/-- Keep an outer step pending while a getter or target makes nested host requests. -/
 private def referenceRequest (state : ReferenceState) (request : Request)
     (pending : ReferencePending := .forward) : Request × ReferenceState :=
   match request with
@@ -45,22 +47,26 @@ private def referenceTypedArray (state : ReferenceState) (request : Request)
   | .numericArray _ => referenceRequest state request .typedArrayCopy
   | _ => referenceRequest state request
 
-private def referenceApply (state : ReferenceState) (next : ApplyArrayLike.Next) :
+private def referenceContinue (state : ReferenceState) (wrap : α → ReferencePending)
+    (next : Request × Option α) :
     Request × ReferenceState :=
   match next with
-  | (request, some pending) => referenceRequest state request (.apply pending)
+  | (request, some pending) => referenceRequest state request (wrap pending)
   | (request, none) => (request, state)
 
 private def fromCharCodeIdentity : String := "%String.fromCharCode%"
 
 private def referenceCallable (name : String) : Bool :=
-  name == fromCharCodeIdentity || name == Function.prototypeApplyHandle ||
+  name == fromCharCodeIdentity || name == Function.prototypeApplyHandle || name == Object.assignHandle ||
     (NativeCalls.request? name (.prim .undef) []).isSome
 
 private def referenceResponse (state : ReferenceState) (reply : Told)
     (forwarded : Request) : Request × ReferenceState :=
   match state.pending with
-  | .apply pending :: rest => referenceApply { state with pending := rest } (ApplyArrayLike.resume pending reply)
+  | .apply pending :: rest =>
+    referenceContinue { state with pending := rest } .apply (ApplyArrayLike.resume pending reply)
+  | .assign pending :: rest =>
+    referenceContinue { state with pending := rest } .assign (ObjectAssign.resume pending reply)
   | .typedArrayCopy :: rest =>
     (forwarded, { state with pending := rest, memory := { state.memory with pendingCopy := none } })
   | .forward :: rest => (forwarded, { state with pending := rest })
@@ -70,14 +76,19 @@ private def referenceTalk (message : Told) (state : ReferenceState) : Request ×
   match message with
   | .value value => referenceResponse state message (.done value)
   | .threw value => referenceResponse state message (.throw value)
+  | .keys _ => referenceResponse state message (.unknown "unexpected own-key snapshot")
   | .numbers _ =>
     match state.pending, TypedArrays.talk message state.memory with
     | .typedArrayCopy :: rest, some (request, memory) =>
       referenceTypedArray { state with pending := rest } request memory
     | _, _ => (.unknown "unexpected typed-array snapshot", state)
   | .host Function.prototypeApplyHandle target args false =>
-    referenceApply state (ApplyArrayLike.start referenceCallable target
+    referenceContinue state .apply (ApplyArrayLike.start referenceCallable target
       (args.headD (.prim .undef)) (args[1]?.getD (.prim .undef)))
+  | .host Object.assignHandle _ args false =>
+    match ObjectAssign.start args with
+    | some next => referenceContinue state .assign next
+    | none => (.unknown "Object.assign needs a modeled target object", state)
   | .host fn receiver args false =>
     referenceRequest state ((NativeCalls.request? fn receiver args).getD (.unknown s!"host function {fn}"))
   | .host fn _ _ true =>
