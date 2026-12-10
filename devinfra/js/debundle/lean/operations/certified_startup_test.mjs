@@ -77,6 +77,17 @@ test("a literal record can move ahead of a closure that captures it", () => {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("a closure can move ahead of a record with minified booleans", () => {
+  const source = `
+    var mask = { north: !0, label: "mask", south: !1 };
+    var read = () => 7;
+    export const result = [mask.north && !mask.south, read()];
+  `;
+  const verdict = run(source, { units: [1], status: 0 });
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 const heading = "var heading = [0, -1];";
 const readHeading = "var readHeading = () => heading[1];";
 
@@ -105,10 +116,10 @@ test("an array that reads the crossed binding cannot use the literal initializer
   assert.notEqual(verdict.guarantee, "all-outcomes");
 });
 
-test("a record field that calls the host cannot use the literal initializer proof", () => {
+test("a negated host call in a record cannot use the literal initializer proof", () => {
   const source = `
     var code = () => codes.A;
-    var codes = { A: "KeyA", B: makeCode() };
+    var codes = { A: "KeyA", B: !makeCode() };
     export const result = code();
   `;
   const verdict = run(source, { units: [1], status: 1 });
