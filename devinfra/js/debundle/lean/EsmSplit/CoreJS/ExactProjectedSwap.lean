@@ -376,9 +376,10 @@ private theorem LiteralElements.evalArray {w : World} {es}
       rfl
     · have completes : ¬ fuel + 1 ≤ needAll es := insufficient
       obtain ⟨a, t, allocated, sizedT, _⟩ := total_alloc (arrayObject vs) s sized
-      rw [if_neg completes]
+      simp only [completes, ite_false]
       refine ⟨.obj a, t, ?_, sizedT⟩
-      rw [evalExpr, evaluated, if_neg insufficient, pure_bind, M.bind_apply, allocated]
+      simp only [evalExpr, evaluated, insufficient, ite_false]
+      rw [pure_bind, M.bind_apply, allocated]
       rfl
 
 private theorem uniformAlloc {ready : State World.probe} {id : Nat} {kind : DeclKind}

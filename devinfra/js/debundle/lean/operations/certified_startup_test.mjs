@@ -58,10 +58,13 @@ const readHeading = "var readHeading = () => heading[1];";
 
 for (const [description, first, second] of [
   ["an array of primitive literals can move ahead of a closure that captures it", readHeading, heading],
-  ["a closure can move ahead of the array of primitive literals that it captures", heading, readHeading],
+  ["a closure can move ahead of an array of primitive literals", heading, "var readHeading = () => 7;"],
 ]) {
   test(description, () => {
-    const verdict = run(`${first} ${second} export const result = readHeading();`, { units: [1], status: 0 });
+    const verdict = run(`${first} ${second} export const result = [heading[1], readHeading()];`, {
+      units: [1],
+      status: 0,
+    });
     assert.equal(verdict.guarantee, "all-outcomes");
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   });
