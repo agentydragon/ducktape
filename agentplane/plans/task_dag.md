@@ -2452,6 +2452,14 @@ either a cold, never-booted guest or a completed checkpoint. Cover the scheduler
 race, lost acknowledgments, startup and bootstrap races, prior unsealed incarnations, crash and
 reconnect, queued but unsent commands, and deletion of a genuinely unused Sandbox.
 
+The operator also asks for clean deletion of a Sandbox that never schedules and cannot schedule
+(2026-12-10). In staging, `public-coder-ducktape-ssd-6` remained Pending with no node: its SSD
+claims selected one node but the bound volumes' affinity required another, so its Runtime never
+started in that Pod. This is a motivating scheduling failure, not evidence that deletion was
+attempted or wedged. Include a deterministic never-scheduled Pod deletion case: deletion must
+finish without waiting for that Runtime to start, while fencing a concurrent scheduler bind and
+applying the evidence and data-preservation rules above to any prior incarnation or admitted work.
+
 **Deleting a Sandbox whose Runtime cannot return to seal** (e.g. a VM whose node-local state
 volume's node is gone) waits forever: [deletion](../environments/SPEC.md#deletion) seals a
 recorded, unsealed incarnation first. Removing the CR finalizer by hand was the only escape before
