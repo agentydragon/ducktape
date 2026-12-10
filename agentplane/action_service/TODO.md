@@ -85,3 +85,25 @@ and operator access distinct; they are not interchangeable authorization facts. 
 retain policy decisions and operator-linked MCP execution; Notifications would retain
 subscriptions, matching and inbox delivery. This is a possibility to evaluate, not a committed
 extraction.
+
+## Expose Actions as MCP tasks only once every harness supports the extension
+
+Added 2026-12-10 after closing PR #9673, which implements `start_action_task` and `tasks/get`
+and passed CI; the implementation stays available there.
+
+The benefit would be one protocol: MCP tasks carrying our async work in place of the separate
+Action request, receipt and event surfaces. That holds only if every harness we target implements
+the tasks extension, and they do not. Codex CLI has no MCP tasks support, and the pinned captures
+to re-check are Codex app-server 0.157.0 and Claude Code 2.1.252
+([driver tools](../docs/driver_tools.md)). In 2.1.252 the active v2 `tools/call` path does not wire
+the task and input-request scaffolding, so driver-hosted MCP task semantics must stay unsupported.
+Claude CLI additionally sits behind an Anthropic account feature flag the operator's account lacks,
+which is account-specific and not evidence about the CLI itself; both readings are recorded in
+PR #9673's comments.
+
+Adopting tasks now keeps two representations of one execution alive, the tasks tools and the
+ordinary Action surface, for as long as any targeted harness lacks task support, which is the cost
+without the saving. Revisit when each harness we intend to support implements MCP tasks end to end
+in its pinned version, checking pinned binaries rather than release notes, and re-run the comparison
+the plan asks for
+([`HARNESS_MCP_TASKS_EVAL`](../plans/task_freezer.md#harness_mcp_tasks_eval--compare-with-action-receipts)).
