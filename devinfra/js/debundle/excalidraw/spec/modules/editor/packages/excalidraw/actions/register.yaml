@@ -9,3 +9,7 @@ source_matches:
       var register = action => (actions = actions.concat(action), action);
     bindings:
       - register
+
+# Initialize the text-container types before the action registry.
+imports:
+  - module: packages/excalidraw/element/textelement
