@@ -49,3 +49,13 @@ source_matches:
   - match: |
       var headingIsHorizontal = a=>compareHeading(a,HEADING_RIGHT)||compareHeading(a,HEADING_LEFT);
     bindings: [headingIsHorizontal]
+
+# Preserve the renderer's paths cache construction before the heading arrays.
+imports:
+  - module: packages/excalidraw/renderer/renderelement
+  - module: packages/excalidraw/element/utils
+  - module: packages/math/angle
+  - module: packages/math/vector
+  - module: packages/math/point
+  - module: packages/math/triangle
+  - module: packages/excalidraw/element/bounds
