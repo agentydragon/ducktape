@@ -97,6 +97,72 @@ for (const [name, setup, init] of cases) {
   });
 }
 
+test("public-field installation must precede an observable record initializer", () => {
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "public-field-order-"));
+  const entry = path.join(dir, "entry.mjs");
+  const reordered = path.join(dir, "reordered.mjs");
+  const host = path.join(dir, "host.mjs");
+
+  // Esbuild's public-field helper performs the presence test before writing.
+  // A proxy in the constructor's prototype chain can observe it.
+  const prefix = [
+    `function publicField(target, key, value) {
+      if (key in target) {
+        Object.defineProperty(target, key, { enumerable: true, configurable: true, writable: true, value });
+      } else {
+        target[key] = value;
+      }
+      return value;
+    }`,
+    "class Fonts {}",
+    "globalThis.readCodes = () => codes;",
+  ];
+  const install = 'publicField(Fonts, "_initialized", false);';
+  const record = 'var codes = { A: "KeyA" };';
+  writeFileSync(entry, [...prefix, install, record].join("\n"));
+  writeFileSync(reordered, [...prefix, record, install].join("\n"));
+  writeFileSync(
+    host,
+    `Object.setPrototypeOf(Function.prototype, new Proxy(Object.prototype, {
+      has(target, key) {
+        if (key !== "_initialized") return Reflect.has(target, key);
+        console.log(globalThis.readCodes()?.A ?? "unset");
+        throw new RangeError("static field probe");
+      },
+    }));`
+  );
+
+  function split(name, units, status) {
+    const log = path.join(dir, name + ".json");
+    const out = path.join(dir, name);
+    writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
+    const run = spawnSync(
+      process.env.OPERATIONS,
+      ["--placement-only", "--host-promise", "ecmascript", entry, log, out],
+      {
+        encoding: "utf8",
+      }
+    );
+    assert.ifError(run.error);
+    assert.equal(run.status, status, run.stdout + run.stderr);
+    return { out, verdict: JSON.parse(run.stdout) };
+  }
+
+  const before = { output: "unset\n", error: "RangeError" };
+  assert.deepEqual(observeModule(entry, host), before);
+  assert.deepEqual(observeModule(reordered, host), { output: "KeyA\n", error: "RangeError" });
+
+  // Moving the declarations together keeps the actual field installation
+  // and the record initializer in source order.
+  const ordered = split("ordered", [0, 1, 2, 3, 4], 0);
+  assert.equal(ordered.verdict.guarantee, "all-outcomes");
+  assert.deepEqual(observeModule(path.join(ordered.out, "entry.mjs"), host), before);
+
+  const early = split("early", [0, 1, 2, 4], 1);
+  assert.match(early.verdict.refusal.scheduleFailure.exactExchange, /cannot exchange units 3 and 4/);
+  assert.equal(existsSync(early.out), false);
+});
+
 test("each fresh enum key can encounter its own inherited descriptor", () => {
   const init = 'var Kind = (e => (e.first = "own", e.second = "hook", e))(Kind || {});';
   const result = checkReordering({
