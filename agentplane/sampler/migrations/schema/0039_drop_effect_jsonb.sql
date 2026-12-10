@@ -28,6 +28,31 @@ LANGUAGE SQL STABLE AS $$
 $$;
 -- +goose StatementEnd
 
+-- The journal trigger for legacy appenders still protects recovery projections.
+-- Point it at the typed kind before removing the old request.
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION sampler_invalidate_sampling_recovery_projection() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF current_setting('agentplane.sampler_indexed_recovery_writer', TRUE) = 'on' THEN
+        RETURN NULL;
+    END IF;
+
+    UPDATE sampler_intent AS intent
+    SET dispatch_turn_id = NULL,
+        dispatch_sequence = NULL
+    FROM sampler_session AS session
+    JOIN sampler_conversation AS conversation ON conversation.id = session.conversation_id
+    WHERE session.id = NEW.session_id
+      AND intent.id::text = conversation.pending->>'id'
+      AND intent.effect_kind = 'sampling'
+      AND intent.dispatch_turn_id IS NOT NULL;
+
+    RETURN NULL;
+END;
+$$;
+-- +goose StatementEnd
+
 ALTER TABLE sampler_intent
     DROP CONSTRAINT sampler_intent_provider_attempt_fields_check,
     DROP COLUMN request,
