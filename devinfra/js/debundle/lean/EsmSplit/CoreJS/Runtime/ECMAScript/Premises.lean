@@ -20,6 +20,7 @@ def ecmascriptBindings : List (String × String) :=
    ("Symbol", IntrinsicName.symbol), ("Math", IntrinsicName.math), ("Reflect", IntrinsicName.reflect),
    ("Function", IntrinsicName.function), ("Error", Error.identity), ("Promise", Promise.identity)] ++
   CollectionKind.all.map (fun k => (k.global, k.identity)) ++
+  [("FinalizationRegistry", IntrinsicName.finalizationRegistry)] ++
   sameNames ["Date", "String", "Number", "Proxy", "parseFloat", "parseInt", "encodeURIComponent"] ++
   IntegerViewKind.all.map (fun kind => (kind.name, kind.identity))
 
@@ -39,7 +40,7 @@ def ecmascript : HostPremises := Id.run do
     typeofBindings := types .function ["BigInt"]
     typeofIdentities := types .function (mapIteratorFunctions ++ ["Proxy",
       Promise.resolve, Promise.reject, Promise.prototypeThen,
-      Promise.prototypeCatch,
+      Promise.prototypeCatch, IntrinsicName.finalizationRegistry,
       Array.prototypeAtHandle, IntrinsicName.arrayPrototypeSlice, IntrinsicName.arrayPrototypeReverse,
       IntrinsicName.arrayPrototypeJoin,
       Object.isHandle, Object.assignHandle, Object.setPrototypeOfHandle,
