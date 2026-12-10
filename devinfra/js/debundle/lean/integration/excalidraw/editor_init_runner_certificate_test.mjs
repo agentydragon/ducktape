@@ -11,7 +11,12 @@ import { pathToFileURL } from "node:url";
   const entry = path.join(certificateFixture, "main.js");
   const config = path.join(certificateFixture, "config.yaml");
   const deployment = path.join(certificateFixture, "deployment.json");
-  writeFileSync(entry, "const answer = 42; export { answer };");
+  writeFileSync(
+    entry,
+    `const answer = 42;
+if (typeof require !== "undefined") throw "unexpected loader";
+export { answer };`
+  );
   writeFileSync(
     config,
     `main_chunk_id: main
@@ -56,7 +61,7 @@ import_order:
       ],
       { encoding: "utf8" }
     );
-  const pagePromises = ["ecmascript", "import-meta-absent-env", "window-startup"];
+  const pagePromises = ["ecmascript", "import-meta-absent-env", "window-startup", "typeof-require-undefined"];
   const certifiedOutput = path.join(certificateFixture, "certified");
   const certified = certify(certifiedOutput, pagePromises);
   assert.equal(certified.status, 0, certified.stderr || certified.stdout);
@@ -72,7 +77,7 @@ import_order:
   const rejectedOutput = path.join(certificateFixture, "incorrect-promises");
   const rejected = certify(
     rejectedOutput,
-    pagePromises.filter((id) => id !== "window-startup")
+    pagePromises.filter((id) => id !== "typeof-require-undefined")
   );
   assert.equal(rejected.status, 1, rejected.stderr || rejected.stdout);
   assert.match(JSON.parse(rejected.stdout).reason, /requires the exact page host promises/);
