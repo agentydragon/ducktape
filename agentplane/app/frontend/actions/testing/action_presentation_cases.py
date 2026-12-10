@@ -81,8 +81,9 @@ async def _expect_live_preview(surface: Locator, example: ActionExample) -> None
         return
     _, payload, label = example.live_preview
     if "shellText" in payload:
-        # The service lays the recorded command out; label is a line of that layout.
-        await expect(surface.get_by_text(label, exact=True).first).to_be_visible()
+        # The service lays the recorded command out; label is one line of that layout, and the
+        # command block is CodeMirror, whose text is not reachable as an element of its own.
+        await expect(surface.locator(".cm-line").filter(has_text=label).first).to_be_visible()
     elif "workspace" in payload and "nodes" not in payload:
         await expect(surface.get_by_text(label).first).to_be_visible()
     else:
