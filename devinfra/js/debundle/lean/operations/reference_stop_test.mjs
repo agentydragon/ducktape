@@ -35,6 +35,19 @@ test("a run that ends normally covers every move", () => {
   );
 });
 
+test("the reference world runs the modeled property definition", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const record = {};
+      const defined = Object.defineProperty(record, "key", { value: 42 });
+      if (defined !== record || record.key !== 42) throw 0;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("a model stop: a move after it is not covered", () => {
   const verdict = split(truncating, [3]);
   assert.deepEqual(

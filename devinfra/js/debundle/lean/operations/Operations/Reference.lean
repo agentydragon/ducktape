@@ -38,6 +38,7 @@ def referenceWorld : World where
     | .host "%Object.getPrototypeOf%" _ args false => (.prim .getPrototypeOf args, memory)
     | .value value => (.done value, memory)
     | .threw value => (.throw value, memory)
+    | .host "%Object.defineProperty%" _ args false => (.prim .defineProperty args, memory)
     | .host fn _ _ false => (.unknown s!"host function {fn}", memory)
     | .host fn _ _ true => (.unknown s!"host constructor {fn}", memory)
     | _ => (.unknown "opaque code", memory)
