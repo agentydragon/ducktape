@@ -9,6 +9,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/firecracker/host",
     visibility = ["//agentplane:__subpackages__"],
     deps = [
+        "//agentplane/configfile",
         "//agentplane/env/firecracker:management_go_proto",
         "//agentplane/firecracker/vsock",
         "//agentplane/firecracker/workloadidentity",
