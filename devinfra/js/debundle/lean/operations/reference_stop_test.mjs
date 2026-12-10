@@ -319,6 +319,19 @@ test("the reference world runs shared primitive calls", () => {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("the reference world pushes multiple values onto an array", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const array = [5];
+      if (array.push(6, 7) !== 3 || array[1] !== 6 || array[2] !== 7) throw 1;
+      if (array.push() !== 3 || array.length !== 3) throw 2;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("the stock CLI uses only the selected startup type observations", () => {
   const files = {
     "entry.mjs": `const marker = 1;
