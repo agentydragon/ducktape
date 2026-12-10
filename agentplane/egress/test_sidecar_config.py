@@ -1,12 +1,20 @@
 """The sidecar authoring model keeps invalid hop settings out of rendered settings."""
 
 import json
+from pathlib import Path
 
 import pytest
 import pytest_bazel
 from pydantic import ValidationError
 
-from agentplane.egress.sidecar_config import Proxy, Settings, WorkloadRoute
+from agentplane.egress.sidecar_config import (
+    POSTGRES_LISTEN_ADDRESS,
+    Proxy,
+    Settings,
+    SpiffeProxyAuth,
+    TLSProxyTransport,
+    WorkloadRoute,
+)
 
 
 @pytest.mark.parametrize(
@@ -106,6 +114,30 @@ def test_workload_route_rejects_per_route_tls_credentials() -> None:
                 "tls": {"cert_file": "/cert", "key_file": "/key", "ca_file": "/ca"},
             }
         )
+
+
+def test_postgres_listener_is_optional_and_accepts_only_exact_addresses() -> None:
+    proxy = Proxy(
+        address="egress.example:8888",
+        connect_handshake_timeout_seconds=10,
+        max_connect_refusal_body_bytes=65536,
+        transport=TLSProxyTransport(
+            ca_file=Path("/ca"), auth=SpiffeProxyAuth(cert_file=Path("/cert"), key_file=Path("/key"))
+        ),
+    )
+    settings = Settings(proxy=proxy, read_header_timeout_seconds=30, idle_timeout_seconds=120)
+    assert settings.postgres_listen_address is None
+    assert POSTGRES_LISTEN_ADDRESS == "127.0.0.1:15432"
+    for address in (POSTGRES_LISTEN_ADDRESS, "0.0.0.0:15432", "[::]:15432", "fd:3"):
+        configured = Settings(
+            proxy=proxy, read_header_timeout_seconds=30, idle_timeout_seconds=120, postgres_listen_address=address
+        )
+        assert configured.postgres_listen_address == address
+    for address in ("postgres", "postgres:0/path", "::1:15432", "[name]:15432", "127.0.0.1:65536", "fd:2"):
+        with pytest.raises(ValidationError, match="PostgreSQL listener"):
+            Settings(
+                proxy=proxy, read_header_timeout_seconds=30, idle_timeout_seconds=120, postgres_listen_address=address
+            )
 
 
 if __name__ == "__main__":

@@ -57,6 +57,9 @@ type Options struct {
 	RecordDenial func(decision.Record)
 	// CommitAdmission must acknowledge a durable admission record before a request or tunnel proceeds.
 	CommitAdmission func(context.Context, decision.Record) error
+	// PostgresCancels routes query cancellations to the replica owning a PostgreSQL session.
+	PostgresCancels      PostgresCancellation
+	PostgresSetupTimeout time.Duration
 }
 
 // Proxy serves egress requests until Drain.
@@ -80,6 +83,9 @@ func New(options Options) (*Proxy, error) {
 	}
 	if options.IdleTimeout <= 0 || options.ReadHeaderTimeout <= 0 {
 		return nil, errors.New("idle and read header timeouts must be positive")
+	}
+	if (options.PostgresCancels == nil) != (options.PostgresSetupTimeout == 0) || options.PostgresSetupTimeout < 0 {
+		return nil, errors.New("PostgreSQL cancellation and setup timeout must be configured together")
 	}
 	if err := validatePassthroughTargets(options.TLSPassthroughTargets); err != nil {
 		return nil, err
@@ -174,6 +180,10 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	client := newConnection(r)
+	if r.Host == postgresTunnelAuthority {
+		p.connectPostgres(w, r, client)
+		return
+	}
 	if slices.Contains(p.options.TLSPassthroughTargets, r.Host) {
 		p.connectPassthrough(w, r, client, host, int(portNumber))
 		return

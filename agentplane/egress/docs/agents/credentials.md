@@ -17,6 +17,8 @@ it identifies whose authority you will use. Send its exact `placeholder` accordi
   normally.
 - `METHOD_JSON_FIELD`: the entire string value of the top-level JSON `field` is the placeholder.
   Follow the rule's body constraints; nested fields and arbitrary interpolation are unsupported.
+- `METHOD_POSTGRES_PASSWORD`: use the placeholder as the PostgreSQL password. The rule reports
+  the hostname, database and username; the database role limits what SQL the connection may run.
 
 A target carries only the fields its method uses, so a field it lacks is absent. A placeholder must
 occupy the declared component exactly; a substring or a different presentation will not substitute. Do not redact,
@@ -31,6 +33,22 @@ just to construct it. The rules response gives the literal directly.
 Preserve proxy settings in child tools. A placeholder forwarded to a different machine or remote
 execution service may remain inert: that process does not inherit your Sandbox's substitution
 path or workload identity. Establish a supported authentication path for that execution environment.
+
+## PostgreSQL
+
+Connect to the local PostgreSQL relay, not the database directly. In a Pod Sandbox the relay is
+`127.0.0.1:15432`; KubeVirt guests use `10.0.2.1:15432` and Firecracker guests use
+`192.0.2.1:15432`. Use the rule's hostname as `host` so
+TLS sends it as SNI, and its database and username unchanged. For example:
+
+```sh
+PGPASSWORD=agentplane-credential-prod-db-reader \
+psql "host=db.example.com hostaddr=127.0.0.1 port=15432 dbname=app user=app_reader \
+sslmode=verify-full sslrootcert=$SSL_CERT_FILE gssencmode=disable"
+```
+
+The route must be enabled in the deployment. `psql` reports proxy refusals as PostgreSQL errors;
+check the live PostgreSQL rule and credential before retrying.
 
 ## Diagnose a refusal
 

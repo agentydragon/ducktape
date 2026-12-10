@@ -191,6 +191,7 @@ type config struct {
 	WorkloadRoutes           map[string]workloadRouteConfig `yaml:"workload_routes"`
 	PlatformRoutes           *platformRoutesConfig          `yaml:"platform_routes"`
 	ListenAddress            string                         `yaml:"listen_address"`
+	PostgresListenAddress    string                         `yaml:"postgres_listen_address"`
 	ReadinessListenAddress   string                         `yaml:"readiness_listen_address"`
 	ReadHeaderTimeoutSeconds yamlInteger                    `yaml:"read_header_timeout_seconds"`
 	IdleTimeoutSeconds       yamlInteger                    `yaml:"idle_timeout_seconds"`
@@ -250,6 +251,11 @@ func (c config) validate() error {
 	if c.ListenAddress == "" || c.ReadinessListenAddress == "" {
 		return errors.New("listen_address and readiness_listen_address are required")
 	}
+	if c.PostgresListenAddress != "" {
+		if err := validateListenAddress("postgres_listen_address", c.PostgresListenAddress); err != nil {
+			return err
+		}
+	}
 	if c.PlatformRoutes == nil || c.PlatformRoutes.Routes == nil {
 		return errors.New("platform_routes.routes must be an object")
 	}
@@ -301,6 +307,25 @@ func (c config) validate() error {
 		if err != nil || serverID.String() != route.ServerURI {
 			return fmt.Errorf("workload route %q server_uri must be an exact SPIFFE ID: %q", authority, route.ServerURI)
 		}
+	}
+	return nil
+}
+
+func validateListenAddress(name, address string) error {
+	if fdText, inherited := strings.CutPrefix(address, "fd:"); inherited {
+		fd, err := strconv.Atoi(fdText)
+		if err == nil && fd >= 3 {
+			return nil
+		}
+		return fmt.Errorf("%s must be a TCP host:port or inherited fd:N: %q", name, address)
+	}
+	host, port, err := net.SplitHostPort(address)
+	if err != nil || host == "" {
+		return fmt.Errorf("%s must be a TCP host:port: %q", name, address)
+	}
+	number, err := strconv.Atoi(port)
+	if err != nil || number < 0 || number > 65535 {
+		return fmt.Errorf("%s port must be in 0..65535: %q", name, address)
 	}
 	return nil
 }

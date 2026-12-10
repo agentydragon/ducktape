@@ -39,6 +39,7 @@ type sidecar struct {
 	readinessListener net.Listener
 	proxyServer       *http.Server
 	proxyListener     net.Listener
+	postgresListener  net.Listener
 	proxyTransport    *http.Transport
 	routes            *platformRoutes
 
@@ -61,19 +62,32 @@ func (s *sidecar) run(ctx context.Context) error {
 		_ = readinessListener.Close()
 		return err
 	}
+	var postgresListener net.Listener
+	if s.config.PostgresListenAddress != "" {
+		postgresListener, err = netlistener.Open(s.config.PostgresListenAddress)
+		if err != nil {
+			_ = readinessListener.Close()
+			closePlatformRoutes(routes)
+			return fmt.Errorf("start PostgreSQL relay listener: %w", err)
+		}
+	}
 
 	proxyListener, err := netlistener.Open(s.config.ListenAddress)
 	if err != nil {
 		_ = readinessListener.Close()
 		closePlatformRoutes(routes)
+		if postgresListener != nil {
+			_ = postgresListener.Close()
+		}
 		return fmt.Errorf("start HTTP proxy listener: %w", err)
 	}
-	return s.serve(ctx, proxyListener, readinessListener, routes)
+	return s.serve(ctx, proxyListener, readinessListener, routes, postgresListener)
 }
 
-func (s *sidecar) serve(ctx context.Context, proxyListener, readinessListener net.Listener, routes *platformRoutes) error {
+func (s *sidecar) serve(ctx context.Context, proxyListener, readinessListener net.Listener, routes *platformRoutes, postgresListener net.Listener) error {
 	s.workloadContext = ctx
 	s.proxyListener = proxyListener
+	s.postgresListener = postgresListener
 	s.proxyServer = s.newProxyServer(s.proxyHandler())
 	s.routes = routes
 	s.bindReadiness(readinessListener)
@@ -88,7 +102,7 @@ func (s *sidecar) serve(ctx context.Context, proxyListener, readinessListener ne
 	if ctx.Err() != nil {
 		return nil
 	}
-	serveErrors := make(chan error, 3)
+	serveErrors := make(chan error, 4)
 	serve := func(name string, run func() error) {
 		serving.Go(func() {
 			if err := run(); err != nil {
@@ -105,6 +119,10 @@ func (s *sidecar) serve(ctx context.Context, proxyListener, readinessListener ne
 	if routes != nil {
 		serve("platform routes", func() error { return routes.server.Serve(routes.listen) })
 		slog.Info("platform routes listening", "address", routes.listen.Addr(), "route_count", len(s.config.PlatformRoutes.Routes))
+	}
+	if postgresListener != nil {
+		serve("PostgreSQL relay listener", func() error { return s.servePostgres(ctx, postgresListener) })
+		slog.Info("PostgreSQL relay listening", "address", postgresListener.Addr())
 	}
 	serve("HTTP proxy listener", func() error {
 		return s.proxyServer.Serve(&trackingListener{Listener: proxyListener, sidecar: s})
@@ -183,6 +201,9 @@ func (s *sidecar) stopProxy() {
 	}
 	if s.proxyListener != nil {
 		_ = s.proxyListener.Close()
+	}
+	if s.postgresListener != nil {
+		_ = s.postgresListener.Close()
 	}
 	s.activeMu.Lock()
 	connections := make([]net.Conn, 0, len(s.active))
@@ -299,22 +320,12 @@ func (s *sidecar) handleConnect(writer http.ResponseWriter, request *http.Reques
 		s.exchangeWorkloadConnectRoute(writer, route)
 		return
 	}
-	upstream, err := s.proxyHop.transport.dial(request.Context(), s.proxyHop.address)
-	if err != nil {
-		slog.Warn("central proxy unreachable", "address", s.proxyHop.address, "error", err)
-		refuse(writer, http.StatusBadGateway, "proxy-unreachable")
-		return
-	}
-	s.track(upstream, true)
-	defer func() {
-		s.track(upstream, false)
-		_ = upstream.Close()
-	}()
-
-	// Open bounds the handshake and ends it when the workload hangs up.
 	hop := &http.Request{Header: request.Header.Clone()}
 	rewriteRequest(hop)
-	tunnel, err := httpconnect.Open(request.Context(), upstream, authority, hop.Header, s.config.Proxy.connectLimits())
+	upstream, tunnel, release, err := s.openTrackedTunnel(request.Context(), authority, hop.Header)
+	if release != nil {
+		defer release()
+	}
 	var refused *httpconnect.RefusedError
 	switch {
 	case errors.As(err, &refused):
@@ -346,6 +357,25 @@ func (s *sidecar) handleConnect(writer http.ResponseWriter, request *http.Reques
 	if err := pipeDuplex(client, buffered.Reader, upstream, tunnel, halfCloseWrite); err != nil {
 		slog.Warn("CONNECT relay ended with connection error", "address", s.config.Proxy.Address, "error", err)
 	}
+}
+
+// openTrackedTunnel keeps the transport visible to shutdown during CONNECT and relay.
+func (s *sidecar) openTrackedTunnel(ctx context.Context, authority string, headers http.Header) (upstream, tunnel net.Conn, release func(), err error) {
+	upstream, err = s.proxyHop.transport.dial(ctx, s.proxyHop.address)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	s.track(upstream, true)
+	release = func() {
+		s.track(upstream, false)
+		_ = upstream.Close()
+	}
+	tunnel, err = httpconnect.Open(ctx, upstream, authority, headers, s.config.Proxy.connectLimits())
+	if err != nil {
+		release()
+		return nil, nil, nil, err
+	}
+	return upstream, tunnel, release, nil
 }
 
 // rewriteRequest strips caller-supplied proxy credentials and the retired workload-token header.

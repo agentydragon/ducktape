@@ -52,6 +52,15 @@ message Rule {
   StringList paths = 3;
   // Present when the proxy substitutes one for this rule.
   Credential credential = 4;
+  PostgresRule postgres = 5;
+}
+
+message PostgresRule {
+  string host = 1;
+  uint32 port = 2;
+  repeated string databases = 3;
+  string username = 4;
+  bool cluster_internal = 5;
 }
 
 // How to present a credential the sandbox does not hold: what to send, and where.
@@ -82,6 +91,7 @@ message Target {
     METHOD_BASIC_PASSWORD = 4;
     METHOD_BASIC_WHOLE = 5;
     METHOD_JSON_FIELD = 6;
+    METHOD_POSTGRES_PASSWORD = 7;
   }
 
   Method method = 1;

@@ -367,7 +367,7 @@ func validateRules(rules []policyapi.Rule) error {
 			valid = rule.Role != nil && rule.Role.Name != "" && (rule.Role.Kind == "Role" || rule.Role.Kind == "ClusterRole") && len(rule.Namespaces) != 0 && !slices.Contains(rule.Namespaces, "")
 		case "kubernetes_cluster_role_binding":
 			valid = rule.ClusterRole != ""
-		case resources.GitSmartHTTPRuleType, resources.GitHubAPIRuleType:
+		case resources.GitSmartHTTPRuleType, resources.GitHubAPIRuleType, resources.PostgresRuleType:
 			_, err := resources.ParseRule(rule)
 			valid = err == nil
 		case "egress":
@@ -394,7 +394,8 @@ func validateRules(rules []policyapi.Rule) error {
 			}
 		}
 		if rule.GitSmartHTTP != nil && rule.Type != resources.GitSmartHTTPRuleType ||
-			rule.GitHubAPI != nil && rule.Type != resources.GitHubAPIRuleType {
+			rule.GitHubAPI != nil && rule.Type != resources.GitHubAPIRuleType ||
+			rule.Postgres != nil && rule.Type != resources.PostgresRuleType {
 			valid = false
 		}
 		if !valid {

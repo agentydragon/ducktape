@@ -287,6 +287,14 @@ it("keeps compact previews presentational and preserves the caller's egress diag
             },
           })}
         />
+        <PolicyRulePreview
+          rule={fromJson(RuleSchema, {
+            type: "postgres",
+            credentialRef: { name: "db-reader" },
+            postgres: { host: "db.test.example", port: 5432, username: "reader", databases: ["app"] },
+          })}
+          egressResolution="resolves for egress"
+        />
       </MantineProvider>
     );
   });
@@ -296,6 +304,7 @@ it("keeps compact previews presentational and preserves the caller's egress diag
     expect(container.textContent).toContain("Scope shortened; expand the PolicySet for all configured fields.");
     expect(container.textContent).toContain("resolution unavailable for this version");
     expect(container.textContent).toContain("API https://api.github.com");
+    expect(container.textContent).toContain("resolves for egress");
     const preview = container.querySelector('[data-policy-rule-preview="egress"]');
     const summary = preview?.children[0];
     expect(summary?.children[0]?.textContent).toBe("Egress");
@@ -329,6 +338,96 @@ it("preserves credential metadata and safe target labels for egress rules", asyn
   try {
     expect(container.textContent).toContain("test-api-token: Test-only API credential metadata.");
     expect(container.textContent).toContain("scheme token · Authorization · Bearer");
+  } finally {
+    await unmount(container, root);
+  }
+});
+
+it("renders PostgreSQL fields without duplicating backend validation", async () => {
+  const privatePlaceholder = "do-not-render-postgres-placeholder";
+  const credential = fromJson(CredentialSchema, {
+    name: "test-postgres-login",
+    description: "Login for the test application database.",
+    placeholder: privatePlaceholder,
+    targets: [{ method: "METHOD_POSTGRES_PASSWORD" }],
+  });
+  const { container, root } = await mountRules(
+    [
+      fromJson(RuleSchema, {
+        type: "postgres",
+        credentialRef: { name: "test-postgres-login" },
+        postgres: {
+          host: "db.internal.test.example",
+          port: 5432,
+          username: "app_reader",
+          databases: ["app", "metrics"],
+          clusterInternal: true,
+        },
+      }),
+      fromJson(RuleSchema, {
+        type: "postgres",
+        credentialRef: { name: "test-postgres-login" },
+        postgres: {
+          host: "db.internal.test.example",
+          port: 5432,
+          username: " ",
+          databases: ["\t"],
+        },
+      }),
+      fromJson(RuleSchema, {
+        type: "postgres",
+        credentialRef: { name: "test-postgres-login" },
+      }),
+      fromJson(RuleSchema, {
+        type: "postgres",
+        credentialRef: { name: "test-postgres-login" },
+        postgres: { host: "db.internal.test.example", port: 5432, databases: ["app"] },
+      }),
+      fromJson(RuleSchema, {
+        type: "postgres",
+        postgres: {
+          host: "db.internal.test.example",
+          port: 5432,
+          username: "app_reader",
+          databases: ["app"],
+        },
+      }),
+      fromJson(RuleSchema, {
+        type: "postgres",
+        credentialRef: { name: "test-postgres-login" },
+        postgres: { host: "db.internal.test.example", port: 0, username: "x".repeat(64), databases: [] },
+      }),
+    ],
+    new Map([["test-postgres-login", credential]])
+  );
+  try {
+    const postgresRules = container.querySelectorAll('[data-policy-rule="postgres"]');
+    const postgresRule = postgresRules[0];
+    expect(postgresRule?.textContent).toContain("PostgreSQL host");
+    expect(postgresRule?.textContent).toContain("db.internal.test.example");
+    expect(postgresRule?.textContent).toContain("5432");
+    expect(postgresRule?.textContent).toContain("Login role");
+    expect(postgresRule?.textContent).toContain("app_reader");
+    expect(postgresRule?.textContent).toContain("app, metrics");
+    expect(postgresRule?.textContent).toContain("Private-address refusal is lifted for this host");
+    expect(postgresRule?.textContent).toContain("test-postgres-login: Login for the test application database.");
+    expect(postgresRule?.textContent).toContain("postgres password");
+    expect(container.textContent).not.toContain(privatePlaceholder);
+
+    expect(postgresRules[1]?.querySelector(".ui-code-block")).toBeNull();
+    expect(postgresRules[1]?.textContent).toContain('" "');
+    expect(postgresRules[1]?.textContent).toContain('"\\t"');
+    expect(postgresRules[1]?.textContent).toContain("Private-address refusal remains in force.");
+
+    expect(postgresRules[3]?.textContent).toContain('""');
+    expect(postgresRules[4]?.textContent).toContain("Credential reference");
+    expect(postgresRules[4]?.textContent).toContain("none");
+    expect(postgresRules[5]?.textContent).toContain("x".repeat(64));
+    expect(postgresRules[5]?.textContent).toContain("Port");
+    expect(postgresRules[5]?.textContent).toContain("0");
+    const fallbacks = container.querySelectorAll('[data-policy-rule="postgres"] .ui-code-block');
+    expect(fallbacks).toHaveLength(1);
+    expect(container.textContent).toContain("Unsupported rule type or schema. JSON configuration fallback:");
   } finally {
     await unmount(container, root);
   }

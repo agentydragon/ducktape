@@ -28,6 +28,7 @@ platform_routes:
       upstream: gateway:80
       transport: {mode: plaintext, token_file: /var/run/control/token}
 listen_address: 127.0.0.1:0
+postgres_listen_address: 127.0.0.1:15432
 `)
 	config, err := loadConfig(path)
 	if err != nil {
@@ -49,6 +50,9 @@ listen_address: 127.0.0.1:0
 	}
 	if config.ListenAddress != "127.0.0.1:0" {
 		t.Fatalf("listen_address = %q, want the file's value", config.ListenAddress)
+	}
+	if config.PostgresListenAddress != "127.0.0.1:15432" {
+		t.Fatalf("postgres_listen_address = %q", config.PostgresListenAddress)
 	}
 	if config.ReadinessListenAddress != "0.0.0.0:3129" {
 		t.Fatalf("keys the file omits must keep their defaults: %+v", config)

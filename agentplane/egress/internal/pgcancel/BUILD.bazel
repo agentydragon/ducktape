@@ -1,0 +1,21 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "pgcancel",
+    srcs = ["bus.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/egress/internal/pgcancel",
+    visibility = ["//agentplane/egress:__subpackages__"],
+    deps = [
+        "//agentplane/egress/internal/database",
+        "//agentplane/postgres/wakeups",
+    ],
+)
+
+go_test(
+    name = "bus_integration_test",
+    size = "medium",
+    srcs = ["bus_integration_test.go"],
+    embed = [":pgcancel"],
+    tags = ["requires_docker"],
+    deps = ["//agentplane/testing/postgres"],
+)

@@ -107,5 +107,21 @@ async def test_sigterm_shutdown_closes_an_active_tunnel(proxy_config: Proxy) -> 
     await writer.wait_closed()
 
 
+async def test_postgres_listener_relays_raw_startup_and_cancel_packets(proxy_config: Proxy) -> None:
+    startup = (8).to_bytes(4, "big") + (196608).to_bytes(4, "big")
+    cancel = (
+        (16).to_bytes(4, "big") + (80877102).to_bytes(4, "big") + (1234).to_bytes(4, "big") + (5678).to_bytes(4, "big")
+    )
+    async with sidecar_process(proxy=proxy_config) as relay:
+        for packet in (startup, cancel):
+            reader, writer = await asyncio.open_connection(relay.postgres_listener.host, relay.postgres_listener.port)
+            writer.write(packet)
+            await writer.drain()
+            response = await asyncio.wait_for(reader.readexactly(len(b"echo:") + len(packet)), timeout=5)
+            assert response == b"echo:" + packet
+            writer.close()
+            await writer.wait_closed()
+
+
 if __name__ == "__main__":
     pytest_bazel.main()

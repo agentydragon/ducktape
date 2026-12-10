@@ -198,6 +198,26 @@ func TestProxyTimeoutSettingsRequirePositiveWholeSeconds(t *testing.T) {
 	}
 }
 
+func TestPostgresSettingsAreOptionalButComplete(t *testing.T) {
+	config, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig,
+		environment(t, validSettings+"postgres:\n  cancel_capacity: 10\n  cancel_workers: 4\n  cancel_timeout_seconds: 5\n  cancel_reconnect_min_seconds: 1\n  cancel_reconnect_max_seconds: 10\n  setup_timeout_seconds: 5\n"))
+	if err != nil || config.Postgres == nil || config.Postgres.CancelCapacity != 10 || config.Postgres.CancelWorkers != 4 || config.Postgres.SetupTimeoutSeconds != 5 {
+		t.Fatalf("valid PostgreSQL settings: %+v, %v", config.Postgres, err)
+	}
+	for _, block := range []string{
+		"postgres: null\n", "postgres: {}\n", "postgres:\n  cancel_capacity: 10\n",
+		"postgres:\n  cancel_capacity: 10\n  cancel_workers: 1.5\n  cancel_timeout_seconds: 5\n  cancel_reconnect_min_seconds: 1\n  cancel_reconnect_max_seconds: 10\n  setup_timeout_seconds: 5\n",
+		"postgres:\n  cancel_capacity: 10\n  cancel_workers: 33\n  cancel_timeout_seconds: 5\n  cancel_reconnect_min_seconds: 1\n  cancel_reconnect_max_seconds: 10\n  setup_timeout_seconds: 5\n",
+		"postgres:\n  cancel_capacity: 2\n  cancel_workers: 3\n  cancel_timeout_seconds: 5\n  cancel_reconnect_min_seconds: 1\n  cancel_reconnect_max_seconds: 10\n  setup_timeout_seconds: 5\n",
+		"postgres:\n  cancel_capacity: 10\n  cancel_workers: 4\n  cancel_timeout_seconds: 5\n  cancel_reconnect_min_seconds: 1\n  cancel_reconnect_max_seconds: 10\n  setup_timeout_seconds: 0\n",
+		"postgres:\n  cancel_capacity: 10\n  cancel_workers: 4\n  cancel_timeout_seconds: 5\n  cancel_reconnect_min_seconds: 2\n  cancel_reconnect_max_seconds: 1\n  setup_timeout_seconds: 5\n",
+	} {
+		if _, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings+block)); err == nil {
+			t.Errorf("accepted incomplete PostgreSQL settings %q", block)
+		}
+	}
+}
+
 func TestConfigFileIsRequiredReadableAndSingleDocument(t *testing.T) {
 	for name, environ := range map[string][]string{
 		"missing": {databaseURLEnv + "=" + databaseURL},

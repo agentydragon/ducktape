@@ -273,6 +273,8 @@ def test_runner_clients_use_loopback_and_the_launcher_relay_accepts_guest_connec
     launcher_settings = config_map_yaml(staging_manifests, "launcher-relay-egress-sidecar", "settings.yaml")
     assert runner_settings["listen_address"] == "127.0.0.1:3128"
     assert launcher_settings["listen_address"] == "0.0.0.0:3128"
+    assert "postgres_listen_address" not in runner_settings
+    assert "postgres_listen_address" not in launcher_settings
     assert runner_settings["proxy"]["transport"]["mode"] == "tls"
     assert runner_settings["proxy"]["transport"]["auth"]["mode"] == "spiffe"
     listener = runner_settings["platform_routes"]["listen_address"]

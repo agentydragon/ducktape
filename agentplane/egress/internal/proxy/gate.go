@@ -183,44 +183,53 @@ func (p *Proxy) recordDenial(req *http.Request, client *connection, host string,
 }
 
 func (p *Proxy) commitAdmission(req *http.Request, client *connection, host string, port int, result outcome) bool {
-	if err := p.options.CommitAdmission(req.Context(), decisionRecord(p.producer, req, client, host, port, result)); err != nil {
+	return p.commitRecord(req.Context(), client, decisionRecord(p.producer, req, client, host, port, result))
+}
+
+func (p *Proxy) commitRecord(ctx context.Context, client *connection, record decision.Record) bool {
+	if err := p.options.CommitAdmission(ctx, record); err != nil {
 		// An error may mean we lost the commit acknowledgement. Do not forward or rewrite the
 		// admission into a denial: the admission record may already be durable.
 		return false
 	}
-	if req.Context().Err() != nil {
+	if ctx.Err() != nil {
 		return false
 	}
 	// The caller can expire or be revoked during the commit wait, even on an existing
 	// client connection. Re-resolve it, then check policy after that last potential await.
-	if _, err := p.authenticate(req.Context(), client, false); err != nil {
+	if _, err := p.authenticate(ctx, client, false); err != nil {
 		// The redacted admission already exists. Refuse without a second admission.
 		return false
 	}
 	return true
 }
 
-func decisionRecord(producer uuid.UUID, req *http.Request, client *connection, host string, port int, result outcome) decision.Record {
+func newDecisionRecord(producer uuid.UUID, method string, client *connection, host string, port int, caller *authenticated) decision.Record {
 	record := decision.Record{
 		EventID:      uuid.New(),
 		At:           time.Now(),
 		ProducerID:   producer,
 		ConnectionID: client.id,
 		Phase:        decision.HTTPRequest,
-		Method:       truncate(req.Method, 32),
+		Method:       truncate(method, 32),
 		Host:         truncate(strings.ToLower(host), 253),
 		Port:         port,
 	}
-	if req.Method == http.MethodConnect {
+	if method == http.MethodConnect {
 		record.Phase = decision.Connect
 	}
-	if result.caller != nil {
-		record.Subject = decisionSubject(result.caller.subject)
+	if caller != nil {
+		record.Subject = decisionSubject(caller.subject)
 		// A standing workload's credential proves no Pod.
-		if pod := podUID(result.caller.subject); pod != "" {
+		if pod := podUID(caller.subject); pod != "" {
 			record.SourcePodUID = &pod
 		}
 	}
+	return record
+}
+
+func decisionRecord(producer uuid.UUID, req *http.Request, client *connection, host string, port int, result outcome) decision.Record {
+	record := newDecisionRecord(producer, req.Method, client, host, port, result.caller)
 	switch d := result.decision.(type) {
 	case policy.Allowed:
 		address := result.pin.Address.String()

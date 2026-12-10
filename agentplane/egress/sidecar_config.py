@@ -13,6 +13,9 @@ READINESS_PATH = "/readyz"
 READINESS_HOST = "0.0.0.0"
 READINESS_PORT = 3129
 READINESS_LISTEN_ADDRESS = f"{READINESS_HOST}:{READINESS_PORT}"
+# Workload-facing port; the sidecar always CONNECTs centrally to postgres.agentplane.invalid:5432.
+POSTGRES_LISTEN_PORT = 15432
+POSTGRES_LISTEN_ADDRESS = f"127.0.0.1:{POSTGRES_LISTEN_PORT}"
 RUNNER_TLS_MOUNT_PATH = "/run/agentplane/environment-runtime-tls"
 # The workload CA alone, projected by the Sandbox Controller beside the runner's credential
 # (`EnvironmentRuntimeWorkloadTrustFile` in agentplane/environments/internal/controller/environment_runtime_credential.go).
@@ -131,4 +134,38 @@ class Settings(BaseModel):
     listen_address: str = Field(
         default="127.0.0.1:3128", description="Address the runner container's HTTP(S)_PROXY names."
     )
+    postgres_listen_address: str | None = Field(
+        default=None,
+        description="Optional raw PostgreSQL TCP listener; the sidecar opens a fixed authenticated central CONNECT.",
+    )
     readiness_listen_address: str = Field(default=READINESS_LISTEN_ADDRESS, description="HTTP address serving /readyz.")
+
+    @field_validator("postgres_listen_address")
+    @classmethod
+    def postgres_listener_address(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if value.startswith("fd:"):
+            descriptor = value.removeprefix("fd:")
+            if descriptor.isdecimal() and int(descriptor) >= 3:
+                return value
+            raise ValueError("PostgreSQL listener must be a TCP host:port or inherited fd:N")
+        if value.startswith("["):
+            host, separator, port = value[1:].partition("]:")
+            try:
+                IPv6Address(host)
+            except AddressValueError as error:
+                raise ValueError("bracketed PostgreSQL listener must contain an IPv6 host") from error
+        else:
+            host, separator, port = value.rpartition(":")
+            if ":" in host:
+                raise ValueError("IPv6 PostgreSQL listener addresses must use brackets")
+        if (
+            not separator
+            or not host
+            or any(character in value for character in "/\\?#@ \t\r\n")
+            or not port.isdecimal()
+            or not 0 <= int(port) <= 65535
+        ):
+            raise ValueError("PostgreSQL listener must be an exact host:port")
+        return value

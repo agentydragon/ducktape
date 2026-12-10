@@ -46,9 +46,11 @@ type testCentralProxy struct {
 	peer     string
 	requests chan testProxyRequest
 	// stallEnded receives once the sidecar closes a hop whose CONNECT to stall.test went unanswered.
-	stallEnded  chan struct{}
-	connections atomic.Int64
-	acceptDone  chan struct{}
+	stallEnded   chan struct{}
+	stallTarget  string
+	refuseTarget string
+	connections  atomic.Int64
+	acceptDone   chan struct{}
 
 	mu       sync.Mutex
 	active   map[net.Conn]struct{}
@@ -148,12 +150,15 @@ func (p *testCentralProxy) handle(conn net.Conn) {
 		}
 		p.requests <- observed
 		if observed.method == http.MethodConnect {
-			if strings.HasPrefix(observed.target, "stall.test") {
+			p.mu.Lock()
+			stallTarget, refuseTarget := p.stallTarget, p.refuseTarget
+			p.mu.Unlock()
+			if strings.HasPrefix(observed.target, "stall.test") || (stallTarget != "" && observed.target == stallTarget) {
 				_, _ = reader.ReadByte()
 				p.stallEnded <- struct{}{}
 				return
 			}
-			if strings.HasPrefix(observed.target, "refused.test") {
+			if strings.HasPrefix(observed.target, "refused.test") || (refuseTarget != "" && observed.target == refuseTarget) {
 				_, _ = io.WriteString(conn, "HTTP/1.1 403 Forbidden\r\nx-agentplane-egress: {\"source\":\"egress\",\"reason\":\"no-rule\"}\r\n\r\n")
 				return
 			}
@@ -184,6 +189,18 @@ func (p *testCentralProxy) handle(conn net.Conn) {
 			return
 		}
 	}
+}
+
+func (p *testCentralProxy) setStallTarget(target string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.stallTarget = target
+}
+
+func (p *testCentralProxy) setRefuseTarget(target string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.refuseTarget = target
 }
 
 func (p *testCentralProxy) close() {

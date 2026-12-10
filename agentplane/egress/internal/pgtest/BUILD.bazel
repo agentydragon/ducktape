@@ -1,0 +1,10 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "pgtest",
+    testonly = True,
+    srcs = ["peer.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/egress/internal/pgtest",
+    visibility = ["//agentplane/egress:__subpackages__"],
+    deps = ["@com_github_jackc_pgx_v5//pgproto3"],
+)
