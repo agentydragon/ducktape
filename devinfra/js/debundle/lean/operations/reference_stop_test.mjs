@@ -145,7 +145,7 @@ test("the optional require premise supplies only the ambient typeof observation"
       export { marker };`,
   };
   const flag = ["--host-promise", "typeof-require-undefined"];
-  const baseline = split(files, [0], ["--host-promise", "ecmascript"]);
+  const baseline = split(files, [0], ["--placement-only", "--host-promise", "ecmascript"]);
   assert.match(baseline.reference.reason, /typeof require/);
   const promised = split(files, [0], flag);
   assert.equal(promised.reference.end, "normal", JSON.stringify(promised.reference));
