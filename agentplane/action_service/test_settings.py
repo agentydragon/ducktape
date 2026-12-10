@@ -46,13 +46,10 @@ def _settings_source() -> dict[str, object]:
     ("group", "action", "service_peers"),
     [
         ("environments", "list", {"environment_service": SANDBOX_CONTROLLER_URI}),
-        ("sessions", "read_turns", {"session_service_history": HISTORY_SERVICE_URI}),
+        ("sessions", "get_dispatch", {"session_service_dispatcher": SESSION_DISPATCHER_URI}),
         ("history", "get_session_summary", {"session_service_history": HISTORY_SERVICE_URI}),
-        (
-            "sessions",
-            "observe_input",
-            {"session_service_dispatcher": SESSION_DISPATCHER_URI, "session_service_history": HISTORY_SERVICE_URI},
-        ),
+        ("history", "read_turns", {"session_service_history": HISTORY_SERVICE_URI}),
+        ("history", "wait_for_turn", {"session_service_history": HISTORY_SERVICE_URI}),
     ],
 )
 def test_service_profile_settings_require_the_peers_used_by_the_action(

@@ -22,17 +22,16 @@ const (
 
 	ActionCreateSession     = "create"
 	ActionSubmitInput       = "submit_input"
-	ActionObserveInput      = "observe_input"
-	ActionGetSession        = "get"
 	ActionDispatcherSession = "get_session"
 	ActionListSessions      = "list_sessions"
 	ActionGetDispatch       = "get_dispatch"
-	ActionReadTurns         = "read_turns"
 	ActionCancelInput       = "cancel_input"
 	ActionInterruptTurn     = "interrupt_turn"
 	ActionChangeModel       = "change_model"
 	ActionChangeEffort      = "change_reasoning_effort"
 
+	ActionReadTurns         = "read_turns"
+	ActionWaitForTurn       = "wait_for_turn"
 	ActionGetSessionSummary = "get_session_summary"
 	ActionReadSessionEvents = "read_session_events"
 )
@@ -105,17 +104,6 @@ type SubmitInputArgs struct {
 	Text string `json:"text" jsonschema:"minLength=1"`
 }
 
-type ObserveInputArgs struct {
-	SessionID   uuid.UUID `json:"session_id"`
-	CommandID   uuid.UUID `json:"command_id"`
-	WaitSeconds int       `json:"wait_seconds" jsonschema:"minimum=0,maximum=30"`
-	ResumeToken string    `json:"resume_token,omitempty" jsonschema:"minLength=1,maxLength=2048"`
-}
-
-type GetSessionArgs struct {
-	SessionID uuid.UUID `json:"session_id"`
-}
-
 type DispatcherSessionArgs struct {
 	SessionID string `json:"session_id" jsonschema:"minLength=1"`
 }
@@ -132,7 +120,16 @@ type ListSessionsArgs struct {
 type ReadTurnsArgs struct {
 	SessionID  uuid.UUID `json:"session_id"`
 	Count      int       `json:"count" jsonschema:"minimum=1,maximum=100"`
-	PageCursor *string   `json:"page_cursor,omitempty" jsonschema_description:"Opaque page cursor returned by the prior sessions__read_turns call." jsonschema:"minLength=1"`
+	PageCursor *string   `json:"page_cursor,omitempty" jsonschema_description:"Opaque page cursor returned by the prior history__read_turns call." jsonschema:"minLength=1"`
+}
+
+// WaitForTurnArgs follows the retained History events of one Session until the next turn
+// completion. AfterCursor is an ordinary History cursor, so any prior History read can start
+// a wait.
+type WaitForTurnArgs struct {
+	SessionID   uuid.UUID `json:"session_id"`
+	AfterCursor *string   `json:"after_cursor,omitempty" jsonschema_description:"Exclusive History cursor as a decimal string, usually the through_cursor of a prior history__read_turns or history__read_session_events reply. Omitted means from the start of retained History, where an earlier turn can already satisfy the wait." jsonschema:"pattern=^(0|[1-9][0-9]*)$,minLength=1,maxLength=20"`
+	WaitSeconds float64   `json:"wait_seconds" jsonschema_description:"Maximum wait. The Action also stops within the execution budget this deployment grants the Action." jsonschema:"exclusiveMinimum=0,maximum=30"`
 }
 
 type CancelInputArgs struct {
@@ -173,16 +170,15 @@ type Inputs struct {
 	ResumeEnvironment catalog.Input[ResumeEnvironmentArgs]
 	CreateSession     catalog.Input[CreateSessionArgs]
 	SubmitInput       catalog.Input[SubmitInputArgs]
-	ObserveInput      catalog.Input[ObserveInputArgs]
-	GetSession        catalog.Input[GetSessionArgs]
 	DispatcherSession catalog.Input[DispatcherSessionArgs]
 	ListSessions      catalog.Input[ListSessionsArgs]
 	GetDispatch       catalog.Input[GetDispatchArgs]
-	ReadTurns         catalog.Input[ReadTurnsArgs]
 	CancelInput       catalog.Input[CancelInputArgs]
 	InterruptTurn     catalog.Input[InterruptTurnArgs]
 	ChangeModel       catalog.Input[ChangeModelArgs]
 	ChangeEffort      catalog.Input[ChangeReasoningEffortArgs]
+	ReadTurns         catalog.Input[ReadTurnsArgs]
+	WaitForTurn       catalog.Input[WaitForTurnArgs]
 	GetSessionSummary catalog.Input[GetSessionSummaryArgs]
 	ReadSessionEvents catalog.Input[ReadSessionEventsArgs]
 }
@@ -212,23 +208,13 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 		return Inputs{}, err
 	}
 	if inputs.SubmitInput, err = newInput[SubmitInputArgs](patternBudget, ActionSubmitInput,
-		"Durably submit one message to a Session in the exact target incarnation. Supply a fresh caller-minted `command_id` and reuse it only to recover this same command; caller Identity authority requires the Session and target to match your exact Identity incarnation. The Action Service profile requires its own Dispatcher grant on the exact target. The typed Dispatch receipt means stored or queued, not consumed by the agent. If the reply is uncertain, call `sessions__observe_input` with the same Session and command IDs; this Action never replays the submission.",
+		"Durably submit one message to a Session in the exact target incarnation. Supply a fresh caller-minted `command_id` and reuse it only to recover this same command; caller Identity authority requires the Session and target to match your exact Identity incarnation. The Action Service profile requires its own Dispatcher grant on the exact target. The typed Dispatch receipt means stored or queued, not consumed by the agent. If the reply is uncertain, recover the Dispatch by the same command ID with `sessions__get_dispatch`, then follow the retained turn with `history__read_turns` or `history__wait_for_turn`; this Action never replays the submission.",
 		"Submit session input", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
-		return Inputs{}, err
-	}
-	if inputs.ObserveInput, err = newInput[ObserveInputArgs](patternBudget, ActionObserveInput,
-		"Reconcile one authorized input command by its exact Session and command IDs. Choose a wait from 0 to 30 seconds and pass the returned opaque resume token to continue observing; a timeout only returns facts so far. The structured result keeps Dispatcher and History evidence separate, including gaps and source errors. This read neither cancels nor replays the command, and it does not require the environment to remain live.",
-		"Observe session input", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
-		return Inputs{}, err
-	}
-	if inputs.GetSession, err = newInput[GetSessionArgs](patternBudget, ActionGetSession,
-		"Read the retained Session and History snapshot for a Session you are authorized to inspect. Supply its Session UUID. Dispatcher and History independently enforce the selected authority, and each reports its own observed, not-observed, unavailable or partial result. A not-found source may indicate that the Session is absent or outside its visibility. Use `sessions__read_turns` for paginated compact turns.",
-		"Get session", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
 		return Inputs{}, err
 	}
 	readOnly := &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}
 	if inputs.DispatcherSession, err = newInput[DispatcherSessionArgs](patternBudget, ActionDispatcherSession,
-		"Read the Session Dispatcher's status record by Session ID under the selected authority. The result wraps the Dispatcher Session, including its placement and materialization status. Not found can mean absent or outside the selected Identity's scope.",
+		"Read the Session Dispatcher's status record by Session ID under the selected authority. For the retained History summary of the same Session, call `history__get_session_summary`. The result wraps the Dispatcher Session, including its placement and materialization status. Not found can mean absent or outside the selected Identity's scope.",
 		"Get Dispatcher Session", readOnly); err != nil {
 		return Inputs{}, err
 	}
@@ -242,18 +228,13 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 		"List Dispatcher Sessions", readOnly); err != nil {
 		return Inputs{}, err
 	}
-	if inputs.ReadTurns, err = newInput[ReadTurnsArgs](patternBudget, ActionReadTurns,
-		"Read retained compact turns in cursor order for one exact Session. History checks the selected authority for that Session. Choose a page count from 1 to 100 and pass the opaque page cursor from the prior page to continue. The cursor is Session-scoped and pins the read to the history tail first observed, so later events do not shift pages. Source gaps or read errors remain explicit in the typed page result.",
-		"Read session turns", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
-		return Inputs{}, err
-	}
 	if inputs.CancelInput, err = newInput[CancelInputArgs](patternBudget, ActionCancelInput,
-		"Cancel an input only while its exact Dispatch is still queued and before delivery starts. Supply both the Session UUID and command UUID; the backend receipt must show that the command belongs to this Session and is a submitted input. The result is the typed Dispatcher receipt, and a stale or mismatched command is refused. If the reply is uncertain, call `sessions__observe_input`; this Action never retries cancellation.",
+		"Cancel an input only while its exact Dispatch is still queued and before delivery starts. Supply both the Session UUID and command UUID; the backend receipt must show that the command belongs to this Session and is a submitted input. The result is the typed Dispatcher receipt, and a stale or mismatched command is refused. If the reply is uncertain, recover the Dispatch by the same command ID with `sessions__get_dispatch`; this Action never retries cancellation.",
 		"Cancel queued input", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(true), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}
 	if inputs.InterruptTurn, err = newInput[InterruptTurnArgs](patternBudget, ActionInterruptTurn,
-		"Queue an interrupt for exactly the observed turn. Supply the full target UID, Session UUID, opaque turn ID, and a caller-minted command UUID. The backend never redirects a stale turn ID to its successor. The Dispatch records queue and admission state, not task success. If the reply is uncertain, read the Dispatch by the same command ID.",
+		"Queue an interrupt for exactly the observed turn. Supply the full target UID, Session UUID, opaque turn ID, and a caller-minted command UUID. The backend never redirects a stale turn ID to its successor. The Dispatch records queue and admission state, not task success. If the reply is uncertain, read the Dispatch by the same command ID with `sessions__get_dispatch`.",
 		"Interrupt session turn", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(true), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}
@@ -277,6 +258,17 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 		"Read session events", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
 		return Inputs{}, err
 	}
+	if inputs.ReadTurns, err = newInput[ReadTurnsArgs](patternBudget, ActionReadTurns,
+		"Read retained compact turns in cursor order for one exact Session. History Service checks the selected authority for that Session. Choose a page count from 1 to 100 and pass the opaque page cursor from the prior page to continue. The cursor is Session-scoped and pins the read to the history tail first observed, so later events do not shift pages. Source gaps and read errors remain explicit in the typed page result, whose `through_cursor` starts a bounded wait with `history__wait_for_turn`.",
+		"Read session turns", readOnly); err != nil {
+		return Inputs{}, err
+	}
+	if inputs.WaitForTurn, err = newInput[WaitForTurnArgs](patternBudget, ActionWaitForTurn,
+		"Wait for the first completed turn after `after_cursor` in one exact Session retained History, for at most `wait_seconds`. History Service authorizes that Session for the selected authority. A reply with `completed` false reports `resume_after_cursor`; repeat with that cursor. A completed turn is a model-turn fact, not proof that the requested task was correct. This wait neither cancels nor replays work.",
+		"Wait for session turn", readOnly); err != nil {
+		return Inputs{}, err
+	}
+
 	return inputs, nil
 }
 
@@ -303,12 +295,9 @@ func (inputs Inputs) SessionActions() map[string]catalog.ActionDefinition {
 	return map[string]catalog.ActionDefinition{
 		inputs.CreateSession.Name():     inputs.CreateSession.Definition(),
 		inputs.SubmitInput.Name():       inputs.SubmitInput.Definition(),
-		inputs.ObserveInput.Name():      inputs.ObserveInput.Definition(),
-		inputs.GetSession.Name():        inputs.GetSession.Definition(),
 		inputs.DispatcherSession.Name(): inputs.DispatcherSession.Definition(),
 		inputs.ListSessions.Name():      inputs.ListSessions.Definition(),
 		inputs.GetDispatch.Name():       inputs.GetDispatch.Definition(),
-		inputs.ReadTurns.Name():         inputs.ReadTurns.Definition(),
 		inputs.CancelInput.Name():       inputs.CancelInput.Definition(),
 		inputs.InterruptTurn.Name():     inputs.InterruptTurn.Definition(),
 		inputs.ChangeModel.Name():       inputs.ChangeModel.Definition(),
@@ -319,6 +308,8 @@ func (inputs Inputs) SessionActions() map[string]catalog.ActionDefinition {
 func (inputs Inputs) HistoryActions() map[string]catalog.ActionDefinition {
 	return map[string]catalog.ActionDefinition{
 		inputs.GetSessionSummary.Name(): inputs.GetSessionSummary.Definition(),
+		inputs.ReadTurns.Name():         inputs.ReadTurns.Definition(),
+		inputs.WaitForTurn.Name():       inputs.WaitForTurn.Definition(),
 		inputs.ReadSessionEvents.Name(): inputs.ReadSessionEvents.Definition(),
 	}
 }

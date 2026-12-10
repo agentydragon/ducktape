@@ -709,11 +709,11 @@ and preconditions, visibility, pagination, and distinction between command accep
 Action admission, execution profile, approval and receipt remain the outer contract. Choose which
 RPCs to publish explicitly. Handwritten facades can converge before the generator design is settled.
 
-Today both `sessions` and `orchestration_v1` mix direct calls and composed workflows. Move
-`sessions` toward the Session Dispatcher interface. Retained History has its own service and
-authorization scope; expose its reads independently so clients can compose live and historical
-views. For example, replacing today's combined `sessions/get` requires both a Dispatcher
-`GetSession` facade and a History summary for clients that use both parts.
+`sessions` calls only the Session Dispatcher and `history` wraps the History Service, so a client
+that wants the live record and the retained view asks each service for its own fact:
+`sessions/get_session` for the Dispatcher record, `history/get_session_summary` for the retained
+summary, and `history/wait_for_turn` for the next turn completion. `orchestration_v1` still composes
+reads and owns launch.
 
 Retire `orchestration_v1` operation by operation once ordinary service Actions and backend-enforced
 RBAC can express its workflows. For launch, specify who can create the child Identity, bind which

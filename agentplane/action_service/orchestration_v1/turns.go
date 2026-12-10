@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
-	"io"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
@@ -128,52 +126,19 @@ func (e *Executor) waitForTurn(parent context.Context, backend backendClients, a
 	if _, _, _, err := e.sessionForRead(readCtx, backend, args.Sandbox, args.SessionID.String()); err != nil {
 		return TurnWait{}, err
 	}
-	ctx, cancel := context.WithTimeout(readCtx, time.Duration(args.WaitSeconds*float64(time.Second)))
-	defer cancel()
-	deadline, _ := ctx.Deadline()
-	result := TurnWait{ResumeToken: resumeToken(args.Sandbox, args.SessionID.String(), cursor)}
-	for {
-		stream, err := backend.history.FollowSession(ctx, &historypb.FollowSessionRequest{SessionId: args.SessionID.String(), Start: &historypb.FollowSessionRequest_AfterCursor{AfterCursor: cursor}, Kinds: []historypb.EventKind{historypb.EventKind_EVENT_KIND_TURN_COMPLETED}, Follow: true})
-		if err == nil {
-			for {
-				var frame *historypb.FollowSessionResponse
-				frame, err = stream.Recv()
-				if err != nil {
-					break
-				}
-				for _, entry := range frame.GetEntries().GetEntries() {
-					if completed := entry.GetEvent().GetTurnCompleted(); completed != nil {
-						result.Completed = true
-						result.Turn = &TurnCompletion{TurnID: completed.GetTurnId(), Status: completed.GetStatus().String()}
-						if completed.GetError() != "" {
-							result.Turn.Error = new(completed.GetError())
-						}
-						result.ResumeToken = resumeToken(args.Sandbox, args.SessionID.String(), entry.GetCursor())
-						return result, nil
-					}
-				}
-				cursor = frame.GetThroughCursor()
-				result.ResumeToken = resumeToken(args.Sandbox, args.SessionID.String(), cursor)
-				if _, renew := frame.GetFrame().(*historypb.FollowSessionResponse_ReconnectRequired); renew {
-					break
-				}
-			}
-		}
-		// History can exhaust the propagated deadline before the local context timer fires.
-		if ctx.Err() != nil || (status.Code(err) == codes.DeadlineExceeded && !time.Now().Before(deadline)) {
-			if parent.Err() == nil {
-				return result, nil
-			}
-			if err == nil {
-				err = ctx.Err()
-			}
-		}
-		if err == nil {
-			continue
-		}
-		if err == io.EOF {
-			err = status.Error(codes.Unavailable, "History follow ended without reconnect")
-		}
-		return TurnWait{}, readError("History Service", fmt.Errorf("follow Session: %w", err))
+	// The read budget bounds the follow while parent stays live, so an Action cancellation stays a
+	// failure instead of looking like a wait that ran out.
+	until := time.Now().Add(time.Duration(args.WaitSeconds * float64(time.Second)))
+	if budget, ok := readCtx.Deadline(); ok && budget.Before(until) {
+		until = budget
 	}
+	followed, err := sessionclient.WaitForTurn(parent, backend.history, args.SessionID.String(), cursor, until)
+	if err != nil {
+		return TurnWait{}, readError("History Service", err)
+	}
+	wait := TurnWait{Completed: followed.Completed, ResumeToken: resumeToken(args.Sandbox, args.SessionID.String(), followed.Cursor)}
+	if followed.Turn != nil {
+		wait.Turn = &TurnCompletion{TurnID: followed.Turn.TurnID, Status: followed.Turn.Status, Error: followed.Turn.Error}
+	}
+	return wait, nil
 }

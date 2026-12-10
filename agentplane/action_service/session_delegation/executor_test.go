@@ -83,6 +83,7 @@ type delegatedBackend struct {
 	readEvents     func(*historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error)
 	gotSummary     *historypb.GetSessionSummaryRequest
 	gotReadEvents  *historypb.ReadSessionEventsRequest
+	follow         func(*historypb.FollowSessionRequest, historypb.HistoryService_FollowSessionServer) error
 }
 
 func (b *delegatedBackend) ListEnvironments(ctx context.Context, request *environmentpb.ListEnvironmentsRequest) (*environmentpb.ListEnvironmentsResponse, error) {
@@ -139,6 +140,13 @@ func (b *delegatedBackend) GetSessionSummary(ctx context.Context, request *histo
 		return nil, status.Error(codes.NotFound, "summary not found")
 	}
 	return proto.Clone(b.summary).(*historypb.SessionSummary), nil
+}
+
+func (b *delegatedBackend) FollowSession(request *historypb.FollowSessionRequest, stream historypb.HistoryService_FollowSessionServer) error {
+	if b.follow == nil {
+		return status.Error(codes.Unavailable, "private history detail")
+	}
+	return b.follow(request, stream)
 }
 
 func (b *delegatedBackend) ReadSessionEvents(ctx context.Context, request *historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error) {
@@ -433,8 +441,8 @@ func TestEachExecutorOffersOnlyItsOwnActionGroup(t *testing.T) {
 		want  []string
 	}{
 		{group: "environments", want: []string{"get", "list", "resume"}},
-		{group: "sessions", want: []string{"cancel_input", "change_model", "change_reasoning_effort", "create", "get", "get_dispatch", "get_session", "interrupt_turn", "list_sessions", "observe_input", "read_turns", "submit_input"}},
-		{group: contract.GroupHistory, want: []string{contract.ActionGetSessionSummary, contract.ActionReadSessionEvents}},
+		{group: "sessions", want: []string{"cancel_input", "change_model", "change_reasoning_effort", "create", "get_dispatch", "get_session", "interrupt_turn", "list_sessions", "submit_input"}},
+		{group: contract.GroupHistory, want: []string{contract.ActionGetSessionSummary, contract.ActionReadSessionEvents, contract.ActionReadTurns, contract.ActionWaitForTurn}},
 	} {
 		t.Run(test.group, func(t *testing.T) {
 			executor, err := NewExecutorWithProfiles(test.group, Peers{}, Peers{
@@ -567,55 +575,6 @@ func TestHistoryReadRejectsCursorOutsideUint64Range(t *testing.T) {
 	}
 }
 
-func TestGetSessionRetainsObservedSessionAndSanitizedHistoryError(t *testing.T) {
-	backend := &delegatedBackend{
-		testing: t,
-		opening: &dispatcherpb.Session{
-			SessionId: testSessionID, Status: &dispatcherpb.SessionStatus{Materialization: dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_ACCEPTED},
-		},
-		summaryErr: status.Error(codes.Unavailable, "private history detail"),
-	}
-	executor := newDelegatedExecutor(t, backend)
-	outcome, err := executor.attempt(t.Context(), requestFor("get", map[string]any{"session_id": testSessionID}))
-	if err != nil || outcome.State != store.ExecutionSucceeded {
-		t.Fatalf("outcome=%+v error=%v", outcome, err)
-	}
-	var result struct {
-		SessionID string `json:"session_id"`
-		Session   struct {
-			Kind  string          `json:"kind"`
-			Value json.RawMessage `json:"value"`
-		} `json:"session"`
-		History struct {
-			Kind  string `json:"kind"`
-			Error struct {
-				Code    string `json:"code"`
-				Message string `json:"message"`
-			} `json:"error"`
-		} `json:"history"`
-	}
-	if err := json.Unmarshal(outcome.Result, &result); err != nil {
-		t.Fatal(err)
-	}
-	var session struct {
-		SessionID string `json:"sessionId"`
-		Status    struct {
-			Materialization string `json:"materialization"`
-		} `json:"status"`
-	}
-	if err := json.Unmarshal(result.Session.Value, &session); err != nil {
-		t.Fatal(err)
-	}
-	if result.SessionID != testSessionID || result.Session.Kind != "observed" || session.SessionID != testSessionID ||
-		session.Status.Materialization != dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_ACCEPTED.String() {
-		t.Fatalf("Dispatcher Session was not preserved: %+v session=%+v", result, session)
-	}
-	if result.History.Kind != "unavailable" || result.History.Error.Code != codes.Unavailable.String() ||
-		result.History.Error.Message != "service unavailable" {
-		t.Fatalf("History source error = %+v", result.History)
-	}
-}
-
 func TestReadTurnsReturnsPartialTurnsAndSanitizedHistoryError(t *testing.T) {
 	const historyTail = uint64(1003)
 	backend := &delegatedBackend{testing: t}
@@ -648,10 +607,10 @@ func TestReadTurnsReturnsPartialTurnsAndSanitizedHistoryError(t *testing.T) {
 		}
 		return response, nil
 	}
-	executor := newDelegatedExecutor(t, backend)
-	outcome, err := executor.attempt(t.Context(), requestFor("read_turns", map[string]any{
-		"session_id": testSessionID, "count": 2,
-	}))
+	executor := newDelegatedExecutorForGroup(t, backend, contract.GroupHistory)
+	turnRequest := requestFor(contract.ActionReadTurns, map[string]any{"session_id": testSessionID, "count": 2})
+	turnRequest.Action.Group = contract.GroupHistory
+	outcome, err := executor.attempt(t.Context(), turnRequest)
 	if err != nil || outcome.State != store.ExecutionSucceeded {
 		t.Fatalf("outcome=%+v error=%v", outcome, err)
 	}
@@ -808,69 +767,6 @@ func TestCancelRequiresTheDurableReceiptToMatchTheSuppliedSession(t *testing.T) 
 				t.Fatalf("outcome=%+v cancel calls=%d, want success %v and %d cancel calls", outcome, backend.cancels, test.wantSucceeded, test.wantCancels)
 			}
 		})
-	}
-}
-
-func TestObservePreservesTypedPartialSourceError(t *testing.T) {
-	backend := &delegatedBackend{testing: t, lookupErr: status.Error(codes.Unavailable, "private backend detail")}
-	executor := newDelegatedExecutor(t, backend)
-	outcome, err := executor.attempt(t.Context(), requestFor("observe_input", map[string]any{
-		"session_id": testSessionID, "command_id": testCommandID, "wait_seconds": 0,
-	}))
-	if err != nil || outcome.State != store.ExecutionSucceeded {
-		t.Fatalf("outcome=%+v error=%v", outcome, err)
-	}
-	var result struct {
-		Dispatch struct {
-			Kind  string `json:"kind"`
-			Error struct {
-				Code    string `json:"code"`
-				Message string `json:"message"`
-			} `json:"error"`
-		} `json:"dispatch"`
-	}
-	if err := json.Unmarshal(outcome.Result, &result); err != nil {
-		t.Fatal(err)
-	}
-	if result.Dispatch.Kind != "partial" || result.Dispatch.Error.Code != codes.Unavailable.String() || result.Dispatch.Error.Message != "service unavailable" {
-		t.Fatalf("dispatch partial = %+v", result.Dispatch)
-	}
-}
-
-func TestObserveKeepsHistoryFailureInObservationSource(t *testing.T) {
-	backend := &delegatedBackend{testing: t, lookup: &dispatcherpb.Dispatch{
-		CommandId: testCommandID, SessionId: testSessionID, Operation: commandpb.Operation_OPERATION_SUBMIT_INPUT,
-		State:     dispatcherpb.DeliveryState_DELIVERY_STATE_RUNNER_ADMITTED,
-		Admission: &eventlogpb.EventEntry{Cursor: 2},
-	}}
-	executor := newDelegatedExecutor(t, backend)
-	executor.delegated.History = unavailableHistoryClient{}
-	outcome, err := executor.attempt(t.Context(), requestFor("observe_input", map[string]any{
-		"session_id": testSessionID, "command_id": testCommandID, "wait_seconds": 0,
-	}))
-	if err != nil || outcome.State != store.ExecutionSucceeded {
-		t.Fatalf("outcome=%+v error=%v", outcome, err)
-	}
-	var result struct {
-		Dispatch struct {
-			Kind  string `json:"kind"`
-			Error any    `json:"error"`
-		} `json:"dispatch"`
-		Observation struct {
-			Error struct {
-				Code    string `json:"code"`
-				Message string `json:"message"`
-			} `json:"error"`
-		} `json:"observation"`
-	}
-	if err := json.Unmarshal(outcome.Result, &result); err != nil {
-		t.Fatal(err)
-	}
-	if result.Dispatch.Kind != "observed" || result.Dispatch.Error != nil {
-		t.Fatalf("Dispatcher fact = %+v, want observed with no error", result.Dispatch)
-	}
-	if result.Observation.Error.Code != codes.Unavailable.String() || result.Observation.Error.Message != "service unavailable" {
-		t.Fatalf("History error = %+v", result.Observation.Error)
 	}
 }
 
@@ -1059,26 +955,6 @@ func TestServiceProfileResumesTheExactEnvironmentWithTheAdmittedToken(t *testing
 	}
 }
 
-func TestServiceProfileReadsBothSessionSourcesWithoutDelegation(t *testing.T) {
-	backend := &delegatedBackend{
-		testing: t, opening: &dispatcherpb.Session{SessionId: testSessionID}, summary: &historypb.SessionSummary{SessionId: testSessionID},
-	}
-	executor := newServiceProfileExecutor(t, contract.GroupSessions, backend, nil)
-	request := requestFor(contract.ActionGetSession, map[string]any{"session_id": testSessionID})
-	request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService}
-	outcome, err := executor.attempt(t.Context(), request)
-	if err != nil || outcome.State != store.ExecutionSucceeded {
-		t.Fatalf("outcome=%+v error=%v", outcome, err)
-	}
-	var result struct {
-		Session struct{ Kind string }
-		History struct{ Kind string }
-	}
-	if err := json.Unmarshal(outcome.Result, &result); err != nil || result.Session.Kind != "observed" || result.History.Kind != "observed" {
-		t.Fatalf("session sources = %s, %v", outcome.Result, err)
-	}
-}
-
 func TestServiceProfileCannotCancelAnotherSessionsInput(t *testing.T) {
 	backend := &delegatedBackend{testing: t, lookup: &dispatcherpb.Dispatch{
 		CommandId: testCommandID, SessionId: "55555555-5555-4555-8555-555555555555",
@@ -1090,5 +966,91 @@ func TestServiceProfileCannotCancelAnotherSessionsInput(t *testing.T) {
 	outcome, err := executor.attempt(t.Context(), request)
 	if err != nil || outcome.State != store.ExecutionFailed || outcome.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INPUT_NOT_FOUND || backend.cancels != 0 {
 		t.Fatalf("outcome=%+v error=%v cancel calls=%d", outcome, err, backend.cancels)
+	}
+}
+
+func TestHistoryWaitStopsAtTheFirstCompletionAfterTheReadCursor(t *testing.T) {
+	backend := &delegatedBackend{testing: t, follow: func(request *historypb.FollowSessionRequest, stream historypb.HistoryService_FollowSessionServer) error {
+		if !request.GetFollow() || request.GetAfterCursor() != 1000 || len(request.GetKinds()) != 1 ||
+			request.GetKinds()[0] != historypb.EventKind_EVENT_KIND_TURN_COMPLETED {
+			t.Errorf("wait follow request = %v", request)
+		}
+		return stream.Send(&historypb.FollowSessionResponse{ThroughCursor: 1005, Frame: &historypb.FollowSessionResponse_Entries{Entries: &historypb.Entries{Entries: []*eventlogpb.EventEntry{
+			{Cursor: 1004, Event: &eventpb.Event{Observation: &eventpb.Event_TurnCompleted{TurnCompleted: &eventpb.TurnCompleted{
+				TurnId: "first-turn", Status: eventpb.TurnStatus_TURN_STATUS_FAILED, Error: "test failure",
+			}}}},
+			{Cursor: 1005, Event: &eventpb.Event{Observation: &eventpb.Event_TurnCompleted{TurnCompleted: &eventpb.TurnCompleted{
+				TurnId: "next-turn", Status: eventpb.TurnStatus_TURN_STATUS_COMPLETED,
+			}}}},
+		}}}})
+	}}
+	executor := newDelegatedExecutorForGroup(t, backend, contract.GroupHistory)
+	waitRequest := requestFor(contract.ActionWaitForTurn, map[string]any{"session_id": testSessionID, "after_cursor": "1000", "wait_seconds": 5})
+	waitRequest.Action.Group = contract.GroupHistory
+	outcome, err := executor.attempt(t.Context(), waitRequest)
+	if err != nil || outcome.State != store.ExecutionSucceeded {
+		t.Fatalf("outcome=%+v error=%v", outcome, err)
+	}
+	var result TurnWait
+	if err := json.Unmarshal(outcome.Result, &result); err != nil {
+		t.Fatal(err)
+	}
+	if !result.Completed || result.Turn == nil || result.Turn.TurnID != "first-turn" ||
+		result.Turn.Status != eventpb.TurnStatus_TURN_STATUS_FAILED.String() ||
+		result.Turn.Error == nil || *result.Turn.Error != "test failure" ||
+		result.ResumeAfterCursor != "1004" {
+		t.Fatalf("wait result = %+v", result)
+	}
+}
+
+func TestHistoryWaitReportsAnElapsedWaitWithTheCursorReached(t *testing.T) {
+	var resumed []uint64
+	backend := &delegatedBackend{testing: t, follow: func(request *historypb.FollowSessionRequest, stream historypb.HistoryService_FollowSessionServer) error {
+		resumed = append(resumed, request.GetAfterCursor())
+		if err := stream.Send(&historypb.FollowSessionResponse{ThroughCursor: 1003, Frame: &historypb.FollowSessionResponse_Entries{Entries: &historypb.Entries{Entries: []*eventlogpb.EventEntry{
+			{Cursor: 1003, Event: &eventpb.Event{Observation: &eventpb.Event_TurnStarted{TurnStarted: &eventpb.TurnStarted{TurnId: "running-turn"}}}},
+		}}}}); err != nil {
+			return err
+		}
+		<-stream.Context().Done()
+		return stream.Context().Err()
+	}}
+	executor := newDelegatedExecutorForGroup(t, backend, contract.GroupHistory)
+	// The executor shortens the requested wait to the budget this execution still has, so the caller
+	// receives coverage facts instead of a failed read.
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	waitRequest := requestFor(contract.ActionWaitForTurn, map[string]any{"session_id": testSessionID, "after_cursor": "1000", "wait_seconds": 30})
+	waitRequest.Action.Group = contract.GroupHistory
+	outcome, err := executor.attempt(ctx, waitRequest)
+	if err != nil || outcome.State != store.ExecutionSucceeded {
+		t.Fatalf("an elapsed wait must answer with facts: outcome=%+v error=%v", outcome, err)
+	}
+	var result TurnWait
+	if err := json.Unmarshal(outcome.Result, &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Completed || result.Turn != nil || result.ResumeAfterCursor != "1003" {
+		t.Fatalf("elapsed wait result = %+v", result)
+	}
+	if len(resumed) == 0 || resumed[0] != 1000 {
+		t.Fatalf("follow resumed from %v", resumed)
+	}
+}
+
+func TestHistoryWaitRefusesBeforeReadingWhenTheBudgetIsAlreadySpent(t *testing.T) {
+	backend := &delegatedBackend{testing: t, follow: func(*historypb.FollowSessionRequest, historypb.HistoryService_FollowSessionServer) error {
+		t.Error("a spent History budget must not start a follow")
+		return nil
+	}}
+	executor := newDelegatedExecutorForGroup(t, backend, contract.GroupHistory)
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	waitRequest := requestFor(contract.ActionWaitForTurn, map[string]any{"session_id": testSessionID, "wait_seconds": 5})
+	waitRequest.Action.Group = contract.GroupHistory
+	outcome, err := executor.attempt(ctx, waitRequest)
+	if err != nil || outcome.State != store.ExecutionFailed ||
+		outcome.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_WAIT_UNAVAILABLE {
+		t.Fatalf("outcome=%+v error=%v", outcome, err)
 	}
 }

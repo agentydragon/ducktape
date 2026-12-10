@@ -54,9 +54,10 @@ under `page_token`.
 
 Session Dispatcher lists the Session records your Identity may access. History independently
 filters retained turns by the recorded Identity. An exact lookup can return `NOT_FOUND` for an
-absent or inaccessible target. `sessions/get` reports the two sources separately; a Dispatcher
-record and retained History can have different coverage. Report which service and Identity you
-queried before concluding that a Session, Environment or turn is missing.
+absent or inaccessible target. Each service answers its own Actions, so a
+Dispatcher record and retained History can have different coverage: ask the Dispatcher with
+`sessions__get_session` and History with `history__get_session_summary`. Report which service and
+Identity you queried before concluding that a Session, Environment or turn is missing.
 
 If the task requires a target outside that view, inspect the live catalog for an Action offering
 service authority. Submit a separate request for the narrowest read that answers the question;
@@ -66,11 +67,11 @@ Session UUID and the correct Sandbox name and UID. Approval allows the Action to
 principal; the backend still enforces that principal's grants and the request's target and filters.
 
 For a retained thread whose Session UUID you already have, first inspect
-`agentplane actions show sessions/read_turns`. If it offers an `action_service` profile with ID
+`agentplane actions show history/read_turns`. If it offers an `action_service` profile with ID
 `action_service`, a scoped request for the first page is:
 
 ```sh
-agentplane actions submit sessions/read_turns --profile action_service \
+agentplane actions submit history/read_turns --profile action_service \
   --title 'Read the requested Session history' \
   --arguments '{"session_id":"11111111-1111-4111-8111-111111111111","count":20}'
 ```
@@ -182,33 +183,45 @@ Call `sessions__submit_input` to start the task explicitly with a separate input
 }
 ```
 
-Call `sessions__observe_input` for that exact command (`wait_seconds` is 0–30):
+History answers whether the turn completed. Call `history__wait_for_turn` (`wait_seconds` is 0–30,
+and the Action also stops when this execution runs low on budget). Pass `after_cursor` from a
+previous History read once earlier turns are known, so an older completion cannot answer for the
+new input:
 
 ```json
 {
   "session_id": "11111111-1111-4111-8111-111111111111",
-  "command_id": "22222222-2222-4222-8222-222222222222",
+  "after_cursor": "<through_cursor from the previous history__read_turns>",
   "wait_seconds": 30
 }
 ```
 
-If observation returns `resume_token`, pass that opaque token on the next observation for the same
-IDs. A timeout ends only the read; `not_observed` does not prove work failed or finished. For the
-independent Dispatcher Session and History summary, call `sessions__get`:
+A wait that ends without a completion still succeeds: it reports `completed: false` with the cursor
+reached, which becomes the next `after_cursor`. A completed wait names the turn and its status; the
+final assistant message comes from the retained turn. Whether the Dispatcher delivered this command
+is its own read, `sessions__get_dispatch`:
+
+```json
+{ "command_id": "22222222-2222-4222-8222-222222222222" }
+```
+
+The Dispatcher Session record and the History summary are two reads of the same Session UUID:
 
 ```json
 { "session_id": "11111111-1111-4111-8111-111111111111" }
 ```
 
-Call `sessions__read_turns` for retained turns; if a result has `next_cursor`, pass it as
-`page_cursor` on the next call:
+Pass that input to `sessions__get_session` and to `history__get_session_summary`. Call
+`history__read_turns` for retained turns; if a result has `next_cursor`, pass it as `page_cursor` on
+the next call:
 
 ```json
 { "session_id": "11111111-1111-4111-8111-111111111111", "count": 20 }
 ```
 
-For another instruction, submit a new command UUID and observe it. Inputs can share a turn, so
-correlate by command ID. Preserve source states, gaps, and errors when interpreting partial reads.
+For another instruction, submit a new command UUID and wait from the cursor you already read.
+Inputs can share a turn, so correlate delivery by command ID. Preserve coverage, gaps, and errors
+when interpreting partial reads.
 
 ## CLI equivalent
 
@@ -220,8 +233,9 @@ agentplane actions submit sessions/create --title 'Open a task Session' --argume
 agentplane actions result '<request ID from submit>'
 ```
 
-Put the substituted `sessions__create` input in `create-session.json` first. Then use `sessions/submit_input`,
-`sessions/observe_input`, `sessions/get`, and `sessions/read_turns` with their respective recipe inputs.
+Put the substituted `sessions__create` input in `create-session.json` first. Then use
+`sessions/submit_input`, `history/wait_for_turn`, `sessions/get_dispatch`, `sessions/get_session`,
+`history/get_session_summary`, and `history/read_turns` with their respective recipe inputs.
 Retain each submission's Action idempotency key and request ID as well as the Session and command IDs.
 These operations require Action access and follow its approval policy. For direct Dispatcher operations,
 see `agentplane session-dispatcher --help`.
@@ -233,18 +247,20 @@ see `agentplane session-dispatcher --help`.
 - `sessions__interrupt_turn` queues an interrupt for the exact active `turn_id` you observed. It
   also needs the full target UID and a caller-minted command UUID. The Dispatch reports delivery;
   interruption is not rollback of effects.
-- If creation's reply is uncertain, read `sessions__get` with the same Session UUID. If input's reply
-  is uncertain, call `sessions__observe_input` with the same Session and command UUIDs. Continue
-  read-only reconciliation and inspect any observed effects; never send the uncertain work again
-  under a new ID. `not_observed`, a timeout, or a failed source read leaves the outcome unresolved.
+- If creation's reply is uncertain, read `sessions__get_session` and `history__get_session_summary`
+  with the same Session UUID. If input's reply is uncertain, read `sessions__get_dispatch` with the
+  same command UUID to learn whether delivery started, then `history__read_turns` or
+  `history__wait_for_turn` for the turn itself. Continue read-only reconciliation and inspect any
+  observed effects; never send the uncertain work again under a new ID. A refused read, an elapsed
+  wait, or a failed page read leaves the outcome unresolved.
 
 ## Read the outcome at the right level
 
 An Action receipt describes the Action request's decision and execution lifecycle. A succeeded Action
-means its executor returned; its `execution.result` is the Session Action's Dispatcher/observation
-result. A Dispatch result may only establish that input was stored or queued. `turn_completed` and a
-final assistant message are evidence of a completed model turn, not independent proof that the task
-was correct or complete. Inspect the retained turn, its status/error, and the actual requested
+means its executor returned; its `execution.result` is one service's reply: the Dispatcher's
+receipt and Session record, or History's summary, turns, and completion. A Dispatch result may only
+establish that input was stored or queued. A completed turn status and a final assistant message are
+evidence of a completed model turn, not independent proof that the task was correct or complete. Inspect the retained turn, its status/error, and the actual requested
 artifacts before reporting success.
 
 Direct MCP tools normally return the Action's structured result after their bounded wait. If the

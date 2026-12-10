@@ -187,12 +187,13 @@ _CALLER_ACTIONS = {
         "change_model",
         "change_reasoning_effort",
         "create",
-        "get",
+        "get_dispatch",
+        "get_session",
         "interrupt_turn",
-        "observe_input",
-        "read_turns",
+        "list_sessions",
         "submit_input",
     ],
+    "history": ["get_session_summary", "read_session_events", "read_turns", "wait_for_turn"],
     "orchestration_v1": [
         "create_session",
         "get_session",
@@ -828,15 +829,15 @@ def environment(*, identity_catalog: bool) -> Environment:
             ),
             session_delegation=SessionDelegationProps(
                 direct_tools_by_group={
-                    group: frozenset(_CALLER_ACTIONS[group]) for group in ("environments", "sessions")
+                    group: frozenset(_CALLER_ACTIONS[group]) for group in ("environments", "sessions", "history")
                 },
                 action_profiles_by_group={
                     group: dict.fromkeys(_CALLER_ACTIONS[group], _SESSION_PROFILE_IDS)
-                    for group in ("environments", "sessions")
+                    for group in ("environments", "sessions", "history")
                 },
                 direct_tool_profiles_by_group={
                     group: dict.fromkeys(_CALLER_ACTIONS[group], _CALLER_IDENTITY_PROFILE)
-                    for group in ("environments", "sessions")
+                    for group in ("environments", "sessions", "history")
                 },
             ),
         ),

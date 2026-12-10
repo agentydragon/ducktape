@@ -39,11 +39,12 @@ pytest_plugins = ("agentplane.system_tests.deployment.pytest_plugin",)
 _REQUIRED_TOOLS = {"environments__list", "environments__get", "sessions__create"}
 _UNGRANTED_TOOLS = {
     "sessions__submit_input",
-    "sessions__observe_input",
-    "sessions__get",
-    "sessions__read_turns",
+    "sessions__get_session",
+    "sessions__get_dispatch",
     "sessions__cancel_input",
     "sessions__interrupt_turn",
+    "history__read_turns",
+    "history__wait_for_turn",
 }
 
 

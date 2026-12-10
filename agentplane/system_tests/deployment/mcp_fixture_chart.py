@@ -70,8 +70,10 @@ def mcp_actions_props(actions: ActionsProps, mcp: McpInputs, *, inventory_profil
             direct_tools_by_group={
                 "environments": frozenset({"get"} if inventory_profiles else {"list", "get"}),
                 "sessions": frozenset(
-                    {"create", "submit_input", "observe_input", "get", "read_turns", "cancel_input", "interrupt_turn"}
+                    {"create", "submit_input", "cancel_input", "interrupt_turn", "get_dispatch", "get_session"}
                 ),
+                # A turn listing and a bounded completion wait answer from the History Service.
+                "history": frozenset({"read_turns", "wait_for_turn", "get_session_summary"}),
             },
             action_profiles_by_group=(
                 {"environments": {"list": frozenset({_CALLER_INVENTORY_PROFILE, _SERVICE_INVENTORY_PROFILE})}}

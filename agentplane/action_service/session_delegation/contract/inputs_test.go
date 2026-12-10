@@ -23,10 +23,10 @@ func TestInputsUseApprovedActionNamesAndSchemas(t *testing.T) {
 	if got, want := slices.Sorted(maps.Keys(environments)), []string{"get", "list", "resume"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("environment actions = %v, want %v", got, want)
 	}
-	if got, want := slices.Sorted(maps.Keys(sessions)), []string{"cancel_input", "change_model", "change_reasoning_effort", "create", "get", "get_dispatch", "get_session", "interrupt_turn", "list_sessions", "observe_input", "read_turns", "submit_input"}; !reflect.DeepEqual(got, want) {
+	if got, want := slices.Sorted(maps.Keys(sessions)), []string{"cancel_input", "change_model", "change_reasoning_effort", "create", "get_dispatch", "get_session", "interrupt_turn", "list_sessions", "submit_input"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("session actions = %v, want %v", got, want)
 	}
-	if got, want := slices.Sorted(maps.Keys(history)), []string{"get_session_summary", "read_session_events"}; !reflect.DeepEqual(got, want) {
+	if got, want := slices.Sorted(maps.Keys(history)), []string{"get_session_summary", "read_session_events", "read_turns", "wait_for_turn"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("history actions = %v, want %v", got, want)
 	}
 	assertProperties(t, inputs.ListEnvironments.Definition().InputSchema, []string{"limit", "page_token"}, []string{"limit"})
@@ -38,9 +38,9 @@ func TestInputsUseApprovedActionNamesAndSchemas(t *testing.T) {
 		[]string{"session_id", "spec", "target"})
 	assertProperties(t, inputs.SubmitInput.Definition().InputSchema,
 		[]string{"command_id", "session_id", "target", "text"}, []string{"command_id", "session_id", "target", "text"})
-	assertProperties(t, inputs.ObserveInput.Definition().InputSchema,
-		[]string{"command_id", "resume_token", "session_id", "wait_seconds"}, []string{"command_id", "session_id", "wait_seconds"})
-	assertProperties(t, inputs.GetSession.Definition().InputSchema, []string{"session_id"}, []string{"session_id"})
+	assertProperties(t, inputs.WaitForTurn.Definition().InputSchema,
+		[]string{"after_cursor", "session_id", "wait_seconds"}, []string{"session_id", "wait_seconds"})
+	assertProperties(t, inputs.DispatcherSession.Definition().InputSchema, []string{"session_id"}, []string{"session_id"})
 	assertProperties(t, inputs.ReadTurns.Definition().InputSchema,
 		[]string{"count", "page_cursor", "session_id"}, []string{"count", "session_id"})
 	assertProperties(t, inputs.CancelInput.Definition().InputSchema,

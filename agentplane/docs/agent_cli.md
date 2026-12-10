@@ -86,19 +86,16 @@ It never replays earlier input or exec.
 
 Dispatcher mutations require caller-supplied IDs; the CLI does not mint or replace them and gRPC retries
 are disabled. `SESSION_ID` is the idempotency key for `create`; `COMMAND_ID` is the caller's key for
-`submit-input` and `interrupt-turn`. After an unknown create outcome, use the `sessions/get` Action
+`submit-input` and `interrupt-turn`. After an unknown create outcome, use the `sessions/get_session` Action
 with the same ID. After an unknown input outcome, use `session-dispatcher get-dispatch` with the same
 command ID. `create` names the exact Identity the Sandbox runs as with `--identity` and `--identity-uid`; a Sandbox reads its own
 with `egress rules` (text `identity  NAME  UID`, or `--json | jq .identity`). The Dispatcher
-refuses any other, and naming it grants nothing. Creating a Session does not create a model turn. For composite Session reads and input
-observation, use `agentplane actions guide session_delegation`.
+refuses any other, and naming it grants nothing. Creating a Session does not create a model turn. For
+Session reads and turn waits, use `agentplane actions guide session_delegation`.
 
-Input observation retains the opaque Dispatcher watch cursor inside its caller-held observation token,
-including checkpoints received before a disconnect or wait deadline. A missing live receipt is looked
-up through the watch so retained deletion tombstones remain observable. If deletion coverage expired,
-the client clears the Dispatch cursor and takes a fresh snapshot; `dispatch.kind` remains `partial`
-with an `OUT_OF_RANGE` source error even after a successful resync. A fresh snapshot cannot recover a
-deletion whose tombstone was pruned.
+`sessions__get_dispatch` reads the live receipt for one command ID. A receipt whose stored record was
+deleted and whose tombstone was pruned reads as not found, which does not prove the command was never
+delivered. Retained conversation answers separately through `history__read_turns`.
 
 The `history` commands expose the backend's typed summary and retained event page directly. Managed
 workloads call the local gRPC route, which authenticates with the workload SPIFFE certificate; History
@@ -174,8 +171,8 @@ Left out on purpose:
   paging and prompting do not depend on one. The CLI never prompts.
 - **stdout carries the answer, stderr the diagnostics.** After an error (exit `1`-`5` or `15`) stdout is
   empty, except for `wait`, `result` and `submit --wait` ending in exit `3` ([Waiting](#waiting)). The
-  outcome exits (`10`-`14`, `16`, `17`) print what the command answered: the receipt, observation
-  snapshot, or cancellation result.
+  outcome exits (`10`-`14`, `16`, `17`) print what the command answered: the receipt, Action result,
+  or cancellation result.
 - **`get`** prints the receipt and exits `0` whatever its state. **`submit`** without `--wait` prints
   the receipt and exits `0` once the request is recorded, whatever its state.
 - **`result`** prints the stored `execution.result` when the Action succeeded: the tool's own answer

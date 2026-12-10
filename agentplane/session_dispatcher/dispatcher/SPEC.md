@@ -279,7 +279,7 @@ Dispatcher certificate admission and exact grants.
 
 Dispatch and Session-opening receipts carry an optional `delivery_blocker` and a typed
 `wake_assessment`, independently of their delivery state. These fields round-trip through durable
-storage, Get/List/Watch and `sessions__observe_input`. A changed assessment is a watch update even
+storage, Get/List/Watch and `sessions__get_dispatch`. A changed assessment is a watch update even
 when delivery state and reason are unchanged. An absent stored assessment reads as
 `WAKE_STATE_NOT_EVALUATED`; this does not claim a wake request was authorized or attempted.
 
@@ -446,9 +446,9 @@ The App retains the cursor with its locally applied command receipts and effecti
 resume from that cursor; recurring or resumed `CaughtUp` frames do not imply any unchanged command is
 missing. Only a fresh snapshot reconciles missing receipts. `OUT_OF_RANGE` clears the cursor and starts
 a fresh snapshot, while a visible coverage warning remains: pruned deletion receipts cannot be recovered.
-`session_client.ObserveInput` carries the Dispatch cursor inside its existing observation token. It
-replays retained tombstones when `GetDispatch` no longer has a live row, and preserves an `OUT_OF_RANGE`
-Dispatch source error after resync. Both clients advance only after applying a response frame; the App waits for the first `CaughtUp`
+Callers hold the two cursors separately: `sessions/get_dispatch` answers for one command ID from
+the current row or a typed not-found, and `history/wait_for_turn` advances a History cursor of its own.
+Both clients advance only after applying a response frame; the App waits for the first `CaughtUp`
 before checkpointing a fresh snapshot, so an interrupted snapshot repeats missing-row reconciliation.
 
 **Sequence allocation is not commit order.** Before establishing a checkpoint, the reader takes brief

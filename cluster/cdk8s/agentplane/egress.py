@@ -279,13 +279,14 @@ def unprofiled_session_rule() -> PolicySetSpecForProviderRules:
     return AutoApproveIf.exact_actions(
         actions={
             "environments": ["get", "list", "resume"],
+            "history": ["get_session_summary", "read_session_events", "read_turns", "wait_for_turn"],
             "sessions": [
                 "cancel_input",
                 "create",
-                "get",
+                "get_dispatch",
+                "get_session",
                 "interrupt_turn",
-                "observe_input",
-                "read_turns",
+                "list_sessions",
                 "submit_input",
             ],
         }

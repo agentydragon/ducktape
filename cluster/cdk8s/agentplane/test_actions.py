@@ -288,7 +288,6 @@ def test_staging_session_delegation_tools_and_peer_credentials(
 ) -> None:
     namespace = staging.ENV.namespace
     groups = staging_settings["action_groups"]
-    assert actions.HISTORY_GROUP not in groups
     assert groups["environments"]["executor"]["kind"] == "session_delegation"
     assert set(groups["environments"]["direct_tools"]) == {"get", "list", "resume"}
     assert groups["sessions"]["executor"]["kind"] == "session_delegation"
@@ -296,12 +295,21 @@ def test_staging_session_delegation_tools_and_peer_credentials(
         "change_model",
         "change_reasoning_effort",
         "cancel_input",
-        "get",
-        "interrupt_turn",
-        "observe_input",
         "create",
-        "read_turns",
+        "get_dispatch",
+        "get_session",
+        "interrupt_turn",
+        "list_sessions",
         "submit_input",
+    }
+    # Retained turns and completion status belong to History, so Sessions has no read of them.
+    assert not {"get", "observe_input", "read_turns"} & set(groups["sessions"]["direct_tools"])
+    assert groups[actions.HISTORY_GROUP]["executor"]["kind"] == "session_delegation"
+    assert set(groups[actions.HISTORY_GROUP]["direct_tools"]) == {
+        "get_session_summary",
+        "read_session_events",
+        "read_turns",
+        "wait_for_turn",
     }
     dispatcher = runner_gateway.sessions_service(namespace)
     history = history_service.service(namespace)
@@ -320,6 +328,8 @@ def test_staging_session_delegation_tools_and_peer_credentials(
         ("session_delegation_dispatcher", SESSION_DISPATCHER_URI, dispatcher.authority),
         ("history_service", HISTORY_SERVICE_URI, history.authority),
         ("session_delegation_history", HISTORY_SERVICE_URI, history.authority),
+        ("session_service_history", HISTORY_SERVICE_URI, history.authority),
+        ("session_service_dispatcher", SESSION_DISPATCHER_URI, dispatcher.authority),
     ]:
         peer = staging_settings[peer_name]
         assert peer["target"] == target
