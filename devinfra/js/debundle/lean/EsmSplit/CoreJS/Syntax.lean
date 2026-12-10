@@ -194,6 +194,7 @@ inductive Prim where
   Keys are UTF-16 code units in input order; `order` lists the original indices
   in the order returned by that engine. -/
   | sortNumericTuples
+  | sortDistinctStringRecords
   | replayArraySort (property : String) (keys : List (List Nat)) (order : List Nat)
   /-- Split a primitive string with a string separator. The host establishes
   that the intrinsic String.prototype has no own Symbol.split. -/

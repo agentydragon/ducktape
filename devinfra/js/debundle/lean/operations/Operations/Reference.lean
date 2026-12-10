@@ -144,6 +144,8 @@ private def referenceTalk (withWindow : Bool) (message : Told) (state : Referenc
     | .typedArrayCopy :: rest, some (request, memory) =>
       referenceTypedArray { state with pending := rest } request memory
     | _, _ => (.unknown "unexpected typed-array snapshot", state)
+  | .host "Array.prototype.sort" receiver (comparator :: _) false =>
+    referenceRequest state (.prim .sortDistinctStringRecords [receiver, comparator])
   | .host "Array.prototype.includes" receiver args false =>
     match ArrayIncludes.start receiver args with
     | some next => referenceContinue state .arrayIncludes next

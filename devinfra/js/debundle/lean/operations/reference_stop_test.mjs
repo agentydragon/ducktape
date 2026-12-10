@@ -332,6 +332,26 @@ test("the reference world pushes multiple values onto an array", () => {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("the reference world sorts distinct own string keys in UTF-16 order", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const first = { name: "😀" }, second = { name: "\uE000" }, third = { name: "a" };
+      const records = [second, first, third];
+      const sorted = records.sort((left, right) => left.name > right.name ? 1 : -1);
+      if (sorted !== records || records[0] !== third || records[1] !== first || records[2] !== second) throw 1;
+      export { marker };`,
+  };
+  const args = ["--host-promise", "ecmascript"];
+  const verdict = split(files, [0], args);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+
+  files["entry.mjs"] = files["entry.mjs"].replace('"a"', '"😀"');
+  const repeated = split(files, [0], ["--placement-only", ...args]);
+  assert.equal(repeated.reference.end, "stopped");
+  assert.match(repeated.reference.reason, /comparison keys are repeated/);
+});
+
 test("the stock CLI uses only the selected startup type observations", () => {
   const files = {
     "entry.mjs": `const marker = 1;
