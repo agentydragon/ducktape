@@ -2,7 +2,9 @@ module
 
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Apply
 public import EsmSplit.CoreJS.Runtime.ECMAScript.NativeCalls
+public import EsmSplit.CoreJS.Runtime.ECMAScript.PrimitiveCalls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Operations
 public import Lean.Data.Json
 
@@ -20,28 +22,88 @@ namespace EsmSplit.Approaches.Operations
 open CoreJS
 open CoreJS.LinkedBehavior (CheckedLink run_after_link)
 
+private inductive ReferencePending where
+  | forward
+  | typedArrayCopy
+  | apply (pending : ApplyArrayLike.Pending)
+
+private structure ReferenceState where
+  memory : TypedArrays.Memory := { littleEndian := true }
+  pending : List ReferencePending := []
+
+/-- Keep an outer apply step pending while a getter or target makes nested host requests. -/
+private def referenceRequest (state : ReferenceState) (request : Request)
+    (pending : ReferencePending := .forward) : Request × ReferenceState :=
+  match request with
+  | .done _ | .throw _ | .unknown _ => (request, state)
+  | _ => (request, { state with pending := pending :: state.pending })
+
+private def referenceTypedArray (state : ReferenceState) (request : Request)
+    (memory : TypedArrays.Memory) : Request × ReferenceState :=
+  let state := { state with memory }
+  match request with
+  | .numericArray _ => referenceRequest state request .typedArrayCopy
+  | _ => referenceRequest state request
+
+private def referenceApply (state : ReferenceState) (next : ApplyArrayLike.Next) :
+    Request × ReferenceState :=
+  match next with
+  | (request, some pending) => referenceRequest state request (.apply pending)
+  | (request, none) => (request, state)
+
+private def fromCharCodeIdentity : String := "%String.fromCharCode%"
+
+private def referenceCallable (name : String) : Bool :=
+  name == fromCharCodeIdentity || name == Function.prototypeApplyHandle ||
+    (NativeCalls.request? name (.prim .undef) []).isSome
+
+private def referenceResponse (state : ReferenceState) (reply : Told)
+    (forwarded : Request) : Request × ReferenceState :=
+  match state.pending with
+  | .apply pending :: rest => referenceApply { state with pending := rest } (ApplyArrayLike.resume pending reply)
+  | .typedArrayCopy :: rest =>
+    (forwarded, { state with pending := rest, memory := { state.memory with pendingCopy := none } })
+  | .forward :: rest => (forwarded, { state with pending := rest })
+  | [] => (forwarded, state)
+
+private def referenceTalk (message : Told) (state : ReferenceState) : Request × ReferenceState :=
+  match message with
+  | .value value => referenceResponse state message (.done value)
+  | .threw value => referenceResponse state message (.throw value)
+  | .numbers _ =>
+    match state.pending, TypedArrays.talk message state.memory with
+    | .typedArrayCopy :: rest, some (request, memory) =>
+      referenceTypedArray { state with pending := rest } request memory
+    | _, _ => (.unknown "unexpected typed-array snapshot", state)
+  | .host Function.prototypeApplyHandle target args false =>
+    referenceApply state (ApplyArrayLike.start referenceCallable target
+      (args.headD (.prim .undef)) (args[1]?.getD (.prim .undef)))
+  | .host fn receiver args false =>
+    referenceRequest state ((NativeCalls.request? fn receiver args).getD (.unknown s!"host function {fn}"))
+  | .host fn _ _ true =>
+    match TypedArrays.talk message state.memory with
+    | some (request, memory) => referenceTypedArray state request memory
+    | none => (.unknown s!"host constructor {fn}", state)
+  | _ => (.unknown "opaque code", state)
+
 /-- A concrete reference realm with little-endian integer typed arrays.
 Specializing it with the selected promises supplies the ambient bindings. -/
 def referenceWorld : World where
-  σ := TypedArrays.Memory
-  init := { littleEndian := true }
-  hostRef := fun ref memory =>
+  σ := ReferenceState
+  init := {}
+  hostRef := fun ref state =>
     match ref with
-    | .property receiver key => (TypedArrays.read memory receiver key).map (·, memory)
+    | .property receiver key => (TypedArrays.read state.memory receiver key).map (·, state)
     | _ => none
-  integerElement := fun backing index memory => TypedArrays.element memory backing index
-  hostSet := TypedArrays.write
-  step := fun fn _ _ st => (.unknown s!"host function {fn}", st)
+  integerElement := fun backing index state => TypedArrays.element state.memory backing index
+  hostSet := fun receiver key value state =>
+    (TypedArrays.write receiver key value state.memory).map fun (result, memory) =>
+      (result, { state with memory })
+  step := fun fn receiver args state =>
+    let result := if fn == fromCharCodeIdentity then NativePrimitiveCalls.primitiveCall fn receiver args else none
+    (result.getD (.unknown s!"host function {fn}"), state)
   globalTypeof := fun name st => some (.unknown s!"typeof {name}", st)
-  talk := fun message memory =>
-    if let some result := TypedArrays.talk message memory then result else
-    match message with
-    | .value value => (.done value, memory)
-    | .threw value => (.throw value, memory)
-    | .host fn receiver args false =>
-      ((NativeCalls.request? fn receiver args).getD (.unknown s!"host function {fn}"), memory)
-    | .host fn _ _ true => (.unknown s!"host constructor {fn}", memory)
-    | _ => (.unknown "opaque code", memory)
+  talk := referenceTalk
 
 inductive Stop where
   /-- The evaluator reached unsupported code or the reference world declined a request. -/
