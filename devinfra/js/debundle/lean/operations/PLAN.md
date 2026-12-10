@@ -234,6 +234,10 @@ Handling ideas below are untested sketches, not decisions.
       tables in a call, so it never crosses an effect. Sketch: frame only the read cells, not whole
       regions, which needs an evaluator lemma that initialized `const` cells
       are never written.
+- The exact schedule checker can exchange a closure initializer with a dense
+  array of primitive literals, including negative numeric literals. The proof
+  holds at every fuel bound. The [startup tests](certified_startup_test.mjs)
+  exercise both orders and an array that reads the crossed binding.
 - The linked prefix can retain literal record fields across a direct factory
   call that stores callbacks capturing the record. The checker requires a
   reached ordinary closure, a body consisting of hoisted function

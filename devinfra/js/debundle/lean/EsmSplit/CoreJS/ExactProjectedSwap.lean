@@ -297,32 +297,120 @@ private theorem LiteralFields.evalRecord {w : World} {props names}
       simp only [Nat.succ_le_succ_iff, h, ite_false, evalExpr, M.bind_apply, allocated, run]
       exact ⟨.obj a, u, rfl, sizedU⟩
 
-private theorem uniformRecord {ready : State World.probe} {id : Nat} {kind : DeclKind}
-    {name : Name} {env : Env} {cell : Addr} {props names}
+/-- Dense arrays of primitive literals, including the unary minus retained by lowering. -/
+private inductive LiteralElement : Expr → Prop where
+  | primitive {e} : e.isLiteral = true → LiteralElement e
+  | neg (n : Float) : LiteralElement (.unary .neg (.num n))
+
+private inductive LiteralElements : List Expr → Prop where
+  | nil : LiteralElements []
+  | cons {e es} : LiteralElement e → LiteralElements es → LiteralElements (e :: es)
+
+private def literalElement? : (e : Expr) → Option (PLift (LiteralElement e))
+  | .unary .neg (.num n) => some ⟨.neg n⟩
+  | e => if literal : e.isLiteral = true then some ⟨.primitive literal⟩ else none
+
+private def literalElements? : (es : List Expr) → Option (PLift (LiteralElements es))
+  | [] => some ⟨.nil⟩
+  | e :: es => do
+    let ⟨element⟩ ← literalElement? e
+    let ⟨rest⟩ ← literalElements? es
+    return ⟨.cons element rest⟩
+
+private theorem LiteralElement.allocOnly {e} (checked : LiteralElement e) : e.allocOnly = true := by
+  cases checked with
+  | primitive literal => cases e <;> simp_all [Expr.isLiteral, Expr.allocOnly]
+  | neg => rfl
+
+private theorem LiteralElements.allocOnly {es} (checked : LiteralElements es) :
+    (Expr.arr es).allocOnly = true := by
+  induction checked with
+  | nil => rfl
+  | cons element _ rest => simpa [Expr.allocOnly, allocOnlyAll, element.allocOnly] using rest
+
+/-- The bound is exact on primitive literals and their numeric negations. -/
+private theorem LiteralElement.evaluate {e} (checked : LiteralElement e)
+    (w : World) (fuel : Nat) (env : Env) :
+    ∃ v, evalExpr (W := w) fuel env e = if fuel < e.need then outOfFuel else pure v := by
+  cases checked with
+  | primitive literal =>
+    cases e <;> simp only [Expr.isLiteral, Bool.false_eq_true] at literal
+    all_goals exact ⟨_, by cases fuel <;> rfl⟩
+  | neg n =>
+    refine ⟨.num (-n), ?_⟩
+    cases fuel with
+    | zero => rfl
+    | succ remaining => cases remaining <;> rfl
+
+/-- The argument evaluator does not invoke an iterator on any admitted element.
+It consumes one level of fuel for each cons and the empty tail. -/
+private theorem LiteralElements.evaluate {es} (checked : LiteralElements es)
+    (w : World) (fuel : Nat) (env : Env) :
+    ∃ vs, evalArgs (W := w) fuel env es = if fuel < needAll es then outOfFuel else pure vs := by
+  induction checked generalizing fuel with
+  | nil => exact ⟨[], by cases fuel <;> rfl⟩
+  | @cons e es element _ ih =>
+    cases fuel with
+    | zero => exact ⟨[], by simp [evalArgs, needAll]⟩
+    | succ fuel =>
+      obtain ⟨v, first⟩ := element.evaluate w fuel env
+      obtain ⟨vs, rest⟩ := ih fuel
+      refine ⟨v :: vs, ?_⟩
+      have compare : fuel < max e.need (needAll es) ↔ fuel < e.need ∨ fuel < needAll es := by omega
+      simp only [evalArgs, Expr.argument_of_allocOnly element.allocOnly, Bool.false_eq_true,
+        ↓reduceIte, first, rest, needAll, Nat.succ_lt_succ_iff, compare]
+      by_cases headFuel : fuel < e.need <;> by_cases tailFuel : fuel < needAll es <;>
+        simp [headFuel, tailFuel] <;> rfl
+
+private theorem LiteralElements.evalArray {w : World} {es}
+    (checked : LiteralElements es) (env : Env) (fuel : Nat) (s : State w) (sized : Sized s) :
+    if fuel ≤ needAll es then evalExpr fuel env (.arr es) s = .fuel
+    else ∃ v t, evalExpr fuel env (.arr es) s = .ok v t ∧ Sized t := by
+  cases fuel with
+  | zero => rfl
+  | succ fuel =>
+    obtain ⟨vs, evaluated⟩ := checked.evaluate w fuel env
+    by_cases insufficient : fuel < needAll es
+    · have stopped : fuel + 1 ≤ needAll es := insufficient
+      simp only [stopped, ite_true, evalExpr, evaluated, insufficient, M.bind_apply]
+      rfl
+    · have completes : ¬ fuel + 1 ≤ needAll es := insufficient
+      obtain ⟨a, t, allocated, sizedT, _⟩ := total_alloc (arrayObject vs) s sized
+      simp only [completes, ite_false]
+      refine ⟨.obj a, t, ?_, sizedT⟩
+      simp only [evalExpr, evaluated, insufficient, ite_false]
+      rw [pure_bind, M.bind_apply, allocated]
+      rfl
+
+private theorem uniformAlloc {ready : State World.probe} {id : Nat} {kind : DeclKind}
+    {name : Name} {env : Env} {cell : Addr} {e : Expr}
     (linked : env.vars.lookup name = some cell) (writable : kind = .var → Writable ready cell)
     (rows : id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size)
-    (checked : LiteralFields props names) (distinct : names.Nodup) :
-    Uniform ready (id, .decl kind name (.obj props), env) := by
+    (allocOnly : e.allocOnly = true) (bound : Nat)
+    (evaluate : ∀ (w : World) fuel (s : State w), Sized s →
+      if fuel ≤ bound then evalExpr fuel env e s = .fuel
+      else ∃ v t, evalExpr fuel env e s = .ok v t ∧ Sized t) :
+    Uniform ready (id, .decl kind name e, env) := by
   intro w n
   match n with
   | 0 => exact .inl (fun _ _ _ _ => rfl)
   | n + 1 =>
-    by_cases h : n ≤ props.length + 1
+    by_cases h : n ≤ bound
     · left
       intro display pre s run
-      have eval := checked.evalRecord distinct env n _ (sizedAfterPrefix rows.1 rows.2 run)
+      have eval := evaluate w n _ (sizedAfterPrefix rows.1 rows.2 run)
       simp only [h, ite_true] at eval
-      change runUnit (W := w) (n + 1) env id (.decl kind name (.obj props)) s = _
+      change runUnit (W := w) (n + 1) env id (.decl kind name e) s = _
       rw [runUnit, inRegion_result]
       cases kind <;> simp only [execStmt, M.bind_apply, eval]
     · right
       intro display pre s run
-      have eval := checked.evalRecord distinct env n _ (sizedAfterPrefix rows.1 rows.2 run)
+      have eval := evaluate w n _ (sizedAfterPrefix rows.1 rows.2 run)
       simp only [h, ite_false] at eval
       obtain ⟨v, t, evaluated, sizedT⟩ := eval
       let active : State w := { s with region := id + 1 }
-      have keep := (allocOnly_keeps n).1 env (.obj props) active active
-        checked.allocOnly (Extends.refl active)
+      have keep := (allocOnly_keeps n).1 env e active active
+        allocOnly (Extends.refl active)
       rw [evaluated] at keep
       have initial : kind = .var → Writable (linkState w display ready) cell := writable
       have own : DeclReady env kind name { s with region := id + 1 } :=
@@ -372,8 +460,17 @@ private def uniform? (ready : State World.probe) : (u : LinkedUnit) → Option (
           if distinct : names.Nodup then
             return ⟨by
               subst e
-              exact uniformRecord linked writable rows checked distinct⟩
+              exact uniformAlloc linked writable rows checked.allocOnly (props.length + 1)
+                (fun _ => checked.evalRecord distinct env)⟩
           else none
+        else none
+      | .arr elems => do
+        let ⟨checked⟩ ← literalElements? elems
+        if rows : id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size then
+          return ⟨by
+            subst e
+            exact uniformAlloc linked writable rows checked.allocOnly (needAll elems)
+              (fun _ => checked.evalArray env)⟩
         else none
       | _ =>
         let closed ← checkClosed e
