@@ -118,7 +118,7 @@ def hostConstructorLookupStep (s : State W) (key : PropertyKey) (addr : Addr) (o
   match propertyAt s object key with
   | some _ => some false
   | none =>
-    if (addr == objectConstructorLink || addr == errorConstructorLink) &&
+    if (addr == objectConstructorLink || addr == domExceptionConstructorLink || addr == errorConstructorLink) &&
         object.proto == some functionProto then some true else none
 
 /-- A prior own property ends the walk. An unmodeled inherited property

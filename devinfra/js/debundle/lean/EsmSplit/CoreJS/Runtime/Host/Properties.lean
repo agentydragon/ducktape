@@ -122,6 +122,8 @@ def hostMember (name k : String) : M W Val :=
           readIntrinsicPrototype "Function" IntrinsicName.function Function.prototypeHandle functionProto
         else if name == Error.identity && k == "prototype" then
           readIntrinsicPrototype "Error" Error.identity Error.prototypeHandle errorProto
+        else if name == DOMException.identity && k == "prototype" then
+          readIntrinsicPrototype "DOMException" DOMException.identity DOMException.prototypeHandle domExceptionHostProto
         else if name == IntrinsicName.object && k == "toString" then
           readObjectToString
         else if (k == "apply" && (name == Object.assignHandle || name == "%String.fromCharCode%")) ||

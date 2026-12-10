@@ -2251,6 +2251,7 @@ lean_library(
     deps = [
         ":corejs_object_model",
         ":corejs_runtime_ecmascript_error",
+        ":corejs_runtime_web_dom_exception",
     ],
 )
 

@@ -9,6 +9,7 @@ public import EsmSplit.CoreJS.ObjectModel
 namespace CoreJS
 
 @[match_pattern] abbrev DOMException.identity : String := "%DOMException%"
+@[match_pattern] abbrev DOMException.prototypeHandle : String := "%DOMException.prototype%"
 
 /-- Accessor keys and the corresponding native getter identities. -/
 def DOMException.getters : List (String × String) :=
@@ -24,12 +25,12 @@ def domExceptionConstants : List (PropertyKey × Property) :=
     "QUOTA_EXCEEDED_ERR", "TIMEOUT_ERR", "INVALID_NODE_TYPE_ERR", "DATA_CLONE_ERR"].zipIdx.map
     fun (key, i) => (.str key, .data (.num (Float.ofNat (i + 1))) false true false)
 
-def domExceptionPrototypeFor (errorPrototype domExceptionConstructor : Addr) : Obj :=
+def domExceptionPrototypeFor (errorPrototype : Addr) (domExceptionConstructor : Val) : Obj :=
   let getters := DOMException.getters.map fun (key, identity) =>
     (PropertyKey.str key, Property.accessor (.host identity) .undef true true)
   { proto := some errorPrototype,
     props := getters ++ domExceptionConstants ++
-      [(PropertyKey.str "constructor", .data (.obj domExceptionConstructor) true false true),
+      [(PropertyKey.str "constructor", .data domExceptionConstructor true false true),
         stringTag "DOMException"] }
 
 def domExceptionConstructorObjectFor (functionPrototype domExceptionPrototype : Addr) : Obj :=

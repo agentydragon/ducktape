@@ -19,6 +19,8 @@ namespace CoreJS
 /-- Materialize the reserved slots in the same order used by `realmSlotAddr`. -/
 def realmSlotObject : RealmSlot → Obj
   | .objectConstructorLink => { proto := some functionProto, code := some (.host IntrinsicName.object), props := [] }
+  | .domExceptionConstructorLink => { proto := some functionProto, code := some (.host DOMException.identity), props := [] }
+  | .domExceptionHostPrototype => domExceptionPrototypeFor errorProto (.host DOMException.identity)
   | .errorConstructorLink => { proto := some functionProto, code := some (.host Error.identity), props := [] }
   | .functionToString => functionToStringObject
   | .mapIteratorPrototype => mapIteratorPrototype

@@ -35,7 +35,8 @@ def windowStartup : HostPremises := Id.run do
       [(.property "document" "getElementById", .identity "Document.prototype.getElementById"),
        (.property "document" "nodeType", .number 0x4022000000000000),
        (.property "performance" "now", .identity performanceNow),
-       (.property "HTMLCanvasElement" "prototype", .identity "HTMLCanvasElement.prototype")] ++
+       (.property "HTMLCanvasElement" "prototype", .identity "HTMLCanvasElement.prototype"),
+       (.property DOMException.identity "prototype", .identity DOMException.prototypeHandle)] ++
       (["window", "document"].flatMap fun owner => ["addEventListener", "removeEventListener"].map fun k =>
         (.property owner k, .identity s!"EventTarget.prototype.{k}")) }
 

@@ -404,3 +404,21 @@ test("named typeof promises supply observations for each selected binding", () =
     ["typeof-undefined:deploymentFlag", "typeof-undefined:loaderHook"]
   );
 });
+
+test("the Window DOMException observation supports derived class heritage", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      class AbortError extends DOMException {}
+      if (window.DOMException !== DOMException ||
+          Object.getPrototypeOf(AbortError) !== DOMException ||
+          Object.getPrototypeOf(AbortError.prototype) !== DOMException.prototype ||
+          DOMException.prototype.constructor !== DOMException ||
+          Object.getPrototypeOf(DOMException.prototype) !== Error.prototype) throw 1;
+      export { marker };`,
+  };
+  const standard = ["--host-promise", "ecmascript"];
+  const verdict = split(files, [0], [...standard, "--host-promise", "window-startup"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.match(split(files, [0], ["--placement-only", ...standard]).reference.reason, /DOMException/);
+});
