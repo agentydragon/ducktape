@@ -950,8 +950,10 @@ private theorem reachFrame_arraySortKey {r R cells A} (away : Away r R A) (snaps
     apply (reachFrame_getObj away access).bind
     intro item _
     split
-    · exact reachFrame_pure r R cells A _ trivial
     · exact reachFrame_unknown r R cells A _ _
+    · split
+      · exact reachFrame_pure r R cells A _ trivial
+      · exact reachFrame_unknown r R cells A _ _
   · exact reachFrame_unknown r R cells A _ _
 
 private theorem reachFrame_writeArraySortItem {r R cells A} (away : Away r R A) (receiver : Val)
@@ -993,6 +995,30 @@ theorem reachFrame_replayArraySort {r R cells A} (away : Away r R A) (property :
           reachFrame_writeArraySortItem away (.obj target) receiverSafe snapshot guarded source destination).bind
         intro _ _
         exact reachFrame_pure r R cells A _ receiverSafe
+
+theorem reachFrame_sortDistinctStringRecords {r R cells A} (away : Away r R A)
+    (receiver comparator : Val) (receiverSafe : SafeVal A receiver) (comparatorSafe : SafeVal A comparator) :
+    ReachFrame G r R cells A (SafeVal A) (sortDistinctStringRecords receiver comparator : M W Val) := by
+  cases receiver <;> simp only [sortDistinctStringRecords] <;> try exact reachFrame_unknown r R cells A _ _
+  case obj target =>
+    cases comparator <;> simp only <;> try exact reachFrame_unknown r R cells A _ _
+    case obj address =>
+      apply (reachFrame_getObj away (safeVal_obj.1 comparatorSafe)).bind
+      intro fn _
+      apply (reachFrame_lift (P := fun _ => True) (sortComparatorKey fn) (fun _ _ => trivial)).bind
+      intro key _
+      apply (reachFrame_getObj away (safeVal_obj.1 receiverSafe)).bind
+      intro snapshot guarded
+      apply (reachFrame_lift (P := fun _ => True) _ (fun _ _ => trivial)).bind
+      intro indices _
+      apply (ReachFrame.mapM indices fun i _ => reachFrame_arraySortKey away snapshot guarded key i).bind
+      intro input _
+      apply (reachFrame_lift (P := fun _ => True) (distinctStringSortOrder input) (fun _ _ => trivial)).bind
+      intro order _
+      apply (ReachFrame.mapM order.zipIdx fun (source, destination) _ =>
+        reachFrame_writeArraySortItem away (.obj target) receiverSafe snapshot guarded source destination).bind
+      intro _ _
+      exact reachFrame_pure r R cells A _ receiverSafe
 
 private theorem reachFrame_arrayNumericSortKey {r R cells A} (away : Away r R A)
     (snapshot : Obj) (nodes : ∀ node ∈ snapshot.nodes, A node) (key : String) (index : Nat) :

@@ -11,8 +11,8 @@ namespace CoreJS
 variable {W : World}
 
 /-- Accept only the comparator form used by the pinned locale selector. Its
-body is pure and always returns a nonzero result, so the engine's measured
-permutation is needed to preserve that engine's behavior. -/
+body returns a nonzero result even on equal keys. The sort paths below
+require distinct keys so the comparator defines an unambiguous order. -/
 def sortComparatorKey (fn : Obj) : Except Abort String := do
   let refusal := Abort.unknown "Array.sort requires a pure two-parameter string-key comparator"
   let some (.closure (.mk _ .arrow false [left, right]
@@ -29,9 +29,11 @@ def arraySortKey (array : Obj) (property : String) (index : Nat) : M W JSString 
   match array.props.lookup (.str (toString index)) with
   | some (.data (.obj address) ..) =>
     let obj ← getObj address
-    match obj.props.lookup (.str property) with
-    | some (.data (.str key) ..) => pure key
-    | _ => unknown "Array.sort requires each comparison key to be an own string data property"
+    if obj.proxy.isSome then unknown "Array.sort requires ordinary records"
+    else
+      match obj.props.lookup (.str property) with
+      | some (.data (.str key) ..) => pure key
+      | _ => unknown "Array.sort requires each comparison key to be an own string data property"
   | _ => unknown "Array.sort requires a dense array of modeled objects in own data properties"
 
 def checkArraySortOrder (observedKeys : List (List Nat)) (order : List Nat) (keys : List JSString) :
@@ -69,6 +71,29 @@ def replayArraySort (property : String) (observedKeys : List (List Nat)) (order 
     lift (checkArraySortOrder observedKeys order keys)
     let _ ← order.zipIdx.mapM fun (source, destination) => writeArraySortItem receiver snapshot source destination
     pure receiver
+
+/-- Compute the unique ascending UTF-16 permutation for distinct keys. -/
+def distinctStringSortOrder (keys : List JSString) : Except Abort (List Nat) := do
+  let sorted := keys.zipIdx.mergeSort (fun (left, _) (right, _) => compare left right != .gt)
+  unless (sorted.zip (sorted.drop 1)).all (fun ((left, _), (right, _)) => compare left right == .lt) do
+    throw (.unknown "Array.sort comparison keys are repeated")
+  pure (sorted.map Prod.snd)
+
+/-- Choose the ascending order for the stock startup witness. This comparator
+can return a nonzero value on a self-comparison, so ECMAScript leaves the
+engine order implementation-defined. Distinct own string keys let the
+witness compute an ascending order without executing observable comparisons. -/
+def sortDistinctStringRecords (receiver comparator : Val) : M W Val := do
+  let .obj target := receiver | unknown "Array.sort requires a modeled array"
+  let .obj compareFn := comparator | unknown "Array.sort requires a modeled comparator"
+  let key ← lift (sortComparatorKey (← getObj compareFn))
+  let snapshot ← getObj target
+  let indices ← lift (denseArrayIndices (min snapshot.props.length 4294967295)
+    "Array.sort requires an ordinary array length" snapshot)
+  let keys ← indices.mapM (arraySortKey snapshot key)
+  let order ← lift (distinctStringSortOrder keys)
+  let _ ← order.zipIdx.mapM fun (source, destination) => writeArraySortItem receiver snapshot source destination
+  pure receiver
 
 /-- A pure arithmetic comparator over own numeric tuple fields. -/
 def numericTupleComparator (obj : Obj) : Except Abort String := do

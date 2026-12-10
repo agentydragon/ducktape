@@ -2874,6 +2874,7 @@ lean_proof_test(
         "CoreJS.reachFrame_allocSymbol",
         "CoreJS.reachFrame_hostCall",
         "CoreJS.reachFrame_replayArraySort",
+        "CoreJS.reachFrame_sortDistinctStringRecords",
         "CoreJS.reachFrame_observeGlobalTypeof",
         "CoreJS.reachFrame_readHostRef",
         "CoreJS.MetadataCell.eval_captured",
