@@ -26,15 +26,18 @@ Data copying and column removal are separate rollout steps.
    from JSONB can only retain PostgreSQL's normalized representation. Unresolved
    results remain SQL `NULL`; settled JSON `null` is copied.
 
-3. Move scheduler and recovery predicates to typed state for the intent kind,
-   provider settlement status (including presence), failure class, retry
-   suppression and retry deadlines. Backfill this state from the legacy control
-   columns, since retry suppression can change after the original result is
-   recorded. Replace the provider-attempt constraint that reads the legacy
-   request, and build raw equivalents of the unresolved-intent and
-   pending-interrupt partial indexes before switching the predicates. Move any
-   remaining payload readers to the raw columns while continuing to write both
-   formats. Preserve the existing lease and owner fencing.
+3. Deploy the typed effect control projection before switching scheduler or
+   recovery queries. The projection covers the intent kind, provider settlement
+   status (including presence), failure class, retry suppression and capacity
+   deadline. Migration 0034 mirrors legacy writes for mixed-version deployments;
+   migration 0035 builds replacement pending indexes concurrently. After deploying
+   these migrations, rerun `backfill-effect-json --apply` and verify
+   `missing_intent_control=0`. The second pass copies control directly from the
+   legacy columns: retry suppression can change after the original result was
+   recorded. It leaves existing opaque payloads unchanged. Use bounded batches
+   and check disk and replication headroom since updating rows also generates WAL.
+   Then move predicates to typed state, replace the provider-attempt constraint,
+   and move payload readers to the raw columns. Preserve lease and owner fencing.
 4. While both formats are still written, verify zero copy gaps again and check
    that legacy and raw results agree on SQL nullness. Enforce that raw requests
    are present and relax constraints that still require writing the legacy

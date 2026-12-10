@@ -14,10 +14,11 @@ import (
 // EffectJSONInventory counts legacy payloads that have not been copied. A marker in
 // place of missing raw data must be reconciled with journal evidence by an operator.
 type EffectJSONInventory struct {
-	IntentRequests   int64
-	IntentResults    int64
-	InterruptResults int64
-	MissingEvidence  int64
+	MissingIntentControl int64
+	IntentRequests       int64
+	IntentResults        int64
+	InterruptResults     int64
+	MissingEvidence      int64
 }
 
 func (r EffectJSONInventory) Empty() bool { return r == (EffectJSONInventory{}) }
@@ -27,9 +28,10 @@ func (s *Store) InventoryEffectJSON(ctx context.Context) (EffectJSONInventory, e
 	defer cancel()
 	var r EffectJSONInventory
 	err := s.db.QueryRowContext(ctx, `
-		SELECT intents.requests, intents.results, interrupts.results, intents.markers + interrupts.markers
+		SELECT intents.control, intents.requests, intents.results, interrupts.results, intents.markers + interrupts.markers
 		FROM (
-			SELECT count(*) FILTER (WHERE request_json IS NULL) AS requests,
+			SELECT count(*) FILTER (WHERE effect_kind IS NULL) AS control,
+				count(*) FILTER (WHERE request_json IS NULL) AS requests,
 				count(*) FILTER (WHERE result_json IS NULL AND result IS NOT NULL) AS results,
 				count(*) FILTER (WHERE request_json IS NULL AND request->'payload_in_json_column' = 'true'::jsonb) +
 				count(*) FILTER (WHERE result_json IS NULL AND result->'payload_in_json_column' = 'true'::jsonb) AS markers
@@ -38,7 +40,7 @@ func (s *Store) InventoryEffectJSON(ctx context.Context) (EffectJSONInventory, e
 			SELECT count(*) FILTER (WHERE result_json IS NULL AND result IS NOT NULL) AS results,
 				count(*) FILTER (WHERE result_json IS NULL AND result->'payload_in_json_column' = 'true'::jsonb) AS markers
 			FROM sampler_interrupt
-		) interrupts`).Scan(&r.IntentRequests, &r.IntentResults, &r.InterruptResults, &r.MissingEvidence)
+		) interrupts`).Scan(&r.MissingIntentControl, &r.IntentRequests, &r.IntentResults, &r.InterruptResults, &r.MissingEvidence)
 	return r, err
 }
 
@@ -53,11 +55,14 @@ const backfillIntentJSON = `
 		ORDER BY id LIMIT $2
 	), ready AS MATERIALIZED (
 		SELECT i.id FROM sampler_intent i JOIN page USING(id)
-		WHERE (i.request_json IS NULL AND i.request->'payload_in_json_column' IS DISTINCT FROM 'true'::jsonb)
+		WHERE i.effect_kind IS NULL
+			OR (i.request_json IS NULL AND i.request->'payload_in_json_column' IS DISTINCT FROM 'true'::jsonb)
 			OR (i.result_json IS NULL AND i.result IS NOT NULL AND i.result->'payload_in_json_column' IS DISTINCT FROM 'true'::jsonb)
 		FOR UPDATE OF i SKIP LOCKED
 	), updated AS (
 		UPDATE sampler_intent i SET
+			-- Fire the control mirror for pre-migration rows without replacing their legacy payload.
+			request = i.request,
 			request_json = CASE WHEN i.request_json IS NULL AND i.request->'payload_in_json_column' IS DISTINCT FROM 'true'::jsonb
 				THEN i.request::json ELSE i.request_json END,
 			result_json = CASE WHEN i.result_json IS NULL AND i.result->'payload_in_json_column' IS DISTINCT FROM 'true'::jsonb
