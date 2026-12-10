@@ -11,27 +11,30 @@ probes. -/
 
 namespace CoreJS
 
+def TypeofTag.ofText? (text : String) : Option TypeofTag :=
+  let tags : List TypeofTag := [.undefined, .object, .boolean, .number, .bigint, .string, .symbol, .function]
+  tags.find? (·.text == text)
+
 structure NavigatorData where
-  platform : String
-  userAgent : String
+  platform : Option String := none
+  userAgent : Option String := none
 
 /-- Presence checks in the Clipboard API and the associated HTML interfaces. -/
 structure ClipboardFeatures where
   available : Bool
-  readText : Bool
-  writeText : Bool
-  write : Bool
-  item : Bool
-  toBlob : Bool
-  deriving Lean.FromJson
+  readText : Option Bool := none
+  writeText : Option Bool := none
+  write : Option Bool := none
+  item : Option Bool := none
+  toBlob : Option Bool := none
 
 def ClipboardFeatures.has (f : ClipboardFeatures) : String → String → Option Bool
   | "navigator", "clipboard" => some f.available
-  | "clipboard", "readText" => if f.available then some f.readText else none
-  | "clipboard", "writeText" => if f.available then some f.writeText else none
-  | "clipboard", "write" => if f.available then some f.write else none
-  | "window", "ClipboardItem" => some f.item
-  | "HTMLCanvasElement.prototype", "toBlob" => some f.toBlob
+  | "clipboard", "readText" => if f.available then f.readText else none
+  | "clipboard", "writeText" => if f.available then f.writeText else none
+  | "clipboard", "write" => if f.available then f.write else none
+  | "window", "ClipboardItem" => f.item
+  | "HTMLCanvasElement.prototype", "toBlob" => f.toBlob
   | _, _ => none
 
 /-- The observations a synchronous initialization treats as fixed. `top` depends on
@@ -44,7 +47,7 @@ structure WindowEnvironment where
   devicePixelRatioBits : Option UInt64 := none
   outsideEvent : Bool := false
   origin : Option String := none
-  navigator : Option NavigatorData := none
+  navigator : NavigatorData := {}
   workerType : Option TypeofTag := none
   clipboard : Option ClipboardFeatures := none
 
@@ -63,8 +66,8 @@ def WindowEnvironment.premises (env : WindowEnvironment) : HostPremises where
 
 def WindowEnvironment.text (env : WindowEnvironment) : String → String → Option String
   | "location", "origin" => env.origin
-  | "navigator", "platform" => env.navigator.map (·.platform)
-  | "navigator", "userAgent" => env.navigator.map (·.userAgent)
+  | "navigator", "platform" => env.navigator.platform
+  | "navigator", "userAgent" => env.navigator.userAgent
   | _, _ => none
 
 /-- Supply the recorded Window, Navigator and clipboard observations to any

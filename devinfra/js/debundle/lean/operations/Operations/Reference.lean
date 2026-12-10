@@ -91,17 +91,17 @@ private def referenceTrace (w : World) (position : Nat) (units : List LinkedUnit
 
 /-- Run the linked units of `link` in the reference world, unit by unit. A
 completed diagnostic run supplies a certificate only if its world is admitted. -/
-def ReferenceRun.of {p : Program} (link : CheckedLink p World.probe []) (promises : List HostPromise) :
-    ReferenceRun promises p :=
+def ReferenceRun.of {p : Program} (link : CheckedLink p World.probe []) (promises : List HostPromise)
+    (base : World := referenceWorld) : ReferenceRun promises p :=
   let premises := HostPromise.premisesFor promises
-  let world := premises.specialize referenceWorld
+  let world := premises.specialize base
   let linked := link.forWorld world []
   let units := unitsOf linked.linked
   let positions := units.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
   let ⟨ending, ⟨complete⟩⟩ := referenceTrace world 0 units linked.ready
   let certificate := match ending with
     | .normal => do
-      let ⟨admitted⟩ ← HostPromise.admitObservations (premises.satisfied_specialize referenceWorld) promises
+      let ⟨admitted⟩ ← HostPromise.admitObservations (premises.satisfied_specialize base) promises
       return ⟨by
         obtain ⟨final, run⟩ := complete rfl
         exact ⟨world, referenceFuel, final, admitted, (run_after_link referenceFuel linked).trans run⟩⟩
@@ -117,8 +117,8 @@ the wall-clock budget keeps an initialization-time loop from hanging the CLI.
 A run given up keeps computing until the process exits (`main` exits
 explicitly). The verdict then depends on timing only for runs near the budget. -/
 def ReferenceRun.bounded {p : Program} (link : CheckedLink p World.probe []) (budgetMs : Nat)
-    (promises : List HostPromise) : IO (ReferenceRun promises p) := do
-  let run := Task.spawn (prio := .dedicated) fun _ => some (ReferenceRun.of link promises)
+    (promises : List HostPromise) (base : World := referenceWorld) : IO (ReferenceRun promises p) := do
+  let run := Task.spawn (prio := .dedicated) fun _ => some (ReferenceRun.of link promises base)
   let timer ← IO.asTask (prio := .dedicated) (IO.sleep budgetMs.toUInt32)
   match ← IO.waitAny [run, timer.map fun _ => none] with
   | some finished => return finished
@@ -160,9 +160,10 @@ def ReferenceRun.coverage (run : ReferenceRun promises original) (ids : List Nat
   | _ => .covered
 
 /-- The verdict's `reference` field. `locate` names a linked unit's module and ordinal. -/
-def ReferenceRun.toJson (run : ReferenceRun promises original) (locate : Nat → Option (String × Nat)) : Lean.Json :=
+def ReferenceRun.toJson (run : ReferenceRun promises original) (locate : Nat → Option (String × Nat))
+    (world : String := "reference") : Lean.Json :=
   let common : List (String × Lean.Json) :=
-    [("world", .str "reference"), ("units", Lean.toJson run.units)]
+    [("world", .str world), ("units", Lean.toJson run.units)]
   let place (unit position : Nat) : List (String × Lean.Json) :=
     [("position", Lean.toJson position)] ++
       match locate unit with

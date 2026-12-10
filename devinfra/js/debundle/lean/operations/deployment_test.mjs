@@ -1,0 +1,107 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+
+const entry = `
+  const marker = [1];
+  if (navigator.userAgent === "Agent A") {
+    if (navigator.platform !== "Platform A") throw 1;
+    if (location.origin !== "https://a.example") throw 2;
+    if (typeof Worker !== "undefined") throw 3;
+    if ("clipboard" in navigator) throw 4;
+  } else {
+    if (navigator.userAgent !== "Agent B") throw 5;
+    if (navigator.platform !== "Platform B") throw 6;
+    if (location.origin !== "https://b.example") throw 7;
+    if (typeof Worker !== "function") throw 8;
+    if (!("clipboard" in navigator)) throw 9;
+  }
+  export { marker };
+`;
+
+const first = {
+  version: 1,
+  profile: "window",
+  origin: "https://a.example",
+  navigator: { userAgent: "Agent A", platform: "Platform A" },
+  features: { workerType: "undefined", clipboard: false },
+};
+const second = {
+  version: 1,
+  profile: "window",
+  origin: "https://b.example",
+  navigator: { userAgent: "Agent B", platform: "Platform B" },
+  features: { workerType: "function", clipboard: true },
+};
+
+function split(deployment, flags = []) {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "window-deployment-"));
+  const source = path.join(root, "entry.mjs");
+  const ops = path.join(root, "operations.json");
+  const config = path.join(root, "deployment.json");
+  const out = path.join(root, "out");
+  writeFileSync(source, entry);
+  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "marker.mjs", units: [0] }]));
+  writeFileSync(config, JSON.stringify(deployment));
+  const run = spawnSync(process.env.OPERATIONS, [...flags, "--deployment", config, source, ops, out], {
+    encoding: "utf8",
+  });
+  assert.ifError(run.error);
+  return { status: run.status, verdict: JSON.parse(run.stdout), out };
+}
+
+test("the same bundle completes in two configured Windows", () => {
+  for (const deployment of [first, second]) {
+    const { status, verdict, out } = split(deployment);
+    assert.equal(status, 0, JSON.stringify(verdict));
+    assert.equal(verdict.guarantee, "all-outcomes");
+    assert.equal(verdict.reference.world, "deployment");
+    assert.equal(verdict.reference.end, "normal");
+    assert.equal(verdict.certificateStartup.world, "deployment");
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    assert.deepEqual(verdict.deployment, deployment);
+    assert.equal(verdict.hostPromises, undefined);
+    assert.ok(existsSync(path.join(out, "marker.mjs")));
+  }
+});
+
+test("an explicitly absent feature yields false, while an omitted feature leaves startup unknown", () => {
+  const { status, verdict, out } = split({ ...first, features: { workerType: "undefined" } });
+  assert.equal(status, 1);
+  assert.equal(verdict.reference.end, "stopped");
+  assert.match(verdict.reference.reason, /clipboard/);
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.equal(existsSync(out), false);
+});
+
+test("an omitted navigator string leaves only that read unanswered", () => {
+  const { status, verdict } = split({ ...first, navigator: { userAgent: "Agent A" } });
+  assert.equal(status, 1);
+  assert.match(verdict.reference.reason, /navigator.*platform/);
+});
+
+test("startup data and equivalence assumptions have distinct verdict fields", () => {
+  const { status, verdict } = split(first, ["--host-promise", "window-startup"]);
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.deepEqual(verdict.deployment, first);
+  assert.ok(verdict.hostPromises.some(({ id }) => id === "window-startup"));
+  assert.ok(verdict.hostPromises.every(({ text }) => !text.includes("Agent A")));
+});
+
+test("invalid and unknown deployment fields are refused before publication", () => {
+  for (const [deployment, field] of [
+    [{ ...first, version: 2 }, /deployment\.version/],
+    [{ ...first, profile: "node" }, /deployment\.profile/],
+    [{ ...first, navigator: { platform: 42 } }, /navigator\.platform/],
+    [{ ...first, features: { workerType: "missing" } }, /features\.workerType/],
+    [{ ...first, features: { clipboard: null } }, /features\.clipboard/],
+    [{ ...first, now: [123] }, /deployment\.now/],
+  ]) {
+    const { status, verdict, out } = split(deployment);
+    assert.equal(status, 1);
+    assert.match(verdict.reason, field);
+    assert.equal(existsSync(out), false);
+  }
+});

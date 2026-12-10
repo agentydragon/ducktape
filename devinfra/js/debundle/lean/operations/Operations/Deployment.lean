@@ -1,0 +1,64 @@
+module
+
+public import EsmSplit.CoreJS.Runtime.Web.Window.Environment
+public import EsmSplit.CoreJS.Runtime.Web.Window.Premises
+public import Lean.Data.Json
+
+public section
+
+namespace EsmSplit.Approaches.Operations
+
+open CoreJS Lean
+
+/-- Stable inputs for one modeled Window. The JSON also identifies the inputs in
+the CLI verdict. The equivalence checker takes its own explicit host promises. -/
+structure WindowDeployment where
+  window : WindowEnvironment
+  json : Json
+
+private def checkFields (path : String) (fields : List String) (json : Json) : Except String Unit := do
+  let obj ← json.getObj?.mapError fun error => s!"{path}: {error}"
+  for (key, _) in obj.toList do
+    unless fields.contains key do throw s!"unknown deployment field {path}.{key}"
+
+private def optionalField (path : String) (json : Json) (key : String)
+    (decode : Json → Except String α) : Except String (Option α) :=
+  match json.getObjVal? key with
+  | .ok value => (some <$> decode value).mapError fun error => s!"{path}.{key}: {error}"
+  | .error _ => pure none
+
+private def parseNavigator (json : Json) : Except String NavigatorData := do
+  checkFields "navigator" ["platform", "userAgent"] json
+  return {
+    platform := ← optionalField "navigator" json "platform" Json.getStr?
+    userAgent := ← optionalField "navigator" json "userAgent" Json.getStr? }
+
+private def parseFeatures (json : Json) : Except String (Option TypeofTag × Option ClipboardFeatures) := do
+  checkFields "features" ["workerType", "clipboard"] json
+  let workerType ← optionalField "features" json "workerType" fun value => do
+    let text ← value.getStr?
+    let some tag := TypeofTag.ofText? text | throw s!"invalid ECMAScript typeof result {repr text}"
+    pure tag
+  let clipboard ← optionalField "features" json "clipboard" Json.getBool?
+  return (workerType, clipboard.map fun available => { available })
+
+def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
+  checkFields "deployment" ["version", "profile", "origin", "navigator", "features"] json
+  let version ← (json.getObjValAs? Nat "version").mapError fun error => s!"deployment.version: {error}"
+  unless version == 1 do throw s!"unsupported deployment.version {version}; expected 1"
+  let profile ← (json.getObjValAs? String "profile").mapError fun error => s!"deployment.profile: {error}"
+  unless profile == "window" do throw s!"unsupported deployment.profile {repr profile}; expected window"
+  let origin ← optionalField "deployment" json "origin" Json.getStr?
+  let navigator ← optionalField "deployment" json "navigator" parseNavigator
+  let features ← optionalField "deployment" json "features" parseFeatures
+  let (workerType, clipboard) := features.getD (none, none)
+  return { json, window := { origin, navigator := navigator.getD {}, workerType, clipboard } }
+
+/-- The Window profile supplies the standard modeled startup identities. Values
+for optional observations come from the deployment. -/
+def WindowDeployment.world (deployment : WindowDeployment) (base : World) : World :=
+  deployment.window.specialize (HostPremises.windowStartup.specialize base)
+
+end EsmSplit.Approaches.Operations
+
+end

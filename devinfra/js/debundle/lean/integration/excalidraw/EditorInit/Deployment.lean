@@ -72,19 +72,25 @@ def Deployment.parse (input : String) : Except String Deployment := do
       pure times
     | .error _ => pure #[]
   let clipboard ← match json.getObjVal? "clipboard" with
-    | .ok value => some <$> Lean.fromJson? value
+    | .ok value =>
+      pure (some {
+        available := ← value.getObjValAs? Bool "available"
+        readText := some (← value.getObjValAs? Bool "readText")
+        writeText := some (← value.getObjValAs? Bool "writeText")
+        write := some (← value.getObjValAs? Bool "write")
+        item := some (← value.getObjValAs? Bool "item")
+        toBlob := some (← value.getObjValAs? Bool "toBlob") })
     | .error _ => pure none
   let workerType ← match json.getObjVal? "workerType" with
     | .ok value => do
       let name ← value.getStr?
-      let tags : List TypeofTag := [.undefined, .object, .boolean, .number, .bigint, .string, .symbol, .function]
-      let some tag := tags.find? (·.text == name) | throw "invalid typeof Worker observation"
+      let some tag := TypeofTag.ofText? name | throw "invalid typeof Worker observation"
       pure (some tag)
     | .error _ => pure none
   let arraySorts ← match json.getObjVal? "arraySorts" with
     | .ok value => Lean.fromJson? value
     | .error _ => pure #[]
-  return { random, now, arraySorts, window := { editorWindow with clipboard, workerType, navigator := some { platform, userAgent } } }
+  return { random, now, arraySorts, window := { editorWindow with clipboard, workerType, navigator := { platform := some platform, userAgent := some userAgent } } }
 
 end EditorInit
 

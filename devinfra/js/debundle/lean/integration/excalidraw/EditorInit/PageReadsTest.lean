@@ -20,7 +20,7 @@ def main : IO Unit := do
       read (.importMeta "env") == some .undef && (read (.importMeta "url")).isNone do
     throw (IO.userError "unexpected Error binding or import.meta observation")
   let clipboard : HostRef := .property "navigator" "clipboard"
-  let features : ClipboardFeatures := ⟨true, false, false, false, false, false⟩
+  let features : ClipboardFeatures := { available := true }
   unless (read clipboard).isNone &&
       readPage { window := { editorWindow with clipboard := some features } } clipboard == some (.identity "clipboard") &&
       (readPage { window := { editorWindow with clipboard := some {features with available := false} } } clipboard).isNone do

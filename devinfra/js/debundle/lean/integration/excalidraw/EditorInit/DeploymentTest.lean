@@ -23,7 +23,7 @@ def main : IO Unit := do
   unless deployment.random.toList.map (·.bits) == [0x3fe0000000000000, 0, 0x3fe0000000000000] &&
       deployment.random.toList.map (·.radix36) == ["0.i", "0", "0.i"] &&
       deployment.now == #[123, 123, 124] && deployment.window.workerType.map (·.text) == some "function" &&
-      (deployment.window.navigator.map (·.platform)) == some "Linux" &&
+      deployment.window.navigator.platform == some "Linux" &&
       (deployment.window.clipboard.bind (·.has "clipboard" "writeText")) == some false &&
       (deployment.arraySorts[0]?.map (·.order)) == some [1, 0] do
     throw (IO.userError "deployment observations did not survive decoding in order")
