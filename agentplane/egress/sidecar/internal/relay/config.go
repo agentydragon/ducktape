@@ -1,7 +1,6 @@
 package relay
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"math"
@@ -58,7 +57,7 @@ func (c *platformRouteConfig) UnmarshalYAML(node *yaml.Node) error {
 		Upstream        string    `yaml:"upstream"`
 		Transport       yaml.Node `yaml:"transport"`
 	}
-	if err := decodeKnownFields(node, &raw); err != nil {
+	if err := node.Decode(&raw); err != nil {
 		return err
 	}
 	if raw.Transport.Kind == 0 {
@@ -78,7 +77,7 @@ func decodePlatformRouteTransport(node *yaml.Node) (platformRouteTransportConfig
 		TokenFile yaml.Node         `yaml:"token_file"`
 		ServerURI yaml.Node         `yaml:"server_uri"`
 	}
-	if err := decodeKnownFields(node, &transport); err != nil {
+	if err := node.Decode(&transport); err != nil {
 		return nil, err
 	}
 	switch transport.Mode {
@@ -132,7 +131,7 @@ func (c *proxyConfig) UnmarshalYAML(node *yaml.Node) error {
 			} `yaml:"auth"`
 		} `yaml:"transport"`
 	}
-	if err := decodeKnownFields(node, &raw); err != nil {
+	if err := node.Decode(&raw); err != nil {
 		return err
 	}
 	if raw.Address == "" {
@@ -171,16 +170,6 @@ func (c *proxyConfig) UnmarshalYAML(node *yaml.Node) error {
 		MaxConnectRefusalBodyBytes:     raw.MaxConnectRefusalBodyBytes,
 	}
 	return nil
-}
-
-func decodeKnownFields(node *yaml.Node, result any) error {
-	var contents bytes.Buffer
-	if err := yaml.NewEncoder(&contents).Encode(node); err != nil {
-		return err
-	}
-	decoder := yaml.NewDecoder(&contents)
-	decoder.KnownFields(true)
-	return decoder.Decode(result)
 }
 
 func requiredYAMLString(node *yaml.Node, name string) (string, error) {
@@ -241,7 +230,8 @@ func loadConfig(path string) (config, error) {
 		ListenAddress:          "127.0.0.1:3128",
 		ReadinessListenAddress: "0.0.0.0:3129",
 	}
-	if err := configfile.DecodeKnownFieldsFile(path, &c); err != nil {
+	// Older sidecars can restart with projected settings rendered for newer images.
+	if err := configfile.DecodeFile(path, &c); err != nil {
 		return config{}, fmt.Errorf("%s: %w", path, err)
 	}
 	return c, nil

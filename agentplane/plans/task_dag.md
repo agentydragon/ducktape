@@ -2556,8 +2556,13 @@ After restarting, its strict JSON reader rejected the field (`json: unknown fiel
 crash-looped. Updating the template image did not update the existing Pod. Include long-lived
 Sandboxes and projected config updates in the compatibility and rollout design.
 
-The shared strict YAML loader is the interim improvement. Choose the schema and file format before
-planning the service migrations.
+The Sandbox egress sidecar is the first opt-in to the shared permissive YAML decoder. Migrate
+other services one at a time, starting with long-lived workloads whose image and projected
+configuration roll independently. For each service, test the preceding permissive reader with an
+additive settings file and verify that invalid known fields still fail startup. Keep strict
+rendering and gate features on the image that implements them. Preserve settings mounted by
+existing strict readers until those workloads are gone. Choose the schema and file format before
+planning a wider migration.
 
 ## 10. Runner ingress and control split
 

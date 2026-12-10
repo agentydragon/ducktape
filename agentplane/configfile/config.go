@@ -80,14 +80,23 @@ func RedactMapstructureError(service string, err error) error {
 	}
 }
 
+// DecodeFile reads one YAML settings file, ignoring unknown fields and rejecting extra documents.
+func DecodeFile(path string, result any) error {
+	return decodeFile(path, result, false)
+}
+
 // DecodeKnownFieldsFile reads one YAML settings file, rejecting unknown fields and extra documents.
 func DecodeKnownFieldsFile(path string, result any) error {
+	return decodeFile(path, result, true)
+}
+
+func decodeFile(path string, result any, knownFields bool) error {
 	contents, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
 	decoder := yaml.NewDecoder(bytes.NewReader(contents))
-	decoder.KnownFields(true)
+	decoder.KnownFields(knownFields)
 	return decodeOne(decoder, result)
 }
 
