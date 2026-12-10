@@ -53,6 +53,31 @@ test("a literal record can move ahead of a closure that captures it", () => {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+const heading = "var heading = [0, -1];";
+const readHeading = "var readHeading = () => heading[1];";
+
+for (const [description, first, second] of [
+  ["an array of primitive literals can move ahead of a closure that captures it", readHeading, heading],
+  ["a closure can move ahead of the array of primitive literals that it captures", heading, readHeading],
+]) {
+  test(description, () => {
+    const verdict = run(`${first} ${second} export const result = readHeading();`, { units: [1], status: 0 });
+    assert.equal(verdict.guarantee, "all-outcomes");
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  });
+}
+
+test("an array that reads the crossed binding cannot use the literal initializer proof", () => {
+  const source = `
+    var readHeading = () => heading[1];
+    var heading = [0, readHeading];
+    export const result = heading[1] === readHeading;
+  `;
+  const verdict = run(source, { units: [1], status: 1 });
+  assert.equal(verdict.status, "rejected");
+  assert.notEqual(verdict.guarantee, "all-outcomes");
+});
+
 test("a record field that calls the host cannot use the literal initializer proof", () => {
   const source = `
     var code = () => codes.A;
