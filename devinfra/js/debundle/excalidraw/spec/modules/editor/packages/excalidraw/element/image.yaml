@@ -24,11 +24,10 @@ source_matches:
     bindings:
       - normalizeSVG
 
-# Keep the image loader after embeddable action registration.
+# Reach the SVG renderer through the filesystem so both run before the image loader.
 imports:
-  - module: packages/excalidraw/renderer/staticsvgscene
-  - module: packages/excalidraw/data/json
   - module: packages/excalidraw/data/filesystem
+  - module: packages/excalidraw/data/json
   - module: packages/excalidraw/element/embeddable
   - module: packages/excalidraw/constants
   - module: packages/excalidraw/element/typechecks
