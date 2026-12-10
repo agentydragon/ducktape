@@ -250,6 +250,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     | _ =>
       unknown "the prototype of a primitive or a host value"
   | .getOwnPropertyDescriptor => getOwnPropertyDescriptor (arg 0) (arg 1)
+  | .hasOwnProperty => hasOwnProperty (arg 0) (arg 1)
   | .setPrototypeOf =>
     do
       match arg 0 with

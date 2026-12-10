@@ -93,6 +93,21 @@ def getOwnPropertyDescriptor (receiver key : Val) : M W Val := do
     let _ ← toKey key
     pure .undef
 
+/-- Check an own property without reading its value or traversing the prototype.
+Property-key conversion precedes the receiver check, as in `Object.prototype.hasOwnProperty`. -/
+def hasOwnProperty (receiver key : Val) : M W Val := do
+  let k ← toKey key
+  match receiver with
+  | .undef | .null => throwErr .type "cannot convert undefined or null to object"
+  | .obj a =>
+    match ← inspectProxy receiver with
+    | some _ => unknown "unsupported Proxy own-property check"
+    | none => return .bool (← readOwnProperty a k).isSome
+  | .str s => return .bool (stringOwn s k).isSome
+  | .host name => unknown s!"host value {name} is inspected"
+  | .error .. => unknown "an engine error is inspected"
+  | _ => pure (.bool false)
+
 /-- Copy own descriptions to result entries in the order of the key snapshot. -/
 def ownDescriptorEntries (read : PropertyKey → M W (Option Property)) :
     List PropertyKey → M W (List (PropertyKey × Property))
