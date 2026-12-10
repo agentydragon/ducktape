@@ -23,3 +23,9 @@ source_matches:
       var normalizeSVG = AST_CONTAINS_STRING("Invalid SVG");
     bindings:
       - normalizeSVG
+
+# Keep the image loader after embeddable action registration.
+imports:
+  - module: packages/excalidraw/element/embeddable
+  - module: packages/excalidraw/constants
+  - module: packages/excalidraw/element/typechecks
