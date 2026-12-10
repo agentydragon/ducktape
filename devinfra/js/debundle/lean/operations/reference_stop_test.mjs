@@ -137,3 +137,20 @@ test("the stock CLI uses only the selected startup type observations", () => {
   assert.match(split(files, [0], ["--placement-only", ...language]).reference.reason, /typeof document/);
   assert.equal(split(files, [0], [...language, "--host-promise", "window-startup"]).reference.end, "normal");
 });
+
+test("the optional require premise supplies only the ambient typeof observation", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      if (typeof require !== "undefined") throw 0;
+      export { marker };`,
+  };
+  const flag = ["--host-promise", "typeof-require-undefined"];
+  const baseline = split(files, [0], ["--placement-only", "--host-promise", "ecmascript"]);
+  assert.match(baseline.reference.reason, /typeof require/);
+  const promised = split(files, [0], flag);
+  assert.equal(promised.reference.end, "normal", JSON.stringify(promised.reference));
+  assert.deepEqual(
+    promised.hostPromises.map(({ id }) => id),
+    ["typeof-require-undefined"]
+  );
+});
