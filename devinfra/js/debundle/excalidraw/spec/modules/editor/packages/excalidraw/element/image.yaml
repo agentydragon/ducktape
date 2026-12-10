@@ -26,6 +26,7 @@ source_matches:
 
 # Keep the image loader after embeddable action registration.
 imports:
+  - module: packages/excalidraw/renderer/staticsvgscene
   - module: packages/excalidraw/data/json
   - module: packages/excalidraw/element/embeddable
   - module: packages/excalidraw/constants
