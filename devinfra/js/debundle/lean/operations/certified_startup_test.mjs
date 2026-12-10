@@ -41,6 +41,29 @@ for (const [body, end] of [
   });
 }
 
+test("a literal record can move ahead of a closure that captures it", () => {
+  const source = `
+    var code = () => codes.A;
+    var codes = { A: "KeyA", B: "KeyB", count: 2, enabled: true };
+    export const result = code();
+  `;
+  const verdict = run(source, { units: [1], status: 0 });
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("a record field that calls the host cannot use the literal initializer proof", () => {
+  const source = `
+    var code = () => codes.A;
+    var codes = { A: "KeyA", B: makeCode() };
+    export const result = code();
+  `;
+  const verdict = run(source, { units: [1], status: 1 });
+  assert.equal(verdict.status, "rejected");
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.notEqual(verdict.guarantee, "all-outcomes");
+});
+
 test("a weaker layout refuses even when the source finishes", () => {
   const source = "const a = [1]; const b = { k: 2 }; export const result = [a, b];";
   const verdict = run(source, { units: [1], status: 1 });
