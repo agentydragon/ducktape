@@ -73,6 +73,9 @@ For an explicit migration-only run, set `AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL
 `--migrate-only` as the sole argument. Normal service startup performs the same migration before
 it serves.
 
+For the effect payload backfill and JSONB column retirement, see the
+[rollout guide](docs/effect_json_rollout.md).
+
 Migrations 21–24 add journal blocks, record background compaction progress, allow APB blocks
 of up to 256 entries, and index command-admission response metadata. Migration 25 adds an
 attempt-keyed projection for sampling recovery: dispatch
