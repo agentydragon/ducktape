@@ -260,6 +260,10 @@ js_test(
         "typeof-undefined:Buffer",
         "--host-promise",
         "window-property-undefined:EXCALIDRAW_EXPORT_SOURCE",
+        "--host-promise",
+        "typeof-undefined:global",
+        "--host-promise",
+        "typeof-undefined:define",
     ],
     data = [
         "chunk_paths.mjs",
