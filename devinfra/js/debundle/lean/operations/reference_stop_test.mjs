@@ -64,6 +64,18 @@ test("a host binding other than an intrinsic is declined", () => {
   assert.equal(verdict.guarantees[0].coverage, "after-stop");
 });
 
+test("the reference world runs the modeled prototype lookup", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      if (Object.getPrototypeOf({}) !== Object.prototype) throw 0;
+      if (Object.getPrototypeOf([]) !== Array.prototype) throw 1;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("an untouched dependency is a stand-in the reference world does not run", () => {
   const verdict = split(
     {
