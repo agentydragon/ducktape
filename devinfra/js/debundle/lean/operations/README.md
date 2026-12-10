@@ -38,6 +38,7 @@ bb run //devinfra/js/debundle/lean:operations -- --deployment deployment.json en
   "version": 1,
   "profile": "window",
   "origin": "https://editor.example",
+  "devicePixelRatio": 1.25,
   "navigator": {
     "userAgent": "ExampleBrowser/1.0",
     "platform": "Linux x86_64"
@@ -49,7 +50,7 @@ bb run //devinfra/js/debundle/lean:operations -- --deployment deployment.json en
 }
 ```
 
-Only `version` and `profile` are required. `origin` supplies the string read from `location.origin`. `navigator.userAgent` and `navigator.platform` can be supplied independently. `features.workerType` supplies a standard ECMAScript `typeof` result for the ambient `Worker` binding. `features.clipboard` answers `"clipboard" in navigator`. A value of `true` also gives the clipboard a stable object identity. Omitted observations remain unanswered, and the configured profile supplies the shared Window startup identities. Unknown fields and mistyped values are refused before publication.
+Only `version` and `profile` are required. `origin` supplies the string read from `location.origin`. `devicePixelRatio` supplies a positive finite number for the viewport scale. `navigator.userAgent` and `navigator.platform` can be supplied independently. `features.workerType` supplies a standard ECMAScript `typeof` result for the ambient `Worker` binding. `features.clipboard` answers `"clipboard" in navigator`. A value of `true` also gives the clipboard a stable object identity. Omitted observations remain unanswered, and the configured profile supplies the shared Window startup identities. Unknown fields and mistyped values are refused before publication.
 
 The verdict records the file's settings under `deployment` and identifies this world under `reference.world` and, on certified startup, `certificateStartup.world`. These settings supply the startup witness. Explicit [host promises](#host-promises) govern the scope of the equivalence proof and appear under `hostPromises`.
 
