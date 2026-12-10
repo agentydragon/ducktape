@@ -213,7 +213,7 @@ private def checkAmbientUndefinedType : IO Unit := do
       | .ok (.str value) _ => require (value == (expected : JSString)) "the host typeof result changed"
       | _ => throw (IO.userError s!"the host did not answer typeof {binding}")
       match readHostRef (.binding binding) state with
-      | .unknown (.unansweredHostRef (.binding name)) =>
+      | .unknown (.unansweredHostRef (.binding name)) _ =>
         require (name == binding) "the unanswered host reference changed"
       | _ => throw (IO.userError "the typeof premise established a bare binding read")
 
