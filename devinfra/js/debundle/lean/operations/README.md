@@ -1322,8 +1322,8 @@ The reference world ([`Reference.lean`](Operations/Reference.lean))
 answers host binding, property and type reads from the selected promises. For
 example, `--host-promise ecmascript` supplies the binding `Object → %Object%`.
 Without a matching premise the world declines ambient reads. It runs the
-modeled integer typed arrays with little-endian backing memory and declines
-other host functions and constructors. It also declines opaque code, including
+modeled integer typed arrays with little-endian backing memory and answers
+native requests with an implemented reference model. It declines opaque code, including
 whole [stand-ins](#untouched-modules-as-opaque-stand-ins) and individual
 initializers in a selectively lowered field-helper provider. Running stand-ins
 as JavaScript would need a world that executes their source.

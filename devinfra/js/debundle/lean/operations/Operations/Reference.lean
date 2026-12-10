@@ -35,7 +35,7 @@ def referenceWorld : World where
   talk := fun message memory =>
     if let some result := TypedArrays.talk message memory then result else
     match message with
-    -- Only the typed-array capability requests a CoreJS response in this world.
+    | .host "%Object.getPrototypeOf%" _ args false => (.prim .getPrototypeOf args, memory)
     | .value value => (.done value, memory)
     | .threw value => (.throw value, memory)
     | .host fn _ _ false => (.unknown s!"host function {fn}", memory)
