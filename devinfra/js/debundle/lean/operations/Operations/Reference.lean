@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.Runtime.ECMAScript.NativeCalls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Operations
 public import Lean.Data.Json
 
@@ -35,13 +36,10 @@ def referenceWorld : World where
   talk := fun message memory =>
     if let some result := TypedArrays.talk message memory then result else
     match message with
-    | .host "%Object.getPrototypeOf%" _ args false => (.prim .getPrototypeOf args, memory)
-    | .host "Function.prototype.call" fn args false =>
-      (.call fn (args.headD (.prim .undef)) (args.drop 1), memory)
     | .value value => (.done value, memory)
     | .threw value => (.throw value, memory)
-    | .host "%Object.defineProperty%" _ args false => (.prim .defineProperty args, memory)
-    | .host fn _ _ false => (.unknown s!"host function {fn}", memory)
+    | .host fn receiver args false =>
+      ((NativeCalls.request? fn receiver args).getD (.unknown s!"host function {fn}"), memory)
     | .host fn _ _ true => (.unknown s!"host constructor {fn}", memory)
     | _ => (.unknown "opaque code", memory)
 
