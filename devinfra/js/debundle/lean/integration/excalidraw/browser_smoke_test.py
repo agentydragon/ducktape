@@ -187,6 +187,8 @@ async def smoke(
                 const removals = globalThis.__debundleStartupRemovals = [];
                 const apply = Reflect.apply;
                 const api = navigator.clipboard;
+                if ('clipboard' in navigator && (api === null || typeof api !== 'object' || navigator.clipboard !== api))
+                    throw new Error('Expected navigator.clipboard to return a stable object');
                 globalThis.__debundleStartupFeatures = {
                     platform: navigator.platform,
                     userAgent: navigator.userAgent,
@@ -945,6 +947,14 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
             typeof module, typeof global].every(t => t === "undefined"), "absent module and CRC shims");
         check(!("netscape" in window) && "ResizeObserver" in window && "showOpenFilePicker" in window,
             "Chromium feature probes");
+        check(typeof AnimationEvent === "function" && AnimationEvent === window.AnimationEvent &&
+            typeof TransitionEvent === "function" && TransitionEvent === window.TransitionEvent &&
+            "CompositionEvent" in window && "TextEvent" in window, "Window event interfaces");
+        check("oninput" in document && !("ontouchend" in document) && !("documentMode" in document),
+            "document input and legacy properties");
+        const probedStyle = document.createElement("div").style;
+        check(["animation", "transition", "WebkitAnimation", "WebkitTransition"].every(key => key in probedStyle) &&
+            ["MozAnimation", "MozTransition"].every(key => !(key in probedStyle)), "inline style properties");
         check(window.devicePixelRatio === 1, "devicePixelRatio");
         check(Set.prototype.constructor === Set && typeof Object.getOwnPropertyDescriptor(Set.prototype, "add")?.value
             === "function" && new Set(["a", "a"]).size === 1, "Set prototype and duplicate keys");
