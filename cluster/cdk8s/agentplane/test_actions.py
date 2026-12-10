@@ -288,6 +288,7 @@ def test_staging_session_delegation_tools_and_peer_credentials(
 ) -> None:
     namespace = staging.ENV.namespace
     groups = staging_settings["action_groups"]
+    assert actions.HISTORY_GROUP not in groups
     assert groups["environments"]["executor"]["kind"] == "session_delegation"
     assert set(groups["environments"]["direct_tools"]) == {"get", "list", "resume"}
     assert groups["sessions"]["executor"]["kind"] == "session_delegation"
@@ -405,6 +406,50 @@ def test_orchestration_caller_profiles_generate_delegated_peers(scratch_app: App
     assert "session_service_dispatcher" not in settings
     assert "session_service_history" not in settings
     assert actions.session_delegation_callers(env)
+
+
+def test_history_group_is_configured_only_by_its_profiles_or_direct_tools(scratch_app: App) -> None:
+    profiles = dict(staging.ENV.actions.execution_profiles) | {
+        "caller": ExecutionProfile(mode="caller_identity", description="Use the submitting Identity."),
+        "service": ExecutionProfile(mode="action_service", description="Use History's service reader role."),
+    }
+    history_actions = {
+        "get_session_summary": frozenset({"caller", "service"}),
+        "read_session_events": frozenset({"caller", "service"}),
+    }
+    session_delegation = SessionDelegationProps(
+        direct_tools_by_group={actions.HISTORY_GROUP: frozenset(history_actions)},
+        action_profiles_by_group={actions.HISTORY_GROUP: history_actions},
+        direct_tool_profiles_by_group={actions.HISTORY_GROUP: dict.fromkeys(history_actions, "caller")},
+    )
+    env = replace(
+        staging.ENV,
+        actions=replace(staging.ENV.actions, execution_profiles=profiles, session_delegation=session_delegation),
+    )
+    chart = Chart(scratch_app, "history-actions", disable_resource_name_hashes=True)
+    actions.Actions(
+        chart,
+        "actions",
+        env,
+        database_url=EnvValue.from_value("postgres://unused"),
+        history=history_service.service(env.namespace),
+        dispatcher=runner_gateway.sessions_service(env.namespace),
+        environment_service_endpoint=environment_service.environments_service(env.namespace),
+        placement=None,
+        registry_secret_name=None,
+    )
+
+    settings = config_map_yaml(chart.to_json(), f"{actions.NAME}-settings", "settings.yaml")
+    group = settings["action_groups"][actions.HISTORY_GROUP]
+    assert group["executor"]["kind"] == "session_delegation"
+    assert set(group["actions"]) == set(history_actions)
+    assert group["actions"]["read_session_events"]["allowed_profiles"] == ["caller", "service"]
+    assert set(group["direct_tools"]) == set(history_actions)
+    assert group["actions"]["read_session_events"]["direct_tool_profile_id"] == "caller"
+    assert "session_service_history" in settings
+    assert "session_service_dispatcher" not in settings
+    assert "session_delegation_history" in settings
+    assert "session_delegation_dispatcher" in settings
 
 
 if __name__ == "__main__":

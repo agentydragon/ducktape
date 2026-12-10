@@ -602,6 +602,8 @@ action_groups:
 		{"sessions", "cancel_input", dispatcher, "session_service_dispatcher"},
 		{"sessions", "read_turns", history, "session_service_history"},
 		{"sessions", "observe_input", dispatcher + history, "session_service_dispatcher"},
+		{"history", "get_session_summary", history, "session_service_history"},
+		{"history", "read_session_events", history, "session_service_history"},
 	} {
 		t.Run(test.group+"/"+test.action, func(t *testing.T) {
 			settings := requiredFile + fmt.Sprintf(profile, test.group, test.action)

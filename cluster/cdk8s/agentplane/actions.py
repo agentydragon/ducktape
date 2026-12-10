@@ -70,6 +70,7 @@ MCP_OAUTH_DIR = "/etc/agentplane-mcp"
 ORCHESTRATION_GROUP = "orchestration_v1"
 ENVIRONMENTS_GROUP = "environments"
 SESSIONS_GROUP = "sessions"
+HISTORY_GROUP = "history"
 SANDBOX_GROUP = "sandbox"
 _PEER_TIMEOUT_SECONDS = 15
 _DELEGATED_PEER_TIMEOUT_SECONDS = 40
@@ -135,7 +136,7 @@ def _profile_definitions(
 
 
 def _session_delegation_groups(props: SessionDelegationProps, *, service_profile: bool) -> dict[str, ActionGroup]:
-    """Build only the existing-environment delegation groups, with their approved direct tools."""
+    """Build the configured delegation groups, with their approved direct tools."""
     _validate_action_profiles(props)
     executor = SessionDelegationExecutorBinding(
         kind="session_delegation",
@@ -145,7 +146,7 @@ def _session_delegation_groups(props: SessionDelegationProps, *, service_profile
             else "Forwards the authenticated caller's Identity to the owning Session APIs."
         ),
     )
-    return {
+    groups = {
         ENVIRONMENTS_GROUP: ActionGroup(
             title="Environments",
             description="Find, refresh, and resume existing environments using each Action's selected authority.",
@@ -167,18 +168,44 @@ def _session_delegation_groups(props: SessionDelegationProps, *, service_profile
             ),
         ),
     }
+    if props.action_profiles_by_group.get(HISTORY_GROUP) or props.direct_tools_by_group.get(HISTORY_GROUP):
+        groups[HISTORY_GROUP] = ActionGroup(
+            title="History",
+            description="Read retained Session summaries and event pages from the History Service using each Action's selected authority.",
+            executor=executor,
+            direct_tools=props.direct_tools_by_group.get(HISTORY_GROUP) or None,
+            actions=_profile_definitions(
+                props.action_profiles_by_group.get(HISTORY_GROUP, {}),
+                props.direct_tool_profiles_by_group.get(HISTORY_GROUP, {}),
+            ),
+        )
+    return groups
 
 
 def _validate_action_profiles(props: SessionDelegationProps) -> None:
-    unknown_groups = (props.action_profiles_by_group.keys() | props.direct_tool_profiles_by_group.keys()) - set(
-        SESSION_DELEGATION_PEERS
-    )
+    unknown_groups = (
+        props.action_profiles_by_group.keys()
+        | props.direct_tools_by_group.keys()
+        | props.direct_tool_profiles_by_group.keys()
+    ) - set(SESSION_DELEGATION_PEERS)
     if unknown_groups:
         raise ValueError(f"session delegation profiles name unknown groups: {sorted(unknown_groups)}")
     for group_key, actions_by_name in props.action_profiles_by_group.items():
         unknown_actions = set(actions_by_name) - set(SESSION_DELEGATION_PEERS[group_key])
         if unknown_actions:
             raise ValueError(f"session delegation profiles name unknown {group_key} Actions: {sorted(unknown_actions)}")
+    for group_key, direct_tools in props.direct_tools_by_group.items():
+        unknown_actions = set(direct_tools) - set(SESSION_DELEGATION_PEERS[group_key])
+        if unknown_actions:
+            raise ValueError(
+                f"session delegation direct tools name unknown {group_key} Actions: {sorted(unknown_actions)}"
+            )
+    for group_key, direct_tool_profiles in props.direct_tool_profiles_by_group.items():
+        missing_tools = set(direct_tool_profiles) - set(props.direct_tools_by_group.get(group_key, ()))
+        if missing_tools:
+            raise ValueError(
+                f"session delegation direct tool profiles name non-direct {group_key} Actions: {sorted(missing_tools)}"
+            )
 
 
 def _orchestration_group(env: Environment, props: OrchestrationProps) -> ActionGroup:
