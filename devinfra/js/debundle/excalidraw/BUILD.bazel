@@ -158,6 +158,7 @@ _OPERATIONS_VISIBILITY = ["//devinfra/js/debundle/lean/integration/excalidraw:__
 lean_debundle(
     name = "operations_split",
     chunk_modules = {chunk: chunk + ".js" for chunk in _ACTIVE_CHUNKS},
+    deployment = "spec/deployment.json",
     entry_path = "main.js",
     host_promises = _OPERATIONS_HOST_PROMISES,
     modules = _OPERATIONS_MODULES,
