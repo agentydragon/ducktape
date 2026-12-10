@@ -206,6 +206,7 @@ inductive Prim where
   | defineProperties
   | defineProperty
   | getOwnPropertyDescriptor
+  | hasOwnProperty
   | create
   | getPrototypeOf
   | setPrototypeOf

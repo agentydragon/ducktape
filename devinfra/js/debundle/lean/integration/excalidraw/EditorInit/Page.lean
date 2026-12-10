@@ -80,7 +80,6 @@ inductive Continuation where
   | proxyType (target handler : WVal)
   | eventOptions (read : EventTarget.OptionsRead)
   | mutationObserver (pending : MutationObserver.Pending)
-  | hasOwn (key : String)
   | objectAssign (pending : ObjectAssign.Pending)
   | objectNewTargetPrototype
   | promise (pending : PromiseSetup.Pending)
@@ -355,10 +354,6 @@ def domFeatures : DOM.Features := {
         [Object.assignHandle, "%String.fromCharCode%"].contains name ||
           (BoundFunctions.identities s.boundFunctions).contains name
       continueWith .apply s (ApplyArrayLike.start hostCallable target thisArg arrayLike)
-    | .host "Object.prototype.hasOwnProperty" self [(.prim (.str k))] false =>
-      match k.toString? with
-      | some key => (.stringKeys self, {s with pending := .hasOwn key :: s.pending})
-      | none => (.unknown "a property key contains an isolated UTF-16 surrogate", s)
     | .host "%Object.entries%" _ args false =>
       match OwnEnumeration.start .entries args with
       | some next => continueWith .ownEnumeration s next
@@ -483,7 +478,6 @@ def domFeatures : DOM.Features := {
         bindStep {s with pending := rest} (BoundFunctions.resume s.boundFunctions pending (.keys keys))
       | .ownEnumeration pending :: rest =>
         continueWith .ownEnumeration {s with pending := rest} (OwnEnumeration.resume pending (.keys keys))
-      | .hasOwn k :: rest => (.done (.prim (.bool (keys.contains k))), {s with pending := rest})
       | .objectAssign pending :: rest =>
         continueWith .objectAssign {s with pending := rest} (ObjectAssign.resume pending (.keys keys))
       | _ => (.unknown "unexpected host keys", s)

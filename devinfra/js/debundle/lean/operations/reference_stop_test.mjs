@@ -109,6 +109,21 @@ test("the reference world runs the shared Object calls", () => {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("the reference world tests own properties without reading getters", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const hasOwn = Object.prototype.hasOwnProperty;
+      const record = Object.create({ inherited: true });
+      Object.defineProperty(record, "own", { get: () => { throw 0; } });
+      if (!hasOwn.call(record, "own") || hasOwn.call(record, "inherited")) throw 1;
+      if (!hasOwn.call("x", 0) || hasOwn.call("x", 1) || !hasOwn.call("x", "length")) throw 2;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("an untouched dependency is a stand-in the reference world does not run", () => {
   const verdict = split(
     {

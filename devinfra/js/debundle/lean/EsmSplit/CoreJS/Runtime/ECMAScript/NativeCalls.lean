@@ -15,6 +15,7 @@ def request? (fn : String) (receiver : WVal) (args : List WVal) : Option Request
   | "%Object.getOwnPropertyDescriptor%" => some (.prim .getOwnPropertyDescriptor args)
   | "%Object.getPrototypeOf%" => some (.prim .getPrototypeOf args)
   | "%Object.setPrototypeOf%" => some (.prim .setPrototypeOf args)
+  | "Object.prototype.hasOwnProperty" => some (.prim .hasOwnProperty [receiver, args.headD (.prim .undef)])
   | "Function.prototype.call" => some (.call receiver (args.headD (.prim .undef)) (args.drop 1))
   | _ => none
 
