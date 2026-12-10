@@ -1,0 +1,94 @@
+module
+
+public import EsmSplit.CoreJS.HostPremises
+
+@[expose] public section
+
+/-! Observations one browser deployment makes about its Window before the bundle runs:
+the top window, the viewport scale, the current event outside a dispatcher, the
+Navigator strings, the ambient Worker type, and the clipboard capabilities the editor
+probes. -/
+
+namespace CoreJS
+
+structure NavigatorData where
+  platform : String
+  userAgent : String
+
+/-- Presence checks in the Clipboard API and the associated HTML interfaces. -/
+structure ClipboardFeatures where
+  available : Bool
+  readText : Bool
+  writeText : Bool
+  write : Bool
+  item : Bool
+  toBlob : Bool
+  deriving Lean.FromJson
+
+def ClipboardFeatures.has (f : ClipboardFeatures) : String → String → Option Bool
+  | "navigator", "clipboard" => some f.available
+  | "clipboard", "readText" => if f.available then some f.readText else none
+  | "clipboard", "writeText" => if f.available then some f.writeText else none
+  | "clipboard", "write" => if f.available then some f.write else none
+  | "window", "ClipboardItem" => some f.item
+  | "HTMLCanvasElement.prototype", "toBlob" => some f.toBlob
+  | _, _ => none
+
+/-- The observations a synchronous initialization treats as fixed. `top` depends on
+the browsing context and `devicePixelRatio` on the viewport; each omitted field
+leaves that read to the underlying world.
+[HTML Window](https://html.spec.whatwg.org/multipage/window-object.html#the-window-object)
+· [CSSOM View](https://drafts.csswg.org/cssom-view/#dom-window-devicepixelratio). -/
+structure WindowEnvironment where
+  topWindow : Option String := none
+  devicePixelRatioBits : Option UInt64 := none
+  outsideEvent : Bool := false
+  origin : Option String := none
+  navigator : Option NavigatorData := none
+  workerType : Option TypeofTag := none
+  clipboard : Option ClipboardFeatures := none
+
+/-- The ambient binding and the property are separate observations. Use this
+pair only for a deployment that establishes both. -/
+def WindowEnvironment.globalRead (key : String) (value : HostValue) : List (HostRef × HostValue) :=
+  [(.binding key, value), (.property "window" key, value)]
+
+def WindowEnvironment.premises (env : WindowEnvironment) : HostPremises where
+  typeofBindings := env.workerType.toList.map fun tag => ("Worker", tag)
+  refs :=
+    (env.topWindow.toList.flatMap fun top => WindowEnvironment.globalRead "top" (.identity top)) ++
+    (env.devicePixelRatioBits.toList.flatMap fun bits => WindowEnvironment.globalRead "devicePixelRatio" (.number bits)) ++
+    (if env.outsideEvent then [(.property "window" "event", .undef)] else []) ++
+    (if env.clipboard.any (·.available) then [(.property "navigator" "clipboard", .identity "clipboard")] else [])
+
+def WindowEnvironment.text (env : WindowEnvironment) : String → String → Option String
+  | "location", "origin" => env.origin
+  | "navigator", "platform" => env.navigator.map (·.platform)
+  | "navigator", "userAgent" => env.navigator.map (·.userAgent)
+  | _, _ => none
+
+/-- Supply the recorded Window, Navigator and clipboard observations to any
+executable world. String-valued reads and property presence are separate host
+operations; neither a missing observation nor a false presence produces a value. -/
+def WindowEnvironment.specialize (env : WindowEnvironment) (base : World) : World :=
+  env.premises.specialize { base with
+    hostObject := fun name => (base.hostObject name).orElse fun _ => do
+      guard ((env.topWindow.any fun top => name == top || name == "window") ||
+        (name == "clipboard" && env.clipboard.any (·.available)))
+      return { identity := name }
+    hostGetValue := fun owner key s =>
+      ((env.text owner key).map fun v => (WVal.prim (.str v), s)).orElse fun _ =>
+        base.hostGetValue owner key s
+    hostInObject := fun owner => base.hostInObject owner ||
+      (env.clipboard.isSome && ["window", "navigator", "HTMLCanvasElement.prototype"].contains owner) ||
+      (owner == "clipboard" && env.clipboard.any (·.available))
+    hostIn := fun owner key s =>
+      ((env.clipboard.bind (·.has owner key)).map (·, s)).orElse fun _ => base.hostIn owner key s }
+
+theorem WindowEnvironment.satisfied_specialize (env : WindowEnvironment) (base : World) :
+    env.premises.Satisfied (env.specialize base) :=
+  env.premises.satisfied_specialize _
+
+end CoreJS
+
+end

@@ -1,10 +1,12 @@
 module
 
+public import EsmSplit.CoreJS.Runtime.Web.Window.Environment
 public import Lean.Data.Json
 
 public section
 
 open Lean (Json)
+open CoreJS
 
 namespace EditorInit
 
@@ -12,42 +14,21 @@ structure RandomDraw where
   bits : UInt64
   radix36 : String
 
-structure NavigatorData where
-  platform : String
-  userAgent : String
-
-/-- Feature checks made by the editor before selecting its clipboard implementation. -/
-structure ClipboardFeatures where
-  available : Bool
-  readText : Bool
-  writeText : Bool
-  write : Bool
-  item : Bool
-  toBlob : Bool
-  deriving Lean.FromJson
-
-def ClipboardFeatures.has (f : ClipboardFeatures) : String → String → Option Bool
-  | "navigator", "clipboard" => some f.available
-  | "clipboard", "readText" => some f.readText
-  | "clipboard", "writeText" => some f.writeText
-  | "clipboard", "write" => some f.write
-  | "window", "ClipboardItem" => some f.item
-  | "HTMLCanvasElement.prototype", "toBlob" => some f.toBlob
-  | _, _ => none
-
 structure ArraySortObservation where
   property : String
   keys : List (List Nat)
   order : List Nat
   deriving Lean.FromJson
 
+/-- The Chromium fixture checks these observations before importing the entry. -/
+def editorWindow : WindowEnvironment :=
+  { topWindow := some "window", devicePixelRatioBits := some 0x3ff0000000000000, outsideEvent := true }
+
 /-- Observations of one browser deployment. The two model runs start with the same inputs. -/
 structure Deployment where
   random : Array RandomDraw := #[]
   now : Array Nat := #[]
-  clipboard : Option ClipboardFeatures := none
-  workerType : Option String := none
-  navigator : Option NavigatorData := none
+  window : WindowEnvironment := editorWindow
   arraySorts : Array ArraySortObservation := #[]
 
 private def digit36 (c : Char) : Bool :=
@@ -96,14 +77,14 @@ def Deployment.parse (input : String) : Except String Deployment := do
   let workerType ← match json.getObjVal? "workerType" with
     | .ok value => do
       let name ← value.getStr?
-      unless ["undefined", "object", "boolean", "number", "bigint", "string", "symbol", "function"].contains name do
-        throw "invalid typeof Worker observation"
-      pure (some name)
+      let tags : List TypeofTag := [.undefined, .object, .boolean, .number, .bigint, .string, .symbol, .function]
+      let some tag := tags.find? (·.text == name) | throw "invalid typeof Worker observation"
+      pure (some tag)
     | .error _ => pure none
   let arraySorts ← match json.getObjVal? "arraySorts" with
     | .ok value => Lean.fromJson? value
     | .error _ => pure #[]
-  return { random, now, clipboard, workerType, arraySorts, navigator := some { platform, userAgent } }
+  return { random, now, arraySorts, window := { editorWindow with clipboard, workerType, navigator := some { platform, userAgent } } }
 
 end EditorInit
 

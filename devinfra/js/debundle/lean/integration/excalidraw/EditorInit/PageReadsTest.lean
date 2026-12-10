@@ -6,8 +6,12 @@ public section
 
 open CoreJS EditorInit
 
+private def readPage (d : Deployment) (r : HostRef) : Option HostValue :=
+  let w := startupWorld d.window World.probe
+  (w.hostRef r w.init).map Prod.fst
+
 def main : IO Unit := do
-  let read := pageRead {}
+  let read := readPage {}
   for name in ["globalThis", "self", "window", "top"] do
     unless read (.binding name) == some (.identity "window") do
       throw (IO.userError s!"wrong identity for {name}")
@@ -18,8 +22,8 @@ def main : IO Unit := do
   let clipboard : HostRef := .property "navigator" "clipboard"
   let features : ClipboardFeatures := ⟨true, false, false, false, false, false⟩
   unless (read clipboard).isNone &&
-      pageRead { clipboard := some features } clipboard == some (.identity "clipboard") &&
-      (pageRead { clipboard := some {features with available := false} } clipboard).isNone do
+      readPage { window := { editorWindow with clipboard := some features } } clipboard == some (.identity "clipboard") &&
+      (readPage { window := { editorWindow with clipboard := some {features with available := false} } } clipboard).isNone do
     throw (IO.userError "clipboard identity disagrees with the deployment")
   unless (read (.property "unmeasured" "assign")).isNone && (read (.binding "unmeasured")).isNone do
     throw (IO.userError "unmeasured name received a value")
