@@ -19,11 +19,11 @@ def main : IO Unit := do
     hostIn := fun owner key s =>
       if owner == "window" && key == "testFeature" then some (true, s) else none
     hostInObject := (· == "window") }
-  let features : ClipboardFeatures := ⟨false, false, false, false, false, true⟩
+  let features : ClipboardFeatures := { available := false, readText := some false, toBlob := some true }
   let env : WindowEnvironment := {
     topWindow := some "parentWindow"
     devicePixelRatioBits := some 0x4000000000000000
-    navigator := some ⟨"test platform", "test agent"⟩
+    navigator := { platform := some "test platform", userAgent := some "test agent" }
     workerType := some .undefined
     clipboard := some features }
   let frame := env.specialize base

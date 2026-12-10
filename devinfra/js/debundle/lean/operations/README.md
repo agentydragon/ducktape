@@ -19,9 +19,37 @@ behavior.
 
 By default the CLI lowers the static dependency graph, checks the final layout against the original at every fuel bound and simulates the original entry through normal return. The proof transfers that execution to the candidate in the same world with the same complete state. Ordinary success requires an `all-outcomes` proof and a startup witness for a world satisfying the selected host promises. A declined host request, unsupported operation, uncaught exception, exhausted fuel or timeout returns `rejected` before publishing.
 
-The verdict reports `mode: "certified-startup"`. The stock CLI uses the reference world. Deployment runners can supply a witness in their own modeled world. On success, `certificateStartup` identifies the completed execution. The checkpoint covers synchronous module initialization, including calls made during it. Later client calls and queued jobs need their own checkpoints.
+The verdict reports `mode: "certified-startup"`. The stock CLI uses the reference world, which a deployment file can configure for a Window. Integration runners can supply a witness in their own modeled world. On success, `certificateStartup` identifies the completed execution. The checkpoint covers synchronous module initialization, including calls made during it. Later client calls and queued jobs need their own checkpoints.
 
 For placement development, pass `--placement-only` before the input arguments. This mode can emit a preview of checked moves with incomplete startup or a weaker proof. Its verdict reports `mode: "placement-only"`. The same mode is available to an explicitly configured preview materialization. [CLI regressions](certified_startup_test.mjs)
+
+## Window deployment configuration
+
+Pass a versioned JSON file as a leading flag to run the startup check in a configured Window.
+
+```sh
+bb run //devinfra/js/debundle/lean:operations -- --deployment deployment.json entry.mjs operations.json out
+```
+
+```json
+{
+  "version": 1,
+  "profile": "window",
+  "origin": "https://editor.example",
+  "navigator": {
+    "userAgent": "ExampleBrowser/1.0",
+    "platform": "Linux x86_64"
+  },
+  "features": {
+    "workerType": "undefined",
+    "clipboard": false
+  }
+}
+```
+
+Only `version` and `profile` are required. `origin` supplies the string read from `location.origin`. `navigator.userAgent` and `navigator.platform` can be supplied independently. `features.workerType` supplies a standard ECMAScript `typeof` result for the ambient `Worker` binding. `features.clipboard` answers `"clipboard" in navigator`. A value of `true` also gives the clipboard a stable object identity. Omitted observations remain unanswered, and the configured profile supplies the shared Window startup identities. Unknown fields and mistyped values are refused before publication.
+
+The verdict records the file's settings under `deployment` and identifies this world under `reference.world` and, on certified startup, `certificateStartup.world`. These settings supply the startup witness. Explicit [host promises](#host-promises) govern the scope of the equivalence proof and appear under `hostPromises`.
 
 ## Checked state transitions
 

@@ -1,3 +1,4 @@
+import Operations.Deployment
 import Operations.Discover
 import Operations.Graph
 import Operations.FrameMap
@@ -158,10 +159,10 @@ private structure Report where
 
 /-- Classify each level's moved units against the reference run; `ids` gives a move's linked unit ids. -/
 private def guaranteeReport {ps original} (run : ReferenceRun ps original) (strength : Strength) (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat)
-    (levels : List (Nat × Level)) : Report :=
+    (levels : List (Nat × Level)) (world : String) : Report :=
   { strength, proved := levels.map fun (operation, strength, moves) =>
       { operation, strength, coverage := run.coverage (moves.flatMap ids) }
-    reference := run.toJson locate }
+    reference := run.toJson locate world }
 
 /-- Linked unit ids: a move's units are ordinals of the original file of its source module. -/
 private def GraphState.unitIds (state : GraphState) (move : MoveOperation) : List Nat :=
@@ -180,6 +181,7 @@ private structure ReportSink where
   frameMap : Option (IO.Ref (Option Json)) := none
   placementOnly : Bool
   startup : IO.Ref (Option Json)
+  referenceDeployment : Option WindowDeployment
   deployment : Option ((s : GraphState) → IO (PLift (StartupCompletes s.promises s.installed)))
 
 /-- A normal source execution transfers to the final program in the very same
@@ -189,8 +191,8 @@ private theorem certifiedStartup {ps before after} (runs : Strength.Holds .runs 
   obtain ⟨w, n, s, hw, normal⟩ := completed
   exact ⟨w, n, s, hw, (runs w hw [] n).symm.trans normal⟩
 
-private def normalEvidence {ps after} (_ : StartupCompletes ps after) : Json :=
-  Json.mkObj [("world", .str "reference"), ("end", .str "normal"), ("candidateCertifiedNormal", .bool true)]
+private def normalEvidence {ps after} (_ : StartupCompletes ps after) (world : String) : Json :=
+  Json.mkObj [("world", .str world), ("end", .str "normal"), ("candidateCertifiedNormal", .bool true)]
 
 private def ReportSink.check {ps before after} (sink : ReportSink) (strength : Strength)
     (holds : strength.Holds (CoreJS.HostPromise.Worlds ps) before after)
@@ -198,8 +200,10 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
     (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
     (deployment : Option (IO (PLift (StartupCompletes ps before))) := none) : IO Unit := do
   let original ← IO.ofExcept link
-  let run ← ReferenceRun.bounded original sink.budgetMs ps
-  sink.report.set (some (guaranteeReport run strength locate ids levels))
+  let base := (sink.referenceDeployment.map (·.world referenceWorld)).getD referenceWorld
+  let world := if sink.referenceDeployment.isSome then "deployment" else "reference"
+  let run ← ReferenceRun.bounded original sink.budgetMs ps base
+  sink.report.set (some (guaranteeReport run strength locate ids levels world))
   if sink.placementOnly then
     if let some inspect := deployment then discard inspect
     return
@@ -209,7 +213,7 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
     | some inspect => inspect
     | none => IO.ofExcept run.certificate
   if deployment.isNone then
-    sink.startup.set (some (normalEvidence (certifiedStartup (exactProof ▸ holds) completed)))
+    sink.startup.set (some (normalEvidence (certifiedStartup (exactProof ▸ holds) completed) world))
 
 /-- Record the guarantee report for `levels` checked against `state`'s original graph. -/
 private def GraphState.report (state : GraphState) (sink : ReportSink) (levels : List (Nat × Level)) :
@@ -638,7 +642,7 @@ private def usage : String :=
     "--spec-config CONFIG.yaml --modules-root DIR " ++
     "(--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--sequential] ENTRY.js OUT; " ++
     "FLAGS are --placement-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
-      "--max-import-depth N and --reference-budget-ms N"
+      "--deployment FILE.json, --max-import-depth N and --reference-budget-ms N"
 
 /-- The verdict field listing every host promise in force: the given ones and what they imply. -/
 private def hostPromisesJson (a : CoreJS.HostPromises) : Json :=
@@ -655,6 +659,7 @@ private structure Flags where
   /-- `--renames=on|off`, for authored selector inputs. -/
   renames : Option Bool := none
   host : CoreJS.HostPromises := {}
+  deployment : Option System.FilePath := none
   /-- `--browser-empty-import-map`: require a native browser without effective import mappings. -/
   emptyMap : Bool := false
   /-- `--max-import-depth N`: refuse to emit an output deeper than `N` nested modules. -/
@@ -663,7 +668,7 @@ private structure Flags where
   referenceBudgetMs : Nat := 20000
 
 /-- Leading `--lower-all`, `--keep-going`, `--renames=on|off`, `--host-promise ID` (repeatable),
-`--browser-empty-import-map`, `--max-import-depth N` and `--reference-budget-ms N`, in any order. -/
+`--browser-empty-import-map`, `--deployment FILE.json`, `--max-import-depth N` and `--reference-budget-ms N`, in any order. -/
 private partial def flags (acc : Flags) : List String → Except String (Flags × List String)
   | "--placement-only" :: rest => flags { acc with placementOnly := true } rest
   | "--frame-map" :: rest => flags { acc with frameMap := true } rest
@@ -674,6 +679,10 @@ private partial def flags (acc : Flags) : List String → Except String (Flags �
   | "--renames=off" :: rest => flags { acc with renames := some false } rest
   | "--host-promise" :: id :: rest => do
     flags { acc with host := ← acc.host.add (← CoreJS.HostPromise.ofId id) } rest
+  | "--deployment" :: file :: rest => do
+    if acc.deployment.isSome then throw "--deployment can be specified only once"
+    flags { acc with deployment := some file } rest
+  | ["--deployment"] => throw "expected --deployment FILE.json"
   | "--max-import-depth" :: n :: rest => do
     let some limit := n.toNat? | throw s!"expected --max-import-depth N, got {n}"
     flags { acc with maxImportDepth := some limit } rest
@@ -710,13 +719,21 @@ def main (args : List String)
     | .error why =>
       IO.println (verdict "rejected" [("reason", .str why)]).compress
       return 1
+  let referenceDeployment ← try
+    flagged.deployment.mapM fun file => do
+      if inspectStartup.isSome then throw (IO.userError "--deployment cannot be combined with an integration startup runner")
+      let json ← readJson file
+      IO.ofExcept ((WindowDeployment.parse json).mapError fun error => s!"{file}: {error}")
+    catch e =>
+      IO.println (verdict "rejected" [("reason", .str e.toString)]).compress
+      return 1
   let { keepGoing, host, emptyMap, .. } := flagged
   let standIns := flagged.placementOnly && flagged.standIns
   let frameMap ← IO.mkRef (none : Option Json)
   let guarantees : ReportSink :=
     { budgetMs := flagged.referenceBudgetMs, report := reported
       frameMap := if flagged.frameMap then some frameMap else none
-      placementOnly := flagged.placementOnly, startup
+      placementOnly := flagged.placementOnly, startup, referenceDeployment
       deployment := inspectStartup.map fun inspect state => do
         let (json, evidence) ← inspect state
         startup.set (some json)
@@ -725,6 +742,7 @@ def main (args : List String)
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
     let fields := fields ++ [("mode", .str (if flagged.placementOnly then "placement-only" else "certified-startup"))]
     let fields := if host.entries.isEmpty then fields else fields ++ [("hostPromises", hostPromisesJson host)]
+    let fields := fields ++ referenceDeployment.toList.map fun d => ("deployment", d.json)
     let fields := if emptyMap then fields ++ [("browserEmptyImportMap", .bool true)] else fields
     let converted ← moves.get
     let refusalField (name : String) (refused : Option LogRefusal) : List (String × Json) :=
