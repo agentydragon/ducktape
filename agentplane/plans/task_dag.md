@@ -430,6 +430,7 @@ flowchart LR
     SUBSCRIPTION_AUTHORIZATION[Blocked: enforce reviewed creation and continuing source grants]
     SUBSCRIPTION_AUTHORIZATION_DESIGN --> SUBSCRIPTION_AUTHORIZATION
     GITHUB_MERGEABILITY_FRESHNESS[Ready: current mergeability after base-only changes]
+    GITHUB_SUBSCRIBE_COMMENT_REMINDER[Unscheduled: remind agents to read existing PR feedback]
 ```
 
 ### `SUBSCRIPTION_AUTHORIZATION_DESIGN` — auto-allow and operator-approved subscriptions
@@ -490,6 +491,17 @@ bring the operator an explicit contract decision between GitHub-only observation
 calculation, or reporting prolonged uncertainty before implementing an alternative. Preserve the
 shipped proof/fence/error policies. This does not reopen waived broad outage/restart drills or select
 a general CI/comment/review replay mechanism.
+
+### `GITHUB_SUBSCRIBE_COMMENT_REMINDER` — remind agents to read existing PR feedback
+
+**Unscheduled, 2026-12-10.** Ordinary PR comments sent before a subscription starts are not
+replayed. The [GitHub subscription guide](../notification_service/docs/agents/github.md) tells
+agents to subscribe first, then read existing conversation comments, inline review comments, and
+submitted reviews. Put that reminder in the CLI's human-readable PR subscription confirmation too,
+so an agent sees it even when it goes straight to the command.
+
+**Exit:** the confirmation prompts the agent to read current feedback on the named PR. It leaves
+the machine-readable receipt and notification matching unchanged.
 
 ## 3. Multiagent decisions before implementations
 
