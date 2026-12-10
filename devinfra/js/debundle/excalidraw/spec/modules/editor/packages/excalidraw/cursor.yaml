@@ -52,6 +52,7 @@ source_matches:
     bindings: [laserPointerCursorDataURL_lightMode, laserPointerCursorDataURL_darkMode]
 
 imports:
+  - module: packages/excalidraw/data/url
   - module: packages/excalidraw/element/textelement
   - module: vendor/open-color/open-color
   - module: packages/excalidraw/constants
