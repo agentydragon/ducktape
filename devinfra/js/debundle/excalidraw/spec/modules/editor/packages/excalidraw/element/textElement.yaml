@@ -85,3 +85,14 @@ source_matches:
         getBoundTextMaxWidth,
         getBoundTextMaxHeight,
       ]
+
+# Enter containerCache before the renderer/editor cycle can request it.
+imports:
+  - module: packages/excalidraw/element/containercache
+  - module: packages/excalidraw/element/linearelementeditor
+  - module: packages/excalidraw/constants
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/typechecks
+  - module: packages/excalidraw/element/textmeasurements
+  - module: packages/excalidraw/element/textwrapping
+  - module: packages/excalidraw/element/mutateelement

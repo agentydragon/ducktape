@@ -22,3 +22,7 @@ source_matches:
       var getOriginalContainerHeightFromCache = id => originalContainerCache[id]?.height ?? null;
     bindings:
       - getOriginalContainerHeightFromCache
+
+# Install LinearElementEditor fields before initializing this cache.
+imports:
+  - module: packages/excalidraw/element/linearelementeditor
