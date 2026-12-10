@@ -421,8 +421,10 @@ applications").
   restores it from `f1f1ed6e1b`. Its Flux Kustomization
   is removed from the active bundle; manifests remain for manual revival. Its API-key
   Secret had been Reflector-mirrored into an `augur` namespace defined in the separate
-  `gaffer-private` repo. That namespace is now absent, so no current in-cluster consumer
-  remains; the secret manifest stays parked.
+  `gaffer-private` repo; that namespace is now absent, and Manifold deactivated the key,
+  so both encrypted copies are deleted (`cluster/parked/manifold-mcp/api-key.sops.yaml` and
+  `secrets/manifold-api-key.yaml`) with the Deployment envFrom entry and the SOPS creation
+  rule. A revival mints a fresh key and adds both back.
 - **osm-mcp**: `cluster/parked/osm-mcp/` — decommissioned; its Flux Kustomization
   is removed from the active bundle. The third-party Go MCP server
   (`github.com/NERVsystems/osmmcp`) build wrapper (`third_party/osmmcp/` and its Go module

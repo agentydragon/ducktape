@@ -33,9 +33,6 @@ spec:
             - name: bridge
               containerPort: 8080
               protocol: TCP
-          envFrom:
-            - secretRef:
-                name: manifold-mcp-api-key
           resources:
             requests:
               memory: "64Mi"
