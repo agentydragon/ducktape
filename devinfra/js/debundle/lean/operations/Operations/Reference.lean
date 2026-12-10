@@ -284,8 +284,12 @@ def referenceWorld (withWindow : Bool := false) (dom : DOM.Features := {}) : Wor
       (DOM.inProperty dom state.dom receiver key).map (·, state)
     else none
   step := fun fn receiver args state =>
-    let result := NativePrimitiveCalls.primitiveCall fn receiver args
-    (result.getD (.unknown s!"host function {fn}"), state)
+    match fn, receiver, args with
+    -- CoreJS has allocated the Promise. Only the request is synchronous.
+    | "import()", .undef, [.str _] => (.ret .undef, state)
+    | _, _, _ =>
+      let result := NativePrimitiveCalls.primitiveCall fn receiver args
+      (result.getD (.unknown s!"host function {fn}"), state)
   globalTypeof := fun name state =>
     let observed := if withWindow then DOM.globalTypeof dom name else none
     some (observed.map (fun value => .ret (.str value)) |>.getD (.unknown s!"typeof {name}"), state)
