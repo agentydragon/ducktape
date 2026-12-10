@@ -126,6 +126,7 @@ test("the reference world runs apply with nested host calls and typed arrays", (
 test("the reference world runs Object.assign with nested copies and setters", () => {
   const files = {
     "entry.mjs": `const marker = 1;
+      const assign = Object.assign || (() => { throw 4; });
       let writes = 0;
       const target = { set first(value) { writes = value; } };
       const source = {
@@ -133,7 +134,7 @@ test("the reference world runs Object.assign with nested copies and setters", ()
         get second() { return writes + 1; },
       };
       Object.defineProperty(source, "hidden", { value: true });
-      if (Object.assign(target, null, source) !== target) throw 0;
+      if (assign(target, null, source) !== target) throw 0;
       if (writes !== 42 || target.second !== 43 || "hidden" in target) throw 1;
       let caught = false;
       try { Object.assign(target, { get broken() { throw 2; } }); }
