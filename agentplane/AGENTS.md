@@ -23,8 +23,15 @@ The integration app is a client of the backend services, never their dependency
 
 ## Settings
 
-Service settings reject unknown keys, and the cdk8s manifests set them: add a setting in code before
-a manifest sets it; remove one from the manifests first and the field after rollout.
+Service settings reject unknown keys by default. Services may opt into ignoring unknown YAML keys
+to support additive settings across overlapping image versions. Keep startup validation for known
+fields, required values, types, and supported modes. Keep the rendered settings model strict so
+manifest generation still catches typos.
+
+Roll out support for a setting before relying on it. An older permissive reader can ignore a new
+key, but cannot implement the behavior it enables. Keep existing settings files compatible with
+strict binaries that can still restart; use a separate ConfigMap when necessary. Remove a setting
+from the manifests before removing the field from strict readers.
 
 Make operational limits such as timeouts, queue capacities and maximum buffer sizes required
 fields in service configuration. Set their values in the deployment and test fixtures, validate

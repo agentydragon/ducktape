@@ -172,15 +172,6 @@ func TestPolicyServiceServiceAllowlistRequiresExplicitClientCA(t *testing.T) {
 	}
 }
 
-func TestRetiredWorkloadReaderServicesSettingIsRejected(t *testing.T) {
-	settings := requiredSettings()
-	settings["workload_reader_services"] = []string{"spiffe://agentplane/egress-proxy"}
-	writeSettings(t, settings)
-	if _, err := loadConfig(); err == nil {
-		t.Fatal("accepted the retired workload_reader_services setting")
-	}
-}
-
 func TestScopedWorkloadReaderSettings(t *testing.T) {
 	const scopedCaller = "spiffe://agentplane/llm-ingress"
 	for _, tc := range []struct {
@@ -329,21 +320,12 @@ func TestInvalidSettingsFilesAreRefused(t *testing.T) {
 	}
 }
 
-func TestUnknownSettingIsRefused(t *testing.T) {
+func TestSettingsIgnoreAdditions(t *testing.T) {
 	settings := requiredSettings()
 	settings["unknown"] = "value"
 	writeSettings(t, settings)
-	if _, err := loadConfig(); err == nil {
-		t.Fatal("started with an unknown settings key")
-	}
-}
-
-func TestRetiredIdentityStoreSettingIsRefused(t *testing.T) {
-	settings := requiredSettings()
-	settings["identity_store"] = "database"
-	writeSettings(t, settings)
-	if _, err := loadConfig(); err == nil {
-		t.Fatal("started with the retired identity_store setting")
+	if _, err := loadConfig(); err != nil {
+		t.Fatal(err)
 	}
 }
 

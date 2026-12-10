@@ -42,6 +42,7 @@ async def sidecar_process(
     proxy: Proxy,
     workload_routes: Mapping[str, WorkloadRoute] = MappingProxyType({}),
     platform_routes: PlatformRoutes | None = None,
+    extra_settings: Mapping[str, object] = MappingProxyType({}),
 ) -> AsyncIterator[SidecarProcess]:
     routes = platform_routes or PlatformRoutes(listen_address=PLATFORM_ROUTES_LISTEN_ADDRESS)
     with ExitStack() as listeners, TemporaryDirectory(prefix="egress-sidecar-") as directory:
@@ -62,7 +63,9 @@ async def sidecar_process(
             readiness_listen_address=_fd_address(sidecar.readiness_listener),
         )
         settings_path = Path(directory) / "settings.yaml"
-        settings_path.write_text(yaml.safe_dump(settings.model_dump(mode="json", exclude_none=True)))
+        settings_values = settings.model_dump(mode="json", exclude_none=True)
+        settings_values.update(extra_settings)
+        settings_path.write_text(yaml.safe_dump(settings_values))
         readiness = sidecar.readiness_listener
         async with go_process(
             _BINARY,

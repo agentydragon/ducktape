@@ -59,9 +59,9 @@ func TestLoadChecksTheEnvironmentServicePeer(t *testing.T) {
 	}
 }
 
-func TestLoadRejectsUnknownKeys(t *testing.T) {
-	if err := load(t, validConfig+"extra: true\n"); err == nil {
-		t.Fatal("accepted an unknown key")
+func TestLoadIgnoresAdditions(t *testing.T) {
+	if err := load(t, validConfig+"extra: true\n"); err != nil {
+		t.Fatal(err)
 	}
 }
 
