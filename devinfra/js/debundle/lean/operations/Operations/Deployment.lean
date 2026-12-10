@@ -43,16 +43,20 @@ private def parseFeatures (json : Json) : Except String (Option TypeofTag × Opt
   return (workerType, clipboard.map fun available => { available })
 
 def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
-  checkFields "deployment" ["version", "profile", "origin", "navigator", "features"] json
+  checkFields "deployment" ["version", "profile", "origin", "devicePixelRatio", "navigator", "features"] json
   let version ← (json.getObjValAs? Nat "version").mapError fun error => s!"deployment.version: {error}"
   unless version == 1 do throw s!"unsupported deployment.version {version}; expected 1"
   let profile ← (json.getObjValAs? String "profile").mapError fun error => s!"deployment.profile: {error}"
   unless profile == "window" do throw s!"unsupported deployment.profile {repr profile}; expected window"
   let origin ← optionalField "deployment" json "origin" Json.getStr?
+  let devicePixelRatioBits ← optionalField "deployment" json "devicePixelRatio" fun value => do
+    let ratio := (← value.getNum?).toFloat
+    unless ratio > 0 && !ratio.isInf do throw "expected a positive finite number"
+    return ratio.toBits
   let navigator ← optionalField "deployment" json "navigator" parseNavigator
   let features ← optionalField "deployment" json "features" parseFeatures
   let (workerType, clipboard) := features.getD (none, none)
-  return { json, window := { origin, navigator := navigator.getD {}, workerType, clipboard } }
+  return { json, window := { origin, devicePixelRatioBits, navigator := navigator.getD {}, workerType, clipboard } }
 
 /-- The Window profile supplies the standard modeled startup identities. Values
 for optional observations come from the deployment. -/

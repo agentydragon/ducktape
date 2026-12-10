@@ -12,12 +12,14 @@ const entry = `
     if (location.origin !== "https://a.example") throw 2;
     if (typeof Worker !== "undefined") throw 3;
     if ("clipboard" in navigator) throw 4;
+    if (devicePixelRatio !== 1.25 || window.devicePixelRatio !== devicePixelRatio) throw 11;
   } else {
     if (navigator.userAgent !== "Agent B") throw 5;
     if (navigator.platform !== "Platform B") throw 6;
     if (location.origin !== "https://b.example") throw 7;
     if (typeof Worker !== "function") throw 8;
     if (!("clipboard" in navigator)) throw 9;
+    if (devicePixelRatio !== 2 || window.devicePixelRatio !== devicePixelRatio) throw 12;
   }
   export { marker };
 `;
@@ -26,6 +28,7 @@ const first = {
   version: 1,
   profile: "window",
   origin: "https://a.example",
+  devicePixelRatio: 1.25,
   navigator: { userAgent: "Agent A", platform: "Platform A" },
   features: { workerType: "undefined", clipboard: false },
 };
@@ -33,6 +36,7 @@ const second = {
   version: 1,
   profile: "window",
   origin: "https://b.example",
+  devicePixelRatio: 2,
   navigator: { userAgent: "Agent B", platform: "Platform B" },
   features: { workerType: "function", clipboard: true },
 };
@@ -95,6 +99,8 @@ test("invalid and unknown deployment fields are refused before publication", () 
   for (const [deployment, field] of [
     [{ ...first, version: 2 }, /deployment\.version/],
     [{ ...first, profile: "node" }, /deployment\.profile/],
+    [{ ...first, devicePixelRatio: 0 }, /deployment\.devicePixelRatio/],
+    [{ ...first, devicePixelRatio: "2" }, /deployment\.devicePixelRatio/],
     [{ ...first, navigator: { platform: 42 } }, /navigator\.platform/],
     [{ ...first, features: { workerType: "missing" } }, /features\.workerType/],
     [{ ...first, features: { clipboard: null } }, /features\.clipboard/],
