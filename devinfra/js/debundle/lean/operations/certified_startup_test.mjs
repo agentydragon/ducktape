@@ -25,6 +25,7 @@ test("certify normal startup in the reference world", () => {
   assert.equal(verdict.mode, "certified-startup");
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.deepEqual(verdict.certificateStartup, { end: "normal", world: "reference", candidateCertifiedNormal: true });
+  assert.equal(verdict.allOutcomesFailure, undefined);
 });
 
 for (const [body, end] of [
@@ -92,9 +93,15 @@ test("a weaker layout refuses even when the source finishes", () => {
   const verdict = run(source, { units: [1], status: 1 });
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.guarantee, "up-to-stop");
+  assert.match(verdict.allOutcomesFailure.reason, /cannot exchange units 0 and 1/);
+  assert.deepEqual(verdict.allOutcomesFailure.namedUnits, [
+    { id: 0, source: { module: "entry.mjs", position: 0 }, candidate: { module: "entry.mjs", position: 1 } },
+    { id: 1, source: { module: "entry.mjs", position: 1 }, candidate: { module: "worker.mjs", position: 0 } },
+  ]);
   const preview = run(source, { units: [1], flags: ["--placement-only"], status: 0 });
   assert.equal(preview.mode, "placement-only");
   assert.equal(preview.certificateStartup, undefined);
+  assert.equal(preview.allOutcomesFailure, undefined);
 });
 
 test("a normal run must establish the selected host premises", () => {

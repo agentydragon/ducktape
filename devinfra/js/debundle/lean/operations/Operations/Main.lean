@@ -156,6 +156,7 @@ private structure Report where
   strength : Strength
   proved : List Proved
   reference : Json
+  allOutcomesFailure : Option AllOutcomesFailure := none
 
 /-- Classify each level's moved units against the reference run; `ids` gives a move's linked unit ids. -/
 private def guaranteeReport {ps original} (run : ReferenceRun ps original) (strength : Strength) (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat)
@@ -198,12 +199,15 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
     (holds : strength.Holds (CoreJS.HostPromise.Worlds ps) before after)
     (link : Except String (CoreJS.LinkedBehavior.CheckedLink before CoreJS.World.probe []))
     (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
-    (deployment : Option (IO (PLift (StartupCompletes ps before))) := none) : IO Unit := do
+    (deployment : Option (IO (PLift (StartupCompletes ps before))) := none)
+    (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none) : IO Unit := do
   let original ← IO.ofExcept link
   let base := (sink.referenceDeployment.map (·.world referenceWorld)).getD referenceWorld
   let world := if sink.referenceDeployment.isSome then "deployment" else "reference"
   let run ← ReferenceRun.bounded original sink.budgetMs ps base
-  sink.report.set (some (guaranteeReport run strength locate ids levels world))
+  let report := guaranteeReport run strength locate ids levels world
+  sink.report.set (some { report with
+    allOutcomesFailure := if sink.placementOnly then none else allOutcomesFailure.map Thunk.get })
   if sink.placementOnly then
     if let some inspect := deployment then discard inspect
     return
@@ -219,7 +223,7 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
 private def GraphState.report (state : GraphState) (sink : ReportSink) (levels : List (Nat × Level)) :
     IO Unit := do
   sink.check state.layout.strength state.layout.holds (state.originalLink.map (·.link)) state.locate
-    state.unitIds levels (sink.deployment.map (· state))
+    state.unitIds levels (sink.deployment.map (· state)) state.layout.allOutcomesFailure
 
 /-- One operation on an import-free input. `existing` is as for `GraphState.apply`.
 Renames change only the display table of the input's bindings, which is kept
@@ -254,6 +258,7 @@ private def checked (promises : List CoreJS.HostPromise) (emptyMap : Bool)
   guarantees.check state.strength state.holds (CoreJS.LinkedBehavior.checkLink state.baseline)
     (fun id => some (state.baseline.entry, id)) (·.units)
     (numberLevels (acceptedNumbers requests.length refused) found)
+    (allOutcomesFailure := state.allOutcomesFailure)
   return ((state.program, renames), refused)
 
 /-- The modules on the ES module linker's depth-first stack at its deepest, entry first
@@ -762,9 +767,10 @@ def main (args : List String)
     -- Each check relates its layout to the original, so the published output has the last one's strength.
     let fields := match ← reported.get with
       | none => fields
-      | some { strength, proved, reference } =>
+      | some { strength, proved, reference, allOutcomesFailure } =>
         fields ++ [("guarantee", .str strength.label), ("guarantees", .arr (proved.map Proved.toJson).toArray),
-          ("reference", reference)]
+          ("reference", reference)] ++ allOutcomesFailure.toList.map fun failure =>
+          ("allOutcomesFailure", failure.toJson)
     return if keepGoing then
         fields ++ [("accepted", Lean.toJson checked.accepted), ("refused", .arr checked.refused.toArray)] ++
           (if cycleSteps.isEmpty then [] else [("cycleStepRefusals", .arr cycleSteps.toArray)])

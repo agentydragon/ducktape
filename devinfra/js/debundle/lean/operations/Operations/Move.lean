@@ -48,6 +48,7 @@ structure Transition (promises : List HostPromise) (source : Program) where
   output : Program
   strength : Strength
   holds : strength.Holds (HostPromise.Worlds promises) source output
+  allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none
 
 theorem Transition.preserves {promises : List HostPromise} {source : Program}
     (t : Transition promises source) : Preserves (HostPromise.Worlds promises) source t.output :=
@@ -67,6 +68,7 @@ structure ProvenCoreJS where
   /-- What the last check established against the baseline. -/
   strength : Strength
   holds : strength.Holds (HostPromise.Worlds promises) baseline program
+  allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none
   private indexed : Option (IndexedBaseline baseline) := none
   private emptyMap : Bool := false
 
@@ -219,9 +221,9 @@ private def checkPlanSchedule (promises : List HostPromise) {baseline : Program}
     unless EsmSplit.ValidWithOrder indexed.bundle spec plan True do
       throw (MoveRefusal.ofReason "plan failed the placement, linkage or scope checks")
     let output := splitProgramIndexed indexed.source.source.body indexed.bundle plan
-    let ⟨strength, ⟨_, holds⟩⟩ ←
+    let ⟨strength, _, holds, allOutcomesFailure⟩ ←
       checkHoistedMove promises indexed.source.program output (allowInitializerSwap := orderChanged)
-    return { output, strength, holds := indexed.sourceEq ▸ holds }
+    return { output, strength, holds := indexed.sourceEq ▸ holds, allOutcomesFailure }
   else
     let built ← (PlacementConstructor.constructWithPlan indexed.source indexed.bundle spec plan).mapError
       MoveRefusal.ofReason
@@ -314,9 +316,10 @@ private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
       (planMove state.program operation spec)).mapError MoveRefusal.ofReason
     -- The simple-constant proof relates normal completions only; the linked
     -- schedule check adds uncaught exceptions.
-    let ⟨strength, ⟨_, holds⟩⟩ ←
+    let checked ←
       checkHoistedMove state.promises state.baseline built.program (allowInitializerSwap := true)
-    return ({ output := built.program, strength, holds } : Transition state.promises state.baseline)
+    return { output := built.program, strength := checked.strength, holds := checked.holds
+             allOutcomesFailure := checked.allOutcomesFailure }
   let result : Transition state.promises state.baseline ←
     match state.indexed with
     | none => denseMove ()
@@ -349,7 +352,8 @@ def applyCheckedNaming (state : ProvenCoreJS) (operation : MoveOperation) :
     emptyMap := state.emptyMap
     program := result.output
     strength := result.strength
-    holds := result.holds }
+    holds := result.holds
+    allOutcomesFailure := result.allOutcomesFailure }
 
 def applyChecked (state : ProvenCoreJS) (operation : MoveOperation) :
     Except String ProvenCoreJS :=

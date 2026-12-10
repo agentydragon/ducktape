@@ -68,22 +68,6 @@ private def checkExactMove {source candidate : Program} (pair : CheckedProbePair
   else
     throw ({ reason := "entry exports do not resolve to the same live cells" } : ExactProjectedSwap.ExchangeRefusal)
 
-/-- Each named unit's module and position in the linked schedule of each
-program, and the module evaluation orders. The model-only tagged template
-provider is named as such. -/
-private def describeUnits (source candidate : Program) (before after : List LinkedUnit) (ids : List Nat) :
-    String :=
-  let moduleName (name : String) :=
-    if name == templateProviderName then "synthetic template objects" else s!"`{name}`"
-  let owner (p : Program) (id : Nat) :=
-    ((p.modules.find? (·.body.any (·.1 == id))).map (moduleName ·.name)).getD "no module"
-  let position (units : List LinkedUnit) (id : Nat) :=
-    ((units.findIdx? (·.id == id)).map toString).getD "absent"
-  let unit (id : Nat) :=
-    s!"unit {id} in {owner source id} at {position before id}, then in {owner candidate id} at {position after id}"
-  let order (p : Program) := ", ".intercalate (p.evalOrder.map moduleName)
-  s!"{"; ".intercalate (ids.eraseDups.map unit)}; module evaluation order [{order source}], then [{order candidate}]"
-
 /-- A unit's module and zero-based position in one linked schedule. -/
 structure ScheduleLocation where
   module : String
@@ -107,6 +91,36 @@ def ScheduleUnit.toJson (unit : ScheduleUnit) : Lean.Json :=
     ("id", Lean.toJson unit.id),
     ("source", unit.source.toJson),
     ("candidate", unit.candidate.toJson)]
+
+private def locateScheduleUnit (source candidate : Program) (before after : List LinkedUnit) (id : Nat) :
+    ScheduleUnit :=
+  let locate (program : Program) (units : List LinkedUnit) : ScheduleLocation :=
+    { module := ((program.modules.find? (·.body.any (·.1 == id))).map (·.name)).getD "no module"
+      position := units.findIdx? (·.id == id) }
+  { id, source := locate source before, candidate := locate candidate after }
+
+/-- Each named unit's location, followed by both module evaluation orders. -/
+private def describeUnits (source candidate : Program) (before after : List LinkedUnit) (ids : List Nat) :
+    String :=
+  let moduleName (name : String) :=
+    if name == templateProviderName then "synthetic template objects" else s!"`{name}`"
+  let position (location : ScheduleLocation) := (location.position.map toString).getD "absent"
+  let unit (id : Nat) :=
+    let { source := a, candidate := b, .. } := locateScheduleUnit source candidate before after id
+    let owner (location : ScheduleLocation) :=
+      if location.module == "no module" then location.module else moduleName location.module
+    s!"unit {id} in {owner a} at {position a}, then in {owner b} at {position b}"
+  let order (p : Program) := ", ".intercalate (p.evalOrder.map moduleName)
+  s!"{"; ".intercalate (ids.eraseDups.map unit)}; module evaluation order [{order source}], then [{order candidate}]"
+
+/-- Why the exact check could not establish a layout that passed a weaker rule. -/
+structure AllOutcomesFailure where
+  reason : String
+  namedUnits : List ScheduleUnit
+
+def AllOutcomesFailure.toJson (failure : AllOutcomesFailure) : Lean.Json :=
+  Lean.Json.mkObj [("reason", .str failure.reason),
+    ("namedUnits", .arr (failure.namedUnits.map ScheduleUnit.toJson |>.toArray))]
 
 /-- A linked-schedule obligation and the units it would move across. -/
 structure ScheduleFailure where
@@ -312,9 +326,12 @@ private def throwingAdvance? (promises : List HostPromise) (source candidate : L
 
 /-- What a move check established against the source, in every world that
 satisfies the promises. -/
-abbrev Checked (promises : List HostPromise) (source candidate : Program) :=
-  (strength : Strength) ×
-    PLift (SameExports source candidate ∧ strength.Holds (HostPromise.Worlds promises) source candidate)
+structure Checked (promises : List HostPromise) (source candidate : Program) where
+  strength : Strength
+  exports : SameExports source candidate
+  holds : strength.Holds (HostPromise.Worlds promises) source candidate
+  /-- Locations are only needed if the caller reports an exact publication refusal. -/
+  allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none
 
 /-- A declaration that captures the writable method via the stable-read rule.
 Match linked syntax, where a shadowed Object is a lexical read, not a globalRef. -/
@@ -379,7 +396,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
   let initial := Thunk.mk fun _ => StateMatch.probe pair.before.ready pair.after.ready
   match checkExactMove pair initial.get allowInitializerSwap with
   | .ok ⟨exports, runs⟩ =>
-    return ⟨.runs, exports, fun w _ display n => runs w display n⟩
+    return { strength := .runs, exports, holds := fun w _ display n => runs w display n }
   | .error refusal => do
     let exact := refusal.reason
     -- Names the units in each refusal's schedules (a diagnostic suffix only).
@@ -402,12 +419,15 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
     | .ok ⟨level, stops, _, ⟨equivalent, exports, throws, stopped⟩⟩ =>
       match level, equivalent with
       | .allOutcomes, runs =>
-        return ⟨.runs, exports, runs⟩
+        return { strength := .runs, exports, holds := runs }
       | .normalCompletion, normal =>
+        let allOutcomesFailure : Option (Thunk AllOutcomesFailure) := some (Thunk.mk fun _ =>
+          { reason := exact
+            namedUnits := refusal.units.eraseDups.map (locateScheduleUnit source candidate before after) })
         if h : stops = true then
-          return ⟨.stops, exports, ⟨⟨normal, throws⟩, stopped h⟩⟩
+          return { strength := .stops, exports, holds := ⟨⟨normal, throws⟩, stopped h⟩, allOutcomesFailure }
         else
-          return ⟨.endings, exports, ⟨normal, throws⟩⟩
+          return { strength := .endings, exports, holds := ⟨normal, throws⟩, allOutcomesFailure }
     | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}" pivot.reason exact
         (StructuralRefusal.reasonCode pivot) (StructuralRefusal.regionWitness? pivot)
         (StructuralRefusal.linkedScheduleDifference? pivot))
@@ -426,9 +446,11 @@ def checkLinkedMoveNaming (promises : List HostPromise) {source candidate : Prog
   let some id := captureConflict? before after |
     return ← checkUnder promises pair allowInitializerSwap incoming
   let keep := fun (p : HostPromise) => !(p matches .observations .. | .intrinsic .. | .unreplacedBinding ..)
-  let ⟨level, ⟨exports, holds⟩⟩ ← (checkUnder (promises.filter keep) pair allowInitializerSwap incoming).mapError fun refusal =>
+  let checked ← (checkUnder (promises.filter keep) pair allowInitializerSwap incoming).mapError fun refusal =>
     { refusal with reason := s!"cannot justify the Object.defineProperty capture across unit {id} without stable host reads: {refusal.reason}" }
-  return ⟨level, exports, holds.mono (fun _ hw p hp => hw p (List.mem_filter.mp hp).1)⟩
+  return { strength := checked.strength, exports := checked.exports
+           holds := checked.holds.mono (fun _ hw p hp => hw p (List.mem_filter.mp hp).1)
+           allOutcomesFailure := checked.allOutcomesFailure }
 
 def checkLinkedMove (promises : List HostPromise) {source candidate : Program}
     (pair : CheckedProbePair source candidate) (allowInitializerSwap := false) :
