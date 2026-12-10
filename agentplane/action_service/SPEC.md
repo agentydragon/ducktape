@@ -128,6 +128,14 @@ paths at that commit under the same two-second budget. The response includes onl
 up to 64 KiB per file. A missing branch or file, unreadable content, or changed approval state
 leaves the comparison unavailable. GitHub can move the branch before execution.
 
+`GetShellCommandPreview` lays out the recorded command of a Kubernetes or SSH exec request. An argv
+the saved call wrapped in an interpreter such as `sh -c` is drawn as the script that interpreter
+receives, and the response names the interpreter; any other command line is redrawn with one
+statement per line. Nothing outside the stored arguments is consulted, the recorded command stays
+what runs, and a redraw is returned only when it parses back to the same statements. A command that
+does not parse as shell, a payload over 1 MiB, or a request for another Action leaves the preview
+absent, and the reader sees the command exactly as recorded.
+
 `GetGoogleCalendarEventPreview` takes the UUID of a pending Calendar Action. For an explicit
 calendar ID it requests `list_events` with a one-event limit and returns only the page's calendar
 title and requested ID. A get, update, delete or list-instances request also looks up its event or

@@ -82,7 +82,10 @@ async def _expect_live_preview(surface: Locator, example: ActionExample) -> None
     if example.live_preview is None:
         return
     _, payload, label = example.live_preview
-    if "workspace" in payload and "nodes" not in payload:
+    if "shellText" in payload:
+        # The service lays the recorded command out; label is a line of that layout.
+        await expect(surface.get_by_text(label, exact=True).first).to_be_visible()
+    elif "workspace" in payload and "nodes" not in payload:
         await expect(surface.get_by_text(label).first).to_be_visible()
     else:
         link = surface.get_by_role("link", name=label, exact=True).first

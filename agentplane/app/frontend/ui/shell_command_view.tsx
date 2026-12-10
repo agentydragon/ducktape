@@ -16,6 +16,10 @@ export const SHELL_COMMAND_MAX_HEIGHT_REM = 10;
 /** How many lines of a command a compact card's collapsed row shows before cutting it off. */
 export const SHELL_COMMAND_SUMMARY_MAX_LINES = 3;
 
+/** The backend layout of a recorded command: the same statements one per line, the interpreter
+ * that receives the script when the saved call wrapped one, and whether any line moved. */
+export type ShellCommandRedraw = { text: string; program?: string; changed: boolean };
+
 type Expansion = readonly [boolean, (expanded: boolean) => void];
 
 type ShellCommandInput = { command: string; argv?: never } | { command?: never; argv: readonly string[] };
@@ -28,6 +32,14 @@ export function ShellCommandSummary({ text }: { text: string }): JSX.Element {
       <InlineCode text={text} language="bash" />
     </Text>
   );
+}
+
+/** Says what the reader is looking at when the command shown was laid out rather than recorded. */
+function redrawNotes(redrawn: ShellCommandRedraw): string[] {
+  const shown: string[] = [];
+  if (redrawn.program !== undefined) shown.push("runs as " + redrawn.program);
+  if (redrawn.changed) shown.push("laid out for reading, the command runs as recorded");
+  return shown;
 }
 
 /** The call as the reader judges it: what the model said it is for, the exact command, and the
@@ -43,13 +55,17 @@ export function ShellCommandView(
     surface?: CodeBlockSurface;
     /** Keep the Command heading pinned as the collapse control while scrolling expanded content. */
     stickyCollapse?: boolean;
+    /** The backend layout of the same bytes, shown instead of the recorded text when it exists. */
+    redrawn?: ShellCommandRedraw;
   } & ShellCommandInput
 ): JSX.Element {
-  const { description, notes, expansion, releaseWhenFar = false, surface, stickyCollapse = true } = props;
+  const { description, notes, expansion, releaseWhenFar = false, surface, stickyCollapse = true, redrawn } = props;
   const command = "command" in props ? props.command : undefined;
   const argv = "argv" in props ? props.argv : undefined;
-  const commandText = command ?? (argv === undefined ? "" : argvText(argv));
-  const commandLabel = command === undefined ? "Arguments" : "Command";
+  // The recorded bytes stay authoritative; a redraw only shows the same command differently.
+  const commandText = redrawn?.text ?? command ?? (argv === undefined ? "" : argvText(argv));
+  const commandLabel = command === undefined && redrawn === undefined ? "Arguments" : "Command";
+  const shown = redrawn === undefined ? notes : [...redrawNotes(redrawn), ...notes];
   const content = (
     <Stack className="agentplane-command-call" gap={0}>
       {description && (
@@ -73,10 +89,10 @@ export function ShellCommandView(
       >
         <CodeBlock text={commandText} language="bash" surface="plain" releaseWhenFar={releaseWhenFar} />
       </ClampedBlock>
-      {notes.length > 0 && (
+      {shown.length > 0 && (
         <DisclosureBody>
           <Text size="xs" c="dimmed">
-            {notes.join(" · ")}
+            {shown.join(" · ")}
           </Text>
         </DisclosureBody>
       )}
