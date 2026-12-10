@@ -17,8 +17,8 @@ source_matches:
       - local: getNormalizedGridStep
         name: getNormalizedGridStep
 
-# Initialize binding metadata before these scene-coordinate closures.
+# Match the source order of the scrolling and scene-coordinate closures.
 imports:
-  - module: packages/excalidraw/element/binding
+  - module: packages/excalidraw/scene/scroll
   - module: packages/excalidraw/constants
   - module: packages/math/utils
