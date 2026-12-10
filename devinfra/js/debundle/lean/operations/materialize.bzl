@@ -38,6 +38,8 @@ def _lean_debundle_impl(ctx):
         args.add("--placement-only")
     if ctx.attr.keep_going:
         args.add("--keep-going")
+    if ctx.file.deployment:
+        args.add("--deployment", ctx.file.deployment)
     if ctx.file.source_aliases:
         args.add("--source-aliases", ctx.file.source_aliases)
     for chunk, path in sorted(ctx.attr.chunk_modules.items()):
@@ -48,7 +50,7 @@ def _lean_debundle_impl(ctx):
         arguments = [args],
         # Match the CLI launcher and avoid stalls in transparent huge page compaction.
         env = {"MIMALLOC_ALLOW_THP": "0"},
-        inputs = depset(ctx.files.srcs + ctx.files.source_tree + ctx.files.entry + ctx.files.source_aliases + ctx.files.modules + [ctx.file.spec_config]),
+        inputs = depset(ctx.files.srcs + ctx.files.source_tree + ctx.files.entry + ctx.files.deployment + ctx.files.source_aliases + ctx.files.modules + [ctx.file.spec_config]),
         tools = [operations],
         outputs = [tree, ctx.outputs.report],
         mnemonic = "LeanDebundle",
@@ -66,12 +68,14 @@ lean_debundle = rule(
 For ordinary sources, set `entry` and include its source graph in `srcs`.
 For a generated bundle, set `source_tree` and an `entry_path` within it.
 The module root is relative to the calling BUILD package.
+Set `deployment` to a versioned JSON file for the startup witness.
 The `report` output group contains the verdict JSON. By default, publication
 requires exact CoreJS equivalence and normal startup in the model. Use
 `placement_only = True` for materializing a layout under investigation.
 """,
     attrs = {
         "chunk_modules": attr.string_dict(mandatory = True, doc = "Authored chunk IDs mapped to paths relative to the entry's directory."),
+        "deployment": attr.label(allow_single_file = [".json"], doc = "Versioned deployment JSON for the Operations startup witness."),
         "entry": attr.label(allow_single_file = True, doc = "Entry file for a graph declared in srcs."),
         "entry_path": attr.string(doc = "Entry path relative to source_tree."),
         "frame_map": attr.bool(doc = "Include checked constructor locations and artifact digests in the verdict."),

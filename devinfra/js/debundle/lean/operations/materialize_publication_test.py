@@ -82,6 +82,23 @@ def test_materialize_certified_program(authored_materialization: tuple[Path, Pat
     assert (out / "main" / "answer.mjs").is_file()
 
 
+def test_materialize_reads_window_deployment(
+    authored_materialization: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry, out, report = authored_materialization
+    entry.write_text('const answer = 42; if (navigator.userAgent !== "Test Agent") throw 0; export { answer };')
+    deployment = {"version": 1, "profile": "window", "navigator": {"userAgent": "Test Agent"}}
+    config = entry.with_name("deployment.json")
+    config.write_text(json.dumps(deployment))
+    monkeypatch.setattr(sys, "argv", [*sys.argv, "--deployment", str(config)])
+    main()
+    verdict = json.loads(report.read_bytes())
+    assert verdict["guarantee"] == "all-outcomes"
+    assert verdict["deployment"] == deployment
+    assert verdict["certificateStartup"]["world"] == "deployment"
+    assert (out / "main" / "answer.mjs").is_file()
+
+
 def test_materialize_refuses_an_exact_split_with_incomplete_execution(
     authored_materialization: tuple[Path, Path, Path],
 ) -> None:
