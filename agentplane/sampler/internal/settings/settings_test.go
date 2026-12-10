@@ -3,6 +3,7 @@ package settings
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -987,11 +988,21 @@ func TestSettingsRejectPartialAndUnknownConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	invalid := strings.TrimSuffix(string(encoded), "}") + `,"unknown":true}`
-	if _, err := DecodeSettings(strings.NewReader(invalid)); err == nil {
-		t.Fatal("accepted unknown setting")
+	// A YAML mapping can carry the same settings as the JSON fixture, plus an
+	// additive field unknown to this reader.
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &fields); err != nil {
+		t.Fatal(err)
 	}
-	invalid = strings.Replace(string(encoded), `"test-credential"`, `{"secret":"test-credential"}`, 1)
+	var yamlDoc strings.Builder
+	for key, value := range fields {
+		fmt.Fprintf(&yamlDoc, "%s: %s\n", key, value)
+	}
+	yamlDoc.WriteString("future_setting: {mode: newer}\n")
+	if _, err := DecodeSettings(strings.NewReader(yamlDoc.String())); err != nil {
+		t.Fatalf("could not decode additive YAML settings: %v", err)
+	}
+	invalid := strings.Replace(string(encoded), `"test-credential"`, `{"secret":"test-credential"}`, 1)
 	if _, err := DecodeSettings(strings.NewReader(invalid)); err == nil {
 		t.Fatal("accepted invalid credential type")
 	}

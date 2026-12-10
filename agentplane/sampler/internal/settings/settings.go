@@ -2,10 +2,10 @@ package settings
 
 import (
 	"encoding/json"
-	"errors"
 	"io"
 	"os"
 
+	"github.com/agentydragon/ducktape/agentplane/configfile"
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 )
@@ -123,16 +123,17 @@ func DecodeSettings(reader io.Reader) (Settings, error) {
 }
 
 func decodeSettings(reader io.Reader) (Settings, error) {
-	// Deviation: preserve the sampler's existing strict JSON configuration contract during the Go rewrite.
-	decoder := json.NewDecoder(reader)
-	decoder.DisallowUnknownFields()
-	var settings Settings
-	if err := decoder.Decode(&settings); err != nil {
+	contents, err := io.ReadAll(reader)
+	if err != nil {
 		return Settings{}, err
 	}
-	var extra any
-	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
-		return Settings{}, errors.New("configuration must contain exactly one JSON object")
+	object, err := configfile.JSONCompatibleObject(contents)
+	if err != nil {
+		return Settings{}, err
+	}
+	var settings Settings
+	if err := json.Unmarshal(object, &settings); err != nil {
+		return Settings{}, err
 	}
 	return settings, nil
 }
