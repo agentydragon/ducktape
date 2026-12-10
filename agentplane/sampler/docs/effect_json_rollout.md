@@ -30,13 +30,19 @@ Data copying and column removal are separate rollout steps.
    provider settlement status (including presence), failure class, retry
    suppression and retry deadlines. Backfill this state from the legacy control
    columns, since retry suppression can change after the original result is
-   recorded. Replace the unresolved-intent and pending-interrupt partial indexes
-   before moving their predicates to the raw result columns. Switch any remaining
-   payload readers to the raw columns; preserve the existing lease and owner
-   fencing.
-4. After the compatible reader and writer releases are everywhere and outside
-   the rollback window, verify zero copy gaps and check that legacy and raw
-   results agree on SQL nullness. Ship a separate migration to drop
-   `sampler_intent.request`, `sampler_intent.result`, `sampler_interrupt.result`,
-   and the unused `sampler_effect_compat` helper. Keep the new sampler as the
-   oldest supported rollback image once the migration lands.
+   recorded. Replace the provider-attempt constraint that reads the legacy
+   request, and build raw equivalents of the unresolved-intent and
+   pending-interrupt partial indexes before switching the predicates. Move any
+   remaining payload readers to the raw columns while continuing to write both
+   formats. Preserve the existing lease and owner fencing.
+4. While both formats are still written, verify zero copy gaps again and check
+   that legacy and raw results agree on SQL nullness. Enforce that raw requests
+   are present and relax constraints that still require writing the legacy
+   columns, including the legacy request's `NOT NULL`. Set the rollback floor to
+   a release that reads raw payloads and typed state before stopping legacy writes.
+   At that point new rows are expected to lack legacy copies.
+5. Once no supported sampler or maintenance binary reads or writes the legacy
+   columns, ship a separate migration to drop `sampler_intent.request`,
+   `sampler_intent.result`, `sampler_interrupt.result`, and the unused
+   `sampler_effect_compat` helper. Keep a version that works without those
+   columns as the rollback floor after the drop.
