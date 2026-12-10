@@ -1,4 +1,7 @@
 {
   "version": 1,
-  "profile": "window"
+  "profile": "window",
+  "features": {
+    "workerType": "function"
+  }
 }
