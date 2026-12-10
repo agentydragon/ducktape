@@ -253,6 +253,32 @@ test("an empty WeakMap iterable still reads the adder before the following initi
   assert.match(result.verdict.refusal.scheduleFailure.exactExchange, /cannot exchange units 1 and 2/);
 });
 
+test("assigning a method to a fresh function can observe a later initializer", () => {
+  const expose = "globalThis.readFormatter = () => format;";
+  const make = `function throttle(callback) {
+    const wrapped = () => callback();
+    wrapped.flush = () => callback();
+    return wrapped;
+  }`;
+  const initialize = "var render = throttle(() => 1);";
+  const formatter = "var format = (value) => value;";
+  const result = checkReordering({
+    source: [expose, make, initialize, formatter].join("\n"),
+    candidate: [expose, make, formatter, initialize].join("\n"),
+    setup: `Object.defineProperty(Function.prototype, "flush", {
+      configurable: true,
+      set() {
+        console.log(typeof globalThis.readFormatter());
+        throw new RangeError("flush setter");
+      },
+    });`,
+    units: [0, 3],
+  });
+  assert.deepEqual(result.before, { output: "undefined\n", error: "RangeError" });
+  assert.deepEqual(result.after, { output: "function\n", error: "RangeError" });
+  assert.match(result.verdict.refusal.scheduleFailure.exactExchange, /cannot exchange units 2 and 3/);
+});
+
 test("each fresh enum key can encounter its own inherited descriptor", () => {
   const init = 'var Kind = (e => (e.first = "own", e.second = "hook", e))(Kind || {});';
   const result = checkReordering({
