@@ -185,6 +185,27 @@ test("public-field installation must precede an observable record initializer", 
   assert.equal(existsSync(early.out), false);
 });
 
+test("clipboard probing can observe a later numeric initializer", () => {
+  const observer = "globalThis.readEpsilon = () => epsilon;";
+  const probe = 'var clipboardWrites = "clipboard" in navigator && "write" in navigator.clipboard;';
+  const initializer = "var epsilon = 0.000001;";
+  const result = checkReordering({
+    source: [observer, probe, initializer].join("\n"),
+    candidate: [observer, initializer, probe].join("\n"),
+    setup: `Object.defineProperty(navigator, "clipboard", {
+      get() {
+        console.log(globalThis.readEpsilon() ?? "unset");
+        throw new RangeError("clipboard probe");
+      },
+    });`,
+    units: [0, 2],
+    promises: ["ecmascript", "window-startup"],
+  });
+  assert.deepEqual(result.before, { output: "unset\n", error: "RangeError" });
+  assert.deepEqual(result.after, { output: "0.000001\n", error: "RangeError" });
+  assert.match(result.verdict.refusal.scheduleFailure.exactExchange, /cannot exchange units 1 and 2/);
+});
+
 test("each fresh enum key can encounter its own inherited descriptor", () => {
   const init = 'var Kind = (e => (e.first = "own", e.second = "hook", e))(Kind || {});';
   const result = checkReordering({
