@@ -119,6 +119,27 @@ test("a Map adder can observe an initializer advanced over its constructor", () 
   assert.match(result.verdict.refusal.scheduleFailure.exactExchange, /cannot exchange units 1 and 2/);
 });
 
+test("a Worker type probe can observe an initializer advanced before it", () => {
+  const expose = "globalThis.readCache = () => cache;";
+  const probe = 'var hasWorker = typeof Worker < "u";';
+  const initialize = "var cache = null;";
+  const result = checkReordering({
+    source: [expose, probe, initialize].join("\n"),
+    candidate: [expose, initialize, probe].join("\n"),
+    setup: `Object.defineProperty(globalThis, "Worker", {
+      configurable: true,
+      get() {
+        console.log(globalThis.readCache() === null ? "null" : "undefined");
+        throw new RangeError("Worker probe");
+      },
+    });`,
+    units: [0, 2],
+  });
+  assert.deepEqual(result.before, { output: "undefined\n", error: "RangeError" });
+  assert.deepEqual(result.after, { output: "null\n", error: "RangeError" });
+  assert.match(result.verdict.refusal.scheduleFailure.exactExchange, /cannot exchange units 1 and 2/);
+});
+
 test("public-field installation must precede an observable record initializer", () => {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "public-field-order-"));
   const entry = path.join(dir, "entry.mjs");

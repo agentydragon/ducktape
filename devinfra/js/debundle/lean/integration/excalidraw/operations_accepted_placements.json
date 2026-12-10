@@ -946,11 +946,6 @@
   },
   {
     "chunk": "editor",
-    "owner": "packages/excalidraw/subset/subset-main",
-    "units": [875, 876, 877, 878]
-  },
-  {
-    "chunk": "editor",
     "owner": "packages/excalidraw/workers",
     "units": [871]
   },
