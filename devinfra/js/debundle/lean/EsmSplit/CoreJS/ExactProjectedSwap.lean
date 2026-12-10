@@ -330,6 +330,29 @@ private theorem uniformRecord {ready : State World.probe} {id : Nat} {kind : Dec
       obtain ⟨f, u, finished, _⟩ := decl_finish evaluated sizedT keep own
       exact ⟨f, _, runUnit_of finished⟩
 
+/-- An allocating initializer with a one-step bound and no immediate reads
+either exhausts its bound before evaluating, or completes in its local region. -/
+private theorem uniformFresh {ready : State World.probe} {id : Nat} {kind : DeclKind}
+    {name : Name} {env : Env} {cell : Addr} {e : Expr}
+    (linked : env.vars.lookup name = some cell) (writable : kind = .var → Writable ready cell)
+    (rows : id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size)
+    (total : e.total = true) (allocOnly : e.allocOnly = true) (need : e.need = 1)
+    (reads : e.readsNow = []) (keys : e.keyReads = []) :
+    Uniform ready (id, .decl kind name e, env) := by
+  intro w n
+  match n with
+  | 0 => exact .inl (fun _ _ _ _ => rfl)
+  | 1 => exact .inl (fun _ _ _ _ => by cases kind <;> rfl)
+  | n + 2 =>
+    right
+    intro display pre s run
+    have initial : kind = .var → Writable (linkState w display ready) cell := writable
+    have own : DeclReady env kind name { s with region := id + 1 } :=
+      ⟨cell, linked, fun hk => (show Writable s cell from runUnits_preservesWritable run (initial hk))⟩
+    obtain ⟨f, t, h, _⟩ := decl_completes total allocOnly (n := n + 2) (by rw [need]; omega) env _
+      (sizedAfterPrefix rows.1 rows.2 run) (by simp [Initialized, reads]) (by simp [Keyed, keys]) own
+    exact ⟨f, _, runUnit_of h⟩
+
 private def uniform? (ready : State World.probe) : (u : LinkedUnit) → Option (PLift (Uniform ready u))
   | (id, .decl kind name e, env) => do
     match linked : env.vars.lookup name with
@@ -337,25 +360,11 @@ private def uniform? (ready : State World.probe) : (u : LinkedUnit) → Option (
     | some c =>
       let ⟨writable⟩ ← declWritable? kind ready c
       match shape : e with
-      | .func fn =>
+      | .func _ | .regexp _ =>
         if rows : id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size then
           return ⟨by
             subst e
-            intro w n
-            match n with
-            | 0 => exact .inl (fun _ _ _ _ => rfl)
-            | 1 => exact .inl (fun _ _ _ _ => by cases kind <;> rfl)
-            | n + 2 =>
-              right
-              intro display pre s run
-              have initial : kind = .var → Writable (linkState w display ready) c := writable
-              have own : DeclReady env kind name { s with region := id + 1 } :=
-                ⟨c, linked, fun hk => (show Writable s c from runUnits_preservesWritable run (initial hk))⟩
-              obtain ⟨f, t, h, _⟩ := decl_completes (e := .func fn) rfl rfl
-                (n := n + 2) (by change 1 + 1 ≤ n + 2; omega) env _
-                (sizedAfterPrefix rows.1 rows.2 run) (by simp [Initialized, Expr.readsNow])
-                (by simp [Keyed, Expr.keyReads]) own
-              exact ⟨f, _, runUnit_of h⟩⟩
+            exact uniformFresh linked writable rows rfl rfl rfl rfl rfl⟩
         else none
       | .obj props => do
         let ⟨names, checked⟩ ← literalFields? props
