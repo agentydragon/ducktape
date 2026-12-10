@@ -42,41 +42,45 @@ func (s *Store) InventoryEffectJSON(ctx context.Context) (EffectJSONInventory, e
 	return r, err
 }
 
-// Select and lock only rows with a recoverable gap. A NULL source is never converted
-// to a JSON null. Existing raw bytes win, even if the legacy column has a newer
-// retry-suppression marker. The legacy control projection stays authoritative for retries.
+// Page through IDs before finding recoverable gaps, so a sparse backlog cannot
+// cause a single batch to scan the rest of the table. Lock only recoverable
+// rows, and advance past busy rows; the final inventory reports any leftovers.
+// Existing raw bytes win even if the legacy column has newer retry control.
 const backfillIntentJSON = `
-	WITH batch AS MATERIALIZED (
+	WITH page AS MATERIALIZED (
 		SELECT id FROM sampler_intent
 		WHERE ($1::uuid IS NULL OR id > $1)
-		AND (
-			(request_json IS NULL AND request->'payload_in_json_column' IS DISTINCT FROM 'true'::jsonb)
-			OR (result_json IS NULL AND result IS NOT NULL AND result->'payload_in_json_column' IS DISTINCT FROM 'true'::jsonb)
-		)
-		ORDER BY id LIMIT $2 FOR UPDATE SKIP LOCKED
+		ORDER BY id LIMIT $2
+	), ready AS MATERIALIZED (
+		SELECT i.id FROM sampler_intent i JOIN page USING(id)
+		WHERE (i.request_json IS NULL AND i.request->'payload_in_json_column' IS DISTINCT FROM 'true'::jsonb)
+			OR (i.result_json IS NULL AND i.result IS NOT NULL AND i.result->'payload_in_json_column' IS DISTINCT FROM 'true'::jsonb)
+		FOR UPDATE OF i SKIP LOCKED
 	), updated AS (
 		UPDATE sampler_intent i SET
 			request_json = CASE WHEN i.request_json IS NULL AND i.request->'payload_in_json_column' IS DISTINCT FROM 'true'::jsonb
 				THEN i.request::json ELSE i.request_json END,
 			result_json = CASE WHEN i.result_json IS NULL AND i.result->'payload_in_json_column' IS DISTINCT FROM 'true'::jsonb
 				THEN i.result::json ELSE i.result_json END
-		FROM batch WHERE i.id = batch.id
-		RETURNING i.id
+		FROM ready WHERE i.id = ready.id
 	)
-	SELECT id FROM updated ORDER BY id DESC LIMIT 1`
+	SELECT id FROM page ORDER BY id DESC LIMIT 1`
 
 const backfillInterruptJSON = `
-	WITH batch AS MATERIALIZED (
+	WITH page AS MATERIALIZED (
 		SELECT id FROM sampler_interrupt
-		WHERE ($1::uuid IS NULL OR id > $1) AND result_json IS NULL AND result IS NOT NULL
-		AND result->'payload_in_json_column' IS DISTINCT FROM 'true'::jsonb
-		ORDER BY id LIMIT $2 FOR UPDATE SKIP LOCKED
+		WHERE ($1::uuid IS NULL OR id > $1)
+		ORDER BY id LIMIT $2
+	), ready AS MATERIALIZED (
+		SELECT i.id FROM sampler_interrupt i JOIN page USING(id)
+		WHERE i.result_json IS NULL AND i.result IS NOT NULL
+			AND i.result->'payload_in_json_column' IS DISTINCT FROM 'true'::jsonb
+		FOR UPDATE OF i SKIP LOCKED
 	), updated AS (
 		UPDATE sampler_interrupt i SET result_json = i.result::json
-		FROM batch WHERE i.id = batch.id
-		RETURNING i.id
+		FROM ready WHERE i.id = ready.id
 	)
-	SELECT id FROM updated ORDER BY id DESC LIMIT 1`
+	SELECT id FROM page ORDER BY id DESC LIMIT 1`
 
 // BackfillEffectJSON copies one pass of missing payloads in bounded transactions.
 // Locked rows and concurrent old-writer inserts can remain; check the returned

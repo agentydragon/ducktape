@@ -70,4 +70,10 @@ func TestEffectJSONBackfillPreservesRawEvidenceAndSkipsLockedRows(t *testing.T) 
 			t.Errorf("backfill check returned %d rows: %s", got, check.query)
 		}
 	}
+
+	// Simulate operator reconciliation after recovering the marker's raw evidence.
+	postgres.Exec(t, db, `UPDATE sampler_intent SET request_json=$2::json,result_json=$2::json WHERE id=$1`, markerID, raw)
+	if remaining, err := store.BackfillEffectJSON(t.Context(), 1); err != nil || !remaining.Empty() {
+		t.Fatalf("after reconciliation inventory = %+v, %v; want no gaps", remaining, err)
+	}
 }
