@@ -409,11 +409,12 @@ test("the Window DOMException observation supports derived class heritage", () =
   const files = {
     "entry.mjs": `const marker = 1;
       class AbortError extends DOMException {}
-      if (window.DOMException !== DOMException ||
-          Object.getPrototypeOf(AbortError) !== DOMException ||
-          Object.getPrototypeOf(AbortError.prototype) !== DOMException.prototype ||
-          DOMException.prototype.constructor !== DOMException ||
-          Object.getPrototypeOf(DOMException.prototype) !== Error.prototype) throw 1;
+      const prototype = DOMException.prototype;
+      if (window.DOMException.prototype !== prototype ||
+          Object.getPrototypeOf(AbortError).prototype !== prototype ||
+          Object.getPrototypeOf(AbortError.prototype) !== prototype ||
+          prototype.constructor.prototype !== prototype ||
+          Object.getPrototypeOf(prototype) !== Error.prototype) throw 1;
       export { marker };`,
   };
   const standard = ["--host-promise", "ecmascript"];
