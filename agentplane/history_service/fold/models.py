@@ -57,8 +57,8 @@ class ThreadHistorySummary(Base):
     last_event_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Preserve the protobuf enum number rather than a closed SQL enum.
     last_turn_status: Mapped[int | None] = mapped_column(BigInteger)
-    attached: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
-    end: Mapped[dict[str, str] | None] = mapped_column(JSONB(none_as_null=True))
+    attached: Mapped[dict[str, object] | None] = mapped_column(JSON(none_as_null=True))
+    end: Mapped[dict[str, str] | None] = mapped_column(JSON(none_as_null=True))
     # Inferred from model-originated events, not an observed provider request or cache receipt.
     last_model_activity_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # None while a turn runs or the harness is stopped.
