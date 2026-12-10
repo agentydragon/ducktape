@@ -51,6 +51,7 @@ structure WindowEnvironment where
   workerType : Option TypeofTag := none
   clipboard : Option ClipboardFeatures := none
   windowPresence : List (String × Bool) := []
+  openFilePicker : Option Bool := none
 
 /-- The ambient binding and the property are separate observations. Use this
 pair only for a deployment that establishes both. -/
@@ -86,12 +87,15 @@ def WindowEnvironment.specialize (env : WindowEnvironment) (base : World) : Worl
     hostInObject := fun owner => base.hostInObject owner ||
       (owner == "window" && env.topWindow.isSome) ||
       (owner == "window" && !env.windowPresence.isEmpty) ||
+      (owner == "window" && env.openFilePicker.isSome) ||
       (env.clipboard.isSome && ["window", "navigator", "HTMLCanvasElement.prototype"].contains owner) ||
       (owner == "clipboard" && env.clipboard.any (·.available))
     hostIn := fun owner key s =>
       if owner == "window" && key == "top" && env.topWindow.isSome then some (true, s)
       else
-        ((env.clipboard.bind (·.has owner key)).map (·, s)).orElse fun _ =>
+        let observed := if owner == "window" && key == "showOpenFilePicker" then env.openFilePicker
+          else env.clipboard.bind (·.has owner key)
+        (observed.map (·, s)).orElse fun _ =>
           ((if owner == "window" then env.windowPresence.lookup key else none).map (·, s)).orElse fun _ =>
             base.hostIn owner key s }
 

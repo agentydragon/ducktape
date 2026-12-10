@@ -23,6 +23,7 @@ const entry = `
   }
   if (!("top" in self) || top !== window.top) throw 11;
   if ((self === top) !== (navigator.userAgent === "Agent A")) throw 12;
+  if (("showOpenFilePicker" in self) !== (navigator.userAgent === "Agent B")) throw 13;
   export { marker };
 `;
 
@@ -32,7 +33,7 @@ const first = {
   origin: "https://a.example",
   devicePixelRatio: 1.25,
   navigator: { userAgent: "Agent A", platform: "Platform A" },
-  features: { workerType: "undefined", clipboard: false, topLevel: true },
+  features: { workerType: "undefined", clipboard: false, topLevel: true, openFilePicker: false },
 };
 const second = {
   version: 1,
@@ -40,7 +41,7 @@ const second = {
   origin: "https://b.example",
   devicePixelRatio: 2,
   navigator: { userAgent: "Agent B", platform: "Platform B" },
-  features: { workerType: "function", clipboard: true, topLevel: false },
+  features: { workerType: "function", clipboard: true, topLevel: false, openFilePicker: true },
 };
 
 function split(deployment, flags = [], sourceText = entry) {
@@ -83,6 +84,14 @@ test("an explicitly absent feature yields false, while an omitted feature leaves
   assert.equal(existsSync(out), false);
 });
 
+test("an omitted file picker feature leaves the presence query unanswered", () => {
+  const features = { ...first.features };
+  delete features.openFilePicker;
+  const { status, verdict } = split({ ...first, features });
+  assert.equal(status, 1);
+  assert.match(verdict.reference.reason, /showOpenFilePicker/);
+});
+
 test("an omitted navigator string leaves only that read unanswered", () => {
   const { status, verdict } = split({ ...first, navigator: { userAgent: "Agent A" } });
   assert.equal(status, 1);
@@ -108,6 +117,11 @@ test("invalid and unknown deployment fields are refused before publication", () 
     [{ ...first, features: { clipboard: null } }, /features\.clipboard/],
     [{ ...first, features: { topLevel: "true" } }, /features\.topLevel/],
     [{ ...first, features: { topLevel: true, windowPresence: { top: false } } }, /features\.windowPresence\.top/],
+    [{ ...first, features: { openFilePicker: "true" } }, /features\.openFilePicker/],
+    [
+      { ...first, features: { openFilePicker: false, windowPresence: { showOpenFilePicker: true } } },
+      /features\.windowPresence\.showOpenFilePicker/,
+    ],
     [{ ...first, now: [123] }, /deployment\.now/],
   ]) {
     const { status, verdict, out } = split(deployment);
