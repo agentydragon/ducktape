@@ -278,6 +278,26 @@ test("the reference world executes the modeled integer typed arrays", () => {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("the reference world handles nested array callbacks and thrown callbacks", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const input = [2, , 4];
+      const result = input.map(function (value, index, array) {
+        if (array !== input) throw 1;
+        return [value, index].reduce((sum, item) => sum + item, this.base);
+      }, { base: 10 });
+      if (result.length !== 3 || 1 in result || result[0] !== 12 || result[2] !== 16) throw 2;
+      let caught = false;
+      try { [1].forEach(() => { throw 3; }); }
+      catch (error) { caught = error === 3; }
+      if (!caught || [1, 2].filter(value => value > 1)[0] !== 2) throw 4;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("the optional require premise supplies only the ambient typeof observation", () => {
   const files = {
     "entry.mjs": `const marker = 1;

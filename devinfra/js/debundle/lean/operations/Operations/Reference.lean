@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Callbacks
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Apply
 public import EsmSplit.CoreJS.Runtime.ECMAScript.NativeCalls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign
@@ -28,6 +29,7 @@ private inductive ReferencePending where
   | typedArrayCopy
   | apply (pending : ApplyArrayLike.Pending)
   | assign (pending : ObjectAssign.Pending)
+  | arrayCallbacks (pending : ArrayCallbacks.Pending)
 
 private structure ReferenceState where
   memory : TypedArrays.Memory := { littleEndian := true }
@@ -58,6 +60,7 @@ private def fromCharCodeIdentity : String := "%String.fromCharCode%"
 
 private def referenceCallable (name : String) : Bool :=
   name == fromCharCodeIdentity || name == Function.prototypeApplyHandle || name == Object.assignHandle ||
+    (ArrayCallbacks.start name (.prim .undef) [.prim .undef]).isSome ||
     (NativeCalls.request? name (.prim .undef) []).isSome
 
 private def referenceResponse (state : ReferenceState) (reply : Told)
@@ -67,6 +70,11 @@ private def referenceResponse (state : ReferenceState) (reply : Told)
     referenceContinue { state with pending := rest } .apply (ApplyArrayLike.resume pending reply)
   | .assign pending :: rest =>
     referenceContinue { state with pending := rest } .assign (ObjectAssign.resume pending reply)
+  | .arrayCallbacks pending :: rest =>
+    let state := { state with pending := rest }
+    match reply with
+    | .value v => referenceContinue state .arrayCallbacks (ArrayCallbacks.resume pending v)
+    | _ => (forwarded, state)
   | .typedArrayCopy :: rest =>
     (forwarded, { state with pending := rest, memory := { state.memory with pendingCopy := none } })
   | .forward :: rest => (forwarded, { state with pending := rest })
@@ -90,7 +98,9 @@ private def referenceTalk (message : Told) (state : ReferenceState) : Request ×
     | some next => referenceContinue state .assign next
     | none => (.unknown "Object.assign needs a modeled target object", state)
   | .host fn receiver args false =>
-    referenceRequest state ((NativeCalls.request? fn receiver args).getD (.unknown s!"host function {fn}"))
+    match ArrayCallbacks.start fn receiver args with
+    | some next => referenceContinue state .arrayCallbacks next
+    | none => referenceRequest state ((NativeCalls.request? fn receiver args).getD (.unknown s!"host function {fn}"))
   | .host fn _ _ true =>
     match TypedArrays.talk message state.memory with
     | some (request, memory) => referenceTypedArray state request memory
