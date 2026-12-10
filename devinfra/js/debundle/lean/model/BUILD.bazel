@@ -226,6 +226,13 @@ executable_test(
 )
 
 executable_test(
+    name = "event_target_test",
+    src = "EventTargetTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_runtime_web_event_target"],
+)
+
+executable_test(
     name = "message_channels_test",
     src = "MessageChannelsTest.lean",
     module_system = True,
