@@ -88,9 +88,32 @@ test("an alias cannot move past the initializer for its own input", () => {
   assert.notEqual(verdict.guarantee, "all-outcomes");
 });
 
-test("a weaker layout refuses even when the source finishes", () => {
-  const source = "const a = [1]; const b = { k: 2 }; export const result = [a, b];";
+test("two literal record initializers can exchange", () => {
+  const source = `
+    var first = { label: "first", enabled: true };
+    var second = { label: "second", count: 2 };
+    export { first, second };
+  `;
+  const verdict = run(source, { units: [1], status: 0 });
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("a record initializer cannot exchange with a declaration it reads", () => {
+  const source = `
+    var snapshot = { selected: target };
+    var target = { label: "ready" };
+    export { snapshot, target };
+  `;
   const verdict = run(source, { units: [1], status: 1 });
+  assert.equal(verdict.status, "rejected");
+  assert.notEqual(verdict.guarantee, "all-outcomes");
+});
+
+test("a weaker layout refuses even when the source finishes", () => {
+  const source = "const a = new WeakMap([]); const b = { k: 2 }; export const result = [a, b];";
+  const host = ["--host-promise", "ecmascript"];
+  const verdict = run(source, { units: [1], flags: host, status: 1 });
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.guarantee, "up-to-stop");
   assert.match(verdict.allOutcomesFailure.reason, /cannot exchange units 0 and 1/);
@@ -98,7 +121,7 @@ test("a weaker layout refuses even when the source finishes", () => {
     { id: 0, source: { module: "entry.mjs", position: 0 }, candidate: { module: "entry.mjs", position: 1 } },
     { id: 1, source: { module: "entry.mjs", position: 1 }, candidate: { module: "worker.mjs", position: 0 } },
   ]);
-  const preview = run(source, { units: [1], flags: ["--placement-only"], status: 0 });
+  const preview = run(source, { units: [1], flags: [...host, "--placement-only"], status: 0 });
   assert.equal(preview.mode, "placement-only");
   assert.equal(preview.certificateStartup, undefined);
   assert.equal(preview.allOutcomesFailure, undefined);

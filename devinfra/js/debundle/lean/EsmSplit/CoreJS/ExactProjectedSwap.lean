@@ -420,10 +420,16 @@ private theorem swapUniform {ready : State World.probe} {a b : LinkedUnit}
       obtain ⟨t', stepB', stepA'⟩ := commutes w n s t final f g stepA stepB
       simp only [runUnits_cons_apply, stepA, stepB, stepB', stepA']
 
-/-- Capturing a live cell in a closure does not read its value. -/
-private def checkClosureSwap (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
+private def literalAllocationUnit (u : LinkedUnit) : Bool :=
+  match u.stmt with
+  | .decl _ _ (.obj _) | .decl _ _ (.arr _) | .decl _ _ (.regexp _) => true
+  | _ => false
+
+/-- Closures and independently verified literal allocations only touch their
+own regions during initialization. Capturing a live cell does not read it. -/
+private def checkLocalSwap (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
     Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) := do
-  guard (closureUnit a || closureUnit b)
+  guard (closureUnit a || closureUnit b || (literalAllocationUnit a && literalAllocationUnit b))
   if valid : a.id ≠ b.id ∧ localPivotOk a = true ∧ localPivotOk b = true then
     let ⟨first⟩ ← uniform? ready a
     let ⟨second⟩ ← uniform? ready b
@@ -517,7 +523,7 @@ private def replay (ready : State World.probe) (units : List LinkedUnit) :
     match restEq : units.drop index with
     | a :: b :: tail =>
       let pre := units.take index
-      let some ⟨step⟩ := checkClosureSwap ready pre a b <|>
+      let some ⟨step⟩ := checkLocalSwap ready pre a b <|>
           checkAliasSwap ready pre a b <|>
           ((checkAliasSwap ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
           check {} ready (pre ++ [a, b]) (pre ++ [b, a]) (index + 2) |
