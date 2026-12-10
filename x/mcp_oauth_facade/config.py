@@ -7,7 +7,7 @@ upstream can be either:
   bearer-authenticated cluster DNS). The Tana facade is the canonical example.
 - Stdio: a subprocess that speaks MCP over stdin/stdout (e.g. a vendored
   Node/Python CLI). The subprocess inherits the facade pod's environment, so
-  Secret-mounted env vars (like `MANIFOLD_API_KEY`) reach the child unchanged.
+  Secret-mounted env vars (e.g. an upstream MCP server's API key) reach the child unchanged.
 
 All fields load from `MCP_FACADE_*` env vars; nested fields use `__` as the
 delimiter (e.g. `MCP_FACADE_AUTH__OIDC_ISSUER`,
