@@ -28,7 +28,9 @@ go_library(
 go_test(
     name = "policy_test",
     srcs = ["policy_test.go"],
+    data = ["//agentplane/policy_controller/testing/credential_server"],
     embed = [":policy"],
+    x_defs = {"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/policy.credentialServerRlocation": "$(rlocationpath //agentplane/policy_controller/testing/credential_server)"},
     deps = [
         "//agentplane/policy/api/v1alpha1:policy_types_go_proto",
         "//agentplane/policy/v1:policy_service_go_proto",
@@ -37,5 +39,7 @@ go_test(
         "//cluster/providers/agentplane/internal/records",
         "//cluster/providers/agentplane/internal/records/recordstest",
         "@agentplane_provider_grpc//:grpc",
+        "@agentplane_provider_grpc//credentials/insecure",
+        "@io_bazel_rules_go//go/runfiles",
     ],
 )

@@ -6,6 +6,7 @@ option go_package = "github.com/agentydragon/ducktape/agentplane/policy/v1;polic
 import "agentplane/policy/api/v1alpha1/policy_types.proto";
 import "agentplane/proto/identity.proto";
 import "agentplane/proto/kubernetes.proto";
+import "buf/validate/validate.proto";
 import "google/api/annotations.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
@@ -541,29 +542,55 @@ message DeleteKubernetesRoleSetRequest {
 message DeleteKubernetesRoleSetResponse {}
 
 message EgressCredentialSpec {
+  option (buf.validate.message).cel = {
+    id: "credential.service_account_target"
+    message: "a kubernetesServiceAccount credential requires one Authorization Bearer target"
+    expression: "!has(this.source.kubernetes_service_account) || (size(this.targets) == 1 && this.targets[0].method == 'schemeToken' && this.targets[0].header.lowerAscii() == 'authorization' && this.targets[0].scheme.lowerAscii() == 'bearer')"
+  };
   message Source {
     message SecretKeyRef {
-      string name = 1;
-      string key = 2;
+      // DNS subdomain name of a Secret in the proxy's configured credentials namespace.
+      string name = 1 [(buf.validate.field).string.min_len = 1];
+      // Kubernetes Secret key containing the credential value.
+      string key = 2 [(buf.validate.field).string.min_len = 1];
     }
     message KubernetesServiceAccount {
-      string namespace = 1;
-      string name = 2;
+      // DNS label namespace of the ServiceAccount the proxy impersonates.
+      string namespace = 1 [(buf.validate.field).string.min_len = 1];
+      // DNS subdomain name of the ServiceAccount the proxy impersonates.
+      string name = 2 [(buf.validate.field).string.min_len = 1];
     }
     oneof source {
+      option (buf.validate.oneof).required = true;
+      // Read one key from a Secret in the proxy's credentials namespace.
       SecretKeyRef secret_ref = 1;
+      // Use the proxy's API bearer while impersonating this ServiceAccount.
       KubernetesServiceAccount kubernetes_service_account = 2;
     }
   }
+  // TODO: Replace the string and conditional fields with a shared enum or oneof across
+  // PolicyService and EgressRules. This changes the wire type and stored JSON representation.
   message Target {
-    string method = 1;
+    option (buf.validate.message).cel = {
+      id: "target.fields"
+      message: "target fields must match method"
+      expression: "this.method == 'jsonField' ? this.field != '' && this.header == '' && this.scheme == '' : this.method == 'schemeToken' ? this.header != '' && this.scheme != '' && this.field == '' : this.header != '' && this.field == '' && this.scheme == ''"
+    };
+    // How the proxy parses the target location and selects the placeholder to replace.
+    string method = 1 [(buf.validate.field).string = {in: ["wholeValue", "schemeToken", "basicUsername", "basicPassword", "basicWhole", "jsonField"]}];
+    // Valid HTTP header containing the placeholder, matched case-insensitively.
     string header = 2;
-    string field = 3;
+    // Top-level JSON string field containing the placeholder; only for jsonField, at most 256 UTF-8 bytes.
+    string field = 3 [(buf.validate.field).string.max_bytes = 256];
+    // Authentication scheme expected by schemeToken, compared case-insensitively.
     string scheme = 4;
   }
-  string description = 1;
-  Source source = 2;
-  repeated Target targets = 3;
+  // Public description of the credential's identity and reach; never include its value.
+  string description = 1 [(buf.validate.field).string.min_len = 1];
+  // Source of the value the proxy substitutes.
+  Source source = 2 [(buf.validate.field).required = true];
+  // Exact request locations where the placeholder may be presented.
+  repeated Target targets = 3 [(buf.validate.field).repeated.min_items = 1];
 }
 
 message EgressCredential {

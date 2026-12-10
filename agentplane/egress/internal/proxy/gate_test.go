@@ -22,6 +22,11 @@ import (
 	"testing"
 	"time"
 
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+
+	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
+	"google.golang.org/protobuf/proto"
+
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
@@ -35,8 +40,8 @@ import (
 )
 
 var tokenCredential = resources.Credential{
-	Name: "body-token", Source: resources.SecretKey{Name: "keys", Key: "body"},
-	Targets: []resources.Target{resources.JSONField{Field: "token"}},
+	Name: "body-token", Source: &policypb.EgressCredentialSpec_Source{Source: &policypb.EgressCredentialSpec_Source_SecretRef{SecretRef: &policypb.EgressCredentialSpec_Source_SecretKeyRef{Name: "keys", Key: "body"}}},
+	Targets: []*egressrulespb.Target{{Method: egressrulespb.Target_METHOD_JSON_FIELD, Field: proto.String("token")}},
 }
 
 func rule(path, credential string) policyapi.Rule {
@@ -102,8 +107,8 @@ func TestRefusalsCarryTheirReasonAndAreRecorded(t *testing.T) {
 			header("x-api-key", "agentplane-credential-other"), "/allowed",
 			func(l *lab) {
 				l.index.PutCredential(resources.Credential{
-					Name: "other", Source: resources.SecretKey{Name: "keys", Key: "key"},
-					Targets: []resources.Target{resources.WholeValue{Header: "x-api-key"}},
+					Name: "other", Source: &policypb.EgressCredentialSpec_Source{Source: &policypb.EgressCredentialSpec_Source_SecretRef{SecretRef: &policypb.EgressCredentialSpec_Source_SecretKeyRef{Name: "keys", Key: "key"}}},
+					Targets: []*egressrulespb.Target{{Method: egressrulespb.Target_METHOD_WHOLE_VALUE, Header: proto.String("x-api-key")}},
 				})
 			}, 403, decision.PlaceholderUnresolved, true,
 		},
@@ -693,8 +698,8 @@ func actAsAccount(t *testing.T, l *lab, port int) resources.Credential {
 	t.Helper()
 	account := resources.Credential{
 		Name:    "k8s-account",
-		Source:  resources.KubernetesServiceAccount{Namespace: "accounts", Name: "diagnostics"},
-		Targets: []resources.Target{resources.SchemeToken{Header: "Authorization", Scheme: "Bearer"}},
+		Source:  &policypb.EgressCredentialSpec_Source{Source: &policypb.EgressCredentialSpec_Source_KubernetesServiceAccount_{KubernetesServiceAccount: &policypb.EgressCredentialSpec_Source_KubernetesServiceAccount{Namespace: "accounts", Name: "diagnostics"}}},
+		Targets: []*egressrulespb.Target{{Method: egressrulespb.Target_METHOD_SCHEME_TOKEN, Header: proto.String("Authorization"), Scheme: proto.String("Bearer")}},
 	}
 	l.index.PutCredential(account)
 	l.index.LocalAPIServer = &policy.APIServer{

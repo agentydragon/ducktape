@@ -9,6 +9,11 @@ import (
 	"testing"
 	"time"
 
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+
+	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
+	"google.golang.org/protobuf/proto"
+
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 )
@@ -78,10 +83,10 @@ func TestProtocolFeatureGates(t *testing.T) {
 			}))
 			origin := func(port string) string { return "https://" + fixtureHost + ":" + port }
 			credential := resources.Credential{
-				Name: "scm", Source: resources.SecretKey{Name: "scm", Key: "token"},
-				Targets: []resources.Target{
-					resources.BasicPassword{Header: "Authorization"},
-					resources.SchemeToken{Header: "Authorization", Scheme: "Bearer"},
+				Name: "scm", Source: &policypb.EgressCredentialSpec_Source{Source: &policypb.EgressCredentialSpec_Source_SecretRef{SecretRef: &policypb.EgressCredentialSpec_Source_SecretKeyRef{Name: "scm", Key: "token"}}},
+				Targets: []*egressrulespb.Target{
+					{Method: egressrulespb.Target_METHOD_BASIC_PASSWORD, Header: proto.String("Authorization")},
+					{Method: egressrulespb.Target_METHOD_SCHEME_TOKEN, Header: proto.String("Authorization"), Scheme: proto.String("Bearer")},
 				},
 			}
 			l.index.PutCredential(credential)

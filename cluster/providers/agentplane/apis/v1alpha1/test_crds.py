@@ -22,6 +22,12 @@ async def test_generated_crds_validate_the_agentplane_specs() -> None:
     directory = Runfiles.CreateOrRaise().root() / "ducktape/cluster/providers/agentplane/apis/v1alpha1/crds"
     crd_paths = sorted(directory.glob("*.yaml"))
     assert crd_paths
+    credential_crd = yaml.safe_load(next(path for path in crd_paths if "egresscredentials" in path.name).read_text())
+    fields = credential_crd["spec"]["versions"][0]["schema"]["openAPIV3Schema"]["properties"]["spec"]["properties"][
+        "forProvider"
+    ]["properties"]
+    assert "never include its value" in fields["description"]["description"]
+    assert "case-insensitively" in fields["targets"]["items"]["properties"]["header"]["description"]
 
     async with kubernetes_apiserver() as server:
         await server.install_crds(*(yaml.safe_load(path.read_text()) for path in crd_paths))
@@ -93,82 +99,14 @@ async def _check_egress_credentials(api: k8s.CustomObjectsApi) -> None:
     async def create(name: str, source: dict[str, Any], targets: list[dict[str, str]], valid: bool) -> None:
         await check_spec(name, {"description": "API token", "source": source, "targets": targets}, valid)
 
-    source_cases: list[tuple[dict[str, Any], bool]] = [
-        ({"secretRef": {"name": "api-token", "key": "token"}}, True),
-        ({"kubernetesServiceAccount": {"namespace": "accounts", "name": "diagnostics"}}, True),
-        ({}, False),
-        ({"authenticatedWorkloadToken": {}}, False),
-        ({"projectedWorkloadToken": {"audience": "kubernetes"}}, False),
-        (
-            {
-                "secretRef": {"name": "api-token", "key": "token"},
-                "kubernetesServiceAccount": {"namespace": "accounts", "name": "diagnostics"},
-            },
-            False,
-        ),
-    ]
-    target_cases = [
-        ({"method": "wholeValue", "header": "Authorization"}, True),
-        ({"method": "schemeToken", "header": "Authorization", "scheme": "Bearer"}, True),
-        ({"method": "basicUsername", "header": "Authorization"}, True),
-        ({"method": "basicPassword", "header": "Authorization"}, True),
-        ({"method": "basicWhole", "header": "Authorization"}, True),
-        ({"method": "jsonField", "field": "password"}, True),
-        ({"method": "jsonField", "field": "f" * 256}, True),
-        ({"method": "jsonField"}, False),
-        ({"method": "jsonField", "field": "password", "header": "Authorization"}, False),
-        ({"method": "jsonField", "field": "password", "scheme": "Bearer"}, False),
-        ({"method": "jsonField", "field": ""}, False),
-        ({"method": "jsonField", "field": "f" * 257}, False),
-        ({"method": "wholeValue", "header": "Authorization", "scheme": "Bearer"}, False),
-        ({"method": "wholeValue", "field": "password"}, False),
-        ({"method": "schemeToken", "header": "Authorization"}, False),
-        ({"method": "unknownMethod", "header": "Authorization"}, False),
-    ]
     secret = {"secretRef": {"name": "api-token", "key": "token"}}
-    for index, (source, valid) in enumerate(source_cases):
-        await create(
-            f"source-{index}", source, [{"method": "schemeToken", "header": "Authorization", "scheme": "Bearer"}], valid
-        )
-    for index, (target, valid) in enumerate(target_cases):
-        await create(f"target-{index}", secret, [target], valid)
-
-    # The account source substitutes the proxy's own bearer, so it admits that one target only.
-    account = {"namespace": "accounts", "name": "shared-diagnostics"}
     bearer = {"method": "schemeToken", "header": "Authorization", "scheme": "Bearer"}
-    account_cases: list[tuple[dict[str, Any], list[dict[str, str]], bool]] = [
-        ({"kubernetesServiceAccount": account}, [bearer], True),
-        (
-            {"kubernetesServiceAccount": account},
-            [{"method": "schemeToken", "header": "authorization", "scheme": "bearer"}],
-            True,
-        ),
-        ({"kubernetesServiceAccount": account}, [{"method": "wholeValue", "header": "Authorization"}], False),
-        ({"kubernetesServiceAccount": account}, [{"method": "jsonField", "field": "token"}], False),
-        (
-            {"kubernetesServiceAccount": account},
-            [{"method": "schemeToken", "header": "X-Token", "scheme": "Bearer"}],
-            False,
-        ),
-        ({"kubernetesServiceAccount": account}, [bearer, bearer], False),
-        ({"kubernetesServiceAccount": {**account, "namespace": "Accounts"}}, [bearer], False),
-        ({"kubernetesServiceAccount": {**account, "name": "a:b"}}, [bearer], False),
-        ({"kubernetesServiceAccount": {"namespace": "accounts"}}, [bearer], False),
-        ({"kubernetesServiceAccount": account, **secret}, [bearer], False),
-    ]
-    for index, (source, targets, valid) in enumerate(account_cases):
-        await create(f"account-{index}", source, targets, valid)
+    await create("secret", secret, [bearer], True)
+    await create("account", {"kubernetesServiceAccount": {"namespace": "accounts", "name": "reader"}}, [bearer], True)
 
-    # A credential needs a non-empty description, a source and at least one target.
-    complete: dict[str, Any] = {"description": "API token", "source": secret, "targets": [bearer]}
-    spec_cases: list[tuple[dict[str, Any], bool]] = [
-        (complete, True),
-        ({**complete, "description": ""}, False),
-        ({**complete, "targets": []}, False),
-        *(({key: value for key, value in complete.items() if key != omitted}, False) for omitted in complete),
-    ]
-    for index, (spec, valid) in enumerate(spec_cases):
-        await check_spec(f"spec-{index}", spec, valid)
+    # Structural admission accepts this combination; PolicyService validates the full contract.
+    await create("invalid-combination", secret, [{"method": "schemeToken", "header": "Authorization"}], True)
+    await check_spec("missing-description", {"source": secret, "targets": [bearer]}, False)
 
 
 async def _check_policy_set_rules(api: k8s.CustomObjectsApi) -> None:

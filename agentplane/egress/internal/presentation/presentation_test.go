@@ -10,6 +10,11 @@ import (
 	"strings"
 	"testing"
 
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+
+	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
+	"google.golang.org/protobuf/proto"
+
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 )
 
@@ -19,11 +24,11 @@ const (
 )
 
 var (
-	bearer        = resources.SchemeToken{Header: authorization, Scheme: "Bearer"}
-	whole         = resources.WholeValue{Header: "X-Api-Key"}
-	basicUsername = resources.BasicUsername{Header: authorization}
-	basicPassword = resources.BasicPassword{Header: authorization}
-	basicWhole    = resources.BasicWhole{Header: authorization}
+	bearer        = &egressrulespb.Target{Method: egressrulespb.Target_METHOD_SCHEME_TOKEN, Header: proto.String(authorization), Scheme: proto.String("Bearer")}
+	whole         = &egressrulespb.Target{Method: egressrulespb.Target_METHOD_WHOLE_VALUE, Header: proto.String("X-Api-Key")}
+	basicUsername = &egressrulespb.Target{Method: egressrulespb.Target_METHOD_BASIC_USERNAME, Header: proto.String(authorization)}
+	basicPassword = &egressrulespb.Target{Method: egressrulespb.Target_METHOD_BASIC_PASSWORD, Header: proto.String(authorization)}
+	basicWhole    = &egressrulespb.Target{Method: egressrulespb.Target_METHOD_BASIC_WHOLE, Header: proto.String(authorization)}
 	placeholder   = resources.Placeholder("github-pat")
 )
 
@@ -31,17 +36,17 @@ func basicOf(payload string) string {
 	return "Basic " + base64.StdEncoding.EncodeToString([]byte(payload))
 }
 
-func credential(name string, targets ...resources.Target) resources.Credential {
+func credential(name string, targets ...*egressrulespb.Target) resources.Credential {
 	return resources.Credential{
 		Name: name, Description: "the " + name + " test credential",
-		Source:  resources.SecretKey{Name: "pat", Key: "token"},
+		Source:  &policypb.EgressCredentialSpec_Source{Source: &policypb.EgressCredentialSpec_Source_SecretRef{SecretRef: &policypb.EgressCredentialSpec_Source_SecretKeyRef{Name: "pat", Key: "token"}}},
 		Targets: targets,
 	}
 }
 
 func TestParseReadsItsComponentAndPutsANewOneBack(t *testing.T) {
 	for _, tc := range []struct {
-		target           resources.Target
+		target           *egressrulespb.Target
 		value, component string
 	}{
 		{whole, "abc", "abc"},
@@ -68,7 +73,7 @@ func TestParseReadsItsComponentAndPutsANewOneBack(t *testing.T) {
 
 func TestAValueOfAnotherShapeIsNotThisTargets(t *testing.T) {
 	for _, tc := range []struct {
-		target resources.Target
+		target *egressrulespb.Target
 		value  string
 	}{
 		{bearer, "abc"},
@@ -144,7 +149,7 @@ func TestACredentialPresentedInTwoHeadersIsRewrittenInBoth(t *testing.T) {
 
 // The forwarded request reads as the credential declares it, whatever case the client sent.
 func TestTheRewrittenHeaderCarriesTheSpellingThePolicyDeclared(t *testing.T) {
-	declared := resources.WholeValue{Header: "x-buildbuddy-api-key"}
+	declared := &egressrulespb.Target{Method: egressrulespb.Target_METHOD_WHOLE_VALUE, Header: proto.String("x-buildbuddy-api-key")}
 	presentation, ok := Present(credential("github-pat", declared),
 		http.Header{"X-Buildbuddy-Api-Key": {placeholder}, "X-Other": {"kept"}}, nil)
 	if !ok {
@@ -162,7 +167,7 @@ func TestTheRewrittenHeaderCarriesTheSpellingThePolicyDeclared(t *testing.T) {
 
 var (
 	jsonHeaders    = http.Header{"Content-Type": {"application/json; charset=utf-8"}}
-	jsonCredential = credential("matrix-password", resources.JSONField{Field: "password"})
+	jsonCredential = credential("matrix-password", &egressrulespb.Target{Method: egressrulespb.Target_METHOD_JSON_FIELD, Field: proto.String("password")})
 )
 
 func TestJSONReplacementIsExactFieldOnlyAndEscaped(t *testing.T) {

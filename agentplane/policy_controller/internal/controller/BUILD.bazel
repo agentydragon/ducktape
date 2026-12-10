@@ -11,7 +11,8 @@ _SRCS = [
 ]
 
 _DEPS = [
-    "//agentplane/egress/api/v1alpha1",
+    "//agentplane/policy/v1:policy_service_go_proto",
+    "@org_golang_google_protobuf//proto",
     "//agentplane/egress/resources",
     "//agentplane/environments/v1:environment_service_go_proto",
     "//agentplane/policy/api/v1alpha1",
@@ -62,7 +63,6 @@ go_test(
     embed = [":controller"],
     tags = ["requires_docker"],
     deps = [
-        "//agentplane/egress/api/v1alpha1",
         "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/policy/api/v1alpha1",
         "//agentplane/policy_controller/internal/identitystore",

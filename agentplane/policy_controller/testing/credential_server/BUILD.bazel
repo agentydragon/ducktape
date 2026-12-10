@@ -1,0 +1,23 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_binary", "go_library")
+
+go_library(
+    name = "credential_server_lib",
+    testonly = True,
+    srcs = ["main.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/credential_server",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//agentplane/policy/v1:policy_service_go_proto",
+        "//agentplane/policy_controller/internal/rpc",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+    ],
+)
+
+go_binary(
+    name = "credential_server",
+    testonly = True,
+    embed = [":credential_server_lib"],
+    visibility = ["//cluster/providers/agentplane:__subpackages__"],
+)

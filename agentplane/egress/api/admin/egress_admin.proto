@@ -17,7 +17,7 @@ service EgressAdmin {
   rpc WatchDecisions(WatchDecisionsRequest) returns (stream WatchDecisionsResponse) {
     option (google.api.http) = {get: "/v1/decisions:watch"};
   }
-  // The current redacted credential inventory, then upserts and UID-fenced removals.
+  // The current credential inventory, then upserts and UID-fenced removals.
   // Ends if the credential cache becomes unavailable or authorization expires.
   rpc WatchCredentials(WatchCredentialsRequest) returns (stream WatchCredentialsResponse) {
     option (google.api.http) = {get: "/v1/credentials:watch"};
@@ -186,7 +186,7 @@ message CredentialRemoval {
   string uid = 2;
 }
 // Snapshot chunks are committed on snapshot_complete, before any upserts or removals.
-// Frames contain no Secret reference or value; an impersonation credential names its ServiceAccount.
+// Frames contain source metadata but never Secret values.
 message WatchCredentialsResponse {
   oneof frame {
     CredentialSnapshot snapshot = 1;

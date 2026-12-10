@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/github_api"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/presentation"
@@ -146,7 +148,8 @@ func (i *Index) evaluate(grants []reader.Grant[resources.Rule], request Request)
 	// `resolves` admitted exactly one presented credential, and every presented one is in the index.
 	name := *decided.rule.CredentialRef
 	credential := i.credentials[name]
-	account, impersonating := credential.Source.(resources.KubernetesServiceAccount)
+	account := credential.Source.GetKubernetesServiceAccount()
+	impersonating := account != nil
 	// The proxy's bearer may act only as the account the credential names: a caller's own
 	// impersonation request would ride on the proxy's rights instead.
 	if impersonating && suppliesImpersonation(request.Headers) {
@@ -190,7 +193,7 @@ func (i *Index) evaluate(grants []reader.Grant[resources.Rule], request Request)
 		// One decision carries the bearer and the header naming the account, so the proxy's own
 		// token is never forwarded without it.
 		allowed.Rewrites = append(allowed.Rewrites, presentation.HeaderRewrite{
-			Header: ImpersonateUserHeader, Values: []string{account.Username()},
+			Header: ImpersonateUserHeader, Values: []string{"system:serviceaccount:" + account.GetNamespace() + ":" + account.GetName()},
 		})
 		allowed.Impersonated = &policyapi.ServiceAccountRef{Namespace: account.Namespace, Name: account.Name}
 	}
@@ -266,14 +269,15 @@ func resolves(rule resources.Rule, presented map[string]presentation.Presentatio
 // credentialValue is the real value of a credential. A Secret is the proxy's; the API server
 // bearer is the proxy's too, and goes only to that server over verified TLS.
 func (i *Index) credentialValue(credential resources.Credential, request Request) (string, bool) {
-	switch source := credential.Source.(type) {
-	case resources.SecretKey:
-		secret, ok := i.secrets[source.Name]
+	switch source := credential.Source.GetSource().(type) {
+	case *policypb.EgressCredentialSpec_Source_SecretRef:
+		ref := source.SecretRef
+		secret, ok := i.secrets[ref.GetName()]
 		if !ok {
 			return "", false
 		}
-		return secret.Value(source.Key)
-	case resources.KubernetesServiceAccount:
+		return secret.Value(ref.GetKey())
+	case *policypb.EgressCredentialSpec_Source_KubernetesServiceAccount_:
 		// The proxy's own bearer is for the API server LocalAPIServer configures and nowhere else.
 		server := i.LocalAPIServer
 		if server == nil || !request.TLS || request.Port != server.Port || !strings.EqualFold(request.Host, server.Host) {

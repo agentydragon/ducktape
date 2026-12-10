@@ -25,7 +25,6 @@ _SRCS = [
 ]
 
 _DEPS = [
-    "//agentplane/egress/api/v1alpha1",
     "//agentplane/egress/resources",
     "//agentplane/environments/v1:environment_service_go_proto",
     "//agentplane/grpc/streaming",
@@ -71,6 +70,7 @@ go_library(
     visibility = [
         "//agentplane/policy_controller/cmd:__pkg__",
         "//agentplane/policy_controller/internal/controller:__pkg__",
+        "//agentplane/policy_controller/testing/credential_server:__pkg__",
         "//agentplane/policy_controller/testing/policyservice:__pkg__",
     ],
     deps = _DEPS,

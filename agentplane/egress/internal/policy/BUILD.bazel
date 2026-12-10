@@ -16,6 +16,7 @@ go_library(
         "//agentplane/egress/resources",
         "//agentplane/policy/api/v1alpha1",
         "//agentplane/policy/reader",
+        "//agentplane/policy/v1:policy_service_go_proto",
         "//agentplane/watchhealth",
     ],
 )
@@ -28,10 +29,13 @@ go_test(
     ],
     embed = [":policy"],
     deps = [
+        "//agentplane/egress/api/rules:egress_rules_go_proto",
         "//agentplane/egress/internal/decision",
         "//agentplane/egress/internal/presentation",
         "//agentplane/egress/resources",
         "//agentplane/policy/api/v1alpha1",
+        "//agentplane/policy/v1:policy_service_go_proto",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@org_golang_google_protobuf//proto",
     ],
 )

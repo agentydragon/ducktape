@@ -1,4 +1,5 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_path")
+load("//cluster/providers/agentplane/credential_codegen:descriptor.bzl", "credential_descriptor")
 load("//devinfra/go:controller_gen.bzl", "controller_crds")
 load("//devinfra/go:crossplane_codegen.bzl", "provider_codegen")
 load("//devinfra/python:defs.bzl", "py_test")
@@ -14,10 +15,10 @@ go_library(
         "policy_set_types.go",
         "register.go",
         "workload_registration_types.go",
+        ":credential_parameters",
     ],
     importpath = "github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1",
     deps = [
-        ":egress_api",
         ":policy_api",
         ":sandbox_api",
         "@agentplane_provider_controller_runtime//pkg/scheme",
@@ -138,16 +139,17 @@ genrule(
     visibility = ["//cluster:__subpackages__"],
 )
 
-# The provider uses its own Kubernetes dependency versions, as it does for policy_api.
-go_library(
-    name = "egress_api",
-    srcs = ["//agentplane/egress/api/v1alpha1:provider_api_sources"],
-    importpath = "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1",
-    visibility = ["//cluster/providers/agentplane:__subpackages__"],
-    deps = [
-        "@agentplane_provider_k8s_apimachinery//pkg/apis/meta/v1:meta",
-        "@agentplane_provider_k8s_apimachinery//pkg/runtime",
-    ],
+credential_descriptor(
+    name = "credential_descriptor",
+    proto = "//agentplane/policy/v1:policy_service_proto",
+)
+
+genrule(
+    name = "credential_parameters",
+    srcs = [":credential_descriptor"],
+    outs = ["credential_parameters.go"],
+    cmd = "$(location //cluster/providers/agentplane/credential_codegen) $(location :credential_descriptor) > $@",
+    tools = ["//cluster/providers/agentplane/credential_codegen"],
 )
 
 genrule(

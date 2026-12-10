@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"testing"
+
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+
+	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
 
 	egressadminpb "github.com/agentydragon/ducktape/agentplane/egress/api/admin/egress_adminpb"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
@@ -13,16 +16,15 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
-func TestWatchCredentialsRedactedUpdatesAndHealth(t *testing.T) {
+func TestWatchCredentialsUpdatesAndHealth(t *testing.T) {
 	index := policy.NewIndex()
 	index.Health.MarkSynced()
 	index.PutCredential(resources.Credential{
-		UID: "uid-1", Name: "github", Description: "GitHub API access", Source: resources.SecretKey{Name: "private-secret", Key: "private-key"},
-		Targets: []resources.Target{resources.SchemeToken{Header: "Authorization", Scheme: "Bearer"}},
+		UID: "uid-1", Name: "github", Description: "GitHub API access", Source: &policypb.EgressCredentialSpec_Source{Source: &policypb.EgressCredentialSpec_Source_SecretRef{SecretRef: &policypb.EgressCredentialSpec_Source_SecretKeyRef{Name: "private-secret", Key: "private-key"}}},
+		Targets: []*egressrulespb.Target{{Method: egressrulespb.Target_METHOD_SCHEME_TOKEN, Header: proto.String("Authorization"), Scheme: proto.String("Bearer")}},
 	})
 	client, _ := serveGRPC(t, ServiceOptions{Credentials: index, Index: index.Health})
 	stream, err := client.WatchCredentials(context.Background(), &egressadminpb.WatchCredentialsRequest{})
@@ -44,17 +46,14 @@ func TestWatchCredentialsRedactedUpdatesAndHealth(t *testing.T) {
 	if done := receive().GetSnapshotComplete(); done == nil {
 		t.Fatal("snapshot did not complete")
 	}
-	encoded, err := protojson.Marshal(snapshot)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(encoded), "private-secret") || strings.Contains(string(encoded), "private-key") {
-		t.Fatalf("source leaked: %s", encoded)
+	ref := snapshot.GetSnapshot().GetCredentials()[0].GetSource().GetSecretRef()
+	if ref.GetName() != "private-secret" || ref.GetKey() != "private-key" {
+		t.Fatalf("secret reference = %v", ref)
 	}
 	if account := snapshot.GetSnapshot().GetCredentials()[0].GetKubernetesServiceAccount(); account != nil {
 		t.Fatalf("a Secret-backed credential names an account: %v", account)
 	}
-	index.PutCredential(resources.Credential{UID: "uid-1", Name: "github", Description: "Updated", Source: resources.SecretKey{Name: "keys", Key: "token"}, Targets: []resources.Target{resources.WholeValue{Header: "x-api-key"}}})
+	index.PutCredential(resources.Credential{UID: "uid-1", Name: "github", Description: "Updated", Source: &policypb.EgressCredentialSpec_Source{Source: &policypb.EgressCredentialSpec_Source_SecretRef{SecretRef: &policypb.EgressCredentialSpec_Source_SecretKeyRef{Name: "keys", Key: "token"}}}, Targets: []*egressrulespb.Target{{Method: egressrulespb.Target_METHOD_WHOLE_VALUE, Header: proto.String("x-api-key")}}})
 	if got := receive().GetUpsert().GetDescription(); got != "Updated" {
 		t.Fatalf("updated description = %q", got)
 	}
@@ -73,8 +72,8 @@ func TestWatchCredentialsNamesTheAccountAnImpersonationCredentialActsAs(t *testi
 	index.Health.MarkSynced()
 	index.PutCredential(resources.Credential{
 		UID: "uid-1", Name: "k8s-account-fake-diagnostics", Description: "Act as the fake diagnostics account.",
-		Source:  resources.KubernetesServiceAccount{Namespace: "fake-accounts", Name: "fake-diagnostics"},
-		Targets: []resources.Target{resources.SchemeToken{Header: "Authorization", Scheme: "Bearer"}},
+		Source:  &policypb.EgressCredentialSpec_Source{Source: &policypb.EgressCredentialSpec_Source_KubernetesServiceAccount_{KubernetesServiceAccount: &policypb.EgressCredentialSpec_Source_KubernetesServiceAccount{Namespace: "fake-accounts", Name: "fake-diagnostics"}}},
+		Targets: []*egressrulespb.Target{{Method: egressrulespb.Target_METHOD_SCHEME_TOKEN, Header: proto.String("Authorization"), Scheme: proto.String("Bearer")}},
 	})
 	client, _ := serveGRPC(t, ServiceOptions{Credentials: index, Index: index.Health})
 	stream, err := client.WatchCredentials(context.Background(), &egressadminpb.WatchCredentialsRequest{})
@@ -97,7 +96,7 @@ func TestWatchCredentialsChunksInitialSnapshot(t *testing.T) {
 	for i := range 130 {
 		index.PutCredential(resources.Credential{
 			UID: fmt.Sprintf("uid-%03d", i), Name: fmt.Sprintf("name-%03d", i), Description: "access",
-			Source: resources.SecretKey{Name: "keys", Key: "token"}, Targets: []resources.Target{resources.WholeValue{Header: "x-api-key"}},
+			Source: &policypb.EgressCredentialSpec_Source{Source: &policypb.EgressCredentialSpec_Source_SecretRef{SecretRef: &policypb.EgressCredentialSpec_Source_SecretKeyRef{Name: "keys", Key: "token"}}}, Targets: []*egressrulespb.Target{{Method: egressrulespb.Target_METHOD_WHOLE_VALUE, Header: proto.String("x-api-key")}},
 		})
 	}
 	client, _ := serveGRPC(t, ServiceOptions{Credentials: index, Index: index.Health})

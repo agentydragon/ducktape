@@ -4,6 +4,7 @@ package recordstest
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -124,6 +125,26 @@ func (f fixture[M, S]) delete(t *testing.T) {
 	f.reconcile(t, 2)
 	if err := f.kube.Get(context.Background(), client.ObjectKeyFromObject(f.cr), f.cr); !apierrors.IsNotFound(err) {
 		t.Fatalf("declaration remains after delete: %v", err)
+	}
+}
+
+// CheckCreateError verifies a service rejection reaches the declaration's Synced condition.
+func CheckCreateError[M records.Declaration, S proto.Message](t *testing.T, cr M, ops records.Operations[M, S], message string) {
+	t.Helper()
+	cr.SetName(Name)
+	cr.SetNamespace(namespace)
+	cr.SetUID(declarationUID)
+	cr.SetManagementPolicies(xpv2.ManagementPolicies{xpv2.ManagementActionAll})
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.SchemeBuilder.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	kube := fake.NewClientBuilder().WithScheme(scheme).WithObjects(cr).WithStatusSubresource(cr).Build()
+	f := fixture[M, S]{controller: records.NewReconciler(&testManager{kube: kube, scheme: scheme}, ops), kube: kube, cr: cr}
+	f.reconcile(t, 2)
+	condition := f.stored(t).GetCondition(xpv2.TypeSynced)
+	if condition.Status != corev1.ConditionFalse || !strings.Contains(condition.Message, message) {
+		t.Fatalf("Synced condition = %+v, want service error %q", condition, message)
 	}
 }
 

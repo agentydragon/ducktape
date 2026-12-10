@@ -19,6 +19,10 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+
+	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
@@ -105,10 +109,10 @@ func newTestBridge(t *testing.T) testBridge {
 	index.Health.MarkSynced()
 	index.PutCredential(resources.Credential{
 		Name:   "api",
-		Source: resources.SecretKey{Name: "keys", Key: "api"},
-		Targets: []resources.Target{
-			resources.SchemeToken{Header: "Authorization", Scheme: "Bearer"},
-			resources.JSONField{Field: "api_key"},
+		Source: &policypb.EgressCredentialSpec_Source{Source: &policypb.EgressCredentialSpec_Source_SecretRef{SecretRef: &policypb.EgressCredentialSpec_Source_SecretKeyRef{Name: "keys", Key: "api"}}},
+		Targets: []*egressrulespb.Target{
+			{Method: egressrulespb.Target_METHOD_SCHEME_TOKEN, Header: proto.String("Authorization"), Scheme: proto.String("Bearer")},
+			{Method: egressrulespb.Target_METHOD_JSON_FIELD, Field: proto.String("api_key")},
 		},
 	})
 	index.PutSecret(resources.NewSecret("keys", map[string]string{"api": "real-api-secret"}))

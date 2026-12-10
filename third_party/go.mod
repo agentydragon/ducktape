@@ -70,9 +70,19 @@ require (
 	github.com/testcontainers/testcontainers-go v0.45.0
 )
 
-// Direct dependencies for Agentplane service configuration
+// Validation schema experiment
 require (
-	github.com/go-viper/mapstructure/v2 v2.5.0
+	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20260825204119-511051f7f437.1
+	buf.build/go/protovalidate v1.4.0
+)
+
+// Direct dependencies for Agentplane service configuration
+require github.com/go-viper/mapstructure/v2 v2.5.0
+
+require (
+	cel.dev/cel-go v0.32.0 // indirect
+	cel.dev/expr v0.25.3 // indirect
+	github.com/antlr4-go/antlr/v4 v4.13.1 // indirect
 )
 
 // Direct dependencies for the generated HTTP facades of agentplane services

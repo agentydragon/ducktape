@@ -1,0 +1,30 @@
+# gazelle:ignore
+load("@aspect_rules_ts//ts:proto.bzl", "ts_proto_library")
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load(":defs.bzl", "proto_source")
+
+# Keep the source in this package so rules_ts can declare its generated outputs.
+proto_source(
+    name = "validate_source",
+    proto = "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
+)
+
+proto_library(
+    name = "validate_proto",
+    srcs = [":validate_source"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "@protobuf//:descriptor_proto",
+        "@protobuf//:duration_proto",
+        "@protobuf//:field_mask_proto",
+        "@protobuf//:timestamp_proto",
+    ],
+)
+
+ts_proto_library(
+    name = "validate_pb",
+    copy_files = False,
+    node_modules = "//:node_modules",
+    proto = ":validate_proto",
+    visibility = ["//visibility:public"],
+)

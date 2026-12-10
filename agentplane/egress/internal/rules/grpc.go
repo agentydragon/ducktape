@@ -2,20 +2,14 @@ package rules
 
 import (
 	"context"
-	"fmt"
-	"log/slog"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
-	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -49,32 +43,24 @@ func (s *Service) GetRules(ctx context.Context, _ *egressrulespb.GetRulesRequest
 			Subject: &identitypb.ServiceAccount{Namespace: principal.Account.Namespace, Name: principal.Account.Name},
 		}
 	}
-	if response.Policies, err = policiesOf(s.index.ListEffectivePolicies(subject)); err != nil {
-		slog.Error("egress rules not presentable", "error", err)
-		return nil, status.Error(codes.Internal, "egress rules not presentable")
-	}
+	response.Policies = policiesOf(s.index.ListEffectivePolicies(subject))
 	return response, nil
 }
 
-// policiesOf is everything the caller may reach, as the proxy would decide it right now. It is built
-// field by field from policy.EffectivePolicy and never from a resource object, so a field added to an
-// EgressCredential, a second source say, reaches a sandbox only when someone writes it in here.
-func policiesOf(policies []policy.EffectivePolicy) ([]*egressrulespb.Policy, error) {
+// policiesOf is everything the caller may reach, as the proxy would decide it right now.
+func policiesOf(policies []policy.EffectivePolicy) []*egressrulespb.Policy {
 	out := make([]*egressrulespb.Policy, len(policies))
 	for i, effective := range policies {
 		granted := &egressrulespb.Policy{Name: effective.Name, Rules: make([]*egressrulespb.Rule, len(effective.Rules))}
 		for j, rule := range effective.Rules {
-			var err error
-			if granted.Rules[j], err = ruleOf(rule); err != nil {
-				return nil, err
-			}
+			granted.Rules[j] = ruleOf(rule)
 		}
 		out[i] = granted
 	}
-	return out, nil
+	return out
 }
 
-func ruleOf(effective policy.EffectiveRule) (*egressrulespb.Rule, error) {
+func ruleOf(effective policy.EffectiveRule) *egressrulespb.Rule {
 	rule := &egressrulespb.Rule{Hosts: effective.Rule.Hosts, Methods: stringListOf(effective.Rule.Methods)}
 	if effective.Rule.Paths != nil {
 		patterns := make([]string, len(effective.Rule.Paths))
@@ -84,29 +70,19 @@ func ruleOf(effective policy.EffectiveRule) (*egressrulespb.Rule, error) {
 		rule.Paths = stringListOf(patterns)
 	}
 	if credential := effective.Credential; credential != nil {
-		var err error
-		rule.Credential, err = CredentialOf(*credential)
-		if err != nil {
-			return nil, err
-		}
+		rule.Credential = CredentialOf(*credential)
 	}
-	return rule, nil
+	return rule
 }
 
-// CredentialOf exposes only presentation metadata and the account an impersonation credential acts
-// as, never a Secret reference or a value.
-func CredentialOf(credential resources.Credential) (*egressrulespb.Credential, error) {
-	out := &egressrulespb.Credential{Uid: credential.UID, Name: credential.Name, Description: credential.Description, Placeholder: credential.Placeholder(), Targets: make([]*egressrulespb.Target, len(credential.Targets))}
-	if account, ok := credential.Source.(resources.KubernetesServiceAccount); ok {
+// CredentialOf exposes credential configuration and presentation metadata, never a value.
+func CredentialOf(credential resources.Credential) *egressrulespb.Credential {
+	out := &egressrulespb.Credential{Uid: credential.UID, Name: credential.Name, Description: credential.Description, Placeholder: credential.Placeholder(), Targets: credential.Targets}
+	out.Source = credential.Source
+	if account := credential.Source.GetKubernetesServiceAccount(); account != nil {
 		out.KubernetesServiceAccount = &identitypb.ServiceAccount{Namespace: account.Namespace, Name: account.Name}
 	}
-	for i, target := range credential.Targets {
-		var err error
-		if out.Targets[i], err = targetOf(target.ToAPI()); err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
+	return out
 }
 
 // stringListOf keeps a nil list absent, which the rules read as "any".
@@ -115,41 +91,4 @@ func stringListOf(values []string) *egressrulespb.StringList {
 		return nil
 	}
 	return &egressrulespb.StringList{Values: values}
-}
-
-// targetOf carries presentation syntax only: egressapi.Target holds no value and no source.
-func targetOf(target egressapi.Target) (*egressrulespb.Target, error) {
-	method, err := targetMethodOf(target.Method)
-	if err != nil {
-		return nil, err
-	}
-	presented := &egressrulespb.Target{Method: method}
-	if target.Header != "" {
-		presented.Header = proto.String(target.Header)
-	}
-	if target.Field != "" {
-		presented.Field = proto.String(target.Field)
-	}
-	if target.Scheme != "" {
-		presented.Scheme = proto.String(target.Scheme)
-	}
-	return presented, nil
-}
-
-func targetMethodOf(method egressapi.TargetMethod) (egressrulespb.Target_Method, error) {
-	switch method {
-	case egressapi.WholeValue:
-		return egressrulespb.Target_METHOD_WHOLE_VALUE, nil
-	case egressapi.SchemeToken:
-		return egressrulespb.Target_METHOD_SCHEME_TOKEN, nil
-	case egressapi.BasicUsername:
-		return egressrulespb.Target_METHOD_BASIC_USERNAME, nil
-	case egressapi.BasicPassword:
-		return egressrulespb.Target_METHOD_BASIC_PASSWORD, nil
-	case egressapi.BasicWhole:
-		return egressrulespb.Target_METHOD_BASIC_WHOLE, nil
-	case egressapi.JSONField:
-		return egressrulespb.Target_METHOD_JSON_FIELD, nil
-	}
-	return 0, fmt.Errorf("target method %q has no gRPC counterpart", method)
 }

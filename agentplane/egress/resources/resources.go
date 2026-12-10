@@ -11,11 +11,14 @@ import (
 	"strconv"
 	"strings"
 
+	"buf.build/go/protovalidate"
+	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/git_smart_http"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/github_api"
+	"google.golang.org/protobuf/proto"
 
-	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"golang.org/x/net/http/httpguts"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -33,7 +36,6 @@ const (
 
 	maxHostsPerRule = 256
 	maxHostLength   = 256
-	maxFieldLength  = 256
 )
 
 // Placeholder is what a sandbox sends where the credential goes. It is derived and never
@@ -42,91 +44,14 @@ const (
 // component, which ends at the first one.
 func Placeholder(credentialName string) string { return PlaceholderPrefix + credentialName }
 
-// Target is one exact location a credential may be presented in: a closed set of variants,
-// dispatched on with a type switch. Each names a total parse of that value into the credential
-// component and the text around it; adding a presentation means adding a variant, never loosening one.
-type Target interface {
-	isTarget()
-	// ToAPI is the target as an EgressCredential declares it, which is also how a sandbox is told it.
-	ToAPI() egressapi.Target
-}
-
-// WholeValue is `<credential>`: the header value is the credential and nothing else.
-type WholeValue struct{ Header string }
-
-// SchemeToken is `<scheme> <credential>`; the scheme is compared case-insensitively.
-type SchemeToken struct{ Header, Scheme string }
-
-// BasicUsername is `Basic base64(<credential>:<password>)`.
-type BasicUsername struct{ Header string }
-
-// BasicPassword is `Basic base64(<username>:<credential>)`.
-type BasicPassword struct{ Header string }
-
-// BasicWhole is `Basic base64(<credential>)`: a payload that is the credential, colon or no colon.
-type BasicWhole struct{ Header string }
-
-// JSONField is an exact string value in one top-level JSON object field; no paths or templates.
-type JSONField struct{ Field string }
-
-func (WholeValue) isTarget()    {}
-func (SchemeToken) isTarget()   {}
-func (BasicUsername) isTarget() {}
-func (BasicPassword) isTarget() {}
-func (BasicWhole) isTarget()    {}
-func (JSONField) isTarget()     {}
-
-func (t WholeValue) ToAPI() egressapi.Target {
-	return egressapi.Target{Method: egressapi.WholeValue, Header: t.Header}
-}
-
-func (t SchemeToken) ToAPI() egressapi.Target {
-	return egressapi.Target{Method: egressapi.SchemeToken, Header: t.Header, Scheme: t.Scheme}
-}
-
-func (t BasicUsername) ToAPI() egressapi.Target {
-	return egressapi.Target{Method: egressapi.BasicUsername, Header: t.Header}
-}
-
-func (t BasicPassword) ToAPI() egressapi.Target {
-	return egressapi.Target{Method: egressapi.BasicPassword, Header: t.Header}
-}
-
-func (t BasicWhole) ToAPI() egressapi.Target {
-	return egressapi.Target{Method: egressapi.BasicWhole, Header: t.Header}
-}
-
-func (t JSONField) ToAPI() egressapi.Target {
-	return egressapi.Target{Method: egressapi.JSONField, Field: t.Field}
-}
-
-// Source is where a credential's value comes from: a closed set of variants.
-type Source interface{ isSource() }
-
-// SecretKey reads a key of a Secret in the credentials namespace.
-type SecretKey struct{ Name, Key string }
-
-// KubernetesServiceAccount is a ServiceAccount the proxy acts as by impersonation on its own API
-// server: it presents its own bearer there with Impersonate-User naming the account.
-type KubernetesServiceAccount struct{ Namespace, Name string }
-
-// Username is the account as the API server names it, which is what Impersonate-User carries. A
-// ServiceAccount username is the one form `impersonate` on `serviceaccounts` authorizes.
-func (a KubernetesServiceAccount) Username() string {
-	return "system:serviceaccount:" + a.Namespace + ":" + a.Name
-}
-
-func (SecretKey) isSource()                {}
-func (KubernetesServiceAccount) isSource() {}
-
 // Credential is a credential a sandbox may present without holding, named so that its
 // placeholder is unique.
 type Credential struct {
 	UID         string
 	Name        string
 	Description string
-	Source      Source
-	Targets     []Target
+	Source      *policypb.EgressCredentialSpec_Source
+	Targets     []*egressrulespb.Target
 }
 
 func (c Credential) Placeholder() string { return Placeholder(c.Name) }
@@ -134,7 +59,7 @@ func (c Credential) Placeholder() string { return Placeholder(c.Name) }
 // HasJSONFieldTarget reports whether a body, not only a header, can carry this credential.
 func (c Credential) HasJSONFieldTarget() bool {
 	for _, target := range c.Targets {
-		if _, ok := target.(JSONField); ok {
+		if target.GetMethod() == egressrulespb.Target_METHOD_JSON_FIELD {
 			return true
 		}
 	}
@@ -142,110 +67,92 @@ func (c Credential) HasJSONFieldTarget() bool {
 }
 
 // CredentialFromAPI reads one EgressCredential into the closed variants the proxy dispatches on.
-// The CRD schema rejects what is malformed before it is stored; this is the proxy's own check,
-// because a credential read wrongly is a placeholder forwarded raw or a secret sent where it
-// should not go.
-func CredentialFromAPI(credential *egressapi.EgressCredential) (Credential, error) {
-	name := credential.Name
+// PolicyService validates writes; the proxy checks again because a credential read wrongly is a
+// placeholder forwarded raw or a secret sent where it should not go.
+func CredentialFromAPI(credential *policypb.EgressCredential) (Credential, error) {
+	name := credential.GetIdentity().GetName()
 	if name == "" {
 		return Credential{}, errors.New("EgressCredential: metadata.name is required")
 	}
-	if credential.Spec.Description == "" {
-		return Credential{}, fmt.Errorf("EgressCredential %s: spec.description is required", name)
+	if credential.GetSpec() == nil {
+		return Credential{}, fmt.Errorf("EgressCredential %s: spec is required", name)
 	}
-	if len(credential.Spec.Targets) == 0 {
-		return Credential{}, fmt.Errorf("EgressCredential %s: spec.targets needs at least one target", name)
+	if err := protovalidate.Validate(credential.GetSpec()); err != nil {
+		return Credential{}, fmt.Errorf("EgressCredential %s: %w", name, err)
 	}
-	source, err := sourceFromAPI(credential.Spec.Source)
+	source, err := sourceFromAPI(credential.GetSpec().GetSource())
 	if err != nil {
 		return Credential{}, fmt.Errorf("EgressCredential %s: spec.source: %w", name, err)
 	}
-	parsed := Credential{UID: string(credential.UID), Name: name, Description: credential.Spec.Description, Source: source}
-	for i, target := range credential.Spec.Targets {
+	parsed := Credential{UID: credential.GetIdentity().GetUid(), Name: name, Description: credential.GetSpec().GetDescription(), Source: source}
+	for i, target := range credential.GetSpec().GetTargets() {
 		targeted, err := targetFromAPI(target)
 		if err != nil {
 			return Credential{}, fmt.Errorf("EgressCredential %s: spec.targets[%d]: %w", name, i, err)
 		}
 		parsed.Targets = append(parsed.Targets, targeted)
 	}
-	if _, ok := source.(KubernetesServiceAccount); ok && !onlyAuthorizationBearer(parsed.Targets) {
-		// The value is the proxy's own API server bearer: anywhere but that header, a JSON field above
-		// all, it could be written into an object other callers read.
-		return Credential{}, fmt.Errorf(
-			"EgressCredential %s: spec.targets: a kubernetesServiceAccount credential has exactly one target, "+
-				"schemeToken Bearer on Authorization", name,
-		)
-	}
 	return parsed, nil
 }
 
-func onlyAuthorizationBearer(targets []Target) bool {
-	if len(targets) != 1 {
-		return false
-	}
-	bearer, ok := targets[0].(SchemeToken)
-	return ok && strings.EqualFold(bearer.Header, "Authorization") && strings.EqualFold(bearer.Scheme, "Bearer")
-}
-
-func sourceFromAPI(source egressapi.CredentialSource) (Source, error) {
-	var parsed []Source
-	if source.SecretRef != nil {
-		if len(validation.IsDNS1123Subdomain(source.SecretRef.Name)) != 0 || len(validation.IsConfigMapKey(source.SecretRef.Key)) != 0 {
+func sourceFromAPI(source *policypb.EgressCredentialSpec_Source) (*policypb.EgressCredentialSpec_Source, error) {
+	switch variant := source.GetSource().(type) {
+	case *policypb.EgressCredentialSpec_Source_SecretRef:
+		if variant == nil {
+			return nil, errors.New("secretRef is required")
+		}
+		if len(validation.IsDNS1123Subdomain(variant.SecretRef.GetName())) != 0 || len(validation.IsConfigMapKey(variant.SecretRef.GetKey())) != 0 {
 			return nil, errors.New("secretRef must name a valid Secret and key")
 		}
-		parsed = append(parsed, SecretKey{Name: source.SecretRef.Name, Key: source.SecretRef.Key})
-	}
-	if account := source.KubernetesServiceAccount; account != nil {
+		return source, nil
+	case *policypb.EgressCredentialSpec_Source_KubernetesServiceAccount_:
+		if variant == nil {
+			return nil, errors.New("kubernetesServiceAccount is required")
+		}
+		account := variant.KubernetesServiceAccount
 		// The API server builds the username from these, so a name it would not accept must not reach a header.
-		if problems := validation.IsDNS1123Label(account.Namespace); len(problems) > 0 {
-			return nil, fmt.Errorf("kubernetesServiceAccount.namespace %q: %s", account.Namespace, strings.Join(problems, "; "))
+		if problems := validation.IsDNS1123Label(account.GetNamespace()); len(problems) > 0 {
+			return nil, fmt.Errorf("kubernetesServiceAccount.namespace %q: %s", account.GetNamespace(), strings.Join(problems, "; "))
 		}
-		if problems := validation.IsDNS1123Subdomain(account.Name); len(problems) > 0 {
-			return nil, fmt.Errorf("kubernetesServiceAccount.name %q: %s", account.Name, strings.Join(problems, "; "))
+		if problems := validation.IsDNS1123Subdomain(account.GetName()); len(problems) > 0 {
+			return nil, fmt.Errorf("kubernetesServiceAccount.name %q: %s", account.GetName(), strings.Join(problems, "; "))
 		}
-		parsed = append(parsed, KubernetesServiceAccount{Namespace: account.Namespace, Name: account.Name})
+		return source, nil
+	default:
+		return nil, errors.New("source must name a Secret or ServiceAccount")
 	}
-	if len(parsed) != 1 {
-		return nil, errors.New("source must set exactly one of secretRef or kubernetesServiceAccount")
-	}
-	return parsed[0], nil
 }
 
-func targetFromAPI(target egressapi.Target) (Target, error) {
-	if target.Method == egressapi.JSONField {
-		if target.Header != "" || target.Scheme != "" {
-			return nil, errors.New("jsonField takes only a field")
-		}
-		if target.Field == "" || len(target.Field) > maxFieldLength {
-			return nil, fmt.Errorf("jsonField.field must be 1 to %d characters", maxFieldLength)
-		}
-		return JSONField{Field: target.Field}, nil
+func targetFromAPI(target *policypb.EgressCredentialSpec_Target) (*egressrulespb.Target, error) {
+	if target == nil {
+		return nil, errors.New("target is required")
 	}
-	if !httpguts.ValidHeaderFieldName(target.Header) {
+	if target.Method != "jsonField" && !httpguts.ValidHeaderFieldName(target.Header) {
 		return nil, errors.New("valid header name is required")
 	}
+	methods := map[string]egressrulespb.Target_Method{
+		"wholeValue":    egressrulespb.Target_METHOD_WHOLE_VALUE,
+		"schemeToken":   egressrulespb.Target_METHOD_SCHEME_TOKEN,
+		"basicUsername": egressrulespb.Target_METHOD_BASIC_USERNAME,
+		"basicPassword": egressrulespb.Target_METHOD_BASIC_PASSWORD,
+		"basicWhole":    egressrulespb.Target_METHOD_BASIC_WHOLE,
+		"jsonField":     egressrulespb.Target_METHOD_JSON_FIELD,
+	}
+	method, ok := methods[target.Method]
+	if !ok {
+		return nil, fmt.Errorf("unknown target method %q", target.Method)
+	}
+	out := &egressrulespb.Target{Method: method}
+	if target.Header != "" {
+		out.Header = proto.String(target.Header)
+	}
 	if target.Field != "" {
-		return nil, fmt.Errorf("%s takes no field", target.Method)
+		out.Field = proto.String(target.Field)
 	}
-	if target.Method != egressapi.SchemeToken && target.Scheme != "" {
-		return nil, fmt.Errorf("%s takes no scheme", target.Method)
+	if target.Scheme != "" {
+		out.Scheme = proto.String(target.Scheme)
 	}
-	switch target.Method {
-	case egressapi.WholeValue:
-		return WholeValue{Header: target.Header}, nil
-	case egressapi.SchemeToken:
-		if target.Scheme == "" {
-			return nil, errors.New("schemeToken needs a scheme")
-		}
-		return SchemeToken{Header: target.Header, Scheme: target.Scheme}, nil
-	case egressapi.BasicUsername:
-		return BasicUsername{Header: target.Header}, nil
-	case egressapi.BasicPassword:
-		return BasicPassword{Header: target.Header}, nil
-	case egressapi.BasicWhole:
-		return BasicWhole{Header: target.Header}, nil
-	}
-	return nil, fmt.Errorf("unknown target method %q", target.Method)
+	return out, nil
 }
 
 // Rule is an egress rule of a PolicySet: the hosts, methods and paths it admits and the credential

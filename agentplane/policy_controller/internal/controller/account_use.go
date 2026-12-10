@@ -7,11 +7,12 @@ import (
 	"fmt"
 	"time"
 
-	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -31,16 +32,19 @@ func (e *errForeignAccountUse) Error() string { return e.message }
 func (r *Reconciler) ensureAccountUse(ctx context.Context, account *policyapi.ManagedServiceAccount, serviceAccount *corev1.ServiceAccount) error {
 	name := identitystore.AccountCredentialName(account.Name)
 	host := "https://" + localAPIServerHost
-	credential := egressapi.EgressCredentialSpec{
+	credential := &policypb.EgressCredentialSpec{
 		Description: fmt.Sprintf(
 			"Kubernetes API server: %s, acting as the %s/%s ServiceAccount: %s Use kubectl --server %s --token %s "+
 				"for Kubernetes commands. Check Agentplane egress rules for the live host and placeholder.",
 			host, serviceAccount.Namespace, serviceAccount.Name, accountDescription(account), host, resources.Placeholder(name),
 		),
-		Source: egressapi.CredentialSource{KubernetesServiceAccount: &egressapi.KubernetesServiceAccountSource{
+		Source: &policypb.EgressCredentialSpec_Source{Source: &policypb.EgressCredentialSpec_Source_KubernetesServiceAccount_{KubernetesServiceAccount: &policypb.EgressCredentialSpec_Source_KubernetesServiceAccount{
 			Namespace: serviceAccount.Namespace, Name: serviceAccount.Name,
-		}},
-		Targets: []egressapi.Target{{Header: "Authorization", Method: egressapi.SchemeToken, Scheme: "Bearer"}},
+		}}},
+		Targets: []*policypb.EgressCredentialSpec_Target{{Header: "Authorization", Method: "schemeToken", Scheme: "Bearer"}},
+	}
+	if _, err := resources.CredentialFromAPI(&policypb.EgressCredential{Identity: &policypb.PolicyResourceIdentity{Name: name}, Spec: credential}); err != nil {
+		return fmt.Errorf("generated account credential: %w", err)
 	}
 	spec := policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
 		Type: resources.EgressRuleType, Hosts: []string{localAPIServerHost}, ClusterInternal: true,
@@ -60,7 +64,7 @@ func (r *Reconciler) ensureAccountUse(ctx context.Context, account *policyapi.Ma
 			return identitystore.ErrPolicyChanged
 		}
 		if err := reconcileAccountUse(tx, account, r.PolicyNamespace, name, identitystore.Credential, EgressCredentialConflict,
-			&egressapi.EgressCredential{}, credential, func(obj *egressapi.EgressCredential) *egressapi.EgressCredentialSpec { return &obj.Spec }); err != nil {
+			&identitystore.CredentialObject{}, credential, func(obj *identitystore.CredentialObject) **policypb.EgressCredentialSpec { return &obj.Spec }); err != nil {
 			return err
 		}
 		return reconcileAccountUse(tx, account, r.PolicyNamespace, name, identitystore.Set, PolicySetConflict,
@@ -94,7 +98,7 @@ func reconcileAccountUse[Object metav1.Object, Spec any](tx *identitystore.Polic
 		if !identitystore.OwnsAccountUse(obj, account) || obj.GetDeletionTimestamp() != nil || len(obj.GetOwnerReferences()) != 1 {
 			return &errForeignAccountUse{reason: conflict, message: fmt.Sprintf("%s %s is not exclusively owned by this account", kind, name)}
 		}
-		if apiequality.Semantic.DeepEqual(*spec(obj), desired) {
+		if equalAccountUseSpec(*spec(obj), desired) {
 			return nil
 		}
 		obj.SetGeneration(obj.GetGeneration() + 1)
@@ -116,4 +120,12 @@ func accountDescription(account *policyapi.ManagedServiceAccount) string {
 	}
 	return fmt.Sprintf("A temporary account Agentplane created for ManagedServiceAccount %s, deleted at %s.",
 		account.Name, account.Spec.ExpiresAt.UTC().Format(time.RFC3339))
+}
+
+func equalAccountUseSpec[T any](a, b T) bool {
+	if left, ok := any(a).(proto.Message); ok {
+		right, ok := any(b).(proto.Message)
+		return ok && proto.Equal(left, right)
+	}
+	return apiequality.Semantic.DeepEqual(a, b)
 }

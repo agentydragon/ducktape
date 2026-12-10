@@ -147,9 +147,11 @@ Also here:
   It drives the real binaries against envtest API servers (<../testing/kubernetes_apiserver.py>) and
   a PostgreSQL container; the package tests beside the code cover the decision itself.
 
-The credential definition types in `api/v1alpha1/` are shared by PolicyService and the Agentplane
-Crossplane provider. Kubernetes client generation is only for native resources the service still
-uses, such as WorkloadCredential.
+The EgressCredential protobuf in `policy/v1/policy_service.proto` defines the service contract and
+its portable validation rules. PolicyService validates every credential write; the proxy also checks
+definitions while converting them into its closed presentation types. The policy database stores the protobuf spec in its record envelope. The Crossplane provider generates
+its structural adapter from the same protobuf descriptor; semantic validation failures are reported
+by the provider in the managed resource's Synced condition.
 
 ## Running
 
@@ -258,7 +260,7 @@ The proxy asserts no identity. Rules has no separate audience, certificate or HT
 
 `EgressAdmin` (<api/admin/egress_admin.proto>) serves the operator reads on the admin listener:
 `ListDecisions` lists a subject's recent decisions, `WatchDecisions` sends that window on subscribing
-and then its changes, `WatchCredentials` sends the redacted credential inventory and then its changes,
+and then its changes, `WatchCredentials` sends the credential inventory without Secret values and then its changes,
 and `GetHealth` carries the readiness verdict as `ready` with the facts it rests on (`synced`,
 `draining`, the `failing` kinds, `decision_history`). Decision reads go through `Decisions` and
 `Changes`, credential reads through the `Index`.
