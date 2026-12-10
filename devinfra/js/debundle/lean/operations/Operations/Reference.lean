@@ -3,6 +3,7 @@ module
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Callbacks
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Includes
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Apply
 public import EsmSplit.CoreJS.Runtime.ECMAScript.NativeCalls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign
@@ -28,6 +29,7 @@ open CoreJS.LinkedBehavior (CheckedLink run_after_link)
 private inductive ReferencePending where
   | forward
   | typedArrayCopy
+  | arrayIncludes (pending : ArrayIncludes.Pending)
   | apply (pending : ApplyArrayLike.Pending)
   | assign (pending : ObjectAssign.Pending)
   | arrayCallbacks (pending : ArrayCallbacks.Pending)
@@ -61,6 +63,7 @@ private def referenceContinue (state : ReferenceState) (wrap : α → ReferenceP
 private def fromCharCodeIdentity : String := "%String.fromCharCode%"
 
 private def referenceCallable (name : String) : Bool :=
+  name == "Array.prototype.includes" ||
   name == fromCharCodeIdentity || name == Function.prototypeApplyHandle || name == Object.assignHandle ||
     name == RegExpTest.identity ||
     (ArrayCallbacks.start name (.prim .undef) [.prim .undef]).isSome ||
@@ -85,6 +88,8 @@ private def referenceResponse (state : ReferenceState) (reply : Told)
     | _ => (forwarded, state)
   | .typedArrayCopy :: rest =>
     (forwarded, { state with pending := rest, memory := { state.memory with pendingCopy := none } })
+  | .arrayIncludes pending :: rest =>
+    referenceContinue { state with pending := rest } .arrayIncludes (ArrayIncludes.resume pending reply)
   | .forward :: rest => (forwarded, { state with pending := rest })
   | [] => (forwarded, state)
 
@@ -98,6 +103,10 @@ private def referenceTalk (message : Told) (state : ReferenceState) : Request ×
     | .typedArrayCopy :: rest, some (request, memory) =>
       referenceTypedArray { state with pending := rest } request memory
     | _, _ => (.unknown "unexpected typed-array snapshot", state)
+  | .host "Array.prototype.includes" receiver args false =>
+    match ArrayIncludes.start receiver args with
+    | some next => referenceContinue state .arrayIncludes next
+    | none => (.unknown "Array.includes requires one search argument", state)
   | .host Function.prototypeApplyHandle target args false =>
     referenceContinue state .apply (ApplyArrayLike.start referenceCallable target
       (args.headD (.prim .undef)) (args[1]?.getD (.prim .undef)))

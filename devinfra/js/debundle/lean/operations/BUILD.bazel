@@ -1251,6 +1251,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_callbacks",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_includes",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_apply",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_native_calls",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_object_assign",
