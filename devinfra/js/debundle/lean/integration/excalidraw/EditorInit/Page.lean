@@ -19,6 +19,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Includes
 public import EsmSplit.CoreJS.Runtime.Web.DOM
 public import EsmSplit.CoreJS.Runtime.Web.MessageChannels
 public import EsmSplit.CoreJS.Runtime.Web.MutationObserver
+public import EsmSplit.CoreJS.Runtime.ECMAScript.NativeCalls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.OwnEnumeration
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Promise.Setup
@@ -354,8 +355,6 @@ def domFeatures : DOM.Features := {
         [Object.assignHandle, "%String.fromCharCode%"].contains name ||
           (BoundFunctions.identities s.boundFunctions).contains name
       continueWith .apply s (ApplyArrayLike.start hostCallable target thisArg arrayLike)
-    | .host Function.prototypeCallHandle fn (thisArg :: args) false =>
-      (.call fn thisArg args, {s with pending := .forward :: s.pending})
     | .host "Object.prototype.hasOwnProperty" self [(.prim (.str k))] false =>
       match k.toString? with
       | some key => (.stringKeys self, {s with pending := .hasOwn key :: s.pending})
@@ -392,12 +391,8 @@ def domFeatures : DOM.Features := {
       else if let some next := ArraySlice.start fn self args then continueWith .arraySlice s next
       else if let some next := ArraySequence.start fn self args then continueWith .arraySequence s next
       else if let some next := ArrayFlat.start fn self args then continueWith .arrayFlat s next else
-      match ([("%Object.create%", Prim.create),
-              ("%Object.defineProperty%", Prim.defineProperty),
-              ("%Object.getOwnPropertyDescriptor%", Prim.getOwnPropertyDescriptor),
-              ("%Object.getPrototypeOf%", Prim.getPrototypeOf),
-              (Object.setPrototypeOfHandle, Prim.setPrototypeOf)] : List _).lookup fn with
-      | some op => (.prim op args, {s with pending := .forward :: s.pending})
+      match NativeCalls.request? fn self args with
+      | some request => (request, {s with pending := .forward :: s.pending})
       | none => (.unknown s!"unimplemented host function {fn}", s)
     | .value v =>
       match s.pending with

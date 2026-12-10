@@ -90,11 +90,18 @@ test("a host binding other than an intrinsic is declined", () => {
   assert.equal(verdict.guarantees[0].coverage, "after-stop");
 });
 
-test("the reference world runs the modeled prototype lookup", () => {
+test("the reference world runs the shared Object calls", () => {
   const files = {
     "entry.mjs": `const marker = 1;
       if (Object.getPrototypeOf({}) !== Object.prototype) throw 0;
       if (Object.getPrototypeOf([]) !== Array.prototype) throw 1;
+      const prototype = {};
+      const record = Object.create(prototype);
+      if (Object.getPrototypeOf(record) !== prototype) throw 2;
+      Object.setPrototypeOf(record, null);
+      if (Object.getPrototypeOf(record) !== null) throw 3;
+      Object.defineProperty(record, "key", { value: 42 });
+      if (Object.getOwnPropertyDescriptor(record, "key").value !== 42) throw 4;
       export { marker };`,
   };
   const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
