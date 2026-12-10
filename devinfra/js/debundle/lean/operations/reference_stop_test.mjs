@@ -75,6 +75,29 @@ test("the reference world forwards Function.prototype.call", () => {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("the reference world runs apply with nested host calls and typed arrays", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      function identity(value) { return value; }
+      const args = {
+        get length() { return Object.getPrototypeOf({}) === Object.prototype ? 1 : 0; },
+        get 0() { return identity.apply(null, [42]); },
+      };
+      if (identity.apply(null, args) !== 42) throw 0;
+      const bytes = new Uint8Array(1);
+      bytes[0] = 65;
+      if (String.fromCharCode.apply(null, bytes) !== "A") throw 1;
+      let caught = false;
+      try { identity.apply(null, { get length() { throw 2; } }); }
+      catch (error) { caught = error === 2; }
+      if (!caught || identity.apply(null, [99]) !== 99) throw 3;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("a host binding other than an intrinsic is declined", () => {
   const verdict = split(
     {

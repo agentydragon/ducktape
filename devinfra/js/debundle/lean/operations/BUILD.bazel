@@ -1250,7 +1250,9 @@ lean_library(
     deps = [
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_link_world",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_apply",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_native_calls",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_primitive_calls",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_typed_arrays",
     ],
 )
