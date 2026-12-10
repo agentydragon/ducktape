@@ -77,6 +77,26 @@ func TestChangesOutsideTheSetLeaveTheFrameUnchanged(t *testing.T) {
 	}
 }
 
+func TestDeltaCarriesOnlyChangedFieldsAndMarksClears(t *testing.T) {
+	fields := fieldsFor(t, "last_event_at", "attached.spec.model", "idle_since")
+	before := fields.apply(summary(9, 7, 7, time.Unix(100, 0), "model-a"))
+	before.IdleSince = timestamppb.New(time.Unix(90, 0))
+	after := fields.apply(summary(10, 8, 8, time.Unix(101, 0), "model-a"))
+	update := fields.delta(before, after)
+	want := &historypb.SessionSummaryUpdate{
+		Summary:       &historypb.SessionSummary{SessionId: after.SessionId, LastEventAt: after.LastEventAt},
+		ChangedFields: []string{"last_event_at", "idle_since"},
+	}
+	if !proto.Equal(update, want) {
+		t.Fatalf("got %v, want %v", update, want)
+	}
+	changedModel := fields.apply(summary(10, 8, 8, time.Unix(101, 0), "model-b"))
+	update = fields.delta(after, changedModel)
+	if len(update.ChangedFields) != 1 || update.ChangedFields[0] != "attached" || update.Summary.GetAttached().GetSpec().GetModel() != "model-b" {
+		t.Fatalf("nested change: %v", update)
+	}
+}
+
 func TestASetThatNamesNoSummaryFieldIsRefused(t *testing.T) {
 	sets := map[string]*fieldmaskpb.FieldMask{
 		"absent":                   nil,

@@ -430,8 +430,11 @@ A reconnect starts with a new snapshot and fresh authorization.
 The request's `field_mask` names the `SessionSummary` fields the reader wants (proto field paths such as
 `last_event_at` or `attached.spec.model`). The service compares and sends rows reduced to those fields
 plus `session_id`, so a change to any other field, such as the cursors that advance with every committed
-event, sends nothing. A frame carries the current value of every requested field and the reader replaces
-those fields. An empty set, unknown paths, and paths through a repeated field are `INVALID_ARGUMENT`.
+event, sends nothing. By default, an update carries every requested field. With `field_updates` enabled,
+changes to existing rows instead carry a summary and a list of changed top-level fields. Replace each
+named field, clearing it if absent in the summary; nested selections are grouped under their top-level
+field. New rows still arrive as full summaries. Older servers can send full summaries even with the
+option set. An empty set, unknown paths, and paths through a repeated field are `INVALID_ARGUMENT`.
 
 `WatchSessionSummaries` tells a reader when to re-read: each fold commit NOTIFYs the history
 database, and every replica forwards that to its watchers as a payload-free `changed`. A stream opens

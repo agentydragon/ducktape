@@ -161,7 +161,11 @@ func (s *Service) sendSelectedSummaries(
 	}
 	for id, row := range next {
 		if !proto.Equal(row, previous[id]) {
-			if err := s.send(ctx, stream, &historypb.WatchSessionSummariesResponse{Observation: &historypb.WatchSessionSummariesResponse_Summary{Summary: row}}); err != nil {
+			response := &historypb.WatchSessionSummariesResponse{Observation: &historypb.WatchSessionSummariesResponse_Summary{Summary: row}}
+			if request.GetFieldUpdates() && previous[id] != nil {
+				response.Observation = &historypb.WatchSessionSummariesResponse_SummaryUpdate{SummaryUpdate: fields.delta(previous[id], row)}
+			}
+			if err := s.send(ctx, stream, response); err != nil {
 				return nil, err
 			}
 		}

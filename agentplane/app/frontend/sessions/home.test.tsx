@@ -25,11 +25,13 @@ vi.mock("./client", async (importOriginal) => ({
 }));
 
 let container: HTMLDivElement;
+let summaryWatch: ServedWatch | undefined;
 afterEach(async () => {
   await cleanupMounted();
   vi.useRealTimers();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+  summaryWatch = undefined;
 });
 
 const SANDBOX = readySandbox("test-sandbox", "00000000-0000-4000-8000-000000000001");
@@ -96,6 +98,7 @@ async function render(): Promise<string[]> {
       } else if (pathname === "/upstream/app/v1/threads:watch") {
         watch.send({ changed: {}, updatesConnected: true });
       } else {
+        summaryWatch = watch;
         const ids = watch.url.searchParams.getAll("selected.session_ids");
         watch.send({
           snapshot: {
@@ -159,6 +162,27 @@ it("adds each Thread's harness, model and last activity to its row, which the si
   expect(alpha?.querySelector("time")?.dateTime).toBe("2026-01-01T11:58:00.000Z");
   expect(row(home(), "Beta thread").querySelector(".agentplane-thread-list-row-detail time")).toBeNull();
   expect(sidebar().querySelector(".agentplane-thread-list-row-detail")).toBeNull();
+});
+
+it("merges changed summary fields and clears absent values", async () => {
+  await render();
+  expect(summaryWatch?.url.searchParams.get("selected.field_updates")).toBe("true");
+  await act(async () => {
+    summaryWatch?.send({
+      summaryUpdate: {
+        summary: { sessionId: "t-1", lastEventAt: "2026-01-01T12:00:00Z" },
+        changedFields: ["last_event_at"],
+      },
+    });
+  });
+  const detail = row(home(), "Alpha thread").querySelector(".agentplane-thread-list-row-detail");
+  expect(detail?.textContent).toContain("test-model");
+  expect(detail?.querySelector("time")?.dateTime).toBe("2026-01-01T12:00:00.000Z");
+  await act(async () => {
+    summaryWatch?.send({ summaryUpdate: { summary: { sessionId: "t-1" }, changedFields: ["last_event_at"] } });
+  });
+  expect(row(home(), "Alpha thread").querySelector(".agentplane-thread-list-row-detail time")).toBeNull();
+  expect(row(home(), "Alpha thread").textContent).toContain("test-model");
 });
 
 it("shares one search with the sidebar while reusing the generated update watches", async () => {
