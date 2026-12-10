@@ -152,6 +152,7 @@ _OPERATIONS_HOST_PROMISES = [
     "window-property-undefined:EXCALIDRAW_EXPORT_SOURCE",
     "typeof-undefined:global",
     "typeof-undefined:define",
+    "typeof-undefined:__REACT_DEVTOOLS_GLOBAL_HOOK__",
 ]
 
 _OPERATIONS_MODULES = glob(["spec/modules/**/*.yaml"])
