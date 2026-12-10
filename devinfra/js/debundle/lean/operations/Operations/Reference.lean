@@ -115,6 +115,8 @@ private def referenceTalk (message : Told) (state : ReferenceState) : Request ×
   | .host Function.prototypeApplyHandle target args false =>
     referenceContinue state .apply (ApplyArrayLike.start referenceCallable target
       (args.headD (.prim .undef)) (args[1]?.getD (.prim .undef)))
+  | .host "encodeURIComponent" _ [.prim (.str text)] false =>
+    (NativePrimitiveCalls.encodeComponent text, state)
   | .host "String.prototype.toLocaleUpperCase" (.prim (.str text)) [] false =>
     match NativePrimitiveCalls.asciiLocaleUpperCase text with
     | some upper => (.done (.prim (.str upper)), state)
