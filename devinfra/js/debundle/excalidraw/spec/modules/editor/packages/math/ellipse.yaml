@@ -26,3 +26,9 @@ source_matches:
       }
     bindings:
       - ellipseLineIntersectionPoints
+
+# Leave this module pending while the editor initializes the Fonts fields.
+imports:
+  - chunk: editor
+  - module: packages/math/vector
+  - module: packages/math/point
