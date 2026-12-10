@@ -21,6 +21,8 @@ const entry = `
     if (!("clipboard" in navigator)) throw 9;
     if (devicePixelRatio !== 2 || window.devicePixelRatio !== devicePixelRatio) throw 12;
   }
+  if (!("top" in self) || top !== window.top) throw 11;
+  if ((self === top) !== (navigator.userAgent === "Agent A")) throw 12;
   export { marker };
 `;
 
@@ -30,7 +32,7 @@ const first = {
   origin: "https://a.example",
   devicePixelRatio: 1.25,
   navigator: { userAgent: "Agent A", platform: "Platform A" },
-  features: { workerType: "undefined", clipboard: false },
+  features: { workerType: "undefined", clipboard: false, topLevel: true },
 };
 const second = {
   version: 1,
@@ -38,7 +40,7 @@ const second = {
   origin: "https://b.example",
   devicePixelRatio: 2,
   navigator: { userAgent: "Agent B", platform: "Platform B" },
-  features: { workerType: "function", clipboard: true },
+  features: { workerType: "function", clipboard: true, topLevel: false },
 };
 
 function split(deployment, flags = []) {
@@ -104,6 +106,7 @@ test("invalid and unknown deployment fields are refused before publication", () 
     [{ ...first, navigator: { platform: 42 } }, /navigator\.platform/],
     [{ ...first, features: { workerType: "missing" } }, /features\.workerType/],
     [{ ...first, features: { clipboard: null } }, /features\.clipboard/],
+    [{ ...first, features: { topLevel: "true" } }, /features\.topLevel/],
     [{ ...first, now: [123] }, /deployment\.now/],
   ]) {
     const { status, verdict, out } = split(deployment);
