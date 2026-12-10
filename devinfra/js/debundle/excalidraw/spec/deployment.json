@@ -1,7 +1,19 @@
 {
   "version": 1,
   "profile": "window",
+  "origin": "https://example.invalid",
+  "devicePixelRatio": 1.25,
+  "navigator": {
+    "platform": "Linux x86_64",
+    "userAgent": "Mozilla/5.0"
+  },
   "features": {
-    "workerType": "function"
+    "workerType": "function",
+    "topLevel": true,
+    "windowPresence": {
+      "netscape": false,
+      "ResizeObserver": true,
+      "showOpenFilePicker": true
+    }
   }
 }
