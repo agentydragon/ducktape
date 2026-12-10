@@ -42,6 +42,7 @@ private def observations (origin : String) (deployment : Deployment) (s : State 
     ("removals", Lean.toJson s.world.state.events.removals),
     ("listenerArguments", Lean.toJson s.world.state.events.arguments),
     ("nowConsumed", Lean.toJson s.world.state.nowConsumed),
+    ("performanceNowConsumed", Lean.toJson s.world.state.performanceNowConsumed),
     ("randomConsumed", Lean.toJson s.world.state.randomConsumed),
     ("arraySortsConsumed", Lean.toJson s.world.state.arraySortsConsumed),
     ("messageChannels", Json.mkObj [
@@ -77,6 +78,8 @@ private def traceGraph (origin : String) (deployment : Deployment) (state : Grap
           ("reason", Json.str "MutationObserver delivery outside startup certification")]
       else if s.world.state.nowConsumed != deployment.now.size then
         incomplete s [("end", Json.str "unknown"), ("reason", Json.str "unused Date.now deployment inputs")]
+      else if s.world.state.performanceNowConsumed != (deployment.performance.map (·.now.size)).getD 0 then
+        incomplete s [("end", Json.str "unknown"), ("reason", Json.str "unused performance.now deployment inputs")]
       else if s.world.state.arraySortsConsumed != deployment.arraySorts.size then
         incomplete s [("end", Json.str "unknown"), ("reason", Json.str "unused Array.sort deployment inputs")]
       else if s.world.state.randomConsumed == deployment.random.size then do

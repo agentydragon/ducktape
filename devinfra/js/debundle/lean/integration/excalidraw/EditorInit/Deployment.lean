@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Runtime.Web.Window.Environment
+public import EsmSplit.CoreJS.Runtime.Web.Window.Performance
 public import Lean.Data.Json
 
 public section
@@ -28,6 +29,7 @@ def editorWindow : WindowEnvironment :=
 structure Deployment where
   random : Array RandomDraw := #[]
   now : Array Nat := #[]
+  performance : Option CoreJS.WindowPerformance.Samples := none
   window : WindowEnvironment := editorWindow
   arraySorts : Array ArraySortObservation := #[]
 
@@ -71,6 +73,14 @@ def Deployment.parse (input : String) : Except String Deployment := do
       unless times.all (· ≤ 8640000000000000) do throw "Date.now outside the supported ECMAScript date range"
       pure times
     | .error _ => pure #[]
+  let performance ← match json.getObjVal? "performance" with
+    | .ok value => do
+      let data : CoreJS.WindowPerformance.Samples ← Lean.fromJson? value
+      unless (data.now.push data.timeOrigin |>.push data.navigationStart).all
+          (fun n => !n.isNaN && !n.isInf && n >= 0) do
+        throw "invalid performance timestamp"
+      pure (some data)
+    | .error _ => pure none
   let clipboard ← match json.getObjVal? "clipboard" with
     | .ok value =>
       pure (some {
@@ -90,7 +100,7 @@ def Deployment.parse (input : String) : Except String Deployment := do
   let arraySorts ← match json.getObjVal? "arraySorts" with
     | .ok value => Lean.fromJson? value
     | .error _ => pure #[]
-  return { random, now, arraySorts, window := { editorWindow with clipboard, workerType, navigator := { platform := some platform, userAgent := some userAgent } } }
+  return { random, now, performance, arraySorts, window := { editorWindow with clipboard, workerType, navigator := { platform := some platform, userAgent := some userAgent } } }
 
 end EditorInit
 

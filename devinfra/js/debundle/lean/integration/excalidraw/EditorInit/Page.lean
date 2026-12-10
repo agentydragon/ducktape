@@ -18,6 +18,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Includes
 public import EsmSplit.CoreJS.Runtime.Web.DOM
 public import EsmSplit.CoreJS.Runtime.Web.MessageChannels
 public import EsmSplit.CoreJS.Runtime.Web.MutationObserver
+public import EsmSplit.CoreJS.Runtime.Web.Window.Performance
 public import EsmSplit.CoreJS.Runtime.ECMAScript.NativeCalls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.OwnEnumeration
@@ -88,6 +89,7 @@ structure PageState where
   microtasks : Array Nat := #[]
   randomConsumed : Nat := 0
   nowConsumed : Nat := 0
+  performanceNowConsumed : Nat := 0
   arraySortsConsumed : Nat := 0
   imports : Array String := #[]
   /-- The supported Function.prototype.bind instances retain their original call target and arguments. -/
@@ -190,6 +192,7 @@ def domFeatures : DOM.Features := {
   hostRef := fun r s =>
     ((embeddingRead r).map (·, s)).orElse fun _ => do
       if let .property owner key := r then
+        if let some value := WindowPerformance.ref deployment.performance owner key then return (value, s)
         if let some value := s.mutationObservers.ref owner key then return (value, s)
         if let some value := s.finalizationRegistries.ref owner key then return (value, s)
         if let some value := TypedArrays.read s.memory owner key then return (value, s)
@@ -216,11 +219,13 @@ def domFeatures : DOM.Features := {
       | "window", "EXCALIDRAW_ASSET_PATH" => some "/"
       | Object.setPrototypeOfHandle, "name" => some "setPrototypeOf"
       | _, _ => none
-    ((text.map fun value => WVal.prim (.str value)).orElse fun _ =>
-      (DOM.readValue s.dom owner key).orElse fun _ =>
-      (BoundFunctions.read s.boundFunctions owner key).orElse fun _ =>
-      ((MessageChannels.getHandler s.channels owner key).orElse fun _ => ReactRoot.getExpando deployment s.reactRoot owner key).orElse
-        fun _ => HostErrors.read s.errorMessages owner key).map (·, s)
+    let value : Option WVal :=
+      ((text.map fun value => WVal.prim (.str value)).orElse fun _ =>
+        (DOM.readValue s.dom owner key).orElse fun _ =>
+        (BoundFunctions.read s.boundFunctions owner key).orElse fun _ =>
+        ((MessageChannels.getHandler s.channels owner key).orElse fun _ => ReactRoot.getExpando deployment s.reactRoot owner key).orElse
+          fun _ => HostErrors.read s.errorMessages owner key)
+    ((WindowPerformance.read deployment.performance owner key).orElse fun _ => value).map (·, s)
   globalTypeof := fun n s =>
     let type :=
       if ["define", "exports", "module", "global",
@@ -228,7 +233,7 @@ def domFeatures : DOM.Features := {
       else DOM.globalTypeof domFeatures n
     type.map fun t => (.ret (.str t), s)
   hostObject := fun name =>
-    if HostPremises.mapIteratorFunctions.contains name || name == IntrinsicName.arrayPrototypeSlice || HostPremises.windowFeatureFunctions.contains name || BoundFunctions.isIdentity name || PromiseSetup.isResolver name || ["window", "document", "root", "location", "navigator", "performance", "%Math.clz32%", IntrinsicName.object, Object.assignHandle,
+    if HostPremises.mapIteratorFunctions.contains name || name == IntrinsicName.arrayPrototypeSlice || HostPremises.windowFeatureFunctions.contains name || BoundFunctions.isIdentity name || PromiseSetup.isResolver name || ["window", "document", "root", "location", "navigator", "performance", "performance.timing", "Performance.prototype.now", "%Math.clz32%", IntrinsicName.object, Object.assignHandle,
         CoreJS.Promise.identity, "AbortController", "requestAnimationFrame", Array.prototypeAtHandle].contains name ||
         name == Object.setPrototypeOfHandle || (CollectionKind.ofHostHandle? name).isSome then
       some { identity := name }
@@ -291,6 +296,13 @@ def domFeatures : DOM.Features := {
       match objectIs (args.getD 0 (.prim .undef)) (args.getD 1 (.prim .undef)) with
       | some b => (.done (.prim (.bool b)), s)
       | none => (.unknown "Object.is requires known JavaScript identities", s)
+    | .host "Performance.prototype.now" (.host "performance") _ false =>
+      match WindowPerformance.now deployment.performance s.performanceNowConsumed with
+      | none => (.unknown "performance.now exhausted the deployment input", s)
+      | some ms =>
+        (.done (.prim (.num ms)), {s with
+          performanceNowConsumed := s.performanceNowConsumed + 1
+          calls := s.calls.push "performance.now"})
     | .host "Date.now" _ [] false =>
       match deployment.now[s.nowConsumed]? with
       | none => (.unknown "Date.now exhausted the deployment input", s)
