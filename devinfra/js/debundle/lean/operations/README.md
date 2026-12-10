@@ -55,6 +55,11 @@ Only `version` and `profile` are required. `origin` supplies the string read fro
 
 `features.topLevel` supplies the presence and identity of `top`. Use `true` when `top` is the current Window and `false` when it is a distinct Window.
 
+Use `features.windowPresence` for additional Window property presence checks,
+for example `{"netscape": false, "ResizeObserver": true}`. These booleans answer
+the `in` operator and property reads still use the underlying model. Unknown
+properties that were omitted stay unanswered.
+
 The verdict records the file's settings under `deployment` and identifies this world under `reference.world` and, on certified startup, `certificateStartup.world`. These settings supply the startup witness. Explicit [host promises](#host-promises) govern the scope of the equivalence proof and appear under `hostPromises`.
 
 ## Checked state transitions

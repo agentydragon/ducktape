@@ -43,13 +43,13 @@ const second = {
   features: { workerType: "function", clipboard: true, topLevel: false },
 };
 
-function split(deployment, flags = []) {
+function split(deployment, flags = [], sourceText = entry) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "window-deployment-"));
   const source = path.join(root, "entry.mjs");
   const ops = path.join(root, "operations.json");
   const config = path.join(root, "deployment.json");
   const out = path.join(root, "out");
-  writeFileSync(source, entry);
+  writeFileSync(source, sourceText);
   writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "marker.mjs", units: [0] }]));
   writeFileSync(config, JSON.stringify(deployment));
   const run = spawnSync(process.env.OPERATIONS, [...flags, "--deployment", config, source, ops, out], {
@@ -107,11 +107,38 @@ test("invalid and unknown deployment fields are refused before publication", () 
     [{ ...first, features: { workerType: "missing" } }, /features\.workerType/],
     [{ ...first, features: { clipboard: null } }, /features\.clipboard/],
     [{ ...first, features: { topLevel: "true" } }, /features\.topLevel/],
+    [{ ...first, features: { topLevel: true, windowPresence: { top: false } } }, /features\.windowPresence\.top/],
     [{ ...first, now: [123] }, /deployment\.now/],
   ]) {
     const { status, verdict, out } = split(deployment);
     assert.equal(status, 1);
     assert.match(verdict.reason, field);
     assert.equal(existsSync(out), false);
+  }
+});
+
+test("Window presence observations distinguish absent, present and omitted properties", () => {
+  const input = `
+    const marker = 1;
+    if ("netscape" in window || !("ResizeObserver" in self)) throw 1;
+    export { marker };
+  `;
+  const features = { windowPresence: { netscape: false, ResizeObserver: true } };
+  const configured = split({ version: 1, profile: "window", features }, [], input);
+  assert.equal(configured.status, 0, JSON.stringify(configured.verdict));
+  assert.equal(configured.verdict.certificateStartup.candidateCertifiedNormal, true);
+  const omitted = split({ version: 1, profile: "window", features: {} }, [], input);
+  assert.equal(omitted.status, 1);
+  assert.match(omitted.verdict.reference.reason, /netscape/);
+});
+
+test("invalid Window presence and contradictions with the profile are refused", () => {
+  for (const [windowPresence, reason] of [
+    [{ ResizeObserver: "true" }, /features\.windowPresence: ResizeObserver/],
+    [{ navigator: false }, /navigator: present in the Window profile/],
+  ]) {
+    const result = split({ version: 1, profile: "window", features: { windowPresence } });
+    assert.equal(result.status, 1);
+    assert.match(result.verdict.reason, reason);
   }
 });
