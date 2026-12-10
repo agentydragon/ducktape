@@ -1501,6 +1501,13 @@ filters, orders, or enforces: intent kind, provider result status, failure class
 suppression, and retry deadlines are concrete candidates. Keep opaque arguments, output, and
 evidence in lossless payload columns.
 
+**History attachment follow-up, 2026-12-10.** Consider storing
+`thread_history_summary.attached` as binary `session.Attached` protobuf in `bytea`. The History
+projector and summary reader read the whole snapshot; neither uses SQL to query its members.
+Add typed columns only for fields with a concrete SQL query or constraint. Preserve SQL `NULL`
+for an absent snapshot and the public summary API. If changing storage, use a reader-first
+rollout that can still read retained ProtoJSON rows.
+
 Audit Agentplane persistence of agent-, tool- and provider-controlled JSON, including other `jsonb`
 and text boundaries, and choose representations that preserve supported values rather than silently
 dropping or replacing bytes. Preserve any required querying and recovery semantics. **Exit:** affected
