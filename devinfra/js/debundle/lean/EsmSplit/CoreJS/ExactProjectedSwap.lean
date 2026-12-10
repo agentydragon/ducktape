@@ -497,9 +497,10 @@ private def literalOrRecordUnit (u : LinkedUnit) : Bool :=
   | .decl _ _ e => e.isLiteral
   | _ => false
 
+/-- An initialized alias can cross a local initializer whose region cannot write the alias source. -/
 private def checkAliasSwap (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
     Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) := do
-  guard (literalOrRecordUnit b)
+  guard (literalOrRecordUnit b || closureUnit b)
   let alias ← alias? ready a
   if valid : a.id ≠ b.id ∧ alias.source.region ≠ b.id + 1 ∧ localPivotOk b = true then
     let ⟨other⟩ ← uniform? ready b

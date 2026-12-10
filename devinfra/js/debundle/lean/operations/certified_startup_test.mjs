@@ -77,6 +77,41 @@ test("a record can cross an alias of an initialized binding in another region", 
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("an initialized alias can move ahead of the closure that captures it", () => {
+  const source = `
+    var implementation = { family: "Virgil" };
+    var readFamily = () => family.family;
+    var family = implementation;
+    export const result = readFamily();
+  `;
+  const verdict = run(source, { units: [0, 2], status: 0 });
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("a closure can move ahead of an initialized alias from another region", () => {
+  const source = `
+    var implementation = { family: "Virgil" };
+    var family = implementation;
+    var readSize = () => 7;
+    export const result = [family.family, readSize()];
+  `;
+  const verdict = run(source, { units: [0, 2], status: 0 });
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("an alias cannot cross the closure initializer that supplies its value", () => {
+  const source = `
+    var alias = implementation;
+    var implementation = () => 7;
+    export const result = typeof alias;
+  `;
+  const verdict = run(source, { units: [1], status: 1 });
+  assert.equal(verdict.status, "rejected");
+  assert.notEqual(verdict.guarantee, "all-outcomes");
+});
+
 test("an alias cannot move past the initializer for its own input", () => {
   const source = `
     var snapshot = codes;
