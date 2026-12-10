@@ -151,7 +151,7 @@ func TestAttributionConfig(t *testing.T) {
 	}
 }
 
-func TestLoadConfigRejectsInvalidModelBudgetsAndUnknownKeys(t *testing.T) {
+func TestLoadConfigRejectsInvalidModelBudgetsAndUnknownAuthKeys(t *testing.T) {
 	for _, value := range []string{`"not-a-budget"`, "null", "0", "-1"} {
 		t.Run(value, func(t *testing.T) {
 			settings := strings.Replace(validSettings, "total_context_budget_tokens: 8192", "total_context_budget_tokens: "+value, 1)
@@ -161,7 +161,6 @@ func TestLoadConfigRejectsInvalidModelBudgetsAndUnknownKeys(t *testing.T) {
 		})
 	}
 	for name, settings := range map[string]string{
-		"top level":       validSettings + "unknown_setting: secret-value\n",
 		"nested listener": strings.Replace(validSettings, "auth: [{mode: spiffe, ca_file: /tls/ca}]", "auth: [{mode: spiffe, ca_file: /tls/ca, ignored: secret-value}]", 1),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -210,7 +209,7 @@ func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheIngress(t *testing.T) {
 		{"another server", block("policy-controller:8443", ingress, peertls.ActionsURI), false},
 		{"missing", "", false},
 		{"no client SVID", "policy_service:\n  target: policy-controller:8443\n  tls:\n    ca_file: /tls/ca\n    server_uri: " + policy + "\n", false},
-		{"unknown key", block("policy-controller:8443", ingress, policy) + "  surprise: true\n", false},
+		{"future key", block("policy-controller:8443", ingress, policy) + "  surprise: true\n", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, err := loadSettings(t, settingsWithoutPolicyService+tc.settings)
@@ -221,5 +220,11 @@ func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheIngress(t *testing.T) {
 				t.Fatal("loadConfig accepted an incomplete policy_service")
 			}
 		})
+	}
+}
+
+func TestSettingsIgnoreAdditions(t *testing.T) {
+	if _, err := loadSettings(t, validSettings+"future_setting: {mode: future}\n"); err != nil {
+		t.Fatal(err)
 	}
 }

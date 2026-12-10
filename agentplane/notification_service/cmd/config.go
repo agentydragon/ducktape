@@ -130,7 +130,7 @@ func loadConfig() (config, error) {
 		return config{}, errors.New("Notification Service settings file path is required")
 	}
 	c := defaultConfig()
-	raw, err := configfile.DecodeMapstructureFile(path, &c, configfile.MapstructureOptions{})
+	raw, err := configfile.DecodeMapstructureFile(path, &c, configfile.MapstructureOptions{IgnoreUnknownFields: true, ForbiddenPaths: []string{"database_url", "github.private_key", "github.webhook_secret", "runner_gateway"}})
 	if err != nil {
 		return config{}, configfile.RedactMapstructureError("Notification Service", err)
 	}

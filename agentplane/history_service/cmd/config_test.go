@@ -182,7 +182,6 @@ func TestMigrationTimeoutIsReadFromTheSettingsFile(t *testing.T) {
 
 func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 	for name, file := range map[string]string{
-		"unknown key":                      requiredFile + "bogus: 1\n",
 		"retired kubeconfig":               requiredFile + "kubeconfig: /run/legacy/kubeconfig\n",
 		"retired reader selector":          requiredFile + "resolve_workloads_via_policy_service: false\n",
 		"runtime secret in file":           requiredFile + "database_url: postgres://file.invalid/history\n",
@@ -256,5 +255,11 @@ func TestEventBlockProfileFromYAML(t *testing.T) {
 	c.Ingress.EventBlockTargetBytesByKind["TYPO"] = 100
 	if _, err := c.Ingress.packers(); err == nil {
 		t.Fatal("accepted unknown event kind")
+	}
+}
+
+func TestSettingsIgnoreAdditions(t *testing.T) {
+	if _, err := loadTestConfig(t, requiredFile+"future_setting: {mode: future}\n"); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -293,7 +293,6 @@ mcp_servers:
 
 func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 	for name, file := range map[string]string{
-		"unknown key":                    requiredFile + "test_unknown_setting: never-print-this\n",
 		"unknown listener key":           strings.Replace(requiredFile, "  listen_address: \"0.0.0.0:8080\"", "  unknown: never-print-this", 1),
 		"missing listener":               strings.Replace(requiredFile, requiredRPC, "", 1),
 		"no policy namespace":            strings.Replace(requiredFile, "policy_namespace: test-agentplane\n", "", 1),
@@ -326,14 +325,6 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
     server_id: test_server
     server_url: https://never-print-this.example/mcp
     redirect_uri: https://test-app.example/mcp-linkage/callback
-`,
-		"unknown MCP server field": requiredFile + `mcp_servers:
-  test_server:
-    server_id: test_server
-    server_url: https://test-mcp.example/mcp
-    client_id: test-client
-    redirect_uri: https://test-app.example/mcp-linkage/callback
-    client_secret: never-print-this
 `,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -739,5 +730,11 @@ func TestPolicyServiceMustBeACompleteMutualTLSCallerAsActions(t *testing.T) {
 				t.Fatal("loadConfig accepted an incomplete policy_service")
 			}
 		})
+	}
+}
+
+func TestSettingsIgnoreAdditions(t *testing.T) {
+	if _, err := loadTestConfig(t, requiredFile+"future_setting: {mode: future}\n"); err != nil {
+		t.Fatal(err)
 	}
 }

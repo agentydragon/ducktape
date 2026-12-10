@@ -186,7 +186,6 @@ func TestSettingsAreRefusedWithoutEchoingRuntimeSecretValues(t *testing.T) {
 		requiredFile + "mailbox_notice_quiet_seconds: -1\n",
 		requiredFile + "mailbox_notice_max_wait_seconds: 0\n",
 		requiredFile + "unacknowledged_mailbox_messages_per_sender: 0\n",
-		requiredFile + "unknown_setting: 1\n",
 		requiredFile + "dispatcher_database_url: postgres://file.invalid/dispatcher\n",
 		requiredFile + "delegation: {actor: agentplane/actions, identity_callers: true, caller_namespaces: [agentplane], methods: [x]}\n",
 		"dispatcher_callers: [not-an-account]\ngateway_callers: [agentplane/a]\n",
@@ -373,5 +372,12 @@ func TestPolicyServiceIsRequiredAndMustBeACompleteMutualTLSCallerAsSessions(t *t
 				t.Fatal("loadConfig accepted a missing or incomplete policy_service")
 			}
 		})
+	}
+}
+
+func TestSettingsIgnoreAdditions(t *testing.T) {
+	path := configtest.WriteSettings(t, requiredFile+"future_setting: {mode: future}\n")
+	if _, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path)); err != nil {
+		t.Fatal(err)
 	}
 }

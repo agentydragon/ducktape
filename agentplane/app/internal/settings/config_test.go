@@ -398,7 +398,6 @@ func TestLoadConfigRequiresOneStrictYAMLFile(t *testing.T) {
 	}{
 		{name: "zero header timeout", yaml: validSettingsYAML + "http_read_header_timeout_s: 0\n", want: "http_read_header_timeout_s"},
 		{name: "excessive status timeout", yaml: validSettingsYAML + "system_status_timeout_s: 61\n", want: "system_status_timeout_s"},
-		{name: "unknown key", yaml: validSettingsYAML + "unknown_setting: true\n", want: "unknown_setting"},
 		{name: "retired subjects", yaml: validSettingsYAML + "token_subjects: []\n", want: "token_subjects"},
 		{name: "retired audience", yaml: validSettingsYAML + "token_audience: agentplane\n", want: "token_audience"},
 		{name: "database secret in file", yaml: validSettingsYAML + "database_url: postgresql://app@postgres/agentplane\n", want: "database_url"},
@@ -557,5 +556,12 @@ func TestFrontendLinksRejectUnsafeEndpoints(t *testing.T) {
 				t.Fatalf("accepted unsafe frontend endpoint: %s", endpoint)
 			}
 		})
+	}
+}
+
+func TestSettingsIgnoreAdditions(t *testing.T) {
+	writeConfig(t, validSettingsYAML+"future_setting: {mode: future}\n")
+	if _, err := Load(); err != nil {
+		t.Fatal(err)
 	}
 }

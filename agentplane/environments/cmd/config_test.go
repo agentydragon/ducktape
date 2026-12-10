@@ -125,7 +125,6 @@ func TestLoadConfigRejectsInvalidSettingsFiles(t *testing.T) {
 			validSettings, "  mode: disabled\n", "  mode: enabled\n  request_timeout_s: 5\n", 1,
 		),
 		"unknown mode":       strings.Replace(validSettings, "  mode: disabled\n", "  mode: maybe\n", 1),
-		"unknown key":        validSettings + "unknown_setting: value\n",
 		"malformed YAML":     "namespace: [unclosed\n",
 		"multiple documents": validSettings + "---\n{}\n",
 		"empty metrics bind address": strings.Replace(
@@ -276,7 +275,6 @@ func TestEnvironmentServiceIsOptInAndStrict(t *testing.T) {
 	}
 	for name, invalid := range map[string]string{
 		"incomplete":            "environment_service: {}\n",
-		"unknown nested key":    environmentServiceSettings + "  unknown: true\n",
 		"unknown listener key":  strings.Replace(environmentServiceSettings, "    listen_address:", "    misspelled_address:", 1),
 		"wrong service role":    strings.Replace(environmentServiceSettings, "[spiffe://agentplane/app]", "[spiffe://agentplane/test-unknown]", 1),
 		"foreign method":        strings.Replace(environmentServiceSettings, "/agentplane.environments.v1.EnvironmentService/ResumeEnvironment", "/other.Service/Method", 1),
@@ -324,7 +322,6 @@ func TestEnvironmentRuntimeProxyIsOptionalAndStrict(t *testing.T) {
 	invalid := map[string]string{
 		"missing runner security": "  runtime_proxy:\n    readers: [spiffe://agentplane/app]\n",
 		"invalid security mode":   strings.Replace(environmentRuntimeProxySettings, "      mode: insecure", "      mode: unknown", 1),
-		"unknown nested key":      environmentRuntimeProxySettings + "    unknown: true\n",
 		"obsolete audience":       environmentRuntimeProxySettings + "    audience: obsolete\n",
 	}
 	for _, field := range []string{"readers", "session_callers", "controller_callers", "executor_callers"} {
@@ -355,7 +352,7 @@ func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheController(t *testing.T
 		{"another caller identity", environmentServiceSettings + policyServiceBlock("policy-controller:8443", peertls.AppURI, policy), false},
 		{"another server", environmentServiceSettings + policyServiceBlock("policy-controller:8443", controller, peertls.ActionsURI), false},
 		{"no client SVID", environmentServiceSettings + "policy_service:\n  target: policy-controller:8443\n  tls:\n    ca_file: /run/test/ca.crt\n    server_uri: " + policy + "\n", false},
-		{"unknown key", environmentServiceSettings + policyServiceBlock("policy-controller:8443", controller, policy) + "  unknown: true\n", false},
+		{"future key", environmentServiceSettings + policyServiceBlock("policy-controller:8443", controller, policy) + "  future: true\n", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(configFileEnv, settingsFile(t, settingsWithoutPolicyService+tc.settings+recordStoreSettings))
@@ -417,11 +414,10 @@ func TestRecordStoreTakesItsDatabaseURLAndConnectionLimit(t *testing.T) {
 	for name, settings := range map[string]struct {
 		content, url string
 	}{
-		"no block":                 {settingsWithoutRecordStore, url},
-		"block without the URL":    {settingsWithoutRecordStore + block, ""},
-		"no connections":           {settingsWithoutRecordStore + strings.Replace(block, ": 4\n", ": 0\n", 1), url},
-		"too many connections":     {settingsWithoutRecordStore + strings.Replace(block, ": 4\n", ": 101\n", 1), url},
-		"unknown record_store key": {settingsWithoutRecordStore + block + "  unknown_setting: 1\n", url},
+		"no block":              {settingsWithoutRecordStore, url},
+		"block without the URL": {settingsWithoutRecordStore + block, ""},
+		"no connections":        {settingsWithoutRecordStore + strings.Replace(block, ": 4\n", ": 0\n", 1), url},
+		"too many connections":  {settingsWithoutRecordStore + strings.Replace(block, ": 4\n", ": 101\n", 1), url},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(configFileEnv, settingsFile(t, settings.content))
@@ -430,5 +426,12 @@ func TestRecordStoreTakesItsDatabaseURLAndConnectionLimit(t *testing.T) {
 				t.Fatal("started with an inconsistent record_store")
 			}
 		})
+	}
+}
+
+func TestSettingsIgnoreAdditions(t *testing.T) {
+	t.Setenv(configFileEnv, settingsFile(t, validSettings+"future_setting: {mode: future}\n"))
+	if _, err := loadConfig(); err != nil {
+		t.Fatal(err)
 	}
 }
