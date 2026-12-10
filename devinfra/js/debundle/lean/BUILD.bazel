@@ -2596,6 +2596,17 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_runtime_web_dom",
+    srcs = ["EsmSplit/CoreJS/Runtime/Web/DOM.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_runtime",
+        ":corejs_runtime_web_detached_canvas_image",
+        ":corejs_runtime_web_text_nodes",
+    ],
+)
+
+lean_library(
     name = "corejs_runtime_web_detached_canvas_image",
     srcs = ["EsmSplit/CoreJS/Runtime/Web/DetachedCanvasImage.lean"],
     module_system = True,

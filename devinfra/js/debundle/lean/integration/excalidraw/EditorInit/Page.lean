@@ -3,7 +3,6 @@ module
 public import EditorInit.PageReads
 public import EditorInit.ReactRoot
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Bind
-public import EditorInit.Dom
 public import EditorInit.HostErrors
 public import EsmSplit.CoreJS.Runtime.Web.EventTarget
 public import EsmSplit.CoreJS.Runtime.ECMAScript.PrimitiveCalls
@@ -16,6 +15,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Flat
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Slice
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Sequence
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Includes
+public import EsmSplit.CoreJS.Runtime.Web.DOM
 public import EsmSplit.CoreJS.Runtime.Web.MessageChannels
 public import EsmSplit.CoreJS.Runtime.Web.MutationObserver
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign
@@ -86,7 +86,7 @@ structure PageState where
   /-- Ordered calls shared with the browser recorder at synchronous module return. -/
   calls : Array String := #[]
   events : PageEvents := {}
-  dom : Dom.State := {}
+  dom : DOM.State := {}
   reactRoot : ReactRoot.State := {}
   memory : TypedArrays.Memory := { littleEndian := true }
   channels : MessageChannels.State := {}
@@ -187,6 +187,16 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
   | _, _, _ =>
     ((primitiveCall fn self args).getD (.unknown s!"unimplemented host function {fn}"), s)
 
+/-- Window, Document and CSSOM members the pinned Chromium deployment observed. -/
+def domFeatures : DOM.Features := {
+  window := [("Element", .interfaceObject), ("AnimationEvent", .interfaceObject),
+    ("TransitionEvent", .interfaceObject), ("CompositionEvent", .presence true), ("TextEvent", .presence true),
+    ("netscape", .presence false), ("top", .presence true), ("showOpenFilePicker", .presence true),
+    ("ResizeObserver", .presence true)]
+  document := [("oninput", true), ("ontouchend", false), ("documentMode", false)]
+  inlineStyle := [("animation", true), ("WebkitAnimation", true), ("transition", true),
+    ("WebkitTransition", true), ("MozAnimation", false), ("MozTransition", false)]
+  nativeReplaceChildren := true }
 @[expose] def basePage (deployment : Deployment) : World where
   σ := PageState
   init := {}
@@ -198,13 +208,13 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
         if let some value := TypedArrays.read s.memory owner key then return (value, s)
         if let some value := MessageChannels.portRef s.channels owner key then
           return (value, {s with calls := s.calls.push key})
-      (Dom.read s.dom r).map (·, s)
+      (DOM.read domFeatures s.dom r).map (·, s)
   integerElement := fun backing index s => TypedArrays.element s.memory backing index
   hostSet := fun owner key value s =>
     match TypedArrays.write owner key value s.memory with
     | some (result, memory) => some (result, {s with memory})
     | none =>
-      ((Dom.write s.dom owner key value).map fun (result, dom) => (result, {s with dom})).orElse fun _ =>
+      ((DOM.write s.dom owner key value).map fun (result, dom) => (result, {s with dom})).orElse fun _ =>
         match MessageChannels.setPrimitive s.channels owner key value with
         | some assignment => some (tracePortAssignment s assignment)
         | none => (ReactRoot.setExpandoPrimitive deployment s.reactRoot owner key value).map fun (result, reactRoot) =>
@@ -220,7 +230,7 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       | Object.setPrototypeOfHandle, "name" => some "setPrototypeOf"
       | _, _ => none
     ((text.map fun value => WVal.prim (.str value)).orElse fun _ =>
-      (Dom.readValue s.dom owner key).orElse fun _ =>
+      (DOM.readValue s.dom owner key).orElse fun _ =>
       (BoundFunctions.read s.boundFunctions owner key).orElse fun _ =>
       ((MessageChannels.getHandler s.channels owner key).orElse fun _ => ReactRoot.getExpando deployment s.reactRoot owner key).orElse
         fun _ => HostErrors.read s.errorMessages owner key).map (·, s)
@@ -228,7 +238,7 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
     let type :=
       if ["require", "DO_NOT_EXPORT_CRC", "Buffer", "define", "exports", "module", "global",
           "setImmediate", "__REACT_DEVTOOLS_GLOBAL_HOOK__"].contains n then some "undefined"
-      else Dom.globalTypeof n
+      else DOM.globalTypeof domFeatures n
     type.map fun t => (.ret (.str t), s)
   hostObject := fun name =>
     if HostPremises.mapIteratorFunctions.contains name || name == IntrinsicName.arrayPrototypeSlice || HostPremises.windowFeatureFunctions.contains name || BoundFunctions.isIdentity name || PromiseSetup.isResolver name || ["window", "document", "root", "location", "navigator", "performance", "%Math.clz32%", IntrinsicName.object, Object.assignHandle,
@@ -237,17 +247,16 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       some { identity := name }
     else if MutationObserver.isObserverIdentity name || name == MutationObserver.observe then
       some { identity := name }
-    else ((MessageChannels.identity? name).orElse fun _ => Dom.hostObject name).orElse fun _ => HostErrors.identity? name
+    else ((MessageChannels.identity? name).orElse fun _ => DOM.hostObject domFeatures name).orElse fun _ => HostErrors.identity? name
   hostTypeof := fun n =>
       if BoundFunctions.isIdentity n || PromiseSetup.isResolver n || n.startsWith "callable proxy " || n == "Error.captureStackTrace" ||
           (errorRealmConstructor? n).isSome || HostPremises.mapIteratorFunctions.contains n || n == IntrinsicName.arrayPrototypeSlice then some "function"
       else if n == "root" || MutationObserver.isObserverIdentity n || n.startsWith "object proxy " ||
           ((MessageChannels.identity? n).isSome || (HostErrors.identity? n).isSome) then some "object"
-      else Dom.hostTypeof n
-  hostInObject := fun n => Dom.canObserveIn n
+      else DOM.hostTypeof domFeatures n
+  hostInObject := fun n => DOM.canObserveIn n
   hostIn := fun owner key s =>
-    if owner == "window" && ["top", "showOpenFilePicker", "ResizeObserver"].contains key then some (true, s)
-    else (Dom.inProperty s.dom owner key).map (·, s)
+    (DOM.inProperty domFeatures s.dom owner key).map (·, s)
   step := deploymentCall deployment
   talk := fun msg s =>
     if let some next := startPromise msg s then next else
@@ -257,13 +266,13 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       | .newIntegerView .. => (request, {s with pending := .forward :: s.pending})
       | _ => (request, s)
     else
-    if let some (request, dom) := Dom.talk msg s.dom then
+    if let some (request, dom) := DOM.talk msg s.dom then
       let calls := if dom.canvasImage.contexts.size != s.dom.canvasImage.contexts.size then
         s.calls.push "getContext" else s.calls
       (request, {s with dom, calls})
     else if let some (request, channels) := MessageChannels.talk msg s.channels then
       (request, {s with channels, calls := s.calls.push "MessageChannel"})
-    else if let some next := MutationObserver.start (fun name => name == "root" || Dom.isNode s.dom name) msg s.mutationObservers then
+    else if let some next := MutationObserver.start (fun name => name == "root" || DOM.isNode s.dom name) msg s.mutationObservers then
       mutationObserverStep s next
     else
     if let some next := RegExpMatch.start msg then continueWith .regexMatch s next

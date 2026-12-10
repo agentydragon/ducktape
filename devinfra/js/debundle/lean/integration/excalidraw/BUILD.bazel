@@ -23,24 +23,6 @@ executable_test(
 )
 
 lean_library(
-    name = "editor_init_dom",
-    srcs = ["EditorInit/Dom.lean"],
-    module_system = True,
-    deps = [
-        "//devinfra/js/debundle/lean:corejs_runtime",
-        "//devinfra/js/debundle/lean:corejs_runtime_web_detached_canvas_image",
-        "//devinfra/js/debundle/lean:corejs_runtime_web_text_nodes",
-    ],
-)
-
-executable_test(
-    name = "editor_init_dom_test",
-    src = "EditorInit/DomTest.lean",
-    module_system = True,
-    deps = [":editor_init_dom"],
-)
-
-lean_library(
     name = "editor_init_deployment",
     srcs = ["EditorInit/Deployment.lean"],
     module_system = True,
@@ -628,7 +610,6 @@ lean_library(
     module_system = True,
     deps = [
         ":editor_init_deployment",
-        ":editor_init_dom",
         ":editor_init_host_errors",
         ":editor_init_page_reads",
         ":editor_init_react_root",
@@ -650,6 +631,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_regexp_match",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_set_for_each",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_typed_arrays",
+        "//devinfra/js/debundle/lean:corejs_runtime_web_dom",
         "//devinfra/js/debundle/lean:corejs_runtime_web_event_target",
         "//devinfra/js/debundle/lean:corejs_runtime_web_message_channels",
         "//devinfra/js/debundle/lean:corejs_runtime_web_mutation_observer",
