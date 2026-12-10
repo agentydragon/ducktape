@@ -409,7 +409,7 @@ func TestReadProviderFinishDistinguishesOpenAndCommittedIntent(t *testing.T) {
 		t.Fatalf("committed provider finish readback=%+v err=%v", state, err)
 	}
 	for _, status := range []string{"rejected", "failed", "abandoned"} {
-		if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET result=jsonb_build_object('status',$2::text) WHERE id=$1`, intentID, status); err != nil {
+		if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET result=jsonb_build_object('status',$2::text),result_json=json_build_object('status',$2::text) WHERE id=$1`, intentID, status); err != nil {
 			t.Fatal(err)
 		}
 		state, err = store.ReadProviderFinish(t.Context(), owner, intentID)

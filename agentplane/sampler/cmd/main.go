@@ -106,6 +106,9 @@ func run(ctx context.Context, settings samplersettings.Settings) error {
 		return atStartupStage("logs_directory", err)
 	}
 	store := sessionstore.New(db, settings.DatabaseOperationTimeout(), &settings)
+	if err := store.CheckEffectReadiness(ctx); err != nil {
+		return atStartupStage("effect_backfill", err)
+	}
 	hub, err := wakeups.Listen(ctx, settings.DatabaseURL, sessionstore.OutboxChannel, sessionstore.WorkChannel, sessionstore.TurnChannel)
 	if err != nil {
 		return atStartupStage("database_wakeups", err)

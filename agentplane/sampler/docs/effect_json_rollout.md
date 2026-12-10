@@ -36,8 +36,11 @@ Data copying and column removal are separate rollout steps.
    legacy columns: retry suppression can change after the original result was
    recorded. It leaves existing opaque payloads unchanged. Use bounded batches
    and check disk and replication headroom since updating rows also generates WAL.
-   Then move predicates to typed state, replace the provider-attempt constraint,
-   and move payload readers to the raw columns. Preserve lease and owner fencing.
+   Then deploy the raw reader release. Startup checks that every intent has
+   its raw request and projected kind, and that result nullness matches in
+   both tables. If the check fails, existing replicas keep serving; run the
+   backfill and verify zero gaps before resuming the rollout. This version
+   continues dual writes, so rolling back to the prior release remains safe.
 4. While both formats are still written, verify zero copy gaps again and check
    that legacy and raw results agree on SQL nullness. Enforce that raw requests
    are present and relax constraints that still require writing the legacy

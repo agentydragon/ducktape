@@ -351,7 +351,7 @@ func (s *Store) LiveWork(ctx context.Context, owner Owner) (LiveWork, error) {
 		return tx.QueryRowContext(ctx, `SELECT
 			(SELECT count(*) FROM sampler_cell WHERE conversation_id=$1 AND status='live'),
 			(SELECT count(*) FROM sampler_process WHERE conversation_id=$1 AND status NOT IN ('exited','exited_unread','abandoned')),
-			(SELECT count(*) FROM sampler_intent WHERE conversation_id=$1 AND result IS NULL)`, conversation.ID).
+			(SELECT count(*) FROM sampler_intent WHERE conversation_id=$1 AND result_json IS NULL)`, conversation.ID).
 			Scan(&work.LiveCells, &work.LiveProcesses, &work.UnresolvedIntents)
 	})
 	return work, err
@@ -400,7 +400,7 @@ func (s *Store) PendingInterrupts(ctx context.Context, owner Owner) ([]string, e
 		if err := fenceOwner(ctx, tx, owner); err != nil {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT id::text FROM sampler_interrupt WHERE conversation_id=$1 AND generation=$2 AND result IS NULL ORDER BY id`, owner.ConversationID, owner.Generation)
+		rows, err := tx.QueryContext(ctx, `SELECT id::text FROM sampler_interrupt WHERE conversation_id=$1 AND generation=$2 AND result_json IS NULL ORDER BY id`, owner.ConversationID, owner.Generation)
 		if err != nil {
 			return err
 		}
@@ -505,7 +505,7 @@ func (s *Store) AcknowledgeInterrupt(ctx context.Context, owner Owner, requestID
 			}); err != nil {
 				return err
 			}
-			rows, err := tx.QueryContext(ctx, `SELECT id::text,request->>'kind' FROM sampler_intent WHERE conversation_id=$1 AND generation=$2 AND result IS NULL`, conversation.ID, owner.Generation)
+			rows, err := tx.QueryContext(ctx, `SELECT id::text,effect_kind FROM sampler_intent WHERE conversation_id=$1 AND generation=$2 AND result_json IS NULL`, conversation.ID, owner.Generation)
 			if err != nil {
 				return err
 			}
@@ -570,7 +570,7 @@ func (s *Store) AppendInput(ctx context.Context, owner Owner, prompt string) err
 
 func checkInterrupt(ctx context.Context, tx *sql.Tx, owner Owner) error {
 	var id string
-	err := tx.QueryRowContext(ctx, `SELECT id::text FROM sampler_interrupt WHERE conversation_id=$1 AND generation=$2 AND result IS NULL LIMIT 1`, owner.ConversationID, owner.Generation).Scan(&id)
+	err := tx.QueryRowContext(ctx, `SELECT id::text FROM sampler_interrupt WHERE conversation_id=$1 AND generation=$2 AND result_json IS NULL LIMIT 1`, owner.ConversationID, owner.Generation).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -595,7 +595,7 @@ func hasLiveProcess(ctx context.Context, tx *sql.Tx, conversationID string) (boo
 func (s *Store) interrupts(ctx context.Context, query string, args ...any) ([]map[string]any, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
-	rows, err := s.db.QueryContext(ctx, `SELECT id::text,generation,COALESCE(result_json,result::json) FROM sampler_interrupt `+query, args...)
+	rows, err := s.db.QueryContext(ctx, `SELECT id::text,generation,result_json FROM sampler_interrupt `+query, args...)
 	if err != nil {
 		return nil, err
 	}

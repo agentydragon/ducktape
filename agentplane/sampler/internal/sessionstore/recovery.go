@@ -42,8 +42,8 @@ func (intent lostIntent) describe() string {
 
 // lostIntents lists the unresolved intents, oldest first, with what each dispatched.
 func lostIntents(ctx context.Context, tx *sql.Tx, conversationID string) ([]lostIntent, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id::text,generation,request,request->'tool_name'->>'name',request->>'method' FROM sampler_intent
-		WHERE conversation_id=$1 AND result IS NULL ORDER BY id FOR UPDATE`, conversationID)
+	rows, err := tx.QueryContext(ctx, `SELECT id::text,generation,request_json FROM sampler_intent
+		WHERE conversation_id=$1 AND result_json IS NULL ORDER BY id FOR UPDATE`, conversationID)
 	if err != nil {
 		return nil, err
 	}
@@ -52,23 +52,14 @@ func lostIntents(ctx context.Context, tx *sql.Tx, conversationID string) ([]lost
 	for rows.Next() {
 		var intent lostIntent
 		var requestWire []byte
-		var toolName, method sql.NullString
-		if err := rows.Scan(&intent.ID, &intent.Generation, &requestWire, &toolName, &method); err != nil {
+		if err := rows.Scan(&intent.ID, &intent.Generation, &requestWire); err != nil {
 			return nil, err
 		}
 		request, err := decodeIntentPayload(requestWire)
 		if err != nil {
 			return nil, err
 		}
-		intent.Kind = request.Kind
-		switch {
-		case toolName.Valid:
-			intent.Operation = toolName.String
-		case method.Valid:
-			intent.Operation = method.String
-		default:
-			intent.Operation = request.callID()
-		}
+		intent.Kind, intent.Operation = request.Kind, request.operation()
 		intents = append(intents, intent)
 	}
 	return intents, rows.Err()
@@ -115,11 +106,11 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 		// settle on their own; a same-generation host failure likewise orphans them. A provider
 		// attempt an older generation abandoned at its drain deadline waits for this takeover.
 		var staleWork bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_intent WHERE conversation_id=$1 AND result IS NULL AND generation<$2)
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_intent WHERE conversation_id=$1 AND result_json IS NULL AND generation<$2)
 			OR EXISTS(SELECT 1 FROM sampler_cell WHERE conversation_id=$1 AND status='live' AND generation<$2)
 			OR EXISTS(SELECT 1 FROM sampler_intent i JOIN sampler_session s ON s.conversation_id=i.conversation_id
 				WHERE i.conversation_id=$1 AND i.generation<$2 AND i.provider_command_id=s.active_command
-					AND i.result->>'failure_class'='draining' AND NOT i.result ? 'provider_retry_suppressed')`, conversation.ID, owner.Generation).Scan(&staleWork); err != nil {
+					AND i.provider_failure_class='draining' AND NOT i.provider_has_retry_suppression)`, conversation.ID, owner.Generation).Scan(&staleWork); err != nil {
 			return err
 		}
 		if !hostLost && !staleWork {
@@ -142,7 +133,7 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 				SET provider_retry_not_before=NULL,
 					result=jsonb_set(result,'{provider_retry_suppressed}',to_jsonb('host_loss'::text),TRUE)
 				WHERE conversation_id=$1 AND provider_command_id=$2
-					AND (provider_retry_not_before IS NOT NULL OR result->>'failure_class'='draining')`, conversation.ID, *session.ActiveCommand); err != nil {
+					AND (provider_retry_not_before IS NOT NULL OR provider_failure_class='draining')`, conversation.ID, *session.ActiveCommand); err != nil {
 				return err
 			}
 		}
@@ -396,8 +387,8 @@ func (s *Store) RecoverSession(ctx context.Context, id, ownerKey string, expecte
 			id   string
 			kind IntentKind
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT id::text,request FROM sampler_intent
-			WHERE conversation_id=$1 AND result IS NULL ORDER BY id FOR UPDATE`, conversation.ID)
+		rows, err := tx.QueryContext(ctx, `SELECT id::text,request_json FROM sampler_intent
+			WHERE conversation_id=$1 AND result_json IS NULL ORDER BY id FOR UPDATE`, conversation.ID)
 		if err != nil {
 			return err
 		}
@@ -748,7 +739,7 @@ func (s *Store) retireExecutorSession(ctx context.Context, tx *sql.Tx, conversat
 		if !frozen && session.ActiveCommand != nil {
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_intent i
 				WHERE i.conversation_id=$1 AND i.provider_command_id=$2 AND i.provider_retry_not_before IS NOT NULL
-				AND i.request->>'kind'='compaction'
+				AND i.effect_kind='compaction'
 				AND NOT EXISTS(SELECT 1 FROM sampler_intent n WHERE n.previous_provider_intent_id=i.id))`,
 				conversation.ID, *session.ActiveCommand).Scan(&frozen); err != nil {
 				return err
@@ -773,8 +764,8 @@ func (s *Store) checkRecovery(ctx context.Context, tx *sql.Tx, owner Owner) erro
 	// abandons their fenced intent before creating a budgeted successor; native effects
 	// must still be reconciled before any command can continue.
 	err := tx.QueryRowContext(ctx, `SELECT id::text FROM sampler_intent
-		WHERE conversation_id=$1 AND generation<>$2 AND result IS NULL
-		AND COALESCE(request->>'kind','') NOT IN ('sampling','compaction') LIMIT 1`, owner.ConversationID, owner.Generation).Scan(&id)
+		WHERE conversation_id=$1 AND generation<>$2 AND result_json IS NULL
+		AND effect_kind NOT IN ('sampling','compaction') LIMIT 1`, owner.ConversationID, owner.Generation).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}

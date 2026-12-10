@@ -21,7 +21,7 @@ const sessionWork = `(ss.setup_state=$2
 		OR EXISTS(SELECT 1 FROM sampler_command cmd WHERE cmd.session_id=ss.id AND cmd.outcome=$3)
 		OR EXISTS(SELECT 1 FROM sampler_cell cell WHERE cell.conversation_id=c.id AND cell.status='live')
 		OR EXISTS(SELECT 1 FROM sampler_process proc WHERE proc.conversation_id=c.id AND proc.status NOT IN ('exited','exited_unread','abandoned'))
-		OR EXISTS(SELECT 1 FROM sampler_intent intent WHERE intent.conversation_id=c.id AND intent.result IS NULL))`
+		OR EXISTS(SELECT 1 FROM sampler_intent intent WHERE intent.conversation_id=c.id AND intent.result_json IS NULL))`
 
 // scanIDs reads a one-column result of text IDs and closes rows.
 func scanIDs(rows *sql.Rows) ([]string, error) {
@@ -150,7 +150,7 @@ func (s *Store) Release(ctx context.Context, owner Owner) error {
 		if err := ownership.Release(ctx, tx, held); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE sampler_interrupt SET result=$3::json::jsonb,result_json=$3::json WHERE conversation_id=$1 AND generation=$2 AND result IS NULL`,
+		_, err := tx.ExecContext(ctx, `UPDATE sampler_interrupt SET result=$3::json::jsonb,result_json=$3::json WHERE conversation_id=$1 AND generation=$2 AND result_json IS NULL`,
 			owner.ConversationID, owner.Generation, `{"status":"not_applied","reason":"owner completed before observing request"}`)
 		if err != nil {
 			return err
