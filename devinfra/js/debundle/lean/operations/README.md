@@ -1370,6 +1370,11 @@ reads are given as `HostPremises`, so a page built from the environment satisfie
 host promise: a placement is still proved against the promises its spec invocation declares, and the
 Excalidraw fixture rechecks its choices against Chromium.
 
+`--host-promise window-property-undefined:<name>` promises that reading
+`window.<name>` yields `undefined` without side effects during initialization.
+This covers the property read. Presence tests and ambient binding lookups
+have their own observations.
+
 `--host-promise typeof-undefined:<name>` supplies the effect-free ambient
 observation that `typeof <name>` returns `"undefined"` throughout initialization.
 Repeat the flag to name each such observation the deployment supports. Other
