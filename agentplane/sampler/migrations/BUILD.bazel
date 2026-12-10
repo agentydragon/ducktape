@@ -20,6 +20,9 @@ go_library(
         "schema/0028_provider_command_index.sql",
         "schema/0029_active_handle_indexes.sql",
         "schema/0030_opaque_effect_payloads.sql",
+        "schema/0031_expand_environment_context.sql",
+        "schema/0032_backfill_environment_context.sql",
+        "schema/0033_cut_over_environment_context.sql",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/migrations",
     visibility = [
