@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Operations
 public import Lean.Data.Json
 
 public section
@@ -18,17 +19,28 @@ namespace EsmSplit.Approaches.Operations
 open CoreJS
 open CoreJS.LinkedBehavior (CheckedLink run_after_link)
 
-/-- The underlying diagnostic world declines host reads. Specializing it
-with the selected promises supplies exactly the declared startup facts. -/
+/-- A concrete reference realm with little-endian integer typed arrays.
+Specializing it with the selected promises supplies the ambient bindings. -/
 def referenceWorld : World where
-  σ := Unit
-  init := ()
+  σ := TypedArrays.Memory
+  init := { littleEndian := true }
+  hostRef := fun ref memory =>
+    match ref with
+    | .property receiver key => (TypedArrays.read memory receiver key).map (·, memory)
+    | _ => none
+  integerElement := fun backing index memory => TypedArrays.element memory backing index
+  hostSet := TypedArrays.write
   step := fun fn _ _ st => (.unknown s!"host function {fn}", st)
   globalTypeof := fun name st => some (.unknown s!"typeof {name}", st)
-  talk := fun
-    | .host fn _ _ false, st => (.unknown s!"host function {fn}", st)
-    | .host fn _ _ true, st => (.unknown s!"host constructor {fn}", st)
-    | _, st => (.unknown "opaque code", st)
+  talk := fun message memory =>
+    if let some result := TypedArrays.talk message memory then result else
+    match message with
+    -- Only the typed-array capability requests a CoreJS response in this world.
+    | .value value => (.done value, memory)
+    | .threw value => (.throw value, memory)
+    | .host fn _ _ false => (.unknown s!"host function {fn}", memory)
+    | .host fn _ _ true => (.unknown s!"host constructor {fn}", memory)
+    | _ => (.unknown "opaque code", memory)
 
 inductive Stop where
   /-- The evaluator reached unsupported code or the reference world declined a request. -/

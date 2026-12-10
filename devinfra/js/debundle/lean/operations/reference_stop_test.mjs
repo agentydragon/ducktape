@@ -138,6 +138,21 @@ test("the stock CLI uses only the selected startup type observations", () => {
   assert.equal(split(files, [0], [...language, "--host-promise", "window-startup"]).reference.end, "normal");
 });
 
+test("the reference world executes the modeled integer typed arrays", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const words = new Int32Array([4294967295, 1]);
+      const bytes = new Uint8Array(words.buffer);
+      bytes[4] = 9;
+      if (words[0] !== -1 || words[1] !== 9 || words.length !== 2) throw 0;
+      export { marker };`,
+  };
+  assert.match(split(files, [0]).reference.reason, /Int32Array/);
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("the optional require premise supplies only the ambient typeof observation", () => {
   const files = {
     "entry.mjs": `const marker = 1;

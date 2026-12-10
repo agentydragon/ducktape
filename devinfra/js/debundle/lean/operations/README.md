@@ -1319,20 +1319,20 @@ verdict depends on timing; below it, it does not.
 The reference world ([`Reference.lean`](Operations/Reference.lean))
 answers host binding, property and type reads from the selected promises. For
 example, `--host-promise ecmascript` supplies the binding `Object → %Object%`.
-Without a matching premise the world declines the read. It also declines host
-function calls and all opaque code, including whole
-[stand-ins](#untouched-modules-as-opaque-stand-ins) and the individual opaque
-initializers in a selectively lowered field-helper provider. It is the cheapest honest
-world: it never invents a result, so its run is a prefix of such a browser's run.
-Running stand-ins as JavaScript would need a world that executes their source.
+Without a matching premise the world declines ambient reads. It runs the
+modeled integer typed arrays with little-endian backing memory and declines
+other host functions and constructors. It also declines opaque code, including
+whole [stand-ins](#untouched-modules-as-opaque-stand-ins) and individual
+initializers in a selectively lowered field-helper provider. Running stand-ins
+as JavaScript would need a world that executes their source.
 
 Coverage follows the stand-in premise's reading (i) ([SPEC § Acceptance](../SPEC.md#acceptance)):
 a faithful world runs a stand-in as its JavaScript and calls back the lowered
 functions it is handed, so it stops no later than the first stop on that path.
 The reference world declines each opaque unit, so it stops at or before the
 faithful world's first stop. The reported prefix is therefore a lower bound on
-the prefix a faithful world covers: `before-stop` is covered in every faithful
-world, while `after-stop` may be covered in one that runs further.
+the prefix covered by worlds that agree with the reference execution through
+that stop. An `after-stop` unit may be covered in a world that runs further.
 
 Each `guarantees` entry gets a `coverage`: `covered` when the run returns normally,
 `before-stop` when every moved unit completes before it, `after-stop` when none
