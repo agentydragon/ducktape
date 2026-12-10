@@ -198,24 +198,28 @@ private def checkFunctionMetadata : IO Unit := do
   | .unknown (.model "cannot verify Object.toString after Function.prototype.toString changed") _ => pure ()
   | _ => throw (IO.userError "the Object.toString observation survived replacing Function.prototype.toString")
 
-private def checkRequireType : IO Unit := do
-  let promise ← IO.ofExcept (HostPromise.ofId "typeof-require-undefined")
-  let supplied : HostPromise := .observations "loader" { typeofBindings := [("require", .function)] }
-  let loader ← IO.ofExcept (({} : HostPromises).add supplied)
-  refuses (loader.add promise) "same typeof observation" "a loader exposes callable require"
-  for (premise, expected) in [(promise, "undefined"), (supplied, "function")] do
-    let world := (HostPromise.premisesFor [premise]).specialize World.probe
-    let state := initialState world 0 []
-    match evalExpr 100 ⟨[], .undef, none⟩ (.prim (.globalTypeof "require") []) state with
-    | .ok (.str value) _ => require (value == (expected : JSString)) "the host typeof result changed"
-    | _ => throw (IO.userError "the host did not answer typeof require")
-    match readHostRef (.binding "require") state with
-    | .unknown (.unansweredHostRef (.binding "require")) _ => pure ()
-    | _ => throw (IO.userError "the typeof premise established a bare binding read")
+private def checkAmbientUndefinedType : IO Unit := do
+  require ((HostPromise.ofId "typeof-undefined:").toOption.isNone) "an empty typeof name is invalid"
+  for (binding, id) in [("require", "typeof-require-undefined"), ("loaderHook", "typeof-undefined:loaderHook")] do
+    let promise ← IO.ofExcept (HostPromise.ofId id)
+    require (promise.id == id) "the host typeof promise lost its ID"
+    let supplied : HostPromise := .observations "loader" { typeofBindings := [(binding, .function)] }
+    let loader ← IO.ofExcept (({} : HostPromises).add supplied)
+    refuses (loader.add promise) "same typeof observation" s!"a loader exposes callable {binding}"
+    for (premise, expected) in [(promise, "undefined"), (supplied, "function")] do
+      let world := (HostPromise.premisesFor [premise]).specialize World.probe
+      let state := initialState world 0 []
+      match evalExpr 100 ⟨[], .undef, none⟩ (.prim (.globalTypeof binding) []) state with
+      | .ok (.str value) _ => require (value == (expected : JSString)) "the host typeof result changed"
+      | _ => throw (IO.userError s!"the host did not answer typeof {binding}")
+      match readHostRef (.binding binding) state with
+      | .unknown (.unansweredHostRef (.binding name)) =>
+        require (name == binding) "the unanswered host reference changed"
+      | _ => throw (IO.userError "the typeof premise established a bare binding read")
 
 def main : IO Unit := do
   checkFunctionMetadata
-  checkRequireType
+  checkAmbientUndefinedType
   checkStringSplit
   checkDescriptorComparisons
   checkHostComparisons

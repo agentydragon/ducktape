@@ -1368,11 +1368,12 @@ reads are given as `HostPremises`, so a page built from the environment satisfie
 host promise: a placement is still proved against the promises its spec invocation declares, and the
 Excalidraw fixture rechecks its choices against Chromium.
 
-`--host-promise typeof-require-undefined` supplies the effect-free ambient
-observation that `typeof require` returns `"undefined"` throughout the run.
-Select it for deployments where the loader and prior code leave that observation
-true. This premise leaves direct reads of `require` and locally declared
-`require` bindings to their ordinary semantics.
+`--host-promise typeof-undefined:<name>` supplies the effect-free ambient
+observation that `typeof <name>` returns `"undefined"` throughout initialization.
+Repeat the flag to name each such observation the deployment supports. Other
+ambient names, direct binding reads, and locally declared bindings keep their
+ordinary semantics. The fixed `--host-promise typeof-require-undefined` spelling
+supplies the same observation for `require`.
 
 `--host-promise ecmascript` states that, throughout initialization,
 the global binding `Object` returns the intrinsic and its own data property
