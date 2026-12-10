@@ -185,6 +185,26 @@ test("the reference world runs the shared Object calls", () => {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("the reference world enumerates modeled own properties in order", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const record = {
+        get first() { delete this.removed; return 3; },
+        removed: 4,
+        third: 5,
+      };
+      Object.defineProperty(record, "hidden", { value: 42 });
+      const values = Object.values(record);
+      if (values.length !== 2 || values[0] !== 3 || values[1] !== 5) throw 1;
+      const entries = Object.entries(record);
+      if (entries.length !== 2 || entries[1][0] !== "third" || entries[1][1] !== 5) throw 2;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("the reference world tests own properties without reading getters", () => {
   const files = {
     "entry.mjs": `const marker = 1;
