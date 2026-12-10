@@ -176,7 +176,11 @@ func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result
 				return err
 			}
 		}
-		if err := settleIntentResult(ctx, tx, intentID, resultWire); err != nil {
+		if intent.Kind == IntentCell {
+			if err := settleOpaqueIntentResult(ctx, tx, intentID, resultWire); err != nil {
+				return err
+			}
+		} else if err := settleIntentResult(ctx, tx, intentID, resultWire); err != nil {
 			return err
 		}
 		session, err := sessionForConversation(ctx, tx, conversation.ID)
@@ -527,7 +531,8 @@ func (s *Store) RecordNested(ctx context.Context, owner Owner, kind IntentKind, 
 				return &protocol.UnknownEffectError{Reason: "cannot start this nested effect during compaction"}
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_intent(id,conversation_id,generation,request,result) VALUES($1,$2,$3,$4,NULL)`, id, owner.ConversationID, owner.Generation, requestWire); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_intent(id,conversation_id,generation,request,request_json)
+            VALUES($1,$2,$3,sampler_effect_compat($4::json,jsonb_build_object('kind',$5::text)),$4::json)`, id, owner.ConversationID, owner.Generation, requestWire, kind); err != nil {
 			return err
 		}
 		session, err := sessionForConversation(ctx, tx, conversation.ID)
@@ -556,9 +561,12 @@ func (s *Store) FinishNested(ctx context.Context, owner Owner, intentID string, 
 		if intent.Generation != owner.Generation || intent.ConversationID != owner.ConversationID {
 			return &LostOwnershipError{Reason: "nested intent belongs to another owner generation"}
 		}
-		// TODO: jsonb rejects valid JSON strings containing NUL, including tool output.
-		// See agentplane/sampler/TODO.md: Fix JSONB persistence of agent-controlled JSON.
-		if _, err := tx.ExecContext(ctx, `UPDATE sampler_intent SET result=$2 WHERE id=$1`, intentID, wire); err != nil {
+		switch intent.Kind {
+		case IntentTool, IntentExecutor, IntentInterruptProcess:
+		default:
+			return protocol.ErrInvalid
+		}
+		if err := settleOpaqueIntentResult(ctx, tx, intentID, wire); err != nil {
 			return err
 		}
 		session, err := sessionForConversation(ctx, tx, conversation.ID)
@@ -567,6 +575,24 @@ func (s *Store) FinishNested(ctx context.Context, owner Owner, intentID string, 
 		}
 		return s.recordEvidence(ctx, tx, conversation, session, intentID, intent.Kind.progressKind(), eventpb.ExecutionProgress_PHASE_RESULT, result)
 	})
+}
+
+// Keep the legacy result non-NULL for old schedulers, even when only the raw
+// document can carry the evidence. Neither column may settle twice.
+func settleOpaqueIntentResult(ctx context.Context, tx *sql.Tx, intentID, wire string) error {
+	tag, err := tx.ExecContext(ctx, `UPDATE sampler_intent
+        SET result=sampler_effect_compat($2::json,'{}'), result_json=$2::json WHERE id=$1 AND result IS NULL`, intentID, wire)
+	if err != nil {
+		return err
+	}
+	count, err := tag.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if count != 1 {
+		return protocol.ErrPrecondition
+	}
+	return nil
 }
 
 func pendingMatches(pending *PendingIntent, id string, kind PendingIntentKind) bool {
@@ -622,7 +648,7 @@ func sameNativeContext(left, right protocol.Context) bool {
 func intentFor(ctx context.Context, tx *sql.Tx, id string) (*Intent, error) {
 	var intent Intent
 	var request []byte
-	err := tx.QueryRowContext(ctx, `SELECT id::text,conversation_id::text,generation,request,result FROM sampler_intent WHERE id=$1`, id).Scan(
+	err := tx.QueryRowContext(ctx, `SELECT id::text,conversation_id::text,generation,COALESCE(request_json,request::json),COALESCE(result_json,result::json) FROM sampler_intent WHERE id=$1`, id).Scan(
 		&intent.ID, &intent.ConversationID, &intent.Generation, &request, &intent.ResultWire,
 	)
 	if errors.Is(err, sql.ErrNoRows) {

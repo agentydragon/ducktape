@@ -61,7 +61,7 @@ func (s *Store) recordEvidenceWithSources(ctx context.Context, tx *sql.Tx, conve
 		parent = *session.ActiveTurn
 	}
 
-	encoded, err := json.Marshal(payload)
+	encoded, err := marshal(payload)
 	if err != nil {
 		return nil, err
 	}
@@ -78,7 +78,7 @@ func (s *Store) recordEvidenceWithSources(ctx context.Context, tx *sql.Tx, conve
 		}
 		entry, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_BoundaryRecord{
 			BoundaryRecord: &eventpb.BoundaryRecord{
-				Boundary: boundaryName(kind.String(), "KIND_"), Direction: boundaryName(phase.String(), "PHASE_"), Payload: append([]byte(nil), encoded[start:end]...),
+				Boundary: boundaryName(kind.String(), "KIND_"), Direction: boundaryName(phase.String(), "PHASE_"), Payload: []byte(encoded[start:end]),
 				MediaType: "application/json", CorrelationId: operationID, ParentId: parent,
 				RecordId: recordID, FragmentIndex: uint32(index), FragmentCount: uint32(count),
 			},

@@ -19,6 +19,7 @@ go_library(
         "schema/0027_retire_gzip_compaction.sql",
         "schema/0028_provider_command_index.sql",
         "schema/0029_active_handle_indexes.sql",
+        "schema/0030_opaque_effect_payloads.sql",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/migrations",
     visibility = [

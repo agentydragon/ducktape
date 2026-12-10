@@ -12,7 +12,12 @@ tool result to `sampler_intent.result` failed with `22P05`, failing the turn and
 and tool outcomes unresolved. A new sampler owner abandoned them without replay and unblocked the
 Session. The command was read-only; its exit status was not durably recorded.
 
-Fix the representation and audit other agent-controlled persistence boundaries, with lossless
+Use raw PostgreSQL `json` for opaque evidence. The effect payload columns coexist with the
+legacy scheduler projection during the rollout. Move the remaining intent writers and SQL
+predicates to typed metadata, backfill legacy rows, and remove the legacy columns only after
+older readers and writers and the rollback window are gone.
+
+Audit other agent-controlled persistence boundaries, with lossless
 round-trip and recovery coverage. Track the work in
 [`AGENT_JSON_PERSISTENCE`](../plans/task_dag.md#agent_json_persistence--preserve-agent-controlled-json).
 

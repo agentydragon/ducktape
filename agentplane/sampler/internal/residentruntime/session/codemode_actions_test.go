@@ -263,7 +263,7 @@ func TestCodeModeActionsRunWithoutExecutorAndPersistTerminalReceipts(t *testing.
 			if err != nil {
 				t.Fatal(err)
 			}
-			if code.executor != nil {
+			if code.invokeTool != nil {
 				t.Fatal("Action-capable Code Mode unexpectedly has an attached environment executor")
 			}
 			peer := peers()[0]

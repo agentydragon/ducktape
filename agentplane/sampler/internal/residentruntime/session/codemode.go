@@ -12,7 +12,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/actions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/promptimage"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
@@ -26,10 +25,10 @@ const defaultCodeModeMaxOutputTokens = 10_000
 
 type CodeMode struct {
 	*codemode.Session
-	store    *sessionstore.Store
-	owner    sessionstore.Owner
-	executor *executor.Executor
-	actions  *actions.Session
+	store      *sessionstore.Store
+	owner      sessionstore.Owner
+	invokeTool func(context.Context, string, json.RawMessage) (any, error)
+	actions    *actions.Session
 }
 
 func (r *CodeMode) Execute(ctx context.Context, call protocol.ToolInvocation) ([]protocol.ContentPart, error) {
