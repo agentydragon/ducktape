@@ -130,7 +130,7 @@ func (s *Store) beginProviderAfterHostLoss(ctx context.Context, owner Owner, ses
 			return err
 		}
 		previousID := previous.IntentID
-		if err := insertProviderAttempt(ctx, tx, id, owner, string(requestWire), session, policy, previous.StepID, &previousID, previous.Number+1, previous.Budget); err != nil {
+		if err := insertProviderAttempt(ctx, tx, id, owner, request.Kind, string(requestWire), session, policy, previous.StepID, &previousID, previous.Number+1, previous.Budget); err != nil {
 			return err
 		}
 		return s.publishIntent(ctx, tx, conversation, session, id, request)

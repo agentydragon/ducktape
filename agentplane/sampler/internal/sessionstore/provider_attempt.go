@@ -44,17 +44,17 @@ func (s *Store) validateProviderFailure(failure ProviderAttemptFailure) error {
 	return nil
 }
 
-func insertProviderAttempt(ctx context.Context, tx *sql.Tx, id string, owner Owner, requestWire string, session *Session,
+func insertProviderAttempt(ctx context.Context, tx *sql.Tx, id string, owner Owner, kind PendingIntentKind, requestWire string, session *Session,
 	policy ProviderAttemptPolicy, stepID string, previousID *string, number, budget int,
 ) error {
 	if err := policy.validate(); err != nil || number <= 0 || budget < number || budget > math.MaxInt16 {
 		return protocol.ErrInvalid
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO sampler_intent(
-		id,conversation_id,generation,request,request_json,provider_step_id,provider_attempt_no,provider_attempt_budget,
+		id,conversation_id,generation,effect_kind,request_json,provider_step_id,provider_attempt_no,provider_attempt_budget,
 		provider_attempt_lease_until,previous_provider_intent_id,provider_command_id)
-		VALUES($1,$2,$3,$4::json::jsonb,$4::json,$5,$6,$7,clock_timestamp()+make_interval(secs=>$8),$9,$10)`,
-		id, owner.ConversationID, owner.Generation, requestWire, stepID, number, budget, policy.Lease.Seconds(), nullableString(previousID), nullableString(session.ActiveCommand))
+		VALUES($1,$2,$3,$11,$4::json,$5,$6,$7,clock_timestamp()+make_interval(secs=>$8),$9,$10)`,
+		id, owner.ConversationID, owner.Generation, requestWire, stepID, number, budget, policy.Lease.Seconds(), nullableString(previousID), nullableString(session.ActiveCommand), kind)
 	return err
 }
 
@@ -79,13 +79,23 @@ func requireLiveProviderAttempt(ctx context.Context, tx *sql.Tx, intentID string
 }
 
 func settleIntentResult(ctx context.Context, tx *sql.Tx, intentID string, resultWire string) error {
+	return writeProviderIntentResult(ctx, tx, intentID, resultWire, false)
+}
+
+func writeProviderIntentResult(ctx context.Context, tx *sql.Tx, intentID string, resultWire string, overwrite bool) error {
 	control, err := providerResultControl(resultWire)
 	if err != nil {
 		return err
 	}
 	tag, err := tx.ExecContext(ctx, `UPDATE sampler_intent
-		SET result=sampler_effect_compat($2::json,$3::jsonb),result_json=$2::json
-		WHERE id=$1 AND result_json IS NULL`, intentID, resultWire, control)
+		SET result_json=$2::json,
+		    provider_result_status=$3::jsonb->>'status',
+		    provider_has_result_status=$3::jsonb ? 'status',
+		    provider_failure_class=$3::jsonb->>'failure_class',
+		    provider_retry_suppression=$3::jsonb->>'provider_retry_suppressed',
+		    provider_has_retry_suppression=$3::jsonb ? 'provider_retry_suppressed',
+		    provider_capacity_retry_until=($3::jsonb->>'capacity_retry_until')::timestamptz
+		WHERE id=$1 AND ($4::boolean OR result_json IS NULL)`, intentID, resultWire, control, overwrite)
 	if err != nil {
 		return err
 	}
@@ -173,7 +183,7 @@ func scanProviderAttempt(row rowScanner) (*ProviderAttempt, error) {
 	if err := json.Unmarshal(requestWire, &request); err != nil {
 		return nil, err
 	}
-	if attempt.FailureClass != "" && len(resultWire) != 0 {
+	if len(resultWire) != 0 && (attempt.FailureClass != "" || attempt.RetrySuppressed != "") {
 		var result struct {
 			FailureReason string `json:"failure_reason"`
 		}
@@ -489,7 +499,7 @@ func (s *Store) beginProviderRetry(ctx context.Context, owner Owner, previousInt
 			return err
 		}
 		attemptNo := predecessor.Number + 1
-		if err := insertProviderAttempt(ctx, tx, id, owner, retryRequestWire, session, policy, predecessor.StepID, &previousIntentID, attemptNo, predecessor.Budget); err != nil {
+		if err := insertProviderAttempt(ctx, tx, id, owner, kind, retryRequestWire, session, policy, predecessor.StepID, &previousIntentID, attemptNo, predecessor.Budget); err != nil {
 			return err
 		}
 		return s.publishIntent(ctx, tx, conversation, session, id, request)

@@ -39,16 +39,17 @@ Data copying and column removal are separate rollout steps.
    Then deploy the raw reader release. Startup checks that every intent has
    its raw request and projected kind, and that result nullness matches in
    both tables. If the check fails, existing replicas keep serving; run the
-   backfill and verify zero gaps before resuming the rollout. This version
-   continues dual writes, so rolling back to the prior release remains safe.
-4. While both formats are still written, verify zero copy gaps again and check
-   that legacy and raw results agree on SQL nullness. Enforce that raw requests
-   are present and relax constraints that still require writing the legacy
-   columns, including the legacy request's `NOT NULL`. Set the rollback floor to
-   a release that reads raw payloads and typed state before stopping legacy writes.
-   At that point new rows are expected to lack legacy copies.
-5. Once no supported sampler or maintenance binary reads or writes the legacy
-   columns, ship a separate migration to drop `sampler_intent.request`,
-   `sampler_intent.result`, `sampler_interrupt.result`, and the unused
-   `sampler_effect_compat` helper. Keep a version that works without those
-   columns as the rollback floor after the drop.
+   backfill and verify zero gaps before resuming the rollout. The new binary
+   writes raw payloads and typed control. Migration 0036 mirrors those writes
+   back to the legacy columns, so rolling back to the prior release remains safe.
+4. Verify that every running sampler, including any maintenance jobs or
+   other supported rollback images, works without the legacy columns. Once the
+   compatibility release has rolled out, verify zero gaps and agreement on SQL
+   nullness again. It is the oldest supported serving image after the drop.
+5. Ship a separate migration that removes the temporary mirrors, replaces the
+   provider-attempt constraint with the typed equivalent, and drops
+   `sampler_intent.request`, `sampler_intent.result`, `sampler_interrupt.result`,
+   and the unused `sampler_effect_compat` helper. Drop the old indexes with
+   the columns. The sampler releases that predate step 3 cannot serve after
+   this point. A column drop makes space reusable but does not by itself shrink
+   the table files on disk.

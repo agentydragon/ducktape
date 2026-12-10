@@ -130,14 +130,11 @@ func (s *Store) backfillEffectJSONBatch(ctx context.Context, query string, after
 func (s *Store) CheckEffectReadiness(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
-	var gaps bool
-	if err := s.db.QueryRowContext(ctx, `SELECT
-		EXISTS(SELECT 1 FROM sampler_intent WHERE effect_kind IS NULL OR request_json IS NULL
-			OR (result IS NULL) <> (result_json IS NULL))
-		OR EXISTS(SELECT 1 FROM sampler_interrupt WHERE (result IS NULL) <> (result_json IS NULL))`).Scan(&gaps); err != nil {
+	var ready bool
+	if err := s.db.QueryRowContext(ctx, `SELECT sampler_effect_backfill_ready()`).Scan(&ready); err != nil {
 		return err
 	}
-	if gaps {
+	if !ready {
 		return errors.New("sampler effect backfill is incomplete; run backfill-effect-json --apply and verify zero gaps")
 	}
 	return nil

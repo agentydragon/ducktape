@@ -349,7 +349,7 @@ func (s *Store) ensureTurnInterrupt(ctx context.Context, tx *sql.Tx, owner Owner
 	if pending {
 		return nil
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO sampler_interrupt(id,conversation_id,generation,target_turn,result) VALUES($1,$2,$3,$4,NULL)`,
+	_, err = tx.ExecContext(ctx, `INSERT INTO sampler_interrupt(id,conversation_id,generation,target_turn) VALUES($1,$2,$3,$4)`,
 		uuid.New(), owner.ConversationID, owner.Generation, *session.ActiveTurn)
 	return err
 }
@@ -475,7 +475,7 @@ func settleTurnInterrupts(ctx context.Context, tx *sql.Tx, session *Session, res
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE sampler_interrupt SET result=$3::json::jsonb,result_json=$3::json WHERE conversation_id=$1 AND target_turn=$2 AND result_json IS NULL`, session.ConversationID, *session.ActiveTurn, wire)
+	_, err = tx.ExecContext(ctx, `UPDATE sampler_interrupt SET result_json=$3::json WHERE conversation_id=$1 AND target_turn=$2 AND result_json IS NULL`, session.ConversationID, *session.ActiveTurn, wire)
 	return err
 }
 

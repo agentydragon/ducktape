@@ -131,7 +131,7 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 		if (hostLost || staleWork) && session.ActiveCommand != nil {
 			if _, err := tx.ExecContext(ctx, `UPDATE sampler_intent
 				SET provider_retry_not_before=NULL,
-					result=jsonb_set(result,'{provider_retry_suppressed}',to_jsonb('host_loss'::text),TRUE)
+					provider_retry_suppression='host_loss',provider_has_retry_suppression=TRUE
 				WHERE conversation_id=$1 AND provider_command_id=$2
 					AND (provider_retry_not_before IS NOT NULL OR provider_failure_class='draining')`, conversation.ID, *session.ActiveCommand); err != nil {
 				return err
@@ -326,7 +326,7 @@ func (s *Store) abandonIntent(ctx context.Context, tx *sql.Tx, conversation *Con
 	if err != nil {
 		return err
 	}
-	if err := settleOpaqueIntentResult(ctx, tx, intentID, wire); err != nil {
+	if err := settleEffectResult(ctx, tx, intentID, kind, wire); err != nil {
 		return err
 	}
 	sources, err := s.recordEvidenceWithSources(ctx, tx, conversation, session, intentID, kind.progressKind(), eventpb.ExecutionProgress_PHASE_ABANDONED, abandoned)

@@ -388,7 +388,7 @@ func (s *Store) RequestInterrupt(ctx context.Context, conversationID string, gen
 		if !active || conversation.Owner == nil {
 			return &LostOwnershipError{Reason: "interrupt target is not the active owner generation"}
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO sampler_interrupt(id,conversation_id,generation,target_turn,result) VALUES($1,$2,$3,NULL,NULL)`, id, conversationID, generation)
+		_, err = tx.ExecContext(ctx, `INSERT INTO sampler_interrupt(id,conversation_id,generation,target_turn) VALUES($1,$2,$3,NULL)`, id, conversationID, generation)
 		return err
 	})
 	return id, err
@@ -436,15 +436,15 @@ func (s *Store) AcknowledgeInterrupt(ctx context.Context, owner Owner, requestID
 		if session.ActiveCommand != nil {
 			if _, err := tx.ExecContext(ctx, `UPDATE sampler_intent
 				SET provider_retry_not_before=NULL,
-					result=jsonb_set(result,'{provider_retry_suppressed}',to_jsonb('interrupted'::text),TRUE)
+					provider_retry_suppression='interrupted',provider_has_retry_suppression=TRUE
 				WHERE conversation_id=$1 AND provider_command_id=$2 AND provider_retry_not_before IS NOT NULL`, conversation.ID, *session.ActiveCommand); err != nil {
 				return err
 			}
 		}
 		for _, requestID := range requestIDs {
 			tag, err := tx.ExecContext(ctx, `UPDATE sampler_interrupt
-                SET result=sampler_effect_compat($4::json,jsonb_build_object('cleanup_complete',$5::boolean)),result_json=$4::json
-                WHERE id=$1 AND conversation_id=$2 AND generation=$3`, requestID, owner.ConversationID, owner.Generation, resultWire, cleanupComplete)
+                SET result_json=$4::json
+                WHERE id=$1 AND conversation_id=$2 AND generation=$3`, requestID, owner.ConversationID, owner.Generation, resultWire)
 			if err != nil {
 				return err
 			}
@@ -470,9 +470,11 @@ func (s *Store) AcknowledgeInterrupt(ctx context.Context, owner Owner, requestID
 			if err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `UPDATE sampler_intent
-                SET result=sampler_effect_compat($2::json,'{"status":"interrupted","partial_effects_possible":true}'),
-                    result_json=$2::json WHERE id=$1`, pendingID, wire); err != nil {
+			if intent.Kind == IntentSampling || intent.Kind == IntentCompaction {
+				if err := writeProviderIntentResult(ctx, tx, pendingID, wire, true); err != nil {
+					return err
+				}
+			} else if _, err := tx.ExecContext(ctx, `UPDATE sampler_intent SET result_json=$2::json WHERE id=$1`, pendingID, wire); err != nil {
 				return err
 			}
 			if intent.Kind == IntentSampling {
@@ -490,8 +492,8 @@ func (s *Store) AcknowledgeInterrupt(ctx context.Context, owner Owner, requestID
 			if err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_intent(id,conversation_id,generation,request,request_json,result,result_json)
-                VALUES($1,$2,$3,$4::json::jsonb,$4::json,sampler_effect_compat($5::json,'{}'),$5::json)`, id, conversation.ID, owner.Generation, requestWire, resultWire); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_intent(id,conversation_id,generation,effect_kind,request_json,result_json)
+                VALUES($1,$2,$3,'interrupt',$4::json,$5::json)`, id, conversation.ID, owner.Generation, requestWire, resultWire); err != nil {
 				return err
 			}
 			conversation.Pending = &PendingIntent{ID: id, Kind: PendingIntentInterrupt}
@@ -531,7 +533,7 @@ func (s *Store) AcknowledgeInterrupt(ctx context.Context, owner Owner, requestID
 				return rowsErr
 			}
 			for _, intent := range unresolved {
-				if err := settleOpaqueIntentResult(ctx, tx, intent.id, `{"status":"interrupted","partial_effects_possible":true}`); err != nil {
+				if err := settleEffectResult(ctx, tx, intent.id, IntentKind(intent.kind), `{"status":"interrupted","partial_effects_possible":true}`); err != nil {
 					return err
 				}
 				if intent.kind == string(IntentSampling) {
