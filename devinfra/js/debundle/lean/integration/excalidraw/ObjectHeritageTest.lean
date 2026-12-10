@@ -44,7 +44,7 @@ def main : IO Unit := do
   | _ => throw (IO.userError "Object heritage evaluation did not complete")
   let inheritedStatic := Program.single [base, .expr (.get (.var "Base") (.str "keys"))]
   match runProgram world [] 1000 inheritedStatic with
-  | .unknown (.model "property lookup reaches the host Object constructor") _ => pure ()
+  | .unknown (.model "property lookup reaches a host constructor") _ => pure ()
   | .unknown why _ => throw (IO.userError why.message)
   | _ => throw (IO.userError "inherited host static lookup did not stop")
 

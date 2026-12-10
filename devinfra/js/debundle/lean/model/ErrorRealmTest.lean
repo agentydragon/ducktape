@@ -164,11 +164,20 @@ private def checkECMAScriptPrototype : IO Unit := do
     let emptyParent ← prim call .getPrototypeOf [empty]
     let constructor ← getProp call p (.str "constructor")
     let original ← eval error
+    let subclass ← eval (derived error)
+    let subclassProto ← getProp call subclass (.str "prototype")
+    let subclassParent ← prim call .getPrototypeOf [subclass]
+    let subclassProtoParent ← prim call .getPrototypeOf [subclassProto]
     pure (p == .obj errorProto && parent == .obj objectProto && childParent == p &&
-      child != p && emptyParent == .null && constructor == original)
+      child != p && emptyParent == .null && constructor == original &&
+      subclassParent == original && subclassProtoParent == p)
   match program { initialState world 1 [] with region := 1 } with
   | .ok true _ => pure ()
   | _ => throw (IO.userError "the observed Error prototype did not preserve identity or inheritance")
+  let inheritedStatic := Expr.get (derived error) (.str "captureStackTrace")
+  match runExpr world inheritedStatic with
+  | .unknown (.model "property lookup reaches a host constructor") _ => pure ()
+  | _ => throw (IO.userError "the model decided an unobserved static Error property")
   match runExpr world (.call create [.num 0]) with
   | .throw (.error .type _) _ => pure ()
   | _ => throw (IO.userError "Object.create accepted a non-object prototype")
