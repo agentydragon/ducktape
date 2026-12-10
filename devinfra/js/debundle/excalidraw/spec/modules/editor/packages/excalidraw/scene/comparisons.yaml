@@ -60,3 +60,7 @@ source_matches:
   - match: |
       var canChangeRoundness = (type) => type === "rectangle" || type === "iframe" || type === "embeddable" || type === "line" || type === "diamond" || type === "image";
     bindings: [canChangeRoundness]
+
+# Enter heading before renderer startup returns through this scene cycle.
+imports:
+  - module: packages/excalidraw/element/heading

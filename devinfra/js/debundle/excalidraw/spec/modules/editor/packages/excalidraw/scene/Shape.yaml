@@ -45,3 +45,15 @@ source_matches:
         generateElbowArrowShape = (points, radius) => { STMT_LIST; return EXPR, EXPR.join(" "); },
         DECLARATORS_AFTER;
     bindings: [getArrowheadShapes, _generateElementShape, generateElbowArrowShape]
+
+imports:
+  - module: packages/excalidraw/element/heading
+  - module: packages/excalidraw/renderer/renderelement
+  - module: vendor/points_on_curve/lib/index
+  - module: packages/excalidraw/constants
+  - module: packages/math/point
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/typechecks
+  - module: packages/excalidraw/scene/comparisons
+  - module: packages/excalidraw/element/bounds
+  - chunk: editor
