@@ -88,6 +88,37 @@ test("the Window document is truthy through the global object", () => {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("Window startup reads listener options and propagates getter exceptions", () => {
+  const source = `
+    const marker = 1;
+    let seen = "";
+    const listener = { handleEvent() { throw 1; } };
+    const options = {
+      get capture() { seen += "c"; return false; },
+      get passive() {
+        seen += "p";
+        document.addEventListener("nested", listener);
+        return true;
+      },
+    };
+    window.addEventListener("test", listener, options);
+    window.removeEventListener("test", listener, options);
+    if (seen !== "cpc") throw 2;
+    let caught = false;
+    try {
+      window.addEventListener("test", listener, { get once() { throw 3; } });
+    } catch (error) {
+      caught = error === 3;
+    }
+    if (!caught) throw 4;
+    export { marker };
+  `;
+  const { status, verdict } = split({ version: 1, profile: "window" }, [], source);
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("an explicitly absent feature yields false, while an omitted feature leaves startup unknown", () => {
   const { status, verdict, out } = split({ ...first, features: { workerType: "undefined" } });
   assert.equal(status, 1);
