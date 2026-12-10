@@ -742,3 +742,20 @@ func TestABatchFetchedBeforeAnotherAdvancedTheFoldIsRefused(t *testing.T) {
 		t.Fatalf("checkpoint through %d, want 2", through)
 	}
 }
+
+func TestSummaryKeepsOpaqueJSON(t *testing.T) {
+	f := newProjectorFixture(t)
+	id := f.retained(t, f.history)
+	attached := `{ "spec" : {"cwd":"a\u0000b"} }`
+	ended := `{ "message" : "a\ud800b" }`
+	if err := withTx(t, f.db, func(tx *sql.Tx) error {
+		s := summary{attached: []byte(attached), end: []byte(ended)}
+		return s.store(t.Context(), tx, id)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := f.summary(t, id)
+	if string(got.attached) != attached || string(got.end) != ended {
+		t.Fatalf("summary got attached=%s end=%s, want attached=%s end=%s", got.attached, got.end, attached, ended)
+	}
+}
