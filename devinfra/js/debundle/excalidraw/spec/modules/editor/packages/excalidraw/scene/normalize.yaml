@@ -16,3 +16,9 @@ source_matches:
         name: getNormalizedGridSize
       - local: getNormalizedGridStep
         name: getNormalizedGridStep
+
+# Initialize binding metadata before these scene-coordinate closures.
+imports:
+  - module: packages/excalidraw/element/binding
+  - module: packages/excalidraw/constants
+  - module: packages/math/utils
