@@ -13,7 +13,8 @@ open CoreJS
 namespace EditorInit
 
 def promises : List HostPromise :=
-  [HostPromise.ecmascript, .importMetaAbsent "env", HostPromise.windowStartup]
+  [HostPromise.ecmascript, .importMetaAbsent "env", HostPromise.windowStartup,
+    HostPromise.typeofRequireUndefined]
 
 def startupFacts := HostPromise.premisesFor promises
 

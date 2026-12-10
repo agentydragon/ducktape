@@ -146,6 +146,7 @@ _OPERATIONS_HOST_PROMISES = [
     "ecmascript",
     "import-meta-absent-env",
     "window-startup",
+    "typeof-require-undefined",
 ]
 
 _OPERATIONS_MODULES = glob(["spec/modules/**/*.yaml"])

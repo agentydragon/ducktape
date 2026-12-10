@@ -259,6 +259,8 @@ js_test(
         "import-meta-absent-env",
         "--host-promise",
         "window-startup",
+        "--host-promise",
+        "typeof-require-undefined",
     ],
     data = [
         "chunk_paths.mjs",
