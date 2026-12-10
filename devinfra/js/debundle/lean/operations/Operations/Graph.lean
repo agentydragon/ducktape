@@ -586,6 +586,7 @@ structure CheckedLayout (promises : List HostPromise) (baseline : Program)
   strength : Strength
   holds : strength.Holds (HostPromise.Worlds promises) baseline installed
   publicExports : PreservesPublicExports originals baseline installed
+  allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none
 
 /-- The link of the original graph, and its incoming-region index once a check
 needs it: every check links the same original program. -/
@@ -809,7 +810,7 @@ private def GraphState.check (state : GraphState) (parts : Array GraphPart) :
     match resolve pair.before.linked, resolve pair.after.linked with
     | .ok a, .ok b => backEdges parts original after a b
     | _, _ => []
-  let ⟨strength, ⟨_, holds⟩⟩ ← (checkLinkedMoveNaming state.promises pair (allowInitializerSwap := true)
+  let checked ← (checkLinkedMoveNaming state.promises pair (allowInitializerSwap := true)
       (incoming := shared.incoming)).mapError
     fun (refused : MoveRefusal) =>
       ({ reason := refused.reason, units := refused.units.map GraphUnitId.ofNat, backEdges := edges (),
@@ -817,8 +818,9 @@ private def GraphState.check (state : GraphState) (parts : Array GraphPart) :
   let ⟨matched⟩ ← checkPublicExports parts after pair.before.linked pair.after.linked state.before.modules
   return {
     installed := candidate
-    strength
-    holds
+    strength := checked.strength
+    holds := checked.holds
+    allOutcomesFailure := checked.allOutcomesFailure
     publicExports := by
       intro w display sourceLink candidateLink m hm cells resolved
       have beforeScopes : sourceLink.linked = pair.before.linked :=
