@@ -344,7 +344,8 @@ def isConstructor (v : Val) : M W Bool := do
     | none =>
       pure false
   | .host name =>
-    if name == IntrinsicName.object then pure true else unknown "host constructor capability"
+    if name == IntrinsicName.object || name == Error.identity then pure true
+    else unknown "host constructor capability"
   | _ =>
     pure false
 
@@ -354,6 +355,7 @@ def finishClassParents (base : Val) (parent : Option Addr) : M W (Addr × Option
   | .obj a => pure (a, parent)
   | .host name =>
     if name == IntrinsicName.object then pure (objectConstructorLink, parent)
+    else if name == Error.identity then pure (errorConstructorLink, parent)
     else unknown "host superclass"
   | _ => unknown "host superclass"
 

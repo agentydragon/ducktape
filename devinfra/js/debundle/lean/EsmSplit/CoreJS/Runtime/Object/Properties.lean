@@ -118,7 +118,8 @@ def hostConstructorLookupStep (s : State W) (key : PropertyKey) (addr : Addr) (o
   match propertyAt s object key with
   | some _ => some false
   | none =>
-    if addr == objectConstructorLink && object.proto == some functionProto then some true else none
+    if (addr == objectConstructorLink || addr == errorConstructorLink) &&
+        object.proto == some functionProto then some true else none
 
 /-- A prior own property ends the walk. An unmodeled inherited property
 on the host constructor is never mistaken for an absent property. -/
@@ -129,7 +130,7 @@ def lookupProp (a : Addr) (k : PropertyKey) : M W (Option Property) := fun s =>
   match proxyLookup s a k with
   | some _ => unknown "unsupported Proxy property operation" s
   | none =>
-    if hostConstructorLookup s a k then unknown "property lookup reaches the host Object constructor" s
+    if hostConstructorLookup s a k then unknown "property lookup reaches a host constructor" s
     else .ok (findProp s s.objectCount a k) s
 
 /-- Preserve symbol identities. Other supported keys use `ToString`. -/

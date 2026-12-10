@@ -1528,7 +1528,9 @@ theorem reachFrame_prim_getPrototypeOf {r R cells A} (away : Away r R A) (call :
       simp only [h, prototypeValue]
       split
       · exact reachFrame_pure _ _ _ _ _ (by simp [SafeVal, Val.nodes])
-      · exact reachFrame_pure r R cells A (Val.obj p) (safeVal_obj.2 (ho _ (by simp [Obj.nodes, h])))
+      · split
+        · exact reachFrame_pure _ _ _ _ _ (by simp [SafeVal, Val.nodes])
+        · exact reachFrame_pure r R cells A (Val.obj p) (safeVal_obj.2 (ho _ (by simp [Obj.nodes, h])))
 
 private theorem descriptorObject_safe {A : HeapNode → Prop} (root : A (.obj objectProto))
     (p : Property) (safe : ∀ n ∈ p.nodes, A n) (shown : Val) (shownSafe : SafeVal A shown) :
