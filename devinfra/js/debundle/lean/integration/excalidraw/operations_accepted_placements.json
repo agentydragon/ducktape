@@ -144,11 +144,6 @@
   },
   {
     "chunk": "editor",
-    "owner": "packages/excalidraw/keys",
-    "units": [1164, 1166, 1167, 1168, 1169]
-  },
-  {
-    "chunk": "editor",
     "owner": "packages/excalidraw/charts",
     "units": [1599, 1600, 1601, 1602, 1603, 1604, 1605, 1606, 1607, 1608, 1609, 1610, 1611, 1612]
   },

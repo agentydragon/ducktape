@@ -97,6 +97,28 @@ for (const [name, setup, init] of cases) {
   });
 }
 
+test("a Map adder can observe an initializer advanced over its constructor", () => {
+  const expose = "globalThis.readPredicate = () => predicate;";
+  const map = 'var shortcuts = new Map([["shortcut", "KeyS"]]);';
+  const predicate = "var predicate = (value) => value > 0;";
+  const result = checkReordering({
+    source: [expose, map, predicate].join("\n"),
+    candidate: [expose, predicate, map].join("\n"),
+    setup: `const set = Map.prototype.set;
+      Map.prototype.set = function (key, value) {
+        if (key === "shortcut" && value === "KeyS") {
+          console.log(typeof globalThis.readPredicate());
+          throw new RangeError("Map initializer");
+        }
+        return set.call(this, key, value);
+      };`,
+    units: [0, 2],
+  });
+  assert.deepEqual(result.before, { output: "undefined\n", error: "RangeError" });
+  assert.deepEqual(result.after, { output: "function\n", error: "RangeError" });
+  assert.match(result.verdict.refusal.scheduleFailure.exactExchange, /cannot exchange units 1 and 2/);
+});
+
 test("public-field installation must precede an observable record initializer", () => {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "public-field-order-"));
   const entry = path.join(dir, "entry.mjs");

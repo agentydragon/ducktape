@@ -61,7 +61,8 @@ import_order:
     - packages/excalidraw/components/icons
     - packages/excalidraw/scene/export
     - packages/excalidraw/renderer/helpers
-    - packages/excalidraw/keys
+    # Keep keys.ts in the editor body. Its helpers follow KeyCodeMap, whose
+    # Map constructor can call host-supplied iterator and adder code.
     - packages/math/ellipse
     - packages/excalidraw/emitter
     - packages/utils/geometry/shape
