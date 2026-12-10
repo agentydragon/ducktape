@@ -4,6 +4,7 @@ public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Callbacks
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Concat
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Flat
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Includes
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Push
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Apply
@@ -36,6 +37,7 @@ private inductive ReferencePending where
   | eventOptions (read : EventTarget.OptionsRead)
   | typedArrayCopy
   | arrayConcat (pending : ArrayConcat.Pending)
+  | arrayFlat (pending : ArrayFlat.Pending)
   | arrayIncludes (pending : ArrayIncludes.Pending)
   | arrayPush (pending : ArrayPush.Pending)
   | apply (pending : ApplyArrayLike.Pending)
@@ -74,7 +76,8 @@ private def referenceContinue (state : ReferenceState) (wrap : α → ReferenceP
 private def fromCharCodeIdentity : String := "%String.fromCharCode%"
 
 private def referenceCallable (name : String) : Bool :=
-  name == "Array.prototype.concat" || name == "Array.prototype.includes" || name == "Array.prototype.push" ||
+  name == "Array.prototype.concat" || name == "Array.prototype.flat" ||
+  name == "Array.prototype.includes" || name == "Array.prototype.push" ||
   name == fromCharCodeIdentity || name == Function.prototypeApplyHandle || name == Object.assignHandle ||
     name == RegExpTest.identity ||
     (OwnEnumeration.kindFor name).isSome ||
@@ -123,6 +126,11 @@ private def referenceResponse (state : ReferenceState) (reply : Told)
     let state := { state with pending := rest }
     match reply with
     | .value value => referenceContinue state .arrayConcat (ArrayConcat.resume pending value)
+    | _ => (forwarded, state)
+  | .arrayFlat pending :: rest =>
+    let state := { state with pending := rest }
+    match reply with
+    | .value value => referenceContinue state .arrayFlat (ArrayFlat.resume pending value)
     | _ => (forwarded, state)
   | .arrayIncludes pending :: rest =>
     referenceContinue { state with pending := rest } .arrayIncludes (ArrayIncludes.resume pending reply)
@@ -173,6 +181,7 @@ private def referenceTalk (withWindow : Bool) (message : Told) (state : Referenc
       | none => (.unknown s!"{fn} needs a modeled object", state)
     else if let some next := RegExpTest.start message then referenceContinue state .regexTest next
     else if let some next := ArrayConcat.start fn receiver args then referenceContinue state .arrayConcat next
+    else if let some next := ArrayFlat.start fn receiver args then referenceContinue state .arrayFlat next
     else if let some next := ArrayPush.start fn receiver args then referenceContinue state .arrayPush next
     else match ArrayCallbacks.start fn receiver args with
     | some next => referenceContinue state .arrayCallbacks next
