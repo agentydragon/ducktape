@@ -319,11 +319,6 @@ def domFeatures : DOM.Features := {
       match ObjectAssign.start args with
       | some next => continueWith .objectAssign s next
       | none => (.unknown "unimplemented host function %Object.assign%", s)
-    -- The deployment checks String.prototype has no own Symbol.split before entry.
-    -- The evaluator stops on writes it cannot model to the opaque String.prototype.
-    | .host "String.prototype.split" receiver args false =>
-      (.prim .stringSplit [receiver, args.headD (.prim .undef), args[1]?.getD (.prim .undef)],
-        {s with pending := .forward :: s.pending})
     | .host "Set.prototype.forEach" receiver args false => continueWith .setIteration s (SetMethods.start receiver args)
     | .host "Array.prototype.sort" receiver (compareFn :: _) false =>
       match deployment.arraySorts[s.arraySortsConsumed]? with
