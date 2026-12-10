@@ -147,7 +147,9 @@ def run (origin : String) (deployment : Deployment) (path : System.FilePath)
 /-- Observe the baseline of the actual authored CLI invocation. The observation
 is included in its verdict only once the independently read output has passed
 the CLI's existing identity check and been published. -/
-def withOperations (origin : String) (deployment : Deployment) (args : List String) : IO UInt32 :=
+def withOperations (origin : String) (deployment : Deployment) (args : List String) : IO UInt32 := do
+  if deployment.hasStorageReplay then
+    throw (IO.userError "deployment storage snapshots are supported only for diagnostic replay")
   EsmSplit.Approaches.Operations.main args (some fun state => do
     let (json, some startup) ← traceGraph origin deployment state true |
       throw (IO.userError "startup completion certificate missing")

@@ -38,6 +38,23 @@ for (const [program, observations, reason] of [
   assert.match(refusal.reason, reason);
 }
 
+const storage = `
+  if (window.localStorage !== localStorage || localStorage === sessionStorage ||
+      typeof localStorage.getItem !== "function" || !("getItem" in sessionStorage)) throw "storage objects";
+  if (localStorage.getItem("seed") !== "initial" || localStorage.getItem("absent") !== null) throw "seed";
+  localStorage.setItem("flag", true);
+  if (localStorage.getItem("flag") !== "true" || sessionStorage.getItem("flag") !== null) throw "local flag";
+  sessionStorage.setItem("flag", 9);
+  localStorage.removeItem("flag");
+  if (localStorage.getItem("flag") !== null || sessionStorage.getItem("flag") !== "9") throw "session flag";
+`;
+const localStorage = [["seed", "initial"]];
+const areas = trace(storage, { localStorage, sessionStorage: [] });
+assert.equal(areas.end, "normal", JSON.stringify(areas));
+const missingArea = trace(storage, { localStorage });
+assert.equal(missingArea.end, "unknown", JSON.stringify(missingArea));
+assert.match(missingArea.reason, /Storage call requires an explicit initial area/);
+
 // Template setup runs first, including for a tagged expression whose source
 // unit never executes. Only actual source units belong in evaluated.
 const tagged = trace("function tag(v) { return v[0]; } Math.random(); const v = tag`text`;", {});

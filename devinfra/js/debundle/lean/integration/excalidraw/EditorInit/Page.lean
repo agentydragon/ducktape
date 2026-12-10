@@ -18,6 +18,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Includes
 public import EsmSplit.CoreJS.Runtime.Web.DOM
 public import EsmSplit.CoreJS.Runtime.Web.MessageChannels
 public import EsmSplit.CoreJS.Runtime.Web.MutationObserver
+public import EsmSplit.CoreJS.Runtime.Web.Window.Storage
 public import EsmSplit.CoreJS.Runtime.ECMAScript.NativeCalls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.OwnEnumeration
@@ -93,6 +94,7 @@ structure PageState where
   /-- The supported Function.prototype.bind instances retain their original call target and arguments. -/
   boundFunctions : BoundFunctions.State := {}
   promises : PromiseSetup.State := {}
+  storage : WindowStorage.State := {}
   finalizationRegistries : FinalizationRegistry.State := {}
   /-- Each allocated proxy is distinct and keeps its target and handler alive. -/
   proxies : Array (WVal × WVal) := #[]
@@ -183,9 +185,14 @@ def domFeatures : DOM.Features := {
   inlineStyle := [("animation", true), ("WebkitAnimation", true), ("transition", true),
     ("WebkitTransition", true), ("MozAnimation", false), ("MozTransition", false)]
   nativeReplaceChildren := true }
-@[expose] def basePage (deployment : Deployment) : World where
+@[expose] def basePage (deployment : Deployment) : World :=
+  let premises := if deployment.hasStorageReplay then WindowStorage.premises else {}
+  let snapshot := List.map fun (key, value) => (JSString.text key, JSString.text value)
+  premises.specialize {
   σ := PageState
-  init := {}
+  init := { storage := {
+    localStorage := deployment.localStorage.map snapshot
+    sessionStorage := deployment.sessionStorage.map snapshot } }
   errorRealm := some .chromium
   hostRef := fun r s =>
     ((embeddingRead r).map (·, s)).orElse fun _ => do
@@ -228,6 +235,9 @@ def domFeatures : DOM.Features := {
       else DOM.globalTypeof domFeatures n
     type.map fun t => (.ret (.str t), s)
   hostObject := fun name =>
+    if deployment.hasStorageReplay && (WindowStorage.objectIdentity name).isSome then
+      WindowStorage.objectIdentity name
+    else
     if HostPremises.mapIteratorFunctions.contains name || name == IntrinsicName.arrayPrototypeSlice || HostPremises.windowFeatureFunctions.contains name || BoundFunctions.isIdentity name || PromiseSetup.isResolver name || ["window", "document", "root", "location", "navigator", "performance", "%Math.clz32%", IntrinsicName.object, Object.assignHandle,
         CoreJS.Promise.identity, "AbortController", "requestAnimationFrame", Array.prototypeAtHandle].contains name ||
         name == Object.setPrototypeOfHandle || (CollectionKind.ofHostHandle? name).isSome then
@@ -243,12 +253,17 @@ def domFeatures : DOM.Features := {
       else if n == "root" || MutationObserver.isObserverIdentity n || FinalizationRegistry.isIdentity n || n.startsWith "object proxy " ||
           ((MessageChannels.identity? n).isSome || (HostErrors.identity? n).isSome) then some "object"
       else DOM.hostTypeof domFeatures n
-  hostInObject := fun n => DOM.canObserveIn n
+  hostInObject := fun n => DOM.canObserveIn n ||
+    (deployment.hasStorageReplay && (WindowStorage.objectIdentity n).isSome)
   hostIn := fun owner key s =>
-    (DOM.inProperty domFeatures s.dom owner key).map (·, s)
+    if deployment.hasStorageReplay && (WindowStorage.premises.refs.lookup (.property owner key)).isSome then
+      some (true, s)
+    else (DOM.inProperty domFeatures s.dom owner key).map (·, s)
   step := deploymentCall deployment
   talk := fun msg s =>
-    if let some next := startPromise msg s then next else
+    if let some (request, storage) := WindowStorage.talk msg s.storage then
+      (request, { s with storage })
+    else if let some next := startPromise msg s then next else
     if let some (request, memory) := TypedArrays.talk msg s.memory then
       let s := {s with memory}
       match request with
@@ -459,7 +474,7 @@ def domFeatures : DOM.Features := {
       | _ :: rest => (.throw v, {s with pending := rest})
       | [] => (.unknown "unexpected host throw", s)
     | .run code part .. => (.unknown s!"opaque unit {code}, part {part}", s)
-    | .host fn .. => (.unknown s!"unimplemented host constructor {fn}", s)
+    | .host fn .. => (.unknown s!"unimplemented host constructor {fn}", s) }
 
 def pageWindow (origin : String) (deployment : Deployment) : WindowEnvironment :=
   { deployment.window with origin := some origin }

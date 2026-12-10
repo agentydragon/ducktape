@@ -28,8 +28,14 @@ def editorWindow : WindowEnvironment :=
 structure Deployment where
   random : Array RandomDraw := #[]
   now : Array Nat := #[]
+  /-- Each storage area has its own observed starting contents. -/
+  localStorage : Option (List (String × String)) := none
+  sessionStorage : Option (List (String × String)) := none
   window : WindowEnvironment := editorWindow
   arraySorts : Array ArraySortObservation := #[]
+
+def Deployment.hasStorageReplay (deployment : Deployment) : Bool :=
+  deployment.localStorage.isSome || deployment.sessionStorage.isSome
 
 private def digit36 (c : Char) : Bool :=
   ('0' ≤ c && c ≤ '9') || ('a' ≤ c && c ≤ 'z')
@@ -90,7 +96,17 @@ def Deployment.parse (input : String) : Except String Deployment := do
   let arraySorts ← match json.getObjVal? "arraySorts" with
     | .ok value => Lean.fromJson? value
     | .error _ => pure #[]
-  return { random, now, arraySorts, window := { editorWindow with clipboard, workerType, navigator := { platform := some platform, userAgent := some userAgent } } }
+  let storage (name : String) : Except String (Option (List (String × String))) := do
+    match json.getObjVal? name with
+    | .error _ => return none
+    | .ok value =>
+      let entries : List (String × String) ← (Lean.fromJson? value).mapError (s!"{name}: " ++ ·)
+      let keys := entries.map Prod.fst
+      unless keys.eraseDups.length == keys.length do throw s!"{name}: duplicate storage key"
+      return some entries
+  let localStorage ← storage "localStorage"
+  let sessionStorage ← storage "sessionStorage"
+  return { random, now, arraySorts, localStorage, sessionStorage, window := { editorWindow with clipboard, workerType, navigator := { platform := some platform, userAgent := some userAgent } } }
 
 end EditorInit
 
