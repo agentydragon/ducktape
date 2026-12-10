@@ -38,3 +38,28 @@ func (f summaryFields) apply(row *historypb.SessionSummary) *historypb.SessionSu
 	f.mask.Filter(row)
 	return row
 }
+
+// delta replaces changed top-level fields, including absent fields that must be cleared. Both rows
+// have already been reduced to the requested paths, so nested unselected data is never exposed.
+func (f summaryFields) delta(before, after *historypb.SessionSummary) *historypb.SessionSummaryUpdate {
+	var changed []string
+	descriptor := after.ProtoReflect().Descriptor().Fields()
+	for i := 0; i < descriptor.Len(); i++ {
+		name := string(descriptor.Get(i).Name())
+		if name == "session_id" {
+			continue
+		}
+		mask := fmutils.NestedMaskFromPaths([]string{name})
+		left := proto.Clone(before).(*historypb.SessionSummary)
+		right := proto.Clone(after).(*historypb.SessionSummary)
+		mask.Filter(left)
+		mask.Filter(right)
+		if !proto.Equal(left, right) {
+			changed = append(changed, name)
+		}
+	}
+	paths := append([]string{"session_id"}, changed...)
+	row := proto.Clone(after).(*historypb.SessionSummary)
+	fmutils.NestedMaskFromPaths(paths).Filter(row)
+	return &historypb.SessionSummaryUpdate{Summary: row, ChangedFields: changed}
+}
