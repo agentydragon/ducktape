@@ -13,6 +13,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.PrimitiveCalls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Test
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Operations
 public import EsmSplit.CoreJS.Runtime.Web.DetachedCanvasImage
+public import EsmSplit.CoreJS.Runtime.Web.EventTarget
 public import Lean.Data.Json
 
 public section
@@ -31,6 +32,7 @@ open CoreJS.LinkedBehavior (CheckedLink run_after_link)
 
 private inductive ReferencePending where
   | forward
+  | eventOptions (read : EventTarget.OptionsRead)
   | typedArrayCopy
   | arrayConcat (pending : ArrayConcat.Pending)
   | arrayIncludes (pending : ArrayIncludes.Pending)
@@ -43,6 +45,7 @@ private inductive ReferencePending where
 private structure ReferenceState where
   memory : TypedArrays.Memory := { littleEndian := true }
   canvasImage : DetachedCanvasImage.State := {}
+  events : EventTarget.State := {}
   pending : List ReferencePending := []
 
 /-- Keep an outer step pending while a getter or target makes nested host requests. -/
@@ -76,9 +79,26 @@ private def referenceCallable (name : String) : Bool :=
     (ArrayCallbacks.start name (.prim .undef) [.prim .undef]).isSome ||
     (NativeCalls.request? name (.prim .undef) []).isSome
 
+private def windowEventTargetKind : String → Option EventTarget.TargetKind
+  | "window" => some .window
+  | "document" => some .document
+  | _ => none
+
+private def referenceEventStep (state : ReferenceState)
+    (result : EventTarget.EventStep × EventTarget.State) : Request × ReferenceState :=
+  let state := { state with events := result.2 }
+  match result.1 with
+  | .finish request => (request, state)
+  | .read read => referenceRequest state (.get read.options (.prim (.str read.member))) (.eventOptions read)
+
 private def referenceResponse (state : ReferenceState) (reply : Told)
     (forwarded : Request) : Request × ReferenceState :=
   match state.pending with
+  | .eventOptions read :: rest =>
+    let state := { state with pending := rest }
+    match reply with
+    | .value value => referenceEventStep state (read.resume value state.events)
+    | _ => (forwarded, state)
   | .apply pending :: rest =>
     referenceContinue { state with pending := rest } .apply (ApplyArrayLike.resume pending reply)
   | .assign pending :: rest =>
@@ -107,7 +127,7 @@ private def referenceResponse (state : ReferenceState) (reply : Told)
   | .forward :: rest => (forwarded, { state with pending := rest })
   | [] => (forwarded, state)
 
-private def referenceTalk (message : Told) (state : ReferenceState) : Request × ReferenceState :=
+private def referenceTalk (withWindow : Bool) (message : Told) (state : ReferenceState) : Request × ReferenceState :=
   match message with
   | .value value => referenceResponse state message (.done value)
   | .threw value => referenceResponse state message (.throw value)
@@ -135,7 +155,10 @@ private def referenceTalk (message : Told) (state : ReferenceState) : Request ×
     | some next => referenceContinue state .assign next
     | none => (.unknown "Object.assign needs a modeled target object", state)
   | .host fn receiver args false =>
-    if let some kind := OwnEnumeration.kindFor fn then
+    if withWindow && (fn == "EventTarget.prototype.addEventListener" || fn == "EventTarget.prototype.removeEventListener") then
+      referenceEventStep state (EventTarget.listenerCall windowEventTargetKind []
+        (fn == "EventTarget.prototype.removeEventListener") receiver args state.events)
+    else if let some kind := OwnEnumeration.kindFor fn then
       match OwnEnumeration.start kind args with
       | some next => referenceContinue state .ownEnumeration next
       | none => (.unknown s!"{fn} needs a modeled object", state)
@@ -151,9 +174,9 @@ private def referenceTalk (message : Told) (state : ReferenceState) : Request ×
   | _ => (.unknown "opaque code", state)
 
 /-- A concrete reference realm with little-endian integer typed arrays.
-Window deployments also use the shared detached canvas and image model.
+Window deployments also use the shared canvas, image, and EventTarget models.
 Specializing with the selected promises supplies the ambient bindings. -/
-def referenceWorld (withDetachedCanvasImage : Bool := false) : World where
+def referenceWorld (withWindow : Bool := false) : World where
   σ := ReferenceState
   init := {}
   hostRef := fun ref state =>
@@ -161,23 +184,23 @@ def referenceWorld (withDetachedCanvasImage : Bool := false) : World where
       | .property receiver key => TypedArrays.read state.memory receiver key
       | _ => none
     (typedArray.orElse fun _ =>
-      if withDetachedCanvasImage then DetachedCanvasImage.read state.canvasImage ref else none).map (·, state)
+      if withWindow then DetachedCanvasImage.read state.canvasImage ref else none).map (·, state)
   integerElement := fun backing index state => TypedArrays.element state.memory backing index
   hostSet := fun receiver key value state =>
     match TypedArrays.write receiver key value state.memory with
     | some (result, memory) => some (result, { state with memory })
     | none => do
-      guard withDetachedCanvasImage
+      guard withWindow
       let (result, canvasImage) ← DetachedCanvasImage.write state.canvasImage receiver key value
       return (result, { state with canvasImage })
   hostObject := fun name =>
     if referenceCallable name then some { identity := name }
-    else if withDetachedCanvasImage then DetachedCanvasImage.hostObject name else none
+    else if withWindow then DetachedCanvasImage.hostObject name else none
   hostTypeof := fun name =>
-    if withDetachedCanvasImage then DetachedCanvasImage.hostTypeof name else none
-  hostInObject := fun name => withDetachedCanvasImage && DetachedCanvasImage.canObserveIn name
+    if withWindow then DetachedCanvasImage.hostTypeof name else none
+  hostInObject := fun name => withWindow && DetachedCanvasImage.canObserveIn name
   hostIn := fun receiver key state =>
-    if withDetachedCanvasImage then
+    if withWindow then
       (DetachedCanvasImage.inProperty state.canvasImage receiver key).map (·, state)
     else none
   step := fun fn receiver args state =>
@@ -185,11 +208,11 @@ def referenceWorld (withDetachedCanvasImage : Bool := false) : World where
     (result.getD (.unknown s!"host function {fn}"), state)
   globalTypeof := fun name st => some (.unknown s!"typeof {name}", st)
   talk := fun message state =>
-    if withDetachedCanvasImage then
+    if withWindow then
       match DetachedCanvasImage.talk message state.canvasImage with
       | some (request, canvasImage) => (request, { state with canvasImage })
-      | none => referenceTalk message state
-    else referenceTalk message state
+      | none => referenceTalk withWindow message state
+    else referenceTalk withWindow message state
 
 inductive Stop where
   /-- The evaluator reached unsupported code or the reference world declined a request. -/
