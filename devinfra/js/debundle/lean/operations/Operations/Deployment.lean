@@ -33,14 +33,18 @@ private def parseNavigator (json : Json) : Except String NavigatorData := do
     platform := ← optionalField "navigator" json "platform" Json.getStr?
     userAgent := ← optionalField "navigator" json "userAgent" Json.getStr? }
 
-private def parseFeatures (json : Json) : Except String (Option TypeofTag × Option ClipboardFeatures) := do
-  checkFields "features" ["workerType", "clipboard"] json
+private def parseFeatures (json : Json) : Except String WindowEnvironment := do
+  checkFields "features" ["workerType", "clipboard", "topLevel"] json
   let workerType ← optionalField "features" json "workerType" fun value => do
     let text ← value.getStr?
     let some tag := TypeofTag.ofText? text | throw s!"invalid ECMAScript typeof result {repr text}"
     pure tag
   let clipboard ← optionalField "features" json "clipboard" Json.getBool?
-  return (workerType, clipboard.map fun available => { available })
+  let topLevel ← optionalField "features" json "topLevel" Json.getBool?
+  return {
+    workerType := workerType
+    clipboard := clipboard.map fun available => { available }
+    topWindow := topLevel.map fun isTopLevel => if isTopLevel then "window" else "top window" }
 
 def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
   checkFields "deployment" ["version", "profile", "origin", "devicePixelRatio", "navigator", "features"] json
@@ -55,8 +59,7 @@ def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
     return ratio.toBits
   let navigator ← optionalField "deployment" json "navigator" parseNavigator
   let features ← optionalField "deployment" json "features" parseFeatures
-  let (workerType, clipboard) := features.getD (none, none)
-  return { json, window := { origin, devicePixelRatioBits, navigator := navigator.getD {}, workerType, clipboard } }
+  return { json, window := { features.getD {} with origin, devicePixelRatioBits, navigator := navigator.getD {} } }
 
 /-- The Window profile supplies the standard modeled startup identities. Values
 for optional observations come from the deployment. -/

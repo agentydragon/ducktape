@@ -83,10 +83,12 @@ def WindowEnvironment.specialize (env : WindowEnvironment) (base : World) : Worl
       ((env.text owner key).map fun v => (WVal.prim (.str v), s)).orElse fun _ =>
         base.hostGetValue owner key s
     hostInObject := fun owner => base.hostInObject owner ||
+      (owner == "window" && env.topWindow.isSome) ||
       (env.clipboard.isSome && ["window", "navigator", "HTMLCanvasElement.prototype"].contains owner) ||
       (owner == "clipboard" && env.clipboard.any (·.available))
     hostIn := fun owner key s =>
-      ((env.clipboard.bind (·.has owner key)).map (·, s)).orElse fun _ => base.hostIn owner key s }
+      if owner == "window" && key == "top" && env.topWindow.isSome then some (true, s)
+      else ((env.clipboard.bind (·.has owner key)).map (·, s)).orElse fun _ => base.hostIn owner key s }
 
 theorem WindowEnvironment.satisfied_specialize (env : WindowEnvironment) (base : World) :
     env.premises.Satisfied (env.specialize base) :=
