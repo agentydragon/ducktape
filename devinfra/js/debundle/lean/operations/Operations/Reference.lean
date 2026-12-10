@@ -11,6 +11,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.OwnEnumeration
 public import EsmSplit.CoreJS.Runtime.ECMAScript.PrimitiveCalls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Test
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Operations
+public import EsmSplit.CoreJS.Runtime.Web.DetachedCanvasImage
 public import Lean.Data.Json
 
 public section
@@ -39,6 +40,7 @@ private inductive ReferencePending where
 
 private structure ReferenceState where
   memory : TypedArrays.Memory := { littleEndian := true }
+  canvasImage : DetachedCanvasImage.State := {}
   pending : List ReferencePending := []
 
 /-- Keep an outer step pending while a getter or target makes nested host requests. -/
@@ -139,23 +141,44 @@ private def referenceTalk (message : Told) (state : ReferenceState) : Request ×
   | _ => (.unknown "opaque code", state)
 
 /-- A concrete reference realm with little-endian integer typed arrays.
-Specializing it with the selected promises supplies the ambient bindings. -/
-def referenceWorld : World where
+Window deployments also use the shared detached canvas and image model.
+Specializing with the selected promises supplies the ambient bindings. -/
+def referenceWorld (withDetachedCanvasImage : Bool := false) : World where
   σ := ReferenceState
   init := {}
   hostRef := fun ref state =>
-    match ref with
-    | .property receiver key => (TypedArrays.read state.memory receiver key).map (·, state)
-    | _ => none
+    let typedArray := match ref with
+      | .property receiver key => TypedArrays.read state.memory receiver key
+      | _ => none
+    (typedArray.orElse fun _ =>
+      if withDetachedCanvasImage then DetachedCanvasImage.read state.canvasImage ref else none).map (·, state)
   integerElement := fun backing index state => TypedArrays.element state.memory backing index
   hostSet := fun receiver key value state =>
-    (TypedArrays.write receiver key value state.memory).map fun (result, memory) =>
-      (result, { state with memory })
+    match TypedArrays.write receiver key value state.memory with
+    | some (result, memory) => some (result, { state with memory })
+    | none => do
+      guard withDetachedCanvasImage
+      let (result, canvasImage) ← DetachedCanvasImage.write state.canvasImage receiver key value
+      return (result, { state with canvasImage })
+  hostObject := fun name =>
+    if withDetachedCanvasImage then DetachedCanvasImage.hostObject name else none
+  hostTypeof := fun name =>
+    if withDetachedCanvasImage then DetachedCanvasImage.hostTypeof name else none
+  hostInObject := fun name => withDetachedCanvasImage && DetachedCanvasImage.canObserveIn name
+  hostIn := fun receiver key state =>
+    if withDetachedCanvasImage then
+      (DetachedCanvasImage.inProperty state.canvasImage receiver key).map (·, state)
+    else none
   step := fun fn receiver args state =>
     let result := NativePrimitiveCalls.primitiveCall fn receiver args
     (result.getD (.unknown s!"host function {fn}"), state)
   globalTypeof := fun name st => some (.unknown s!"typeof {name}", st)
-  talk := referenceTalk
+  talk := fun message state =>
+    if withDetachedCanvasImage then
+      match DetachedCanvasImage.talk message state.canvasImage with
+      | some (request, canvasImage) => (request, { state with canvasImage })
+      | none => referenceTalk message state
+    else referenceTalk message state
 
 inductive Stop where
   /-- The evaluator reached unsupported code or the reference world declined a request. -/
