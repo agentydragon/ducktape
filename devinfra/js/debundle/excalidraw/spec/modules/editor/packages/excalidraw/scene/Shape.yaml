@@ -46,14 +46,16 @@ source_matches:
         DECLARATORS_AFTER;
     bindings: [getArrowheadShapes, _generateElementShape, generateElbowArrowShape]
 
+# Enter comparisons ahead of the renderer so it stays pending through the
+# renderer's recursive visit to the original editor chunk.
 imports:
-  - module: packages/excalidraw/element/heading
+  - module: packages/excalidraw/scene/comparisons
   - module: packages/excalidraw/renderer/renderelement
   - module: vendor/points_on_curve/lib/index
   - module: packages/excalidraw/constants
   - module: packages/math/point
   - module: packages/excalidraw/utils
   - module: packages/excalidraw/element/typechecks
-  - module: packages/excalidraw/scene/comparisons
+  - module: packages/excalidraw/element/heading
   - module: packages/excalidraw/element/bounds
   - chunk: editor
