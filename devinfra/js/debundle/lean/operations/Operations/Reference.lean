@@ -123,6 +123,8 @@ private def referenceTalk (message : Told) (state : ReferenceState) : Request ×
     match ObjectAssign.start args with
     | some next => referenceContinue state .assign next
     | none => (.unknown "Object.assign needs a modeled target object", state)
+  -- A fixed timestamp for this startup witness, in milliseconds since the Unix epoch.
+  | .host "Date.now" _ _ false => (.done (.prim (.num 1)), state)
   | .host fn receiver args false =>
     if let some kind := OwnEnumeration.kindFor fn then
       match OwnEnumeration.start kind args with

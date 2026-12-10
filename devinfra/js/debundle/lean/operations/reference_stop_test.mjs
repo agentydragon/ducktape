@@ -369,6 +369,17 @@ test("the reference world handles nested array callbacks and thrown callbacks", 
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("the reference startup witness uses a fixed clock", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      if (Date.now() !== 1 || Date.now() !== 1) throw 1;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("the optional require premise supplies only the ambient typeof observation", () => {
   const files = {
     "entry.mjs": `const marker = 1;
