@@ -147,6 +147,38 @@ test("the reference world runs Object.assign with nested copies and setters", ()
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("the reference world runs native Promise executors and registers reactions", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      let ran = 0;
+      let react = false;
+      const promise = new Promise((resolve, reject) => {
+        if (typeof resolve !== "function" || typeof reject !== "function") throw 1;
+        ran = 2;
+        resolve(3);
+      });
+      const child = promise.then(() => { react = true; });
+      const rejected = new Promise(() => { throw "executor rejection"; });
+      const handled = rejected.catch(() => { react = true; });
+      if (ran !== 2 || react || promise === child || rejected === handled) throw 2;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("the reference world declines Promise resolution requiring thenable semantics", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      Promise.resolve({ then() {} });
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--placement-only", "--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "stopped", JSON.stringify(verdict.reference));
+  assert.match(verdict.reference.reason, /thenable semantics/);
+});
+
 test("a named Window property promise supplies the same startup read", () => {
   const files = {
     "entry.mjs": `const marker = 1;

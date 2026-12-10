@@ -1260,6 +1260,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_object_assign",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_object_own_enumeration",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_primitive_calls",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_promise_setup",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_regexp_test",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_typed_arrays",
         "//devinfra/js/debundle/lean:corejs_runtime_web_detached_canvas_image",
