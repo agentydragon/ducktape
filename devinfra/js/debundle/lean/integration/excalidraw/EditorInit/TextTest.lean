@@ -1,11 +1,11 @@
 module
 
-import EditorInit.Text
+import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Test
 import EsmSplit.CoreJS.Runtime.ECMAScript.PrimitiveCalls
 
 public section
 
-open CoreJS CoreJS.NativePrimitiveCalls EditorInit
+open CoreJS CoreJS.NativePrimitiveCalls RegExpTest
 open Lean (Json)
 
 private def textJSON (s : JSString) : IO Json := do

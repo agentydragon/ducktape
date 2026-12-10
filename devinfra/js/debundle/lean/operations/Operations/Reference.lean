@@ -7,6 +7,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Apply
 public import EsmSplit.CoreJS.Runtime.ECMAScript.NativeCalls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign
 public import EsmSplit.CoreJS.Runtime.ECMAScript.PrimitiveCalls
+public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Test
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Operations
 public import Lean.Data.Json
 
@@ -30,6 +31,7 @@ private inductive ReferencePending where
   | apply (pending : ApplyArrayLike.Pending)
   | assign (pending : ObjectAssign.Pending)
   | arrayCallbacks (pending : ArrayCallbacks.Pending)
+  | regexTest (pending : RegExpTest.Pending)
 
 private structure ReferenceState where
   memory : TypedArrays.Memory := { littleEndian := true }
@@ -60,6 +62,7 @@ private def fromCharCodeIdentity : String := "%String.fromCharCode%"
 
 private def referenceCallable (name : String) : Bool :=
   name == fromCharCodeIdentity || name == Function.prototypeApplyHandle || name == Object.assignHandle ||
+    name == RegExpTest.identity ||
     (ArrayCallbacks.start name (.prim .undef) [.prim .undef]).isSome ||
     (NativeCalls.request? name (.prim .undef) []).isSome
 
@@ -74,6 +77,11 @@ private def referenceResponse (state : ReferenceState) (reply : Told)
     let state := { state with pending := rest }
     match reply with
     | .value v => referenceContinue state .arrayCallbacks (ArrayCallbacks.resume pending v)
+    | _ => (forwarded, state)
+  | .regexTest pending :: rest =>
+    let state := { state with pending := rest }
+    match reply with
+    | .value value => referenceContinue state .regexTest (RegExpTest.resume pending value)
     | _ => (forwarded, state)
   | .typedArrayCopy :: rest =>
     (forwarded, { state with pending := rest, memory := { state.memory with pendingCopy := none } })
@@ -98,7 +106,8 @@ private def referenceTalk (message : Told) (state : ReferenceState) : Request ×
     | some next => referenceContinue state .assign next
     | none => (.unknown "Object.assign needs a modeled target object", state)
   | .host fn receiver args false =>
-    match ArrayCallbacks.start fn receiver args with
+    if let some next := RegExpTest.start message then referenceContinue state .regexTest next
+    else match ArrayCallbacks.start fn receiver args with
     | some next => referenceContinue state .arrayCallbacks next
     | none => referenceRequest state ((NativeCalls.request? fn receiver args).getD (.unknown s!"host function {fn}"))
   | .host fn _ _ true =>

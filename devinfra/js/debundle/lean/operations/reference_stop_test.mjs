@@ -189,6 +189,19 @@ test("the reference world tests own properties without reading getters", () => {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("the reference world tests supported RegExp literals", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      if (!/Mac|iPod|iPhone|iPad/.test("iPhone OS")) throw 1;
+      if (/^Win/.test("Linux x86_64")) throw 2;
+      if (!/^Win/i.test("windows")) throw 3;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("an untouched dependency is a stand-in the reference world does not run", () => {
   const verdict = split(
     {
