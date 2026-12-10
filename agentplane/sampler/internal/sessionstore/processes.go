@@ -490,8 +490,8 @@ func (s *Store) AcknowledgeInterrupt(ctx context.Context, owner Owner, requestID
 			if err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_intent(id,conversation_id,generation,request,result,result_json)
-                VALUES($1,$2,$3,$4,sampler_effect_compat($5::json,'{}'),$5::json)`, id, conversation.ID, owner.Generation, requestWire, resultWire); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_intent(id,conversation_id,generation,request,request_json,result,result_json)
+                VALUES($1,$2,$3,$4::json::jsonb,$4::json,sampler_effect_compat($5::json,'{}'),$5::json)`, id, conversation.ID, owner.Generation, requestWire, resultWire); err != nil {
 				return err
 			}
 			conversation.Pending = &PendingIntent{ID: id, Kind: PendingIntentInterrupt}
@@ -531,7 +531,7 @@ func (s *Store) AcknowledgeInterrupt(ctx context.Context, owner Owner, requestID
 				return rowsErr
 			}
 			for _, intent := range unresolved {
-				if _, err := tx.ExecContext(ctx, `UPDATE sampler_intent SET result='{"status":"interrupted","partial_effects_possible":true}'::jsonb WHERE id=$1`, intent.id); err != nil {
+				if err := settleOpaqueIntentResult(ctx, tx, intent.id, `{"status":"interrupted","partial_effects_possible":true}`); err != nil {
 					return err
 				}
 				if intent.kind == string(IntentSampling) {
