@@ -148,6 +148,7 @@ _OPERATIONS_HOST_PROMISES = [
     "window-startup",
     "typeof-require-undefined",
     "typeof-undefined:DO_NOT_EXPORT_CRC",
+    "typeof-undefined:Buffer",
 ]
 
 _OPERATIONS_MODULES = glob(["spec/modules/**/*.yaml"])

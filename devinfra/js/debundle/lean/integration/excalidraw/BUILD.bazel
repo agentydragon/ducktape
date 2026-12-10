@@ -263,6 +263,8 @@ js_test(
         "typeof-require-undefined",
         "--host-promise",
         "typeof-undefined:DO_NOT_EXPORT_CRC",
+        "--host-promise",
+        "typeof-undefined:Buffer",
     ],
     data = [
         "chunk_paths.mjs",
