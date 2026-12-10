@@ -19,10 +19,10 @@ import (
 	"net"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/duplex"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgproto3"
 	"github.com/xdg-go/scram"
@@ -368,7 +368,10 @@ func ServeConn(ctx context.Context, client net.Conn, certificate func(*tls.Clien
 			if err := sendStartupComplete(wire, hijackedConn, clientPID, clientSecret); err != nil {
 				return errors.New("failed to complete PostgreSQL startup")
 			}
-			return relay(sessionCtx, wire, hijackedConn.Conn)
+			if err := duplex.Copy(sessionCtx, duplex.Endpoint{Conn: wire}, duplex.Endpoint{Conn: hijackedConn.Conn}); err != nil {
+				return errors.New("PostgreSQL relay ended with a transport error")
+			}
+			return nil
 
 		default:
 			sendFatal(wire, "08004", "invalid PostgreSQL startup packet")
@@ -747,52 +750,6 @@ func sendStartupComplete(conn net.Conn, upstream *pgconn.HijackedConn, clientPID
 	backend.Send(&pgproto3.BackendKeyData{ProcessID: clientPID, SecretKey: clientSecret})
 	backend.Send(&pgproto3.ReadyForQuery{TxStatus: upstream.TxStatus})
 	return backend.Flush()
-}
-
-func relay(ctx context.Context, client, upstream net.Conn) error {
-	var closeOnce sync.Once
-	closeBoth := func() {
-		closeOnce.Do(func() {
-			_ = client.Close()
-			_ = upstream.Close()
-		})
-	}
-	stopClose := context.AfterFunc(ctx, closeBoth)
-	defer stopClose()
-	defer closeBoth()
-
-	type result struct{ err error }
-	results := make(chan result, 2)
-	copyDirection := func(dst, src net.Conn) {
-		_, err := io.Copy(dst, src)
-		if half, ok := dst.(interface{ CloseWrite() error }); ok {
-			_ = half.CloseWrite()
-		} else {
-			_ = dst.Close()
-		}
-		results <- result{err: err}
-	}
-	go copyDirection(upstream, client)
-	go copyDirection(client, upstream)
-	first := <-results
-	if first.err != nil && !errors.Is(first.err, io.EOF) {
-		closeBoth()
-	}
-	second := <-results
-	if ctx.Err() != nil {
-		return nil
-	}
-	if isRelayClose(first.err) && isRelayClose(second.err) {
-		return nil
-	}
-	if first.err != nil || second.err != nil {
-		return errors.New("PostgreSQL relay ended with a transport error")
-	}
-	return nil
-}
-
-func isRelayClose(err error) bool {
-	return err == nil || errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) || errors.Is(err, io.ErrClosedPipe)
 }
 
 func mergedContext(parent, upstream context.Context) (context.Context, context.CancelFunc, func() bool) {

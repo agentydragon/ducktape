@@ -7,6 +7,8 @@ import (
 	"net"
 	"net/http"
 	"sync"
+
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/duplex"
 )
 
 const postgresAuthority = "postgres.agentplane.invalid:5432"
@@ -48,7 +50,7 @@ func (s *sidecar) handlePostgres(ctx context.Context, client net.Conn) {
 		return
 	}
 	defer release()
-	if err := pipeDuplex(client, client, upstream, tunnel, halfCloseWrite); err != nil {
+	if err := duplex.Copy(ctx, duplex.Endpoint{Conn: client}, duplex.Endpoint{Conn: upstream, Reader: tunnel}); err != nil {
 		slog.Warn("PostgreSQL relay ended with connection error", "authority", postgresAuthority, "error", err)
 	}
 }

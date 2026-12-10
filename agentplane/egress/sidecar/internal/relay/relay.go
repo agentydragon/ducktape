@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/duplex"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/net/httpconnect"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
@@ -354,7 +355,9 @@ func (s *sidecar) handleConnect(writer http.ResponseWriter, request *http.Reques
 	if _, err := io.WriteString(client, "HTTP/1.1 200 Connection established\r\n\r\n"); err != nil {
 		return
 	}
-	if err := pipeDuplex(client, buffered.Reader, upstream, tunnel, halfCloseWrite); err != nil {
+	// net/http can cancel the request context on a client half-close.
+	// The established tunnel is owned by the sidecar's connection tracker.
+	if err := duplex.Copy(context.WithoutCancel(request.Context()), duplex.Endpoint{Conn: client, Reader: buffered.Reader}, duplex.Endpoint{Conn: upstream, Reader: tunnel}); err != nil {
 		slog.Warn("CONNECT relay ended with connection error", "address", s.config.Proxy.Address, "error", err)
 	}
 }
@@ -404,34 +407,4 @@ func (s *sidecar) track(conn net.Conn, add bool) {
 	} else {
 		delete(s.active, conn)
 	}
-}
-
-func halfCloseWrite(conn net.Conn) {
-	if writer, ok := conn.(interface{ CloseWrite() error }); ok {
-		_ = writer.CloseWrite()
-	}
-}
-
-func pipeDuplex(client net.Conn, clientReader io.Reader, upstream net.Conn, upstreamReader io.Reader, closeClientWrite func(net.Conn)) error {
-	results := make(chan error, 2)
-	go func() {
-		_, err := io.Copy(upstream, clientReader)
-		halfCloseWrite(upstream)
-		results <- err
-	}()
-	go func() {
-		_, err := io.Copy(client, upstreamReader)
-		closeClientWrite(client)
-		results <- err
-	}()
-	first := <-results
-	if first != nil {
-		_ = client.Close()
-		_ = upstream.Close()
-	}
-	second := <-results
-	if first != nil {
-		return first
-	}
-	return second
 }

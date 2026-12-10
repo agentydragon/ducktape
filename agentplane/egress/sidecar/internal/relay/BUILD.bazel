@@ -17,6 +17,7 @@ go_library(
     deps = [
         "//agentplane/configfile",
         "//agentplane/egress/diagnostics",
+        "//agentplane/egress/internal/duplex",
         "//agentplane/egress/internal/identity",
         "//agentplane/grpc/rpcerrors",
         "//agentplane/identity/auth/listener",
