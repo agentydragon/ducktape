@@ -126,3 +126,9 @@ source_matches:
         getSelectedGroupForElement = (appState, element) => element.groupIds.filter(id => id !== appState.editingGroupId).find(id => appState.selectedGroupIds[id]),
         DECLARATORS_AFTER;
     bindings: [selectGroupsForSelectedElements]
+
+imports:
+  - module: packages/excalidraw/scene/normalize
+  - module: packages/excalidraw/element/binding
+  - module: packages/excalidraw/element/textelement
+  - module: packages/excalidraw/scene/selection
