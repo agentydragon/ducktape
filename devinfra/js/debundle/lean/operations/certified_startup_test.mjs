@@ -42,6 +42,30 @@ for (const [body, end] of [
   });
 }
 
+test("a closure can move ahead of a regular-expression literal", () => {
+  const source = `
+    var pattern = /needle/gi;
+    var read = (value) => value.length;
+    export { pattern, read };
+  `;
+  const verdict = run(source, { units: [1], status: 0 });
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("an ambient RegExp call cannot use the literal exchange proof", () => {
+  const source = `
+    var pattern = new RegExp("needle", "gi");
+    var read = (value) => value.length;
+    export { pattern, read };
+  `;
+  const verdict = run(source, { units: [1], status: 1 });
+  assert.equal(verdict.status, "rejected");
+  assert.match(verdict.reason, /startup requires all-outcomes equivalence/);
+  const preview = run(source, { units: [1], flags: ["--placement-only"], status: 0 });
+  assert.notEqual(preview.guarantee, "all-outcomes");
+});
+
 test("a literal record can move ahead of a closure that captures it", () => {
   const source = `
     var code = () => codes.A;
