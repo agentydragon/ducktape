@@ -258,6 +258,8 @@ js_test(
         "typeof-undefined:DO_NOT_EXPORT_CRC",
         "--host-promise",
         "typeof-undefined:Buffer",
+        "--host-promise",
+        "window-property-undefined:EXCALIDRAW_EXPORT_SOURCE",
     ],
     data = [
         "chunk_paths.mjs",
