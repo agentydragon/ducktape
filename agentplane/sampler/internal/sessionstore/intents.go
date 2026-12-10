@@ -93,11 +93,11 @@ func (s *Store) beginIntent(ctx context.Context, tx *sql.Tx, owner Owner, conver
 		return nil, err
 	}
 	if policy != nil {
-		if err := insertProviderAttempt(ctx, tx, id, owner, requestWire, session, *policy, id, nil, 1, policy.Budget); err != nil {
+		if err := insertProviderAttempt(ctx, tx, id, owner, request.Kind, requestWire, session, *policy, id, nil, 1, policy.Budget); err != nil {
 			return nil, err
 		}
-	} else if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_intent(id,conversation_id,generation,request,request_json) VALUES($1,$2,$3,$4::json::jsonb,$4::json)`,
-		id, owner.ConversationID, owner.Generation, requestWire); err != nil {
+	} else if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_intent(id,conversation_id,generation,effect_kind,request_json) VALUES($1,$2,$3,$5,$4::json)`,
+		id, owner.ConversationID, owner.Generation, requestWire, request.Kind); err != nil {
 		return nil, err
 	}
 	return request.ProviderRequest, s.publishIntent(ctx, tx, conversation, session, id, request)
@@ -176,11 +176,7 @@ func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result
 				return err
 			}
 		}
-		if intent.Kind == IntentCell {
-			if err := settleOpaqueIntentResult(ctx, tx, intentID, resultWire); err != nil {
-				return err
-			}
-		} else if err := settleIntentResult(ctx, tx, intentID, resultWire); err != nil {
+		if err := settleEffectResult(ctx, tx, intentID, intent.Kind, resultWire); err != nil {
 			return err
 		}
 		session, err := sessionForConversation(ctx, tx, conversation.ID)
@@ -366,7 +362,7 @@ func (s *Store) beginCompaction(ctx context.Context, owner Owner, request Intent
 		if err != nil {
 			return err
 		}
-		if err := insertProviderAttempt(ctx, tx, id, owner, requestWire, session, policy, id, nil, 1, policy.Budget); err != nil {
+		if err := insertProviderAttempt(ctx, tx, id, owner, request.Kind, requestWire, session, policy, id, nil, 1, policy.Budget); err != nil {
 			return err
 		}
 		return s.publishIntent(ctx, tx, conversation, session, id, request)
@@ -531,8 +527,8 @@ func (s *Store) RecordNested(ctx context.Context, owner Owner, kind IntentKind, 
 				return &protocol.UnknownEffectError{Reason: "cannot start this nested effect during compaction"}
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_intent(id,conversation_id,generation,request,request_json)
-            VALUES($1,$2,$3,sampler_effect_compat($4::json,jsonb_build_object('kind',$5::text)),$4::json)`, id, owner.ConversationID, owner.Generation, requestWire, kind); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_intent(id,conversation_id,generation,effect_kind,request_json)
+            VALUES($1,$2,$3,$5,$4::json)`, id, owner.ConversationID, owner.Generation, requestWire, kind); err != nil {
 			return err
 		}
 		session, err := sessionForConversation(ctx, tx, conversation.ID)
@@ -577,11 +573,17 @@ func (s *Store) FinishNested(ctx context.Context, owner Owner, intentID string, 
 	})
 }
 
-// Keep the legacy result non-NULL for old schedulers, even when only the raw
-// document can carry the evidence. Neither column may settle twice.
+func settleEffectResult(ctx context.Context, tx *sql.Tx, id string, kind IntentKind, result string) error {
+	if kind == IntentSampling || kind == IntentCompaction {
+		return settleIntentResult(ctx, tx, id, result)
+	}
+	return settleOpaqueIntentResult(ctx, tx, id, result)
+}
+
+// A raw SQL NULL is the only unresolved state; a JSON null settles the effect.
 func settleOpaqueIntentResult(ctx context.Context, tx *sql.Tx, intentID, wire string) error {
 	tag, err := tx.ExecContext(ctx, `UPDATE sampler_intent
-        SET result=sampler_effect_compat($2::json,'{}'), result_json=$2::json WHERE id=$1 AND result IS NULL`, intentID, wire)
+        SET result_json=$2::json WHERE id=$1 AND result_json IS NULL`, intentID, wire)
 	if err != nil {
 		return err
 	}
@@ -648,7 +650,7 @@ func sameNativeContext(left, right protocol.Context) bool {
 func intentFor(ctx context.Context, tx *sql.Tx, id string) (*Intent, error) {
 	var intent Intent
 	var request []byte
-	err := tx.QueryRowContext(ctx, `SELECT id::text,conversation_id::text,generation,COALESCE(request_json,request::json),COALESCE(result_json,result::json) FROM sampler_intent WHERE id=$1`, id).Scan(
+	err := tx.QueryRowContext(ctx, `SELECT id::text,conversation_id::text,generation,request_json,result_json FROM sampler_intent WHERE id=$1`, id).Scan(
 		&intent.ID, &intent.ConversationID, &intent.Generation, &request, &intent.ResultWire,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -667,10 +669,28 @@ func intentFor(ctx context.Context, tx *sql.Tx, id string) (*Intent, error) {
 
 // storedIntentPayload is the subset of an intent's stored input the store reads, whatever its kind.
 type storedIntentPayload struct {
-	Kind IntentKind `json:"kind"`
-	Call *struct {
+	Kind     IntentKind      `json:"kind"`
+	Method   json.RawMessage `json:"method"`
+	ToolName json.RawMessage `json:"tool_name"`
+	Call     *struct {
 		CallID string `json:"call_id"`
 	} `json:"call"`
+}
+
+// operation is descriptive only. Unrecognized diagnostic fields in an opaque
+// request cannot prevent abandoning a lost effect.
+func (request storedIntentPayload) operation() string {
+	var tool struct {
+		Name *string `json:"name"`
+	}
+	if json.Unmarshal(request.ToolName, &tool) == nil && tool.Name != nil {
+		return *tool.Name
+	}
+	var method *string
+	if json.Unmarshal(request.Method, &method) == nil && method != nil {
+		return *method
+	}
+	return request.callID()
 }
 
 func (request storedIntentPayload) callID() string {
@@ -690,7 +710,7 @@ func decodeIntentPayload(raw []byte) (storedIntentPayload, error) {
 
 func hasUnresolvedIntent(ctx context.Context, tx *sql.Tx, conversationID, exceptID string) (bool, error) {
 	var found bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_intent WHERE conversation_id=$1 AND result IS NULL AND ($2='' OR id<>$2::uuid))`, conversationID, exceptID).Scan(&found)
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_intent WHERE conversation_id=$1 AND result_json IS NULL AND ($2='' OR id<>$2::uuid))`, conversationID, exceptID).Scan(&found)
 	return found, err
 }
 
@@ -700,8 +720,8 @@ func hasCompactionBlockingWork(ctx context.Context, tx *sql.Tx, owner Owner) (bo
 	var blocking bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_cell
 		WHERE conversation_id=$1 AND generation<>$2 AND status='live')
-		OR EXISTS(SELECT 1 FROM sampler_intent WHERE conversation_id=$1 AND result IS NULL
-			AND (generation<>$2 OR COALESCE(request->>'kind','') NOT IN ('tool','executor')
+		OR EXISTS(SELECT 1 FROM sampler_intent WHERE conversation_id=$1 AND result_json IS NULL
+			AND (generation<>$2 OR effect_kind NOT IN ('tool','executor')
 				OR NOT EXISTS (SELECT 1 FROM sampler_cell WHERE conversation_id=$1 AND generation=$2 AND status='live')))`,
 		owner.ConversationID, owner.Generation).Scan(&blocking)
 	return blocking, err

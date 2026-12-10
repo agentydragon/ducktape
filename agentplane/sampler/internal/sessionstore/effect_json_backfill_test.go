@@ -33,6 +33,9 @@ func TestEffectJSONBackfillPreservesRawEvidenceAndSkipsLockedRows(t *testing.T) 
 			($5,$1,$2,'{"payload_in_json_column":true}',$6)
 		`, session.ConversationID, owner.Generation, lockedID, settledID, rawID, raw)
 
+	if err := store.CheckEffectReadiness(t.Context()); err == nil {
+		t.Fatal("raw readers accepted legacy rows with gaps")
+	}
 	before, err := store.InventoryEffectJSON(t.Context())
 	if want := (EffectJSONInventory{MissingIntentControl: 2, IntentRequests: 3, IntentResults: 2, InterruptResults: 1, MissingEvidence: 2}); err != nil || before != want {
 		t.Fatalf("inventory = %+v, %v; want %+v", before, err, want)
@@ -78,6 +81,9 @@ func TestEffectJSONBackfillPreservesRawEvidenceAndSkipsLockedRows(t *testing.T) 
 	postgres.Exec(t, db, `UPDATE sampler_intent SET request_json=$2::json,result_json=$2::json WHERE id=$1`, markerID, raw)
 	if remaining, err := store.BackfillEffectJSON(t.Context(), 1); err != nil || !remaining.Empty() {
 		t.Fatalf("after reconciliation inventory = %+v, %v; want no gaps", remaining, err)
+	}
+	if err := store.CheckEffectReadiness(t.Context()); err != nil {
+		t.Fatalf("raw readers rejected complete backfill: %v", err)
 	}
 }
 

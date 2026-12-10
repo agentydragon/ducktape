@@ -146,7 +146,7 @@ func steeringInputs(ctx context.Context, tx *sql.Tx, conversation *Conversation,
 		return nil, nil, nil
 	}
 	var interrupting bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_interrupt WHERE conversation_id=$1 AND generation=$2 AND target_turn=$3 AND result IS NULL)`,
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_interrupt WHERE conversation_id=$1 AND generation=$2 AND target_turn=$3 AND result_json IS NULL)`,
 		conversation.ID, conversation.Generation, *session.ActiveTurn).Scan(&interrupting); err != nil {
 		return nil, nil, err
 	}
@@ -210,7 +210,7 @@ func (s *Store) HasSteeringInput(ctx context.Context, owner Owner, sessionID str
 				AND NOT EXISTS (
 					SELECT 1 FROM sampler_interrupt pending_interrupt
 					WHERE pending_interrupt.conversation_id=c.id AND pending_interrupt.generation=c.generation
-						AND pending_interrupt.target_turn=s.active_turn AND pending_interrupt.result IS NULL
+						AND pending_interrupt.target_turn=s.active_turn AND pending_interrupt.result_json IS NULL
 				)
 			ORDER BY queued.admission LIMIT 1
 		) head ON TRUE
@@ -342,14 +342,14 @@ func (s *Store) ensureTurnInterrupt(ctx context.Context, tx *sql.Tx, owner Owner
 		return nil
 	}
 	var pending bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_interrupt WHERE conversation_id=$1 AND generation=$2 AND target_turn=$3 AND result IS NULL)`,
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_interrupt WHERE conversation_id=$1 AND generation=$2 AND target_turn=$3 AND result_json IS NULL)`,
 		owner.ConversationID, owner.Generation, *session.ActiveTurn).Scan(&pending); err != nil {
 		return err
 	}
 	if pending {
 		return nil
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO sampler_interrupt(id,conversation_id,generation,target_turn,result) VALUES($1,$2,$3,$4,NULL)`,
+	_, err = tx.ExecContext(ctx, `INSERT INTO sampler_interrupt(id,conversation_id,generation,target_turn) VALUES($1,$2,$3,$4)`,
 		uuid.New(), owner.ConversationID, owner.Generation, *session.ActiveTurn)
 	return err
 }
@@ -475,7 +475,7 @@ func settleTurnInterrupts(ctx context.Context, tx *sql.Tx, session *Session, res
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE sampler_interrupt SET result=$3::json::jsonb,result_json=$3::json WHERE conversation_id=$1 AND target_turn=$2 AND result IS NULL`, session.ConversationID, *session.ActiveTurn, wire)
+	_, err = tx.ExecContext(ctx, `UPDATE sampler_interrupt SET result_json=$3::json WHERE conversation_id=$1 AND target_turn=$2 AND result_json IS NULL`, session.ConversationID, *session.ActiveTurn, wire)
 	return err
 }
 
@@ -555,8 +555,8 @@ func findBlockingCause(ctx context.Context, tx *sql.Tx, conversation *Conversati
 		return blockingCause{kind: "intent", id: conversation.Pending.ID, intentKind: string(conversation.Pending.Kind)}, nil
 	}
 	var intentID, kind sql.NullString
-	err := tx.QueryRowContext(ctx, `SELECT id::text,request->>'kind' FROM sampler_intent
-  WHERE conversation_id=$1 AND result IS NULL ORDER BY id LIMIT 1`, conversation.ID).Scan(&intentID, &kind)
+	err := tx.QueryRowContext(ctx, `SELECT id::text,effect_kind FROM sampler_intent
+  WHERE conversation_id=$1 AND result_json IS NULL ORDER BY id LIMIT 1`, conversation.ID).Scan(&intentID, &kind)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return blockingCause{}, err
 	}

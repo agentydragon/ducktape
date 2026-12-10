@@ -55,8 +55,8 @@ func (s *Store) renderStartedProviderRequest(ctx context.Context, owner Owner, i
 			SELECT 1 FROM sampler_conversation c
 			JOIN sampler_intent i ON i.conversation_id=c.id AND i.generation=c.generation
 			WHERE c.id=$1 AND c.owner=$2 AND c.generation=$3 AND c.lease_until>clock_timestamp()
-				AND c.pending->>'id'=i.id::text AND c.pending->>'kind'=i.request->>'kind'
-				AND i.id=$4 AND i.result IS NULL AND i.provider_attempt_lease_until>clock_timestamp()
+				AND c.pending->>'id'=i.id::text AND c.pending->>'kind'=i.effect_kind
+				AND i.id=$4 AND i.result_json IS NULL AND i.provider_attempt_lease_until>clock_timestamp()
 		)`, owner.ConversationID, owner.Token, owner.Generation, id).Scan(&ready)
 		if err != nil {
 			return err
@@ -116,7 +116,7 @@ func (s *Store) LoadProviderRequest(ctx context.Context, sessionID, ownerKey, re
 	var result *StoredProviderRequest
 	err := s.transaction(ctx, "sampler.load_provider_request", func(ctx context.Context, tx *sql.Tx) error {
 		var raw []byte
-		if err := tx.QueryRowContext(ctx, `SELECT i.request FROM sampler_intent i JOIN sampler_session s ON s.conversation_id=i.conversation_id
+		if err := tx.QueryRowContext(ctx, `SELECT i.request_json FROM sampler_intent i JOIN sampler_session s ON s.conversation_id=i.conversation_id
             WHERE s.id=$1 AND COALESCE(s.service_spiffe_id,s.account_uid)=$2 AND i.id=$3`, sessionID, ownerKey, requestID).Scan(&raw); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return protocol.ErrMissing

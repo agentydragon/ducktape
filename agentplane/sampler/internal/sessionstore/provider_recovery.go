@@ -31,10 +31,10 @@ func (s *Store) ReadProviderFinish(ctx context.Context, owner Owner, intentID st
 		var kind, resultStatus string
 		var generation int
 		var hasResultStatus bool
-		var result []byte
-		err = tx.QueryRowContext(ctx, `SELECT request->>'kind',generation,result,COALESCE(result->>'status',''),COALESCE(result ? 'status',FALSE)
-			FROM sampler_intent WHERE id=$1 AND conversation_id=$2 AND request->>'kind' IN ('sampling','compaction')`,
-			intentID, conversation.ID).Scan(&kind, &generation, &result, &resultStatus, &hasResultStatus)
+		var unresolved bool
+		err = tx.QueryRowContext(ctx, `SELECT effect_kind,generation,result_json IS NULL,COALESCE(provider_result_status,''),COALESCE(provider_has_result_status,FALSE)
+			FROM sampler_intent WHERE id=$1 AND conversation_id=$2 AND effect_kind IN ('sampling','compaction')`,
+			intentID, conversation.ID).Scan(&kind, &generation, &unresolved, &resultStatus, &hasResultStatus)
 		if errors.Is(err, sql.ErrNoRows) {
 			return protocol.ErrMissing
 		}
@@ -46,12 +46,12 @@ func (s *Store) ReadProviderFinish(ctx context.Context, owner Owner, intentID st
 		}
 		state.ResultStatus = resultStatus
 		pending := pendingMatches(conversation.Pending, intentID, PendingIntentKind(kind))
-		state.Open = result == nil && pending
+		state.Open = unresolved && pending
 		// Finish stores the provider audit directly (which may contain nested provider status
 		// fields), while every sampler-owned rejection/abandonment has a top-level status key.
 		// Presence, rather than a non-empty value, keeps malformed or future terminal markers
 		// from being mistaken for a successful commit.
-		state.Completed = result != nil && !hasResultStatus && !pending
+		state.Completed = !unresolved && !hasResultStatus && !pending
 		return nil
 	})
 	return state, err
@@ -88,8 +88,8 @@ func (s *Store) beginProviderAfterHostLoss(ctx context.Context, owner Owner, ses
 		}
 		var previous *ProviderAttempt
 		previous, err = scanProviderAttempt(tx.QueryRowContext(ctx, `SELECT `+providerAttemptColumns+`
-			FROM sampler_intent i WHERE i.id=$1 AND i.conversation_id=$2 AND i.request->>'kind'=$3
-				AND i.result->>'status'='abandoned' AND i.result->>'provider_retry_suppressed'='host_loss'
+			FROM sampler_intent i WHERE i.id=$1 AND i.conversation_id=$2 AND i.effect_kind=$3
+				AND i.provider_result_status='abandoned' AND i.provider_retry_suppression='host_loss'
 				AND i.provider_command_id=$4 AND NOT EXISTS(SELECT 1 FROM sampler_intent n WHERE n.previous_provider_intent_id=i.id)
 			FOR UPDATE`, previousIntentID, owner.ConversationID, string(kind), *session.ActiveCommand))
 		if errors.Is(err, sql.ErrNoRows) {
@@ -130,7 +130,7 @@ func (s *Store) beginProviderAfterHostLoss(ctx context.Context, owner Owner, ses
 			return err
 		}
 		previousID := previous.IntentID
-		if err := insertProviderAttempt(ctx, tx, id, owner, string(requestWire), session, policy, previous.StepID, &previousID, previous.Number+1, previous.Budget); err != nil {
+		if err := insertProviderAttempt(ctx, tx, id, owner, request.Kind, string(requestWire), session, policy, previous.StepID, &previousID, previous.Number+1, previous.Budget); err != nil {
 			return err
 		}
 		return s.publishIntent(ctx, tx, conversation, session, id, request)

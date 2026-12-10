@@ -926,7 +926,7 @@ func TestStoreRecoverSessionRejectsSamplingPendingWithWrongIntentKind(t *testing
 	}
 	// Corrupt only the fixture request to prove recovery checks the intent kind as well
 	// as the durable pending ID, rather than clearing a mismatched pointer.
-	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET request=jsonb_set(request,'{kind}','"compaction"') WHERE id=$1`, intentID); err != nil {
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET request=jsonb_set(request,'{kind}','"compaction"'), request_json=jsonb_set(request,'{kind}','"compaction"')::json WHERE id=$1`, intentID); err != nil {
 		t.Fatal(err)
 	}
 	expireLease(t, store, session)
