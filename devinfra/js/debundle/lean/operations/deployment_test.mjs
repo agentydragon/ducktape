@@ -85,7 +85,9 @@ test("an explicitly absent feature yields false, while an omitted feature leaves
 });
 
 test("an omitted file picker feature leaves the presence query unanswered", () => {
-  const { status, verdict } = split({ ...first, features: { workerType: "undefined", clipboard: false } });
+  const features = { ...first.features };
+  delete features.openFilePicker;
+  const { status, verdict } = split({ ...first, features });
   assert.equal(status, 1);
   assert.match(verdict.reference.reason, /showOpenFilePicker/);
 });
