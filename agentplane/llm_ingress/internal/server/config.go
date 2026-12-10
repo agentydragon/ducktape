@@ -99,6 +99,7 @@ func loadConfig() (config, error) {
 	}
 	c := defaultConfig()
 	if _, err := configfile.DecodeMapstructureFile(path, &c, configfile.MapstructureOptions{
+		IgnoreUnknownFields: true, ForbiddenPaths: []string{"resolve_workloads_via_policy_service", "kubeconfig", "litellm_key"},
 		ExactFieldNames: true,
 	}); err != nil {
 		return config{}, fmt.Errorf("decode LLM ingress settings file: %w", err)

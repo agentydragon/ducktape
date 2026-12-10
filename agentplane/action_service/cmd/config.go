@@ -102,6 +102,7 @@ func loadConfig() (config, error) {
 	// The errors name no value: a setting can be a Secret.
 	// Keep Viper's weak scalar conversions for compatibility with existing settings files.
 	if err := configfile.DecodeMapstructure(file.Others, &c, configfile.MapstructureOptions{
+		IgnoreUnknownFields: true, ForbiddenPaths: []string{"database_url", "resolve_workloads_via_policy_service", "web_push.private_key_pem", "web_push.vapid_claims"},
 		WeaklyTypedInput: true,
 	}); err != nil {
 		return config{}, errors.New("invalid Action Service settings")
@@ -366,7 +367,7 @@ type settingsFile struct {
 	ActionGroups catalog.Settings `yaml:"action_groups"`
 	// ExecutionProfiles are the server-managed authority contexts Actions may accept.
 	ExecutionProfiles catalog.ExecutionProfiles `yaml:"execution_profiles"`
-	// Others are decoded with mapstructure so unknown service settings fail startup.
+	// Others are decoded with mapstructure using the service settings compatibility rules.
 	Others map[string]any `yaml:",inline"`
 }
 

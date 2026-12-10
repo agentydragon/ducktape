@@ -115,7 +115,7 @@ func loadConfig() (config, error) {
 		return config{}, fmt.Errorf("%s is required", settingPrefix+"CONFIG_FILE")
 	}
 	c := defaultConfig()
-	if _, err := configfile.DecodeMapstructureFile(path, &c, configfile.MapstructureOptions{}); err != nil {
+	if _, err := configfile.DecodeMapstructureFile(path, &c, configfile.MapstructureOptions{IgnoreUnknownFields: true, ForbiddenPaths: []string{"kubeconfig", "resolve_workloads_via_policy_service", "database_url"}}); err != nil {
 		return config{}, configfile.RedactMapstructureError("History Service", err)
 	}
 	c.DatabaseURL = os.Getenv(settingPrefix + "DATABASE_URL")

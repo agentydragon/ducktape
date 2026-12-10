@@ -83,6 +83,7 @@ func loadConfig() (config, error) {
 	}
 	c := defaultConfig()
 	settings, err := configfile.DecodeMapstructureFile(path, &c, configfile.MapstructureOptions{
+		IgnoreUnknownFields: true, ForbiddenPaths: []string{"resolve_workloads_via_policy_service", "database_url", "listen_port"},
 		ExactFieldNames: true,
 	})
 	if err != nil {
