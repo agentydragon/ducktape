@@ -27,8 +27,9 @@ source_matches:
     bindings:
       - ellipseLineIntersectionPoints
 
-# Leave this module pending while the editor initializes the Fonts fields.
+# Enter the shape and collision modules before the original editor chunk.
+# Their declarations then initialize after the editor installs the Fonts fields.
 imports:
-  - chunk: editor
+  - module: packages/excalidraw/shapes
   - module: packages/math/vector
   - module: packages/math/point

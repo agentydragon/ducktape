@@ -59,3 +59,16 @@ source_matches:
   - match: |
       var getClosedCurveShape = AST_CONTAINS_STRING("lineTo");
     bindings: [getClosedCurveShape]
+
+# Visit the original editor while geometry is pending so Fonts initializes first.
+imports:
+  - chunk: editor
+  - module: packages/excalidraw/scene/shapecache
+  - module: vendor/points_on_curve/lib/index
+  - module: packages/math/vector
+  - module: packages/math/point
+  - module: packages/math/segment
+  - module: packages/math/curve
+  - module: packages/math/polygon
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/bounds
