@@ -383,51 +383,128 @@ private def closureUnit (u : LinkedUnit) : Bool :=
   | .decl _ _ (.func _) => true
   | _ => false
 
-/-- Each declaration writes only its own region. In particular, storing a
-captured cell address in a closure does not read the value in that cell. On
-success locality replays both steps with exactly the same allocation and full
-final state. On exhaustion neither order returns a state. -/
+/-- A bounded local exchange agrees on exhaustion as well as on successful
+runs. Read and write independence is proved separately by the caller. -/
+private theorem swapUniform {ready : State World.probe} {a b : LinkedUnit}
+    (pre : List LinkedUnit) (first : Uniform ready a) (second : Uniform ready b)
+    (commutes : ∀ w n, Commute (unitStep (W := w) n a) (unitStep n b)) :
+    EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]) := by
+  intro w display n
+  simp only [runUnits_append, M.bind_apply]
+  cases run : runUnits n pre (linkState w display ready) with
+  | throw | unknown | fuel | violated => rfl
+  | ok _ s =>
+    change runUnits n [a, b] s = runUnits n [b, a] s
+    rw [runUnits_cons_apply n a [b] s, runUnits_cons_apply n b [a] s]
+    rcases first w n with stopA | okA <;> rcases second w n with stopB | okB
+    · rw [stopA display pre s run, stopB display pre s run]
+    · obtain ⟨f, t, step⟩ := okB display pre s run
+      have afterB : runUnits n (pre ++ [b]) (linkState w display ready) = .ok () t := by
+        simp only [runUnits_append, M.bind_apply, run, runUnits_cons_apply, step]
+        rfl
+      rw [stopA display pre s run, step]
+      change (.fuel : Res w Unit) = runUnits n [a] t
+      rw [runUnits_cons_apply, stopA display _ t afterB]
+    · obtain ⟨f, t, step⟩ := okA display pre s run
+      have afterA : runUnits n (pre ++ [a]) (linkState w display ready) = .ok () t := by
+        simp only [runUnits_append, M.bind_apply, run, runUnits_cons_apply, step]
+        rfl
+      rw [stopB display pre s run, step]
+      change runUnits n [b] t = (.fuel : Res w Unit)
+      rw [runUnits_cons_apply, stopB display _ t afterA]
+    · obtain ⟨f, t, stepA⟩ := okA display pre s run
+      have afterA : runUnits n (pre ++ [a]) (linkState w display ready) = .ok () t := by
+        simp only [runUnits_append, M.bind_apply, run, runUnits_cons_apply, stepA]
+        rfl
+      obtain ⟨g, final, stepB⟩ := okB display _ t afterA
+      obtain ⟨t', stepB', stepA'⟩ := commutes w n s t final f g stepA stepB
+      simp only [runUnits_cons_apply, stepA, stepB, stepB', stepA']
+
+/-- Capturing a live cell in a closure does not read its value. -/
 private def checkClosureSwap (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
     Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) := do
   guard (closureUnit a || closureUnit b)
   if valid : a.id ≠ b.id ∧ localPivotOk a = true ∧ localPivotOk b = true then
     let ⟨first⟩ ← uniform? ready a
     let ⟨second⟩ ← uniform? ready b
-    return ⟨by
-      intro w display n
-      simp only [runUnits_append, M.bind_apply]
-      cases run : runUnits n pre (linkState w display ready) with
-      | throw | unknown | fuel | violated => rfl
-      | ok _ s =>
-        change runUnits n [a, b] s = runUnits n [b, a] s
-        rw [runUnits_cons_apply n a [b] s, runUnits_cons_apply n b [a] s]
-        rcases first w n with stopA | okA <;> rcases second w n with stopB | okB
-        · rw [stopA display pre s run, stopB display pre s run]
-        · obtain ⟨f, t, step⟩ := okB display pre s run
-          have afterB : runUnits n (pre ++ [b]) (linkState w display ready) = .ok () t := by
-            simp only [runUnits_append, M.bind_apply, run, runUnits_cons_apply, step]
-            rfl
-          rw [stopA display pre s run, step]
-          change (.fuel : Res w Unit) = runUnits n [a] t
-          rw [runUnits_cons_apply, stopA display _ t afterB]
-        · obtain ⟨f, t, step⟩ := okA display pre s run
-          have afterA : runUnits n (pre ++ [a]) (linkState w display ready) = .ok () t := by
-            simp only [runUnits_append, M.bind_apply, run, runUnits_cons_apply, step]
-            rfl
-          rw [stopB display pre s run, step]
-          change runUnits n [b] t = (.fuel : Res w Unit)
-          rw [runUnits_cons_apply, stopB display _ t afterA]
-        · obtain ⟨f, t, stepA⟩ := okA display pre s run
-          have afterA : runUnits n (pre ++ [a]) (linkState w display ready) = .ok () t := by
-            simp only [runUnits_append, M.bind_apply, run, runUnits_cons_apply, stepA]
-            rfl
-          obtain ⟨g, final, stepB⟩ := okB display _ t afterA
-          obtain ⟨t', stepB', stepA'⟩ :=
-            local_units_commute valid.1 (localPivotOk_sound valid.2.1 n)
-              (localPivotOk_sound valid.2.2 n) nofun nofun s t final f g stepA stepB
-          simp only [runUnits_cons_apply]
-          simp only [unitStep] at stepA stepB ⊢
-          simp only [stepA, stepB, stepB', stepA']⟩
+    return ⟨swapUniform pre first second fun _ n =>
+      local_units_commute valid.1 (localPivotOk_sound valid.2.1 n)
+        (localPivotOk_sound valid.2.2 n) nofun nofun⟩
+  else none
+
+private structure Alias (ready : State World.probe) (u : LinkedUnit) where
+  source : Addr
+  uniform : Uniform ready u
+  frames : ∀ w n, Local (u.id + 1) (fun c => c = source) (execStmt n u.env u.stmt : M w Flow)
+
+private theorem uniformAlias {ready : State World.probe} {id : Nat} {kind : DeclKind}
+    {env : Env} {name input : Name} {target source : Addr}
+    (targetLinked : env.vars.lookup name = some target)
+    (sourceLinked : env.vars.lookup input = some source)
+    (targetWritable : kind = .var → Writable ready target) (sourceWritable : Writable ready source)
+    (rows : id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size) :
+    Uniform ready (id, .decl kind name (.var input), env) := by
+  intro w n
+  match n with
+  | 0 => exact .inl (fun _ _ _ _ => rfl)
+  | 1 => exact .inl (fun _ _ _ _ => by cases kind <;> rfl)
+  | n + 2 =>
+    right
+    intro display pre s run
+    have beforeWrite : kind = .var → Writable (linkState w display ready) target := targetWritable
+    have initial : Writable (linkState w display ready) source := sourceWritable
+    obtain ⟨value, found⟩ := runUnits_preservesWritable run initial
+    let active : State w := { s with region := id + 1 }
+    have own : DeclReady env kind name active :=
+      ⟨target, targetLinked, fun hk => (show Writable s target from runUnits_preservesWritable run (beforeWrite hk))⟩
+    have initialized : Initialized active env [input] := by
+      intro x member
+      have eq : x = input := by simpa [Expr.readsNow] using member
+      subst x
+      exact ⟨source, ⟨some value, true⟩, value, sourceLinked, found, rfl⟩
+    obtain ⟨flow, state, finished, _⟩ := decl_completes (e := .var input) rfl rfl
+      (n := n + 2) (by change 1 + 1 ≤ n + 2; omega) env active
+      (sizedAfterPrefix rows.1 rows.2 run) initialized (by simp [Keyed, Expr.keyReads]) own
+    exact ⟨flow, _, runUnit_of finished⟩
+
+/-- Read a binding already known to contain a value at link time. Its value
+may change in the prefix, so the proof retains the cell as a read dependency. -/
+private def alias? (ready : State World.probe) : (u : LinkedUnit) → Option (Alias ready u)
+  | (id, .decl kind name (.var input), env) =>
+    match targetLinked : env.vars.lookup name, sourceLinked : env.vars.lookup input with
+    | some target, some source => do
+      let ⟨targetWritable⟩ ← declWritable? kind ready target
+      if valid : target.region = id + 1 ∧ writableAt ready source = true ∧
+          id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size then
+        return {
+          source
+          uniform := uniformAlias targetLinked sourceLinked targetWritable (writable_of_writableAt valid.2.1) valid.2.2
+          frames := fun w n =>
+            decl_local (W := w) (r := id + 1) (R := fun c => c = source) (e := .var input) rfl n env kind name
+              (by
+                intro x member c lookup
+                have eq : x = input := by simpa [Expr.readsNow] using member
+                subst x
+                exact Or.inl (Option.some.inj (lookup.symm.trans sourceLinked)))
+              (fun _ lookup => (congrArg Addr.region (Option.some.inj (lookup.symm.trans targetLinked))).trans valid.1) }
+      else none
+    | _, _ => none
+  | _ => none
+
+private def recordUnit (u : LinkedUnit) : Bool :=
+  match u.stmt with
+  | .decl _ _ (.obj _) => true
+  | _ => false
+
+private def checkAliasRecordSwap (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
+    Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) := do
+  guard (recordUnit b)
+  let alias ← alias? ready a
+  if valid : a.id ≠ b.id ∧ alias.source.region ≠ b.id + 1 ∧ localPivotOk b = true then
+    let ⟨record⟩ ← uniform? ready b
+    return ⟨swapUniform pre alias.uniform record fun w n =>
+      local_units_commute valid.1 (alias.frames w n) (localPivotOk_sound valid.2.2 n)
+        (fun _ equal => equal ▸ valid.2.1) nofun⟩
   else none
 
 /-- Prove each step in its current prefix. Its untouched suffix receives the
@@ -440,6 +517,8 @@ private def replay (ready : State World.probe) (units : List LinkedUnit) :
     | a :: b :: tail =>
       let pre := units.take index
       let some ⟨step⟩ := checkClosureSwap ready pre a b <|>
+          checkAliasRecordSwap ready pre a b <|>
+          ((checkAliasRecordSwap ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
           check {} ready (pre ++ [a, b]) (pre ++ [b, a]) (index + 2) |
         throw { reason := s!"move changes executable source order: cannot exchange units {a.id} and {b.id}"
                 units := [a.id, b.id] }

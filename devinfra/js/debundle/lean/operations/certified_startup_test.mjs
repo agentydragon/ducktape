@@ -64,6 +64,29 @@ test("a record field that calls the host cannot use the literal initializer proo
   assert.notEqual(verdict.guarantee, "all-outcomes");
 });
 
+test("a record can cross an alias of an initialized binding in another region", () => {
+  const source = `
+    var implementation = { family: "Virgil" };
+    var Fonts = implementation;
+    var codes = { A: "KeyA" };
+    export const result = [Fonts.family, codes.A];
+  `;
+  const verdict = run(source, { units: [0, 2], status: 0 });
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("an alias cannot move past the initializer for its own input", () => {
+  const source = `
+    var snapshot = codes;
+    var codes = { A: "KeyA" };
+    export const result = snapshot;
+  `;
+  const verdict = run(source, { units: [1], status: 1 });
+  assert.equal(verdict.status, "rejected");
+  assert.notEqual(verdict.guarantee, "all-outcomes");
+});
+
 test("a weaker layout refuses even when the source finishes", () => {
   const source = "const a = [1]; const b = { k: 2 }; export const result = [a, b];";
   const verdict = run(source, { units: [1], status: 1 });
