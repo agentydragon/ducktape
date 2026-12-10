@@ -247,6 +247,19 @@ test("a loop nest beyond the budget is given up", () => {
   assert.equal(verdict.guarantees[0].coverage, "unknown");
 });
 
+test("the reference world runs shared primitive calls", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const text = "😀Chrome";
+      if (text.indexOf("Chrome") !== 2 || !text.includes("rome") || text.startsWith("Chrome")) throw 1;
+      if (Math.floor(2.5) !== 2) throw 2;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("the stock CLI uses only the selected startup type observations", () => {
   const files = {
     "entry.mjs": `const marker = 1;

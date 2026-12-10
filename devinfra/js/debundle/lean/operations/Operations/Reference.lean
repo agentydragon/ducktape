@@ -121,7 +121,7 @@ def referenceWorld : World where
     (TypedArrays.write receiver key value state.memory).map fun (result, memory) =>
       (result, { state with memory })
   step := fun fn receiver args state =>
-    let result := if fn == fromCharCodeIdentity then NativePrimitiveCalls.primitiveCall fn receiver args else none
+    let result := NativePrimitiveCalls.primitiveCall fn receiver args
     (result.getD (.unknown s!"host function {fn}"), state)
   globalTypeof := fun name st => some (.unknown s!"typeof {name}", st)
   talk := referenceTalk
