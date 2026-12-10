@@ -335,16 +335,8 @@ func (s *Store) abandonIntent(ctx context.Context, tx *sql.Tx, conversation *Con
 	if err != nil {
 		return err
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE sampler_intent SET result=$2 WHERE id=$1 AND result IS NULL`, intentID, wire)
-	if err != nil {
+	if err := settleOpaqueIntentResult(ctx, tx, intentID, wire); err != nil {
 		return err
-	}
-	updated, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if updated != 1 {
-		return protocol.ErrPrecondition
 	}
 	sources, err := s.recordEvidenceWithSources(ctx, tx, conversation, session, intentID, kind.progressKind(), eventpb.ExecutionProgress_PHASE_ABANDONED, abandoned)
 	if err != nil {

@@ -96,7 +96,7 @@ func (s *Store) beginIntent(ctx context.Context, tx *sql.Tx, owner Owner, conver
 		if err := insertProviderAttempt(ctx, tx, id, owner, requestWire, session, *policy, id, nil, 1, policy.Budget); err != nil {
 			return nil, err
 		}
-	} else if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_intent(id,conversation_id,generation,request,result) VALUES($1,$2,$3,$4,NULL)`,
+	} else if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_intent(id,conversation_id,generation,request,request_json) VALUES($1,$2,$3,$4::json::jsonb,$4::json)`,
 		id, owner.ConversationID, owner.Generation, requestWire); err != nil {
 		return nil, err
 	}

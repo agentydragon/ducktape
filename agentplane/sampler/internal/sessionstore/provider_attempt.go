@@ -51,9 +51,9 @@ func insertProviderAttempt(ctx context.Context, tx *sql.Tx, id string, owner Own
 		return protocol.ErrInvalid
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO sampler_intent(
-		id,conversation_id,generation,request,result,provider_step_id,provider_attempt_no,provider_attempt_budget,
+		id,conversation_id,generation,request,request_json,provider_step_id,provider_attempt_no,provider_attempt_budget,
 		provider_attempt_lease_until,previous_provider_intent_id,provider_command_id)
-		VALUES($1,$2,$3,$4,NULL,$5,$6,$7,clock_timestamp()+make_interval(secs=>$8),$9,$10)`,
+		VALUES($1,$2,$3,$4::json::jsonb,$4::json,$5,$6,$7,clock_timestamp()+make_interval(secs=>$8),$9,$10)`,
 		id, owner.ConversationID, owner.Generation, requestWire, stepID, number, budget, policy.Lease.Seconds(), nullableString(previousID), nullableString(session.ActiveCommand))
 	return err
 }

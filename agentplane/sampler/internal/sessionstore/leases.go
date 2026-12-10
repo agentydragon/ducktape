@@ -150,7 +150,7 @@ func (s *Store) Release(ctx context.Context, owner Owner) error {
 		if err := ownership.Release(ctx, tx, held); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE sampler_interrupt SET result=$3 WHERE conversation_id=$1 AND generation=$2 AND result IS NULL`,
+		_, err := tx.ExecContext(ctx, `UPDATE sampler_interrupt SET result=$3::json::jsonb,result_json=$3::json WHERE conversation_id=$1 AND generation=$2 AND result IS NULL`,
 			owner.ConversationID, owner.Generation, `{"status":"not_applied","reason":"owner completed before observing request"}`)
 		if err != nil {
 			return err

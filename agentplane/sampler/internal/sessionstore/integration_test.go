@@ -1203,6 +1203,14 @@ func TestStoreStaleGenerationSamplingIntentIsAbandonedForResampling(t *testing.T
 				}
 				return
 			}
+			var retainedRequest, retainedResult []byte
+			if err := store.DB().QueryRowContext(t.Context(), `SELECT request_json, result_json FROM sampler_intent WHERE id=$1`, intentID).
+				Scan(&retainedRequest, &retainedResult); err != nil {
+				t.Fatal(err)
+			}
+			if string(retainedRequest) != `{"kind":"sampling"}` || !bytes.Contains(retainedResult, []byte(`"automatic_replay":false`)) {
+				t.Fatalf("retained abandoned attempt: request=%s, result=%s", retainedRequest, retainedResult)
+			}
 			result, err := intentResultForDB(t, store, intentID)
 			if err != nil || result["status"] != string(IntentResultAbandoned) || result["output_committed"] != false || result["provider_completion_unknown"] != true {
 				t.Fatalf("abandoned sampling result=%v err=%v", result, err)
@@ -1496,6 +1504,13 @@ func TestStoreInterruptIsFencedToItsTurnAndSettledAtomically(t *testing.T) {
 	if err := store.FinishCommand(t.Context(), owner, session.ID, "turn-1", "done"); err != nil {
 		t.Fatal(err)
 	}
+	var result string
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_interrupt WHERE id=$1`, requests[0]).Scan(&result); err != nil {
+		t.Fatal(err)
+	}
+	if result != `{"reason":"target turn ended","status":"not_applied","turn_result":"done"}` {
+		t.Fatalf("unexpected stored late interrupt: %s", result)
+	}
 	response, err := store.GetCommand(t.Context(), session.ID, "interrupt-1")
 	if err != nil {
 		t.Fatal(err)
@@ -1597,6 +1612,13 @@ func TestAcknowledgeIncompleteInterruptPersistsBlockingIntent(t *testing.T) {
 	}
 	if conversation.Pending == nil || conversation.Pending.Kind != PendingIntentInterrupt {
 		t.Fatalf("incomplete interrupt did not persist a blocking intent: %v", conversation.Pending)
+	}
+	var request string
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT request_json FROM sampler_intent WHERE id=$1`, conversation.Pending.ID).Scan(&request); err != nil {
+		t.Fatal(err)
+	}
+	if want := fmt.Sprintf(`{"kind":"interrupt","requests":[%q]}`, requestID); request != want {
+		t.Fatalf("interrupt intent request = %s, want %s", request, want)
 	}
 	if _, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer()); !errors.As(err, new(*protocol.UnknownEffectError)) {
 		t.Fatalf("incomplete interrupt allowed a new effect: %v", err)
