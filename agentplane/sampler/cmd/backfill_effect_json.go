@@ -45,7 +45,7 @@ func runBackfillEffectJSON(ctx context.Context, args []string) error {
 		return err
 	}
 	slog.InfoContext(ctx, "sampler effect JSON inventory", "apply", *apply,
-		"missing_intent_requests", remaining.IntentRequests, "missing_intent_results", remaining.IntentResults,
+		"missing_intent_control", remaining.MissingIntentControl, "missing_intent_requests", remaining.IntentRequests, "missing_intent_results", remaining.IntentResults,
 		"missing_interrupt_results", remaining.InterruptResults, "missing_raw_evidence_markers", remaining.MissingEvidence)
 	if *apply && !remaining.Empty() {
 		return errors.New("effect JSON backfill incomplete; check for missing evidence, old writers or locked rows before retry")
