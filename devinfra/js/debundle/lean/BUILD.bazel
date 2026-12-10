@@ -887,6 +887,13 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_runtime_ecmascript_regexp_test",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/RegExp/Test.lean"],
+    module_system = True,
+    deps = [":corejs_runtime"],
+)
+
+lean_library(
     name = "corejs_runtime_ecmascript_regexp_match",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/RegExpMatch.lean"],
     module_system = True,

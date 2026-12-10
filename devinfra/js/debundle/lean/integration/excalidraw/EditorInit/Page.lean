@@ -7,7 +7,6 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.FinalizationRegistry
 public import EditorInit.HostErrors
 public import EsmSplit.CoreJS.Runtime.Web.EventTarget
 public import EsmSplit.CoreJS.Runtime.ECMAScript.PrimitiveCalls
-public import EditorInit.Text
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Apply
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Callbacks
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Concat
@@ -23,6 +22,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.NativeCalls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.OwnEnumeration
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Promise.Setup
+public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Test
 public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExpMatch
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.SetForEach
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Operations
@@ -49,12 +49,6 @@ def eventTargetKind : String → Option EventTarget.TargetKind
   | "root" => some .other
   | _ => none
 
-structure RegexRead where
-  receiver : WVal
-  input : JSString
-  source : String := ""
-  flags : String := ""
-
 inductive Continuation where
   | enqueueMicrotask (handle : Nat)
   | listenerKind (receiver : WVal) (args : List WVal)
@@ -70,11 +64,8 @@ inductive Continuation where
   | arraySequence (p : ArraySequence.Pending)
   | arrayIncludes (p : ArrayIncludes.Pending)
   | setIteration (p : SetMethods.Pending)
-  | regexExec (read : RegexRead)
   | regexMatch (pending : RegExpMatch.Pending)
-  | regexIndex (read : RegexRead)
-  | regexSource (read : RegexRead)
-  | regexFlag (read : RegexRead) (flag : Char) (rest : List Char)
+  | regexTest (pending : RegExpTest.Pending)
   | apply (pending : ApplyArrayLike.Pending)
   | forward
   | proxyType (target handler : WVal)
@@ -153,14 +144,6 @@ def addListener (s : PageState) (receiver : WVal) (args : List WVal) (kind : Str
   let s := if listeners.calls.size == s.events.calls.size then s
     else {s with events := {s.events with arguments := s.events.arguments.push ⟨kind, option⟩}}
   eventRequest s (step, listeners)
-
-def regexFlags (read : RegexRead) (s : PageState) : List Char → Request × PageState
-  | flag :: rest =>
-    (.prim (.regExpGet (.flag flag)) [read.receiver], {s with pending := .regexFlag read flag rest :: s.pending})
-  | [] =>
-    match regexpSearch read.source read.flags read.input with
-    | some result => (.done (.prim (.bool result)), s)
-    | none => (.unknown "unsupported regular expression or input to RegExp.test", s)
 
 /-- Object.is compares primitive payloads using SameValue and preserves identity
 for objects handed to the host. Opaque host values require a separate identity witness. -/
@@ -284,6 +267,7 @@ def domFeatures : DOM.Features := {
       (request, {s with pending := .finalizationRegistry callback :: s.pending})
     else
     if let some next := RegExpMatch.start msg then continueWith .regexMatch s next
+    else if let some next := RegExpTest.start msg then continueWith .regexTest s next
     else match msg with
     | .numbers _ => (.unknown "unexpected typed-array snapshot", s)
     | .setEntry entry =>
@@ -312,8 +296,6 @@ def domFeatures : DOM.Features := {
       | none => (.unknown "Date.now exhausted the deployment input", s)
       | some ms => (.done (.prim (.num (Float.ofNat ms))), {s with nowConsumed := s.nowConsumed + 1, calls := s.calls.push "Date.now"})
     | .host "encodeURIComponent" _ [.prim (.str input)] false => (encodeComponent input, s)
-    | .host "RegExp.prototype.test" self@(.handle _) [.prim (.str text)] false =>
-      (.get self (propertyName "exec"), {s with pending := .regexExec ⟨self, text, "", ""⟩ :: s.pending})
     | .host "String.prototype.toLocaleUpperCase" (.prim (.str text)) [] false =>
       match asciiLocaleUpperCase text with
       | some upper => (.done (.prim (.str upper)), s)
@@ -430,27 +412,8 @@ def domFeatures : DOM.Features := {
       | .arrayFlat p :: rest => continueWith .arrayFlat {s with pending := rest} (ArrayFlat.resume p v)
       | .arrayIncludes p :: rest => continueWith .arrayIncludes {s with pending := rest} (ArrayIncludes.resume p (.value v))
       | .setIteration p :: rest => continueWith .setIteration {s with pending := rest} (SetMethods.resume p (.value v))
-      | .regexExec r :: rest =>
-        if v matches .host "RegExp.prototype.exec" then
-          (.get r.receiver (propertyName "lastIndex"), {s with pending := .regexIndex r :: rest})
-        else (.unknown "RegExp.test with a replaced exec", s)
       | .regexMatch p :: rest => continueWith .regexMatch {s with pending := rest} (RegExpMatch.resume p v)
-      | .regexIndex r :: rest =>
-        if (match v with | .prim (.num n) => n == 0 | _ => false) then
-          (.prim (.regExpGet .source) [r.receiver], {s with pending := .regexSource r :: rest})
-        else (.unknown "RegExp.test with a nonzero or nonnumeric lastIndex", s)
-      | .regexSource r :: rest =>
-        match v with
-        | .prim (.str source) =>
-          match source.toString? with
-          | some source => regexFlags {r with source} {s with pending := rest} "dgimsuvy".toList
-          | none => (.unknown "unpaired surrogate in RegExp source", s)
-        | _ => (.unknown "missing RegExp source", s)
-      | .regexFlag r flag flags :: rest =>
-        match v with
-        | .prim (.bool enabled) =>
-          regexFlags {r with flags := if enabled then r.flags.push flag else r.flags} {s with pending := rest} flags
-        | _ => (.unknown "invalid RegExp flag slot", s)
+      | .regexTest p :: rest => continueWith .regexTest {s with pending := rest} (RegExpTest.resume p v)
       | .apply pending :: rest =>
         continueWith .apply {s with pending := rest} (ApplyArrayLike.resume pending (.value v))
       | .mutationObserver p :: rest =>
