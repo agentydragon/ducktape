@@ -3,6 +3,7 @@ module
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Callbacks
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Concat
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Includes
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Apply
 public import EsmSplit.CoreJS.Runtime.ECMAScript.NativeCalls
@@ -31,6 +32,7 @@ open CoreJS.LinkedBehavior (CheckedLink run_after_link)
 private inductive ReferencePending where
   | forward
   | typedArrayCopy
+  | arrayConcat (pending : ArrayConcat.Pending)
   | arrayIncludes (pending : ArrayIncludes.Pending)
   | apply (pending : ApplyArrayLike.Pending)
   | assign (pending : ObjectAssign.Pending)
@@ -67,7 +69,7 @@ private def referenceContinue (state : ReferenceState) (wrap : α → ReferenceP
 private def fromCharCodeIdentity : String := "%String.fromCharCode%"
 
 private def referenceCallable (name : String) : Bool :=
-  name == "Array.prototype.includes" ||
+  name == "Array.prototype.concat" || name == "Array.prototype.includes" ||
   name == fromCharCodeIdentity || name == Function.prototypeApplyHandle || name == Object.assignHandle ||
     name == RegExpTest.identity ||
     (OwnEnumeration.kindFor name).isSome ||
@@ -95,6 +97,11 @@ private def referenceResponse (state : ReferenceState) (reply : Told)
     referenceContinue { state with pending := rest } .ownEnumeration (OwnEnumeration.resume pending reply)
   | .typedArrayCopy :: rest =>
     (forwarded, { state with pending := rest, memory := { state.memory with pendingCopy := none } })
+  | .arrayConcat pending :: rest =>
+    let state := { state with pending := rest }
+    match reply with
+    | .value value => referenceContinue state .arrayConcat (ArrayConcat.resume pending value)
+    | _ => (forwarded, state)
   | .arrayIncludes pending :: rest =>
     referenceContinue { state with pending := rest } .arrayIncludes (ArrayIncludes.resume pending reply)
   | .forward :: rest => (forwarded, { state with pending := rest })
@@ -133,6 +140,7 @@ private def referenceTalk (message : Told) (state : ReferenceState) : Request ×
       | some next => referenceContinue state .ownEnumeration next
       | none => (.unknown s!"{fn} needs a modeled object", state)
     else if let some next := RegExpTest.start message then referenceContinue state .regexTest next
+    else if let some next := ArrayConcat.start fn receiver args then referenceContinue state .arrayConcat next
     else match ArrayCallbacks.start fn receiver args with
     | some next => referenceContinue state .arrayCallbacks next
     | none => referenceRequest state ((NativeCalls.request? fn receiver args).getD (.unknown s!"host function {fn}"))
