@@ -1485,6 +1485,22 @@ producer constraints before excluding them. GitHub notification payloads are low
 operator considers GitHub a reasonably trusted source. PostgreSQL text fields also reject NUL.
 UTF-8 lossy conversion does not remove it: NUL is valid UTF-8.
 
+**Schema follow-up, 2026-12-10.** Consider replacing `sampler_conversation.pending` with
+`pending_intent_id` (UUID) and a typed intent kind. Check whether the kind can come from the
+referenced intent instead of storing it twice. Start with the [owner-fenced provider request
+lookup](../sampler/internal/sessionstore/content_request.go), which joins on both fields today;
+preserve the absent-pending state and the ownership fence.
+
+Consider separate cwd, shell, and date columns for `environment_context`. The sampler reads that
+baseline as a whole, so this is lower priority. Preserve the distinction between no baseline and
+a baseline with an unknown shell, and verify how arbitrary text will round-trip before choosing
+column types.
+
+Apply the same review to other fixed-shape envelopes. Prioritize fields SQL already joins,
+filters, orders, or enforces: intent kind, provider result status, failure class, retry
+suppression, and retry deadlines are concrete candidates. Keep opaque arguments, output, and
+evidence in lossless payload columns.
+
 Audit Agentplane persistence of agent-, tool- and provider-controlled JSON, including other `jsonb`
 and text boundaries, and choose representations that preserve supported values rather than silently
 dropping or replacing bytes. Preserve any required querying and recovery semantics. **Exit:** affected
