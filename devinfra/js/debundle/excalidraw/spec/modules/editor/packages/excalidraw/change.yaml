@@ -25,6 +25,7 @@ source_matches:
     claim_statement: true
 
 imports:
+  - module: packages/excalidraw/fractionalindex
   - module: packages/excalidraw/random
   - chunk: build_environment
   - chunk: package_runtime
@@ -35,7 +36,6 @@ imports:
   - module: packages/excalidraw/element/binding
   - module: packages/excalidraw/element/textelement
   - module: packages/excalidraw/element/linearelementeditor
-  - module: packages/excalidraw/fractionalindex
   - module: packages/excalidraw/store
   - module: packages/excalidraw/element/mutateelement
   - chunk: editor
