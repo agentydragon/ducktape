@@ -172,3 +172,23 @@ func TestBrowserClientsMayCallTheEndpointsFromAnyOrigin(t *testing.T) {
 		}
 	}
 }
+
+func TestDynamicRegistrationKeepsNULInClientName(t *testing.T) {
+	h := start(t)
+	status, answer := h.register(t, map[string]any{
+		"redirect_uris": []string{testRedirectURI},
+		"client_name":   "before\x00after",
+	})
+	if status != http.StatusCreated || answer["client_name"] != "before\x00after" {
+		t.Fatalf("register: status=%d name=%q", status, answer["client_name"])
+	}
+	var raw []byte
+	if err := h.db.QueryRowContext(t.Context(),
+		`SELECT metadata FROM oauth_registered_client WHERE client_id=$1`, answer["client_id"]).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var document map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &document); err != nil || string(document["client_name"]) != `"before\u0000after"` {
+		t.Fatalf("registered client metadata = %s (%v)", raw, err)
+	}
+}
