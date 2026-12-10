@@ -121,8 +121,12 @@ def referenceWorld : World where
     (TypedArrays.write receiver key value state.memory).map fun (result, memory) =>
       (result, { state with memory })
   step := fun fn receiver args state =>
-    let result := NativePrimitiveCalls.primitiveCall fn receiver args
-    (result.getD (.unknown s!"host function {fn}"), state)
+    match fn, receiver, args with
+    -- CoreJS has allocated the Promise. Only the request is synchronous.
+    | "import()", .undef, [.str _] => (.ret .undef, state)
+    | _, _, _ =>
+      let result := NativePrimitiveCalls.primitiveCall fn receiver args
+      (result.getD (.unknown s!"host function {fn}"), state)
   globalTypeof := fun name st => some (.unknown s!"typeof {name}", st)
   talk := referenceTalk
 
