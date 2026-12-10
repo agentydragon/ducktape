@@ -39,7 +39,7 @@ func TestFreshBaseline(t *testing.T) {
 	if got := postgres.Count(t, db, `SELECT count(*) FROM action_service_goose_version WHERE version_id=10 AND is_applied`); got != 1 {
 		t.Fatalf("baseline rows = %d", got)
 	}
-	if got := postgres.Count(t, db, `SELECT count(*) FROM action_request WHERE arguments='{"human":true}'::jsonb`); got != 1 {
+	if got := postgres.Count(t, db, `SELECT count(*) FROM action_request WHERE arguments::jsonb='{"human":true}'::jsonb`); got != 1 {
 		t.Fatalf("request rows = %d", got)
 	}
 }
@@ -65,7 +65,7 @@ func TestDelegationAttributionMigrationAndOlderWriterCompatibility(t *testing.T)
 	var actor []byte
 	var sessionID, connectionID, grantID sql.NullString
 	if err := db.QueryRowContext(t.Context(), `
-		SELECT idempotency_key, arguments = '{"human":true}'::jsonb, title, caller_namespace, caller_name, state,
+		SELECT idempotency_key, arguments::jsonb = '{"human":true}'::jsonb, title, caller_namespace, caller_name, state,
 			delegation_actor_proto, provenance_session_id::text, provenance_connection_id::text,
 			provenance_connection_grant_id::text
 		FROM action_request WHERE id = '00000000-0000-0000-0000-000000000001'`).

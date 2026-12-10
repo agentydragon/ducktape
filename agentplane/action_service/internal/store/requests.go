@@ -37,7 +37,7 @@ type requestRow struct {
 	HistoryAt *time.Time
 }
 
-// jsonValue is a JSONB column's document, nil when the column holds none. A JSON null is none: the stored
+// jsonValue is a JSON column's document, nil when the column holds none. A JSON null is none: the stored
 // models read it as absent too.
 func jsonValue(column []byte) json.RawMessage {
 	if column == nil || string(column) == "null" {
@@ -46,7 +46,7 @@ func jsonValue(column []byte) json.RawMessage {
 	return column
 }
 
-// jsonParam is a JSONB column's parameter: NULL when there is no document.
+// jsonParam is a JSON column's parameter: NULL when there is no document.
 func jsonParam(document json.RawMessage) any {
 	if document == nil {
 		return nil
@@ -481,7 +481,7 @@ func (s *Store) Submit(ctx context.Context, owner Owner, input ActionRequestInpu
 				description, caller_namespace, caller_name, caller_uid, caller_identity_name, caller_identity_uid,
 				state, version, created_at, updated_at, delegation_actor_proto, provenance_session_id,
 				provenance_connection_id, provenance_connection_grant_id, execution_profile)
-			VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10, $11, $12, 'decision_pending', 1, $13, $13,
+			VALUES ($1, $2, $3, $4, $5::json, $6, $7, $8, $9, $10, $11, $12, 'decision_pending', 1, $13, $13,
 				$14, $15, $16, $17, $18::jsonb)
 			ON CONFLICT (`+conflict+`) DO NOTHING
 			RETURNING `+requestColumns,
