@@ -23,7 +23,7 @@ import (
 
 func (r *CodeMode) hostTools(ctx context.Context) ([]protocol.CodeToolDefinition, error) {
 	var definitions []protocol.CodeToolDefinition
-	if r.executor != nil {
+	if r.invokeTool != nil {
 		var err error
 		definitions, err = toolcontract.HostToolDefinitions(toolcontract.Definitions())
 		if err != nil {

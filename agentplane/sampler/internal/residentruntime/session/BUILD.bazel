@@ -34,7 +34,6 @@ go_library(
         "//agentplane/sampler/internal/codemode",
         "//agentplane/sampler/internal/executionstate",
         "//agentplane/sampler/internal/executor",
-        "//agentplane/sampler/internal/jsonwire",
         "//agentplane/sampler/internal/promptimage",
         "//agentplane/sampler/internal/providerio",
         "//agentplane/sampler/internal/providerrequest",

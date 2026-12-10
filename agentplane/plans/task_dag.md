@@ -1452,6 +1452,19 @@ fail with `22P05` when writing `sampler_intent.result`. The turn failed with unr
 intents; the next owner abandoned them without replay and unblocked the Session. The command was
 read-only, but its exit status was not durably recorded.
 
+**Staging recurrence, 2026-12-10.** PostgreSQL logged `sampler.finish_nested` failing on
+`UPDATE sampler_intent SET result=$2 WHERE id=$1` at 04:44:41 and 07:11:21 UTC. Both entries name
+`\u0000`; neither names a surrogate. Sampler logs correlate the 07:11:21 failure with the
+reported Session: generation 4 released after the error, and generation 5 reported a different
+JavaScript host and abandoned two intents and one cell at 07:11:22. That boundary did recover.
+The other failure and the final reported block could not be correlated to a specific intent or
+host from the accessible logs; the caller-scoped History read returned `NOT_FOUND`. The cell
+ID in the block reason is the pending parent, not the row ID in the failed nested write.
+`RecoverableSessions` and `ReconcileCodeHostLoss` leave a blocked Session pinned to the same
+host for operator review; a new lease alone is insufficient. A different recorded host allows
+abandonment without replay. Confirm the host and remaining unresolved intent in
+[SamplerAdmin](../sampler/docs/blocked_session_recovery.md) before recovery.
+
 **Source-traced boundaries, 2026-12-04:** The result failure above is observed in staging; the
 other paths below are code findings, not end-to-end reproductions. Prioritize:
 
@@ -1504,7 +1517,7 @@ evidence in lossless payload columns.
 Audit Agentplane persistence of agent-, tool- and provider-controlled JSON, including other `jsonb`
 and text boundaries, and choose representations that preserve supported values rather than silently
 dropping or replacing bytes. Preserve any required querying and recovery semantics. **Exit:** affected
-paths round-trip valid JSON containing NUL without failing a turn or losing evidence; automated
+paths round-trip valid JSON containing NUL or lone surrogate escapes without failing a turn or losing evidence; automated
 coverage exercises the failed nested-tool-result path and other identified boundaries, including
 continuation and no replay of uncertain effects. See the [sampler TODO](../sampler/TODO.md#fix-jsonb-persistence-of-agent-controlled-json).
 

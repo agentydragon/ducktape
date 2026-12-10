@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	"unicode/utf8"
 
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
@@ -92,6 +93,12 @@ func notifyWork(ctx context.Context, tx *sql.Tx) error {
 }
 
 func marshal(value any) (string, error) {
+	if raw, ok := value.(json.RawMessage); ok && raw != nil {
+		if !json.Valid(raw) || !utf8.Valid(raw) {
+			return "", errors.New("invalid raw JSON payload")
+		}
+		return string(raw), nil
+	}
 	encoded, err := json.Marshal(value)
 	return string(encoded), err
 }

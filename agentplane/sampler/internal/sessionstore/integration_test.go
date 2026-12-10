@@ -1545,6 +1545,40 @@ func TestAcknowledgeCompletedInterruptDoesNotLeaveStalePendingIntent(t *testing.
 	}
 }
 
+func TestInterruptOutputRetainsRawJSON(t *testing.T) {
+	store, _, owner := claimedSession(t)
+	for _, output := range []json.RawMessage{json.RawMessage(`"a\u0000b"`), json.RawMessage(`"a\ud800b"`)} {
+		intent, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentCell}, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request, err := store.RequestInterrupt(t.Context(), owner.ConversationID, owner.Generation)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result := map[string]any{"cleanup_complete": true, "output": output}
+		if err := store.AcknowledgeInterrupt(t.Context(), owner, []string{request}, result); err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range []*sql.Row{
+			store.DB().QueryRowContext(t.Context(), `SELECT result_json, result IS NOT NULL FROM sampler_interrupt WHERE id=$1`, request),
+			store.DB().QueryRowContext(t.Context(), `SELECT result_json, result IS NOT NULL FROM sampler_intent WHERE id=$1`, intent),
+		} {
+			var wire []byte
+			var settled bool
+			if err := row.Scan(&wire, &settled); err != nil {
+				t.Fatal(err)
+			}
+			var got struct {
+				Output json.RawMessage
+			}
+			if err := json.Unmarshal(wire, &got); err != nil || !settled || string(got.Output) != string(output) {
+				t.Fatalf("interrupt result %s settled=%t err=%v, want output %s", wire, settled, err, output)
+			}
+		}
+	}
+}
+
 func TestAcknowledgeIncompleteInterruptPersistsBlockingIntent(t *testing.T) {
 	store, _, owner := claimedSession(t)
 	requestID, err := store.RequestInterrupt(t.Context(), owner.ConversationID, owner.Generation)

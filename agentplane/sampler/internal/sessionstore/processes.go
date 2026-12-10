@@ -3,6 +3,7 @@ package sessionstore
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"maps"
 
@@ -441,7 +442,9 @@ func (s *Store) AcknowledgeInterrupt(ctx context.Context, owner Owner, requestID
 			}
 		}
 		for _, requestID := range requestIDs {
-			tag, err := tx.ExecContext(ctx, `UPDATE sampler_interrupt SET result=$4 WHERE id=$1 AND conversation_id=$2 AND generation=$3`, requestID, owner.ConversationID, owner.Generation, resultWire)
+			tag, err := tx.ExecContext(ctx, `UPDATE sampler_interrupt
+                SET result=sampler_effect_compat($4::json,jsonb_build_object('cleanup_complete',$5::boolean)),result_json=$4::json
+                WHERE id=$1 AND conversation_id=$2 AND generation=$3`, requestID, owner.ConversationID, owner.Generation, resultWire, cleanupComplete)
 			if err != nil {
 				return err
 			}
@@ -467,7 +470,9 @@ func (s *Store) AcknowledgeInterrupt(ctx context.Context, owner Owner, requestID
 			if err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `UPDATE sampler_intent SET result=$2 WHERE id=$1`, pendingID, wire); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE sampler_intent
+                SET result=sampler_effect_compat($2::json,'{"status":"interrupted","partial_effects_possible":true}'),
+                    result_json=$2::json WHERE id=$1`, pendingID, wire); err != nil {
 				return err
 			}
 			if intent.Kind == IntentSampling {
@@ -485,7 +490,8 @@ func (s *Store) AcknowledgeInterrupt(ctx context.Context, owner Owner, requestID
 			if err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_intent(id,conversation_id,generation,request,result) VALUES($1,$2,$3,$4,$5)`, id, conversation.ID, owner.Generation, requestWire, resultWire); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_intent(id,conversation_id,generation,request,result,result_json)
+                VALUES($1,$2,$3,$4,sampler_effect_compat($5::json,'{}'),$5::json)`, id, conversation.ID, owner.Generation, requestWire, resultWire); err != nil {
 				return err
 			}
 			conversation.Pending = &PendingIntent{ID: id, Kind: PendingIntentInterrupt}
@@ -589,7 +595,7 @@ func hasLiveProcess(ctx context.Context, tx *sql.Tx, conversationID string) (boo
 func (s *Store) interrupts(ctx context.Context, query string, args ...any) ([]map[string]any, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
-	rows, err := s.db.QueryContext(ctx, `SELECT id::text,generation,result FROM sampler_interrupt `+query, args...)
+	rows, err := s.db.QueryContext(ctx, `SELECT id::text,generation,COALESCE(result_json,result::json) FROM sampler_interrupt `+query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -602,11 +608,7 @@ func (s *Store) interrupts(ctx context.Context, query string, args ...any) ([]ma
 		if err := rows.Scan(&id, &generation, &raw); err != nil {
 			return nil, err
 		}
-		payload, err := decodeMap(raw)
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, map[string]any{"id": id, "generation": generation, "result": payload})
+		result = append(result, map[string]any{"id": id, "generation": generation, "result": json.RawMessage(raw)})
 	}
 	return result, rows.Err()
 }
