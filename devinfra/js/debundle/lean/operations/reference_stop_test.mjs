@@ -349,6 +349,21 @@ test("the reference world executes the modeled integer typed arrays", () => {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("the reference world concatenates sparse arrays and spreadable objects", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const left = [, 2];
+      const right = { length: 2, get 0() { return 3; }, [Symbol.isConcatSpreadable]: true };
+      const result = left.concat(right, 4);
+      if (result.length !== 5 || 0 in result || result[1] !== 2 ||
+          result[2] !== 3 || 3 in result || result[4] !== 4) throw 1;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("the reference world handles nested array callbacks and thrown callbacks", () => {
   const files = {
     "entry.mjs": `const marker = 1;
