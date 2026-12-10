@@ -289,6 +289,20 @@ test("the stock CLI uses only the selected startup type observations", () => {
   assert.equal(split(files, [0], [...language, "--host-promise", "window-startup"]).reference.end, "normal");
 });
 
+test("the reference world uses SameValueZero and indexed reads for Array.includes", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      if (![0/0].includes(0/0) || ![0].includes(-0) || ![,].includes(undefined)) throw 1;
+      const input = [0, 0];
+      Object.defineProperty(input, "0", { get() { input[1] = 42; return 0; } });
+      if (!input.includes(42) || input.includes(10)) throw 2;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("the reference world executes the modeled integer typed arrays", () => {
   const files = {
     "entry.mjs": `const marker = 1;
