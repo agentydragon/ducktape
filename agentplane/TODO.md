@@ -39,7 +39,7 @@
       in the shared prompt.
 - [ ] Let an agent read its own retained Session log, including exact conversation items and Action/tool
       calls and results from past turns, for both native harness and central sampler Sessions. Check
-      whether existing [`sessions/read_turns`](action_service/session_delegation/README.md) and
+      whether existing [`history/read_turns`](action_service/session_delegation/README.md) and
       [raw History reads](history_service/README.md#read-and-follow-one-session) provide the needed
       fidelity and caller access; expose a suitable agent-facing facility where they do not. Support
       paging and make missing, unavailable or incomplete evidence explicit rather than presenting a

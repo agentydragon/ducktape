@@ -227,29 +227,74 @@ const createdSession = defineResultPreview(
   )
 );
 
-const source = z.object({ kind: name, error: sourceError.optional() });
-const sessionSnapshot = defineResultPreview(
-  sessionId.extend({
-    session: source.extend({ value: z.object({ status: materialization.optional() }).optional() }),
-    history: source,
-    read_error: sourceError.optional(),
-  }),
+const sessionRecord = defineResultPreview(
+  z.object({ session: z.object({ session_id: name, status: materialization.optional() }) }),
   ({ result }) => (
     <Stack gap={4}>
-      <SessionLink id={result.session_id} />
       <Text size="sm">
-        Dispatcher · {sentence(result.session.kind)}
-        {result.session.value?.status?.materialization &&
-          ` · ${sentence(result.session.value.status.materialization.replace(/^SESSION_MATERIALIZATION_/, ""))}`}
+        Dispatcher Session record
+        {result.session.status?.materialization &&
+          ` · ${sentence(result.session.status.materialization.replace(/^SESSION_MATERIALIZATION_/, ""))}`}
       </Text>
-      {result.session.error && <Text size="sm">{result.session.error.message}</Text>}
-      <Text size="sm">History · {sentence(result.history.kind)}</Text>
-      {result.history.error && <Text size="sm">{result.history.error.message}</Text>}
-      {result.read_error && <Text size="sm">{result.read_error.message}</Text>}
+      {result.session.status?.reason && <Text size="sm">{result.session.status.reason}</Text>}
+      <SessionLink id={result.session.session_id} />
     </Stack>
   )
 );
 
+const dispatchLookup = defineResultPreview(
+  z.object({ dispatch: dispatch.extend({ command_id: name }) }),
+  ({ result }) => (
+    <Stack gap={4}>
+      <Text size="sm">Input {result.dispatch.command_id.slice(0, 8)}</Text>
+      <DispatchDetails value={result.dispatch} />
+    </Stack>
+  )
+);
+
+const sessionList = defineResultPreview(
+  z.object({
+    sessions: z
+      .array(z.object({ session_id: name }))
+      .nullable()
+      .optional(),
+    next_page_token: z.string().optional(),
+  }),
+  ({ result }) => (
+    <Stack gap="sm">
+      {result.sessions?.length ? (
+        result.sessions.map((item) => (
+          <SessionLink key={item.session_id} id={item.session_id} label={item.session_id} />
+        ))
+      ) : (
+        <Text size="sm">No Session records are visible.</Text>
+      )}
+      {result.next_page_token && (
+        <Text size="sm" c="dimmed">
+          More Sessions available.
+        </Text>
+      )}
+    </Stack>
+  )
+);
+
+const sessionLookup = definePreview(sessionId.strict(), ({ args }) => (
+  <SessionLink id={args.session_id} label={args.session_id} />
+));
+
+const dispatchLookupArgs = definePreview(z.strictObject({ command_id: name }), ({ args }) => (
+  <Text size="sm">Input {args.command_id.slice(0, 8)}</Text>
+));
+
+const sessionListArgs = definePreview(
+  z.strictObject({ limit: z.int().min(1).max(100).optional(), page_token: z.string().optional() }),
+  ({ args }) => (
+    <Text size="sm">
+      {args.limit ? `Up to ${args.limit} Sessions` : "A page of Sessions"}
+      {args.page_token ? " · next page" : ""}
+    </Text>
+  )
+);
 const coverage = z.object({ gaps: z.array(z.unknown()).nullish(), error: sourceError.optional() });
 function Coverage({ value }: { value: z.infer<typeof coverage> }): ReactNode {
   return (
@@ -318,48 +363,67 @@ const turns = defineResultPreview(
   )
 );
 
-const observationLabels: Readonly<Record<string, string>> = {
-  not_observed: "Input effect not observed",
-  input_confirmed: "Input confirmed",
-  turn_completed: "Turn completed",
-  command_failed: "Input failed",
-  command_no_op: "Input produced no change",
-};
-const observedInput = defineResultPreview(
-  sessionId.extend({
-    dispatch: source,
-    observation: coverage.extend({
-      kind: name,
-      reason: z.string().optional(),
-      turn: turn.omit({ input: true, tool_calls: true }).optional(),
-    }),
-  }),
+const turnCompletion = z.object({ turn_id: name, status: name, error: z.string().optional() });
+
+const turnWaitResult = defineResultPreview(
+  z.object({ completed: z.boolean(), turn: turnCompletion.optional(), resume_after_cursor: z.string().optional() }),
   ({ result }) => (
     <Stack gap={4}>
-      <SessionLink id={result.session_id} />
-      <Text size="sm">Dispatcher · {sentence(result.dispatch.kind)}</Text>
-      {result.dispatch.error && <Text size="sm">{result.dispatch.error.message}</Text>}
-      <Text size="sm">{observationLabels[result.observation.kind] ?? "Input outcome unavailable"}</Text>
-      {result.observation.reason && <Text size="sm">{result.observation.reason}</Text>}
-      {result.observation.turn?.final_assistant_message && (
-        <TextBlock heading="Assistant" format="prose" text={result.observation.turn.final_assistant_message} />
+      {result.completed && result.turn ? (
+        <>
+          <Text size="sm">
+            {sentence(result.turn.status.replace(/^TURN_STATUS_/, ""))} · turn {result.turn.turn_id}
+          </Text>
+          {result.turn.error && <Text size="sm">{result.turn.error}</Text>}
+        </>
+      ) : (
+        <Text size="sm">No turn completed within the wait.</Text>
       )}
-      {result.observation.turn?.error && <Text size="sm">{result.observation.turn.error}</Text>}
-      <Coverage value={result.observation} />
+      {result.resume_after_cursor && (
+        <Text size="sm" c="dimmed">
+          Continue after cursor {result.resume_after_cursor}.
+        </Text>
+      )}
     </Stack>
   )
 );
 
+const sessionSummary = defineResultPreview(
+  z.object({
+    session_id: name,
+    committed_cursor: z.string().optional(),
+    last_turn_status: z.string().optional(),
+  }),
+  ({ result }) => (
+    <Stack gap={4}>
+      <SessionLink id={result.session_id} />
+      {result.last_turn_status && (
+        <Text size="sm">Last turn {sentence(result.last_turn_status.replace(/^TURN_STATUS_/, ""))}</Text>
+      )}
+      {result.committed_cursor && (
+        <Text size="sm" c="dimmed">
+          History through cursor {result.committed_cursor}
+        </Text>
+      )}
+    </Stack>
+  )
+);
+
+const turnWaitArgs = definePreview(
+  sessionId.strict().extend({ after_cursor: z.string().optional(), wait_seconds: z.number() }),
+  ({ args }) => (
+    <Stack gap={4}>
+      <SessionLink id={args.session_id} label={args.session_id} />
+      <Text size="sm">Wait up to {args.wait_seconds} seconds</Text>
+      {args.after_cursor && <Text size="sm">After cursor {args.after_cursor}</Text>}
+    </Stack>
+  )
+);
 const sessionRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
   ["create", presentation("Create Session", createSession, createdSession)],
-  [
-    "get",
-    compactNativeRead(
-      "Inspect Session",
-      definePreview(sessionId.strict(), ({ args }) => <SessionLink id={args.session_id} label={args.session_id} />),
-      sessionSnapshot
-    ),
-  ],
+  ["get_session", compactNativeRead("Read Dispatcher Session", sessionLookup, sessionRecord)],
+  ["list_sessions", compactNativeRead("List Sessions", sessionListArgs, sessionList)],
+  ["get_dispatch", compactNativeRead("Read input delivery", dispatchLookupArgs, dispatchLookup)],
   [
     "submit_input",
     presentation(
@@ -372,24 +436,6 @@ const sessionRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
         </Stack>
       )),
       dispatchResult
-    ),
-  ],
-  [
-    "observe_input",
-    presentation(
-      "Observe Session input",
-      definePreview(
-        sessionCommand.strict().extend({ wait_seconds: z.number(), resume_token: name.optional() }),
-        ({ args }) => (
-          <Stack gap={4}>
-            <SessionLink id={args.session_id} />
-            <Text size="sm">
-              {args.wait_seconds ? `Wait up to ${args.wait_seconds} seconds` : "Check current observations"}
-            </Text>
-          </Stack>
-        )
-      ),
-      observedInput
     ),
   ],
   [
@@ -419,6 +465,16 @@ const sessionRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
       dispatchResult
     ),
   ],
+]);
+
+export const environmentsPresentationGroup: readonly [string, typeof environmentRenderers] = [
+  "environments",
+  environmentRenderers,
+];
+
+export const sessionsPresentationGroup: readonly [string, typeof sessionRenderers] = ["sessions", sessionRenderers];
+
+const historyRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
   [
     "read_turns",
     compactNativeRead(
@@ -437,11 +493,8 @@ const sessionRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
       turns
     ),
   ],
+  ["wait_for_turn", compactNativeRead("Wait for a Session turn", turnWaitArgs, turnWaitResult)],
+  ["get_session_summary", compactNativeRead("Read Session summary", sessionLookup, sessionSummary)],
 ]);
 
-export const environmentsPresentationGroup: readonly [string, typeof environmentRenderers] = [
-  "environments",
-  environmentRenderers,
-];
-
-export const sessionsPresentationGroup: readonly [string, typeof sessionRenderers] = ["sessions", sessionRenderers];
+export const historyPresentationGroup: readonly [string, typeof historyRenderers] = ["history", historyRenderers];

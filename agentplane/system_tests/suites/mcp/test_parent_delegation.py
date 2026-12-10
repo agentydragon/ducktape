@@ -35,19 +35,18 @@ from agentplane.testing.scripted_model import ModelRequest, ScriptedModel, Shell
 pytest_plugins = ("agentplane.system_tests.deployment.pytest_plugin", "agentplane.system_tests.app_fixtures")
 
 _SESSION_ACTIONS = {
+    "create",
+    "submit_input",
+    "cancel_input",
     "get_session",
     "list_sessions",
     "get_dispatch",
-    "create",
-    "submit_input",
-    "observe_input",
-    "get",
-    "read_turns",
-    "cancel_input",
     "interrupt_turn",
     "change_model",
     "change_reasoning_effort",
 }
+# Retained turns and completion waits answer from the History Service, so they are their own group.
+_HISTORY_ACTIONS = {"get_session_summary", "read_session_events", "read_turns", "wait_for_turn"}
 
 
 def _text_command(*args: str) -> str:
@@ -194,7 +193,7 @@ async def test_parent_session_delegates_through_the_action_cli(
 
     groups_output = await cli.run(_text_command("actions", "groups"))
     group_keys = {line.split(maxsplit=1)[0] for line in groups_output.splitlines() if line.strip()}
-    assert {"environments", "sessions"} <= group_keys
+    assert {"environments", "sessions", "history"} <= group_keys
 
     sessions_output = await cli.run(_text_command("actions", "list", "sessions"))
     session_actions = {
@@ -203,6 +202,14 @@ async def test_parent_session_delegates_through_the_action_cli(
         if line.startswith("sessions/")
     }
     assert session_actions == _SESSION_ACTIONS
+
+    history_output = await cli.run(_text_command("actions", "list", "history"))
+    history_actions = {
+        line.split(maxsplit=1)[0].partition("/")[2]
+        for line in history_output.splitlines()
+        if line.startswith("history/")
+    }
+    assert history_actions == _HISTORY_ACTIONS
 
     show_output = await cli.run(json_command("actions", "show", "environments/list"))
     listed_action = one(_json_lines(show_output))
@@ -247,9 +254,17 @@ async def test_parent_session_delegates_through_the_action_cli(
     assert denied.HasField("execution")
     assert denied.execution.error.kind == action_service_pb2.EXECUTION_ERROR_KIND_BACKEND_REFUSED
 
-    absent = await cli.submit("sessions", "get", {"session_id": denied_session_id})
-    assert absent["session"]["kind"] == "not_observed"
-    assert absent["history"]["kind"] == "not_observed"
+    # Each read is answered by the service that owns the fact, so an unknown Session is refused twice.
+    absent_session = await cli.submit_receipt("sessions", "get_session", {"session_id": denied_session_id})
+    assert absent_session.state == action_service_pb2.ACTION_STATE_FAILED, absent_session
+    assert absent_session.execution.error.kind == action_service_pb2.EXECUTION_ERROR_KIND_TARGET_NOT_FOUND, (
+        absent_session
+    )
+    absent_history = await cli.submit_receipt("history", "get_session_summary", {"session_id": denied_session_id})
+    assert absent_history.state == action_service_pb2.ACTION_STATE_FAILED, absent_history
+    assert absent_history.execution.error.kind == action_service_pb2.EXECUTION_ERROR_KIND_TARGET_NOT_FOUND, (
+        absent_history
+    )
 
     child = await Agent.create(
         client,
@@ -264,16 +279,17 @@ async def test_parent_session_delegates_through_the_action_cli(
     )
     session_id = str(child.thread_id)
 
-    existing = await cli.submit("sessions", "get", {"session_id": session_id})
-    assert existing["session_id"] == session_id
-    assert existing["session"]["kind"] == "observed"
-    assert existing["session"]["value"]["identity"] == {"name": caller_identity_name, "uid": caller_identity_uid}
+    existing = await cli.submit("sessions", "get_session", {"session_id": session_id})
+    assert existing["session"]["session_id"] == session_id
+    assert existing["session"]["identity"] == {"name": caller_identity_name, "uid": caller_identity_uid}
 
-    before_input = await cli.submit("sessions", "read_turns", {"session_id": session_id, "count": 10})
+    before_input = await cli.submit("history", "read_turns", {"session_id": session_id, "count": 10})
     assert before_input["session_id"] == session_id
     assert before_input["source"] == "history"
     assert not before_input.get("error")
     assert before_input["turns"] == []
+    # A wait starts after the cursor already read, so an earlier completed turn cannot answer it.
+    read_cursor = before_input["through_cursor"]
 
     expected_answers: list[str] = []
     expected_inputs: list[str] = []
@@ -290,21 +306,23 @@ async def test_parent_session_delegates_through_the_action_cli(
         )
         assert submitted["dispatch"]["session_id"] == session_id
 
-        observation = await cli.submit(
-            "sessions",
-            "observe_input",
-            {"session_id": session_id, "command_id": _last_command_id(submitted), "wait_seconds": 30},
+        waited = await cli.submit(
+            "history", "wait_for_turn", {"session_id": session_id, "after_cursor": read_cursor, "wait_seconds": 30}
         )
-        assert observation["observation"]["kind"] == "turn_completed", observation["observation"]
-        assert observation["observation"]["turn"]["final_assistant_message"] == answer
+        assert waited["completed"] is True, waited
+        assert waited["turn"]["status"] == "TURN_STATUS_COMPLETED", waited
+        read_cursor = waited["resume_after_cursor"]
+        # The Dispatcher receipt explains this command's delivery; History holds the answer.
+        dispatch = await cli.submit("sessions", "get_dispatch", {"command_id": _last_command_id(submitted)})
+        assert dispatch["dispatch"]["session_id"] == session_id
         expected_answers.append(answer)
 
-        snapshot = await cli.submit("sessions", "get", {"session_id": session_id})
-        assert snapshot["session_id"] == session_id
-        assert snapshot["session"]["kind"] == "observed"
-        assert snapshot["history"]["kind"] == "observed"
+        snapshot = await cli.submit("sessions", "get_session", {"session_id": session_id})
+        assert snapshot["session"]["session_id"] == session_id
+        summary = await cli.submit("history", "get_session_summary", {"session_id": session_id})
+        assert summary["session_id"] == session_id
 
-        page = await cli.submit("sessions", "read_turns", {"session_id": session_id, "count": 10})
+        page = await cli.submit("history", "read_turns", {"session_id": session_id, "count": 10})
         assert page["session_id"] == session_id
         assert page["source"] == "history"
         assert not page.get("error")
@@ -312,6 +330,7 @@ async def test_parent_session_delegates_through_the_action_cli(
         assert [turn["status"] for turn in turns] == ["TURN_STATUS_COMPLETED"] * turn_number
         assert [turn["final_assistant_message"] for turn in turns] == expected_answers
         assert [entry["text"] for turn in turns for entry in turn["input"]] == expected_inputs
+        read_cursor = page["through_cursor"]
 
     assert not child_answers
 
@@ -383,12 +402,13 @@ async def test_parent_session_delegates_through_the_action_cli(
     assert "CENTRAL_CHILD_EXEC_OK" in _output(request, "central-child-exec")
     answer = f"Central child completed: {uuid4()}"
     await central.reply(request, Text(answer))
-    observation = await cli.submit(
-        "sessions", "observe_input", {"session_id": central_id, "command_id": command_id, "wait_seconds": 30}
-    )
-    assert observation["observation"]["kind"] == "turn_completed", observation
-    assert observation["observation"]["turn"]["final_assistant_message"] == answer
-    page = await cli.submit("sessions", "read_turns", {"session_id": central_id, "count": 10})
+    # This Session has one turn, so a wait from the start of retained History can answer for it.
+    waited = await cli.submit("history", "wait_for_turn", {"session_id": central_id, "wait_seconds": 30})
+    assert waited["completed"] is True, waited
+    assert waited["turn"]["status"] == "TURN_STATUS_COMPLETED", waited
+    dispatch = await cli.submit("sessions", "get_dispatch", {"command_id": command_id})
+    assert dispatch["dispatch"]["session_id"] == central_id
+    page = await cli.submit("history", "read_turns", {"session_id": central_id, "count": 10})
     assert page["source"] == "history"
     assert [turn["final_assistant_message"] for turn in page["turns"]] == [answer]
 

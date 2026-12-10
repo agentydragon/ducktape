@@ -14,7 +14,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/executionprofile"
-	sessionclient "github.com/agentydragon/ducktape/agentplane/action_service/internal/sessionclient"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/action_service/session_delegation/contract"
@@ -69,16 +68,12 @@ func RequiredServicePeers(group, action string) ServicePeerRequirements {
 			return ServicePeerRequirements{Environment: true, Dispatcher: true, Identities: true}
 		case contract.ActionSubmitInput, contract.ActionInterruptTurn, contract.ActionChangeModel, contract.ActionChangeEffort:
 			return ServicePeerRequirements{Environment: true, Dispatcher: true}
-		case contract.ActionGetSession, contract.ActionObserveInput:
-			return ServicePeerRequirements{Dispatcher: true, History: true}
-		case contract.ActionReadTurns:
-			return ServicePeerRequirements{History: true}
 		case contract.ActionCancelInput, contract.ActionDispatcherSession, contract.ActionGetDispatch, contract.ActionListSessions:
 			return ServicePeerRequirements{Dispatcher: true}
 		}
 	case contract.GroupHistory:
 		switch action {
-		case contract.ActionGetSessionSummary, contract.ActionReadSessionEvents:
+		case contract.ActionGetSessionSummary, contract.ActionReadSessionEvents, contract.ActionReadTurns, contract.ActionWaitForTurn:
 			return ServicePeerRequirements{History: true}
 		}
 	}
@@ -259,19 +254,16 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 			return nil, resumeWriteFailure(err)
 		}
 		return protoResult(response)
-	case "get":
-		switch e.group {
-		case contract.GroupEnvironments:
-			return e.getEnvironment(ctx, request, peers)
-		case contract.GroupSessions:
-			return e.getSession(ctx, request, peers)
-		default:
-			return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, "this executor does not expose %q", request.Action.Name)
-		}
+	case contract.ActionGetEnvironment:
+		return e.getEnvironment(ctx, request, peers)
 	case contract.ActionGetSessionSummary:
 		return e.getSessionSummary(ctx, request, peers)
 	case contract.ActionReadSessionEvents:
 		return e.readSessionEvents(ctx, request, peers)
+	case contract.ActionReadTurns:
+		return e.readTurns(ctx, request, peers)
+	case contract.ActionWaitForTurn:
+		return e.waitForTurn(ctx, request, peers)
 	case contract.ActionCreateSession:
 		args, err := e.inputs.CreateSession.Decode(ctx, request.Arguments)
 		if err != nil {
@@ -324,26 +316,6 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 			return nil, writeFailure("Session Dispatcher", err)
 		}
 		return protoEnvelope("dispatch", response.GetDispatch())
-	case contract.ActionObserveInput:
-		args, err := e.inputs.ObserveInput.Decode(ctx, request.Arguments)
-		if err != nil {
-			return nil, err
-		}
-		result, err := sessionclient.ObserveInput(ctx, peers.Dispatcher, peers.History, sessionclient.ObserveInputRequest{
-			SessionID: args.SessionID.String(), CommandID: args.CommandID.String(), WaitSeconds: args.WaitSeconds, ResumeToken: args.ResumeToken,
-		})
-		if err != nil {
-			if status.Code(err) == codes.NotFound {
-				result.Dispatch.Kind = "not_observed"
-				return result, nil
-			}
-			// Dispatcher lookup errors are source facts. History errors are captured separately inside
-			// ObserveInput's observation projection and return without entering this error path.
-			result.Dispatch.Kind = "partial"
-			result.Dispatch.Error = sessionclient.NewSourceError(err)
-			return result, nil
-		}
-		return result, nil
 	case contract.ActionDispatcherSession:
 		args, err := e.inputs.DispatcherSession.Decode(ctx, request.Arguments)
 		if err != nil {
@@ -365,27 +337,6 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 		}
 		response, err := peers.Dispatcher.GetDispatch(ctx, &dispatcherpb.GetDispatchRequest{CommandId: args.CommandID})
 		return rpcReadResult("Session Dispatcher", response, err)
-	case contract.ActionReadTurns:
-		args, err := e.inputs.ReadTurns.Decode(ctx, request.Arguments)
-		if err != nil {
-			return nil, err
-		}
-		var pageCursor string
-		if args.PageCursor != nil {
-			pageCursor = *args.PageCursor
-		}
-		page, err := sessionclient.ReadTurns(ctx, peers.History, sessionclient.ReadTurnsRequest{
-			SessionID: args.SessionID, Count: uint32(args.Count), PageCursor: pageCursor,
-		})
-		if err != nil {
-			if status.Code(err) == codes.InvalidArgument {
-				return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS, "History rejected the Session page cursor or count")
-			}
-			// ReadTurns can return already projected turns alongside a context error. Its coverage
-			// error belongs to History, so attach it there and keep the partial page.
-			page.Error = sessionclient.NewSourceError(err)
-		}
-		return page, nil
 	case contract.ActionCancelInput:
 		args, err := e.inputs.CancelInput.Decode(ctx, request.Arguments)
 		if err != nil {
@@ -535,25 +486,6 @@ func (p executionPeers) sandboxIdentity(ctx context.Context, request store.Execu
 		return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "the target Environment has no live execution Identity")
 	}
 	return &identitypb.Identity{Name: name, Uid: record.GetUid()}, nil
-}
-
-func (e *Executor) getSession(ctx context.Context, request store.ExecutionRequest, peers executionPeers) (any, error) {
-	args, err := e.inputs.GetSession.Decode(ctx, request.Arguments)
-	if err != nil {
-		return nil, err
-	}
-	snapshot, err := sessionclient.GetSession(ctx, peers.Dispatcher, peers.History, args.SessionID)
-	if err != nil {
-		// GetSession may return facts read before the context ended. Keep those facts and report
-		// the aggregate interruption without misattributing it to either source.
-		return sessionSnapshotResult{SessionSnapshot: snapshot, ReadError: sessionclient.NewSourceError(err)}, nil
-	}
-	return sessionSnapshotResult{SessionSnapshot: snapshot}, nil
-}
-
-type sessionSnapshotResult struct {
-	sessionclient.SessionSnapshot
-	ReadError *sessionclient.SourceError `json:"read_error,omitempty"`
 }
 
 type refusal struct {

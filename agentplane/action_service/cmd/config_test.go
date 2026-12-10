@@ -600,8 +600,9 @@ action_groups:
 		{"environments", "list", environment, "environment_service"},
 		{"sessions", "create", environment + dispatcher, "environment_service"},
 		{"sessions", "cancel_input", dispatcher, "session_service_dispatcher"},
-		{"sessions", "read_turns", history, "session_service_history"},
-		{"sessions", "observe_input", dispatcher + history, "session_service_dispatcher"},
+		{"history", "read_turns", history, "session_service_history"},
+		{"sessions", "get_dispatch", dispatcher, "session_service_dispatcher"},
+		{"history", "wait_for_turn", history, "session_service_history"},
 		{"history", "get_session_summary", history, "session_service_history"},
 		{"history", "read_session_events", history, "session_service_history"},
 	} {
@@ -615,7 +616,7 @@ action_groups:
 			}
 		})
 	}
-	readTurns := requiredFile + fmt.Sprintf(profile, "sessions", "read_turns")
+	readTurns := requiredFile + fmt.Sprintf(profile, "history", "read_turns")
 	if _, err := loadTestConfig(t, readTurns+history+dispatcher); err == nil || !strings.HasPrefix(err.Error(), "session_service_dispatcher is set") {
 		t.Fatalf("load with unused Dispatcher peer = %v", err)
 	}

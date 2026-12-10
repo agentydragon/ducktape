@@ -52,8 +52,10 @@ COMPACT_SCOPED_READS = {
     "tana.get_children": ("Direct children of Plan review",),
     "tana.list_workspaces": ("List loaded Tana workspaces",),
     "tana.list_tags": ("Product workspace and linked workspaces",),
-    "sessions.get": (EXAMPLE_SESSION,),
-    "sessions.read_turns": (EXAMPLE_SESSION, "Up to 5 turns from History · next page"),
+    "sessions.get_session": (EXAMPLE_SESSION,),
+    "sessions.list_sessions": ("Up to 20 Sessions",),
+    "history.read_turns": (EXAMPLE_SESSION, "Up to 5 turns from History · next page"),
+    "history.wait_for_turn": (EXAMPLE_SESSION, "Wait up to 15 seconds", "After cursor 12"),
     "orchestration_v1.get_session": ("Sandbox review-box", EXAMPLE_SESSION),
     "orchestration_v1.list_sessions": ("Sandbox review-box",),
     "orchestration_v1.read_turns": ("Sandbox review-box", EXAMPLE_SESSION, "Up to 5 recent turns"),
@@ -125,7 +127,7 @@ class ActionPresentationCases:
                 "gmail-resource-summaries": {"labels": [{"id": GMAIL_LABEL["id"], "title": GMAIL_LABEL["name"]}]}
             }
         # Native results are stored directly. MCP results use the actual wire envelope.
-        mcp = example.group not in {"environments", "orchestration_v1", "sandbox", "sessions"}
+        mcp = example.group not in {"environments", "history", "orchestration_v1", "sandbox", "sessions"}
         result = (
             example.result
             if not mcp
@@ -392,6 +394,9 @@ class ActionPresentationCases:
         if example.key == "home_assistant.ha_get_entity":
             await expect(receipt.get_by_role("link", name="Greenhouse fan", exact=True)).to_be_visible()
             await expect(receipt.get_by_text("fan.greenhouse", exact=True)).to_have_count(0)
+        if example.key == "sessions.list_sessions":
+            session_link = receipt.get_by_role("link", name=EXAMPLE_SESSION, exact=True)
+            await expect(session_link).to_have_attribute("href", f"/threads/{EXAMPLE_SESSION}")
         if example.group not in {"google_calendar", "grocy_sf"}:
             await _expect_live_preview(receipt, example)
         if example.key == "google_calendar.list_events":

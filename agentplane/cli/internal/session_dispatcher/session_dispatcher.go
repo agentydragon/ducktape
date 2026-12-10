@@ -43,7 +43,7 @@ func (a *commands) createSessionCommand() *cobra.Command {
 Identity's live UID; "agentplane egress rules" prints both for the caller); the Dispatcher refuses any other. Naming it grants nothing. --spec is a SessionSpec in ProtoJSON. --additional-instructions appends standing context to any
 instructions in the spec, separated by a blank line. Creating a Session does not create a model turn:
 the caller must send it separately with submit-input. A setup script may execute during materialization, but
-is not model input. After an unknown outcome, use the sessions/get Action with the same SESSION_ID. The command
+is not model input. After an unknown outcome, use the sessions/get_session Action with the same SESSION_ID. The command
 prints the Dispatcher Session resource; it does not wait for History.`,
 		Args: cobra.ExactArgs(1),
 		PreRunE: func(cmd *cobra.Command, args []string) error {

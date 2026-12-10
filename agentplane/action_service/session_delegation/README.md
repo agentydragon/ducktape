@@ -3,8 +3,9 @@
 Agent workflow: [Session delegation](../docs/agents/session_delegation.md), available with
 `agentplane actions guide session_delegation` and MCP `get_guide(name="session_delegation")`.
 
-The `session_delegation` executor calls Environment Service, Session Dispatcher and History under
-one authority per Action execution:
+The `session_delegation` executor calls one owning service per Action under one authority per
+execution: `environments/*` calls Environment Service, `sessions/*` calls Session Dispatcher, and
+`history/*` calls the History Service. No Action reads two services:
 
 - `caller_identity` forwards the retained caller Identity name and UID with the durable Action request
   and execution UUIDs. Unprofiled Actions use the same path. Receivers check the live Identity and its
@@ -36,13 +37,17 @@ direct tool as `<group>__<action>`:
 | `environments/resume`              | `environments__resume`              |
 | `sessions/create`                  | `sessions__create`                  |
 | `sessions/submit_input`            | `sessions__submit_input`            |
-| `sessions/observe_input`           | `sessions__observe_input`           |
-| `sessions/get`                     | `sessions__get`                     |
-| `sessions/read_turns`              | `sessions__read_turns`              |
 | `sessions/cancel_input`            | `sessions__cancel_input`            |
+| `sessions/get_session`             | `sessions__get_session`             |
+| `sessions/list_sessions`           | `sessions__list_sessions`           |
+| `sessions/get_dispatch`            | `sessions__get_dispatch`            |
 | `sessions/interrupt_turn`          | `sessions__interrupt_turn`          |
 | `sessions/change_model`            | `sessions__change_model`            |
 | `sessions/change_reasoning_effort` | `sessions__change_reasoning_effort` |
+| `history/get_session_summary`      | `history__get_session_summary`      |
+| `history/read_session_events`      | `history__read_session_events`      |
+| `history/read_turns`               | `history__read_turns`               |
+| `history/wait_for_turn`            | `history__wait_for_turn`            |
 
 The schemas are defined by the typed Go input records in `contract/inputs.go`; unknown fields are
 rejected. Target references include namespace, name and immutable UID. Session and command IDs are
@@ -63,19 +68,22 @@ one exact incarnation.
 It has no wait fields and never resumes a target. `environments__resume` sends
 one explicit request using the exact target and opaque token from a fresh get; its result is
 acceptance, not readiness. Environment Service enforces the selected authority and lifecycle policy.
-`sessions__get` returns the Dispatcher's retained Session projection and History's summary for the
-same Session. Each source keeps its own observed, missing or unavailable state after the Environment
-is gone. An interrupted composite read preserves observations and adds an aggregate `read_error`. `sessions__read_turns` returns
-`sessionclient.ReadTurns`' compact retained turns, cursor coverage, gaps, continuation cursor and
-sanitized History error. Incomplete turns remain unfinished when a read stops early. These cursors
-are continuation hints scoped to a Session and carry no authority.
+`sessions__get_session` returns the Dispatcher's retained Session projection, and
+`history__get_session_summary` returns History's summary of the same Session. Asking both is two
+calls, and each fails on its own when that service does not have the Session.
+`history__read_turns` returns `sessionclient.ReadTurns`' compact retained turns, cursor coverage,
+gaps, continuation cursor and sanitized History error. Incomplete turns remain unfinished when a
+read stops early. These cursors are continuation hints scoped to a Session and carry no authority.
+`history__wait_for_turn` follows retained History until the first turn completion after its
+`after_cursor`, the requested wait ends, or this Action’s remaining execution budget does. An
+elapsed wait succeeds with the cursor reached so a later read can continue from there.
 
 Create returns the minimal Dispatcher Session in a `session` result envelope; submit and cancel wrap
 the owning Dispatcher’s ProtoJSON Dispatch receipt, and interrupt returns its typed ProtoJSON
-response. Observation returns `sessionclient.ObserveInput`'s typed source
-projections, retaining Dispatcher and History facts, gaps, resume token and sanitized source errors
-separately. Protobuf enum strings keep their generated domain names. All successful values are
-stored and returned by MCP Edge as structured JSON with the same JSON text fallback.
+response. Each read returns its owning RPC’s ProtoJSON response, and History’s turn
+projection is the one shaped result in these groups. Protobuf enum strings keep their generated
+domain names. All successful values are stored and returned by MCP Edge as structured JSON with
+the same JSON text fallback.
 
 ## Authorization and recovery
 

@@ -171,7 +171,10 @@ def _session_delegation_groups(props: SessionDelegationProps, *, service_profile
     if props.action_profiles_by_group.get(HISTORY_GROUP) or props.direct_tools_by_group.get(HISTORY_GROUP):
         groups[HISTORY_GROUP] = ActionGroup(
             title="History",
-            description="Read retained Session summaries and event pages from the History Service using each Action's selected authority.",
+            description=(
+                "Read retained Session turns, summaries, and event pages, and wait for a turn to complete, using each "
+                "Action's selected authority."
+            ),
             executor=executor,
             direct_tools=props.direct_tools_by_group.get(HISTORY_GROUP) or None,
             actions=_profile_definitions(

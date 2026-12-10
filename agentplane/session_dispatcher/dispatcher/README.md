@@ -79,8 +79,8 @@ The queue, replica and wake probes run in the `test_dispatcher` system test, des
   is seen on a fresh listing. Session rows remain after Environment deletion. This includes today's
   environment-bound central Sessions without defining environment-free
   central Sessions. The CLI exposes it as `agentplane session-dispatcher list`;
-  `agentplane session-dispatcher create` creates one. The `sessions/get` Action reads the Session
-  alongside its independent History summary.
+  `agentplane session-dispatcher create` creates one. The `sessions/get_session` Action reads this
+  record alone; the Session's independent History summary answers through `history/get_session_summary`.
 - **Watching Sessions**: `WatchSessions` streams the same authorized records, including Sessions
   History has not recorded, then `CaughtUp` and changed current records. Its opaque `resume_token`
   binds the version to the effective read scope; another scope is `INVALID_ARGUMENT`. Retained

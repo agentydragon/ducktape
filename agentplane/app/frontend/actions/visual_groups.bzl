@@ -11,6 +11,7 @@ _GROUPS = [
     ("gmail", "gmail", "gmailPresentationGroup", "gmail", 1),
     ("google_calendar", "google_calendar", "googleCalendarPresentationGroup", "google_calendar", 1),
     ("grocy_sf", "grocy", "grocyPresentationGroup", "grocy", 3),
+    ("history", "session_delegation", "historyPresentationGroup", "session_delegation", 1),
     ("home_assistant", "home_assistant/group", "homeAssistantPresentationGroup", "home_assistant_group", 5),
     ("kubernetes_admin", "kubernetes_admin/index", "kubernetesAdminPresentationGroup", "kubernetes_admin", 2),
     ("orchestration_v1", "orchestration", "orchestrationPresentationGroup", "orchestration", 1),
