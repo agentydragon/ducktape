@@ -46,7 +46,8 @@ bb run //devinfra/js/debundle/lean:operations -- --deployment deployment.json en
   "features": {
     "workerType": "undefined",
     "clipboard": false,
-    "topLevel": true
+    "topLevel": true,
+    "openFilePicker": true
   }
 }
 ```
@@ -59,6 +60,8 @@ Use `features.windowPresence` for additional Window property presence checks,
 for example `{"netscape": false, "ResizeObserver": true}`. These booleans answer
 the `in` operator and property reads still use the underlying model. Unknown
 properties that were omitted stay unanswered.
+
+`features.openFilePicker` answers `"showOpenFilePicker" in window`.
 
 The verdict records the file's settings under `deployment` and identifies this world under `reference.world` and, on certified startup, `certificateStartup.world`. These settings supply the startup witness. Explicit [host promises](#host-promises) govern the scope of the equivalence proof and appear under `hostPromises`.
 

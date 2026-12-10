@@ -42,21 +42,26 @@ private def parseWindowPresence (json : Json) : Except String (List (String × B
     return (name, present)
 
 private def parseFeatures (json : Json) : Except String WindowEnvironment := do
-  checkFields "features" ["workerType", "clipboard", "topLevel", "windowPresence"] json
+  checkFields "features" ["workerType", "clipboard", "topLevel", "windowPresence", "openFilePicker"] json
   let workerType ← optionalField "features" json "workerType" fun value => do
     let text ← value.getStr?
     let some tag := TypeofTag.ofText? text | throw s!"invalid ECMAScript typeof result {repr text}"
     pure tag
   let clipboard ← optionalField "features" json "clipboard" Json.getBool?
   let topLevel ← optionalField "features" json "topLevel" Json.getBool?
+  let openFilePicker ← optionalField "features" json "openFilePicker" Json.getBool?
   let presence ← optionalField "features" json "windowPresence" parseWindowPresence
   if topLevel.isSome && (presence.getD []).lookup "top" == some false then
     throw "features.windowPresence.top: present when features.topLevel is specified"
+  if let (some picker, some present) := (openFilePicker, (presence.getD []).lookup "showOpenFilePicker") then
+    unless picker == present do
+      throw "features.windowPresence.showOpenFilePicker: conflicts with features.openFilePicker"
   return {
     workerType := workerType
     clipboard := clipboard.map fun available => { available }
     topWindow := topLevel.map fun isTopLevel => if isTopLevel then "window" else "top window"
-    windowPresence := presence.getD [] }
+    windowPresence := presence.getD []
+    openFilePicker := openFilePicker }
 
 def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
   checkFields "deployment" ["version", "profile", "origin", "devicePixelRatio", "navigator", "features"] json
