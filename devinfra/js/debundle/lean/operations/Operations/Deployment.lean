@@ -83,7 +83,7 @@ for optional observations come from the deployment. -/
 def WindowDeployment.world (deployment : WindowDeployment) (base : World) : World :=
   let window := { base with
     hostObject := fun name => (base.hostObject name).orElse fun _ =>
-      if name == "window" then some { identity := name } else none }
+      if name == "window" || name == "document" then some { identity := name } else none }
   deployment.window.specialize (HostPremises.windowStartup.specialize window)
 
 end EsmSplit.Approaches.Operations

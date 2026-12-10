@@ -75,6 +75,19 @@ test("the same bundle completes in two configured Windows", () => {
   }
 });
 
+test("the Window document is truthy through the global object", () => {
+  const source = `
+    const marker = 1;
+    const present = globalThis?.document ? true : false;
+    if (!present) throw 1;
+    export { marker };
+  `;
+  const { status, verdict } = split({ version: 1, profile: "window" }, [], source);
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("an explicitly absent feature yields false, while an omitted feature leaves startup unknown", () => {
   const { status, verdict, out } = split({ ...first, features: { workerType: "undefined" } });
   assert.equal(status, 1);
