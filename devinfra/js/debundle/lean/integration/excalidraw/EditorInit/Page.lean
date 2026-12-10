@@ -171,12 +171,12 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
   | _, _, _ =>
     ((primitiveCall fn self args).getD (.unknown s!"unimplemented host function {fn}"), s)
 
-@[expose] def basePage (origin : String) (deployment : Deployment) : World where
+@[expose] def basePage (deployment : Deployment) : World where
   σ := PageState
   init := {}
   errorRealm := some .chromium
   hostRef := fun r s =>
-    ((embeddingRead deployment r).map (·, s)).orElse fun _ => do
+    ((embeddingRead r).map (·, s)).orElse fun _ => do
       if let .property owner key := r then
         if let some value := s.mutationObservers.ref owner key then return (value, s)
         if let some value := TypedArrays.read s.memory owner key then return (value, s)
@@ -201,9 +201,6 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
   hostGetValue := fun owner key s =>
     let text : Option String := match owner, key with
       | "window", "EXCALIDRAW_ASSET_PATH" => some "/"
-      | "location", "origin" => some origin
-      | "navigator", "platform" => deployment.navigator.map (·.platform)
-      | "navigator", "userAgent" => deployment.navigator.map (·.userAgent)
       | Object.setPrototypeOfHandle, "name" => some "setPrototypeOf"
       | _, _ => none
     ((text.map fun value => WVal.prim (.str value)).orElse fun _ =>
@@ -213,8 +210,7 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
         fun _ => HostErrors.read s.errorMessages owner key).map (·, s)
   globalTypeof := fun n s =>
     let type :=
-      if n == "Worker" then deployment.workerType
-      else if ["require", "DO_NOT_EXPORT_CRC", "Buffer", "define", "exports", "module", "global",
+      if ["require", "DO_NOT_EXPORT_CRC", "Buffer", "define", "exports", "module", "global",
           "setImmediate", "__REACT_DEVTOOLS_GLOBAL_HOOK__"].contains n then some "undefined"
       else Dom.globalTypeof n
     type.map fun t => (.ret (.str t), s)
@@ -232,10 +228,10 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       else if n == "root" || MutationObserver.isObserverIdentity n || n.startsWith "object proxy " ||
           ((MessageChannels.identity? n).isSome || (HostErrors.identity? n).isSome) then some "object"
       else Dom.hostTypeof n
-  hostInObject := fun n => Dom.canObserveIn n || ["navigator", "clipboard", "HTMLCanvasElement.prototype"].contains n
+  hostInObject := fun n => Dom.canObserveIn n
   hostIn := fun owner key s =>
     if owner == "window" && ["top", "showOpenFilePicker", "ResizeObserver"].contains key then some (true, s)
-    else ((deployment.clipboard.bind (·.has owner key)).orElse fun _ => Dom.inProperty s.dom owner key).map (·, s)
+    else (Dom.inProperty s.dom owner key).map (·, s)
   step := deploymentCall deployment
   talk := fun msg s =>
     if let some next := startPromise msg s then next else
@@ -476,8 +472,11 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
     | .run code part .. => (.unknown s!"opaque unit {code}, part {part}", s)
     | .host fn .. => (.unknown s!"unimplemented host constructor {fn}", s)
 
+def pageWindow (origin : String) (deployment : Deployment) : WindowEnvironment :=
+  { deployment.window with origin := some origin }
+
 @[expose] def page (origin : String) (deployment : Deployment) : World :=
-  startupFacts.specialize (basePage origin deployment)
+  startupWorld (pageWindow origin deployment) (basePage deployment)
 
 /-- Discharge a single lookup in this deployment model. This uses the page's
 declared binding data; the browser integration checks it independently. -/
@@ -485,12 +484,12 @@ def nativeCollectionAt? (origin : String) (deployment : Deployment) (k : Collect
     (t : (page origin deployment).σ) :
     Option (PLift ((page origin deployment).hostRef (.binding k.global) t = some (.identity k.identity, t))) :=
   if h : startupFacts.refs.lookup (.binding k.global) = some (.identity k.identity) then
-    some ⟨by simp [page, HostPremises.specialize, h]⟩
+    some ⟨by simp [page, startupWorld, HostPremises.specialize, h]⟩
   else none
 
 def pageEvidence (origin : String) (deployment : Deployment) :
     Except String (PLift (HostPromise.Worlds promises (page origin deployment))) :=
-  HostPromise.admitObservations (startupFacts.satisfied_specialize (basePage origin deployment)) promises
+  HostPromise.admitObservations (startupFacts.satisfied_specialize ((pageWindow origin deployment).specialize (basePage deployment))) promises
 
 end EditorInit
 

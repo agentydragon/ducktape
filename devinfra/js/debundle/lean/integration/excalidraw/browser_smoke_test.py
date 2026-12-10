@@ -187,6 +187,8 @@ async def smoke(
                 const removals = globalThis.__debundleStartupRemovals = [];
                 const apply = Reflect.apply;
                 const api = navigator.clipboard;
+                if ('clipboard' in navigator && (api === null || typeof api !== 'object' || navigator.clipboard !== api))
+                    throw new Error('Expected navigator.clipboard to return a stable object');
                 globalThis.__debundleStartupFeatures = {
                     platform: navigator.platform,
                     userAgent: navigator.userAgent,

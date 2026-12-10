@@ -22,9 +22,9 @@ def main : IO Unit := do
         ("order", toJson [1, 0])]])]))
   unless deployment.random.toList.map (·.bits) == [0x3fe0000000000000, 0, 0x3fe0000000000000] &&
       deployment.random.toList.map (·.radix36) == ["0.i", "0", "0.i"] &&
-      deployment.now == #[123, 123, 124] && deployment.workerType == some "function" &&
-      (deployment.navigator.map (·.platform)) == some "Linux" &&
-      (deployment.clipboard.bind (·.has "clipboard" "writeText")) == some false &&
+      deployment.now == #[123, 123, 124] && deployment.window.workerType.map (·.text) == some "function" &&
+      (deployment.window.navigator.map (·.platform)) == some "Linux" &&
+      (deployment.window.clipboard.bind (·.has "clipboard" "writeText")) == some false &&
       (deployment.arraySorts[0]?.map (·.order)) == some [1, 0] do
     throw (IO.userError "deployment observations did not survive decoding in order")
   for invalid in [input [draw "3ff0000000000000" "0.i"], input [draw "000000000000000g" "0"],

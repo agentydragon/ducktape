@@ -44,6 +44,7 @@ lean_library(
     name = "editor_init_deployment",
     srcs = ["EditorInit/Deployment.lean"],
     module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_runtime_web_window_environment"],
 )
 
 executable_test(

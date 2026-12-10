@@ -1332,6 +1332,14 @@ different results.
 | [`ecmascript`](../EsmSplit/CoreJS/Runtime/ECMAScript/Premises.lean)     | The listed ECMAScript global and intrinsic types and data reads stay stable. Includes the unreplaced Symbol, Math and collection bindings.                       | The checker derives facts for initializers such as `Math.PI / 12` and `Symbol.for("key")` from the same reads the reference runner uses. |
 | [`window-startup`](../EsmSplit/CoreJS/Runtime/Web/Window/Premises.lean) | The listed Window bindings, method identities and types stay stable. Does not supply deployment-dependent observations such as Worker or clipboard availability. | Supplies Window observations to an executable world without callbacks from an application-specific runner.                               |
 
+A modeled deployment can extend its executable world with
+[`WindowEnvironment`](../EsmSplit/CoreJS/Runtime/Web/Window/Environment.lean): the top window,
+viewport scale, current-event observation, Navigator strings, Worker type and clipboard capabilities
+that one deployment measured. A read it does not state stays with the underlying world. Its stable
+reads are given as `HostPremises`, so a page built from the environment satisfies them. It is not a
+host promise: a placement is still proved against the promises its spec invocation declares, and the
+Excalidraw fixture rechecks its choices against Chromium.
+
 `--host-promise ecmascript` states that, throughout initialization,
 the global binding `Object` returns the intrinsic and its own data property
 `defineProperty` returns the native method. Both reads have no observable
