@@ -47,6 +47,16 @@ function serve({ stored, decided }: { stored?: ActionRequest; decided?: ActionRe
   });
 }
 
+/** How often the page read the request itself, apart from the command layout it also reads. */
+const detailReads = (sent: Sent[]): number =>
+  sent.filter(({ method, path }) => method === "GET" && path === `/upstream/actions/v1/action-requests/${ROW.id}`)
+    .length;
+
+/** How often the page asked the service to lay the recorded command out as a script. */
+const commandLayoutReads = (sent: Sent[]): number =>
+  sent.filter(({ path }) => path === `/upstream/actions/v1/operator/action-requests/${ROW.id}/shell-command-preview`)
+    .length;
+
 const fetched = (sent: Sent[]): boolean =>
   sent.some(({ method, path }) => method === "GET" && path === `/upstream/actions/v1/action-requests/${ROW.id}`);
 
@@ -308,7 +318,9 @@ it("shares a pending detail read between observers", async () => {
 
   await act(async () => response.resolve(ROW));
   await vi.waitFor(() => expect(container.querySelectorAll('button[aria-label="Approve"]')).toHaveLength(2));
-  expect(sent).toHaveLength(1);
+  expect(detailReads(sent)).toBe(1);
+  await vi.waitFor(() => expect(commandLayoutReads(sent)).toBe(1));
+  expect(detailReads(sent)).toBe(1);
 });
 
 function RefreshCatalog(): JSX.Element {
@@ -407,7 +419,8 @@ it("shows a failed detail read without retrying and accepts a later watch update
   await send([ROW]);
   await vi.waitFor(() => expect(container.querySelector('button[aria-label="Approve"]')).not.toBeNull());
   expect(container.textContent).not.toContain("detail unavailable");
-  expect(sent).toHaveLength(1);
+  expect(detailReads(sent)).toBe(1);
+  await vi.waitFor(() => expect(commandLayoutReads(sent)).toBe(1));
 });
 
 afterEach(async () => {
