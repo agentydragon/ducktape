@@ -79,7 +79,13 @@ func requireLiveProviderAttempt(ctx context.Context, tx *sql.Tx, intentID string
 }
 
 func settleIntentResult(ctx context.Context, tx *sql.Tx, intentID string, resultWire string) error {
-	tag, err := tx.ExecContext(ctx, `UPDATE sampler_intent SET result=$2 WHERE id=$1 AND result IS NULL`, intentID, resultWire)
+	control, err := providerResultControl(resultWire)
+	if err != nil {
+		return err
+	}
+	tag, err := tx.ExecContext(ctx, `UPDATE sampler_intent
+		SET result=sampler_effect_compat($2::json,$3::jsonb),result_json=$2::json
+		WHERE id=$1 AND result IS NULL`, intentID, resultWire, control)
 	if err != nil {
 		return err
 	}
@@ -93,23 +99,71 @@ func settleIntentResult(ctx context.Context, tx *sql.Tx, intentID string, result
 	return nil
 }
 
+// providerResultControl extracts the fields that affect retries and readback.
+// Presence of a top-level status matters even if its value isn't a known status.
+func providerResultControl(wire string) (string, error) {
+	var value any
+	decoder := json.NewDecoder(bytes.NewBufferString(wire))
+	decoder.UseNumber()
+	if err := decoder.Decode(&value); err != nil {
+		return "", err
+	}
+	control := map[string]any{}
+	switch document := value.(type) {
+	case map[string]any:
+		if status, exists := document["status"]; exists {
+			switch status {
+			case "abandoned", "interrupted", "rejected":
+				control["status"] = status
+			default:
+				control["status"] = nil
+			}
+		}
+		if class, ok := document["failure_class"].(string); ok {
+			switch ProviderAttemptFailureClass(class) {
+			case ProviderAttemptTransient, ProviderAttemptPermanent, ProviderAttemptInterrupted, ProviderAttemptDraining:
+				control["failure_class"] = class
+			}
+		}
+		if suppression, ok := document["provider_retry_suppressed"].(string); ok {
+			switch ProviderRetrySuppression(suppression) {
+			case ProviderRetrySuppressionHostLoss, ProviderRetrySuppressionInterrupted:
+				control["provider_retry_suppressed"] = suppression
+			}
+		}
+		if text, ok := document["capacity_retry_until"].(string); ok {
+			if deadline, err := time.Parse(time.RFC3339Nano, text); err == nil {
+				control["capacity_retry_until"] = deadline
+			}
+		}
+	case []any:
+		for _, item := range document {
+			if item == "status" {
+				control["status"] = nil
+				break
+			}
+		}
+	}
+	return marshal(control)
+}
+
 const providerAttemptColumns = `id::text,provider_step_id::text,COALESCE(previous_provider_intent_id::text,''),
 	COALESCE(provider_command_id,''),request->>'kind',provider_attempt_no,provider_attempt_budget,generation,
 	provider_attempt_lease_until<=clock_timestamp(),COALESCE(result->>'failure_class',''),COALESCE(result->>'failure_reason',''),
 	COALESCE(result->>'provider_retry_suppressed',''),
 	(COALESCE(result->>'failure_class','')='transient' AND provider_retry_not_before IS NOT NULL AND provider_attempt_no<provider_attempt_budget),
 	COALESCE(COALESCE(result->>'failure_class','')='transient' AND provider_retry_not_before<=clock_timestamp() AND provider_attempt_no<provider_attempt_budget,FALSE),
-	GREATEST(COALESCE(EXTRACT(EPOCH FROM (provider_retry_not_before-clock_timestamp())),0),0),request`
+	GREATEST(COALESCE(EXTRACT(EPOCH FROM (provider_retry_not_before-clock_timestamp())),0),0),request,result_json`
 
 func scanProviderAttempt(row rowScanner) (*ProviderAttempt, error) {
 	var attempt ProviderAttempt
 	var kind, failureClass, retrySuppressed string
 	var number, budget int
 	var retryInSeconds float64
-	var requestWire []byte
+	var requestWire, resultWire []byte
 	if err := row.Scan(&attempt.IntentID, &attempt.StepID, &attempt.PreviousID, &attempt.CommandID, &kind, &number, &budget,
 		&attempt.Generation, &attempt.Expired, &failureClass, &attempt.FailureReason, &retrySuppressed,
-		&attempt.Retryable, &attempt.Ready, &retryInSeconds, &requestWire); err != nil {
+		&attempt.Retryable, &attempt.Ready, &retryInSeconds, &requestWire, &resultWire); err != nil {
 		return nil, err
 	}
 	attempt.Kind, attempt.FailureClass, attempt.Number, attempt.Budget = PendingIntentKind(kind), ProviderAttemptFailureClass(failureClass), number, budget
@@ -118,6 +172,15 @@ func scanProviderAttempt(row rowScanner) (*ProviderAttempt, error) {
 	var request IntentPayload
 	if err := json.Unmarshal(requestWire, &request); err != nil {
 		return nil, err
+	}
+	if attempt.FailureClass != "" && len(resultWire) != 0 {
+		var result struct {
+			FailureReason string `json:"failure_reason"`
+		}
+		if err := json.Unmarshal(resultWire, &result); err != nil {
+			return nil, err
+		}
+		attempt.FailureReason = result.FailureReason
 	}
 	attempt.ProviderRequest = request.ProviderRequest
 	return &attempt, nil

@@ -999,7 +999,7 @@ func TestProviderRetryDueIsClearedOnHostLossWithoutErasingAncestry(t *testing.T)
 		t.Fatal(err)
 	}
 	if err := store.AbandonProviderAttempt(t.Context(), owner, intentID, ProviderAttemptFailure{
-		Class: ProviderAttemptTransient, Reason: "provider stalled", RetryAfter: time.Second,
+		Class: ProviderAttemptTransient, Reason: "provider\x00stalled", RetryAfter: time.Second,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -1009,7 +1009,7 @@ func TestProviderRetryDueIsClearedOnHostLossWithoutErasingAncestry(t *testing.T)
 		t.Fatalf("host loss changed=%v err=%v", changed, err)
 	}
 	frontier, err := store.ProviderRecoveryFrontier(t.Context(), owner, session.ID)
-	if err != nil || frontier == nil || frontier.IntentID != intentID || frontier.RetrySuppressed != ProviderRetrySuppressionHostLoss || frontier.Retryable || frontier.Ready {
+	if err != nil || frontier == nil || frontier.IntentID != intentID || frontier.RetrySuppressed != ProviderRetrySuppressionHostLoss || frontier.Retryable || frontier.Ready || frontier.FailureReason != "provider\x00stalled" {
 		t.Fatalf("host-loss retry frontier=%+v err=%v", frontier, err)
 	}
 	var stepID, previous sql.NullString
@@ -1207,5 +1207,39 @@ func TestProviderDrainedAttemptResumesAfterHostLossWithoutSpendingBudget(t *test
 	}
 	if number != 2 || budget != 2 {
 		t.Fatalf("successor attempt=%d budget=%d, want 2/2", number, budget)
+	}
+}
+
+func TestProviderResultEvidenceKeepsOpaqueJSON(t *testing.T) {
+	for _, audit := range []string{
+		`{ "response" : {"output":"before\u0000after"} }`,
+		`{ "response" : {"output":"before\ud800after"} }`,
+	} {
+		t.Run(audit, func(t *testing.T) {
+			store, session, owner := claimedSession(t)
+			admitProviderCommand(t, store, owner, session.ID, "provider-finish", false)
+			request, prepare := providerAttemptTestRequest(PendingIntentSampling)
+			intentID, _, err := store.begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.Finish(t.Context(), owner, intentID, json.RawMessage(audit), nil, nil); err != nil {
+				t.Fatal(err)
+			}
+			state, err := store.ReadProviderFinish(t.Context(), owner, intentID)
+			if err != nil || state.Open || !state.Completed {
+				t.Fatalf("provider finish readback=%+v err=%v", state, err)
+			}
+			var raw string
+			if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_intent WHERE id=$1`, intentID).Scan(&raw); err != nil {
+				t.Fatal(err)
+			}
+			if raw != audit {
+				t.Fatalf("provider result = %q, want %q", raw, audit)
+			}
+			if err := store.Finish(t.Context(), owner, intentID, json.RawMessage(audit), nil, nil); !errors.Is(err, protocol.ErrPrecondition) {
+				t.Fatalf("settled provider intent finished again: %v", err)
+			}
+		})
 	}
 }
