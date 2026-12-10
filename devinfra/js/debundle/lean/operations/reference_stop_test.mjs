@@ -57,6 +57,17 @@ test("a model stop: a move after it is not covered", () => {
   assert.equal(verdict.guarantees[0].coverage, "after-stop");
 });
 
+test("the reference world runs locale-independent uppercase", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      if ("key-a".toLocaleUpperCase() !== "KEY-A") throw 1;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("a model stop: a move before it is covered", () => {
   const verdict = split(truncating, [0]);
   assert.equal(verdict.guarantees[0].coverage, "before-stop");
