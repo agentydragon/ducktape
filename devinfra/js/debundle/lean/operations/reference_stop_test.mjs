@@ -49,6 +49,19 @@ test("a model stop: a move before it is covered", () => {
   assert.equal(verdict.guarantees[0].coverage, "before-stop");
 });
 
+test("the reference world forwards Function.prototype.call", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      function add(first, second) { return this.start + first + second; }
+      function noReceiver() { return this === undefined; }
+      if (add.call({ start: 10 }, 16, 16) !== 42 || !noReceiver.call()) throw 0;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("a host binding other than an intrinsic is declined", () => {
   const verdict = split(
     {
