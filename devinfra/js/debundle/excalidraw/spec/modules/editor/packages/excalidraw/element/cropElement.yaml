@@ -48,3 +48,10 @@ source_matches:
         adjustCropPosition = (arg0, arg1) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.x, DECLARATORS_AFTER; STMT_LIST; },
         DECLARATORS_AFTER;
     bindings: [getUncroppedWidthAndHeight]
+
+# The shape shortcuts read the key table before the crop phase initializes.
+imports:
+  - module: packages/excalidraw/shapes
+  - module: packages/math/vector
+  - module: packages/math/point
+  - module: packages/excalidraw/element/bounds
