@@ -7,3 +7,10 @@ source_matches:
   - match: |
       var exportToSvg = async ({elements:elements,appState:appState=getDefaultAppState(),files:files={},exportPadding:exportPadding,renderEmbeddables:renderEmbeddables,exportingFrame:exportingFrame,skipInliningFonts:skipInliningFonts,reuseImages:reuseImages}) => { STMT_LIST; };
     bindings: [exportToSvg]
+
+# Evaluate the restore closures before the export adapters capture them.
+imports:
+  - module: packages/excalidraw/data/restore
+  - module: packages/excalidraw/appstate
+  - module: packages/excalidraw/scene/export
+  - chunk: editor

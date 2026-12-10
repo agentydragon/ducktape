@@ -227,6 +227,32 @@ test("clipboard probing can observe a later numeric initializer", () => {
   assert.match(result.verdict.refusal.scheduleFailure.exactExchange, /cannot exchange units 1 and 2/);
 });
 
+test("an empty WeakMap iterable still reads the adder before the following initializer", () => {
+  const expose = "globalThis.readSize = () => getSize;";
+  const cache = "var paths = new WeakMap([]);";
+  const size = "var getSize = (points) => points.length;";
+  const result = checkReordering({
+    source: [expose, cache, size].join("\n"),
+    candidate: [expose, size, cache].join("\n"),
+    setup: `const set = WeakMap.prototype.set;
+      Object.defineProperty(WeakMap.prototype, "set", {
+        configurable: true,
+        get() {
+          if (typeof globalThis.readSize === "function") {
+            console.log(typeof globalThis.readSize());
+            throw new RangeError("WeakMap adder");
+          }
+          return set;
+        },
+      });`,
+    units: [0, 2],
+    promises: ["ecmascript", "native-array-iteration"],
+  });
+  assert.deepEqual(result.before, { output: "undefined\n", error: "RangeError" });
+  assert.deepEqual(result.after, { output: "function\n", error: "RangeError" });
+  assert.match(result.verdict.refusal.scheduleFailure.exactExchange, /cannot exchange units 1 and 2/);
+});
+
 test("each fresh enum key can encounter its own inherited descriptor", () => {
   const init = 'var Kind = (e => (e.first = "own", e.second = "hook", e))(Kind || {});';
   const result = checkReordering({
