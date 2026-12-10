@@ -200,7 +200,7 @@ private def checkFunctionMetadata : IO Unit := do
 
 private def checkRequireType : IO Unit := do
   let promise ← IO.ofExcept (HostPromise.ofId "typeof-require-undefined")
-  let supplied : HostPromise := .observations "loader" { typeofBindings := [("require", "function")] }
+  let supplied : HostPromise := .observations "loader" { typeofBindings := [("require", .function)] }
   let loader ← IO.ofExcept (({} : HostPromises).add supplied)
   refuses (loader.add promise) "same typeof observation" "a loader exposes callable require"
   for (premise, expected) in [(promise, "undefined"), (supplied, "function")] do

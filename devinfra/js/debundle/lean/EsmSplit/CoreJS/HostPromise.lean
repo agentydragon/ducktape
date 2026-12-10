@@ -228,7 +228,7 @@ def windowStartup := HostPromise.observations "window-startup" HostPremises.wind
 /-- An effect-free ambient `typeof require` observation, as in an ES module
 deployment without a loader-provided `require` binding. -/
 def typeofRequireUndefined :=
-  HostPromise.observations "typeof-require-undefined" { typeofBindings := [("require", "undefined")] }
+  HostPromise.observations "typeof-require-undefined" { typeofBindings := [("require", .undefined)] }
 
 /-- The CLI's fixed promise names. Key-specific promises are parsed by `ofId`. -/
 def catalog : List HostPromise :=
