@@ -2,19 +2,19 @@
 SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE sampler_intent
-    ADD COLUMN effect_kind text,
-    ADD COLUMN provider_result_status text,
-    ADD COLUMN provider_has_result_status boolean,
-    ADD COLUMN provider_failure_class text,
-    ADD COLUMN provider_retry_suppression text,
-    ADD COLUMN provider_has_retry_suppression boolean,
-    ADD COLUMN provider_capacity_retry_until timestamptz;
+    ADD COLUMN IF NOT EXISTS effect_kind text,
+    ADD COLUMN IF NOT EXISTS provider_result_status text,
+    ADD COLUMN IF NOT EXISTS provider_has_result_status boolean,
+    ADD COLUMN IF NOT EXISTS provider_failure_class text,
+    ADD COLUMN IF NOT EXISTS provider_retry_suppression text,
+    ADD COLUMN IF NOT EXISTS provider_has_retry_suppression boolean,
+    ADD COLUMN IF NOT EXISTS provider_capacity_retry_until timestamptz;
 
 -- During a rolling upgrade older writers still update the legacy control
 -- document. Project their writes too, particularly late retry suppression.
 -- Leave existing rows for the bounded backfill, outside startup.
 -- +goose StatementBegin
-CREATE FUNCTION sampler_mirror_effect_control() RETURNS trigger
+CREATE OR REPLACE FUNCTION sampler_mirror_effect_control() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE
     deadline text;
@@ -52,6 +52,7 @@ END;
 $$;
 -- +goose StatementEnd
 
+DROP TRIGGER IF EXISTS sampler_mirror_effect_control ON sampler_intent;
 CREATE TRIGGER sampler_mirror_effect_control
     BEFORE INSERT OR UPDATE OF request, result ON sampler_intent
     FOR EACH ROW EXECUTE FUNCTION sampler_mirror_effect_control();
