@@ -38,6 +38,7 @@ func TestProviderCommandIndexMigrationResumesInterruptedBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	db := store.DB()
+	restoreLegacyEffectSchema(t, db)
 	postgres.Exec(t, db, `DROP INDEX sampler_intent_provider_command_idx`)
 	// Replay version 28 and later migrations with a contiguous history.
 	postgres.Exec(t, db, `DELETE FROM central_sampler_goose_version WHERE version_id>=28`)
@@ -61,7 +62,7 @@ func TestProviderCommandIndexMigrationResumesInterruptedBuild(t *testing.T) {
 	}
 	rows, err := tx.QueryContext(t.Context(), `EXPLAIN SELECT 1 FROM sampler_intent i JOIN sampler_session s ON s.conversation_id=i.conversation_id
 		WHERE i.conversation_id=$1 AND i.generation<$2 AND i.provider_command_id=s.active_command
-		AND i.result->>'failure_class'='draining' AND NOT i.result ? 'provider_retry_suppressed'`, session.ConversationID, owner.Generation+1)
+		AND i.provider_failure_class='draining' AND NOT i.provider_has_retry_suppression`, session.ConversationID, owner.Generation+1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,6 +240,7 @@ func removePostV17SamplerMigrations(t *testing.T, db *sql.DB) {
 	t.Helper()
 	// Fixtures replay from before version 18. Undo later schema changes as well
 	// so Goose sees a contiguous predecessor history.
+	restoreLegacyEffectSchema(t, db)
 	postgres.Exec(t, db, `DROP INDEX sampler_intent_provider_command_idx`)
 	postgres.Exec(t, db, `DROP INDEX sampler_process_blocking_cause_idx`)
 	postgres.Exec(t, db, `DROP INDEX sampler_cell_live_conversation_idx`)
@@ -258,6 +260,20 @@ func removePostV17SamplerMigrations(t *testing.T, db *sql.DB) {
 	postgres.Exec(t, db, `ALTER TABLE sampler_session DROP CONSTRAINT sampler_session_owner_kind`)
 	postgres.Exec(t, db, `ALTER TABLE sampler_session DROP COLUMN service_spiffe_id`)
 	postgres.Exec(t, db, `DELETE FROM central_sampler_goose_version WHERE version_id>=18`)
+}
+
+// Restore legacy payload fields before replaying a migration that expected them.
+func restoreLegacyEffectSchema(t *testing.T, db *sql.DB) {
+	t.Helper()
+	postgres.Exec(t, db, `
+		ALTER TABLE sampler_intent DROP CONSTRAINT sampler_intent_effect_input_check,
+			ADD COLUMN request jsonb, ADD COLUMN result jsonb;
+		ALTER TABLE sampler_interrupt ADD COLUMN result jsonb;
+		UPDATE sampler_intent SET request=jsonb_build_object('kind',effect_kind),
+			result=CASE WHEN result_json IS NOT NULL THEN '{"payload_in_json_column":true}'::jsonb END;
+		UPDATE sampler_interrupt SET result=CASE WHEN result_json IS NOT NULL THEN '{"payload_in_json_column":true}'::jsonb END;
+		ALTER TABLE sampler_intent ALTER COLUMN request SET NOT NULL
+	`)
 }
 
 func removeBlockMetadata(t *testing.T, db *sql.DB) {

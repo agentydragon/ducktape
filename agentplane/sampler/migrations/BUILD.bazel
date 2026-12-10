@@ -26,6 +26,9 @@ go_library(
         "schema/0034_expand_effect_control.sql",
         "schema/0035_raw_effect_pending_indexes.sql",
         "schema/0036_mirror_raw_effect_writes.sql",
+        "schema/0037_add_typed_effect_constraints.sql",
+        "schema/0038_validate_effect_control.sql",
+        "schema/0039_drop_effect_jsonb.sql",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/migrations",
     visibility = [

@@ -409,7 +409,7 @@ func TestReadProviderFinishDistinguishesOpenAndCommittedIntent(t *testing.T) {
 		t.Fatalf("committed provider finish readback=%+v err=%v", state, err)
 	}
 	for _, status := range []string{"rejected", "failed", "abandoned"} {
-		if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET result=jsonb_build_object('status',$2::text),result_json=json_build_object('status',$2::text) WHERE id=$1`, intentID, status); err != nil {
+		if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET provider_result_status=$2::text,provider_has_result_status=TRUE,result_json=json_build_object('status',$2::text) WHERE id=$1`, intentID, status); err != nil {
 			t.Fatal(err)
 		}
 		state, err = store.ReadProviderFinish(t.Context(), owner, intentID)
@@ -646,7 +646,7 @@ func TestProviderAttemptRetryPersistsFrontierAndEvidenceAcrossStoreReopen(t *tes
 	}
 	var result []byte
 	var due bool
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result,provider_retry_not_before IS NOT NULL FROM sampler_intent WHERE id=$1`, intentID).Scan(&result, &due); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json,provider_retry_not_before IS NOT NULL FROM sampler_intent WHERE id=$1`, intentID).Scan(&result, &due); err != nil {
 		t.Fatal(err)
 	}
 	var resultValue map[string]any
@@ -747,7 +747,7 @@ func TestCapacityRetryWindow(t *testing.T) {
 			}
 			switch outcome {
 			case "expired":
-				if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET result=jsonb_set(result,'{capacity_retry_until}',to_jsonb(statement_timestamp()-interval '1 second')) WHERE id=$1`, id); err != nil {
+				if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET provider_capacity_retry_until=statement_timestamp()-interval '1 second' WHERE id=$1`, id); err != nil {
 					t.Fatal(err)
 				}
 			case "other transient failure":
@@ -1048,7 +1048,7 @@ func TestProviderAttemptAbandonedByHostLossKeepsRecoveryFrontier(t *testing.T) {
 		t.Fatal("host-loss attempt recorded no failure reason")
 	}
 	var result []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result FROM sampler_intent WHERE id=$1`, intentID).Scan(&result); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_intent WHERE id=$1`, intentID).Scan(&result); err != nil {
 		t.Fatal(err)
 	}
 	var resultValue map[string]any

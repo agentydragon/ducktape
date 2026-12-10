@@ -346,7 +346,7 @@ async def test_turn_outcomes_preserve_safe_continuation(
                     text(
                         "SELECT id::text, provider_attempt_no, provider_attempt_budget "
                         "FROM sampler_intent WHERE provider_command_id=:command_id "
-                        "AND request->>'kind'='sampling' ORDER BY provider_attempt_no"
+                        "AND effect_kind='sampling' ORDER BY provider_attempt_no"
                     ),
                     {"command_id": "first"},
                 )

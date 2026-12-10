@@ -206,7 +206,7 @@ func TestTypedReadEnvironmentFailurePreservesUnknownProcessEvidence(t *testing.T
 		t.Fatalf("uncertain process state or output was lost: %+v", process)
 	}
 	var raw []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result FROM sampler_intent WHERE conversation_id=$1 AND request->>'method'='process/read' ORDER BY id DESC LIMIT 1`, owner.ConversationID).Scan(&raw); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_intent WHERE conversation_id=$1 AND request_json->>'method'='process/read' ORDER BY id DESC LIMIT 1`, owner.ConversationID).Scan(&raw); err != nil {
 		t.Fatal(err)
 	}
 	var evidence map[string]any
@@ -480,7 +480,7 @@ func TestRejectedExecutorOperationRemainsOperationalWhenJournalFails(t *testing.
 	t.Run("intent result", func(t *testing.T) {
 		store, owner := claimedExecutorStore(t)
 		_, err := store.DB().ExecContext(t.Context(), `ALTER TABLE sampler_intent ADD CONSTRAINT test_rejected_executor_intent CHECK (
-			result IS NULL OR request->>'method' <> 'process/start' OR result->>'outcome' <> 'rejected')`)
+			result_json IS NULL OR request_json->>'method' <> 'process/start' OR result_json->>'outcome' <> 'rejected')`)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1021,7 +1021,7 @@ func TestCompletedReadIsJournaledAfterCallerCancellation(t *testing.T) {
 		t.Fatalf("completed read lost to caller cancellation: %v", err)
 	}
 	assertNoUnresolvedNestedIntents(t, store, owner)
-	completed := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_intent WHERE conversation_id=$1 AND request->>'method'='process/read' AND result->>'outcome'='completed'`, owner.ConversationID)
+	completed := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_intent WHERE conversation_id=$1 AND request_json->>'method'='process/read' AND result_json->>'outcome'='completed'`, owner.ConversationID)
 	if completed != 1 {
 		t.Fatalf("completed read intents=%d, want one", completed)
 	}
@@ -1425,7 +1425,7 @@ func TestReconcileAbandonsProcessesAfterTransportLoss(t *testing.T) {
 		t.Fatalf("abandoned process remains scheduled: %+v", state.Processes)
 	}
 	var raw []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result FROM sampler_intent WHERE conversation_id=$1 AND request->>'method'='process/read' ORDER BY id LIMIT 1`, owner.ConversationID).Scan(&raw); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_intent WHERE conversation_id=$1 AND request_json->>'method'='process/read' ORDER BY id LIMIT 1`, owner.ConversationID).Scan(&raw); err != nil {
 		t.Fatal(err)
 	}
 	var evidence map[string]any
@@ -1570,7 +1570,7 @@ func establishFakeExecutorSession(t *testing.T, e *Executor, client *execfake.Cl
 
 func assertNoUnresolvedNestedIntents(t *testing.T, store *sessionstore.Store, owner sessionstore.Owner) {
 	t.Helper()
-	count := postgres.Count(t, store.DB(), "SELECT count(*) FROM sampler_intent WHERE conversation_id=$1 AND result IS NULL", owner.ConversationID)
+	count := postgres.Count(t, store.DB(), "SELECT count(*) FROM sampler_intent WHERE conversation_id=$1 AND result_json IS NULL", owner.ConversationID)
 	if count != 0 {
 		t.Fatalf("unresolved nested intents=%d", count)
 	}

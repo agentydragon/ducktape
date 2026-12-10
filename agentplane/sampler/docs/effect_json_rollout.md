@@ -3,7 +3,8 @@
 Migration 0030 added `sampler_intent.request_json`, `sampler_intent.result_json`, and
 `sampler_interrupt.result_json` to retain payloads that PostgreSQL's `jsonb` cannot
 represent. The existing JSONB columns still serve the scheduler and older images.
-Data copying and column removal are separate rollout steps.
+Data copying and column removal are separate rollout steps. Use the binaries
+from steps 1–3 for the maintenance command; the drop release retires it.
 
 1. Roll out the sampler that writes the raw columns on all intent and interrupt
    paths. Check that no previous sampler or maintenance process can still write.
@@ -46,8 +47,8 @@ Data copying and column removal are separate rollout steps.
    other supported rollback images, works without the legacy columns. Once the
    compatibility release has rolled out, verify zero gaps and agreement on SQL
    nullness again. It is the oldest supported serving image after the drop.
-5. Ship a separate migration that removes the temporary mirrors, replaces the
-   provider-attempt constraint with the typed equivalent, and drops
+5. Ship the separate drop release. Migrations 0037–0039 validate the typed
+   provider-attempt constraint before removing the temporary mirrors and dropping
    `sampler_intent.request`, `sampler_intent.result`, `sampler_interrupt.result`,
    and the unused `sampler_effect_compat` helper. Drop the old indexes with
    the columns. The sampler releases that predate step 3 cannot serve after

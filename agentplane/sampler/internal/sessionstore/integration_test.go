@@ -926,7 +926,7 @@ func TestStoreRecoverSessionRejectsSamplingPendingWithWrongIntentKind(t *testing
 	}
 	// Corrupt only the fixture request to prove recovery checks the intent kind as well
 	// as the durable pending ID, rather than clearing a mismatched pointer.
-	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET request=jsonb_set(request,'{kind}','"compaction"'), request_json=jsonb_set(request,'{kind}','"compaction"')::json WHERE id=$1`, intentID); err != nil {
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET effect_kind='compaction', request_json=jsonb_set(request_json::jsonb,'{kind}','"compaction"')::json WHERE id=$1`, intentID); err != nil {
 		t.Fatal(err)
 	}
 	expireLease(t, store, session)
@@ -1576,8 +1576,8 @@ func TestInterruptOutputRetainsRawJSON(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, row := range []*sql.Row{
-			store.DB().QueryRowContext(t.Context(), `SELECT result_json, result IS NOT NULL FROM sampler_interrupt WHERE id=$1`, request),
-			store.DB().QueryRowContext(t.Context(), `SELECT result_json, result IS NOT NULL FROM sampler_intent WHERE id=$1`, intent),
+			store.DB().QueryRowContext(t.Context(), `SELECT result_json, result_json IS NOT NULL FROM sampler_interrupt WHERE id=$1`, request),
+			store.DB().QueryRowContext(t.Context(), `SELECT result_json, result_json IS NOT NULL FROM sampler_intent WHERE id=$1`, intent),
 		} {
 			var wire []byte
 			var settled bool
@@ -1677,7 +1677,7 @@ func TestLateInterruptIsSettledWithItsTurn(t *testing.T) {
 					t.Fatalf("turn settlement left current-generation interrupts pending: %v err=%v", pending, err)
 				}
 				var unresolved int
-				if err := store.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM sampler_interrupt WHERE conversation_id=$1 AND result IS NULL`, session.ConversationID).Scan(&unresolved); err != nil || unresolved != 0 {
+				if err := store.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM sampler_interrupt WHERE conversation_id=$1 AND result_json IS NULL`, session.ConversationID).Scan(&unresolved); err != nil || unresolved != 0 {
 					t.Fatalf("turn settlement left interrupt rows unresolved: count=%d err=%v", unresolved, err)
 				}
 				for _, commandID := range []string{"interrupt-one", "interrupt-two"} {
@@ -1906,7 +1906,7 @@ func TestGooseInitializationPreservesRetainedState(t *testing.T) {
 func intentResultForDB(t *testing.T, store *Store, id string) (map[string]any, error) {
 	t.Helper()
 	var raw []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result FROM sampler_intent WHERE id=$1`, id).Scan(&raw); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_intent WHERE id=$1`, id).Scan(&raw); err != nil {
 		return nil, err
 	}
 	var result map[string]any
@@ -1920,7 +1920,7 @@ func intentResultForDB(t *testing.T, store *Store, id string) (map[string]any, e
 func intentRequestForDB(t *testing.T, store *Store, id string) (map[string]any, error) {
 	t.Helper()
 	var raw []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT request FROM sampler_intent WHERE id=$1`, id).Scan(&raw); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT request_json FROM sampler_intent WHERE id=$1`, id).Scan(&raw); err != nil {
 		return nil, err
 	}
 	var request map[string]any

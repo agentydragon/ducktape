@@ -107,7 +107,7 @@ async def provider_attempts(engine: Any, command_id: str) -> list[dict[str, Any]
                     text(
                         "SELECT id::text AS id, provider_step_id::text AS step_id, provider_attempt_no AS number, "
                         "provider_attempt_budget AS budget, previous_provider_intent_id::text AS previous_id, "
-                        "provider_retry_not_before IS NOT NULL AS retry_scheduled, result::text AS result "
+                        "provider_retry_not_before IS NOT NULL AS retry_scheduled, result_json::text AS result "
                         "FROM sampler_intent WHERE provider_command_id=:command_id ORDER BY provider_attempt_no"
                     ),
                     {"command_id": command_id},
