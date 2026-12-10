@@ -33,18 +33,30 @@ private def parseNavigator (json : Json) : Except String NavigatorData := do
     platform := ← optionalField "navigator" json "platform" Json.getStr?
     userAgent := ← optionalField "navigator" json "userAgent" Json.getStr? }
 
+private def parseWindowPresence (json : Json) : Except String (List (String × Bool)) := do
+  let members ← json.getObj?
+  members.toList.mapM fun (name, value) => do
+    let present ← value.getBool?.mapError fun error => s!"{name}: {error}"
+    let known := (HostPremises.windowStartup.refs.lookup (.property "window" name)).isSome
+    if known && !present then throw s!"{name}: present in the Window profile"
+    return (name, present)
+
 private def parseFeatures (json : Json) : Except String WindowEnvironment := do
-  checkFields "features" ["workerType", "clipboard", "topLevel"] json
+  checkFields "features" ["workerType", "clipboard", "topLevel", "windowPresence"] json
   let workerType ← optionalField "features" json "workerType" fun value => do
     let text ← value.getStr?
     let some tag := TypeofTag.ofText? text | throw s!"invalid ECMAScript typeof result {repr text}"
     pure tag
   let clipboard ← optionalField "features" json "clipboard" Json.getBool?
   let topLevel ← optionalField "features" json "topLevel" Json.getBool?
+  let presence ← optionalField "features" json "windowPresence" parseWindowPresence
+  if topLevel.isSome && (presence.getD []).lookup "top" == some false then
+    throw "features.windowPresence.top: present when features.topLevel is specified"
   return {
     workerType := workerType
     clipboard := clipboard.map fun available => { available }
-    topWindow := topLevel.map fun isTopLevel => if isTopLevel then "window" else "top window" }
+    topWindow := topLevel.map fun isTopLevel => if isTopLevel then "window" else "top window"
+    windowPresence := presence.getD [] }
 
 def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
   checkFields "deployment" ["version", "profile", "origin", "devicePixelRatio", "navigator", "features"] json

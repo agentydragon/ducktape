@@ -50,6 +50,7 @@ structure WindowEnvironment where
   navigator : NavigatorData := {}
   workerType : Option TypeofTag := none
   clipboard : Option ClipboardFeatures := none
+  windowPresence : List (String × Bool) := []
 
 /-- The ambient binding and the property are separate observations. Use this
 pair only for a deployment that establishes both. -/
@@ -84,11 +85,15 @@ def WindowEnvironment.specialize (env : WindowEnvironment) (base : World) : Worl
         base.hostGetValue owner key s
     hostInObject := fun owner => base.hostInObject owner ||
       (owner == "window" && env.topWindow.isSome) ||
+      (owner == "window" && !env.windowPresence.isEmpty) ||
       (env.clipboard.isSome && ["window", "navigator", "HTMLCanvasElement.prototype"].contains owner) ||
       (owner == "clipboard" && env.clipboard.any (·.available))
     hostIn := fun owner key s =>
       if owner == "window" && key == "top" && env.topWindow.isSome then some (true, s)
-      else ((env.clipboard.bind (·.has owner key)).map (·, s)).orElse fun _ => base.hostIn owner key s }
+      else
+        ((env.clipboard.bind (·.has owner key)).map (·, s)).orElse fun _ =>
+          ((if owner == "window" then env.windowPresence.lookup key else none).map (·, s)).orElse fun _ =>
+            base.hostIn owner key s }
 
 theorem WindowEnvironment.satisfied_specialize (env : WindowEnvironment) (base : World) :
     env.premises.Satisfied (env.specialize base) :=
