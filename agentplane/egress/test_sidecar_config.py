@@ -97,6 +97,13 @@ def test_proxy_limits_are_required_positive_integers(field: str, nested: bool, i
         Settings.model_validate_json(json.dumps(settings))
 
 
+def test_server_only_is_omitted_for_existing_routes() -> None:
+    normal = WorkloadRoute(upstream="actions:8443", server_uri="spiffe://agentplane/actions")
+    public = WorkloadRoute(upstream="docs:8443", server_uri="spiffe://agentplane/docs", server_only=True)
+    assert "server_only" not in normal.model_dump()
+    assert public.model_dump()["server_only"] is True
+
+
 def test_workload_route_rejects_per_route_tls_credentials() -> None:
     with pytest.raises(ValidationError):
         WorkloadRoute.model_validate(

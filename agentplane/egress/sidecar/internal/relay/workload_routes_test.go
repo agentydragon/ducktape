@@ -103,6 +103,47 @@ func TestWorkloadHTTPDefaultPortRoutePresentsSVIDThroughOpaqueConnectAndStreams(
 	}
 }
 
+func TestPublicWorkloadRouteVerifiesServerWithoutPresentingClientCertificate(t *testing.T) {
+	ca := peertlstesting.NewCA(t)
+	uri, err := workloadid.ID{Namespace: "test", Name: "sandbox-uid", CredentialID: "credential-id"}.URI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverLeaf := ca.IssueWithUsage(t, peertls.DocsURI, x509.ExtKeyUsageServerAuth)
+	pair, err := tls.LoadX509KeyPair(serverLeaf.CertFile, serverLeaf.KeyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	destination := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(r.TLS.PeerCertificates) != 0 {
+			t.Error("public server received a client certificate")
+		}
+		_, _ = io.WriteString(w, "docs")
+	}))
+	destination.TLS = &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12}
+	destination.StartTLS()
+	defer destination.Close()
+	credential := ca.Issue(t, uri)
+	upstream := strings.TrimPrefix(destination.URL, "https://")
+	central, _ := workloadCentral(t, ca, uri, upstream)
+	address := workloadSidecar(t, central, credential, workloadRouteConfig{Upstream: upstream, ServerURI: peertls.DocsURI, ServerOnly: true})
+	proxyURL, err := url.Parse("http://" + address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport := &http.Transport{Proxy: http.ProxyURL(proxyURL)}
+	defer transport.CloseIdleConnections()
+	response, err := (&http.Client{Transport: transport, Timeout: 5 * time.Second}).Get("http://rules.test.invalid:80/index.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(response.Body)
+	if err != nil || response.StatusCode != http.StatusOK || string(body) != "docs" {
+		t.Fatalf("response status=%d body=%q err=%v", response.StatusCode, body, err)
+	}
+}
+
 func TestWorkloadRouteDoesNotRetryWrongServiceIdentityAsPlaintext(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
 	uri, err := workloadid.ID{Namespace: "test", Name: "sandbox-uid", CredentialID: "credential-id"}.URI()

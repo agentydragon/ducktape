@@ -97,12 +97,13 @@ class Proxy(BaseModel):
 
 
 class WorkloadRoute(BaseModel):
-    """One HTTP origin whose sidecar presents the Sandbox SVID to its destination."""
+    """One HTTP origin reached over server-verified TLS through the central proxy."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     upstream: str
     server_uri: str
+    server_only: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class Settings(BaseModel):

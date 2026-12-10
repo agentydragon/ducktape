@@ -21,8 +21,9 @@ import (
 // credential-holding sidecar originates the destination TLS connection; the
 // central proxy sees an authenticated CONNECT and opaque service TLS bytes.
 type workloadRouteConfig struct {
-	Upstream  string `yaml:"upstream"`
-	ServerURI string `yaml:"server_uri"`
+	Upstream   string `yaml:"upstream"`
+	ServerURI  string `yaml:"server_uri"`
+	ServerOnly bool   `yaml:"server_only"`
 }
 
 type workloadRoute struct {
@@ -41,6 +42,11 @@ func (s *sidecar) prepareWorkloadRoutes() error {
 		security, err := s.proxyHop.transport.svid.ClientTLSConfig(config.ServerURI)
 		if err != nil {
 			return fmt.Errorf("workload route %q: %w", authority, err)
+		}
+		if config.ServerOnly {
+			// Public service: still verify its SVID, but do not present a client certificate.
+			security.GetClientCertificate = nil
+			security.Certificates = nil
 		}
 		security.NextProtos = []string{"h2", "http/1.1"}
 		route := &workloadRoute{config: config, security: security}
