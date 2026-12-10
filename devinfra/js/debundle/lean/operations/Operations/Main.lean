@@ -202,7 +202,7 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
     (deployment : Option (IO (PLift (StartupCompletes ps before))) := none)
     (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none) : IO Unit := do
   let original ← IO.ofExcept link
-  let base := (sink.referenceDeployment.map (·.world referenceWorld)).getD referenceWorld
+  let base := (sink.referenceDeployment.map (·.world (referenceWorld true))).getD referenceWorld
   let world := if sink.referenceDeployment.isSome then "deployment" else "reference"
   let run ← ReferenceRun.bounded original sink.budgetMs ps base
   let report := guaranteeReport run strength locate ids levels world

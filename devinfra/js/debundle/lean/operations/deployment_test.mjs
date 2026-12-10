@@ -156,3 +156,19 @@ test("invalid Window presence and contradictions with the profile are refused", 
     assert.match(result.verdict.reason, reason);
   }
 });
+
+test("a stock Window allocates detached images and accepts SVG sources", () => {
+  const input = `const marker = 1;
+    const image = document.createElement("img");
+    const other = document.createElement("img");
+    if (image === other) throw 1;
+    image.src = "data:image/svg+xml,%3Csvg%3E";
+    export { marker };`;
+  const deployment = { version: 1, profile: "window" };
+  const { status, verdict } = split(deployment, [], input);
+  assert.equal(status, 0, JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const rejected = split(deployment, [], input.replace('"img"', '"video"'));
+  assert.equal(rejected.status, 1);
+  assert.match(rejected.verdict.reference.reason, /createElement requests another tag/);
+});
