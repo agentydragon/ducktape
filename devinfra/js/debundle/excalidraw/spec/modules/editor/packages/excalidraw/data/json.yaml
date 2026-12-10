@@ -38,3 +38,11 @@ source_matches:
   - match: |
       var saveLibraryAsJSON = AST_CONTAINS_STRING("Excalidraw library file");
     bindings: [saveLibraryAsJSON]
+
+# Initialize the embeddable allowlist before these JSON helpers.
+imports:
+  - module: packages/excalidraw/element/embeddable
+  - module: packages/excalidraw/constants
+  - module: packages/excalidraw/data/blob
+  - module: packages/excalidraw/data/filesystem
+  - chunk: editor
