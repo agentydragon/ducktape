@@ -45,11 +45,11 @@ source_matches:
     bindings: [renderLinkIcon, _renderStaticScene, renderStaticSceneThrottled]
 
 imports:
+  - module: packages/excalidraw/renderer/helpers
   - module: packages/excalidraw/components/hyperlink/helpers
   - module: packages/excalidraw/constants
   - module: packages/excalidraw/utils
   - module: packages/excalidraw/element/typechecks
-  - module: packages/excalidraw/renderer/helpers
   - module: packages/excalidraw/element/embeddable
   - module: packages/excalidraw/element/bounds
   - module: packages/excalidraw/element/textelement

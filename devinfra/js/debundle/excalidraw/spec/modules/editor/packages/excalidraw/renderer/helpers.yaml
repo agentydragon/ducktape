@@ -18,3 +18,8 @@ source_matches:
       };
     bindings:
       - bootstrapCanvas
+
+# The link images initialize before these renderer closures in the source chunk.
+imports:
+  - module: packages/excalidraw/components/hyperlink/helpers
+  - module: packages/excalidraw/constants
