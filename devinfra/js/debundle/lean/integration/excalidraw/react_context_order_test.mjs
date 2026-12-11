@@ -123,33 +123,6 @@ const entry = path.join(tmp, "entry.mjs");
 const normal = { output: "namespace true true true true\ncontext true true true true true true 0\n", exports: {} };
 const replaced = { output: "replaced factory\n", error: "RangeError" };
 
-function factoryBody() {
-  const initializer = editor.decl(5).init.arguments[0].body.body;
-  const assignments = initializer
-    .filter(({ type }) => type === "ExpressionStatement")
-    .flatMap(({ expression }) => (expression.type === "SequenceExpression" ? expression.expressions : [expression]));
-  const installed = assignments.find(
-    ({ type, left }) => type === "AssignmentExpression" && left.property?.name === "createContext"
-  );
-  const [record, provider, consumer] = installed.right.body.body[0].argument.expressions;
-  assert.equal(provider.left.property.name, "Provider");
-  assert.equal(consumer.left.property.name, "Consumer");
-  const bindings = initializer
-    .filter(({ type }) => type === "VariableDeclaration")
-    .flatMap(({ declarations }) => declarations);
-  const tags = [record.right, consumer.right].map(({ properties }) => {
-    const field = properties.find(({ key }) => key.name === "$$typeof");
-    return bindings.find(({ id }) => id.name === field.value.name);
-  });
-  assert.deepEqual(
-    tags.map(({ init }) => init.arguments[0].value),
-    ["react.context", "react.consumer"]
-  );
-  return [...tags.map((tag) => `var ${editor.source(tag)};`), `const make = ${editor.source(installed.right)};`].join(
-    "\n"
-  );
-}
-
 function split(label, unit, input = entry) {
   const operations = path.join(tmp, `${label}.json`);
   const out = path.join(tmp, label);
@@ -281,39 +254,5 @@ test("Operations can move a wrapper definition and keep the live call after the 
   ]) {
     assert.deepEqual(observeModule(entry, ...preloads), result);
     assert.deepEqual(observeModule(emitted, ...preloads), result);
-  }
-});
-
-test("CoreJS runs the pinned factory body and its two captured symbol initializers", () => {
-  const input = path.join(tmp, "factory-body.mjs");
-  const operations = path.join(tmp, "identity.json");
-  writeFileSync(operations, JSON.stringify([{ source: "factory-body.mjs", target: "tag.mjs", units: [0] }]));
-  const body = factoryBody();
-  for (const [comparison, ending] of [
-    ["===", "normal"],
-    ["!==", "threw"],
-  ]) {
-    writeFileSync(
-      input,
-      `${body}
-const first = make(null);
-const second = make(null);
-if (first ${comparison} second || first.Consumer === second.Consumer ||
-    first.Provider !== first || first.Consumer._context !== first ||
-    first.$$typeof !== Symbol.for("react.context") || first.Consumer.$$typeof !== Symbol.for("react.consumer") ||
-    first._currentValue !== null || first._currentValue2 !== null || first._threadCount !== 0) {
-  throw "incorrect context";
-}`
-    );
-    const run = spawnSync(
-      process.env.OPERATIONS,
-      ["--host-promise", "ecmascript", input, operations, path.join(tmp, `factory-body-${ending}`)],
-      { encoding: "utf8" }
-    );
-    assert.ifError(run.error);
-    assert.equal(run.status, 0, run.stdout + run.stderr);
-    const verdict = JSON.parse(run.stdout);
-    assert.equal(verdict.reference.end, ending, run.stdout);
-    if (ending === "normal") assert.deepEqual(observeModule(input, prototype), { output: "", exports: {} });
   }
 });

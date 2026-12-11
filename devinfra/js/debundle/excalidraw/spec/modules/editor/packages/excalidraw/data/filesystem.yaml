@@ -25,10 +25,3 @@ source_matches:
     bindings: [{ local: fileOpen, name: openExcalidrawFile }, { local: fileSave, name: saveExcalidrawFile }]
 
 # Evaluate the SVG renderer before the filesystem helpers, as in the editor bundle.
-imports:
-  - module: packages/excalidraw/renderer/staticsvgscene
-  - module: packages/excalidraw/element/embeddable
-  - module: vendor/browser_fs_access/dist/index
-  - module: packages/excalidraw/constants
-  - module: packages/excalidraw/utils
-  - chunk: editor

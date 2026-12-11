@@ -53,16 +53,3 @@ source_matches:
     bindings: [getNextMultipleWidthAndHeightFromPointer, resizeMultipleElements]
 
 # Enter export first so that restore and points initialize before resize.
-imports:
-  - module: packages/utils/export
-  - module: packages/excalidraw/constants
-  - module: packages/math/angle
-  - module: packages/math/point
-  - module: packages/excalidraw/element/typechecks
-  - module: packages/excalidraw/points
-  - module: packages/excalidraw/element/bounds
-  - module: packages/excalidraw/groups
-  - module: packages/excalidraw/element/linearelementeditor
-  - module: packages/excalidraw/element/textelement
-  - module: packages/excalidraw/element/mutateelement
-  - chunk: editor

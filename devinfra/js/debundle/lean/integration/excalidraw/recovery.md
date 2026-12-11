@@ -1,7 +1,7 @@
 # Recovering the pinned Excalidraw editor's authored modules
 
 The canonical Rust editor graph places **272 of 1,787 units in 35 named modules**.
-The [historical browser deployment replay](README.md#browser-deployment-replay)
+The [historical browser deployment replay](README.md#browser-replay)
 resolved selected owners and authored import priority in Rust. Lean computed the
 schedule and checked structural `normal-completion` at the browser origin.
 Unselected units stayed in the original entry. The certified browser target is

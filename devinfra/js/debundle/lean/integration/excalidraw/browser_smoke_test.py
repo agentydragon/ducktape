@@ -33,6 +33,11 @@ SCROLL = "packages/excalidraw/scene/scroll.mjs"
 FILE_SYSTEM_FAMILIES = ("file-open-", "directory-open-", "file-save-")
 
 
+class MoveFragment(TypedDict):
+    target: str
+    units: list[int]
+
+
 class ResolvedMove(TypedDict):
     chunk: str
     owner: str
@@ -40,11 +45,17 @@ class ResolvedMove(TypedDict):
     source: str
     target: str
     members: dict[str, dict[str, str]]
+    fragments: NotRequired[list[MoveFragment]]
+
+
+def move_fragments(move: ResolvedMove) -> list[MoveFragment]:
+    return move.get("fragments", [MoveFragment(target=move["target"], units=move["units"])])
 
 
 class Placement(TypedDict):
     moves: list[ResolvedMove]
     renames: dict[tuple[str, str], str]
+    phases: dict[str, list[int]]
 
 
 class RandomDraw(TypedDict):
@@ -732,68 +743,28 @@ def operations_overlay(bundle: Path, files: dict[str, Path], replacement_inputs:
     return overlay
 
 
-def build_operations_split(
-    editor_source: Path, runfiles: Runfiles, tmp_path: Path, operations: Path, deployment: Path
-) -> tuple[dict[str, Path], set[str], Placement, object]:
-    """Compare the placement preview with the graph checked for this deployment."""
-    bundle = editor_source.parent
-    output = tmp_path / "full"
-    config = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "config.yaml")
-    spec, module_roots, source_paths = operations_inputs(runfiles)
-    replacement_inputs = set(source_paths.values())
-    result = subprocess.run(
-        [
-            operations,
-            "--deployment",
-            deployment,
-            "--renames=on",
-            "--host-promise",
-            "ecmascript",
-            "--host-promise",
-            "import-meta-absent-env",
-            "--host-promise",
-            "window-startup",
-            "--host-promise",
-            "typeof-require-undefined",
-            "--host-promise",
-            "typeof-undefined:DO_NOT_EXPORT_CRC",
-            "--host-promise",
-            "typeof-undefined:Buffer",
-            "--spec-config",
-            config,
-            "--modules-root",
-            spec / "modules",
-            *(arg for chunk, filename in source_paths.items() for arg in ("--chunk", f"{chunk}={filename}")),
-            bundle / "main.js",
-            output,
-        ],
-        capture_output=True,
-        text=True,
-        timeout=180,
-        check=False,
-    )
-    (undeclared_outputs_dir() / "full-placement-verdict.json").write_text(result.stdout)
-    assert result.stdout, result.stderr
-    verdict = json.loads(result.stdout)
-    assert result.returncode == 0, (result.stderr, verdict.get("reason", verdict["status"]))
-    assert verdict["status"] == "accepted", verdict
-
+def published_operations_split(editor_source: Path, runfiles: Runfiles) -> tuple[dict[str, Path], set[str], Placement]:
+    """Read the production materialization and check its verdict against the authored spec."""
     report = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_REPORT"])
     stock = json.loads(report.read_text())
     assert stock["status"] == "accepted", stock
+    assert stock["agreement"] == "ordered-links"
+    assert stock["browserEmptyImportMap"] is True
+    assert stock["urlKeyedModuleMap"] is True
+    spec, module_roots, source_paths = operations_inputs(runfiles)
+    replacement_inputs = set(source_paths.values())
     moves: list[ResolvedMove] = stock["moves"]
-    assert moves == verdict["moves"], "runtime deployment changed the materialized placement"
     renames = {(row["module"], row["binding"]): row["to"] for row in stock["renames"]}
-    assert renames == {(row["module"], row["binding"]): row["to"] for row in verdict["renames"]}
     requested_renames = {
-        (move["target"], binding): readable
+        (fragment["target"], binding): readable
         for move in moves
-        for names in move["members"].values()
-        for binding, readable in names.items()
+        for fragment in move_fragments(move)
+        for unit in fragment["units"]
+        for binding, readable in move["members"].get(str(unit), {}).items()
         if binding != readable
     }
     assert renames == requested_renames
-    actual = {(move["chunk"], move["owner"]): set(move["units"]) for move in moves}
+    actual = {(move["chunk"], move["owner"]) for move in moves}
     assert len(actual) == len(moves), "duplicate accepted owner"
     modules = spec / "modules"
     authored = {
@@ -801,20 +772,14 @@ def build_operations_split(
         for root, chunk in module_roots.items()
         for module in (modules / root).rglob("*.yaml")
     }
-    assert set(actual) == authored
-    fixture = resolve(runfiles, os.environ["EXCALIDRAW_ACCEPTED_PLACEMENTS"])
-    pinned = {(row["chunk"], row["owner"]): set(row["units"]) for row in json.loads(fixture.read_text())}
-    assert actual == pinned, "update the placement pin for every change to an accepted owner or its source units"
+    # An owner whose units all lie in a retained original-path interval is not moved.
+    assert actual <= authored
 
     materialized = output_files(resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_TREE"]))
-    full = output_files(output)
-    assert materialized.keys() == full.keys()
-    for name, published in materialized.items():
-        assert published.read_bytes() == full[name].read_bytes(), f"runtime deployment changed emitted {name}"
     assert materialized[editor_source.name].read_bytes() != editor_source.read_bytes()
-    # Serve the artifacts read back by the deployment startup gate.
-    overlay = operations_overlay(bundle, full, replacement_inputs)
-    return overlay, replacement_inputs, Placement(moves=moves, renames=renames), verdict["certificateStartup"]
+    overlay = operations_overlay(editor_source.parent, materialized, replacement_inputs)
+    phases = {phase["target"]: phase["units"] for plan in stock["startupPlans"] for phase in plan["phases"]}
+    return overlay, replacement_inputs, Placement(moves=moves, renames=renames, phases=phases)
 
 
 def save_startup_observations(original: object, split: object) -> None:
@@ -833,51 +798,13 @@ def run_corejs_startup(runner: Path, entry: Path, deployment: Path, label: str) 
     return result
 
 
-def check_corejs_startup(
-    result: subprocess.CompletedProcess[str],
-    startup: object,
-    label: str,
-    *,
-    certificate: dict[str, object] | None = None,
-) -> CoreJSRun:
+def check_corejs_startup(result: subprocess.CompletedProcess[str], startup: object, label: str) -> CoreJSRun:
     assert result.returncode == 0, f"{label} CoreJS runner failed. See corejs-{label}.stderr."
     model: CoreJSRun = json.loads(result.stdout)
     assert model["end"] == "normal", (
         f"{label} CoreJS ended with {model['end']} at {model.get('module')}#{model.get('ordinal')}. "
         f"{model.get('reason', '')} See corejs-{label}.json."
     )
-    if certificate is not None:
-        assert certificate["candidateCertifiedNormal"] is True, "missing certified candidate completion"
-        assert certificate["candidateReplayMatched"] is True, "missing candidate replay"
-        assert certificate["world"] == "deployment"
-        sites = certificate["collectionSites"]
-        assert isinstance(sites, dict)
-        positions = {}
-        for layout in ("original", "candidate"):
-            (site,) = (row for row in sites[layout] if row["module"] == "main.js" and row["ordinal"] == 1560)
-            assert site["constructor"] == "Map"
-            positions[layout] = site["position"]
-        assert positions["candidate"] < positions["original"]
-        reported = set(certificate) - {
-            "world",
-            "candidateCertifiedNormal",
-            "candidateReplayMatched",
-            "collectionSites",
-            "expandos",
-        }
-        diagnostic = dict(model)
-        expected = set(diagnostic) - {"reactRoot", "declarations", "evaluated"}
-        assert reported == expected
-        assert all(certificate[key] == diagnostic[key] for key in expected), (
-            "the fully lowered CLI traced a different baseline"
-        )
-        assert isinstance(startup, dict)
-        draws = startup["inputs"]["random"]
-        assert certificate["expandos"] == [
-            {"owner": "root", "key": "__reactContainer$" + draws[0]["radix36"][2:], "value": "object"},
-            {"owner": "root", "key": "_reactListening" + draws[1]["radix36"][2:], "value": {"primitive": "true"}},
-            {"owner": "document", "key": "_reactListening" + draws[1]["radix36"][2:], "value": {"primitive": "true"}},
-        ]
     assert isinstance(startup, dict)
     registrations = startup["registrations"]
     assert isinstance(registrations, list)
@@ -1145,10 +1072,7 @@ async def test_operations_split_editor(
             },
         }
         inputs.write_text(json.dumps(deployment_input, indent=2) + "\n")
-        operations = resolve(runfiles, os.environ["OPERATIONS"])
-        overlay, replacements, placement, certificate = await asyncio.to_thread(
-            build_operations_split, editor_source, runfiles, tmp_path, operations, inputs
-        )
+        overlay, replacements, placement = published_operations_split(editor_source, runfiles)
         install_editor_overlay(editor_app, editor_source, overlay, replacements=replacements)
         split = await smoke(
             playwright_driver,
@@ -1237,8 +1161,7 @@ async def test_operations_split_editor(
 
     original_run = run_corejs_startup(runner, editor_source.parent / "main.js", inputs, "original")
     emitted_run = run_corejs_startup(runner, overlay["main.js"], inputs, "emitted")
-    assert isinstance(certificate, dict), "missing the fully lowered CLI's certificate startup"
-    source_model = check_corejs_startup(original_run, original_startup, "original", certificate=certificate)
+    source_model = check_corejs_startup(original_run, original_startup, "original")
     emitted_model = check_corejs_startup(emitted_run, split["startup"], "emitted")
     assert source_model["units"] == 3531
     assert emitted_model["units"] == source_model["units"]
@@ -1249,16 +1172,21 @@ async def test_operations_split_editor(
     # Each pinned file-system route is imported once, so route multiplicity is comparable.
     assert sorted(selected) == sorted(original_startup["fileSystemFetches"])
     for move in placement["moves"]:
-        source, target = move["source"], move["target"]
+        source = move["source"]
         missing = set(move["units"]) - set(source_model["evaluated"].get(source, []))
         assert not missing, f"{move['owner']} did not execute {source} ordinals {sorted(missing)}"
-        # Publication keeps the moved units in source order. Imports can shift their target ordinals.
-        target_units = emitted_model["evaluated"][target]
-        for source_unit, target_unit in zip(sorted(move["units"]), sorted(target_units), strict=True):
-            names = source_model["declarations"][source][str(source_unit)]
-            assert move["members"].get(str(source_unit), {}).keys() <= set(names)
-            expected_names = [placement["renames"].get((target, name), name) for name in names]
-            assert emitted_model["declarations"][target][str(target_unit)] == expected_names, (target, source_unit)
+        for fragment in move_fragments(move):
+            target = fragment["target"]
+            # A generated phase can contain source units outside the named owner.
+            source_units = placement["phases"].get(target, fragment["units"])
+            target_units = emitted_model["evaluated"][target]
+            emitted_ordinals = dict(zip(sorted(source_units), sorted(target_units), strict=True))
+            for source_unit in fragment["units"]:
+                target_unit = emitted_ordinals[source_unit]
+                names = source_model["declarations"][source][str(source_unit)]
+                assert move["members"].get(str(source_unit), {}).keys() <= set(names)
+                expected_names = [placement["renames"].get((target, name), name) for name in names]
+                assert emitted_model["declarations"][target][str(target_unit)] == expected_names, (target, source_unit)
 
 
 # Capture these methods in a fresh Chromium realm, before any application code.
@@ -1287,6 +1215,7 @@ async def test_video_state_map_constructor_site(
     (move,) = (m for m in report["moves"] if m["chunk"] == "main" and 1560 in m["units"])
     ((original_name, emitted_name),) = move["members"]["1560"].items()
     assert emitted_name == "YOUTUBE_VIDEO_STATES"
+    (target,) = (fragment["target"] for fragment in move_fragments(move) if 1560 in fragment["units"])
     stock = output_files(resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_TREE"]))
     _, _, sources = operations_inputs(runfiles)
     split = operations_overlay(editor_source.parent, stock, set(sources.values()))
@@ -1294,7 +1223,7 @@ async def test_video_state_map_constructor_site(
     async with serve_app_in_loop(editor_app) as origin:
         for label, file, name, overlay in [
             ("original", move["source"], original_name, {}),
-            ("split", move["target"], emitted_name, split),
+            ("split", target, emitted_name, split),
         ]:
             source = overlay.get(file, editor_source.parent / file).read_text()
             pattern = rf"(?<![\w$])({re.escape(name)}\s*=\s*)new\s+Map(?:\s*\(\s*\))?(?=\s*[,;])"

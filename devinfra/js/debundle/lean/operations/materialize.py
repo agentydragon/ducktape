@@ -30,12 +30,15 @@ def main() -> None:
     parser.add_argument("--source-order", action="append", default=[])
     parser.add_argument("--host-promise", action="append", default=[])
     parser.add_argument("--renames", choices=("on", "off"), required=True)
+    parser.add_argument("--browser-empty-import-map", action="store_true")
     parser.add_argument("--frame-map", action="store_true")
     parser.add_argument("--keep-going", action="store_true")
     parser.add_argument("--url-keyed-module-map", action="store_true")
     args = parser.parse_args()
 
     command = [str(args.operations), f"--renames={args.renames}"]
+    if args.browser_empty_import_map:
+        command.append("--browser-empty-import-map")
     if args.frame_map:
         command.append("--frame-map")
     if args.keep_going:

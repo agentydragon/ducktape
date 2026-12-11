@@ -29,8 +29,3 @@ source_matches:
 
 # Enter the shape and collision modules before the original editor chunk.
 # Their declarations then initialize after the editor installs the Fonts fields.
-imports:
-  - module: packages/excalidraw/element/cropelement
-  - module: packages/excalidraw/shapes
-  - module: packages/math/vector
-  - module: packages/math/point

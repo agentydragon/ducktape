@@ -62,6 +62,3 @@ source_matches:
     bindings: [canChangeRoundness]
 
 # Enter heading before renderer startup returns through this scene cycle.
-imports:
-  - module: packages/excalidraw/element/heading
-  - module: packages/excalidraw/renderer/renderelement

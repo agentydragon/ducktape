@@ -161,6 +161,8 @@ _OPERATIONS_VISIBILITY = ["//devinfra/js/debundle/lean/integration/excalidraw:__
 
 lean_debundle(
     name = "operations_split",
+    # The page declares no import map, so a bare `import()` request fails the same way from any module.
+    browser_empty_import_map = True,
     chunk_modules = {chunk: chunk + ".js" for chunk in _ACTIVE_CHUNKS},
     entry_path = "main.js",
     host_promises = _OPERATIONS_HOST_PROMISES,
@@ -169,10 +171,13 @@ lean_debundle(
     rename_members = True,
     report = "operations_report.json",
     source_aliases = "js-files.txt",
+    # The spec declares no imports for these chunks, so Operations keeps their statement order.
+    source_order_chunks = [
+        "editor",
+        "main",
+    ],
     source_tree = ":bundle",
     spec_config = "config.yaml",
-    # Remove when the authored split passes publication.
-    tags = ["manual"],
     # A browser page resolves a relative request against the importing module's URL.
     url_keyed_module_map = True,
     visibility = _OPERATIONS_VISIBILITY,

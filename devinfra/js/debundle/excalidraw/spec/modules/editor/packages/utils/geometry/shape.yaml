@@ -61,14 +61,3 @@ source_matches:
     bindings: [getClosedCurveShape]
 
 # Evaluate the font measurement helpers after Fonts setup and before geometry.
-imports:
-  - module: packages/excalidraw/fonts/fonts
-  - module: packages/excalidraw/scene/shapecache
-  - module: vendor/points_on_curve/lib/index
-  - module: packages/math/vector
-  - module: packages/math/point
-  - module: packages/math/segment
-  - module: packages/math/curve
-  - module: packages/math/polygon
-  - module: packages/excalidraw/utils
-  - module: packages/excalidraw/element/bounds
