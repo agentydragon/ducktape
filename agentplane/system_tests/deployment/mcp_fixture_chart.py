@@ -12,7 +12,6 @@ from cdk8s_plus_34 import ConfigMap, Deployment, EnvValue, Volume
 from constructs import Construct
 from more_itertools import one
 
-from agentplane.action_service.catalog import ExecutionProfile
 from agentplane.mcp_edge.oauth_settings import OAuthSettings, OperatorPrincipal
 from agentplane.system_tests.deployment import dex, fixture_chart, mcp_fixture_servers, mcp_servers
 from agentplane.system_tests.deployment.rendered_fixture import MCP_EDGE_TEST_POLICY, DexPasswordGrant, McpInputs
@@ -36,8 +35,6 @@ _MCP_EDGE_LOGIN = dex.StaticClient(
     name="Test MCP edge OAuth",
     redirect_uri=f"{fixture_chart.MCP_EDGE_HTTP_SERVICE.url}/auth/callback",
 )
-_CALLER_INVENTORY_PROFILE = "caller-inventory"
-_SERVICE_INVENTORY_PROFILE = "service-inventory"
 OPERATOR_TOKEN_GRANT = DexPasswordGrant(
     issuer=fixture_chart.DEX_ISSUER,
     client_id=fixture_chart.APP_CLIENT_ID,
@@ -47,7 +44,7 @@ OPERATOR_TOKEN_GRANT = DexPasswordGrant(
 )
 
 
-def mcp_actions_props(actions: ActionsProps, mcp: McpInputs, *, inventory_profiles: bool) -> ActionsProps:
+def mcp_actions_props(actions: ActionsProps, mcp: McpInputs) -> ActionsProps:
     """Return the complete Actions contract for the MCP fixture."""
     mcp_linkage = fixture_chart.linkage_client(mcp.app_origin)
     return replace(
@@ -68,33 +65,14 @@ def mcp_actions_props(actions: ActionsProps, mcp: McpInputs, *, inventory_profil
         oauth_secret_items=("client-secret",),
         session_delegation=SessionDelegationProps(
             direct_tools_by_group={
-                "environments": frozenset({"get"} if inventory_profiles else {"list", "get"}),
+                "environments": frozenset({"list", "get"}),
                 "sessions": frozenset(
                     {"create", "submit_input", "cancel_input", "interrupt_turn", "get_dispatch", "get_session"}
                 ),
                 # A turn listing and a bounded completion wait answer from the History Service.
                 "history": frozenset({"read_turns", "wait_for_turn", "get_session_summary"}),
-            },
-            action_profiles_by_group=(
-                {"environments": {"list": frozenset({_CALLER_INVENTORY_PROFILE, _SERVICE_INVENTORY_PROFILE})}}
-                if inventory_profiles
-                else {}
-            ),
-        ),
-        execution_profiles=(
-            {
-                _CALLER_INVENTORY_PROFILE: ExecutionProfile(
-                    mode="caller_identity", description="Read Environments bound to the calling Identity."
-                ),
-                _SERVICE_INVENTORY_PROFILE: ExecutionProfile(
-                    mode="action_service", description="Read the component-authorized Environment inventory."
-                ),
             }
-            if inventory_profiles
-            else {}
         ),
-        # Exercise the Environment reader role supplied by the service profile in a fixture without orchestration.
-        orchestration_v1=None if inventory_profiles else actions.orchestration_v1,
     )
 
 
@@ -106,7 +84,6 @@ def add_mcp_fixtures(
     app: fixture_chart.AppFixture,
     actions: Construct,
     edge: Construct,
-    inventory_profiles: bool,
 ) -> None:
     """Add Dex, OAuth fixture servers and the external test caller's PolicySet.
 
@@ -128,13 +105,7 @@ def add_mcp_fixtures(
         metadata=ApiObjectMetadata(name=MCP_EDGE_TEST_POLICY, namespace=NAMESPACE),
         spec=PolicySetSpec(
             for_provider=PolicySetSpecForProvider(
-                rules=[
-                    AutoApproveIf.exact_actions(
-                        actions={"environments": ["list"]}, execution_profile_id=_CALLER_INVENTORY_PROFILE
-                    )
-                    if inventory_profiles
-                    else AutoApproveIf.exact_actions(actions={"environments": ["list", "get"], "sessions": ["create"]})
-                ]
+                rules=[AutoApproveIf.exact_actions(actions={"environments": ["list", "get"], "sessions": ["create"]})]
             )
         ),
     )

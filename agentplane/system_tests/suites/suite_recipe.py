@@ -66,7 +66,6 @@ def main() -> None:
     render("history_manifests.json", include_app=True, include_mcp_edge=True, include_central_sampler=True)
 
     for filename, recipe in (
-        ("mcp_inventory_profiles_manifests.json", mcp_deployment.render_inventory_profiles),
         ("mcp_manifests.json", mcp_deployment.render),
         ("mcp_services_manifests.json", mcp_services_deployment.render),
     ):

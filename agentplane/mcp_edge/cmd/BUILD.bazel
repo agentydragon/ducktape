@@ -68,6 +68,7 @@ go_test(
     srcs = [
         "external_actions_integration_test.go",
         "integration_testmain_test.go",
+        "inventory_profiles_integration_test.go",
     ],
     data = ["//agentplane/action_service/cmd:actions"],
     embed = [":mcp_edge_lib"],
@@ -75,6 +76,9 @@ go_test(
     x_defs = {"github.com/agentydragon/ducktape/agentplane/mcp_edge/cmd.actionsBinaryRlocation": "$(rlocationpath //agentplane/action_service/cmd:actions)"},
     deps = [
         "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/action_service/api/contracts:operator_action_service_go_proto",
+        "//agentplane/environments/testing/inventory",
+        "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/identity/auth",
         "//agentplane/identity/operator",
         "//agentplane/mcp_edge/api/connection:connection_service_go_proto",
@@ -97,6 +101,7 @@ go_test(
         "@io_bazel_rules_go//go/runfiles",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//metadata",
+        "@org_golang_google_protobuf//encoding/protojson",
         "@org_golang_google_protobuf//proto",
         "@org_golang_x_oauth2//:oauth2",
     ],
