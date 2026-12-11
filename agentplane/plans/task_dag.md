@@ -1242,7 +1242,6 @@ flowchart LR
     CENTRAL_SAMPLER_COMPACTION_TIMELINE[Unscheduled: surface sampler compaction in the timeline]
     CENTRAL_SAMPLER_BACKGROUND_COMPACTION[Unscheduled: compact a prefix while sampling continues]
     CENTRAL_SAMPLER_DRAIN_BUDGET[Unscheduled: consider longer sampling drain]
-    SAMPLER_PENDING_JSONB_RETIREMENT[In rollout: retire the legacy pending column]
     AGENT_JSON_PERSISTENCE[Unscheduled: audit remaining agent-controlled persistence]
     CENTRAL_SAMPLER_DYNAMIC_TOOLS[Deferred: dynamic tool definitions when needed]
     CODE_MODE_HOST_DESIGN[Decision, unscheduled: keep Codex's code-mode host or own one]
@@ -1481,17 +1480,6 @@ Interrupt polling and export checkpointing held conversation locks while stream 
 Compare narrower locks, fewer round trips and bounded batching. Exit when an identical
 buffered-stream replay and a bounded staging check show reduced wire-to-projection and terminal lag
 without regressing first-delta latency, ordered replay or rejection of a stale writer.
-
-### `SAMPLER_PENDING_JSONB_RETIREMENT` — retire the legacy pending column
-
-**In rollout, 2026-12-11.** The typed pending ID and kind, plain JSON context controls, and removal
-of the obsolete environment-context copy have merged. The final reader moved to the typed columns
-in [#23369](https://github.com/agentydragon/ducktape/pull/23369), and both staging replicas are serving
-that image. A read-only check found zero mismatches between the typed and legacy values.
-
-**Exit:** ship [the separate drop migration](https://github.com/agentydragon/ducktape/pull/23377)
-and verify the staging sampler schema has no live `jsonb` columns. See the
-[sampler rollout notes](../sampler/docs/effect_json_rollout.md#conversation-metadata).
 
 ### `AGENT_JSON_PERSISTENCE` — preserve agent-controlled JSON
 
