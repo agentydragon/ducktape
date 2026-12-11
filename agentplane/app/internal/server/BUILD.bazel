@@ -5,6 +5,7 @@ package(default_visibility = ["//agentplane/app:__subpackages__"])
 go_library(
     name = "server",
     srcs = [
+        "archive_migration.go",
         "facades.go",
         "routes.go",
         "runtime.go",
@@ -43,6 +44,7 @@ go_library(
         "//agentplane/grpc/bearer",
         "//agentplane/grpc/facade",
         "//agentplane/grpc/rpcerrors",
+        "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/history_service/api/history:history_service_go_proto",
         "//agentplane/kubeclient",
         "//agentplane/mcp_edge/api/connection:connection_service_go_proto",
@@ -55,10 +57,26 @@ go_library(
         "//agentplane/postgres/migrate",
         "//agentplane/postgres/wakeups",
         "//agentplane/proto:journal_stats_go_proto",
+        "//agentplane/proto:session_go_proto",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
         "@com_github_google_uuid//:uuid",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//health/grpc_health_v1",
+    ],
+)
+
+go_test(
+    name = "archive_migration_test",
+    size = "medium",
+    srcs = ["archive_migration_test.go"],
+    embed = [":server"],
+    tags = ["requires_docker"],
+    deps = [
+        "//agentplane/app/internal/migrations",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
+        "//agentplane/testing/postgres",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
     ],
 )
 
