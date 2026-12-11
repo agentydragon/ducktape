@@ -144,7 +144,7 @@ def main : IO Unit := do
   checkGetInvariant
   checkTargetDescriptors
 
-checkForwardedGetReachesProxyPrototype
+  checkForwardedGetReachesProxyPrototype
   checkHandlerGetReachesProxyPrototype
   checkProxyGetDispatchLimit
 
