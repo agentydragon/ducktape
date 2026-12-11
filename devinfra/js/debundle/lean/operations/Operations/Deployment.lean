@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Math.Random
 public import EsmSplit.CoreJS.Runtime.Web.DOM
 public import EsmSplit.CoreJS.Runtime.Web.Window.Environment
 public import EsmSplit.CoreJS.Runtime.Web.Window.Premises
@@ -16,6 +17,7 @@ the CLI verdict. The equivalence checker takes its own explicit host promises. -
 structure WindowDeployment where
   window : WindowEnvironment
   dom : DOM.Features
+  random : Array RandomDraw := #[]
   json : Json
 
 private def checkFields (path : String) (fields : List String) (json : Json) : Except String Unit := do
@@ -108,7 +110,7 @@ private def parseDom (window : WindowEnvironment) (json : Json) : Except String 
     nativeReplaceChildren := nativeReplaceChildren.getD false }
 
 def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
-  checkFields "deployment" ["version", "profile", "origin", "devicePixelRatio", "navigator", "features", "dom"] json
+  checkFields "deployment" ["version", "profile", "origin", "devicePixelRatio", "navigator", "features", "dom", "random"] json
   let version ← (json.getObjValAs? Nat "version").mapError fun error => s!"deployment.version: {error}"
   unless version == 1 do throw s!"unsupported deployment.version {version}; expected 1"
   let profile ← (json.getObjValAs? String "profile").mapError fun error => s!"deployment.profile: {error}"
@@ -122,7 +124,12 @@ def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
   let features ← optionalField "deployment" json "features" parseFeatures
   let window := { features.getD {} with origin, devicePixelRatioBits, navigator := navigator.getD {} }
   let dom ← optionalField "deployment" json "dom" (parseDom window)
-  return { json, dom := dom.getD {}, window }
+  let random ← optionalField "deployment" json "random" RandomDraw.parseArray
+  return {
+    json
+    random := random.getD #[]
+    dom := dom.getD {}
+    window }
 
 /-- The Window profile supplies the standard modeled startup identities. Values
 for optional observations come from the deployment. -/

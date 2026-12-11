@@ -861,6 +861,13 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_runtime_ecmascript_math_random",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Math/Random.lean"],
+    module_system = True,
+    deps = [":corejs_world"],
+)
+
+lean_library(
     name = "corejs_runtime_ecmascript_primitive_calls",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/PrimitiveCalls.lean"],
     module_system = True,

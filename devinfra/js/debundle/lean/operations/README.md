@@ -65,6 +65,12 @@ Only `version` and `profile` are required. `origin` supplies the string read fro
 
 `features.topLevel` supplies the presence and identity of `top`. Use `true` when `top` is the current Window and `false` when it is a distinct Window.
 
+The optional `random` array records `Math.random()` results in call order. Each entry, such as
+`{"bits":"3fe0000000000000","radix36":"0.i"}`, supplies 16 lowercase hexadecimal digits for a binary64
+value in `[0, 1)` and the engine's observed `Number.prototype.toString(36)` result. Radix-36 conversion
+looks up the exact bits without consuming a draw. Startup stops when a draw or conversion observation
+is missing. The `ecmascript` host promise supplies the native `Math.random` reference.
+
 Use `features.windowPresence` for additional Window property presence checks,
 for example `{"netscape": false, "ResizeObserver": true}`. These booleans answer
 the `in` operator and property reads still use the underlying model. Unknown

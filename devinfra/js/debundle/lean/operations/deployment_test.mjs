@@ -318,6 +318,48 @@ test("startup data and equivalence assumptions have distinct verdict fields", ()
   assert.ok(verdict.hostPromises.every(({ text }) => !text.includes("Agent A")));
 });
 
+test("Window startup replays random draws and their radix-36 spellings", () => {
+  const source = `
+    const marker = 1;
+    const first = Math.random();
+    if (first !== 0.5 || first.toString(36) !== "0.i" || first.toString(36) !== "0.i") throw 1;
+    const second = Math.random();
+    if (second !== 0.25 || second.toString(36) !== "0.9") throw 2;
+    export { marker };
+  `;
+  const deployment = {
+    version: 1,
+    profile: "window",
+    random: [
+      { bits: "3fe0000000000000", radix36: "0.i" },
+      { bits: "3fd0000000000000", radix36: "0.9" },
+    ],
+  };
+  const { status, verdict } = split(deployment, ["--host-promise", "ecmascript"], source);
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.deepEqual(verdict.deployment, deployment);
+});
+
+test("Window startup stops when a random observation is unavailable", () => {
+  const deployment = { version: 1, profile: "window", random: [{ bits: "3fe0000000000000", radix36: "0.i" }] };
+  for (const [calls, reason] of [
+    ["Math.random(); Math.random();", /Math.random exhausted the deployment input/],
+    ["(0.25).toString(36);", /no radix-36 observation/],
+  ]) {
+    const { status, verdict, out } = split(
+      deployment,
+      ["--host-promise", "ecmascript"],
+      `const marker = 1; ${calls} export { marker };`
+    );
+    assert.equal(status, 1);
+    assert.equal(verdict.reference.end, "stopped");
+    assert.match(verdict.reference.reason, reason);
+    assert.equal(existsSync(out), false);
+  }
+});
+
 test("invalid and unknown deployment fields are refused before publication", () => {
   for (const [deployment, field] of [
     [{ ...first, version: 2 }, /deployment\.version/],
@@ -335,6 +377,17 @@ test("invalid and unknown deployment fields are refused before publication", () 
       /features\.windowPresence\.showOpenFilePicker/,
     ],
     [{ ...first, now: [123] }, /deployment\.now/],
+    [{ ...first, random: [{ bits: "3ff0000000000000", radix36: "0.i" }] }, /deployment\.random.*must be in/],
+    [
+      {
+        ...first,
+        random: [
+          { bits: "3fe0000000000000", radix36: "0.i" },
+          { bits: "3fe0000000000000", radix36: "0.j" },
+        ],
+      },
+      /deployment\.random.*different radix-36 spellings/,
+    ],
   ]) {
     const { status, verdict, out } = split(deployment);
     assert.equal(status, 1);
