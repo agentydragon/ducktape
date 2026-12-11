@@ -59,6 +59,7 @@ import {
 import {
   SessionActivitySchema,
   SessionSchema,
+  SessionStatus_Admission,
   SessionStatus_Materialization,
   SessionStatus_RequiredEnvironment,
   WatchMailboxResponseSchema,
@@ -2478,6 +2479,7 @@ function sessionInventoryFrames() {
           requiredEnvironmentOverrides.get(thread.metadata.threadId) ?? SessionStatus_RequiredEnvironment.AVAILABLE,
         activity: defaultSessionActivity(thread.metadata.threadId),
         archived: thread.metadata.archived,
+        admission: thread.metadata.archived ? SessionStatus_Admission.CLOSED : SessionStatus_Admission.OPEN,
       },
     })
   );
