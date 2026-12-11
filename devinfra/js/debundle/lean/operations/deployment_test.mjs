@@ -212,6 +212,24 @@ test("Window startup leaves MessagePort posting unanswered", () => {
   assert.equal(existsSync(out), false);
 });
 
+test("Window startup can observe window.event outside event dispatch", () => {
+  const source = `
+    const marker = 1;
+    if (window.event !== undefined) throw 1;
+    export { marker };
+  `;
+  const deployment = { version: 1, profile: "window" };
+  const observed = split({ ...deployment, features: { outsideEvent: true } }, [], source);
+  assert.equal(observed.status, 0, JSON.stringify(observed.verdict));
+  assert.equal(observed.verdict.certificateStartup.candidateCertifiedNormal, true);
+
+  const undeclared = split(deployment, [], source);
+  assert.equal(undeclared.status, 1);
+  assert.equal(undeclared.verdict.reference.end, "stopped");
+  assert.match(undeclared.verdict.reference.reason, /window\.event/);
+  assert.equal(existsSync(undeclared.out), false);
+});
+
 test("Window startup uses declared clipboard method presence", () => {
   const source = `
     const marker = 1;
