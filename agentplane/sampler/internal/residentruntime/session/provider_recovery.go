@@ -45,6 +45,9 @@ func providerFailureReason(reason string) string {
 
 func budgetExhaustedReason(frontier *sessionstore.ProviderAttempt) string {
 	reason := fmt.Sprintf("provider attempt limit reached after %d attempts (maximum: %d)", frontier.Number, frontier.Budget)
+	if frontier.FailureClass == sessionstore.ProviderAttemptTransient && frontier.RetrySuppressed != sessionstore.ProviderRetrySuppressionHostLoss {
+		reason = fmt.Sprintf("provider retry window expired after %d attempts", frontier.Number)
+	}
 	if frontier.FailureReason == "" {
 		return reason
 	}
@@ -73,11 +76,14 @@ func (r *Driver) providerFailure(ctx context.Context, owner sessionstore.Owner, 
 	var phase *protocol.ProviderPhaseTimeoutError
 	if errors.As(cause, &transient) {
 		failure.Class, failure.RetryAfter = sessionstore.ProviderAttemptTransient, r.settings.ProviderRetryBackoff(attempt.Number, transient.RetryAfter)
-		if transient.ExtendedRetry {
-			failure.CapacityRetryWindow = r.settings.ProviderCapacityRetryWindow()
-		}
 	} else if errors.As(cause, &phase) {
 		failure.Class, failure.RetryAfter = sessionstore.ProviderAttemptTransient, r.settings.ProviderRetryBackoff(attempt.Number, 0)
+	}
+	if failure.Class == sessionstore.ProviderAttemptTransient {
+		window := r.settings.ProviderRetryWindow()
+		failure.RetryWindow = window
+		slog.Info("transient provider failure", "session_id", session.ID, "attempt", attempt.Number,
+			"retry_delay", failure.RetryAfter, "retry_window", window)
 	}
 	if err := r.store.AbandonProviderAttempt(ctx, owner, intentID, failure); err != nil {
 		return &deferredProviderError{cause: err}
@@ -117,9 +123,10 @@ func (r *Driver) providerFrontier(ctx context.Context, owner sessionstore.Owner,
 		return nil, &deferredProviderError{cause: err}
 	}
 	if current != nil {
+		window := r.settings.ProviderRetryWindow()
 		if err := r.store.AbandonProviderAttempt(ctx, owner, current.IntentID, sessionstore.ProviderAttemptFailure{
 			Class: sessionstore.ProviderAttemptTransient, Reason: "provider attempt ended without a committed result",
-			RetryAfter: r.settings.ProviderRetryBackoff(current.Number, 0),
+			RetryAfter: r.settings.ProviderRetryBackoff(current.Number, 0), RetryWindow: window,
 		}); err != nil {
 			return nil, &deferredProviderError{cause: err}
 		}

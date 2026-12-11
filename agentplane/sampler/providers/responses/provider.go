@@ -328,10 +328,10 @@ func readStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 func responseFailureError(event Event, evidence map[string]any) error {
 	code := responseFailureCode(event)
 	message := responseFailureMessage(event)
-	if code == "server_error" || code == "server_is_overloaded" || code == "model_at_capacity" ||
+	if code == "request_timeout" || code == "server_error" || code == "server_is_overloaded" || code == "model_at_capacity" ||
 		message == "Our servers are currently overloaded. Please try again later." ||
 		message == "Selected model is at capacity. Please try a different model." {
-		return &protocol.ProviderTransientError{Cause: errors.New(message), ExtendedRetry: true}
+		return &protocol.ProviderTransientError{Cause: errors.New(message)}
 	}
 	return &protocol.KnownFailureError{Message: message, Evidence: evidence}
 }

@@ -334,7 +334,7 @@ func TestProviderAttemptAppliesConfiguredCoalescingAndRetryCap(t *testing.T) {
 		!deadline.Before(after.Add(progressLease+coalescingSeconds*time.Second)) {
 		t.Fatalf("deadline=%s, want a %ds epoch boundary covering the progress lease", deadline, coalescingSeconds)
 	}
-	failure := ProviderAttemptFailure{Class: ProviderAttemptTransient, Reason: "retry configured fixture", RetryAfter: (retrySeconds + 1) * time.Second}
+	failure := ProviderAttemptFailure{Class: ProviderAttemptTransient, Reason: "retry configured fixture", RetryAfter: (retrySeconds + 1) * time.Second, RetryWindow: 10 * time.Minute}
 	if err := store.AbandonProviderAttempt(t.Context(), owner, intentID, failure); !errors.Is(err, protocol.ErrInvalid) {
 		t.Fatalf("retry above configured cap: %v", err)
 	}
@@ -492,7 +492,7 @@ func TestCheckRecoveryAllowsOldProviderIntentButBlocksOldNativeIntent(t *testing
 		t.Fatalf("old-generation provider intent=%+v err=%v", current, err)
 	}
 	if err := store.AbandonProviderAttempt(t.Context(), newProviderOwner, providerIntent, ProviderAttemptFailure{
-		Class: ProviderAttemptTransient, Reason: "previous owner ended before provider completion", RetryAfter: time.Second,
+		Class: ProviderAttemptTransient, Reason: "previous owner ended before provider completion", RetryAfter: time.Second, RetryWindow: 10 * time.Minute,
 	}); err != nil {
 		t.Fatalf("current owner could not fence and settle the old provider request: %v", err)
 	}
@@ -531,7 +531,7 @@ func TestFailProviderCommandPreservesUnrelatedLiveCell(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.AbandonProviderAttempt(t.Context(), owner, intentID, ProviderAttemptFailure{
-		Class: ProviderAttemptTransient, Reason: "first response was unavailable", RetryAfter: time.Second,
+		Class: ProviderAttemptTransient, Reason: "first response was unavailable", RetryAfter: time.Second, RetryWindow: 10 * time.Minute,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -634,7 +634,7 @@ func TestProviderAttemptRetryPersistsFrontierAndEvidenceAcrossStoreReopen(t *tes
 		}
 	}
 	if err := store.AbandonProviderAttempt(t.Context(), owner, intentID, ProviderAttemptFailure{
-		Class: ProviderAttemptTransient, Reason: "provider stream stalled", RetryAfter: 5 * time.Millisecond,
+		Class: ProviderAttemptTransient, Reason: "provider stream stalled", RetryAfter: 5 * time.Millisecond, RetryWindow: 10 * time.Minute,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -725,48 +725,76 @@ func TestProviderAttemptRetryPersistsFrontierAndEvidenceAcrossStoreReopen(t *tes
 	}
 }
 
-// Advance the stored deadline instead of sleeping through the retry window.
-func TestCapacityRetryWindow(t *testing.T) {
-	for _, outcome := range []string{"expired", "other transient failure", "capacity after reopen"} {
-		t.Run(outcome, func(t *testing.T) {
-			store, dsn := newTestStoreWithDSN(t)
-			session := openSessionForStore(t, store, "")
-			owner := claim(t, store, session)
-			admitProviderCommand(t, store, owner, session.ID, "capacity-command", false)
-			request, prepare := providerAttemptTestRequest(PendingIntentSampling)
-			policy := ProviderAttemptPolicy{Budget: 1, Lease: time.Minute}
-			id, _, err := store.begin(t.Context(), owner, request, prepare, &policy)
-			if err != nil {
-				t.Fatal(err)
-			}
-			failure := ProviderAttemptFailure{Class: ProviderAttemptTransient, Reason: "capacity", RetryAfter: time.Second, CapacityRetryWindow: 10 * time.Minute}
-			if err := store.AbandonProviderAttempt(t.Context(), owner, id, failure); err != nil {
-				t.Fatal(err)
-			}
-			setProviderRetryDueNow(t, store, id)
+func TestTransientRetryWindowSurvivesRestartAndAttemptBudget(t *testing.T) {
+	store, dsn := newTestStoreWithDSN(t)
+	session := openSessionForStore(t, store, "")
+	owner := claim(t, store, session)
+	admitProviderCommand(t, store, owner, session.ID, "retry-window-command", false)
+	request, prepare := providerAttemptTestRequest(PendingIntentSampling)
+	policy := ProviderAttemptPolicy{Budget: 3, Lease: time.Minute}
+	id, _, err := store.begin(t.Context(), owner, request, prepare, &policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	window := 10 * time.Minute
+	firstID := id
+	for attempt := 1; attempt <= 12; attempt++ {
+		reason := "stream timeout"
+		if attempt%2 == 0 {
+			reason = "model at capacity"
+		}
+		failure := ProviderAttemptFailure{Class: ProviderAttemptTransient, Reason: reason, RetryAfter: time.Second, RetryWindow: window}
+		if err := store.AbandonProviderAttempt(t.Context(), owner, id, failure); err != nil {
+			t.Fatal(err)
+		}
+		if attempt == 5 {
 			store = reopenProviderAttemptStore(t, store, dsn)
-			policy.Budget = 2
-			retryID, _, err := store.BeginSamplingRetry(t.Context(), owner, id, policy)
-			if err != nil {
-				t.Fatal(err)
-			}
-			switch outcome {
-			case "expired":
-				if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET provider_capacity_retry_until=statement_timestamp()-interval '1 second' WHERE id=$1`, id); err != nil {
-					t.Fatal(err)
-				}
-			case "other transient failure":
-				failure.CapacityRetryWindow = 0
-				failure.Reason = "stream ended"
-			}
-			if err := store.AbandonProviderAttempt(t.Context(), owner, retryID, failure); err != nil {
-				t.Fatal(err)
-			}
-			frontier, err := store.ProviderRecoveryFrontier(t.Context(), owner, session.ID)
-			if err != nil || frontier == nil || frontier.Retryable != (outcome == "capacity after reopen") {
-				t.Fatalf("retry frontier: %+v, error: %v", frontier, err)
-			}
-		})
+		}
+		frontier, err := store.ProviderRecoveryFrontier(t.Context(), owner, session.ID)
+		if err != nil || frontier == nil || !frontier.Retryable {
+			t.Fatalf("attempt %d frontier=%+v err=%v", attempt, frontier, err)
+		}
+		setProviderRetryDueNow(t, store, id)
+		policy.Budget = frontier.Budget
+		id, _, err = store.BeginSamplingRetry(t.Context(), owner, id, policy)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET provider_capacity_retry_until=clock_timestamp()-interval '1 second' WHERE id=$1`, firstID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AbandonProviderAttempt(t.Context(), owner, id, ProviderAttemptFailure{
+		Class: ProviderAttemptTransient, Reason: "timeout", RetryAfter: time.Second, RetryWindow: window,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	frontier, err := store.ProviderRecoveryFrontier(t.Context(), owner, session.ID)
+	if err != nil || frontier == nil || frontier.Retryable || frontier.Number != 13 {
+		t.Fatalf("expired frontier=%+v err=%v", frontier, err)
+	}
+}
+
+func TestZeroTransientRetryWindowDisablesRetries(t *testing.T) {
+	store := newTestStore(t)
+	session := openSessionForStore(t, store, "")
+	owner := claim(t, store, session)
+	admitProviderCommand(t, store, owner, session.ID, "no-retry-command", false)
+	request, prepare := providerAttemptTestRequest(PendingIntentSampling)
+	policy := ProviderAttemptPolicy{Budget: 10, Lease: time.Minute}
+	id, _, err := store.begin(t.Context(), owner, request, prepare, &policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	window := time.Duration(0)
+	if err := store.AbandonProviderAttempt(t.Context(), owner, id, ProviderAttemptFailure{
+		Class: ProviderAttemptTransient, Reason: "timeout", RetryAfter: time.Second, RetryWindow: window,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	frontier, err := store.ProviderRecoveryFrontier(t.Context(), owner, session.ID)
+	if err != nil || frontier == nil || frontier.Retryable || frontier.Number != 1 {
+		t.Fatalf("zero-window frontier=%+v err=%v", frontier, err)
 	}
 }
 
@@ -884,7 +912,7 @@ func TestCompactionRetryRetainsOriginalNativeContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.AbandonProviderAttempt(t.Context(), owner, intentID, ProviderAttemptFailure{
-		Class: ProviderAttemptTransient, Reason: "compaction provider stream stalled", RetryAfter: time.Millisecond,
+		Class: ProviderAttemptTransient, Reason: "compaction provider stream stalled", RetryAfter: time.Millisecond, RetryWindow: 10 * time.Minute,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -941,7 +969,7 @@ func TestProviderRetryDistinguishesSourceAndNativeChanges(t *testing.T) {
 				t.Fatal(err)
 			}
 			if err := store.AbandonProviderAttempt(ctx, owner, id, ProviderAttemptFailure{
-				Class: ProviderAttemptTransient, Reason: "provider unavailable", RetryAfter: time.Millisecond,
+				Class: ProviderAttemptTransient, Reason: "provider unavailable", RetryAfter: time.Millisecond, RetryWindow: 10 * time.Minute,
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -1004,7 +1032,7 @@ func TestProviderRetryDueIsClearedOnHostLossWithoutErasingAncestry(t *testing.T)
 		t.Fatal(err)
 	}
 	if err := store.AbandonProviderAttempt(t.Context(), owner, intentID, ProviderAttemptFailure{
-		Class: ProviderAttemptTransient, Reason: "provider\x00stalled", RetryAfter: time.Second,
+		Class: ProviderAttemptTransient, Reason: "provider\x00stalled", RetryAfter: time.Second, RetryWindow: 10 * time.Minute,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -1101,7 +1129,7 @@ func TestProviderHostLossSuccessorsPreserveFiniteLineageAndUseFreshContext(t *te
 			}
 			if tc.abandon {
 				if err := store.AbandonProviderAttempt(t.Context(), owner, initialID, ProviderAttemptFailure{
-					Class: ProviderAttemptTransient, Reason: "provider stream stalled", RetryAfter: time.Second,
+					Class: ProviderAttemptTransient, Reason: "provider stream stalled", RetryAfter: time.Second, RetryWindow: 10 * time.Minute,
 				}); err != nil {
 					t.Fatal(err)
 				}

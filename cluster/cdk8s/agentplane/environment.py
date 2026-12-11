@@ -78,6 +78,7 @@ class CentralSamplerProps:
     provider_retry_initial_backoff_seconds: int | None = None
     provider_retry_max_backoff_seconds: int | None = None
     provider_capacity_retry_window_seconds: int | None = None
+    provider_retry_window_seconds: int | None = None
     provider_attempt_budget: int | None = None
     turn_timeout_seconds: int | None = None
     actions: settings.ActionsConfig | None = None

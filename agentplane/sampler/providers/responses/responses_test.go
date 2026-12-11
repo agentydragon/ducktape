@@ -139,8 +139,9 @@ func TestResponsesStreamFailureMessages(t *testing.T) {
 	}
 }
 
-func TestResponsesServerAndCapacityErrorsUseExtendedRetry(t *testing.T) {
+func TestResponsesTransientErrorsAreRetryable(t *testing.T) {
 	for _, terminal := range []string{
+		`{"type":"error","code":"request_timeout","message":"stream disconnected before completion"}`,
 		`{"type":"response.failed","response":{"status":"failed","error":{"code":"server_error","message":"An error occurred while processing your request. Please include the request ID req-fixture in your message."}}}`,
 		`{"type":"error","code":"server_error","message":"Internal error."}`,
 		`{"type":"error","code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later."}`,
@@ -151,8 +152,8 @@ func TestResponsesServerAndCapacityErrorsUseExtendedRetry(t *testing.T) {
 		stream := "data: " + terminal + "\n\n"
 		_, err := readStream(t.Context(), strings.NewReader(stream), nil, protocol.ProviderHooks{})
 		var transient *protocol.ProviderTransientError
-		if !errors.As(err, &transient) || !transient.ExtendedRetry {
-			t.Fatalf("terminal %s: error = %v, want extended retry", terminal, err)
+		if !errors.As(err, &transient) {
+			t.Fatalf("terminal %s: error = %v, want transient retry", terminal, err)
 		}
 	}
 }
