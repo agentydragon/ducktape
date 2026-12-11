@@ -29,6 +29,16 @@ Next work: [operations PLAN](operations/PLAN.md). Contract and acceptance: [SPEC
 
 The shared split constructors and schedule proofs live in `EsmSplit/CoreJS/`. Independent proof experiments live in [CoreJS research](x/corejs_research/README.md).
 
+### Modeling an ECMAScript algorithm
+
+Document a semantic shortcut beside the Lean definition that implements it.
+
+- **Algorithm.** Name the ECMA-262 abstract operation, internal method, or syntax-directed algorithm and link its stable section anchor. Use the specification's name when the Lean operation has the same contract.
+- **Supported inputs.** State which values, receiver kinds, and realm assumptions the path accepts. Identify the guard or construction invariant that establishes each assumption.
+- **Observable behavior.** Explain why combining, reordering, or omitting spec steps preserves the result, side effects, and abrupt completions on those inputs. Account for property lookups, user callbacks, and their order wherever they can run user code.
+
+For example, CoreJS precomputes the module evaluation order for a synchronous graph. It visits requested modules in source order and runs each body after its dependencies. All bindings exist before evaluation, and imports point to the exporter’s cell, so a read in a cycle still sees the value or temporal dead zone at that point. An uncaught throw ends this run. These facts explain which parts of the spec’s cycle bookkeeping this evaluator can omit. [CoreJS program evaluator](EsmSplit/CoreJS/Eval.lean) · [ECMA-262 InnerModuleEvaluation](https://tc39.es/ecma262/#sec-innermoduleevaluation)
+
 ### Builtins and Web APIs
 
 [CoreJS Runtime](EsmSplit/CoreJS/Runtime/) holds reusable models of builtins and Web APIs. Put ECMAScript builtin behavior in [`Runtime/ECMAScript/`](EsmSplit/CoreJS/Runtime/ECMAScript/) and Web API behavior in [`Runtime/Web/`](EsmSplit/CoreJS/Runtime/Web/), even when the API is also available outside a browser page. Group related modules by API family once there are several, as with `ECMAScript/Array/` and `ECMAScript/Function/`. Let the directory supply the family name, as in `Array/Push.lean`. The shared value, heap, evaluator, and `World` interfaces live in CoreJS.
