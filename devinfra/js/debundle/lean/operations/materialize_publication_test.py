@@ -78,8 +78,21 @@ def test_materialize_certified_program(authored_materialization: tuple[Path, Pat
     assert verdict["status"] == "accepted"
     assert verdict["guarantee"] == "all-outcomes"
     assert verdict["reference"]["end"] == "normal"
+    assert "browserEmptyImportMap" not in verdict
     assert (out / "main.js").is_file()
     assert (out / "main" / "answer.mjs").is_file()
+
+
+def test_materialize_rule_forwards_empty_browser_import_map() -> None:
+    context = runfiles.Create()
+    assert context is not None
+    report = context.Rlocation(os.environ["EMPTY_IMPORT_MAP_REPORT"])
+    assert report is not None
+    verdict = json.loads(Path(report).read_bytes())
+    assert verdict["status"] == "accepted"
+    assert verdict["guarantee"] == "all-outcomes"
+    assert verdict["browserEmptyImportMap"] is True
+    assert [move["target"] for move in verdict["moves"]] == ["main/loader.mjs"]
 
 
 def test_materialize_reads_window_deployment(
