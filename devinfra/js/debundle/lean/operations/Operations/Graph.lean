@@ -1,3 +1,4 @@
+import Operations.ScheduleReport
 import Operations.Move
 import Operations.Rename
 import EsmSplit.CoreJS.EntryExports
@@ -810,7 +811,7 @@ private def GraphState.check (state : GraphState) (parts : Array GraphPart) :
     match resolve pair.before.linked, resolve pair.after.linked with
     | .ok a, .ok b => backEdges parts original after a b
     | _, _ => []
-  let checked ← (checkLinkedMoveNaming state.promises pair (allowInitializerSwap := true)
+  let checked ← (checkMoveNaming state.promises pair (allowInitializerSwap := true)
       (incoming := shared.incoming)).mapError
     fun (refused : MoveRefusal) =>
       ({ reason := refused.reason, units := refused.units.map GraphUnitId.ofNat, backEdges := edges (),

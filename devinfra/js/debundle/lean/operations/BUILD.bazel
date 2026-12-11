@@ -1029,10 +1029,30 @@ filegroup(
 )
 
 lean_library(
-    name = "operations_hoisted",
+    name = "operations_schedule_evidence",
     testonly = False,
-    srcs = ["Operations/Hoisted.lean"],
+    srcs = ["Operations/ScheduleEvidence.lean"],
+    module_system = True,
     deps = [
+        "//devinfra/js/debundle/lean:corejs_linked_behavior",
+        "//devinfra/js/debundle/lean:corejs_structural_refusal",
+    ],
+)
+
+lean_library(
+    name = "operations_schedule_report",
+    testonly = False,
+    srcs = ["Operations/ScheduleReport.lean"],
+    module_system = True,
+    deps = [":operations_schedule_evidence"],
+)
+
+lean_library(
+    name = "operations_schedule",
+    testonly = False,
+    srcs = ["Operations/Schedule.lean"],
+    deps = [
+        ":operations_schedule_evidence",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_link_world",
@@ -1050,7 +1070,7 @@ lean_library(
     testonly = False,
     srcs = ["Operations/Move.lean"],
     deps = [
-        ":operations_hoisted",
+        ":operations_schedule",
         "//devinfra/js/debundle/lean:corejs_authenticated_source",
         "//devinfra/js/debundle/lean:corejs_commuting_move_split",
         "//devinfra/js/debundle/lean:corejs_linked_input",
@@ -1084,6 +1104,7 @@ lean_library(
     deps = [
         ":operations_move",
         ":operations_rename",
+        ":operations_schedule_report",
         "//devinfra/js/debundle/lean:corejs_entry_exports",
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:corejs_module_input",
@@ -1222,6 +1243,7 @@ lean_library(
         ":operations_move",
         ":operations_reference",
         ":operations_resolved",
+        ":operations_schedule_report",
         ":operations_selector_candidates",
         ":operations_selector_output",
         ":operations_selector_spec_tree",

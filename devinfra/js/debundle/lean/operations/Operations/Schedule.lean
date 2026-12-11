@@ -1,3 +1,4 @@
+import Operations.ScheduleEvidence
 import EsmSplit.CoreJS.ExactProjectedSwap
 import EsmSplit.CoreJS.HostPromise
 import EsmSplit.CoreJS.HoistedFunctionLink
@@ -67,228 +68,6 @@ private def checkExactMove {source candidate : Program} (pair : CheckedProbePair
         exact runs w display (fuel + 1)⟩
   else
     throw ({ reason := "entry exports do not resolve to the same live cells" } : ExactProjectedSwap.ExchangeRefusal)
-
-/-- A unit's module and zero-based position in one linked schedule. -/
-structure ScheduleLocation where
-  module : String
-  position : Option Nat
-  deriving Repr, BEq
-
-def ScheduleLocation.toJson (location : ScheduleLocation) : Lean.Json :=
-  Lean.Json.mkObj [
-    ("module", .str location.module),
-    ("position", location.position.map Lean.toJson |>.getD .null)]
-
-/-- One unit named by the schedule checker, with its locations before and after. -/
-structure ScheduleUnit where
-  id : Nat
-  source : ScheduleLocation
-  candidate : ScheduleLocation
-  deriving Repr, BEq
-
-def ScheduleUnit.toJson (unit : ScheduleUnit) : Lean.Json :=
-  Lean.Json.mkObj [
-    ("id", Lean.toJson unit.id),
-    ("source", unit.source.toJson),
-    ("candidate", unit.candidate.toJson)]
-
-private def locateScheduleUnit (source candidate : Program) (before after : List LinkedUnit) (id : Nat) :
-    ScheduleUnit :=
-  let locate (program : Program) (units : List LinkedUnit) : ScheduleLocation :=
-    { module := ((program.modules.find? (·.body.any (·.1 == id))).map (·.name)).getD "no module"
-      position := units.findIdx? (·.id == id) }
-  { id, source := locate source before, candidate := locate candidate after }
-
-/-- Each named unit's location, followed by both module evaluation orders. -/
-private def describeUnits (source candidate : Program) (before after : List LinkedUnit) (ids : List Nat) :
-    String :=
-  let moduleName (name : String) :=
-    if name == templateProviderName then "synthetic template objects" else s!"`{name}`"
-  let position (location : ScheduleLocation) := (location.position.map toString).getD "absent"
-  let unit (id : Nat) :=
-    let { source := a, candidate := b, .. } := locateScheduleUnit source candidate before after id
-    let owner (location : ScheduleLocation) :=
-      if location.module == "no module" then location.module else moduleName location.module
-    s!"unit {id} in {owner a} at {position a}, then in {owner b} at {position b}"
-  let order (p : Program) := ", ".intercalate (p.evalOrder.map moduleName)
-  s!"{"; ".intercalate (ids.eraseDups.map unit)}; module evaluation order [{order source}], then [{order candidate}]"
-
-/-- Why the exact check could not establish a layout that passed a weaker rule. -/
-structure AllOutcomesFailure where
-  reason : String
-  namedUnits : List ScheduleUnit
-
-def AllOutcomesFailure.toJson (failure : AllOutcomesFailure) : Lean.Json :=
-  Lean.Json.mkObj [("reason", .str failure.reason),
-    ("namedUnits", .arr (failure.namedUnits.map ScheduleUnit.toJson |>.toArray))]
-
-/-- A linked-schedule obligation and the units it would move across. -/
-structure ScheduleFailure where
-  obligation : String
-  exactExchange : String
-  namedUnits : List ScheduleUnit
-  movedUnits : List ScheduleUnit
-  crossedUnits : List ScheduleUnit
-  regionWitness : Option RegionWitness := none
-  obligationCode : Option StructuralRefusalCode := none
-  scheduleDifference : Option LinkedScheduleDifference := none
-  deriving Repr, BEq
-
-private def ownerField (region : Nat) : List (String × Lean.Json) :=
-  (regionOwner? region).toList.map fun id => ("unit", Lean.toJson id)
-
-private def addrToJson (addr : Addr) : Lean.Json :=
-  Lean.Json.mkObj <|
-    [("region", Lean.toJson addr.region), ("index", Lean.toJson addr.index)] ++ ownerField addr.region
-
-private def bindingToJson (binding : RegionBinding) : Lean.Json :=
-  Lean.Json.mkObj [("name", .str binding.name), ("address", addrToJson binding.addr)]
-
-private def nodeToJson (node : HeapNode) : Lean.Json :=
-  let kind := match node with | .obj _ => "object" | .cell _ => "binding"
-  Lean.Json.mkObj [("kind", .str kind), ("address", addrToJson node.addr)]
-
-private def captureToJson : RegionCapture → Lean.Json
-  | .binding b => Lean.Json.mkObj [("kind", .str "binding"), ("binding", bindingToJson b)]
-  | .homeObject addr => Lean.Json.mkObj [("kind", .str "home-object"), ("address", addrToJson addr)]
-  | .receiver addr => Lean.Json.mkObj [("kind", .str "receiver"), ("address", addrToJson addr)]
-
-private def captureField (capture : Option RegionCapture) : List (String × Lean.Json) :=
-  capture.toList.map fun c => ("capture", captureToJson c)
-
-private def windowUnitFields (unit : RegionWindowUnit) : List (String × Lean.Json) :=
-  let position := match unit.position with
-    | .alreadyEvaluated => "already-evaluated"
-    | .wouldBeCrossed => "would-be-crossed"
-  [("unit", Lean.toJson unit.id), ("position", .str position)]
-
-private def unitAccessToJson : UnitRegionAccess → Lean.Json
-  | .runsInRegion => Lean.Json.mkObj [("kind", .str "runs-in-region")]
-  | .captures node capture => Lean.Json.mkObj <|
-      [("kind", .str "capture"), ("node", nodeToJson node)] ++ captureField capture
-
-private def pathRootToJson (root : RegionPathRoot) : Lean.Json :=
-  let fields := match root with
-    | .unitRegion unit _ => [("kind", .str "unit-region")] ++ windowUnitFields unit
-    | .unitCapture unit _ capture =>
-      [("kind", .str "unit-capture")] ++ windowUnitFields unit ++ captureField capture
-    | .handedObject _ => [("kind", .str "handed-object")]
-    | .linkedRecord _ => [("kind", .str "linked-record")]
-  Lean.Json.mkObj (fields ++ [("node", nodeToJson root.node)])
-
-private def pathStepToJson (step : RegionPathStep) : Lean.Json :=
-  let fields := match step with
-    | .record _ => [("kind", .str "record")]
-    | .closureCapture capture => [("kind", .str "closure-capture"), ("capture", captureToJson capture)]
-    | .opaqueCapture slot _ => [("kind", .str "opaque-capture"), ("slot", Lean.toJson slot)]
-  Lean.Json.mkObj (fields ++ [("node", nodeToJson step.node)])
-
-private def regionPathToJson (path : RegionAccessPath) : Lean.Json :=
-  Lean.Json.mkObj [
-    ("root", pathRootToJson path.root),
-    ("steps", .arr (path.steps.map pathStepToJson).toArray)]
-
-private def regionCauseToJson : RegionRefusalCause → Lean.Json
-  | .windowScope unit access => Lean.Json.mkObj <|
-      [("kind", .str "window-scope"), ("access", unitAccessToJson access)] ++ windowUnitFields unit
-  | .linkedState path => Lean.Json.mkObj <|
-      [("kind", .str "linked-state")] ++ path.toList.map (fun p => ("path", regionPathToJson p))
-  | .readOutsideUnits => Lean.Json.mkObj [("kind", .str "read-outside-units")]
-
-private def regionSubjectToJson : ProtectedRegion → Lean.Json
-  | .movedAllocation _ bindings => Lean.Json.mkObj [
-      ("kind", .str "moved-allocation"), ("bindings", .arr (bindings.map bindingToJson).toArray)]
-  | .readBinding _ binding => Lean.Json.mkObj [
-      ("kind", .str "read-binding"), ("binding", bindingToJson binding)]
-
-private def regionWitnessToJson (witness : RegionWitness) : Lean.Json :=
-  Lean.Json.mkObj <|
-    [("region", Lean.toJson witness.subject.region), ("pivotUnit", Lean.toJson witness.subject.pivot),
-     ("subject", regionSubjectToJson witness.subject), ("cause", regionCauseToJson witness.cause)] ++
-    ownerField witness.subject.region ++
-    (witness.windowUnit?.toList.map fun unit => ("accessingUnit", Lean.toJson unit.id))
-
-private def linkedScheduleDifferenceToJson : LinkedScheduleDifference → Lean.Json
-  | .unitOrder position sourceUnit candidateUnit => Lean.Json.mkObj [
-      ("kind", .str "unit-order"), ("position", Lean.toJson position),
-      ("sourceUnit", Lean.toJson sourceUnit), ("candidateUnit", Lean.toJson candidateUnit)]
-  | .unitCount sourceCount candidateCount => Lean.Json.mkObj [
-      ("kind", .str "unit-count"), ("sourceCount", Lean.toJson sourceCount),
-      ("candidateCount", Lean.toJson candidateCount)]
-  | .statement position unit => Lean.Json.mkObj [
-      ("kind", .str "statement"), ("position", Lean.toJson position), ("unit", Lean.toJson unit)]
-  | .receiver position unit => Lean.Json.mkObj [
-      ("kind", .str "receiver"), ("position", Lean.toJson position), ("unit", Lean.toJson unit)]
-  | .homeObject position unit => Lean.Json.mkObj [
-      ("kind", .str "home-object"), ("position", Lean.toJson position), ("unit", Lean.toJson unit)]
-  | .scopeBinding position unit name => Lean.Json.mkObj [
-      ("kind", .str "scope-binding"), ("position", Lean.toJson position),
-      ("unit", Lean.toJson unit), ("name", .str name)]
-
-def ScheduleFailure.toJson (failure : ScheduleFailure) : Lean.Json :=
-  Lean.Json.mkObj <|
-    [("obligation", .str failure.obligation), ("exactExchange", .str failure.exactExchange),
-     ("namedUnits", .arr (failure.namedUnits.map ScheduleUnit.toJson |>.toArray)),
-     ("movedUnits", .arr (failure.movedUnits.map ScheduleUnit.toJson |>.toArray)),
-     ("crossedUnits", .arr (failure.crossedUnits.map ScheduleUnit.toJson |>.toArray))] ++
-    (failure.regionWitness.map fun witness => [("regionWitness", regionWitnessToJson witness)]).getD [] ++
-    (failure.scheduleDifference.map fun difference =>
-      [("scheduleDifference", linkedScheduleDifferenceToJson difference)]).getD [] ++
-    (failure.obligationCode.toList.flatMap fun code =>
-      [("obligationCode", .str code.label)] ++ match code with
-      | .initializerMayThrowAhead pivot missing =>
-        [("pivotUnit", Lean.toJson pivot)] ++
-          (if missing.isEmpty then [] else [("missingHostPromises", Lean.toJson (missing.map HostPromise.id))])
-      | _ => [])
-
-/-- Build refusal diagnostics from one pass over each linked program and schedule. -/
-private def scheduleFailure (source candidate : Program) (before after : List LinkedUnit)
-    (ids : List Nat) (obligation exactExchange : String) (obligationCode : Option StructuralRefusalCode)
-    (regionWitness : Option RegionWitness)
-    (scheduleDifference : Option LinkedScheduleDifference := none) : ScheduleFailure := Id.run do
-  let positions (units : List LinkedUnit) : Std.HashMap Nat Nat :=
-    units.zipIdx.foldl (fun index (unit, position) => index.insert unit.id position) {}
-  let modules (program : Program) : Std.HashMap Nat String :=
-    program.modules.foldl (fun index module =>
-      module.body.foldl (fun index (id, _) => index.insert id module.name) index) {}
-  let sourcePositions := positions before
-  let candidatePositions := positions after
-  let sourceModules := modules source
-  let candidateModules := modules candidate
-  let unit (id : Nat) : ScheduleUnit := {
-    id,
-    source := {
-      module := (sourceModules[id]?).getD "no module",
-      position := sourcePositions[id]? },
-    candidate := {
-      module := (candidateModules[id]?).getD "no module",
-      position := candidatePositions[id]? } }
-  let witnessIds := regionWitness.toList.flatMap fun witness =>
-    [witness.subject.pivot] ++ (regionOwner? witness.subject.region).toList ++
-      witness.windowUnit?.toList.map (·.id)
-  let namedUnits := (ids ++ witnessIds).eraseDups.map unit
-  let scheduleIds := before.map (·.id)
-  let advances := scheduleIds.filter fun id =>
-    match sourcePositions[id]?, candidatePositions[id]? with
-    | some sourcePosition, some candidatePosition => candidatePosition < sourcePosition
-    | _, _ => false
-  let mut crossed := []
-  let mut minLaterAdvancer : Option Nat := none
-  for id in scheduleIds.reverse do
-    match sourcePositions[id]?, candidatePositions[id]? with
-    | some sourcePosition, some candidatePosition =>
-      if let some minCandidatePosition := minLaterAdvancer then
-        if minCandidatePosition < candidatePosition then crossed := id :: crossed
-      if candidatePosition < sourcePosition then
-        minLaterAdvancer := some <| match minLaterAdvancer with
-          | some position => min position candidatePosition
-          | none => candidatePosition
-    | _, _ => pure ()
-  return {
-    obligation, exactExchange, namedUnits,
-    movedUnits := advances.map unit,
-    crossedUnits := crossed.map unit,
-    regionWitness, obligationCode, scheduleDifference }
 
 /-- A schedule refusal preserves the checker's diagnostic evidence for the CLI. -/
 structure MoveRefusal where
@@ -436,7 +215,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
 evidence. Other proofs of the same schedules remain available, e.g. when the
 crossed unit only initializes a fresh object. Keep independent deployment
 contracts (such as absence of an own prototype key). -/
-def checkLinkedMoveNaming (promises : List HostPromise) {source candidate : Program}
+def checkMoveNaming (promises : List HostPromise) {source candidate : Program}
     (pair : CheckedProbePair source candidate) (allowInitializerSwap := false)
     (incoming : Thunk (Option (IncomingRegions pair.before.ready)) :=
       Thunk.mk fun _ => IncomingRegions.prepare? pair.before.ready) :
@@ -455,12 +234,12 @@ def checkLinkedMoveNaming (promises : List HostPromise) {source candidate : Prog
 def checkLinkedMove (promises : List HostPromise) {source candidate : Program}
     (pair : CheckedProbePair source candidate) (allowInitializerSwap := false) :
     Except String (Checked promises source candidate) :=
-  (checkLinkedMoveNaming promises pair allowInitializerSwap).mapError (·.reason)
+  (checkMoveNaming promises pair allowInitializerSwap).mapError (·.reason)
 
-def checkHoistedMove (promises : List HostPromise) (source candidate : Program)
+def checkMoveSchedule (promises : List HostPromise) (source candidate : Program)
     (allowInitializerSwap := false) :
     Except MoveRefusal (Checked promises source candidate) := do
   let pair ← (checkProbePair source candidate).mapError MoveRefusal.ofReason
-  checkLinkedMoveNaming promises pair allowInitializerSwap
+  checkMoveNaming promises pair allowInitializerSwap
 
 end EsmSplit.Approaches.Operations
