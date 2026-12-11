@@ -87,7 +87,12 @@ func TestWorkloadActionApprovalFollowsBindingExpiryWithoutKubernetes(t *testing.
 
 	// Workload authentication requires a live binding. Keep that grant independent of the
 	// expiring rule so the same SVID can submit after losing auto-approval.
-	policy.SeedDatabasePolicySet(t, "workload-access", policyapi.PolicySetSpec{})
+	policy.SeedDatabasePolicySet(t, "workload-access", policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
+		Type: "action_auto_approve",
+		Policy: &policyapi.ActionPolicy{
+			Type: "exact_actions", Actions: map[string]policyapi.ActionNames{"unused": {"read"}},
+		},
+	}}})
 	policy.GrantIdentityPolicy(t, identity, "workload-access")
 
 	credentialID := "0123456789abcdef0123456789abcdef"
