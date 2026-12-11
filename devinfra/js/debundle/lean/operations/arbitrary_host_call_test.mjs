@@ -35,6 +35,7 @@ test("a moved direct host-call initializer keeps its receiver, return value and 
     assert.equal(preview.status, 0, JSON.stringify(preview.verdict));
     assert.equal(preview.verdict.mode, "placement-only");
     assert.equal(preview.verdict.certificateStartup, undefined);
+    assert.equal(preview.verdict.orderedLinkedReadback, true);
     assert.equal(preview.verdict.status, "accepted");
     const printedEntry = readFileSync(path.join(preview.out, name), "utf8");
     const printedWorker = readFileSync(path.join(preview.out, "state.mjs"), "utf8");
@@ -55,6 +56,7 @@ test("ordinary certified startup currently refuses an arbitrary host call before
     assert.equal(existsSync(out), false);
     assert.equal(verdict.reference.end, "stopped");
     assert.equal(verdict.certificateStartup, undefined);
+    assert.equal(verdict.orderedLinkedReadback, undefined);
     stops.push(verdict.reference);
   }
   // The suffix differs only after the stopped prefix. Node distinguishes the

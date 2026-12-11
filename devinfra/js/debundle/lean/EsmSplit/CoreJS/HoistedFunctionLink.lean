@@ -140,6 +140,67 @@ theorem ordered_direct_calls {source candidate : Program} (pair : CheckedProbePa
       directCalls_filter_inert dispatch fuel (unitsOf pair.after.linked) _ root]
     exact congrFun (DirectCallSchedule.run_same dispatch (fuel + 1) same) _
 
+/-- Evidence about the actual links, including the zero-fuel distinction
+between an empty schedule and a schedule containing only inert declarations.
+The witnesses are proofs, so retaining them does not retain either heap. -/
+inductive OrderedLinks (source candidate : Program) : Prop where
+  | checked (pair : CheckedProbePair source candidate)
+      (ready : pair.before.ready = pair.after.ready) (root : pair.before.ready.region = 0)
+      (empty : (unitsOf pair.before.linked).isEmpty = (unitsOf pair.after.linked).isEmpty)
+      (same : SameUnits ((unitsOf pair.before.linked).filter fun u => !u.stmt.inert)
+        ((unitsOf pair.after.linked).filter fun u => !u.stmt.inert))
+      (exports : SameExports source candidate)
+
+/-- The full statement, original ID, receiver, home object and referenced
+cells of every executable unit, in actual ESM evaluation order. -/
+def executableSchedule (linked : List (Module × Env)) : List LinkedUnit :=
+  captureUnits ((unitsOf linked).filter fun u => !u.stmt.inert)
+
+/-- Inspect the two linker outputs in any world and display. -/
+theorem OrderedLinks.linked {source candidate : Program} (proof : OrderedLinks source candidate)
+    {w : World} {display : Display} (before : CheckedLink source w display)
+    (after : CheckedLink candidate w display) :
+    before.ready = after.ready ∧
+      (unitsOf before.linked).isEmpty = (unitsOf after.linked).isEmpty ∧
+      executableSchedule before.linked = executableSchedule after.linked := by
+  obtain ⟨pair, ready, _, empty, same, _⟩ := proof
+  have left := before.equation.symm.trans (link_from_probe pair.before w display)
+  have right := after.equation.symm.trans (link_from_probe pair.after w display)
+  simp only [Res.ok.injEq] at left right
+  exact ⟨left.2.trans ((congrArg (linkState w display) ready).trans right.2.symm),
+    by simpa only [left.1, right.1] using empty,
+    by simpa only [left.1, right.1, executableSchedule] using OrderedRegion.sameUnits_capture same⟩
+
+/-- Every consumer of the captured executable schedule starts in the same
+post-hoist state. It may inspect the whole suffix and run arbitrary stateful
+continuations. The Boolean preserves the original zero-fuel boundary. -/
+theorem OrderedLinks.continuation {source candidate : Program} (proof : OrderedLinks source candidate)
+    (w : World) (display : Display) {α : Type} (resume : Bool → List LinkedUnit → M w α) :
+    ((link source >>= fun linked => resume (unitsOf linked).isEmpty (executableSchedule linked))
+      (initialState w source.regions display)) =
+    ((link candidate >>= fun linked => resume (unitsOf linked).isEmpty (executableSchedule linked))
+      (initialState w candidate.regions display)) := by
+  obtain ⟨pair, ready, _, empty, same, _⟩ := proof
+  simp only [M.bind_apply, link_from_probe pair.before w display, link_from_probe pair.after w display,
+    executableSchedule, ready, empty, OrderedRegion.sameUnits_capture same]
+
+/-- Open dispatch on direct const initializer calls in the original,
+unfiltered linked programs, including abrupt returns and reentrant calls. -/
+theorem OrderedLinks.directCalls {source candidate : Program} (proof : OrderedLinks source candidate)
+    (w : World) (display : Display) (dispatch : Nat → Call w) (fuel : Nat) :
+    ((link source >>= fun linked => DirectCallSchedule.run dispatch fuel (unitsOf linked))
+      (initialState w source.regions display)) =
+    ((link candidate >>= fun linked => DirectCallSchedule.run dispatch fuel (unitsOf linked))
+      (initialState w candidate.regions display)) := by
+  obtain ⟨pair, ready, root, empty, same, _⟩ := proof
+  simpa only [CheckedLink.forWorld, M.bind_apply, link_from_probe pair.before w display, link_from_probe pair.after w display]
+    using ordered_direct_calls pair ready root empty same w display dispatch fuel
+
+theorem OrderedLinks.sameExports {source candidate : Program} (proof : OrderedLinks source candidate) :
+    SameExports source candidate := by
+  obtain ⟨_, _, _, _, _, exports⟩ := proof
+  exact exports
+
 /-- An inert unit can swap with its neighbor without changing any modeled
 result, including throws, unknown results and fuel exhaustion. -/
 theorem runUnits_inert_adjacent (fuel : Nat) (pivot other : LinkedUnit) (suffix : List LinkedUnit)

@@ -1285,6 +1285,17 @@ against the original (`Strength`); `guarantees` lists it per accepted move or ba
 | `up-to-stop`   | `Preserves` and `StopEquivalent`                              | linked pivot moves and capture-group rotations        |
 | `endings`      | `Preserves` only                                              | a rotation whose units are not all proven to complete |
 
+The optional `orderedLinkedReadback: true` field ties the final ordered-link
+witness to the independently decoded modules after binding-name restoration
+and template installation. Both links produce the same post-hoist state,
+entry export cells, and executable statements in order, with their receivers,
+home objects and captured cells. Any common continuation of that captured
+schedule therefore has the same result. For the unfiltered programs Lean
+also proves this with arbitrary dispatch at the outer call of
+`const x = f(...args)`. Nested calls still use CoreJS dispatch. Exchanges
+and other proof paths can earn `all-outcomes` without an ordered witness.
+[Link theorems](../EsmSplit/CoreJS/HoistedFunctionLink.lean)
+
 A capture-group rotation ([capture group test](capture_group_test.mjs)) reaches
 `up-to-stop` when every rotated unit passes the completion check and the units
 before the group cannot reach their regions: the group then never stops, so a

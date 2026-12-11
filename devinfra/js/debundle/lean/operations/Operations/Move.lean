@@ -48,6 +48,7 @@ structure Transition (promises : List HostPromise) (source : Program) where
   output : Program
   strength : Strength
   holds : strength.Holds (HostPromise.Worlds promises) source output
+  ordered : Option (PLift (OrderedLinks source output)) := none
   allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none
 
 theorem Transition.preserves {promises : List HostPromise} {source : Program}
@@ -68,6 +69,7 @@ structure ProvenCoreJS where
   /-- What the last check established against the baseline. -/
   strength : Strength
   holds : strength.Holds (HostPromise.Worlds promises) baseline program
+  ordered : Option (PLift (OrderedLinks baseline program)) := none
   allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none
   private indexed : Option (IndexedBaseline baseline) := none
   private emptyMap : Bool := false
@@ -221,9 +223,9 @@ private def checkPlanSchedule (promises : List HostPromise) {baseline : Program}
     unless EsmSplit.ValidWithOrder indexed.bundle spec plan True do
       throw (MoveRefusal.ofReason "plan failed the placement, linkage or scope checks")
     let output := splitProgramIndexed indexed.source.source.body indexed.bundle plan
-    let ⟨strength, _, holds, allOutcomesFailure⟩ ←
+    let ⟨strength, _, holds, ordered, allOutcomesFailure⟩ ←
       checkMoveSchedule promises indexed.source.program output (allowInitializerSwap := orderChanged)
-    return { output, strength, holds := indexed.sourceEq ▸ holds, allOutcomesFailure }
+    return { output, strength, holds := indexed.sourceEq ▸ holds, ordered := indexed.sourceEq ▸ ordered, allOutcomesFailure }
   else
     let built ← (PlacementConstructor.constructWithPlan indexed.source indexed.bundle spec plan).mapError
       MoveRefusal.ofReason
@@ -318,7 +320,7 @@ private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
     -- schedule check adds uncaught exceptions.
     let checked ←
       checkMoveSchedule state.promises state.baseline built.program (allowInitializerSwap := true)
-    return { output := built.program, strength := checked.strength, holds := checked.holds
+    return { output := built.program, strength := checked.strength, holds := checked.holds, ordered := checked.ordered
              allOutcomesFailure := checked.allOutcomesFailure }
   let result : Transition state.promises state.baseline ←
     match state.indexed with
@@ -353,6 +355,7 @@ def applyCheckedNaming (state : ProvenCoreJS) (operation : MoveOperation) :
     program := result.output
     strength := result.strength
     holds := result.holds
+    ordered := result.ordered
     allOutcomesFailure := result.allOutcomesFailure }
 
 def applyChecked (state : ProvenCoreJS) (operation : MoveOperation) :

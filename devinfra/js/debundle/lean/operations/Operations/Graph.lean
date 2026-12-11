@@ -551,10 +551,26 @@ def GraphInput.pushStandIn (input : GraphInput) (name : String) (summary : ESTre
   return (next, deps.toList)).mapError
   fun why => s!"{name}: {why}"
 
+/-- The physical program that readback must reconstruct and the installation
+of its template registry used by the checked linker. -/
+structure OrderedOutput (raw : Program) where
+  baseline : Program
+  templates : List LinkedInput.TemplateSite
+  proof : ∃ source candidate, LinkedInput.installTemplates baseline templates = .ok source ∧
+    LinkedInput.installTemplates raw templates = .ok candidate ∧ OrderedLinks source candidate
+
+theorem OrderedOutput.readback {raw : Program} (output : OrderedOutput raw)
+    {actual : Except String Program} (read : actual = .ok raw) :
+    ∃ source candidate, LinkedInput.installTemplates output.baseline output.templates = .ok source ∧
+      (actual >>= (LinkedInput.installTemplates · output.templates)) = .ok candidate ∧ OrderedLinks source candidate := by
+  rw [read]
+  exact output.proof
+
 structure CheckedGraph where
   program : Program
   parts : List GraphPart
   nodes : Array ESTree.TopLevel
+  ordered : Option (OrderedOutput program) := none
 
 /-- In the linked graph, each original module's public names resolve to its
 original live cells, including when a generated module now owns a cell. -/
@@ -580,10 +596,13 @@ private theorem preservesPublicExports_refl (originals : List CoreJS.Module) (pr
 world that satisfies `promises` (`checkLinkedMove`). Both programs include
 the template objects' provider. -/
 structure CheckedLayout (promises : List HostPromise) (baseline : Program)
-    (originals : List CoreJS.Module) where
+    (originals : List CoreJS.Module) (templates : List LinkedInput.TemplateSite) where
+  raw : Program
   installed : Program
+  installation : LinkedInput.installTemplates raw templates = .ok installed
   strength : Strength
   holds : strength.Holds (HostPromise.Worlds promises) baseline installed
+  ordered : Option (PLift (OrderedLinks baseline installed)) := none
   publicExports : PreservesPublicExports originals baseline installed
   allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none
 
@@ -607,11 +626,12 @@ structure GraphState where
   uses : LocationUses
   before : Program
   installed : Program
+  installation : LinkedInput.installTemplates before templates = .ok installed
   /-- The link of `installed`, shared by every check: each links the same program. -/
   originalLink : Except String (OriginalLink installed)
   /-- Source declarations shared by candidate links. Each link allocates its own cells. -/
   bindings : Thunk BindingCache
-  layout : CheckedLayout promises installed before.modules
+  layout : CheckedLayout promises installed before.modules templates
 
 /-- The source file, local ordinal, and node for a graph-wide unit. -/
 structure GraphUnitSource where
@@ -651,6 +671,12 @@ theorem GraphState.preservesPublicExports (state : GraphState) :
 private def GraphState.together (state : GraphState) (parts : Array GraphPart) : Program :=
   ⟨state.entry, parts.toList.flatMap (·.modules)⟩
 
+private def installForLayout (raw : Program) (templates : List LinkedInput.TemplateSite) :
+    Except String { p // LinkedInput.installTemplates raw templates = .ok p } :=
+  match LinkedInput.installTemplates raw templates with
+  | .ok p => .ok ⟨p, rfl⟩
+  | .error why => .error why
+
 def GraphState.init (promises : List HostPromise) (entry : String) (input : GraphInput) :
     Except String GraphState := do
   -- The modules decoded with `input.absentKeys`; the move checks assume exactly those promises.
@@ -677,12 +703,12 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
   checkGraph before
   -- A site keeps its binding wherever its unit moves, so both layouts read the
   -- one template object the registry allocates for it.
-  let installed ← LinkedInput.installTemplates before templates.toList
-  return { promises, entry, nodes, parts, templates := templates.toList, uses, before, installed
+  let ⟨installed, installation⟩ ← installForLayout before templates.toList
+  return { promises, entry, nodes, parts, templates := templates.toList, uses, before, installed, installation
            originalLink := (checkLink installed).map fun link =>
              ⟨link, Thunk.mk fun _ => IncomingRegions.prepare? link.ready⟩
            bindings := Thunk.mk fun _ => BindingCache.ofProgram before
-           layout := { installed, strength := .runs, holds := Strength.Holds.refl .runs _ installed
+           layout := { raw := before, installed, installation, strength := .runs, holds := Strength.Holds.refl .runs _ installed
                        publicExports := preservesPublicExports_refl before.modules installed } }
 
 /-- Apply a rename to the part that holds its module. `facts` gives an
@@ -795,10 +821,10 @@ private def checkPublicExports (parts : Array GraphPart) (candidate : Program)
 /-- Check the layout `parts` against the original graph: the linked schedules
 and every original module's public live cells. A refusal names graph-wide units. -/
 private def GraphState.check (state : GraphState) (parts : Array GraphPart) :
-    Except Refused (CheckedLayout state.promises state.installed state.before.modules) := do
+    Except Refused (CheckedLayout state.promises state.installed state.before.modules state.templates) := do
   let after := state.together parts
   named (checkGraph after)
-  let candidate ← named (LinkedInput.installTemplates after state.templates)
+  let ⟨candidate, installation⟩ ← named (installForLayout after state.templates)
   -- `checkProbePair state.installed candidate`, with the original side shared.
   let shared ← named (state.originalLink.mapError ("original linker: " ++ ·))
   let pair : CheckedProbePair state.installed candidate :=
@@ -816,9 +842,12 @@ private def GraphState.check (state : GraphState) (parts : Array GraphPart) :
          scheduleFailure := refused.scheduleFailure } : Refused)
   let ⟨matched⟩ ← checkPublicExports parts after pair.before.linked pair.after.linked state.before.modules
   return {
+    raw := after
     installed := candidate
+    installation
     strength := checked.strength
     holds := checked.holds
+    ordered := checked.ordered
     allOutcomesFailure := checked.allOutcomesFailure
     publicExports := by
       intro w display sourceLink candidateLink m hm cells resolved
@@ -1065,7 +1094,10 @@ def GraphState.apply (state : GraphState) (operation : Operation) (existing : Li
       else (attempt true).mapError fun _ => refusal
 
 def GraphState.checked (state : GraphState) : CheckedGraph :=
-  { program := state.together state.parts, parts := state.parts.toList, nodes := state.nodes }
+  { program := state.layout.raw, parts := state.parts.toList, nodes := state.nodes
+    ordered := state.layout.ordered.map fun witness =>
+      ⟨state.before, state.templates, state.installed, state.layout.installed,
+        state.installation, state.layout.installation, witness.down⟩ }
 
 /-- Apply `step` to each operation in order. A refusal names its operation
 (from 1) and refuses the whole log. -/

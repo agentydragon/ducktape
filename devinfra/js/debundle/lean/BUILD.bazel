@@ -1941,6 +1941,10 @@ lean_proof_test(
     allow_empty = True,
     modules = ["EsmSplit.CoreJS.HoistedFunctionLink"],
     required_theorems = [
+        "CoreJS.HoistedFunctionLink.OrderedLinks.continuation",
+        "CoreJS.HoistedFunctionLink.OrderedLinks.directCalls",
+        "CoreJS.HoistedFunctionLink.OrderedLinks.linked",
+        "CoreJS.HoistedFunctionLink.OrderedLinks.sameExports",
         "CoreJS.HoistedFunctionLink.ordered_direct_calls",
         "CoreJS.HoistedFunctionLink.planned_function",
         "CoreJS.HoistedFunctionLink.planned_independent_primitive_closure_crossing",

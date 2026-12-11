@@ -21,6 +21,7 @@ test("exchange a closed var initializer with var, let and const initializers", (
   const verdict = checkMove("consumer.mjs", "operations.json", out, 0);
   assert.equal(verdict.status, "accepted");
   assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.orderedLinkedReadback, undefined);
   assert.deepEqual(verdict.certificateStartup, { end: "normal", world: "reference", candidateCertifiedNormal: true });
   assert.deepEqual(verdict.modules.toSorted(), ["consumer.mjs", "right.mjs", "startup.mjs", "values.mjs"]);
   const original = observeModule(path.join(fixture, "consumer.mjs"));
