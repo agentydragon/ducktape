@@ -90,6 +90,15 @@ func TestOnlyTheAppClosesAndReopensAdmission(t *testing.T) {
 	if _, err := app.CloseSession(ctx, &dispatcherpb.CloseSessionRequest{SessionId: "test-no-such-session"}); status.Code(err) != codes.NotFound {
 		t.Fatalf("close of a missing Session: %v", err)
 	}
+	if _, err := app.CloseSession(ctx, &dispatcherpb.CloseSessionRequest{SessionId: session}); err != nil {
+		t.Fatal(err)
+	}
+	if err := queueStore.EndSandbox(ctx, sandboxUID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.ReopenSession(ctx, &dispatcherpb.ReopenSessionRequest{SessionId: session}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("reopen after required Environment deletion: %v", err)
+	}
 }
 
 type recordingDelivery struct {

@@ -39,13 +39,21 @@ func (s *Store) CloseSession(ctx context.Context, sessionID string, caller Calle
 }
 
 // ReopenSession reopens the Session's admission: held commands resume in their original order, notices
-// resume, and the SESSION_CLOSED blockers clear. Reopening an open Session changes nothing.
+// resume, and the SESSION_CLOSED blockers clear. A deleted required Environment refuses reopening.
+// Reopening an open Session changes nothing while its required Environment exists.
 func (s *Store) ReopenSession(ctx context.Context, sessionID string, caller Caller) (*Session, error) {
 	blocker, err := sessionClosedBlocker()
 	if err != nil {
 		return nil, err
 	}
 	return s.setAdmission(ctx, sessionID, caller, func(ctx context.Context, tx *sql.Tx) (bool, error) {
+		var deleted bool
+		if err := tx.QueryRowContext(ctx, "SELECT environment_deleted_at IS NOT NULL FROM session WHERE session_id=$1", sessionID).Scan(&deleted); err != nil {
+			return false, err
+		}
+		if deleted {
+			return false, ErrSandboxDeleted
+		}
 		result, err := tx.ExecContext(ctx, "UPDATE session SET closed_at=NULL,updated_at=now() WHERE session_id=$1 AND closed_at IS NOT NULL", sessionID)
 		if err != nil {
 			return false, err

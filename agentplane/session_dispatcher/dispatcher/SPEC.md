@@ -88,8 +88,8 @@ refused `PERMISSION_DENIED`. Both are idempotent.
   not Ready) is not interrupted, and a turn that starts after the close is not either: closing does not
   stop the host.
 
-`ReopenSession` clears the close and the `SESSION_CLOSED` blockers. Held commands resume in their
-original order and notices resume. Reopening is explicit and does not happen through App unarchive or
+`ReopenSession` refuses a Session whose required Environment was deleted. Otherwise it clears the
+close and the `SESSION_CLOSED` blockers. Held commands resume in their original order and notices resume. Reopening is explicit and does not happen through App unarchive or
 Sandbox resume.
 
 Pausing a Sandbox does not change Session admission. An open Session can retain queued work while
