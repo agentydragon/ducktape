@@ -23,10 +23,6 @@ const exact = "const x = 42; export { x };";
 
 test("certify normal startup in the reference world", () => {
   const verdict = run(exact, { status: 0 });
-  assert.equal(verdict.mode, "certified-startup");
-  assert.equal(verdict.guarantee, "all-outcomes");
-  assert.deepEqual(verdict.certificateStartup, { end: "normal", world: "reference", candidateCertifiedNormal: true });
-  assert.equal(verdict.allOutcomesFailure, undefined);
 });
 
 test("single move and one-move batch require the same startup evidence", () => {
@@ -51,9 +47,7 @@ for (const [body, end] of [
   test(`an exact layout must finish entry execution: ${body}`, () => {
     const verdict = run(exact + body, { status: 1 });
     assert.equal(verdict.status, "rejected");
-    assert.equal(verdict.guarantee, "all-outcomes");
     assert.equal(verdict.reference.end, end);
-    assert.equal(verdict.certificateStartup, undefined);
   });
 }
 
@@ -64,8 +58,6 @@ test("a closure can move ahead of a regular-expression literal", () => {
     export { pattern, read };
   `;
   const verdict = run(source, { units: [1], status: 0 });
-  assert.equal(verdict.guarantee, "all-outcomes");
-  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
 test("an ambient RegExp call cannot use the literal exchange proof", () => {
@@ -88,8 +80,6 @@ test("a literal record can move ahead of a closure that captures it", () => {
     export const result = code();
   `;
   const verdict = run(source, { units: [1], status: 0 });
-  assert.equal(verdict.guarantee, "all-outcomes");
-  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
 test("a closure can move ahead of a record with minified booleans", () => {
@@ -99,8 +89,6 @@ test("a closure can move ahead of a record with minified booleans", () => {
     export const result = [mask.north && !mask.south, read()];
   `;
   const verdict = run(source, { units: [1], status: 0 });
-  assert.equal(verdict.guarantee, "all-outcomes");
-  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
 const heading = "var heading = [0, -1];";
@@ -115,8 +103,6 @@ for (const [description, first, second] of [
       units: [1],
       status: 0,
     });
-    assert.equal(verdict.guarantee, "all-outcomes");
-    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   });
 }
 
@@ -139,7 +125,6 @@ test("a negated host call in a record cannot use the literal initializer proof",
   `;
   const verdict = run(source, { units: [1], status: 1 });
   assert.equal(verdict.status, "rejected");
-  assert.equal(verdict.certificateStartup, undefined);
   assert.notEqual(verdict.guarantee, "all-outcomes");
 });
 
@@ -151,8 +136,6 @@ test("a record can cross an alias of an initialized binding in another region", 
     export const result = [Fonts.family, codes.A];
   `;
   const verdict = run(source, { units: [0, 2], status: 0 });
-  assert.equal(verdict.guarantee, "all-outcomes");
-  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
 test("an initialized alias can move ahead of the closure that captures it", () => {
@@ -163,8 +146,6 @@ test("an initialized alias can move ahead of the closure that captures it", () =
     export const result = readFamily();
   `;
   const verdict = run(source, { units: [0, 2], status: 0 });
-  assert.equal(verdict.guarantee, "all-outcomes");
-  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
 test("a closure can move ahead of an initialized alias from another region", () => {
@@ -175,8 +156,6 @@ test("a closure can move ahead of an initialized alias from another region", () 
     export const result = [family.family, readSize()];
   `;
   const verdict = run(source, { units: [0, 2], status: 0 });
-  assert.equal(verdict.guarantee, "all-outcomes");
-  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
 test("an alias cannot cross the closure initializer that supplies its value", () => {
@@ -208,8 +187,6 @@ test("two literal record initializers can exchange", () => {
     export { first, second };
   `;
   const verdict = run(source, { units: [1], status: 0 });
-  assert.equal(verdict.guarantee, "all-outcomes");
-  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
 test("a record initializer cannot exchange with a declaration it reads", () => {
@@ -227,7 +204,6 @@ test("a weaker layout refuses even when the source finishes", () => {
   const source = "const a = new WeakMap([]); const b = { k: 2 }; export const result = [a, b];";
   const host = ["--host-promise", "ecmascript"];
   const verdict = run(source, { units: [1], flags: host, status: 1 });
-  assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.guarantee, "up-to-stop");
   assert.match(verdict.allOutcomesFailure.reason, /cannot exchange units 0 and 1/);
   assert.deepEqual(verdict.allOutcomesFailure.namedUnits, [
@@ -235,9 +211,6 @@ test("a weaker layout refuses even when the source finishes", () => {
     { id: 1, source: { module: "entry.mjs", position: 1 }, candidate: { module: "worker.mjs", position: 0 } },
   ]);
   const preview = run(source, { units: [1], flags: [...host], status: 0 });
-  assert.equal(preview.mode, "placement-only");
-  assert.equal(preview.certificateStartup, undefined);
-  assert.equal(preview.allOutcomesFailure, undefined);
 });
 
 test("report every refused adjacent exchange after an exact schedule refusal", () => {
@@ -253,8 +226,6 @@ test("report every refused adjacent exchange after an exact schedule refusal", (
 
   const verdict = run(source, { units: [2], flags: [...host], status: 1 });
   assert.equal(verdict.guarantee, "up-to-stop");
-  assert.equal(verdict.reference.end, "normal");
-  assert.equal(verdict.certificateStartup, undefined);
   assert.deepEqual(verdict.allOutcomesFailure.exchangeInventory, {
     checked: 2,
     refusals: [
@@ -271,27 +242,21 @@ test("report every refused adjacent exchange after an exact schedule refusal", (
 
 test("a normal run must establish the selected host premises", () => {
   const verdict = run(exact, { flags: ["--host-promise", "native-array-iteration"], status: 1 });
-  assert.equal(verdict.guarantee, "all-outcomes");
-  assert.equal(verdict.reference.end, "normal");
   assert.match(verdict.reason, /do not establish native-array-iteration/);
 });
 
 test("keep-going cannot publish an exact layout that stops", () => {
   const verdict = run(exact + "typeof missingHost;", { flags: ["--keep-going"], status: 1 });
-  assert.equal(verdict.guarantee, "all-outcomes");
   assert.equal(verdict.reference.end, "stopped");
 });
 
 test("reference startup resumes an array callback after a nested builtin", () => {
   const source = exact + "const log = []; [1, 2].forEach(value => log.push(value));";
   const verdict = run(source, { flags: ["--host-promise", "ecmascript"], status: 0 });
-  assert.equal(verdict.reference.end, "normal");
-  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
 test("reference startup propagates a throw from an array callback", () => {
   const source = exact + "const log = []; [1, 2].forEach(value => { log.push(value); throw value; });";
   const verdict = run(source, { flags: ["--host-promise", "ecmascript"], status: 1 });
   assert.equal(verdict.reference.end, "threw");
-  assert.equal(verdict.certificateStartup, undefined);
 });

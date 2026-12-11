@@ -190,7 +190,6 @@ for (const [label, first, second] of [
       export const result = [alias === implementation, asset];`;
     const { entry, out, run } = split(source, [0, 2]);
     assert.equal(run.status, 0, run.stdout + run.stderr);
-    assert.equal(JSON.parse(run.stdout).guarantee, "all-outcomes");
     const before = observeModule(entry);
     assert.deepEqual(before, { output: "", exports: { result: [true, "./font.woff2"] } });
     assert.deepEqual(observeModule(path.join(out, "entry.mjs")), before);

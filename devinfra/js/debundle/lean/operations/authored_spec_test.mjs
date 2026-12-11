@@ -272,7 +272,6 @@ ${extraConfig}
 
   const accepted = runSourceOrder("colocated", "");
   assert.equal(accepted.status, 0, JSON.stringify(accepted.verdict));
-  assert.equal(accepted.verdict.guarantee, "all-outcomes");
   assert.deepEqual(accepted.verdict.startupPlans[0].bindingGroups, [
     { binding: "count", interval: { first: 1, last: 3 } },
   ]);
@@ -374,8 +373,6 @@ import_order: {source: [logic, retained]}
   assert.equal(run.signal, null, run.stderr);
   const verdict = JSON.parse(run.stdout);
   assert.equal(run.status, 0, JSON.stringify(verdict));
-  assert.equal(verdict.mode, "certified-startup");
-  assert.equal(verdict.guarantee, "all-outcomes");
   const [plan] = verdict.startupPlans;
   assert.deepEqual(plan.originalPathUnits, [1]);
   assert.deepEqual(plan.retained, { first: 1, last: 3 });
@@ -472,7 +469,6 @@ import_order: {main: [logic${tailOwner ? ", tail" : ""}]}
 
   const accepted = run("unclaimed-tail", false);
   assert.equal(accepted.status, 0, JSON.stringify(accepted.verdict));
-  assert.equal(accepted.verdict.guarantee, "all-outcomes");
   assert.deepEqual(accepted.verdict.startupPlans[0].retained, { first: 1, last: 4 });
   assert.equal(
     accepted.verdict.startupPlans[0].phases.some(({ units }) => units.includes(4)),

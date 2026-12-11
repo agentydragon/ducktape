@@ -2183,6 +2183,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.StockReadback.Certificate.receipt",
         "EsmSplit.Approaches.Operations.StockReadback.Certificate.execution",
         "EsmSplit.Approaches.Operations.StockReadback.Certificate.links",
+        "EsmSplit.Approaches.Operations.StockReadback.Certificate.equalRuns",
         "EsmSplit.Approaches.Operations.PhysicalPresentation.MatchRows.retained",
         "EsmSplit.Approaches.Operations.CallableReadback.check",
         "EsmSplit.Approaches.Operations.CallableReadback.Corresponds.retained",

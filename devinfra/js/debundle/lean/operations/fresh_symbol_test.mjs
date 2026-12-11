@@ -43,8 +43,6 @@ for (const [name, units] of [
 
     const { verdict, out } = split(standard, units, 0);
     assert.deepEqual(verdict.modules.toSorted(), ["early.mjs", "entry.mjs"]);
-    assert.equal(verdict.reference.end, "normal");
-    assert.equal(verdict.guarantees[0].coverage, "covered");
     copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
     assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
   });

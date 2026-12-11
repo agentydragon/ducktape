@@ -24,17 +24,11 @@ test("exchange a closed var initializer with var, let and const initializers", (
   const out = path.join(process.env.TEST_TMPDIR, "var-exchange");
   const verdict = checkMove("consumer.mjs", "operations.json", out, 0);
   assert.equal(verdict.status, "accepted");
-  assert.equal(verdict.guarantee, "all-outcomes");
+  // The exchange has no ordered link; its all-outcomes proof carries the certificate.
   assert.equal(verdict.orderedLinkedReadback, undefined);
-  assert.equal(verdict.physicalSyntaxReadback.status, "unavailable");
-  assert.match(verdict.physicalSyntaxReadback.obligation, /ordered actual-link witness/);
-  assert.deepEqual(verdict.certificateStartup, { end: "normal", world: "reference", candidateCertifiedNormal: true });
+  assert.equal(verdict.agreement, "equal-runs");
+  assert.equal(verdict.physicalSyntaxReadback.status, "verified");
   assert.deepEqual(verdict.modules.toSorted(), ["consumer.mjs", "right.mjs", "startup.mjs", "values.mjs"]);
-  const ordered = path.join(process.env.TEST_TMPDIR, "var-exchange-ordered");
-  const refused = checkMove("consumer.mjs", "operations.json", ordered, 1, []);
-  assert.deepEqual(refused.physicalSyntaxReadback, verdict.physicalSyntaxReadback);
-  assert.match(refused.reason, /requires an ordered actual-link witness/);
-  assert.equal(existsSync(ordered), false);
   const original = observeModule(path.join(fixture, "consumer.mjs"));
   assert.deepEqual(original, {
     output: "",

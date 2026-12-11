@@ -19,7 +19,7 @@ behavior.
 
 The CLI has one publication gate. It lowers the static dependency graph, checks each requested operation, prints the output and rereads it. It exits 0 and publishes only with the ordered-link certificate for the reread files (`StockReadback.Certificate`): in every world and display, the original and the candidate link to the same post-hoist state and the same ordered executable statements over the same cells, and each emitted unit equals its original under the authored names. See [the certificate](#the-publication-certificate).
 
-The CLI evaluates no program. No verdict depends on how far a model run got, and a statement CoreJS cannot evaluate is the same statement on both sides. A layout that needs a reordering has no ordered link and is refused with `physical syntax readback requires an ordered actual-link witness` ([milestones](PLAN.md#milestones-toward-the-replay-free-excalidraw-certificate)).
+The CLI evaluates no program. No verdict depends on how far a model run got, and a statement CoreJS cannot evaluate is the same statement on both sides. A layout that changes statement order has no ordered link. It publishes with an all-outcomes proof of the exchange (`StockReadback.Certificate.equalRuns`, verdict `agreement: "equal-runs"`): equal CoreJS runs at every bound in each promised world, with the same complete state wherever the model stops. An exchange proved only up to a stop is refused with `publication requires ordered links or an all-outcomes proof of the final layout` ([milestones](PLAN.md#milestones-toward-the-replay-free-excalidraw-certificate)).
 
 ## Window deployment configuration
 

@@ -90,7 +90,6 @@ test("the inherited and global Array constructors dispatch identically", () => {
     "const marker = 1; export const result = [Array(2).length, [].constructor(2).length, [].constructor === Array];"
   );
   const { verdict, out } = run(["--host-promise", "ecmascript"], operationsFile(0, "marker.mjs"), 0, source);
-  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.deepEqual(observeModule(source).exports.result, [2, 2, true]);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(source));
 });

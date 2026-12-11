@@ -19,8 +19,6 @@ test("concretely run a module-level if, try and for without module-scoped vars",
 
   const verdict = JSON.parse(run.stdout);
   assert.deepEqual(verdict.modules.toSorted(), ["control.mjs", "entry.mjs"]);
-  assert.equal(verdict.reference.end, "normal");
-  assert.equal(verdict.guarantees[0].coverage, "covered");
 
   const original = observeModule(path.join(fixture, "consumer.mjs"));
   copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));

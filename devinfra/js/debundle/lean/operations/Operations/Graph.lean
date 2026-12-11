@@ -579,14 +579,36 @@ theorem OrderedOutput.readback {raw : Program} (output : OrderedOutput raw)
   rw [read]
   exact output.proof
 
+/-- Equal runs of the installed original and candidate at every bound, in each world that keeps
+`promises`. A run the model stops on is equal only with the same complete state at the stop, so
+an exchange that separates the two orders before a stop does not qualify. -/
+abbrev EqualRuns (promises : List HostPromise) (source candidate : Program) : Prop :=
+  Strength.Holds .runs (HostPromise.Worlds promises) source candidate
+
+/-- The readback target for a layout that changes statement order under an all-outcomes proof. -/
+structure ExactOutput (raw : Program) where
+  promises : List HostPromise
+  baseline : Program
+  templates : List LinkedInput.TemplateSite
+  proof : ∃ source candidate, LinkedInput.installTemplates baseline templates = .ok source ∧
+    LinkedInput.installTemplates raw templates = .ok candidate ∧ EqualRuns promises source candidate
+
+theorem ExactOutput.readback {raw : Program} (output : ExactOutput raw)
+    {actual : Except String Program} (read : actual = .ok raw) :
+    ∃ source candidate, LinkedInput.installTemplates output.baseline output.templates = .ok source ∧
+      (actual >>= (LinkedInput.installTemplates · output.templates)) = .ok candidate ∧
+      EqualRuns output.promises source candidate := by
+  rw [read]
+  exact output.proof
+
 namespace StockReadback
 
-def originalDecoder {raw} (ordered : OrderedOutput raw) (sources : PhysicalContext.Sources)
+def originalDecoder (baseline : Program) (templates : List LinkedInput.TemplateSite) (sources : PhysicalContext.Sources)
     (pinned absentKeys : List String) (emptyMap : Bool) : PhysicalPresentation.Decoder := fun files => do
   let input ← PhysicalContext.sourceUnits sources files pinned
-  let ⟨_original⟩ ← ConstructedOutput.checkConstructedOutput files ordered.baseline .openWorldReferences
+  let ⟨_original⟩ ← ConstructedOutput.checkConstructedOutput files baseline .openWorldReferences
     (some ⟨input.nodes, input.paths⟩) pinned [] absentKeys emptyMap
-  return (ordered.baseline, ← LinkedInput.installTemplates ordered.baseline ordered.templates)
+  return (baseline, ← LinkedInput.installTemplates baseline templates)
 
 def emittedDecoder (raw : Program) (pinned absentKeys : List String) (emptyMap : Bool) :
     PhysicalPresentation.Decoder := fun files => do
@@ -594,24 +616,29 @@ def emittedDecoder (raw : Program) (pinned absentKeys : List String) (emptyMap :
   let printed ← LinkedInput.decodePhysicalNames files raw.entry placement pinned absentKeys emptyMap
   return (printed, printed)
 
-/-- Ordinary publisher evidence for this actual canonical decode result and these exact source
-trees. The ordered link relates canonical programs; the syntax witness resolves physical names. -/
-structure Certificate {raw : Program} (ordered : OrderedOutput raw) (actual : Except String Program)
+/-- Publisher evidence for this actual canonical decode result and these exact source trees.
+`Agrees` relates the installed canonical programs: `OrderedLinks`, or `EqualRuns` for a layout
+that changes statement order. The syntax witness resolves physical names. -/
+structure Certificate (raw baseline : Program) (templates : List LinkedInput.TemplateSite)
+    (Agrees : Program → Program → Prop) (actual : Except String Program)
     (original emitted : PhysicalContext.Sources) (display : PhysicalPresentation.Display)
     (policy : PhysicalPresentation.ImportPolicy) (pinned absentKeys : List String) (emptyMap : Bool) : Prop where
   decoded : actual = .ok raw
-  orderedLinks : ∃ source candidate, LinkedInput.installTemplates ordered.baseline ordered.templates = .ok source ∧
-    (actual >>= (LinkedInput.installTemplates · ordered.templates)) = .ok candidate ∧ OrderedLinks source candidate
-  physical : PhysicalPresentation.Readback original emitted (originalDecoder ordered original pinned absentKeys emptyMap)
+  agreement : ∃ source candidate, LinkedInput.installTemplates baseline templates = .ok source ∧
+    (actual >>= (LinkedInput.installTemplates · templates)) = .ok candidate ∧ Agrees source candidate
+  physical : PhysicalPresentation.Readback original emitted (originalDecoder baseline templates original pinned absentKeys emptyMap)
     (emittedDecoder raw pinned absentKeys emptyMap) display policy
 
-def check {raw actual} (ordered : OrderedOutput raw) (decoded : actual = .ok raw)
+def check {raw baseline actual} {templates : List LinkedInput.TemplateSite} {Agrees : Program → Program → Prop}
+    (agreement : ∃ source candidate, LinkedInput.installTemplates baseline templates = .ok source ∧
+      (actual >>= (LinkedInput.installTemplates · templates)) = .ok candidate ∧ Agrees source candidate)
+    (decoded : actual = .ok raw)
     (original emitted : PhysicalContext.Sources) (display : PhysicalPresentation.Display)
     (policy : PhysicalPresentation.ImportPolicy) (pinned absentKeys : List String) (emptyMap : Bool) :
-    Except String (PLift (Certificate ordered actual original emitted display policy pinned absentKeys emptyMap)) := do
-  let ⟨physical⟩ ← PhysicalPresentation.checkReadback original emitted (originalDecoder ordered original pinned absentKeys emptyMap)
+    Except String (PLift (Certificate raw baseline templates Agrees actual original emitted display policy pinned absentKeys emptyMap)) := do
+  let ⟨physical⟩ ← PhysicalPresentation.checkReadback original emitted (originalDecoder baseline templates original pinned absentKeys emptyMap)
     (emittedDecoder raw pinned absentKeys emptyMap) display policy
-  return ⟨decoded, ordered.readback decoded, physical⟩
+  return ⟨decoded, agreement, physical⟩
 
 /-- The report can outlive the layout's dependent type. Its counts remain attached to the proof
 of the concrete stock publication that produced them; the proof fields erase at runtime. -/
@@ -619,44 +646,53 @@ structure Receipt where
   units : Nat
   modules : Nat
   authoredNames : Nat
-  witnessed : ∃ (raw : Program) (ordered : OrderedOutput raw) (actual : Except String Program)
+  witnessed : ∃ (raw baseline : Program) (templates : List LinkedInput.TemplateSite)
+    (Agrees : Program → Program → Prop) (actual : Except String Program)
     (original emitted : PhysicalContext.Sources) (display : PhysicalPresentation.Display)
     (policy : PhysicalPresentation.ImportPolicy) (pinned absentKeys : List String) (emptyMap : Bool),
-    Certificate ordered actual original emitted display policy pinned absentKeys emptyMap ∧
+    Certificate raw baseline templates Agrees actual original emitted display policy pinned absentKeys emptyMap ∧
     units = (raw.modules.map (·.body.length)).sum ∧ modules = emitted.size ∧
     authoredNames = (display.map (·.2.length)).sum
 
-def Certificate.receipt {raw : Program} {ordered : OrderedOutput raw} {actual original emitted display policy pinned absentKeys emptyMap}
-    (proof : Certificate ordered actual original emitted display policy pinned absentKeys emptyMap) : Receipt :=
+def Certificate.receipt {raw baseline templates Agrees actual original emitted display policy pinned absentKeys emptyMap}
+    (proof : Certificate raw baseline templates Agrees actual original emitted display policy pinned absentKeys emptyMap) : Receipt :=
   ⟨(raw.modules.map (·.body.length)).sum, emitted.size, (display.map (·.2.length)).sum,
-    raw, ordered, actual, original, emitted, display, policy, pinned, absentKeys, emptyMap, proof, rfl, rfl, rfl⟩
+    raw, baseline, templates, Agrees, actual, original, emitted, display, policy, pinned, absentKeys, emptyMap, proof, rfl, rfl, rfl⟩
 
 /-- Independent of any evaluator: in every world and display the two programs link to the same
 post-hoist state and the same ordered executable statements over the same cells. A statement the
 model cannot evaluate is the same statement on both sides. -/
-theorem Certificate.links {raw : Program} {ordered : OrderedOutput raw} {actual original emitted display policy pinned absentKeys emptyMap}
-    (proof : Certificate ordered actual original emitted display policy pinned absentKeys emptyMap) :
-    ∃ source candidate, LinkedInput.installTemplates ordered.baseline ordered.templates = .ok source ∧
-      (actual >>= (LinkedInput.installTemplates · ordered.templates)) = .ok candidate ∧
+theorem Certificate.links {raw baseline templates actual original emitted display policy pinned absentKeys emptyMap}
+    (proof : Certificate raw baseline templates OrderedLinks actual original emitted display policy pinned absentKeys emptyMap) :
+    ∃ source candidate, LinkedInput.installTemplates baseline templates = .ok source ∧
+      (actual >>= (LinkedInput.installTemplates · templates)) = .ok candidate ∧
       ∀ {w : World} {shown : Display} (a : CoreJS.LinkedBehavior.CheckedLink source w shown)
         (b : CoreJS.LinkedBehavior.CheckedLink candidate w shown),
         a.ready = b.ready ∧ (unitsOf a.linked).isEmpty = (unitsOf b.linked).isEmpty ∧
         CoreJS.HoistedFunctionLink.executableSchedule a.linked =
           CoreJS.HoistedFunctionLink.executableSchedule b.linked := by
-  obtain ⟨source, candidate, hs, ht, links⟩ := proof.orderedLinks
+  obtain ⟨source, candidate, hs, ht, links⟩ := proof.agreement
   exact ⟨source, candidate, hs, ht, fun a b => links.linked a b⟩
 
 /-- CoreJS runs that return or throw agree in every world. The certificate ties both programs to
 the supplied bytes under `display`, so a host that reads a renamed function's `name` or source
 text sees the same answer in both only under that shared display. Says nothing about a run the
 model stops on; `Certificate.links` covers those. -/
-theorem Certificate.execution {raw : Program} {ordered : OrderedOutput raw} {actual original emitted display policy pinned absentKeys emptyMap}
-    (proof : Certificate ordered actual original emitted display policy pinned absentKeys emptyMap) :
-    ∃ source candidate, LinkedInput.installTemplates ordered.baseline ordered.templates = .ok source ∧
-      (actual >>= (LinkedInput.installTemplates · ordered.templates)) = .ok candidate ∧
+theorem Certificate.execution {raw baseline templates actual original emitted display policy pinned absentKeys emptyMap}
+    (proof : Certificate raw baseline templates OrderedLinks actual original emitted display policy pinned absentKeys emptyMap) :
+    ∃ source candidate, LinkedInput.installTemplates baseline templates = .ok source ∧
+      (actual >>= (LinkedInput.installTemplates · templates)) = .ok candidate ∧
       PhysicalContext.Execution source candidate := by
-  obtain ⟨source, candidate, hs, ht, links⟩ := proof.orderedLinks
+  obtain ⟨source, candidate, hs, ht, links⟩ := proof.agreement
   exact ⟨source, candidate, hs, ht, PhysicalContext.Execution.ofOrdered links⟩
+
+/-- A layout that changes statement order: equal runs at every bound in each promised world. -/
+theorem Certificate.equalRuns {promises raw baseline templates actual original emitted display policy pinned absentKeys emptyMap}
+    (proof : Certificate raw baseline templates (EqualRuns promises) actual original emitted display policy pinned absentKeys emptyMap) :
+    ∃ source candidate, LinkedInput.installTemplates baseline templates = .ok source ∧
+      (actual >>= (LinkedInput.installTemplates · templates)) = .ok candidate ∧
+      ∀ w, HostPromise.Worlds promises w → ∀ shown n, runProgram w shown n source = runProgram w shown n candidate :=
+  proof.agreement
 
 end StockReadback
 
@@ -665,6 +701,7 @@ structure CheckedGraph where
   parts : List GraphPart
   nodes : Array ESTree.TopLevel
   ordered : Option (OrderedOutput program) := none
+  exact : Option (ExactOutput program) := none
 
 /-- In the linked graph, each original module's public names resolve to its
 original live cells, including when a generated module now owns a cell. -/
@@ -1271,7 +1308,12 @@ def GraphState.checked (state : GraphState) : CheckedGraph :=
   { program := state.layout.raw, parts := state.parts.toList, nodes := state.nodes
     ordered := state.layout.ordered.map fun witness =>
       ⟨state.before, state.templates, state.installed, state.layout.installed,
-        state.installation, state.layout.installation, witness.down⟩ }
+        state.installation, state.layout.installation, witness.down⟩
+    exact := match h : state.layout.strength with
+      | .runs => some ⟨state.promises, state.before, state.templates, state.installed, state.layout.installed,
+          state.installation, state.layout.installation,
+          (h ▸ state.layout.holds : Strength.Holds .runs (HostPromise.Worlds state.promises) state.installed state.layout.installed)⟩
+      | .stops | .endings => none }
 
 /-- Apply `step` to each operation in order. A refusal names its operation
 (from 1) and refuses the whole log. -/

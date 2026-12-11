@@ -194,7 +194,6 @@ test("public-field installation must precede an observable record initializer", 
   // Moving the declarations together keeps the actual field installation
   // and the record initializer in source order.
   const ordered = split("ordered", [0, 1, 2, 3, 4], 0);
-  assert.equal(ordered.verdict.guarantee, "all-outcomes");
   assert.deepEqual(observeModule(path.join(ordered.out, "entry.mjs"), host), before);
 
   const early = split("early", [0, 1, 2, 4], 1);

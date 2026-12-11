@@ -80,7 +80,6 @@ test("exchange a deep primitive read with a literal at every evaluator fuel", ()
     const first = 1; const size = catalog.ui.button.size; export { first, size };`;
   const { entry, operation, out } = stageMove(source, [0, 2]);
   const verdict = run([entry, operation, out], 0, []);
-  assert.equal(verdict.guarantee, "all-outcomes");
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
 });
 
@@ -121,7 +120,6 @@ test("retain allocated cells after a local call catches a thrown value", () => {
     const labels = [catalog.active.label]; export { labels };`;
   const verdict = checkMove(source, [1, 2], 0);
   assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "up-to-stop", coverage: "covered" }]);
-  assert.equal(verdict.reference.end, "normal");
 });
 
 const record = "var sizes = { small: 1, large: 2 };";

@@ -130,6 +130,8 @@ private structure ReportSink where
   frameMap : Option (IO.Ref (Option Json)) := none
   startupPlans : IO.Ref (List Json)
   orderedReadback : IO.Ref Bool
+  /-- Which evidence the published certificate carries: `ordered-links` or `equal-runs`. -/
+  agreement : IO.Ref (Option String)
   physicalSyntax : IO.Ref (Option (Except String StockReadback.Receipt))
 
 /-- One operation on an import-free input. `existing` is as for `GraphState.apply`.
@@ -192,6 +194,7 @@ private def checkImportDepth (program : CoreJS.Program) : Option Nat → Except 
 private structure OutputLayout where
   program : CoreJS.Program
   ordered : Option (OrderedOutput program)
+  exact : Option (ExactOutput program)
   parts : List OutputPart
   nodes : CoreJS.LinkedInput.OriginalUnits
   /-- Restore the original binding identities in a reread module. -/
@@ -268,14 +271,22 @@ private def publish (layout : OutputLayout) (out work : System.FilePath)
         CoreJS.ConstructedOutput.checkConstructedOutput files program .openWorldReferences
           (sourceNodes := some nodes) (pinned := pinned) (standIns := standIns) (absentKeys := absentKeys) (emptyMap := emptyMap)
       let .ok ⟨same⟩ := verified | return verified.map fun _ => ()
-      let pair ← if layout.ordered.isSome then physicalSources layout readback
-        else pure (.error "physical syntax readback requires an ordered actual-link witness")
+      let unproved := "publication requires ordered links or an all-outcomes proof of the final layout"
+      let pair ← if layout.ordered.isSome || layout.exact.isSome then physicalSources layout readback
+        else pure (.error unproved)
+      -- No deployment declares how its loader treats a new requester, hence `.unmoved`.
       let presentation : Except String StockReadback.Receipt := do
-        let some ordered := layout.ordered | throw "physical syntax readback requires an ordered actual-link witness"
         let bytes ← pair
-        -- No deployment declares how its loader treats a new requester.
-        let ⟨certificate⟩ ← StockReadback.check ordered same bytes.original bytes.emitted bytes.display .unmoved pinned absentKeys emptyMap
-        return certificate.receipt
+        match layout.ordered, layout.exact with
+        | some ordered, _ =>
+          let ⟨certificate⟩ ← StockReadback.check (ordered.readback same) same bytes.original bytes.emitted bytes.display
+            .unmoved pinned absentKeys emptyMap
+          return certificate.receipt
+        | none, some exact =>
+          let ⟨certificate⟩ ← StockReadback.check (exact.readback same) same bytes.original bytes.emitted bytes.display
+            .unmoved pinned absentKeys emptyMap
+          return certificate.receipt
+        | none, none => throw unproved
       guarantees.physicalSyntax.set (some presentation)
       let callables ← if guarantees.requireCallableSource then checkCallableSource layout readback else pure (.ok ())
       let completed : Except String Bool := do
@@ -284,6 +295,7 @@ private def publish (layout : OutputLayout) (out work : System.FilePath)
         return layout.ordered.any fun output => orderedReadbackVerified (OrderedOutput.readback output same)
       if let .ok ordered := completed then
         guarantees.orderedReadback.set ordered
+        guarantees.agreement.set (some (if layout.ordered.isSome then "ordered-links" else "equal-runs"))
         if let some sink := guarantees.frameMap then sink.set (some (← FrameMap.build parts nodes pinned program readback files))
       pure (completed.map fun _ => ())
   if let .error refusal := result then throw (IO.userError refusal)
@@ -328,6 +340,7 @@ private def graphOutput (graph : CheckedGraph) (work : System.FilePath)
   return {
     program := graph.program
     ordered := graph.ordered
+    exact := graph.exact
     parts := parts.toList
     nodes := { nodes := graph.nodes, paths }
     restore
@@ -344,6 +357,10 @@ private def standaloneOutput (entry : GraphModule) (input work : System.FilePath
     program
     ordered := state.ordered.map fun witness =>
       ⟨state.baseline, [], state.baseline, state.program, rfl, rfl, witness.down⟩
+    exact := match h : state.strength with
+      | .runs => some ⟨state.promises, state.baseline, [], state.baseline, state.program, rfl, rfl,
+          (h ▸ state.holds : CoreJS.LinkedBehavior.Strength.Holds .runs (CoreJS.HostPromise.Worlds state.promises) state.baseline state.program)⟩
+      | .stops | .endings => none
     parts := [{
       programs
       source := entry.source
@@ -724,6 +741,7 @@ Exit codes: 0 when every operation is accepted and published, 1 when any
 input, operation, or output is refused. Refusals never publish a partial tree. -/
 def main (args : List String) : IO UInt32 := do
   let orderedReadback ← IO.mkRef false
+  let agreement ← IO.mkRef (none : Option String)
   let physicalSyntax ← IO.mkRef none
   let startupPlans ← IO.mkRef ([] : List Json)
   let moves ← IO.mkRef ([] : List Resolved.Move)
@@ -742,7 +760,7 @@ def main (args : List String) : IO UInt32 := do
   let guarantees : ReportSink :=
     { requireCallableSource := flagged.requireCallableSource
       frameMap := if flagged.frameMap then some frameMap else none
-      orderedReadback, physicalSyntax, startupPlans }
+      orderedReadback, agreement, physicalSyntax, startupPlans }
   let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
     let fields := if host.entries.isEmpty then fields else fields ++ [("hostPromises", hostPromisesJson host)]
@@ -774,6 +792,7 @@ def main (args : List String) : IO UInt32 := do
       (if cycleSteps.isEmpty then [] else [("cycleStepRefusals", .arr cycleSteps.toArray)])
   let finish (fields : List (String × Json)) : IO UInt32 := do
     let evidence := if ← orderedReadback.get then [("orderedLinkedReadback", .bool true)] else []
+    let evidence := evidence ++ (← agreement.get).toList.map fun kind => ("agreement", .str kind)
     let evidence := evidence ++ (← frameMap.get).toList.map fun result => ("frameMap", result)
     IO.println (verdict "accepted" (← report (fields ++ evidence))).compress
     return 0

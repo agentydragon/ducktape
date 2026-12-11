@@ -101,15 +101,22 @@ obligations below remain for the checker behind it.
 ### Red after the single-mode switch
 
 Local `node --test` of the 68 Operations test files against a Lake build of
-the CLI: about 155 cases that passed before now fail. Burn these down; do not
-quarantine them.
+the CLI: about 110 cases that passed before the switch now fail. Burn these
+down; do not quarantine them.
 
-| Cases | Cause                                                                                             | Resolution                                                      |
-| ----: | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-|   125 | Layout needs a reordering, so it has no ordered link                                              | Milestone 5; delete the cases that only earned `up-to-stop`     |
-|     6 | A unit with `import()` or `import.meta` moves                                                     | Milestone 4                                                     |
-|   ~20 | Asserts a removed verdict field (`mode`, `guarantee`, `reference`, `certificateStartup`) or other | Fix or delete case by case, mostly `certified_startup_test.mjs` |
-|     4 | Other refusals (`tagged_templates`, `static_graph`, `template_provider_first`)                    | Diagnose                                                        |
+| Cases | Cause                                                                                      | Resolution                                                |
+| ----: | ------------------------------------------------------------------------------------------ | --------------------------------------------------------- |
+|    86 | An exchange proved only `up-to-stop`, mostly a pure initializer moved ahead of a host call | Milestone 3b, then readmit; owner decides the cases' fate |
+|     7 | A unit with `import()` or `import.meta` moves                                              | Milestone 4                                               |
+|   ~12 | `certified_startup_test.mjs` cases for the removed startup gate                            | Delete with the gate; keep its exchange cases             |
+|     4 | `physical module roster differs` with tagged templates; `ambiguous original module path`   | Diagnose: readback does not see the template provider     |
+|    ~3 | Asserts a removed verdict field (`capture_group`, `opaque_var_blocks`, `reporter_parser`)  | Fix                                                       |
+
+The 86 are a wanted capability with too weak a proof. `prologue(); const x =
+Math.PI` against `const x = Math.PI; prologue()` stops at the host call in
+both orders with different states, so it never earns equal runs. The honest
+proof treats the host call as a request with an arbitrary reply and a
+continuation that cannot reach `x`.
 
 Before the switch, 214 of the 316 accepted CLI runs in these tests exited 0
 after the reference run stopped, threw or timed out.
@@ -119,9 +126,10 @@ Not yet converted: the Excalidraw integration scripts
 [`operations_resolved.mjs`](../integration/excalidraw/operations_resolved.mjs),
 `editor_init_runner_certificate_test.mjs`) still pass `--deployment`, and
 `//devinfra/js/debundle/excalidraw:operations_split` is expected to be
-refused until milestones 4 and 5. Dead after the switch and due for removal:
-the stand-in path in `discover` (always called with `false`), `Strength`
-labels, `ScheduleReport`, and `Reference.lean` once `GraphTrace` stops using it.
+refused until milestones 3b and 4. Dead after the switch and due for removal:
+the stand-in path in `discover` (always called with `false`), the `stops` and
+`endings` strengths once nothing consumes them, `ScheduleReport`, and
+`Reference.lean` once `GraphTrace` stops using it.
 
 ### Milestones toward the replay-free Excalidraw certificate
 
@@ -150,8 +158,9 @@ named obligation is a real behavior change.
        (`ImportPolicy.unmoved`). The ordinary gate authenticates a rebased
        relative literal (`resolvedTargets`). Excalidraw needs 66 such edits in
        eight units. Choose the loader premise that admits them.
-5. [ ] **Exchanges.** The gate requires an ordered link. Admit an exchange
-       whose proof holds without an `unknown` on either side.
+5. [ ] **Exchanges across a host call.** An exchange with an all-outcomes
+       proof publishes (`agreement: "equal-runs"`). The rest need 3b: prove
+       the exchange against an arbitrary handler under a frame condition.
 6. [ ] **Excalidraw.** Main chunk, then editor, then lazy modules and the
        worker. Then item 4 of the obligations above.
 
