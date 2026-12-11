@@ -581,15 +581,15 @@ theorem reachFrame_reflectedGetWith {r R cells A} (away : Away r R A) (call : Ca
           | cons explicit _ => exact safe explicit (by simp)
       change ReachFrame G r R cells A (SafeVal A)
         (do
-          let key ← toKey (rest.headD .undef)
+          let key ← toKey (rest[0]?.getD .undef)
           let receiver := rest[1]?.getD (.obj a)
           getFromWith (fun run => run) call a receiver key)
-      exact (reachFrame_toKey r R cells A (rest.headD .undef)).bind fun key _ =>
-        reachFrame_getFrom away call framed targetSafe receiver receiverSafe key
+      exact (reachFrame_toKey r R cells A (rest[0]?.getD .undef)).bind fun key _ =>
+        reachFrame_getFrom away call framed (safeVal_obj.1 targetSafe) receiver receiverSafe key
     | host name =>
       change ReachFrame G r R cells A (SafeVal A) (unknown s!"Reflect.get reaches opaque host object {name}")
       exact reachFrame_unknown r R cells A (SafeVal A) _
-    | error .. =>
+    | error _ _ =>
       change ReachFrame G r R cells A (SafeVal A) (unknown "Reflect.get reaches an engine error")
       exact reachFrame_unknown r R cells A (SafeVal A) _
     | _ =>

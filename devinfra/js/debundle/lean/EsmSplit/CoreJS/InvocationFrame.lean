@@ -268,7 +268,8 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
           ReachFrame G r R inner A (SafeVal A) (converse n code inner told : M W Val))
     (reflectGet :
       ∀ args, (∀ value ∈ args, SafeVal A value) →
-        ReachFrame G r R cells A (SafeVal A) (reflectedGetWith (fun run => run) (callFn n) args))
+        ReachFrame G r R cells A (SafeVal A)
+          (reflectedGetWith (W := W) (m := M W) (fun run => run) (callFn (W := W) n) args))
     (reflectSet :
       ∀ args, (∀ value ∈ args, SafeVal A value) →
         ReachFrame G r R cells A (SafeVal A)
