@@ -119,6 +119,48 @@ test("Window startup reads listener options and propagates getter exceptions", (
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("Window startup queues microtasks without running their callbacks", () => {
+  const source = `
+    const marker = 1;
+    const callback = () => { throw 1; };
+    if (queueMicrotask(callback) !== undefined) throw 2;
+    if (window.queueMicrotask(callback, "ignored") !== undefined) throw 3;
+    export { marker };
+  `;
+  const { status, verdict } = split({ version: 1, profile: "window" }, [], source);
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("Window queueMicrotask throws synchronously for missing and noncallable callbacks", () => {
+  const source = `
+    const marker = 1;
+    let rejected = 0;
+    try { queueMicrotask(); } catch { rejected += 1; }
+    try { window.queueMicrotask({}); } catch { rejected += 1; }
+    if (rejected !== 2) throw 1;
+    export { marker };
+  `;
+  const { status, verdict } = split({ version: 1, profile: "window" }, [], source);
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("Window queueMicrotask stops when callback callability is unmodeled", () => {
+  const source = `
+    const marker = 1;
+    queueMicrotask(top);
+    export { marker };
+  `;
+  const { status, verdict, out } = split({ version: 1, profile: "window", features: { topLevel: false } }, [], source);
+  assert.equal(status, 1);
+  assert.equal(verdict.reference.end, "stopped");
+  assert.match(verdict.reference.reason, /top window/);
+  assert.equal(existsSync(out), false);
+});
+
 test("an explicitly absent feature yields false, while an omitted feature leaves startup unknown", () => {
   const { status, verdict, out } = split({ ...first, features: { workerType: "undefined" } });
   assert.equal(status, 1);
