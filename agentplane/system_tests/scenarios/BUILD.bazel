@@ -561,6 +561,7 @@ py_library(
         "//agentplane/testing:scripted_model",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//grpcio",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@pypi//pytest",
     ],
 )
