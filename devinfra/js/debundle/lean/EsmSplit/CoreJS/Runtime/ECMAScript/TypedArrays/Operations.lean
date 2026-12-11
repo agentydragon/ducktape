@@ -186,7 +186,7 @@ namespace CoreJS
 variable {W : World}
 
 def integerViewBrand : Val → M W (Option IntegerView)
-  | .obj a => (·.integerView) <$> getObj a
+  | .obj a => (·.integerView) <$> getNonProxyObj a
   | .host name => unknown s!"cannot determine the typed array brand of {name}"
   | _ => pure none
 

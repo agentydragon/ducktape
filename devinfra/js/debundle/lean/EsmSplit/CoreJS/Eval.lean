@@ -61,7 +61,7 @@ def putRef (call : Call W) (env : Env) : Ref → Val → M W Unit
   | .frozen _, _ => throwErr .type "assignment to constant variable"
   | .prop base key, v => setProp call base key v
   | .superProp home parent receiver key, v => do
-    if (← getObj home).proto != parent then
+    if (← getNonProxyObj home).proto != parent then
       unknown "the right-hand side changed the super base"
     else
       match parent with
@@ -327,7 +327,7 @@ def copyBindings (env : Env) (names : List Name) : M W Env := do
 def isConstructor (v : Val) : M W Bool := do
   match v with
   | .obj a =>
-    match (← getObj a).code with
+    match (← getNonProxyObj a).code with
     | some .derived | some (.derivedFields ..) | some (.derivedBody ..) =>
       pure true
     | some (.closure f _ _) =>
@@ -466,7 +466,7 @@ def initDerivedFields (runFields : Env → Addr → List (PropertyKey × Expr) �
 indices, length and the intrinsic array-values iterator. Only its iterator's next method is
 a mutable external lookup. Leave a changed descriptor to general iterator semantics. -/
 def forwardFreshArguments (args : List Val) : M W (List Val) := do
-  match (← getObj arrayIteratorProto).props.lookup (.str "next") with
+  match (← getNonProxyObj arrayIteratorProto).props.lookup (.str "next") with
   | some (.data (.host "ArrayIterator.prototype.next") ..) =>
     pure args
   | _ =>
@@ -489,7 +489,7 @@ def evalSuperArguments (evalArgs : List Expr → M W (List Val)) (env : Env) (re
 def getSuperProp (call : Call W) (home : Option Addr) (receiver key : Val) : M W Val := do
   let some home := home | unknown "super property requires a home object"
   let key ← toKey key
-  let obj ← getObj home
+  let obj ← getNonProxyObj home
   match obj.proto with
   | some parent =>
     getFrom call parent receiver key
@@ -607,7 +607,7 @@ def dispatchCallWithDeferred {m : Type → Type} [Monad m] (sync : {α : Type} �
   let callee ← sync (proxyCallTarget callee)
   match callee with
   | .obj a => do
-    match (← sync (getObj a)).code with
+    match (← sync (getNonProxyObj a)).code with
     | some .derived | some (.derivedFields ..) | some (.derivedBody ..) =>
       sync (throwErr .type "class constructor cannot be invoked without 'new'")
     | some (.closure f closed _) =>
@@ -890,7 +890,7 @@ def evalTarget : Nat → Env → Target → M W Ref
     -- and before the right-hand side. PutValue converts the key.
     let key ← evalExpr n env k
     let some home := env.home | unknown "super property requires a home object"
-    pure (.superProp home (← getObj home).proto env.this key)
+    pure (.superProp home (← getNonProxyObj home).proto env.this key)
 /-- The properties of an object literal, in order, on the new object at `a`. -/
 def evalProps : Nat → Env → Addr → List PropDef → M W Unit
   | 0, _, _, _ => outOfFuel
@@ -983,12 +983,12 @@ def constructTarget : Nat → Val → Val → List Val → M W Val
   | n + 1, newTarget, callee, args =>
     match callee with
     | .obj a => do
-      match (← getObj a).code with
+      match (← getNonProxyObj a).code with
       | some .derived =>
-        constructParent (constructTarget n newTarget) (← getObj a).proto args
+        constructParent (constructTarget n newTarget) (← getNonProxyObj a).proto args
       | some (.derivedFields closed fields) =>
         do
-          let receiver ← constructParent (constructTarget n newTarget) (← getObj a).proto args
+          let receiver ← constructParent (constructTarget n newTarget) (← getNonProxyObj a).proto args
           initDerivedFields (evalFields n) closed receiver fields
           pure receiver
       | some (.derivedBody before superArgs body closed fields) =>
@@ -999,10 +999,10 @@ def constructTarget : Nat → Val → Val → List Val → M W Val
           match ← execStmts n env before with
           | .normal =>
             do
-              let parent := (← getObj a).proto
+              let parent := (← getNonProxyObj a).proto
               let argv ← evalSuperArguments (evalArgs n env) env args superArgs
               -- ECMA-262 selects the superclass before evaluating arguments. V8 can select it after.
-              if (← getObj a).proto != parent then
+              if (← getNonProxyObj a).proto != parent then
                 unknown "superclass changed while evaluating super arguments"
               else
                 do
@@ -1314,7 +1314,7 @@ def resolveGlobal (env : Env) (global : GlobalEnv) (name : Name) : M W GlobalRef
   | some a =>
     pure (.declarative a)
   | none =>
-    let _ ← getObj global.object
+    let _ ← getNonProxyObj global.object
     if (← lookupProp global.object (.str name)).isSome then
       pure (.object global.object)
     else
@@ -1357,7 +1357,7 @@ def deleteGlobal (name : Name) : GlobalReference → M W Bool
   | .unresolvable => pure true
   | .declarative _ => pure false
   | .object a => do
-    match (← getObj a).props.lookup (.str name) with
+    match (← getNonProxyObj a).props.lookup (.str name) with
     | none =>
       pure true
     | some p =>

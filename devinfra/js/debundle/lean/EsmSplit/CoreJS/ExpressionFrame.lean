@@ -100,7 +100,7 @@ theorem reachFrame_putRef {r R cells A} (away : Away r R A) (call : Call W)
   | frozen _ => exact reachFrame_typeError "assignment to constant variable"
   | prop o k => exact reachFrame_setProp away call framed.setter o k v hr.1 hv
   | superProp home parent receiver k =>
-    apply (reachFrame_getObj away hr.1).bind
+    apply (reachFrame_getNonProxyObj away hr.1).bind
     intro obj _
     split
     · exact reachFrame_unknown r R cells A _ _
@@ -161,7 +161,7 @@ theorem evalTarget_reachFrame_step {r R cells A n} (away : Away r R A) {env : En
     intro key hk
     split
     · rename_i home found
-      apply (reachFrame_getObj away (safe.home found)).bind
+      apply (reachFrame_getNonProxyObj away (safe.home found)).bind
       intro obj safeObj
       exact
         reachFrame_pure r R cells A (Ref.superProp home obj.proto env.this key)
@@ -185,7 +185,7 @@ private theorem reachFrame_getSuperProp {r R cells A} (away : Away r R A) (call 
   · rename_i home found
     apply (reachFrame_toKey r R cells A key).bind
     intro k _
-    apply (reachFrame_getObj away (safe.home found)).bind
+    apply (reachFrame_getNonProxyObj away (safe.home found)).bind
     intro obj safeObj
     cases hparent : obj.proto with
     | some parent =>

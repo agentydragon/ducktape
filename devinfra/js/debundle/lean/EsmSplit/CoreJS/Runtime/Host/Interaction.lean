@@ -184,7 +184,7 @@ def writeHostHandle (owner key : String) (handle : Nat) (callable : Bool) : M W 
 def setHostProperty (owner key : String) (value : Val) : M W Unit := do
   match value with
   | .obj addr =>
-    let callable := (← getObj addr).code.isSome
+    let callable := (← getNonProxyObj addr).code.isSome
     match ← toW (.obj addr) with
     | .handle handle => discard (writeHostHandle owner key handle callable)
     | _ => unknown "a modeled object crosses the host property boundary without a handle"

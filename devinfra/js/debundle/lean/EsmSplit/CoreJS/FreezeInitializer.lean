@@ -8,9 +8,9 @@ theorem frozen_object {s t : State w} {a : Addr} {o : Obj} (before : s.objAt a =
     (ran : objectFreeze (.obj a) s = .ok result t) :
     result = .obj a ∧ t.objAt a = some o.freeze := by
   cases ordinary : o.proxy with
-  | some p => simp [objectFreeze, M.bind_apply, getObj, before, ordinary, unknown] at ran
+  | some p => simp [objectFreeze, M.bind_apply, getNonProxyObj, before, ordinary, unknown] at ran
   | none =>
-    simp only [objectFreeze, M.bind_apply, getObj, before, ordinary, Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at ran
+    simp only [objectFreeze, M.bind_apply, getNonProxyObj, before, ordinary, Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at ran
     split at ran
     · cases ran
     obtain ⟨u, _, wrote, returned⟩ := bind_ok ran
@@ -25,9 +25,9 @@ private theorem defineOwn_keepsBrand {s t : State w} {a : Addr} {o : Obj}
     (found : s.objAt a = some o) (ran : defineOwn a key desc s = .ok () t) :
     ∃ next, t.objAt a = some next ∧ next.integerView = o.integerView ∧ next.proxy = o.proxy := by
   cases ordinary : o.proxy with
-  | some p => simp [defineOwn, M.bind_apply, getObj, found, ordinary, unknown] at ran
+  | some p => simp [defineOwn, M.bind_apply, getNonProxyObj, found, ordinary, unknown] at ran
   | none =>
-    simp only [defineOwn, M.bind_apply, getObj, found, ordinary, Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at ran
+    simp only [defineOwn, M.bind_apply, getNonProxyObj, found, ordinary, Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at ran
     split at ran
     · cases ran
     split at ran
@@ -153,8 +153,8 @@ private theorem checked {ps : List PropDef} {promises : List HostPromise}
       refine ((allocOnly_local r (fun _ => False) (n + 1)).1 env _ allocates (by simp [Within, reads])).bind ?_
       rintro v ⟨s, t, hr, evaluated⟩
       obtain ⟨a, o, rfl, owned, _, found, ordinary, noProxy⟩ := literal_address allocates evaluated
-      have stable : Local r (fun _ => False) (getObj a : M w Obj) :=
-        local_getObj (owned.trans hr)
+      have stable : Local r (fun _ => False) (getNonProxyObj a : M w Obj) :=
+        local_getNonProxyObj (owned.trans hr)
       unfold objectFreeze
       apply stable.bind
       rintro current ⟨start, finish, _, inspected⟩
@@ -176,7 +176,7 @@ private theorem checked {ps : List PropDef} {promises : List HostPromise}
     have kept := modifyObj_keeps a (Obj.withWrite Obj.freeze) keep fresh
     rw [wrote] at kept
     refine ⟨.obj a, final, ?_, hs, kept⟩
-    simp only [M.bind_apply, evaluated, objectFreeze, getObj, found, ordinary, noProxy, Option.isSome_none, Option.any_none, Bool.false_eq_true, ↓reduceIte, writeObj_of_region nonzero, wrote]
+    simp only [M.bind_apply, evaluated, objectFreeze, getNonProxyObj, found, ordinary, noProxy, Option.isSome_none, Option.any_none, Bool.false_eq_true, ↓reduceIte, writeObj_of_region nonzero, wrote]
     rfl
 
 /-- The ambient method and its receiver are read at the actual call. The

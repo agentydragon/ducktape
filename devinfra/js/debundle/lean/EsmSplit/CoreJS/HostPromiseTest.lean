@@ -179,7 +179,7 @@ private def checkFunctionMetadata : IO Unit := do
   let compare : M realm Bool := do
     let value ← evalExpr 100 env objectMethod
     let method ← evalExpr 100 env (.get functionPrototype (.str "toString"))
-    let fn ← getObj (← requireObj "Function.prototype.toString" method)
+    let fn ← getNonProxyObj (← requireObj "Function.prototype.toString" method)
     let same := value == method
     match fn.props.lookup (.str "name"), fn.props.lookup (.str "length") with
     | some (.data (.str name) false false true), some (.data (.num length) false false true) =>

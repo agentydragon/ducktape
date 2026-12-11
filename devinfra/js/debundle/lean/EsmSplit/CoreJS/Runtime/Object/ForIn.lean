@@ -26,7 +26,7 @@ def startForInWatch (watch : Bool) (addr : Addr) (o : Obj) : M W Unit :=
 def forInLevels (watch : Bool) : Nat → Addr → M W (List ForInLevel)
   | 0, _ => unknown "for-in prototype chain exceeds the supported depth"
   | n + 1, a => do
-    let obj ← getObj a
+    let obj ← getNonProxyObj a
     if !ordinaryForIn obj then
       unknown "for-in requires an ordinary object and prototype chain"
     else
@@ -78,7 +78,7 @@ prototype (ECMA-262, EnumerateObjectProperties). A loop body can run arbitrary c
 stops after any such change, including a change the body subsequently reverses. -/
 def checkForInKeys (base table : Val) : M W Val := do
   let table ← requireObj "for-in key table" table
-  let saved := (← getObj table).forInSnapshot
+  let saved := (← getNonProxyObj table).forInSnapshot
   let levels ← forInBaseLevels false base
   if saved == levels.map (·.revision) then pure .undef
   else unknown "for-in enumeration changed before the next key"

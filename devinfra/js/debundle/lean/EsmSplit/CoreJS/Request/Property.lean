@@ -271,12 +271,6 @@ private theorem proxyLookup_same {cells A} {s t : State W} (hs : Access cells A 
     simp [proxyLookupStep, propertyAt, host]
   rw [← tests, findOnPrototype_same hs ht same _ ha]
 
-private theorem ProxySlots.safe {s : State W} {a : Addr} {o : Obj} {p : ProxySlots}
-    (hs : Access cells A s) (ha : A (.obj a)) (found : s.objAt a = some o) (slot : o.proxy = some p) :
-    A (.obj p.target) ∧ A (.obj p.handler) := by
-  constructor <;>
-    exact hs.closed _ _ ha (.obj found (by simp [Obj.nodes, slot, ProxySlots.nodes]))
-
 private theorem PrototypePath.proxySafe {s : State W} (hs : Access cells A s)
     {a key p path} (hp : PrototypePath s (proxyLookupStep s key) (some p) a path)
     (ha : A (.obj a)) : A (.obj p.target) ∧ A (.obj p.handler) := by
@@ -318,30 +312,6 @@ theorem reachFrame_proxyLookup {r R cells A} (away : Away r R A) {a : Addr} (ha 
       subst value
       obtain ⟨_, path, _⟩ := findOnPrototype_path found
       exact path.proxySafe hs ha
-
-theorem reachFrame_proxyOf {r R cells A} (away : Away r R A) (v : Val) (safe : SafeVal A v) :
-    ReachFrame G r R cells A
-      (fun result => ∀ p : ProxySlots, result = some p → A (.obj p.target) ∧ A (.obj p.handler))
-      (inspectProxy v : M W (Option ProxySlots)) := by
-  unfold inspectProxy
-  cases v
-  case obj a =>
-    have ha := safeVal_obj.1 safe
-    constructor
-    · intro s H C _ _
-      change Res.ok ((s.put r H C).proxyOf (.obj a)) (s.put r H C) =
-        Res.ok (s.proxyOf (.obj a)) (s.put r H C)
-      have excluded : a.region ≠ r := away.region _ ha
-      simp [State.proxyOf, State.objAt_put, excluded]
-    · intro s _ _
-      exact Preserves.refl r R s
-    · intro s hs _
-      refine ⟨fun p hp => ?_, hs⟩
-      unfold State.proxyOf at hp
-      cases found : s.objAt a with
-      | none => simp [found] at hp
-      | some o => exact ProxySlots.safe hs ha found (by simpa [found] using hp)
-  all_goals exact reachFrame_pure r R cells A none (by simp)
 
 /-- Prototype lookup stays within the capability envelope, including when a
 replacement changes the total heap size used as the walk's budget. -/
@@ -423,7 +393,7 @@ theorem reachFrame_checkArrayIteratorNext {r R cells A} (away : Away r R A)
     (root : A (.obj arrayIteratorProto)) :
     ReachFrame G r R cells A (fun _ => True) (checkArrayIteratorNext : M W Unit) := by
   unfold checkArrayIteratorNext
-  refine (reachFrame_getObj away root).bind fun obj _ => ?_
+  refine (reachFrame_getNonProxyObj away root).bind fun obj _ => ?_
   split <;>
     first
     | exact reachFrame_pure r R cells A () trivial
@@ -443,7 +413,7 @@ theorem reachFrame_readDenseArrayWith_result {r R cells A α} (away : Away r R A
     split
     · apply (reachFrame_checkArrayIteratorNext away root).bind
       intro _ _
-      apply (reachFrame_getObj away ha).bind
+      apply (reachFrame_getNonProxyObj away ha).bind
       intro obj ownSafe
       apply (reachFrame_lift (P := fun _ => True) _ (fun _ _ => trivial)).bind
       intro indices _
@@ -519,7 +489,7 @@ private theorem reachFrame_proxyCheckGet {r R cells A} (away : Away r R A)
     (safe : SafeVal A result) :
     ReachFrame G r R cells A (SafeVal A) (proxyCheckGet target key result : M W Val) := by
   unfold proxyCheckGet
-  apply (reachFrame_getObj away ht).bind
+  apply (reachFrame_getNonProxyObj away ht).bind
   intro o _
   split
   · exact reachFrame_unknown r R cells A _ _
@@ -590,7 +560,7 @@ private theorem reachFrame_inheritedFunctionMethodIntact {r R cells A} (away : A
     (root : A (.obj functionProto)) (key name : String) :
     ReachFrame G r R cells A (fun _ => True) (inheritedFunctionMethodIntact key name : M W Bool) := by
   unfold inheritedFunctionMethodIntact
-  exact (reachFrame_getObj away root).bind fun _ _ => reachFrame_pure r R cells A _ trivial
+  exact (reachFrame_getNonProxyObj away root).bind fun _ _ => reachFrame_pure r R cells A _ trivial
 
 private theorem reachFrame_readInheritedHostMethod {r R cells A} (away : Away r R A)
     (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) (owner key : String) :
@@ -623,7 +593,7 @@ private theorem reachFrame_readObjectToString {r R cells A} (away : Away r R A)
   apply (reachFrame_readObservedRef intrinsic _).bind
   intro value safe
   split
-  · apply (reachFrame_getObj away (intrinsic _)).bind
+  · apply (reachFrame_getNonProxyObj away (intrinsic _)).bind
     intro _ _
     dsimp only
     split
@@ -754,7 +724,7 @@ theorem reachFrame_deleteProp {r R cells A} (away : Away r R A) (base key : Val)
     have ha := safeVal_obj.1 hb
     apply (reachFrame_toKey r R cells A key).bind
     intro k _
-    apply (reachFrame_getObj away ha).bind
+    apply (reachFrame_getNonProxyObj away ha).bind
     intro o _
     have ok : ReachFrame G r R cells A (SafeVal A) (pure (Val.bool true) : M W Val) :=
       reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
@@ -900,7 +870,7 @@ theorem reachFrame_defineOwn {r R cells A} (away : Away r R A) {a : Addr} (ha : 
     (key : PropertyKey) (d : Desc) (safe : SafeDesc A d) :
     ReachFrame G r R cells A (fun _ => True) (defineOwn a key d : M W Unit) := by
   unfold defineOwn
-  apply (reachFrame_getObj away ha).bind
+  apply (reachFrame_getNonProxyObj away ha).bind
   intro current currentSafe
   split
   · exact reachFrame_throwErr r R cells A _ _ _
@@ -932,7 +902,7 @@ theorem reachFrame_setOnReceiver {r R cells A} (away : Away r R A) (receiver : V
     try exact reachFrame_unknown r R cells A _ _
   case obj target =>
     have ht := safeVal_obj.1 safeReceiver
-    apply (reachFrame_getObj away ht).bind
+    apply (reachFrame_getNonProxyObj away ht).bind
     intro o _
     split
     all_goals
@@ -947,7 +917,7 @@ private theorem reachFrame_arraySortKey {r R cells A} (away : Away r R A) (snaps
   split
   · rename_i address writable enumerable configurable found
     have access : A (.obj address) := safe _ (ownProperty_nodes found (by simp [Property.nodes, Val.nodes]))
-    apply (reachFrame_getObj away access).bind
+    apply (reachFrame_getNonProxyObj away access).bind
     intro item _
     split
     · exact reachFrame_unknown r R cells A _ _
@@ -977,13 +947,13 @@ theorem reachFrame_replayArraySort {r R cells A} (away : Away r R A) (property :
   case obj target =>
     cases comparator <;> simp only <;> try exact reachFrame_unknown r R cells A _ _
     case obj address =>
-      apply (reachFrame_getObj away (safeVal_obj.1 comparatorSafe)).bind
+      apply (reachFrame_getNonProxyObj away (safeVal_obj.1 comparatorSafe)).bind
       intro fn _
       apply (reachFrame_lift (P := fun _ => True) (sortComparatorKey fn) (fun _ _ => trivial)).bind
       intro key _
       split
       · exact reachFrame_unknown r R cells A _ _
-      · apply (reachFrame_getObj away (safeVal_obj.1 receiverSafe)).bind
+      · apply (reachFrame_getNonProxyObj away (safeVal_obj.1 receiverSafe)).bind
         intro snapshot guarded
         apply (reachFrame_lift (P := fun _ => True) _ (fun _ _ => trivial)).bind
         intro indices _
@@ -1003,11 +973,11 @@ theorem reachFrame_sortDistinctStringRecords {r R cells A} (away : Away r R A)
   case obj target =>
     cases comparator <;> simp only <;> try exact reachFrame_unknown r R cells A _ _
     case obj address =>
-      apply (reachFrame_getObj away (safeVal_obj.1 comparatorSafe)).bind
+      apply (reachFrame_getNonProxyObj away (safeVal_obj.1 comparatorSafe)).bind
       intro fn _
       apply (reachFrame_lift (P := fun _ => True) (sortComparatorKey fn) (fun _ _ => trivial)).bind
       intro key _
-      apply (reachFrame_getObj away (safeVal_obj.1 receiverSafe)).bind
+      apply (reachFrame_getNonProxyObj away (safeVal_obj.1 receiverSafe)).bind
       intro snapshot guarded
       apply (reachFrame_lift (P := fun _ => True) _ (fun _ _ => trivial)).bind
       intro indices _
@@ -1027,7 +997,7 @@ private theorem reachFrame_arrayNumericSortKey {r R cells A} (away : Away r R A)
   split
   · rename_i address _ _ _ found
     have ha : A (.obj address) := nodes _ (ownProperty_nodes found (by simp [Property.nodes, Val.nodes]))
-    apply (reachFrame_getObj away ha).bind
+    apply (reachFrame_getNonProxyObj away ha).bind
     intro entry _
     split
     · exact reachFrame_unknown r R cells A _ _
@@ -1045,11 +1015,11 @@ theorem reachFrame_sortNumericTuples {r R cells A} (away : Away r R A)
   case obj target =>
     cases comparator <;> simp only <;> try exact reachFrame_unknown r R cells A _ _
     case obj address =>
-      apply (reachFrame_getObj away (safeVal_obj.1 comparatorSafe)).bind
+      apply (reachFrame_getNonProxyObj away (safeVal_obj.1 comparatorSafe)).bind
       intro obj _
       apply (reachFrame_lift (P := fun _ => True) (numericTupleComparator obj) (fun _ _ => trivial)).bind
       intro key _
-      apply (reachFrame_getObj away (safeVal_obj.1 receiverSafe)).bind
+      apply (reachFrame_getNonProxyObj away (safeVal_obj.1 receiverSafe)).bind
       intro snapshot guarded
       apply (reachFrame_lift (P := fun _ => True) _ (fun _ _ => trivial)).bind
       intro indices _
@@ -1101,7 +1071,7 @@ private theorem reachFrame_setHostProperty {r R cells A} (away : Away r R A)
     | exact (reachFrame_writeHostProperty r R cells A owner key _).bind fun _ _ =>
         reachFrame_pure r R cells A (P := fun _ => True) () trivial
   case obj addr =>
-    apply (reachFrame_getObj away (safeVal_obj.1 safe)).bind
+    apply (reachFrame_getNonProxyObj away (safeVal_obj.1 safe)).bind
     intro object _
     apply (reachFrame_toW r R cells A (.obj addr) safe).bind
     intro value _
@@ -1125,7 +1095,7 @@ theorem reachFrame_setProp {r R cells A} (away : Away r R A) (call : Call W)
   case obj a =>
     apply (reachFrame_toKey r R cells A key).bind
     intro k _
-    apply (reachFrame_getObj away (safeVal_obj.1 safeBase)).bind
+    apply (reachFrame_getNonProxyObj away (safeVal_obj.1 safeBase)).bind
     intro o _
     split
     · rename_i view index _ _
@@ -1327,7 +1297,7 @@ private theorem reachFrame_definePropertiesOwnProperty {r R cells A} (away : Awa
   | obj address =>
     simp only [definePropertiesOwnProperty]
     unfold readOwnProperty
-    apply (reachFrame_getObj away (safeVal_obj.1 safe)).bind
+    apply (reachFrame_getNonProxyObj away (safeVal_obj.1 safe)).bind
     intro object objectSafe
     constructor
     · intros; rfl
@@ -1508,13 +1478,13 @@ private theorem reachFrame_walkPrototype {r R cells A} (away : Away r R A) (targ
 theorem reachFrame_chainContains {r R cells A} (away : Away r R A) {target : Addr}
     (ht : A (.obj target)) (parent : Option Addr) (hp : ∀ a ∈ parent, A (.obj a)) :
     ReachFrame G r R cells A (fun _ => True) (chainContains target parent : M W Bool) :=
-  (reachFrame_getObj away ht).bind fun _ _ => reachFrame_walkPrototype away target parent hp
+  (reachFrame_getNonProxyObj away ht).bind fun _ _ => reachFrame_walkPrototype away target parent hp
 
 private theorem reachFrame_setPrototype {r R cells A} (away : Away r R A) {target : Addr}
     (safeTarget : A (.obj target)) (parent : Option Addr) (safeParent : ∀ a ∈ parent, A (.obj a)) :
     ReachFrame G r R cells A (SafeVal A) (setModeledPrototype target parent : M W Val) := by
   unfold setModeledPrototype
-  apply (reachFrame_getObj away safeTarget).bind
+  apply (reachFrame_getNonProxyObj away safeTarget).bind
   intro o _
   have keep : ReachFrame G r R cells A (SafeVal A) (pure (.obj target) : M W Val) :=
     reachFrame_pure r R cells A (Val.obj target) (safeVal_obj.2 safeTarget)
@@ -1549,7 +1519,7 @@ theorem reachFrame_prim_getPrototypeOf {r R cells A} (away : Away r R A) (call :
       | exact reachFrame_throwErr r R cells A _ _ _
       | exact reachFrame_unknown r R cells A _ _
   case obj a =>
-    apply (reachFrame_getObj away (safeVal_obj.1 arg)).bind
+    apply (reachFrame_getNonProxyObj away (safeVal_obj.1 arg)).bind
     intro o ho
     cases h : o.proto with
     | none => exact reachFrame_pure r R cells A Val.null (fun _ hn => by cases hn)
@@ -1606,7 +1576,7 @@ theorem reachFrame_readOwnProperty {r R cells A} (away : Away r R A)
     ReachFrame G r R cells A (fun result : Option Property =>
       ∀ p, result = some p → ∀ n ∈ p.nodes, A n) (readOwnProperty addr k : M W (Option Property)) := by
   unfold readOwnProperty
-  apply (reachFrame_getObj away ha).bind
+  apply (reachFrame_getNonProxyObj away ha).bind
   intro o safeObj
   constructor
   · intros; rfl

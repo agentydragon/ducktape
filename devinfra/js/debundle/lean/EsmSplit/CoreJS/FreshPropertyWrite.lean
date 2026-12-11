@@ -56,7 +56,7 @@ theorem setFrom_nullProto {w : World} {s : State w} {a : Addr} {o : Obj} (call :
     | zero => simp [lookupProp, proxyLookup, hostConstructorLookup, hostConstructorLookupStep, count, findOnPrototype, findProp]
     | succ n => simp [lookupProp, proxyLookup, hostConstructorLookup, hostConstructorLookupStep, count, findOnPrototype, proxyLookupStep,
         findProp, atReceiver, propertyAt, absent, noView, noProxy, proto]
-  simp only [setFrom, M.bind_apply, lookup, setOnReceiver, getObj, atReceiver, noProxy, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, absent,
+  simp only [setFrom, M.bind_apply, lookup, setOnReceiver, getNonProxyObj, atReceiver, noProxy, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, absent,
     defineOwn, extensible, ordinary, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
     ownIndexWrite, noView, Option.isSome_none, Bool.false_and, Option.isNone_some, Option.getD_some]
   rfl
@@ -85,7 +85,7 @@ private theorem eval_write (env : Env) (n : Nat) {text : JSString} {key : String
     (writeObj a (insertField (.str key) (.str value)) >>= fun _ => pure (Val.str value)) s2
   have step : setProp (callFn (n + 4)) (.obj a) (.str text) (.str value) s2 =
       writeObj a (insertField (.str key) (.str value)) s2 := by
-    simp only [setProp, M.bind_apply, toKey_literal decodes, getObj, receiver]
+    simp only [setProp, M.bind_apply, toKey_literal decodes, getNonProxyObj, receiver]
     exact setFrom_nullProto _ _ _ receiver rfl rfl rfl rfl rfl rfl
   simp only [M.bind_apply, step]
 

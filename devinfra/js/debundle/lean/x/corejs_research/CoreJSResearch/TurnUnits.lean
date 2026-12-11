@@ -59,7 +59,7 @@ def bindClosure (id : Nat) (lowered : DeferredAwait) (addr : Addr) : M W (Name �
   unless addr.region == id + 1 do
     unknown "model: async closure allocated outside its original region"
   let some (.closure actual closed _) :=
-    (← getObj addr).code | unknown "model: expected an async closure"
+    (← getNonProxyObj addr).code | unknown "model: expected an async closure"
   unless sameDeferred actual lowered.deferred do
     unknown "model: the linked closure differs from the lowered await"
   return (lowered.parts.scope.name, ⟨addr, closed, lowered⟩)

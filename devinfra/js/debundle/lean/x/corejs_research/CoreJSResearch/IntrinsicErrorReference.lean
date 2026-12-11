@@ -72,7 +72,7 @@ justify that it implements the host operation, including effects and abrupt outc
 def constructZero (call : Call W) (finish : Addr → M W Unit) (callee newTarget : Val)
     (args : List Val) : M W (Receipt W) :=
   if callee = .obj errorConstructor ∧ newTarget = .obj errorConstructor ∧ args = [] then do
-    let ctor ← getObj errorConstructor
+    let ctor ← getNonProxyObj errorConstructor
     match ctor.code with
     | some (.host CoreJS.Error.identity) =>
       let p ← getProp call newTarget (.str "prototype")

@@ -168,7 +168,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   | .templateIterable =>
     let v := arg 0
     let .obj a := v | unknown "Array.from source needs a modeled iterable"
-    let o ← getObj a
+    let o ← getNonProxyObj a
     if !(o.array && o.frozen) then
       unknown "Array.from source is not a template array"
     else
@@ -191,13 +191,13 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   | .allocatePromise => .obj <$> alloc (Promise.pendingObject promiseProto)
   | .isPromise => do
     match arg 0 with
-    | .obj promise => pure (.bool (← getObj promise).promise.isSome)
+    | .obj promise => pure (.bool (← getNonProxyObj promise).promise.isSome)
     | .host _ => unknown "Promise brand of opaque host value"
     | _ => pure (.bool false)
   | .settlePromise reject => do
     let .obj promise := arg 0 | unknown "settlement requires a modeled Promise"
     let value := arg 1
-    let obj ← getObj promise
+    let obj ← getNonProxyObj promise
     match obj.promise with
     | some .pending =>
       if reject then
@@ -245,7 +245,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     | .obj a =>
       do
         pure
-            (match (← getObj a).proto with
+            (match (← getNonProxyObj a).proto with
             | some p => prototypeValue p
             | none => .null)
     | _ =>

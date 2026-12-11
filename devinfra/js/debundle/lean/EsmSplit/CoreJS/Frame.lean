@@ -160,9 +160,9 @@ theorem inert_bind {α β : Type} {m : M W α} {f : α → M W β} (hm : Inert m
   | fuel => trivial
   | violated _ => trivial
 
-theorem inert_getObj (a : Addr) : Inert (getObj a : M W Obj) := by
+theorem inert_getNonProxyObj (a : Addr) : Inert (getNonProxyObj a : M W Obj) := by
   intro s
-  unfold getObj
+  unfold getNonProxyObj
   cases s.objAt a with
   | none => rfl
   | some o => cases h : o.proxy <;> simp [h, unknown]
@@ -414,7 +414,7 @@ theorem makeClassMethod_keeps (env : Env) (home : Addr) (key : PropertyKey) (aff
 theorem defineOwn_keeps (a : Addr) (k : PropertyKey) (d : Desc) {base s : State W}
     (hb : Extends base s) (ha : base.objAt a = none) : (defineOwn a k d s).Keeps base := by
   unfold defineOwn
-  refine keeps_bind ((inert_getObj a).keeps hb) fun o s1 _ hb1 => ?_
+  refine keeps_bind ((inert_getNonProxyObj a).keeps hb) fun o s1 _ hb1 => ?_
   split
   · exact (inert_throwErr _ _).keeps hb1
   split

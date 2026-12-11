@@ -33,7 +33,7 @@ private theorem callArrowAt {w : World} {s : State w} {a : Addr} {o : Obj} (atOb
     {display : DisplayName} {closed : Env} {body : Expr} {fields}
     (code : o.code = some (.closure (returnArrow display body) closed fields)) (n : Nat) :
     callFn (n + 3) (.obj a) .undef [] s = evalExpr n closed body s := by
-  have get : getObj a s = .ok o s := by simp [getObj, atObj, ordinary]
+  have get : getNonProxyObj a s = .ok o s := by simp [getNonProxyObj, atObj, ordinary]
   simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, pure, M.bind_apply, atObj,
     Option.bind_some, ordinary, get, code, returnArrow]
   exact congrFun (arrowRun display closed body n) s

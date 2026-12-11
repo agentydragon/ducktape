@@ -621,10 +621,10 @@ private theorem replay_newCell {source target : World} (binding : Binding) :
   | none => simp [h, transportResult, replaceWorld]
   | some cells => simp [h, transportResult, replaceWorld]
 
-private theorem replay_getObj {source target : World} (addr : Addr) :
-    ReplayEquivalent (getObj addr : M source Obj) (getObj addr : M target Obj) := by
+private theorem replay_getNonProxyObj {source target : World} (addr : Addr) :
+    ReplayEquivalent (getNonProxyObj addr : M source Obj) (getNonProxyObj addr : M target Obj) := by
   intro display s
-  unfold getObj
+  unfold getNonProxyObj
   have sameObj : (replaceWorld target display s).objAt addr = s.objAt addr := rfl
   rw [sameObj]
   cases s.objAt addr with
@@ -816,7 +816,7 @@ private theorem replay_defineOwn {source target : World} (addr : Addr) (ha : add
     ReplayEquivalent (defineOwn addr key desc : M source Unit)
       (defineOwn addr key desc : M target Unit) := by
   unfold defineOwn
-  apply replay_bind (replay_getObj addr)
+  apply replay_bind (replay_getNonProxyObj addr)
   intro obj
   by_cases frozen : obj.frozen && (obj.props.lookup key).isNone
   · simp [frozen]
