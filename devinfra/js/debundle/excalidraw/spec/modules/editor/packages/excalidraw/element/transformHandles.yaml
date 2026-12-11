@@ -57,9 +57,3 @@ source_matches:
     bindings: [canResizeFromSides, getOmitSidesForDevice]
 
 # Initialize Scene before installing the transform handles.
-imports:
-  - module: packages/excalidraw/scene/scene
-  - module: packages/excalidraw/constants
-  - module: packages/math/point
-  - module: packages/excalidraw/element/typechecks
-  - module: packages/excalidraw/element/bounds

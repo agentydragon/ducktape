@@ -17,19 +17,19 @@ describes the proof obligations for retained module metadata and bare imports.
 ## Active spec and deferred placements
 
 The production Operations build requires `all-outcomes` and normal modeled
-startup for the complete [active spec](../../../excalidraw/spec). The current
-full layout earns `up-to-stop`. The browser replay uses a test-only placement
-preview, so it can still compare each requested owner and readable rename with
-the active module YAMLs. Code outside those requests stays in the original chunks.
+startup for the complete [active spec](../../../excalidraw/spec). Operations
+infers startup order from the bundle and the ownership selectors. The
+publication test checks the stock Bazel report, and the browser replay loads
+the published files.
 
 The [restoration backlog](../../../excalidraw/deferred_placements.md) tracks
-remaining declarations from the original 61 deferred owners. The [strict placement pin](operations_accepted_placements.json) lists
-every accepted owner and source unit.
-Jotai and Zustand both called their store constructor `createStore`. The active
-selectors use `createJotaiStore` and `createZustandStore` to give both bindings
-a distinct readable name within the main chunk. The interactive and static
-canvas modules likewise use canvas-specific names for their prop selectors
-and comparators.
+remaining declarations from the original 61 deferred owners. The [placement
+pin](operations_accepted_placements.json) lists every accepted owner and source
+unit. Jotai and Zustand both called their store constructor `createStore`. The
+active selectors use `createJotaiStore` and `createZustandStore` to give both
+bindings a distinct readable name within the main chunk. The interactive and
+static canvas modules likewise use canvas-specific names for their prop
+selectors and comparators.
 
 ### Historical full-spec refusals
 
@@ -120,11 +120,21 @@ predicates in Node.
 
 ## Browser deployment replay
 
-The smoke records the pinned original bundle’s Chromium startup inputs, runs the authored placement with full lowering in the page model, and verifies that the moves, renames, and emitted bytes match the test-only placement preview. Chromium loads those emitted bytes at the original routes. The test checks editor startup, drawing, namespace, and geometry. [Pinned placements](operations_accepted_placements.json)
+The smoke records Chromium startup inputs from the original bundle and runs
+Operations with the authored selectors and those inputs. The resulting
+certificate must prove `all-outcomes`. The reported moves, renames and
+emitted bytes must match the stock Bazel output. Chromium loads the stock
+files at their published routes and checks the running editor.
 
-The pinned original must complete 3,531 CoreJS initialization units, and the emitted trace must match that count. The published owner set must equal the active module YAMLs. The pinned unit ordinals also set a regression floor. The test checks each emitted move at its original source ordinal and in its published owner. The fully lowered verdict must record `certificateStartup.candidateCertifiedNormal = true` for the reconstructed candidate. Before publishing, the runner also executes the reconstructed candidate in a fresh instance of the same modeled page and requires the reported startup observations to match the original (`candidateReplayMatched`). These include the ordered host calls, listener changes, output and deployment inputs consumed. This compares one deployment through synchronous module return. The theorem applies in the modeled page world under the `ecmascript`, `import-meta-absent-env`, `window-startup`, `typeof-require-undefined`, `typeof-undefined:DO_NOT_EXPORT_CRC`, and `typeof-undefined:Buffer` promises. The pinned browser deployment leaves the ambient `typeof require`, `typeof DO_NOT_EXPORT_CRC`, and `typeof Buffer` observations at `"undefined"`. [Runner](EditorInit/Runner.lean) · [Page world](EditorInit/Page.lean)
-
-The browser comparison covers the recorded effects through synchronous module return, including listener registration and removal, clock and random inputs, scheduler calls, DOM markers, and detached image sources. Separate browser checks exercise the rendered editor after that return. Test outputs retain the deployment inputs, paired startup observations and CoreJS traces, and the fully lowered certificate verdict.
+The pinned original completes 3,531 CoreJS initialization units. The emitted
+trace must match that count and account for each moved unit in its reported
+fragment. The fully lowered verdict requires `candidateCertifiedNormal` and
+`candidateReplayMatched`. The original and emitted traces compare synchronous
+startup observations, including registrations and removals, clock and random
+samples, scheduler calls, DOM markers and detached image sources. The
+[diagnostic runner](EditorInit/Runner.lean) records source ordinals and host
+calls. Test outputs retain the Chromium inputs, both browser observations,
+both CoreJS traces and the fully lowered verdict.
 
 ```sh
 bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_operations_split_browser_smoke

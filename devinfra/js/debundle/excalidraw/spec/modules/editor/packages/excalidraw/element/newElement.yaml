@@ -94,12 +94,3 @@ source_matches:
     bindings: [adjustXYWithRotation]
 
 # Evaluate the random seed before the new-element helpers.
-imports:
-  - module: packages/excalidraw/random
-  - chunk: build_environment
-  - module: packages/excalidraw/constants
-  - module: packages/excalidraw/utils
-  - module: packages/excalidraw/element/textmeasurements
-  - module: packages/excalidraw/groups
-  - module: packages/excalidraw/element/mutateelement
-  - module: packages/excalidraw/fonts/fonts

@@ -22,7 +22,3 @@ source_matches:
     bindings: [normalizeLink]
 
 # Initialize the valid text-container types before these URL closures.
-imports:
-  - module: packages/excalidraw/element/textelement
-  - module: generated/interop/editor_url
-  - module: packages/excalidraw/utils

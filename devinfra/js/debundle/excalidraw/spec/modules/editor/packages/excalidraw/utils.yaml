@@ -302,11 +302,3 @@ source_matches:
 
 # Range captures toBrandedType for later calls. Initialize its functions
 # before evaluating the RTL RegExp, in original editor startup order.
-imports:
-  - chunk: build_environment
-  - chunk: package_runtime
-  - module: generated/interop/editor_utilities
-  - module: packages/excalidraw/colors
-  - module: packages/excalidraw/constants
-  - module: packages/math/utils
-  - module: packages/math/range

@@ -49,9 +49,3 @@ source_matches:
     bindings: [pointOnPolyline]
 
 # Evaluate geometry before the collision predicates that use it.
-imports:
-  - module: packages/utils/geometry/shape
-  - module: packages/excalidraw/element/heading
-  - module: packages/math/point
-  - module: packages/math/segment
-  - module: packages/math/polygon

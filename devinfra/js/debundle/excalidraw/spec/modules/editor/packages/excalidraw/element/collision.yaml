@@ -62,20 +62,3 @@ source_matches:
     bindings: [intersectEllipseWithLineSegment]
 
 # Traverse the overlap helper dependencies at their original point in the cycle.
-
-imports:
-  - module: packages/utils/collision
-  - module: packages/excalidraw/utils
-  - module: packages/excalidraw/element/typechecks
-  - module: packages/utils/withinbounds
-  - module: packages/excalidraw/element/bounds
-  - module: packages/utils/withinbounds/overlap
-  - module: packages/math/point
-  - module: packages/math/line
-  - module: packages/math/segment
-  - module: packages/math/curve
-  - module: packages/math/ellipse
-  - module: packages/utils/geometry/shape
-  - module: packages/excalidraw/element/utils
-  - module: packages/excalidraw/shapes
-  - chunk: editor

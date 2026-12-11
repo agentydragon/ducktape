@@ -11,10 +11,3 @@ source_matches:
     bindings: [loadingMessageReact, spinnerReact, spinnerJsx, loadingMessageJsx, initializeAppJsx]
 
 # InitializeApp needs the React namespace before the loading components create their JSX namespaces.
-imports:
-  - module: packages/excalidraw/components/initializeapp
-  - module: vendor/jotai_scope/src/createisolation
-  - module: vendor/jotai_scope/src/scopeprovider/scope
-  - module: vendor/jotai_scope/src/scopeprovider/scopeprovider
-  - chunk: editor
-  - chunk: chunk-BLPUKQJE

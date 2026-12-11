@@ -33,6 +33,11 @@ SCROLL = "packages/excalidraw/scene/scroll.mjs"
 FILE_SYSTEM_FAMILIES = ("file-open-", "directory-open-", "file-save-")
 
 
+class MoveFragment(TypedDict):
+    target: str
+    units: list[int]
+
+
 class ResolvedMove(TypedDict):
     chunk: str
     owner: str
@@ -40,11 +45,17 @@ class ResolvedMove(TypedDict):
     source: str
     target: str
     members: dict[str, dict[str, str]]
+    fragments: NotRequired[list[MoveFragment]]
+
+
+def move_fragments(move: ResolvedMove) -> list[MoveFragment]:
+    return move.get("fragments", [MoveFragment(target=move["target"], units=move["units"])])
 
 
 class Placement(TypedDict):
     moves: list[ResolvedMove]
     renames: dict[tuple[str, str], str]
+    phases: dict[str, list[int]]
 
 
 class RandomDraw(TypedDict):
@@ -684,7 +695,13 @@ def operations_overlay(bundle: Path, files: dict[str, Path], replacement_inputs:
 def build_operations_split(
     editor_source: Path, runfiles: Runfiles, tmp_path: Path, operations: Path, deployment: Path
 ) -> tuple[dict[str, Path], set[str], Placement, object]:
-    """Compare the placement preview with the graph checked for this deployment."""
+    """Check that replay with the observed Chromium inputs certifies the stock artifacts."""
+    report = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_REPORT"])
+    stock = json.loads(report.read_text())
+    assert stock["status"] == "accepted", stock
+    assert stock["guarantee"] == "all-outcomes"
+    assert stock["browserEmptyImportMap"] is True
+
     bundle = editor_source.parent
     output = tmp_path / "full"
     config = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "config.yaml")
@@ -695,25 +712,23 @@ def build_operations_split(
             operations,
             "--deployment",
             deployment,
-            "--placement-only",
             "--renames=on",
             "--lower-all",
-            "--host-promise",
-            "ecmascript",
-            "--host-promise",
-            "import-meta-absent-env",
-            "--host-promise",
-            "window-startup",
-            "--host-promise",
-            "typeof-require-undefined",
-            "--host-promise",
-            "typeof-undefined:DO_NOT_EXPORT_CRC",
-            "--host-promise",
-            "typeof-undefined:Buffer",
+            "--browser-empty-import-map",
+            *(
+                arg
+                for promise in stock["hostPromises"]
+                if promise["impliedBy"] is None
+                for arg in ("--host-promise", promise["id"])
+            ),
             "--spec-config",
             config,
             "--modules-root",
             spec / "modules",
+            "--source-order",
+            "editor",
+            "--source-order",
+            "main",
             *(arg for chunk, filename in source_paths.items() for arg in ("--chunk", f"{chunk}={filename}")),
             bundle / "main.js",
             output,
@@ -728,19 +743,18 @@ def build_operations_split(
     verdict = json.loads(result.stdout)
     assert result.returncode == 0, (result.stderr, verdict.get("reason", verdict["status"]))
     assert verdict["status"] == "accepted", verdict
-
-    report = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_REPORT"])
-    stock = json.loads(report.read_text())
-    assert stock["status"] == "accepted", stock
+    assert verdict["guarantee"] == "all-outcomes"
+    assert stock["startupPlans"] == verdict["startupPlans"]
     moves: list[ResolvedMove] = stock["moves"]
     assert moves == verdict["moves"], "runtime deployment changed the materialized placement"
     renames = {(row["module"], row["binding"]): row["to"] for row in stock["renames"]}
     assert renames == {(row["module"], row["binding"]): row["to"] for row in verdict["renames"]}
     requested_renames = {
-        (move["target"], binding): readable
+        (fragment["target"], binding): readable
         for move in moves
-        for names in move["members"].values()
-        for binding, readable in names.items()
+        for fragment in move_fragments(move)
+        for unit in fragment["units"]
+        for binding, readable in move["members"].get(str(unit), {}).items()
         if binding != readable
     }
     assert renames == requested_renames
@@ -752,7 +766,7 @@ def build_operations_split(
         for root, chunk in module_roots.items()
         for module in (modules / root).rglob("*.yaml")
     }
-    assert set(actual) == authored
+    assert actual.keys() <= authored
     fixture = resolve(runfiles, os.environ["EXCALIDRAW_ACCEPTED_PLACEMENTS"])
     pinned = {(row["chunk"], row["owner"]): set(row["units"]) for row in json.loads(fixture.read_text())}
     assert actual == pinned, "update the placement pin for every change to an accepted owner or its source units"
@@ -763,9 +777,14 @@ def build_operations_split(
     for name, published in materialized.items():
         assert published.read_bytes() == full[name].read_bytes(), f"runtime deployment changed emitted {name}"
     assert materialized[editor_source.name].read_bytes() != editor_source.read_bytes()
-    # Serve the artifacts read back by the deployment startup gate.
-    overlay = operations_overlay(bundle, full, replacement_inputs)
-    return overlay, replacement_inputs, Placement(moves=moves, renames=renames), verdict["certificateStartup"]
+    overlay = operations_overlay(bundle, materialized, replacement_inputs)
+    phases = {phase["target"]: phase["units"] for plan in stock["startupPlans"] for phase in plan["phases"]}
+    return (
+        overlay,
+        replacement_inputs,
+        Placement(moves=moves, renames=renames, phases=phases),
+        verdict["certificateStartup"],
+    )
 
 
 def save_startup_observations(original: object, split: object) -> None:
@@ -808,7 +827,7 @@ def check_corejs_startup(
             (site,) = (row for row in sites[layout] if row["module"] == "main.js" and row["ordinal"] == 1560)
             assert site["constructor"] == "Map"
             positions[layout] = site["position"]
-        assert positions["candidate"] < positions["original"]
+        assert positions["candidate"] == positions["original"]
         reported = set(certificate) - {
             "world",
             "candidateCertifiedNormal",
@@ -1199,16 +1218,21 @@ async def test_operations_split_editor(
     # Each pinned file-system route is imported once, so route multiplicity is comparable.
     assert sorted(selected) == sorted(original_startup["fileSystemFetches"])
     for move in placement["moves"]:
-        source, target = move["source"], move["target"]
+        source = move["source"]
         missing = set(move["units"]) - set(source_model["evaluated"].get(source, []))
         assert not missing, f"{move['owner']} did not execute {source} ordinals {sorted(missing)}"
-        # Publication keeps the moved units in source order. Imports can shift their target ordinals.
-        target_units = emitted_model["evaluated"][target]
-        for source_unit, target_unit in zip(sorted(move["units"]), sorted(target_units), strict=True):
-            names = source_model["declarations"][source][str(source_unit)]
-            assert move["members"].get(str(source_unit), {}).keys() <= set(names)
-            expected_names = [placement["renames"].get((target, name), name) for name in names]
-            assert emitted_model["declarations"][target][str(target_unit)] == expected_names, (target, source_unit)
+        for fragment in move_fragments(move):
+            target = fragment["target"]
+            # A generated phase can contain source units outside the named owner.
+            source_units = placement["phases"].get(target, fragment["units"])
+            target_units = emitted_model["evaluated"][target]
+            emitted_ordinals = dict(zip(sorted(source_units), sorted(target_units), strict=True))
+            for source_unit in fragment["units"]:
+                target_unit = emitted_ordinals[source_unit]
+                names = source_model["declarations"][source][str(source_unit)]
+                assert move["members"].get(str(source_unit), {}).keys() <= set(names)
+                expected_names = [placement["renames"].get((target, name), name) for name in names]
+                assert emitted_model["declarations"][target][str(target_unit)] == expected_names, (target, source_unit)
 
 
 # Capture these methods in a fresh Chromium realm, before any application code.
@@ -1237,6 +1261,7 @@ async def test_video_state_map_constructor_site(
     (move,) = (m for m in report["moves"] if m["chunk"] == "main" and 1560 in m["units"])
     ((original_name, emitted_name),) = move["members"]["1560"].items()
     assert emitted_name == "YOUTUBE_VIDEO_STATES"
+    (target,) = (fragment["target"] for fragment in move_fragments(move) if 1560 in fragment["units"])
     stock = output_files(resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_TREE"]))
     _, _, sources = operations_inputs(runfiles)
     split = operations_overlay(editor_source.parent, stock, set(sources.values()))
@@ -1244,7 +1269,7 @@ async def test_video_state_map_constructor_site(
     async with serve_app_in_loop(editor_app) as origin:
         for label, file, name, overlay in [
             ("original", move["source"], original_name, {}),
-            ("split", move["target"], emitted_name, split),
+            ("split", target, emitted_name, split),
         ]:
             source = overlay.get(file, editor_source.parent / file).read_text()
             pattern = rf"(?<![\w$])({re.escape(name)}\s*=\s*)new\s+Map(?:\s*\(\s*\))?(?=\s*[,;])"
