@@ -661,6 +661,7 @@ class Egress(Construct):
                     cancel_reconnect_min_seconds=1,
                     cancel_reconnect_max_seconds=30,
                     setup_timeout_seconds=30,
+                    drain_grace_seconds=3,
                 )
             }
         )
