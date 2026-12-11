@@ -1392,3 +1392,46 @@ lean_proof_test(
     ],
     deps = [":relocated_stack_registry"],
 )
+
+lean_library(
+    name = "custom_move_example_modules",
+    testonly = True,
+    srcs = ["CoreJSResearch/CustomMoveExample.lean"],
+    module_system = True,
+    visibility = ["//visibility:private"],
+    deps = ["//devinfra/js/debundle/lean:corejs_move"],
+)
+
+lean_proof_test(
+    name = "custom_move_axioms_test",
+    allow_empty = True,
+    modules = ["CoreJSResearch.CustomMoveExample"],
+    required_theorems = [
+        "CoreJS.CustomMoveExample.syntax_refuses",
+        "CoreJS.CustomMoveExample.swapped",
+    ],
+    deps = [":custom_move_example_modules"],
+)
+
+lean_library(
+    name = "split_declarator_schedule",
+    srcs = ["CoreJSResearch/SplitDeclaratorSchedule.lean"],
+    deps = [
+        ":corejs_linked_suffix",
+        "//devinfra/js/debundle/lean:corejs_linked_behavior",
+    ],
+)
+
+lean_proof_test(
+    name = "split_declarator_schedule_axioms_test",
+    modules = ["CoreJSResearch.SplitDeclaratorSchedule"],
+    required_theorems = [
+        "CoreJS.SplitDeclaratorSchedule.console_argument",
+        "CoreJS.SplitDeclaratorSchedule.retained_outcomes",
+        "CoreJS.SplitDeclaratorSchedule.retained_same_exports",
+        "CoreJS.SplitDeclaratorSchedule.dependency_schedule",
+        "CoreJS.SplitDeclaratorSchedule.prefix_outcomes",
+        "CoreJS.SplitDeclaratorSchedule.terminal_exports",
+    ],
+    deps = [":split_declarator_schedule"],
+)

@@ -47,7 +47,7 @@ Glossary line for "pivot" (a unit moved earlier across framed units) in the oper
 
 ## 4. Research tracks → `x/`, frontend split
 
-The [Node frontend](../frontend/README.md) owns parsing, annotations, printing, and module I/O. Remaining moves: frontend diagnostics (`syntax_inventory`, `host_inventory.mjs`) → `frontend/`; validator (`Translate*`, `TranslateMain`, `Correct`, `mutants/`) → `x/translation_validation/`. Also `effects/` + `LowerMain` → `x/effects/`, `experiments/` → `x/experiments/`; root one-offs (`CustomMoveExample`, `SplitDeclaratorSchedule`, `AnalysisInventory`) to `x/` or deleted with their family. Paired gaffer PR for `host_inventory/run.sh`.
+The [Node frontend](../frontend/README.md) owns parsing, annotations, printing, and module I/O. Remaining moves: frontend diagnostics (`syntax_inventory`, `host_inventory.mjs`) → `frontend/`; validator (`Translate*`, `TranslateMain`, `Correct`, `mutants/`) → `x/translation_validation/`. Also `effects/` + `LowerMain` → `x/effects/`, `experiments/` → `x/experiments/`. Paired gaffer PR for `host_inventory/run.sh`.
 
 Docs in the same spirit: `PROOF_DESIGN.md` (merge still-wanted parts into `docs/`), `linked_replay_blocker_census_2026_11_25.md`: keep lessons in `docs/lessons_learned.md`, delete the rest. Split `operations/README.md` by section into `operations/docs/`.
 

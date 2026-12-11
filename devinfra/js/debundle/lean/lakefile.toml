@@ -53,3 +53,4 @@ root = "EsmSplit.CoreJSMain"
 [[lean_exe]]
 name = "analysis_inventory"
 root = "AnalysisInventory"
+srcDir = "x/translation_validation"
