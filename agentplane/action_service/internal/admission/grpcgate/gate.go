@@ -472,16 +472,8 @@ func (g *Gate) StreamInterceptor(server any, stream grpc.ServerStream, info *grp
 	if err != nil {
 		return err
 	}
-	return g.failure(admittedContext, handler(server, admittedStream{ServerStream: stream, ctx: admittedContext}))
+	return g.failure(admittedContext, handler(server, auth.AdmittedStream(stream, admittedContext)))
 }
-
-// admittedStream is a stream whose context carries the principal the Gate admitted it as.
-type admittedStream struct {
-	grpc.ServerStream
-	ctx context.Context
-}
-
-func (s admittedStream) Context() context.Context { return s.ctx }
 
 // connectionIdentity authorizes only the effective Identity. The service actor's
 // method grant comes from the certificate Rule, never from Identity bindings.
