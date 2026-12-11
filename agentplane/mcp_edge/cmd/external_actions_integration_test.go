@@ -84,7 +84,7 @@ func TestAnExternalMCPConnectionRunsAnAutoApprovedRemoteActionWithoutKubernetes(
 	remote, remoteCalls := echoMCPServer(t)
 	actionDB := integrationDatabase.Clone(t)
 	actionAddress := freeTCPAddress(t)
-	actions := startActionsBinary(t, ca, policy.PeerFor(peertls.ActionsURI), actionDB, actionAddress, remote.URL)
+	actions := startActionsBinary(t, ca, policy.PeerFor(peertls.ActionsURI), actionDB, actionAddress, remote.URL, nil)
 	actionReaders := dialSVID(t, actionAddress, ca, peertls.NotificationsURI, peertls.ActionsURI)
 	defer actionReaders.Close()
 	reader := actionpb.NewActionServiceClient(actionReaders)
@@ -96,34 +96,9 @@ func TestAnExternalMCPConnectionRunsAnAutoApprovedRemoteActionWithoutKubernetes(
 	}
 	edgeURL, rpcAddress, stopEdge := startEdge(t, ca, policy.PeerFor(peertls.MCPEdgeURI), edgeDB, actionAddress, upstream)
 	defer stopEdge()
-	appConn := dialSVID(t, rpcAddress, ca, peertls.AppURI, peertls.MCPEdgeURI)
-	defer appConn.Close()
-	connectionClient := connection_servicepb.NewConnectionServiceClient(appConn)
-	operatorToken, err := upstream.token(operatorSubject, operatorAudience, operatorAudience)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	clientHandler, err := mcpauth.NewAuthorizationCodeHandler(&mcpauth.AuthorizationCodeHandlerConfig{
-		DynamicClientRegistrationConfig: &mcpauth.DynamicClientRegistrationConfig{Metadata: &oauthex.ClientRegistrationMetadata{
-			RedirectURIs: []string{"http://127.0.0.1:49152/test-callback"},
-			ClientName:   "external MCP test client", TokenEndpointAuthMethod: "none",
-		}},
-		RedirectURL:              "http://127.0.0.1:49152/test-callback",
-		AuthorizationCodeFetcher: authorizationFetcher(t, connectionClient, operatorToken, identity, upstream.server.Client()),
-		RequestRefreshToken:      true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	client := mcp.NewClient(&mcp.Implementation{Name: "external-test-client", Version: "v1"}, nil)
+	session, connectionClient, operatorToken := connectExternal(t, ca, edgeURL, rpcAddress, upstream, identity)
 	ctx, cancel := context.WithTimeout(t.Context(), callTimeout)
 	defer cancel()
-	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: edgeURL + "/mcp", OAuthHandler: clientHandler}, nil)
-	if err != nil {
-		t.Fatalf("external MCP client connection: %v; Actions logs: %s", err, actions.outputText())
-	}
-	defer session.Close()
 
 	listed, err := session.ListTools(ctx, &mcp.ListToolsParams{})
 	if err != nil {
@@ -204,6 +179,40 @@ func TestAnExternalMCPConnectionRunsAnAutoApprovedRemoteActionWithoutKubernetes(
 		storedRequest.GetState() != actionpb.ActionState_ACTION_STATE_SUCCEEDED {
 		t.Fatalf("stored Action receipt lost the authenticated Connection delegation: %v", storedRequest)
 	}
+}
+
+func connectExternal(t *testing.T, ca *transporttesting.CA, edgeURL, rpcAddress string, upstream *oidcUpstream, identity auth.Identity) (*mcp.ClientSession, connection_servicepb.ConnectionServiceClient, string) {
+	t.Helper()
+	appConn := dialSVID(t, rpcAddress, ca, peertls.AppURI, peertls.MCPEdgeURI)
+	defer appConn.Close()
+	connectionClient := connection_servicepb.NewConnectionServiceClient(appConn)
+	operatorToken, err := upstream.token(operatorSubject, operatorAudience, operatorAudience)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	clientHandler, err := mcpauth.NewAuthorizationCodeHandler(&mcpauth.AuthorizationCodeHandlerConfig{
+		DynamicClientRegistrationConfig: &mcpauth.DynamicClientRegistrationConfig{Metadata: &oauthex.ClientRegistrationMetadata{
+			RedirectURIs: []string{"http://127.0.0.1:49152/test-callback"},
+			ClientName:   "external MCP test client", TokenEndpointAuthMethod: "none",
+		}},
+		RedirectURL:              "http://127.0.0.1:49152/test-callback",
+		AuthorizationCodeFetcher: authorizationFetcher(t, connectionClient, operatorToken, identity, upstream.server.Client()),
+		RequestRefreshToken:      true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := mcp.NewClient(&mcp.Implementation{Name: "external-test-client", Version: "v1"}, nil)
+	ctx, cancel := context.WithTimeout(t.Context(), callTimeout)
+	defer cancel()
+	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: edgeURL + "/mcp", OAuthHandler: clientHandler}, nil)
+	if err != nil {
+		t.Fatalf("external MCP client connection: %v", err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+
+	return session, connectionClient, operatorToken
 }
 
 type oidcUpstream struct {
@@ -364,7 +373,7 @@ func (b *lockedBuffer) String() string {
 }
 
 func startActionsBinary(
-	t *testing.T, ca *transporttesting.CA, policyPeer identitycache.Peer, databaseURL, address, remoteURL string,
+	t *testing.T, ca *transporttesting.CA, policyPeer identitycache.Peer, databaseURL, address, remoteURL string, configure func(map[string]any, peertls.Config),
 ) *runningActions {
 	t.Helper()
 	binary, err := runfiles.Rlocation(actionsBinaryRlocation)
@@ -372,7 +381,7 @@ func startActionsBinary(
 		t.Fatal(err)
 	}
 	serving := ca.Issue(t, peertls.ActionsURI)
-	settings, err := yaml.Marshal(map[string]any{
+	settingsMap := map[string]any{
 		"service_readers":               []string{peertls.MCPEdgeURI, peertls.NotificationsURI},
 		"connection_delegation_service": peertls.MCPEdgeURI,
 		"policy_namespace":              externalPolicyNamespace,
@@ -398,7 +407,11 @@ func startActionsBinary(
 				},
 			},
 		},
-	})
+	}
+	if configure != nil {
+		configure(settingsMap, serving)
+	}
+	settings, err := yaml.Marshal(settingsMap)
 	if err != nil {
 		t.Fatal(err)
 	}

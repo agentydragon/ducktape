@@ -1,0 +1,94 @@
+// Package inventory serves real Environment inventory backed by PostgreSQL, with no workload controller.
+package inventory
+
+import (
+	"testing"
+	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/service"
+	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/sets"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+)
+
+// Start serves inventory for stopped Sandbox rows. An empty object client preserves the
+// service's optional Pod and ServiceAccount lookups without running a Kubernetes API server.
+func Start(t *testing.T, databaseURL, namespace string, identities auth.IdentityUIDReader, ca *peertlstesting.CA) (string, func(name, owner string) *identitypb.EnvironmentTarget) {
+	t.Helper()
+	records, err := recordstore.Open(t.Context(), databaseURL, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := records.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := records.Listen(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	scheme := runtime.NewScheme()
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	objects := fake.NewClientBuilder().WithScheme(scheme).Build()
+	manager, err := resume.NewManager(lifecycle.Options{
+		Namespace: namespace, Objects: objects, Identities: identities,
+		Records: recordstore.Records{Objects: objects, Store: records},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler, err := service.New(namespace, objects, identities, runtimeconfig.Catalog{}, manager, service.Options{
+		Records: records, Claims: sandboxclaims.Disabled(), ServiceReaders: sets.New(peertls.ActionsURI),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	methods, err := service.Methods(nil).WithServiceDelegation(
+		[]string{environmentpb.EnvironmentService_ListEnvironments_FullMethodName},
+		[]auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, identities,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf := ca.Issue(t, peertls.SandboxControllerURI)
+	tlsConfig, err := leaf.WorkloadServerTLSConfigWithServices(peertls.SandboxControllerURI, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := grpc.NewServer(append(methods.ServerOptions(5*time.Second), grpc.Creds(credentials.NewTLS(tlsConfig)))...)
+	environmentpb.RegisterEnvironmentServiceServer(server, handler)
+	address := grpcserver.Serve(t, server)
+	return address, func(name, owner string) *identitypb.EnvironmentTarget {
+		t.Helper()
+		box := &sandboxapi.Sandbox{
+			ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
+			Spec:       sandboxapi.SandboxSpec{Template: "pod", Identity: &sandboxapi.IdentityRef{Name: owner}},
+		}
+		if err := records.Create(t.Context(), box); err != nil {
+			t.Fatal(err)
+		}
+		box.Status = sandboxapi.SandboxStatus{OperatingMode: sandboxapi.OperatingModeSuspended, StopStage: sandboxapi.StopStageStopped}
+		if err := records.WriteStatus(t.Context(), box); err != nil {
+			t.Fatal(err)
+		}
+		return &identitypb.EnvironmentTarget{Namespace: namespace, Name: name, Uid: string(box.UID)}
+	}
+}
