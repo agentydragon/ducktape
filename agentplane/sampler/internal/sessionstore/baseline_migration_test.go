@@ -59,60 +59,13 @@ func TestDropLegacyEnvironmentContextKeepsRawJSON(t *testing.T) {
 	}
 }
 
-func TestPendingIntentMigrationSupportsOverlappingWriters(t *testing.T) {
-	store := newTestStore(t)
-	session := openSessionForStore(t, store, "")
-	db := store.DB()
-	id := session.ConversationID
-	first, second := uuid.NewString(), uuid.NewString()
-	restoreLegacyPendingSchema(t, db)
-	postgres.Exec(t, db, `DELETE FROM central_sampler_goose_version WHERE version_id>=41`)
-	writeLegacy := func(intentID, kind string) {
-		t.Helper()
-		postgres.Exec(t, db, `UPDATE sampler_conversation SET pending=jsonb_build_object('id',$2::text,'kind',$3::text)
-			WHERE id=$1`, id, intentID, kind)
-	}
-	check := func(intentID, kind string) {
-		t.Helper()
-		if count := postgres.Count(t, db, `SELECT count(*) FROM sampler_conversation
-			WHERE id=$1 AND pending_intent_id=$2::uuid AND pending_intent_kind=$3::text
-				AND pending->>'id'=$2::text AND pending->>'kind'=$3::text`, id, intentID, kind); count != 1 {
-			t.Fatalf("legacy and typed pending intent do not both contain %s (%s)", intentID, kind)
-		}
-	}
-	checkCleared := func() {
-		t.Helper()
-		if count := postgres.Count(t, db, `SELECT count(*) FROM sampler_conversation
-			WHERE id=$1 AND pending IS NULL AND pending_intent_id IS NULL AND pending_intent_kind IS NULL`, id); count != 1 {
-			t.Fatal("pending intent was not cleared on both sides")
-		}
-	}
-
-	writeLegacy(first, "sampling")
-	if err := migrations.Up(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
-	check(first, "sampling")
-	writeLegacy(second, "compaction")
-	check(second, "compaction")
-	postgres.Exec(t, db, `UPDATE sampler_conversation SET pending_intent_id=NULL,pending_intent_kind=NULL WHERE id=$1`, id)
-	checkCleared()
-	postgres.Exec(t, db, `UPDATE sampler_conversation SET pending_intent_id=$2,pending_intent_kind='interrupt' WHERE id=$1`, id, first)
-	check(first, "interrupt")
-	postgres.Exec(t, db, `UPDATE sampler_conversation SET pending=NULL WHERE id=$1`, id)
-	checkCleared()
-	if _, err := db.ExecContext(t.Context(), `UPDATE sampler_conversation SET pending_intent_id=$2 WHERE id=$1`, id, first); err == nil {
-		t.Fatal("accepted a pending intent ID without a kind")
-	}
-}
-
 func TestContextControlJSONMigrationPreservesExistingCheckpoints(t *testing.T) {
 	store := newTestStore(t)
 	db := store.DB()
 	first := openSessionForStore(t, store, "").ConversationID
 	second := openSessionForStore(t, store, "").ConversationID
-	restoreLegacyContextControlSchema(t, db)
-	postgres.Exec(t, db, `DELETE FROM central_sampler_goose_version WHERE version_id>=43`)
+	restoreLegacyPendingSchema(t, db)
+	postgres.Exec(t, db, `DELETE FROM central_sampler_goose_version WHERE version_id>=41`)
 	postgres.Exec(t, db, `UPDATE sampler_conversation SET transcript_control='{"pending_effort":"high"}',
 		active_control='{"execution_snapshot":{"cells":[],"processes":[]}}' WHERE id=$1`, first)
 	postgres.Exec(t, db, `UPDATE sampler_conversation SET transcript_control=NULL, active_control='null' WHERE id=$1`, second)
@@ -388,10 +341,9 @@ func restoreLegacyPayloadSchema(t *testing.T, db *sql.DB) {
 func restoreLegacyPendingSchema(t *testing.T, db *sql.DB) {
 	t.Helper()
 	restoreLegacyContextControlSchema(t, db)
-	postgres.Exec(t, db, `DROP TRIGGER sampler_mirror_pending_from_legacy ON sampler_conversation;
-		DROP TRIGGER sampler_mirror_pending_to_legacy ON sampler_conversation;
-		DROP FUNCTION sampler_mirror_pending_from_legacy();
-		DROP FUNCTION sampler_mirror_pending_to_legacy();
+	postgres.Exec(t, db, `ALTER TABLE sampler_conversation ADD COLUMN pending jsonb;
+		UPDATE sampler_conversation SET pending=jsonb_build_object('id',pending_intent_id,'kind',pending_intent_kind)
+			WHERE pending_intent_id IS NOT NULL;
 		ALTER TABLE sampler_conversation DROP COLUMN pending_intent_id, DROP COLUMN pending_intent_kind`)
 }
 

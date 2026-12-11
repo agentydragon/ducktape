@@ -1,4 +1,4 @@
-load("@io_bazel_rules_go//go:def.bzl", "go_library")
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "migrations",
@@ -35,6 +35,7 @@ go_library(
         "schema/0043_expand_context_control_json.sql",
         "schema/0044_backfill_context_control_json.sql",
         "schema/0045_use_context_control_json.sql",
+        "schema/0046_drop_pending_intent_jsonb.sql",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/migrations",
     visibility = [
@@ -42,4 +43,13 @@ go_library(
         "//agentplane/sampler:__subpackages__",
     ],
     deps = ["//agentplane/postgres/migrate"],
+)
+
+go_test(
+    name = "migrations_test",
+    size = "medium",
+    srcs = ["pending_integration_test.go"],
+    embed = [":migrations"],
+    tags = ["requires_docker"],
+    deps = ["//agentplane/testing/postgres"],
 )
