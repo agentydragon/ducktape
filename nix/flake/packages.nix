@@ -133,7 +133,10 @@ ducktapePkgs
   environment-tools = pkgs.buildEnv {
     name = "environment-tools";
     # bbr reports bbapi commands for logs and target history; ship the client beside it.
-    paths = preCommitPackages ++ [ ducktapePkgs.bbapi ];
+    paths = preCommitPackages ++ [
+      ducktapePkgs.bbapi
+      pkgs.postgresql # psql for the finance-agent preset.
+    ];
     pathsToLink = [ "/bin" ];
   };
   # Same harnesses, with the shared repository hook/build clients preinstalled.

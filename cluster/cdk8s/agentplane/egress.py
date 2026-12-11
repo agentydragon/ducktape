@@ -46,6 +46,7 @@ from trust_manager_crds.io.cert_manager.trust import (
     BundleSpec,
     BundleSpecSources,
     BundleSpecSourcesConfigMap,
+    BundleSpecSourcesSecret,
     BundleSpecTarget,
     BundleSpecTargetAdditionalFormats,
     BundleSpecTargetAdditionalFormatsPkcs12,
@@ -592,6 +593,7 @@ class Egress(Construct):
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
         memory_limit: Size | None = _DEFAULT_MEMORY_LIMIT,
         tls_passthrough_services: Sequence[ServiceRef] = (),
+        upstream_ca_secret: str | None = None,
     ) -> None:
         """`runners` are the runner Pods, which the proxy admits."""
         super().__init__(scope, id)
@@ -605,6 +607,7 @@ class Egress(Construct):
         self.container_env = container_env or {}
         self.memory_request = memory_request
         self.memory_limit = memory_limit
+        self.upstream_ca_secret = upstream_ca_secret
 
         workload_tls.certificate(
             self,
@@ -692,6 +695,8 @@ class Egress(Construct):
         """Add fleet CA issuance, trust bundle, and Cilium network admission."""
         self._add_certificate_and_bundle()
         self._add_upstream_bundle()
+        if self.upstream_ca_secret is not None:
+            self._add_upstream_bundle(extra_ca=self.upstream_ca_secret)
         self._add_network_policy(self.runners)
 
     def _add_rbac(self, service_account: ServiceAccount) -> None:
@@ -722,7 +727,11 @@ class Egress(Construct):
             ),
         )
 
-    def _add_upstream_bundle(self) -> Bundle:
+    def _upstream_bundle_name(self, extra_ca: str | None) -> str:
+        base = f"{self.env.namespace}-egress-upstream-ca"
+        return base if extra_ca is None else f"{base}-internal"
+
+    def _add_upstream_bundle(self, *, extra_ca: str | None = None) -> Bundle:
         """What this proxy verifies destinations against, as distinct from what a runner trusts.
 
         The runner's bundle carries the interception root, because the proxy is what answers it.
@@ -736,12 +745,17 @@ class Egress(Construct):
         """
         return Bundle(
             self,
-            "upstream-bundle",
-            metadata=ApiObjectMetadata(name=f"{self.env.namespace}-egress-upstream-ca"),
+            "upstream-bundle" if extra_ca is None else "upstream-bundle-internal",
+            metadata=ApiObjectMetadata(name=self._upstream_bundle_name(extra_ca)),
             spec=BundleSpec(
                 sources=[
                     BundleSpecSources(use_default_c_as=True),
                     BundleSpecSources(config_map=BundleSpecSourcesConfigMap(name="kube-root-ca.crt", key="ca.crt")),
+                    *(
+                        [BundleSpecSources(secret=BundleSpecSourcesSecret(name=extra_ca, key="ca.crt"))]
+                        if extra_ca
+                        else []
+                    ),
                 ],
                 target=BundleSpecTarget(
                     config_map=BundleSpecTargetConfigMap(
@@ -772,7 +786,9 @@ class Egress(Construct):
         upstream_ca_volume = Volume.from_config_map(
             self,
             "upstream-ca-volume",
-            ConfigMap.from_config_map_name(self, "upstream-ca-ref", f"{self.env.namespace}-egress-upstream-ca"),
+            ConfigMap.from_config_map_name(
+                self, "upstream-ca-ref", self._upstream_bundle_name(self.upstream_ca_secret)
+            ),
             name="upstream-ca",
         )
         svid_secret = Secret.from_secret_name(self, "svid-secret-ref", PROXY_MTLS_SECRET)
