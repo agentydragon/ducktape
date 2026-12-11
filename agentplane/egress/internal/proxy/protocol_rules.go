@@ -80,7 +80,7 @@ func (g FeatureGates) admits(rule *resources.Rule, authorTimeout time.Duration) 
 // prepareProtocolRequest installs the only headers and body the protocol rule may forward. In particular
 // an agent cannot send method overrides, cookies or additional auth alongside the
 // installation token. The caller retains ownership of the original body.
-func prepareProtocolRequest(req *http.Request, admitted policy.Allowed, transport http.RoundTripper, lookupTimeout time.Duration) error {
+func prepareProtocolRequest(req *http.Request, admitted policy.Allowed, transport http.RoundTripper, lookupTimeout time.Duration, stackPRLookupParallelism int) error {
 	if len(admitted.Rewrites) != 1 || admitted.BodyRewrite != nil || admitted.Impersonated != nil {
 		return errors.New("protocol rule requires one Authorization credential")
 	}
@@ -130,9 +130,9 @@ func prepareProtocolRequest(req *http.Request, admitted policy.Allowed, transpor
 					return lookupGitHubJSON(lookupContext, target, transport, auth, query, result)
 				})
 		} else {
-			body, err = admitted.ProtocolRule.GitHubAPI.Authorize(req, func(_ context.Context, target url.URL, result any) error {
-				return lookupGitHubJSON(lookupContext, target, transport, auth, nil, result)
-			})
+			body, err = admitted.ProtocolRule.GitHubAPI.Authorize(req.WithContext(lookupContext), func(ctx context.Context, target url.URL, result any) error {
+				return lookupGitHubJSON(ctx, target, transport, auth, nil, result)
+			}, stackPRLookupParallelism)
 		}
 		if err != nil {
 			return err

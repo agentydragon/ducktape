@@ -319,11 +319,12 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 	proxyOptions := proxy.Options{
 		CA: ca, UpstreamRoots: roots, Authentication: authentication, Policy: index,
 		Upstream: upstream.NewResolver(c.ExemptNetworks), RecordDenial: decisions.RecordDenial, CommitAdmission: decisions.CommitAdmission,
-		TLSPassthroughTargets: c.TLSPassthroughTargets,
-		FeatureGates:          c.FeatureGates,
-		GitHubAuthorTimeout:   time.Duration(c.GitHubAuthorTimeoutSeconds) * time.Second,
-		IdleTimeout:           time.Duration(c.IdleTimeoutSeconds) * time.Second,
-		ReadHeaderTimeout:     time.Duration(c.ReadHeaderTimeoutSeconds) * time.Second,
+		TLSPassthroughTargets:          c.TLSPassthroughTargets,
+		FeatureGates:                   c.FeatureGates,
+		GitHubAuthorTimeout:            time.Duration(c.GitHubAuthorTimeoutSeconds) * time.Second,
+		GitHubStackPRLookupParallelism: c.GitHubStackPRLookupParallelism,
+		IdleTimeout:                    time.Duration(c.IdleTimeoutSeconds) * time.Second,
+		ReadHeaderTimeout:              time.Duration(c.ReadHeaderTimeoutSeconds) * time.Second,
 	}
 	if c.Postgres != nil {
 		proxyOptions.PostgresCancels = postgresCancels

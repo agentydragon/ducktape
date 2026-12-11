@@ -44,6 +44,7 @@ type config struct {
 	Postgres                        *postgresConfig    `mapstructure:"postgres"`
 	FeatureGates                    proxy.FeatureGates `mapstructure:"feature_gates"`
 	GitHubAuthorTimeoutSeconds      int64              `mapstructure:"github_author_timeout_seconds"`
+	GitHubStackPRLookupParallelism  int                `mapstructure:"github_stack_pr_lookup_parallelism"`
 	TLSPassthroughTargets           []string           `mapstructure:"tls_passthrough_targets"`
 	AdminListenAddress              string             `mapstructure:"admin_listen_address"`
 	AdminGRPCServiceCallers         []string           `mapstructure:"admin_grpc_service_callers"`
@@ -148,6 +149,21 @@ func loadConfig() (config, error) {
 		}
 		if c.GitHubAuthorTimeoutSeconds < 1 || c.GitHubAuthorTimeoutSeconds > maxTimeoutSeconds {
 			return config{}, errors.New("github_author_timeout_seconds out of range")
+		}
+	}
+	const parallelismKey = "github_stack_pr_lookup_parallelism"
+	v, present := settings[parallelismKey]
+	if !present && c.FeatureGates.GitHubAPI {
+		return config{}, fmt.Errorf("%s is required when enabling the GitHub API gate", parallelismKey)
+	}
+	if present {
+		switch v.(type) {
+		case int, int64:
+		default:
+			return config{}, fmt.Errorf("%s must be an integer", parallelismKey)
+		}
+		if c.GitHubStackPRLookupParallelism < 1 || c.GitHubStackPRLookupParallelism > 16 {
+			return config{}, fmt.Errorf("%s must be between 1 and 16", parallelismKey)
 		}
 	}
 	c.DatabaseURL = os.Getenv(databaseURLEnv)

@@ -39,9 +39,10 @@ import (
 
 // Options is everything the proxy needs to run; none of it has a default.
 type Options struct {
-	TLSPassthroughTargets []string
-	FeatureGates          FeatureGates
-	GitHubAuthorTimeout   time.Duration
+	TLSPassthroughTargets          []string
+	FeatureGates                   FeatureGates
+	GitHubAuthorTimeout            time.Duration
+	GitHubStackPRLookupParallelism int
 	// IdleTimeout closes client connections and intercepted tunnels idle between requests.
 	IdleTimeout time.Duration
 	// ReadHeaderTimeout bounds header reads and the wait for the first byte inside CONNECT.
@@ -368,7 +369,7 @@ func (p *Proxy) relay(w http.ResponseWriter, req *http.Request, admitted policy.
 	})
 	scoped := admitted.ProtocolRule != nil
 	if scoped {
-		if err := prepareProtocolRequest(req, admitted, transport, p.options.GitHubAuthorTimeout); err != nil {
+		if err := prepareProtocolRequest(req, admitted, transport, p.options.GitHubAuthorTimeout, p.options.GitHubStackPRLookupParallelism); err != nil {
 			if refusal, ok := err.(githubapi.GraphQLRefusal); ok {
 				recordDenial(decision.ProtocolRuleForbidden)
 				denyGitHubGraphQL(w, refusal)

@@ -2698,6 +2698,7 @@ data:
       git_smart_http: true
       github_api: true
     github_author_timeout_seconds: 5
+    github_stack_pr_lookup_parallelism: 4
     forward:
       listen_address: 0.0.0.0:8888
       tls:
