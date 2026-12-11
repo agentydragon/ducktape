@@ -217,6 +217,7 @@ flowchart LR
     MANAGED_SUBSCRIPTION_PROTECTION[Unscheduled hardening: managed subscriptions the agent cannot cancel]
     SCHEDULED_AGENT_WAKE --> MANAGED_SUBSCRIPTION_PROTECTION
     NOTIFICATION_SERVICE_SPLIT[Deferred split: keep Notifications in one service]
+    GITHUB_OBSERVATION_SERVICE[Unscheduled: decide whether to share GitHub observations]
     DISPATCHER_INBOX_APPEND_CONVERGENCE[Unscheduled: unify Dispatcher inbox event/message append]
     DISPATCHER_MAILBOX_LIMITS[Unscheduled: mailbox entry limits and retention]
     SESSION_ADMISSION_CLOSE_REOPEN[Unscheduled: stop the host when a Session closes]
@@ -330,6 +331,32 @@ the `inboxes` rename that went with it, are in
 [`notification_service_split.md`](notification_service_split.md). Cleanups of the current form are
 released one by one. **Exit:** a reviewed seam covering both sources, the resulting component names,
 and the moves it implies as their own nodes.
+
+Evaluate shared GitHub ingestion and reads under
+[`GITHUB_OBSERVATION_SERVICE`](#github_observation_service--shared-github-observations).
+This split still owns the subscription, matching and inbox boundary.
+
+### `GITHUB_OBSERVATION_SERVICE` — shared GitHub observations
+
+**Unscheduled design decision.** Notifications ingests signed GitHub webhooks and refreshes
+repository, App-access and subject observations. Actions separately checks public repository
+visibility, and egress reads PR details and stack membership before forwarding writes. Decide
+whether these consumers should share GitHub webhook ingestion, normalization, reads, refresh,
+backoff and invalidation in one service.
+
+Compare a shared service with keeping the services independent and sharing client or normalization
+code where useful. Start with a narrow observation contract: record which credential context
+produced each fact and when, and keep anonymous visibility, App-installation access, operator
+access and scoped egress credentials distinct. Actions and egress retain their policy decisions;
+Notifications retains subscriptions, matching and inbox delivery unless the separate
+[`NOTIFICATION_SERVICE_SPLIT`](#notification_service_split--split-move-or-rename-the-notification-services-responsibilities)
+decision changes that boundary. An observation from a webhook or another credential must not
+authorize an egress write. Keep fresh credentialed checks for mutable facts such as stack
+membership and auto-merge unless the reviewed design establishes an equivalent guarantee.
+
+**Exit:** decide whether to extract a service, share code or keep the current boundaries. For
+anything shared, name the owner and consumers, define credential scope and freshness, and specify
+failure and revocation behavior. Create implementation and rollout nodes only for the chosen design.
 
 ### `DISPATCHER_INBOX_APPEND_CONVERGENCE` — unify event and direct-message append
 
