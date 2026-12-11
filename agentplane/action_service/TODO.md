@@ -78,13 +78,8 @@ any, needs a per-caller selection, e.g. on the ServiceAccount or the Connection.
 
 ## Consider a shared GitHub observation service
 
-Consider whether Actions' anonymous repository-visibility checks and Notifications' durable
-GitHub webhook, repository, App-access and subject observations should share a small GitHub
-service owning refresh, backoff and invalidation. Keep public visibility, App-installation access
-and operator access distinct; they are not interchangeable authorization facts. Actions would
-retain policy decisions and operator-linked MCP execution; Notifications would retain
-subscriptions, matching and inbox delivery. This is a possibility to evaluate, not a committed
-extraction.
+See [`GITHUB_OBSERVATION_SERVICE`](../plans/task_dag.md#github_observation_service--shared-github-observations)
+for the design decision, including Actions' anonymous repository-visibility checks.
 
 ## Expose Actions as MCP tasks only once every harness supports the extension
 

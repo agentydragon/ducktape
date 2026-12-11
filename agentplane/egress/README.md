@@ -190,6 +190,9 @@ The [published stack REST API](https://docs.github.com/en/rest/pulls/stacks) doe
 reorder or rebase operations. The proxy does not forward undocumented endpoints or any merge
 operation.
 
+The [shared GitHub observations design](../plans/task_dag.md#github_observation_service--shared-github-observations)
+tracks whether egress can share GitHub reads with Notifications and Actions.
+
 TODO: Give agents a read-only way to discover which feature gates affect their available routes,
 for example in `agentplane egress rules`. A gate is not a grant.
 

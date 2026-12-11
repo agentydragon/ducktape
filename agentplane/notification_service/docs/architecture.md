@@ -18,6 +18,9 @@ The parent `github` package processes due subscriptions and normalizes webhook d
 verifies signatures and handles HTTP ingress. `github/testing` provides the shared fake API used by
 client and provider tests. The `sources` package dispatches durable source jobs by provider.
 
+Future sharing of GitHub ingestion and reads is tracked under
+[`GITHUB_OBSERVATION_SERVICE`](../../plans/task_dag.md#github_observation_service--shared-github-observations).
+
 Access, subject, check-run, commit-status and review reads have distinct source-state completion methods.
 The GitHub-owned `state` package validates each lease and access fence in the same transaction as its
 observations and wakeups. It receives the database and explicit same-transaction effects at service
