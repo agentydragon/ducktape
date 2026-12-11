@@ -177,3 +177,118 @@ test("authored chunk imports preserve provider order and refuse missing or reord
   assert.equal(swapped.verdict.status, "rejected");
   assert.equal(existsSync(swapped.out), false);
 });
+
+test("authored startup phases co-locate a writer and rename members in their physical fragments", async () => {
+  const dir = path.join(tmp, "authored-startup-phases");
+  const specModules = path.join(dir, "modules");
+  mkdirSync(path.join(specModules, "local"), { recursive: true });
+  mkdirSync(path.join(specModules, "dependency"));
+  const entry = path.join(dir, "main.js");
+  writeFileSync(
+    entry,
+    `import { extra } from "./other.mjs";
+var count = 1;
+const stride = 2;
+const advance = () => { count += stride; };
+advance();
+const total = count + extra;
+export { total as result };\n`
+  );
+  writeFileSync(path.join(dir, "other.mjs"), "const extra = 4; export { extra };\n");
+  writeFileSync(
+    path.join(specModules, "local/logic.yaml"),
+    `source_matches:
+  - match: 'var count = 1;'
+    bindings: [{local: count, name: counter}]
+  - match: 'const advance = () => { count += stride; };'
+    bindings: [{local: advance, name: increment}]
+  - match: 'const total = count + extra;'
+    bindings: [{local: total, name: finalTotal}]
+`
+  );
+  writeFileSync(
+    path.join(specModules, "local/constants.yaml"),
+    `source_matches:
+  - match: 'const stride = 2;'
+    bindings: [{local: stride, name: stepSize}]
+`
+  );
+  writeFileSync(
+    path.join(specModules, "dependency/offset.yaml"),
+    `source_matches:
+  - match: 'const extra = 4;'
+    bindings: [extra]
+`
+  );
+
+  function runPhases(label, phases) {
+    const spec = path.join(dir, `${label}.yaml`);
+    const out = path.join(dir, label);
+    writeFileSync(
+      spec,
+      `main_chunk_id: main
+module_roots: {local: main, dependency: other}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {}
+import_order: {main: [logic, constants], other: [offset]}
+startup_phases: {main: ${phases}}
+`
+    );
+    const run = spawnSync(
+      process.env.OPERATIONS,
+      [
+        "--renames=on",
+        "--spec-config",
+        spec,
+        "--modules-root",
+        specModules,
+        "--chunk",
+        "main=main.js",
+        "--chunk",
+        "other=other.mjs",
+        entry,
+        out,
+      ],
+      { encoding: "utf8" }
+    );
+    assert.ifError(run.error);
+    assert.equal(run.signal, null, run.stderr);
+    return { out, status: run.status, verdict: JSON.parse(run.stdout) };
+  }
+
+  const refused = runPhases("split-writer", "{}");
+  assert.equal(refused.status, 1, JSON.stringify(refused.verdict));
+  assert.match(refused.verdict.reason, /assignment to imported binding count/);
+  assert.equal(existsSync(refused.out), false);
+
+  const accepted = runPhases("colocated", "{colocate: [{first: 1, last: 3}]}");
+  assert.equal(accepted.status, 0, JSON.stringify(accepted.verdict));
+  assert.equal(accepted.verdict.guarantee, "all-outcomes");
+  assert.deepEqual(
+    accepted.verdict.moves.map(({ owner, units, fragments }) => ({ owner, units, fragments })),
+    [
+      {
+        owner: "logic",
+        units: [1, 3, 5],
+        fragments: [
+          { target: "main/__startup/phase_1.mjs", units: [1, 3] },
+          { target: "main/logic.mjs", units: [5] },
+        ],
+      },
+      { owner: "constants", units: [2], fragments: [{ target: "main/__startup/phase_1.mjs", units: [2] }] },
+      { owner: "offset", units: [0], fragments: undefined },
+    ]
+  );
+  assert.deepEqual(
+    accepted.verdict.renames.map(({ to, module }) => [to, module]),
+    [
+      ["counter", "main/__startup/phase_1.mjs"],
+      ["increment", "main/__startup/phase_1.mjs"],
+      ["finalTotal", "main/logic.mjs"],
+      ["stepSize", "main/__startup/phase_1.mjs"],
+    ]
+  );
+  const emitted = await load(accepted.out, "main.js");
+  assert.deepEqual(Object.keys(emitted), ["result"]);
+  assert.equal(emitted.result, 7);
+});

@@ -472,10 +472,12 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     (moves : IO.Ref (List Resolved.Move)) (renamed : IO.Ref (List Resolved.Rename))
     (report : IO.Ref KeepGoingReport) (refusal batchRefusal : IO.Ref (Option LogRefusal))
     (guarantees : ReportSink) : IO CoreJS.Program := do
+  -- Ordinary chunks can name an opted-in chunk's new modules in their authored imports.
+  let chunks := chunks.filter (·.startupPhases.isSome) ++ chunks.filter (·.startupPhases.isNone)
   let steps ← IO.ofExcept (Resolved.steps files chunks chunkModules excluded)
   let resolved := steps.flatMap (·.moves)
   -- Targets do not depend on which earlier moves were applied.
-  let existing ← (resolved.map (·.operation.target)).filterM fun (target : String) => (root / target).pathExists
+  let existing ← (steps.flatMap (·.operation.targets)).filterM fun (target : String) => (root / target).pathExists
   let init ← IO.ofExcept (GraphState.init promises name files)
   let publish (state : GraphState) := do
     publishGraph state.checked out work maxImportDepth
@@ -493,8 +495,12 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       Except RenameRefusal GraphState := do
     Resolved.distinct claims rename
     state.rename facts rename.operation
-  let operations := if sequentialMode then steps.map (·.operation)
-    else if steps.isEmpty then [] else [Resolved.Step.batch steps]
+  let phased := steps.filter (·.phases.isSome)
+  let ordinary := steps.filter (·.phases.isNone)
+  let attempt (step : Resolved.Step) := (step.operation, step.moves)
+  let attempts := if sequentialMode then steps.map attempt else
+    phased.map attempt ++ (if ordinary.isEmpty then [] else [(Resolved.Step.batch ordinary, ordinary.flatMap (·.moves))])
+  let operations := attempts.map (·.1)
   -- Diagnostics only: explain a refusal's back edges with the resolver's ownership.
   let explain (refused : List (ChunkOwner × String)) (why : Refusal) :=
     ({ excluded, refused } : Resolved.Progress).explainRefusal chunks resolved why
@@ -503,7 +509,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     match result with
     | .ok state => pure (.ok state)
     | .error r => do
-      let refused := if sequentialMode then (steps[r.operation - 1]?.map (·.moves)).getD [] else resolved
+      let refused := (attempts[r.operation - 1]?.map (·.2)).getD []
       let why ← explain [] r.refusal
       return .error { r with refusal := ({ moves := refused, imports := [] } : Resolved.Step).hint why }
   unless keepGoing do
@@ -537,7 +543,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     | .error raw =>
       let why := step.hint (← explain owners.toList raw)
       let pairs := step.moves.map fun move => ({ chunk := move.chunk, owner := move.owner } : ChunkOwner)
-      if pairs.length > 1 then
+      if step.phases.isNone && pairs.length > 1 then
         set (state, accepted, { report with cycleSteps := report.cycleSteps ++ [(pairs, why.reason)] }, owners)
         return some raw
       -- The owner's import-cycle step was refused first: a note on its final refusal.
@@ -555,9 +561,10 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   let (state, accepted, checked) ← if sequentialMode then sequential else
     match ← IO.ofExcept (explainLog (applyAll (·.apply · existing) init operations)) with
     | .ok state =>
-      let accepted := (List.range resolved.length).map (· + 1)
+      let details := if phased.isEmpty then resolved.map (fun move => [move.operation]) else operations.map (·.moveOps)
+      let accepted := (List.range details.length).map (· + 1)
       pure (state, resolved.toArray,
-        { accepted, levels := (accepted.zip resolved).map fun (n, move) => (n, state.layout.strength, [move.operation]) })
+        { accepted, levels := (accepted.zip details).map fun (n, physical) => (n, state.layout.strength, physical) })
     | .error refused => do
       batchRefusal.set (some refused)
       sequential
@@ -609,7 +616,8 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
   let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
   IO.ofExcept (validateModulePaths [name])
   let root := path.parent.getD "."
-  let sources := (tree.modules.toList.map (·.chunk) ++ tree.config.chunkImports.toList.map (·.1)).eraseDups
+  let sources := (tree.modules.toList.map (·.chunk) ++ tree.config.chunkImports.toList.map (·.1) ++
+    tree.config.startupPhases.toList.map (·.1)).eraseDups
   let boundSources ← sources.mapM fun chunk => do
     let some file := Resolved.ChunkModule.lookup chunkModules chunk | throw (IO.userError s!"chunk {chunk} has no --chunk binding")
     pure file
@@ -645,7 +653,8 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
       | .error failure => do
         selectorFailure.set failure.selectorFailure
         throw (IO.userError failure.reason)
-    chunks := chunks ++ [{ chunk, file, placement := resolved }]
+    let startupPhases := (tree.config.startupPhases.find? (·.1 == chunk)).map (·.2)
+    chunks := chunks ++ [{ chunk, file, placement := resolved, startupPhases }]
   applyResolved promises name root out work files chunks chunkModules options.excluded.toList options.sequential keepGoing
     maxImportDepth renameMembers originalParse moves renamed report refusal batchRefusal guarantees
 

@@ -32,28 +32,44 @@ structure Move where
   unless the spec authored `imports:` (`authored`). -/
   derived : List String
   authored : Bool
+  /-- For a phased owner, the physical modules and the owner's units in each. -/
+  fragments : List StartupPhase := []
+
+def Move.targetOf (move : Move) (unit : Nat) : String :=
+  ((move.fragments.find? fun phase => phase.units.contains unit).map (·.target)).getD move.operation.target
+
+private def phaseJson (phase : StartupPhase) : Json :=
+  Json.mkObj [("target", .str phase.target), ("units", Lean.toJson phase.units)]
 
 def Move.toJson (move : Move) : Json :=
   let op := move.operation
-  Json.mkObj [
+  Json.mkObj ([
     ("chunk", .str move.chunk), ("owner", .str move.owner), ("source", .str op.source),
     ("target", .str op.target), ("units", Lean.toJson op.units), ("importOrder", Lean.toJson op.importOrder.order),
     ("members", Json.mkObj (move.members.map fun (unit, names) =>
-      (toString unit, Json.mkObj (names.map fun (source, readable) => (source, .str readable)))))]
+      (toString unit, Json.mkObj (names.map fun (source, readable) => (source, .str readable)))))] ++
+    if move.fragments.isEmpty then [] else [("fragments", .arr (move.fragments.map phaseJson).toArray)])
 
 /-- The moves of one step (`stepOrder`), checked together, and the chunk's import list after them. -/
 structure Step where
   moves : List Move
   imports : List (String × List String)
+  phases : Option (String × List StartupPhase) := none
 
 def Step.operation (step : Step) : Operation :=
-  .batch (step.moves.map (·.operation)) step.imports
+  match step.phases with
+  | some (source, phases) => .phases source phases
+  | none => .batch (step.moves.map (·.operation)) step.imports
 
 def Step.toJson (step : Step) : Json :=
-  match step.moves with
-  | [move] => move.toJson
-  | moves => Json.mkObj [("moves", .arr (moves.map Move.toJson).toArray),
-      ("imports", Json.mkObj (step.imports.map fun (m, order) => (m, Lean.toJson order)))]
+  if let some (source, phases) := step.phases then
+    Json.mkObj [("source", .str source), ("phases", .arr (phases.map phaseJson).toArray),
+      ("moves", .arr (step.moves.map Move.toJson).toArray)]
+  else
+    match step.moves with
+    | [move] => move.toJson
+    | moves => Json.mkObj [("moves", .arr (moves.map Move.toJson).toArray),
+        ("imports", Json.mkObj (step.imports.map fun (m, order) => (m, Lean.toJson order)))]
 
 /-- A rename of a moved binding to the authored readable name. -/
 structure Rename where
@@ -71,10 +87,10 @@ def Rename.toJson (rename : Rename) : Json :=
 binding in the move's target. A member already spelled as its readable name
 needs none. -/
 def renames (moves : List Move) : List Rename :=
-  moves.flatMap fun move => move.members.flatMap fun (_, names) => names.filterMap fun (binding, readable) =>
+  moves.flatMap fun move => move.members.flatMap fun (unit, names) => names.filterMap fun (binding, readable) =>
     if binding == readable then none
     else some { chunk := move.chunk, owner := move.owner,
-                operation := { module := move.operation.target, binding, to := readable } }
+                operation := { module := move.targetOf unit, binding, to := readable } }
 
 /-- The source bindings claiming each readable name in a chunk, in reverse rename order. -/
 abbrev RenameClaims := Std.HashMap (String × String) (List String)
@@ -111,6 +127,7 @@ structure ChunkPlacement where
   chunk : String
   file : String
   placement : Placement
+  startupPhases : Option (Array (Nat × Nat)) := none
 
 structure ChunkModule where
   chunk : String
@@ -126,6 +143,69 @@ private def directory (file : String) : String :=
 /-- Output route of an owner within the named source chunk. -/
 def moduleTarget (file chunk owner : String) : String :=
   directory file ++ chunk ++ "/" ++ owner ++ ".mjs"
+
+/-- Partition the executable prefix into contiguous runs. An explicit range
+puts every executable unit it covers in one run, regardless of authored owner. -/
+private def phaseStep (chunk file : String) (ranges : Array (Nat × Nat)) (executable : List Nat)
+    (ownership : EsmSplit.ResolvedOwnership) (selected : List (String × List Nat))
+    (members : Array (List (String × String))) : Except String (Option Step) := do
+  let context := s!"startup_phases.{chunk}"
+  let executableSet := Std.HashSet.ofList executable
+  for (owner, units) in selected do
+    unless units.all executableSet.contains do
+      throw s!"{context}: owner `{owner}` claims a non-executable source unit"
+  let mut colocated : Std.HashMap Nat Nat := {}
+  for (first, last) in ranges do
+    unless executableSet.contains first && executableSet.contains last do
+      throw s!"{context}: range {first}–{last} must start and end on executable units"
+    for unit in (List.range (last - first + 1)).map (· + first) do
+      if colocated.contains unit then throw s!"{context}: overlapping co-location ranges at unit {unit}"
+      colocated := colocated.insert unit first
+  let requested := selected.flatMap (·.2) ++ ranges.toList.map (·.2)
+  if requested.isEmpty then return none
+  let last := requested.foldl max 0
+  let selectedOwners := Std.HashSet.ofList (selected.map (·.1))
+  let mut runs : Array ((Option String × Option Nat) × Array Nat) := #[]
+  for unit in executable.takeWhile (· ≤ last) do
+    let owner := ownership.units[unit]?.bind (·.owner)
+    if let some name := owner then
+      unless selectedOwners.contains name do
+        throw s!"{context}: excluded owner `{name}` has unit {unit} inside the phase prefix"
+    let range := colocated[unit]?
+    let key := (if range.isSome then none else owner, range)
+    match runs.back? with
+    | some (previous, units) =>
+      if previous == key then runs := runs.set! (runs.size - 1) (key, units.push unit)
+      else runs := runs.push (key, #[unit])
+    | none => runs := runs.push (key, #[unit])
+  let mut named : Std.HashSet String := {}
+  let phases := (runs.toList.map fun ((owner, _), units) => (owner, units.toList))
+  let mut physical : Array StartupPhase := #[]
+  for (owner, units) in phases do
+    let generated := s!"__startup/phase_{units.head!}"
+    let mut path := generated
+    if let some name := owner then
+      unless named.contains name do
+        path := name
+        named := named.insert name
+    physical := physical.push { target := moduleTarget file chunk path, units }
+  let moves ← selected.mapM fun (owner, units) => do
+    let owned := Std.HashSet.ofList units
+    let fragments := physical.toList.filterMap fun phase =>
+      let selected := phase.units.filter owned.contains
+      if selected.isEmpty then none else some { phase with units := selected }
+    let some first := fragments.head? | throw s!"{context}: no phase for owner `{owner}`"
+    return {
+      chunk
+      owner
+      fragments
+      derived := []
+      authored := false
+      operation := { source := file, target := first.target, units, importOrder := .declared [] }
+      members := units.filterMap fun unit =>
+        let names := members[unit]!
+        if names.isEmpty then none else some (unit, names) }
+  return some { moves, imports := [], phases := some (file, physical.toList) }
 
 /-- The steps of owners `[0, n)` in `import_order`, where owner `k` reads `reads k`: the
 strongly connected components of the reads, so only owners in an import cycle move together.
@@ -184,9 +264,9 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
     let base := GraphUnitId.ofNat <| (input.files.extract 0 index).foldl (· + ·.1.nodes.size) 0
     let spec ← (resolvedOwnershipSpec placement.ownership chunk file module.nodes.size).mapError
       EsmSplit.PlacementError.display
-    let rows ← (graphUnitsToFileOrdinals base module.nodes.size original.body).mapError fun why =>
+    let orderedRows ← (graphUnitsToFileOrdinals base module.nodes.size original.body).mapError fun why =>
       s!"chunk {chunk}: {why}"
-    let rows := Std.HashMap.ofList rows
+    let rows := Std.HashMap.ofList orderedRows
     let summaries := module.nodes.mapIdx fun i node =>
       (rows[FileUnitOrdinal.ofNat i]?.map (summarizeUnit [] node)).getD default
     let declared := EsmSplit.Bundle.declIdx summaries.toList
@@ -200,15 +280,20 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
     let authored := placement.imports
     let order := placement.ownership.owners.filter fun owner =>
       !excluded.contains { chunk, owner }
+    let selectedOf (owner : String) : List Nat :=
+      ((spec.modules.lookup (owner ++ ".mjs")).getD []).filterMap fun
+        | .stmt i => some i
+        | .name _ => none
+    if let some ranges := chunkPlacement.startupPhases then
+      if let some step ← phaseStep chunk file ranges (orderedRows.map (·.1.toNat))
+          placement.ownership (order.map fun owner => (owner, selectedOf owner)) members then
+        let _ ← accept step none
+      continue
     let chunkImports ← placement.chunkImports.mapM (m := Except String) fun entries =>
       entries.mapM (importPath chunk file chunkModules)
     if order.isEmpty then
       if let some requests := chunkImports then
         let _ ← accept { moves := [], imports := [(file, requests)] } none
-    let selectedOf (owner : String) : List Nat :=
-      ((spec.modules.lookup (owner ++ ".mjs")).getD []).filterMap fun
-        | .stmt i => some i
-        | .name _ => none
     let ownerOf : Std.HashMap Nat Nat := Std.HashMap.ofList <|
       order.zipIdx.flatMap fun (owner, k) => (selectedOf owner).map (·, k)
     let target (k : Nat) := moduleTarget file chunk order[k]!
@@ -312,7 +397,10 @@ def explain (chunks : List ChunkPlacement) (moves : List Move) (progress : Progr
           | none => .owned owner
       | none => .unclaimed
     for (reader, readers) in edge.readers do
-      let move := moves.find? (·.operation.target == reader)
+      let move := moves.find? fun move =>
+        if move.fragments.isEmpty then move.operation.target == reader
+        else move.fragments.any fun phase =>
+          phase.target == reader && readers.any fun unit => phase.units.contains unit.toNat
       let label := (move.map fun m => s!"{m.chunk}::{m.owner}").getD reader
       let name := (readable.map fun r => s!"`{edge.binding}` ({r})").getD s!"`{edge.binding}`"
       let sentence := s!"{name}, unit {declaring.toNat}, {standing.describe}"

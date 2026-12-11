@@ -992,6 +992,35 @@ published. `--exclude`, `--sequential`, and `--renames` apply to these authored
 selectors. Regex selectors support the syntax used by the current specs;
 other regex constructs are rejected.
 
+### Source-order startup phases
+
+Set `startup_phases` for a chunk to keep its startup units in executable source
+order. An empty mapping opts in without co-location ranges.
+
+```yaml
+startup_phases:
+  main:
+    colocate:
+      - { first: 12, last: 16 }
+```
+
+The planner covers the executable prefix through the last selected unit or
+range endpoint. Consecutive units of one owner share a module. An inclusive
+`colocate` range shares one module across owners and can keep a mutable binding
+with its writers. Ranges cannot overlap, and both endpoints must be executable
+source-unit ordinals. A selected owner excluded from inside the prefix makes
+the phase plan fail.
+
+The existing checked phase operation derives imports for opted-in chunks from
+the source order and binding dependencies. Authored `imports` and `chunk_imports`
+give way to the phase order for those chunks. Other chunks use their ordinary
+placement and import lists. The `moves` report still records each authored
+owner's selected units, with `fragments` identifying their physical modules;
+member renames follow those units to their fragments. Each opted-in chunk is
+one checked operation, including under `--keep-going`.
+
+### Ordinary placement
+
 `Resolved.lean` converts each placement produced by the authored selector
 resolver before a move runs:
 

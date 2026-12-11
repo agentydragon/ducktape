@@ -268,6 +268,8 @@ structure AuthoringConfig where
   moduleRoots : Array (String × String)
   importOrder : Array (String × Array String)
   chunkImports : Array (String × Array DeclaredImport) := #[]
+  /-- Inclusive executable-ordinal ranges to keep in one phase, by opted-in chunk. -/
+  startupPhases : Array (String × Array (Nat × Nat)) := #[]
   inputs : Yaml
   unassignedMode : Yaml
   metadata : Array (String × Yaml) := #[]
@@ -298,12 +300,30 @@ private def validateUnassignedModes (value : Yaml) : Except String Unit := do
         let _owners ← (← Yaml.valuesOrEmpty owners).mapM Yaml.string
     | _ => throw s!"unassigned_mode[]: unsupported kind {reprStr kind}"
 
+private def parseStartupPhases (value : Yaml) : Except String (Array (String × Array (Nat × Nat))) := do
+  (← Yaml.entries value).mapM fun (chunk, options) => do
+    let context := s!"startup_phases.{chunk}"
+    knownKeys options context ["colocate"]
+    let ranges ← match ← Yaml.find? options "colocate" with
+      | none => pure #[]
+      | some value => (← Yaml.valuesOrEmpty value).mapM fun row => do
+        knownKeys row s!"{context}.colocate[]" ["first", "last"]
+        let ordinal (key : String) := do
+          let text ← Yaml.getString row key
+          let some n := text.toNat? | throw s!"{context}.colocate[].{key}: expected a nonnegative ordinal"
+          pure n
+        let first ← ordinal "first"
+        let last ← ordinal "last"
+        unless first ≤ last do throw s!"{context}.colocate: reversed range {first}–{last}"
+        pure (first, last)
+    return (chunk, ranges)
+
 def parseAuthoringConfig (source : String) : Except String AuthoringConfig := do
   let raw ← Yaml.parse source
   knownKeys raw "authoring config"
     ["main_chunk_id", "module_roots", "inputs", "host_behavior", "program_premises",
       "browser_harness", "write_js_tree", "unassigned_mode", "chunk_analysis_options",
-      "chunk_export_purity", "chunk_renames", "import_order", "chunk_imports"]
+      "chunk_export_purity", "chunk_renames", "import_order", "chunk_imports", "startup_phases"]
   let mainChunkId ← Yaml.getString raw "main_chunk_id"
   let moduleRoots ← match ← Yaml.find? raw "module_roots" with
     | none => pure #[("", mainChunkId)]
@@ -321,6 +341,9 @@ def parseAuthoringConfig (source : String) : Except String AuthoringConfig := do
     | none => pure #[]
     | some value => (← Yaml.entries value).mapM fun (chunk, rows) => do
       return (chunk, ← parseImportList s!"chunk_imports.{chunk}" rows)
+  let startupPhases ← match ← Yaml.find? raw "startup_phases" with
+    | none => pure #[]
+    | some value => parseStartupPhases value
   let inputs ← Yaml.find raw "inputs"
   knownKeys inputs "inputs" ["root", "js_list_path", "embedded_loaders_path"]
   let _root ← Yaml.getString inputs "root"
@@ -330,8 +353,8 @@ def parseAuthoringConfig (source : String) : Except String AuthoringConfig := do
   let _unassignedModeEntries ← Yaml.entries unassignedMode
   validateUnassignedModes unassignedMode
   let metadata := (← Yaml.entries raw).filter fun (key, _) =>
-    !["main_chunk_id", "module_roots", "import_order", "chunk_imports", "inputs", "unassigned_mode"].contains key
-  pure { mainChunkId, moduleRoots, importOrder, chunkImports, inputs, unassignedMode, metadata }
+    !["main_chunk_id", "module_roots", "import_order", "chunk_imports", "startup_phases", "inputs", "unassigned_mode"].contains key
+  pure { mainChunkId, moduleRoots, importOrder, chunkImports, startupPhases, inputs, unassignedMode, metadata }
 
 def readModule (path : System.FilePath) : IO Module := do
   let source ← IO.FS.readFile path
