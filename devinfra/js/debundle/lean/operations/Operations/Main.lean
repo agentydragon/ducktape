@@ -2,6 +2,7 @@ import Operations.ScheduleReport
 import Operations.Deployment
 import Operations.Discover
 import Operations.Graph
+import Operations.GraphTrace
 import Operations.FrameMap
 import Operations.Move
 import Operations.Reference
@@ -192,7 +193,6 @@ private structure ReportSink where
   reportExchanges : Bool
   startup : IO.Ref (Option Json)
   referenceDeployment : Option WindowDeployment
-  deployment : Option ((s : GraphState) → IO (PLift (StartupCompletes s.promises s.installed)))
 
 /-- A normal source execution transfers to the final program in the very same
 world and at the same fuel, including its complete final state. -/
@@ -208,32 +208,25 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
     (holds : strength.Holds (CoreJS.HostPromise.Worlds ps) before after)
     (link : Except String (CoreJS.LinkedBehavior.CheckedLink before CoreJS.World.probe []))
     (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
-    (deployment : Option (IO (PLift (StartupCompletes ps before))) := none)
     (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none) : IO Unit := do
   let original ← IO.ofExcept link
-  let base := (sink.referenceDeployment.map fun deployment =>
-    deployment.world (referenceWorld true deployment.dom)).getD referenceWorld
+  let base := (sink.referenceDeployment.map WindowDeployment.world).getD referenceWorld
   let world := if sink.referenceDeployment.isSome then "deployment" else "reference"
   let run ← ReferenceRun.bounded original sink.budgetMs ps base
   let report := guaranteeReport run strength locate ids levels world
   sink.report.set (some { report with
     allOutcomesFailure := if sink.placementOnly && !sink.reportExchanges then none else allOutcomesFailure.map Thunk.get })
-  if sink.placementOnly then
-    if let some inspect := deployment then discard inspect
-    return
+  if sink.placementOnly then return
   let .isTrue exactProof := (inferInstance : Decidable (strength = .runs)) |
     throw (IO.userError s!"startup requires all-outcomes equivalence; the final layout proves {strength.label}")
-  let ⟨completed⟩ ← match deployment with
-    | some inspect => inspect
-    | none => IO.ofExcept run.certificate
-  if deployment.isNone then
-    sink.startup.set (some (normalEvidence (certifiedStartup (exactProof ▸ holds) completed) world))
+  let ⟨completed⟩ ← IO.ofExcept run.certificate
+  sink.startup.set (some (normalEvidence (certifiedStartup (exactProof ▸ holds) completed) world))
 
 /-- Record the guarantee report for `levels` checked against `state`'s original graph. -/
 private def GraphState.report (state : GraphState) (sink : ReportSink) (levels : List (Nat × Level)) :
     IO Unit := do
   sink.check state.layout.strength state.layout.holds (state.originalLink.map (·.link)) state.locate
-    state.unitIds levels (sink.deployment.map (· state)) state.layout.allOutcomesFailure
+    state.unitIds levels state.layout.allOutcomesFailure
 
 /-- One operation on an import-free input. `existing` is as for `GraphState.apply`.
 Renames change only the display table of the input's bindings, which is kept
@@ -312,8 +305,16 @@ private structure OutputLayout where
 
 private def publish (layout : OutputLayout) (out work : System.FilePath)
     (maxImportDepth : Option Nat) (absentKeys : List String)
-    (emptyMap : Bool) (frameMap : Option (IO.Ref (Option Json))) : IO CoreJS.Program := do
-  let { program, parts, nodes, restore, pinned, standIns } := layout
+    (emptyMap : Bool) (frameMap : Option (IO.Ref (Option Json)))
+    (checkReadback : (actual : Except String CoreJS.Program) → actual = .ok layout.program →
+      Except String Unit := fun _ _ => .ok ()) :
+    IO CoreJS.Program := do
+  let program := layout.program
+  let parts := layout.parts
+  let nodes := layout.nodes
+  let restore := layout.restore
+  let pinned := layout.pinned
+  let standIns := layout.standIns
   IO.ofExcept (checkImportDepth program maxImportDepth)
   let nativePrinter ← match ← IO.getEnv "DEBUNDLE_LEAN_OUTPUT_PRINTER" with
     | none => useNativeFrontend
@@ -327,9 +328,9 @@ private def publish (layout : OutputLayout) (out work : System.FilePath)
         files.insert name (restore name p)
       let verified : Except String Unit := do
         CoreJS.ConstructedOutput.checkNoWrittenImports readback.writtenImports
-        let _ ← CoreJS.ConstructedOutput.checkConstructedOutput files program .openWorldReferences
+        let ⟨same⟩ ← CoreJS.ConstructedOutput.checkConstructedOutput files program .openWorldReferences
           (sourceNodes := some nodes) (pinned := pinned) (standIns := standIns) (absentKeys := absentKeys) (emptyMap := emptyMap)
-        return ()
+        checkReadback _ same
       if verified.isOk then
         if let some sink := frameMap then sink.set (some (← FrameMap.build parts nodes pinned program readback files))
       pure verified
@@ -379,12 +380,6 @@ private def graphOutput (graph : CheckedGraph) (work : System.FilePath)
     restore
     pinned := graph.parts.map (·.file.name)
     standIns := graph.parts.filterMap fun part => if part.standIn then some part.original else none }
-
-private def publishGraph (graph : CheckedGraph) (out work : System.FilePath) (maxImportDepth : Option Nat)
-    (absentKeys : List String) (emptyMap : Bool) (frameMap : Option (IO.Ref (Option Json)))
-    (parsed : Option (String × Task (Except String NativeJs.ResolvedProgram)) := none) :
-    IO CoreJS.Program := do
-  publish (← graphOutput graph work parsed) out work maxImportDepth absentKeys emptyMap frameMap
 
 private def standaloneOutput (entry : GraphModule) (input work : System.FilePath)
     (program : CoreJS.Program) (renames : Renames) : IO OutputLayout := do
@@ -503,8 +498,23 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   let existing ← (resolved.map (·.operation.target)).filterM fun (target : String) => (root / target).pathExists
   let init ← IO.ofExcept (GraphState.init promises name files)
   let publish (state : GraphState) := do
-    publishGraph state.checked out work maxImportDepth
-      (CoreJS.HostPromise.importMetaAbsentKeys promises) files.emptyMap guarantees.frameMap originalParse
+    let layout ← graphOutput state.checked work originalParse
+    let checked : Option (Σ d : WindowDeployment,
+        DeploymentStartup state.promises ((CoreJS.HostPromise.premisesFor state.promises).specialize d.world)
+          state.checked.program state.templates) ← (guarantees.referenceDeployment.filter (·.checkStartup)).mapM fun d => do
+      let startup ← state.boundedDeploymentStartup d guarantees.budgetMs
+      pure ⟨d, startup⟩
+    let verify (actual : Except String CoreJS.Program) (read : actual = .ok layout.program) : Except String Unit := do
+      if let some ⟨_, startup⟩ := checked then
+        let some ⟨same⟩ := CoreJS.SyntaxMatch.programEq layout.program state.checked.program |
+          throw "deployment startup witness is for a different output program"
+        have _evidence := startup.readback (read.trans (congrArg Except.ok same))
+      return ()
+    let result ← EsmSplit.Approaches.Operations.publish layout out work maxImportDepth
+      (CoreJS.HostPromise.importMetaAbsentKeys promises) files.emptyMap guarantees.frameMap
+      (checkReadback := verify)
+    if let some ⟨_, startup⟩ := checked then guarantees.startup.set (some startup.report)
+    return result
   -- Every rename names a chunk's binding, so scan each chunk once.
   let chunkFacts : Std.HashMap String RenameFacts := Std.HashMap.ofList <| files.files.toList.filterMap
     fun (file, _, _) => if chunks.any (·.file == file.name) then some (file.name, RenameFacts.ofNodes file.nodes)
@@ -751,11 +761,10 @@ Exit codes: 0 when every operation is accepted, 2 when `--keep-going`
 published the accepted operations and refused others, 1 when nothing was
 published (a refused input, operation log or output, or every operation refused).
 
-For authored selector placements, a caller may evaluate startup on the final
-checked graph before publication. The verdict includes that observation under
-`certificateStartup` only after output readback and publication succeed. -/
-def main (args : List String)
-    (inspectStartup : Option ((s : GraphState) → IO (Json × PLift (StartupCompletes s.promises s.installed))) := none) : IO UInt32 := do
+An authored placement with a `startup` deployment section also requires
+normal startup and matching observations in that deployment before publication.
+Its evidence is reported only after the output passes readback. -/
+def main (args : List String) : IO UInt32 := do
   let startup ← IO.mkRef (none : Option Json)
   let moves ← IO.mkRef ([] : List Resolved.Move)
   let renamed ← IO.mkRef ([] : List Resolved.Rename)
@@ -773,7 +782,6 @@ def main (args : List String)
       return 1
   let referenceDeployment ← try
     flagged.deployment.mapM fun file => do
-      if inspectStartup.isSome then throw (IO.userError "--deployment cannot be combined with an integration startup runner")
       let json ← readJson file
       IO.ofExcept ((WindowDeployment.parse json).mapError fun error => s!"{file}: {error}")
     catch e =>
@@ -785,11 +793,7 @@ def main (args : List String)
   let guarantees : ReportSink :=
     { budgetMs := flagged.referenceBudgetMs, report := reported
       frameMap := if flagged.frameMap then some frameMap else none
-      placementOnly := flagged.placementOnly, reportExchanges := flagged.reportExchanges, startup, referenceDeployment
-      deployment := inspectStartup.map fun inspect state => do
-        let (json, evidence) ← inspect state
-        startup.set (some json)
-        return evidence }
+      placementOnly := flagged.placementOnly, reportExchanges := flagged.reportExchanges, startup, referenceDeployment }
   let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
     let fields := fields ++ [("mode", .str (if flagged.placementOnly then "placement-only" else "certified-startup"))]
@@ -833,6 +837,8 @@ def main (args : List String)
       let (rawOptions, rest) ← IO.ofExcept (resolvedArgs {} args)
       let [entry, out] := rest | throw (IO.userError usage)
       let options ← IO.ofExcept (ResolvedArgs.validate rawOptions)
+      if referenceDeployment.any (·.checkStartup) && (standIns || keepGoing) then
+        throw (IO.userError "deployment startup requires --lower-all and an atomic authored placement")
       let mut bound : Std.HashMap String String := {}
       for pair in options.chunks do
         let [id, file] := pair.splitOn "=" | throw (IO.userError s!"expected --chunk ID=MODULE, got {pair}")
@@ -847,7 +853,8 @@ def main (args : List String)
         runAuthored promises emptyMap entry outDir work tree chunkModules options standIns keepGoing
           flagged.maxImportDepth renameMembers moves renamed kept refusal batchRefusal selectorFailure guarantees
       return ← finish [("modules", Lean.toJson (program.modules.map (·.name)))]
-    if inspectStartup.isSome then throw (IO.userError "startup certification requires an authored selector spec")
+    if referenceDeployment.any (·.checkStartup) then
+      throw (IO.userError "deployment startup replay requires an authored selector spec")
     if flagged.renames.isSome then throw (IO.userError "--renames requires --spec-config")
     let (sourcePath, operationPath, output) ←
       match args with

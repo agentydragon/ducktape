@@ -2610,6 +2610,36 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_runtime_web_startup",
+    srcs = ["EsmSplit/CoreJS/Runtime/Web/Startup.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_host_promise",
+        ":corejs_runtime_ecmascript_array_flat",
+        ":corejs_runtime_ecmascript_array_host_calls",
+        ":corejs_runtime_ecmascript_array_sequence",
+        ":corejs_runtime_ecmascript_array_slice",
+        ":corejs_runtime_ecmascript_error_calls",
+        ":corejs_runtime_ecmascript_finalization_registry",
+        ":corejs_runtime_ecmascript_function_apply",
+        ":corejs_runtime_ecmascript_function_bind",
+        ":corejs_runtime_ecmascript_native_calls",
+        ":corejs_runtime_ecmascript_object_assign",
+        ":corejs_runtime_ecmascript_object_own_enumeration",
+        ":corejs_runtime_ecmascript_primitive_calls",
+        ":corejs_runtime_ecmascript_promise_setup",
+        ":corejs_runtime_ecmascript_regexp_match",
+        ":corejs_runtime_ecmascript_regexp_test",
+        ":corejs_runtime_ecmascript_set_for_each",
+        ":corejs_runtime_ecmascript_typed_arrays",
+        ":corejs_runtime_web_dom",
+        ":corejs_runtime_web_event_target",
+        ":corejs_runtime_web_message_channels",
+        ":corejs_runtime_web_mutation_observer",
+    ],
+)
+
+lean_library(
     name = "corejs_runtime_web_dom",
     srcs = ["EsmSplit/CoreJS/Runtime/Web/DOM.lean"],
     module_system = True,

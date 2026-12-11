@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Runtime.Web.DOM
+public import EsmSplit.CoreJS.Runtime.Web.Startup
 public import EsmSplit.CoreJS.Runtime.Web.Window.Environment
 public import EsmSplit.CoreJS.Runtime.Web.Window.Premises
 public import Lean.Data.Json
@@ -15,7 +15,8 @@ open CoreJS Lean
 the CLI verdict. The equivalence checker takes its own explicit host promises. -/
 structure WindowDeployment where
   window : WindowEnvironment
-  dom : DOM.Features
+  startup : Startup.Config
+  checkStartup : Bool
   json : Json
 
 private def checkFields (path : String) (fields : List String) (json : Json) : Except String Unit := do
@@ -107,8 +108,98 @@ private def parseDom (window : WindowEnvironment) (json : Json) : Except String 
     inlineStyle := inlineStyle.getD []
     nativeReplaceChildren := nativeReplaceChildren.getD false }
 
+private def digit36 (c : Char) : Bool :=
+  ('0' ≤ c && c ≤ '9') || ('a' ≤ c && c ≤ 'z')
+
+private def parseBits (s : String) : Except String UInt64 := do
+  unless s.length == 16 do throw "a Math.random sample needs 16 hexadecimal digits"
+  s.toList.foldlM (fun bits c => do
+    let digit ←
+      if '0' ≤ c && c ≤ '9' then pure (c.toNat - '0'.toNat)
+      else if 'a' ≤ c && c ≤ 'f' then pure (c.toNat - 'a'.toNat + 10)
+      else throw "invalid hexadecimal digit in a Math.random sample"
+    return (bits <<< 4) + UInt64.ofNat digit) 0
+
+private def parseDraw (json : Json) : Except String Startup.RandomDraw := do
+  let bits ← parseBits (← (← json.getObjVal? "bits").getStr?)
+  -- With the sign bit clear, binary64 encodings are ordered by value.
+  unless bits < 0x3ff0000000000000 do throw "a Math.random sample must be in [0, 1)"
+  let radix36 ← (← json.getObjVal? "radix36").getStr?
+  let valid := if bits == 0 then radix36 == "0" else
+    match radix36.toList with
+    | '0' :: '.' :: digits => !digits.isEmpty && digits.all digit36
+    | _ => false
+  unless valid do throw "invalid radix-36 spelling of a Math.random sample"
+  return { bits, radix36 }
+
+def parseRandomDraws (json : Json) : Except String (Array Startup.RandomDraw) := do
+  let random ← (← json.getArr?).mapM parseDraw
+  let mut seen : Std.HashMap UInt64 String := {}
+  for draw in random do
+    if let some previous := seen[draw.bits]? then
+      unless previous == draw.radix36 do throw "different radix-36 spellings for identical Math.random bits"
+    seen := seen.insert draw.bits draw.radix36
+  return random
+
+def parseStartupTimes (json : Json) : Except String (Array Nat) := do
+  let times ← (← json.getArr?).mapM Json.getNat?
+  unless times.all (· ≤ 8640000000000000) do throw "Date.now outside the supported ECMAScript date range"
+  return times
+
+private def stringList (json : Json) : Except String (List String) := do
+  (← json.getArr?).toList.mapM Json.getStr?
+
+private def parseExpandos (root : Option String) (json : Json) : Except String (List Startup.Expando) := do
+  let mut expandos : List Startup.Expando := []
+  for item in ← json.getArr? do
+    checkFields "startup.expandos[]" ["owner", "key", "kind"] item
+    let owner ← item.getObjValAs? String "owner"
+    unless owner == "document" || (owner == "root" && root.isSome) do
+      throw "an expando owner must be the document or the declared root"
+    let key ← item.getObjValAs? String "key"
+    unless key.startsWith "_" && key != "__proto__" do
+      throw "expected an application expando key beginning with _"
+    if expandos.any (fun e => e.owner == owner && e.key == key) then
+      throw s!"duplicate expando {owner}.{key}"
+    let kind ← item.getObjValAs? String "kind"
+    let kind : Startup.ExpandoKind ← match kind with
+      | "primitive" => pure .primitive
+      | "handle" => pure .handle
+      | _ => throw "unknown expando kind; expected primitive or handle"
+    expandos := ⟨owner, key, kind⟩ :: expandos
+  return expandos.reverse
+
+private def parseStartup (dom : DOM.Features) (json : Json) : Except String Startup.Config := do
+  let path := "startup"
+  checkFields path ["random", "now", "arraySorts", "rootId", "windowStrings", "windowUndefined",
+    "undefinedGlobals", "expandos", "errorRealm", "recordListenerArguments", "recordImports", "numericTupleSort"] json
+  let root ← optionalField path json "rootId" Json.getStr?
+  let errorRealm ← optionalField path json "errorRealm" fun value => do
+    let name ← value.getStr?
+    unless name == "chromium" do throw "expected chromium"
+    pure ErrorRealmSnapshot.chromium
+  let windowStrings ← optionalField path json "windowStrings" fun value => do
+    (← value.getObj?).toList.mapM fun (key, value) => do
+      return (("window", key), Primitive.str (← value.getStr?))
+  let windowUndefined ← optionalField path json "windowUndefined" stringList
+  let undefinedGlobals ← optionalField path json "undefinedGlobals" stringList
+  let expandos ← optionalField path json "expandos" (parseExpandos root)
+  let random ← optionalField path json "random" parseRandomDraws
+  let now ← optionalField path json "now" parseStartupTimes
+  let arraySorts ← optionalField path json "arraySorts" Lean.fromJson?
+  let recordListenerArguments ← optionalField path json "recordListenerArguments" Json.getBool?
+  let recordImports ← optionalField path json "recordImports" Json.getBool?
+  let numericTupleSort ← optionalField path json "numericTupleSort" Json.getBool?
+  return {
+    window := true, dom, errorRealm, root := root.map (·, "root")
+    readOnlyRefs := (windowUndefined.getD []).map fun key => (.property "window" key, .undef)
+    readOnlyValues := windowStrings.getD [], undefinedGlobals := undefinedGlobals.getD []
+    expandos := expandos.getD [], random := random.getD #[], now := now.getD #[], arraySorts := arraySorts.getD #[]
+    recordListenerArguments := recordListenerArguments.getD false
+    recordImports := recordImports.getD false, numericTupleSort := numericTupleSort.getD false }
+
 def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
-  checkFields "deployment" ["version", "profile", "origin", "devicePixelRatio", "navigator", "features", "dom"] json
+  checkFields "deployment" ["version", "profile", "origin", "devicePixelRatio", "navigator", "features", "dom", "startup"] json
   let version ← (json.getObjValAs? Nat "version").mapError fun error => s!"deployment.version: {error}"
   unless version == 1 do throw s!"unsupported deployment.version {version}; expected 1"
   let profile ← (json.getObjValAs? String "profile").mapError fun error => s!"deployment.profile: {error}"
@@ -122,15 +213,14 @@ def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
   let features ← optionalField "deployment" json "features" parseFeatures
   let window := { features.getD {} with origin, devicePixelRatioBits, navigator := navigator.getD {} }
   let dom ← optionalField "deployment" json "dom" (parseDom window)
-  return { json, dom := dom.getD {}, window }
+  let dom := dom.getD {}
+  let startup ← optionalField "deployment" json "startup" (parseStartup dom)
+  return { json, startup := startup.getD {window := true, dom}, checkStartup := startup.isSome, window }
 
 /-- The Window profile supplies the standard modeled startup identities. Values
 for optional observations come from the deployment. -/
-def WindowDeployment.world (deployment : WindowDeployment) (base : World) : World :=
-  let window := { base with
-    hostObject := fun name => (base.hostObject name).orElse fun _ =>
-      if name == "window" || name == "document" then some { identity := name } else none }
-  deployment.window.specialize (HostPremises.windowStartup.specialize window)
+@[expose] def WindowDeployment.world (deployment : WindowDeployment) : World :=
+  deployment.window.specialize (HostPremises.windowStartup.specialize (Startup.world deployment.startup))
 
 end EsmSplit.Approaches.Operations
 

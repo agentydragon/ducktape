@@ -1,6 +1,8 @@
+import Operations.Deployment
 import Operations.Graph
 import Operations.GraphTrace
 import EsmSplit.CoreJS.LinkedBehavior
+import EsmSplit.CoreJS.SyntaxMatch
 import EsmSplit.ESTree.Node
 
 open CoreJS CoreJS.LinkedBehavior ESTree
@@ -66,6 +68,26 @@ def test : IO Unit := do
         failure.declarations == ["failed"] && failure.node == failedNode do
       throw (IO.userError "failing source unit did not retain its module and node identity")
 
+private def publicationTest : IO Unit := do
+  let name := "main.js"
+  let file ← IO.ofExcept (GraphModule.fromAST name {body := #[], sourceType := .module, sourceText := some ""})
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let state ← IO.ofExcept (GraphState.init [] name input)
+  let deployment : WindowDeployment := {window := {}, startup := {window := true}, checkStartup := true, json := .null}
+  let startup ← IO.ofExcept (state.checkDeploymentStartup deployment)
+  unless (SyntaxMatch.programEq startup.candidate state.installed).isSome do
+    throw (IO.userError "wrong installed program in the deployment startup witness")
+  let refuse (state : GraphState) (reason : String) : IO Unit := do
+    match state.checkDeploymentStartup deployment with
+    | .error actual => unless actual == reason do throw (IO.userError actual)
+    | .ok _ => throw (IO.userError s!"expected refusal: {reason}")
+  refuse {state with parts := state.parts.map fun p => {p with standIn := true}}
+    "deployment startup requires a fully lowered graph"
+  refuse {state with parts := state.parts.map fun p => {p with modules := []}}
+    "published layout differs from the checked installed program"
+
 end EsmSplit.Approaches.Operations
 
-def main : IO Unit := EsmSplit.Approaches.Operations.test
+def main : IO Unit := do
+  EsmSplit.Approaches.Operations.test
+  EsmSplit.Approaches.Operations.publicationTest

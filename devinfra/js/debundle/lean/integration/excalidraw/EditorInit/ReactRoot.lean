@@ -12,13 +12,6 @@ open CoreJS
 
 namespace EditorInit.ReactRoot
 
-structure State where
-  /-- The fiber object assigned to the root by React.createRoot. -/
-  rootContainer : Option (Nat × Bool) := none
-  /-- Plain data properties installed by React's event listener setup. -/
-  rootListening : Option Primitive := none
-  documentListening : Option Primitive := none
-
 /-- React derives this key from its first Math.random sample. Use the exact
 Number.toString(36) spelling captured by the browser deployment. -/
 def reactContainerKey (deployment : Deployment) : Option String := do
@@ -30,29 +23,22 @@ def reactListeningKey (deployment : Deployment) : Option String := do
   let draw ← deployment.random[1]?
   return "_reactListening" ++ (draw.radix36.drop 2).toString
 
-/-- Read only the measured container and listener expandos. An absent value on
-a recognized key reads as `undefined`; an unrecognized owner or key is refused. -/
-def getExpando (deployment : Deployment) (state : State) (owner key : String) : Option WVal := do
-  if owner == "root" && some key == reactContainerKey deployment then
-    return (state.rootContainer.map fun (handle, _) => WVal.handle handle).getD (.prim .undef)
-  if some key == reactListeningKey deployment then
-    if owner == "root" then return .prim (state.rootListening.getD .undef)
-    if owner == "document" then return .prim (state.documentListening.getD .undef)
-  none
+def expandos (deployment : Deployment) : List Startup.Expando :=
+  (reactContainerKey deployment).toList.map (fun key => ⟨"root", key, .handle⟩) ++
+    (reactListeningKey deployment).toList.flatMap (fun key =>
+      [⟨"root", key, .primitive⟩, ⟨"document", key, .primitive⟩])
 
-/-- Store primitive listener flags only under the measured root/document key. -/
-def setExpandoPrimitive (deployment : Deployment) (state : State) (owner key : String)
-    (value : Primitive) : Option (HostResult × State) := do
-  guard (some key == reactListeningKey deployment)
-  if owner == "root" then return (.ret .undef, {state with rootListening := some value})
-  if owner == "document" then return (.ret .undef, {state with documentListening := some value})
-  none
+def containerObject (deployment : Deployment) (s : Startup.State) : Bool :=
+  (reactContainerKey deployment).any fun key =>
+    match s.expando? "root" key with
+    | some (.handle _) => !(s.callableExpandos.contains ("root", key))
+    | _ => false
 
-/-- Store React's root container handle only under its measured key. -/
-def setExpandoHandle (deployment : Deployment) (state : State) (owner key : String)
-    (handle : Nat) (callable : Bool) : Option (HostResult × State) := do
-  guard (owner == "root" && some key == reactContainerKey deployment)
-  return (.ret .undef, {state with rootContainer := some (handle, callable)})
+def listening (deployment : Deployment) (s : Startup.State) (owner : String) : Bool :=
+  (reactListeningKey deployment).any fun key =>
+    match s.expando? owner key with
+    | some (.prim (.bool true)) => true
+    | _ => false
 
 end EditorInit.ReactRoot
 

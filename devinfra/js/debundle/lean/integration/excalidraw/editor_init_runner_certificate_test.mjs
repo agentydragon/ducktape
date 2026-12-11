@@ -15,6 +15,15 @@ import { pathToFileURL } from "node:url";
     entry,
     `const answer = 42;
 if (typeof require !== "undefined" || typeof DO_NOT_EXPORT_CRC !== "undefined") throw "unexpected loader";
+const receiver = [];
+const args = { get length() { return [1].includes(1) ? 1 : 0; }, get 0() { return answer; } };
+if (Array.prototype.push.apply(receiver, args) !== 1 || receiver[0] !== answer) throw "apply did not dispatch";
+try {
+  Array.prototype.push.apply(receiver, { get length() { throw 17; } });
+  throw 0;
+} catch (reason) {
+  if (reason !== 17 || receiver.length !== 1) throw reason;
+}
 export { answer };`
   );
   writeFileSync(
@@ -40,14 +49,16 @@ import_order:
 `
   );
   writeFileSync(path.join(certificateFixture, "js-files.txt"), "main.js\n");
-  writeFileSync(deployment, JSON.stringify({ random: [], platform: "Linux", userAgent: "Node fixture" }));
+  const writeDeployment = (random) =>
+    writeFileSync(deployment, JSON.stringify({ profile: "window", version: 1, startup: { random } }));
+  writeDeployment([]);
   const certify = (out, promises) =>
     spawnSync(
-      process.env.EDITOR_INIT_RUNNER,
+      process.env.OPERATIONS,
       [
-        "--check-authored",
-        "http://127.0.0.1",
+        "--deployment",
         deployment,
+        "--placement-only",
         "--lower-all",
         ...promises.flatMap((id) => ["--host-promise", id]),
         "--spec-config",
@@ -69,6 +80,9 @@ import_order:
     "typeof-undefined:DO_NOT_EXPORT_CRC",
     "typeof-undefined:Buffer",
   ];
+  const original = spawnSync(process.env.EDITOR_INIT_RUNNER, [entry], { encoding: "utf8" });
+  assert.equal(original.status, 0, original.stderr || original.stdout);
+  assert.equal(JSON.parse(original.stdout).end, "normal");
   const certifiedOutput = path.join(certificateFixture, "certified");
   const certified = certify(certifiedOutput, pagePromises);
   assert.equal(certified.status, 0, certified.stderr || certified.stdout);
@@ -88,7 +102,7 @@ import_order:
     pagePromises.filter((id) => id !== "typeof-require-undefined")
   );
   assert.equal(rejected.status, 1, rejected.stderr || rejected.stdout);
-  assert.match(JSON.parse(rejected.stdout).reason, /requires the exact page host promises/);
+  assert.match(JSON.parse(rejected.stdout).reason, /startup did not certify normal completion/);
   assert.equal(existsSync(rejectedOutput), false);
 
   writeFileSync(
@@ -120,21 +134,21 @@ export { answer };`
   assert.match(refusal.reason, /Math.random exhausted the deployment input/);
   assert.equal(existsSync(stoppedOutput), false);
 
-  writeFileSync(
-    deployment,
-    JSON.stringify({
-      random: [{ bits: "3fe0000000000000", radix36: "0.i" }],
-      platform: "Linux",
-      userAgent: "Node fixture",
-    })
-  );
+  writeDeployment([{ bits: "3fe0000000000000", radix36: "0.i" }]);
   const replayedOutput = path.join(certificateFixture, "replayed");
   const replayed = certify(replayedOutput, pagePromises);
   assert.equal(replayed.status, 0, replayed.stderr || replayed.stdout);
   const replayedVerdict = JSON.parse(replayed.stdout);
   assert.equal(replayedVerdict.guarantee, "all-outcomes");
-  assert.equal(replayedVerdict.reference.end, "stopped");
+  assert.equal(replayedVerdict.reference.end, "normal");
   assert.equal(replayedVerdict.certificateStartup.end, "normal");
   assert.equal(replayedVerdict.certificateStartup.randomConsumed, 1);
   assert.equal((await import(pathToFileURL(path.join(replayedOutput, "main.js")))).answer, 42);
+
+  writeFileSync(entry, "const answer = 42; export { answer };");
+  const unusedOutput = path.join(certificateFixture, "unused-observation");
+  const unused = certify(unusedOutput, pagePromises);
+  assert.equal(unused.status, 1, unused.stderr || unused.stdout);
+  assert.match(JSON.parse(unused.stdout).reason, /unused Math.random deployment inputs/);
+  assert.equal(existsSync(unusedOutput), false);
 }
