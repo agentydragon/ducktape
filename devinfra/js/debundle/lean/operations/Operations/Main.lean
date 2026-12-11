@@ -389,18 +389,15 @@ private def publish (layout : OutputLayout) (out work : System.FilePath)
       let presentation : Except String StockReadback.Receipt := do
         let some ordered := layout.ordered | throw "physical syntax readback requires an ordered actual-link witness"
         let bytes ← pair
-        let ⟨certificate⟩ ← StockReadback.check ordered same bytes.original bytes.emitted bytes.display pinned absentKeys emptyMap
+        -- Without a startup run, no deployment declares how its loader treats a new requester.
+        let policy : PhysicalPresentation.ImportPolicy := if guarantees.linkedPhysicalContext then .unmoved else .resolvedTargets
+        let ⟨certificate⟩ ← StockReadback.check ordered same bytes.original bytes.emitted bytes.display policy pinned absentKeys emptyMap
         return certificate.receipt
       unless guarantees.placementOnly do guarantees.physicalSyntax.set (some presentation)
-      let extra ← if guarantees.linkedPhysicalContext then pure <| do
-          let _receipt ← presentation
-          let some ordered := layout.ordered | throw "linked physical context requires an ordered actual-link witness"
-          let bytes ← pair
-          let ⟨_certificate⟩ ← ordered.checkPhysical bytes.original bytes.emitted pinned absentKeys emptyMap
-          pure ()
-        else if guarantees.requireCallableSource then checkCallableSource layout readback else pure (.ok ())
+      let callables ← if guarantees.requireCallableSource then checkCallableSource layout readback else pure (.ok ())
       let completed : Except String Bool := do
-        extra
+        if guarantees.linkedPhysicalContext then let _receipt ← presentation
+        callables
         checkReadback _ same
         return layout.ordered.any fun output => orderedReadbackVerified (OrderedOutput.readback output same)
       if let .ok ordered := completed then

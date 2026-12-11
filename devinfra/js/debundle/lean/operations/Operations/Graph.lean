@@ -598,19 +598,19 @@ def emittedDecoder (raw : Program) (pinned absentKeys : List String) (emptyMap :
 trees. The ordered link relates canonical programs; the syntax witness resolves physical names. -/
 structure Certificate {raw : Program} (ordered : OrderedOutput raw) (actual : Except String Program)
     (original emitted : PhysicalContext.Sources) (display : PhysicalPresentation.Display)
-    (pinned absentKeys : List String) (emptyMap : Bool) : Prop where
+    (policy : PhysicalPresentation.ImportPolicy) (pinned absentKeys : List String) (emptyMap : Bool) : Prop where
   decoded : actual = .ok raw
   orderedLinks : ∃ source candidate, LinkedInput.installTemplates ordered.baseline ordered.templates = .ok source ∧
     (actual >>= (LinkedInput.installTemplates · ordered.templates)) = .ok candidate ∧ OrderedLinks source candidate
   physical : PhysicalPresentation.Readback original emitted (originalDecoder ordered original pinned absentKeys emptyMap)
-    (emittedDecoder raw pinned absentKeys emptyMap) display .resolvedTargets
+    (emittedDecoder raw pinned absentKeys emptyMap) display policy
 
 def check {raw actual} (ordered : OrderedOutput raw) (decoded : actual = .ok raw)
     (original emitted : PhysicalContext.Sources) (display : PhysicalPresentation.Display)
-    (pinned absentKeys : List String) (emptyMap : Bool) :
-    Except String (PLift (Certificate ordered actual original emitted display pinned absentKeys emptyMap)) := do
+    (policy : PhysicalPresentation.ImportPolicy) (pinned absentKeys : List String) (emptyMap : Bool) :
+    Except String (PLift (Certificate ordered actual original emitted display policy pinned absentKeys emptyMap)) := do
   let ⟨physical⟩ ← PhysicalPresentation.checkReadback original emitted (originalDecoder ordered original pinned absentKeys emptyMap)
-    (emittedDecoder raw pinned absentKeys emptyMap) display .resolvedTargets
+    (emittedDecoder raw pinned absentKeys emptyMap) display policy
   return ⟨decoded, ordered.readback decoded, physical⟩
 
 /-- The report can outlive the layout's dependent type. Its counts remain attached to the proof
@@ -621,61 +621,44 @@ structure Receipt where
   authoredNames : Nat
   witnessed : ∃ (raw : Program) (ordered : OrderedOutput raw) (actual : Except String Program)
     (original emitted : PhysicalContext.Sources) (display : PhysicalPresentation.Display)
-    (pinned absentKeys : List String) (emptyMap : Bool),
-    Certificate ordered actual original emitted display pinned absentKeys emptyMap ∧
+    (policy : PhysicalPresentation.ImportPolicy) (pinned absentKeys : List String) (emptyMap : Bool),
+    Certificate ordered actual original emitted display policy pinned absentKeys emptyMap ∧
     units = (raw.modules.map (·.body.length)).sum ∧ modules = emitted.size ∧
     authoredNames = (display.map (·.2.length)).sum
 
-def Certificate.receipt {raw : Program} {ordered : OrderedOutput raw} {actual original emitted display pinned absentKeys emptyMap}
-    (proof : Certificate ordered actual original emitted display pinned absentKeys emptyMap) : Receipt :=
+def Certificate.receipt {raw : Program} {ordered : OrderedOutput raw} {actual original emitted display policy pinned absentKeys emptyMap}
+    (proof : Certificate ordered actual original emitted display policy pinned absentKeys emptyMap) : Receipt :=
   ⟨(raw.modules.map (·.body.length)).sum, emitted.size, (display.map (·.2.length)).sum,
-    raw, ordered, actual, original, emitted, display, pinned, absentKeys, emptyMap, proof, rfl, rfl, rfl⟩
+    raw, ordered, actual, original, emitted, display, policy, pinned, absentKeys, emptyMap, proof, rfl, rfl, rfl⟩
+
+/-- Independent of any evaluator: in every world and display the two programs link to the same
+post-hoist state and the same ordered executable statements over the same cells. A statement the
+model cannot evaluate is the same statement on both sides. -/
+theorem Certificate.links {raw : Program} {ordered : OrderedOutput raw} {actual original emitted display policy pinned absentKeys emptyMap}
+    (proof : Certificate ordered actual original emitted display policy pinned absentKeys emptyMap) :
+    ∃ source candidate, LinkedInput.installTemplates ordered.baseline ordered.templates = .ok source ∧
+      (actual >>= (LinkedInput.installTemplates · ordered.templates)) = .ok candidate ∧
+      ∀ {w : World} {shown : Display} (a : CoreJS.LinkedBehavior.CheckedLink source w shown)
+        (b : CoreJS.LinkedBehavior.CheckedLink candidate w shown),
+        a.ready = b.ready ∧ (unitsOf a.linked).isEmpty = (unitsOf b.linked).isEmpty ∧
+        CoreJS.HoistedFunctionLink.executableSchedule a.linked =
+          CoreJS.HoistedFunctionLink.executableSchedule b.linked := by
+  obtain ⟨source, candidate, hs, ht, links⟩ := proof.orderedLinks
+  exact ⟨source, candidate, hs, ht, fun a b => links.linked a b⟩
+
+/-- CoreJS runs that return or throw agree in every world. The certificate ties both programs to
+the supplied bytes under `display`, so a host that reads a renamed function's `name` or source
+text sees the same answer in both only under that shared display. Says nothing about a run the
+model stops on; `Certificate.links` covers those. -/
+theorem Certificate.execution {raw : Program} {ordered : OrderedOutput raw} {actual original emitted display policy pinned absentKeys emptyMap}
+    (proof : Certificate ordered actual original emitted display policy pinned absentKeys emptyMap) :
+    ∃ source candidate, LinkedInput.installTemplates ordered.baseline ordered.templates = .ok source ∧
+      (actual >>= (LinkedInput.installTemplates · ordered.templates)) = .ok candidate ∧
+      PhysicalContext.Execution source candidate := by
+  obtain ⟨source, candidate, hs, ht, links⟩ := proof.orderedLinks
+  exact ⟨source, candidate, hs, ht, PhysicalContext.Execution.ofOrdered links⟩
 
 end StockReadback
-
-/-- Both native parses, both decodes, source identity, physical contexts and
-the installed programs' execution are checked before replay-free publication. -/
-def OrderedOutput.checkPhysical {raw : CoreJS.Program} (ordered : OrderedOutput raw)
-    (sources emitted : PhysicalContext.Sources) (pinned absentKeys : List String) (emptyMap : Bool) :
-    Except String (PLift (∃ input : CallableReadback.Input, PhysicalContext.Published sources emitted
-      (fun files program => CoreJS.ConstructedOutput.decodeConstructedOutput files program .openWorldReferences
-        (some ⟨input.nodes, input.paths⟩) pinned [] absentKeys emptyMap)
-      (CoreJS.LinkedInput.installTemplates · ordered.templates)
-      (fun after => LinkedInput.decodePhysicalNames after raw.entry (raw.modules.map fun m => (m.name, m.body.map Prod.fst)) pinned absentKeys emptyMap)
-      ordered.baseline raw pinned input
-      (raw.modules.map fun m => (m.name, m.body.map Prod.fst)) ∧
-      ∃ source candidate, CoreJS.LinkedInput.installTemplates ordered.baseline ordered.templates = .ok source ∧
-        CoreJS.LinkedInput.installTemplates raw ordered.templates = .ok candidate ∧
-        PhysicalContext.Execution source candidate)) := do
-  let ⟨before, beforeParsed⟩ ← PhysicalContext.parsed sources
-  let ⟨after, afterParsed⟩ ← PhysicalContext.parsed emitted
-  match units : PhysicalContext.sourceUnits sources before pinned with
-  | .error why => throw why
-  | .ok input =>
-    let decode (files : ESTree.Files) (program : CoreJS.Program) :=
-      CoreJS.ConstructedOutput.checkConstructedOutput files program .openWorldReferences
-        (sourceNodes := some ⟨input.nodes, input.paths⟩) (pinned := pinned) (absentKeys := absentKeys) (emptyMap := emptyMap)
-    let ⟨origin⟩ ← (decode before ordered.baseline).mapError fun why => s!"physical original decode: {why}"
-    let placement := raw.modules.map fun m => (m.name, m.body.map Prod.fst)
-    match hs : CoreJS.LinkedInput.installTemplates ordered.baseline ordered.templates,
-        ht : CoreJS.LinkedInput.installTemplates raw ordered.templates,
-        hp : LinkedInput.decodePhysicalNames after raw.entry placement pinned absentKeys emptyMap with
-    | .ok source, .ok candidate, .ok printed =>
-      have links : OrderedLinks source candidate := by
-        obtain ⟨s, t, h, h', proof⟩ := ordered.proof
-        have es := Except.ok.inj (hs.symm.trans h)
-        have et := Except.ok.inj (ht.symm.trans h')
-        subst s
-        subst t
-        exact proof
-      let rows ← PhysicalContext.checkedSites before after ordered.baseline raw source printed
-      let ⟨bindings⟩ ← rows.checkBindings
-      let ⟨callables⟩ ← CallableReadback.check input after placement []
-      let ⟨actual⟩ ← (decode after raw).mapError fun why => s!"physical output decode: {why}"
-      let ⟨context⟩ ← PhysicalContext.check candidate rows links
-      return ⟨input, ⟨before, after, source, candidate, printed, beforeParsed, afterParsed, units, origin, actual,
-        hs, ht, hp, bindings, callables, context⟩, source, candidate, hs, ht, PhysicalContext.Execution.ofOrdered links⟩
-    | .error why, _, _ | _, .error why, _ | _, _, .error why => throw why
 
 structure CheckedGraph where
   program : Program

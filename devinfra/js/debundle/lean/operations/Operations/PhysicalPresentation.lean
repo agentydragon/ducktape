@@ -54,24 +54,30 @@ def shownItem (scope : Scoped) (cells : Std.HashMap CoreJS.Name Addr) (item : Mo
 abbrev SameTree (left right : ModuleItem) : Prop :=
   (left == right) = true ∧ (Encode.moduleItem left).compress = (Encode.moduleItem right).compress
 
-/-- The AST comparison can preserve every request value or authenticate required relative URL edits. -/
+/-- The AST comparison can preserve every request value or authenticate required relative URL edits.
+`unmoved` also keeps each unit containing `import()` or `import.meta` in its original module, for a
+loader whose answers may depend on the requesting module. -/
 inductive ImportPolicy where
-  | exact | resolvedTargets
+  | exact | resolvedTargets | unmoved
 
 def sourceItem (policy : ImportPolicy) (a b : Site) : ModuleItem :=
   match policy with
-  | .exact => a.item
+  | .exact | .unmoved => a.item
   | .resolvedTargets => ImportSyntax.rebase a.moduleName b.moduleName a.item
 
 def Requests (policy : ImportPolicy) (a b : Site) : Prop :=
   match policy with
   | .exact => True
   | .resolvedTargets => ImportSyntax.Permitted a.moduleName b.moduleName a.originalText b.originalText a.item b.item
+  | .unmoved => a.context.location = b.context.location
 
 private def checkRequests (policy : ImportPolicy) (a b : Site) : Except String (PLift (Requests policy a b)) :=
   match policy with
   | .exact => .ok ⟨trivial⟩
   | .resolvedTargets => ImportSyntax.check a.moduleName b.moduleName a.originalText b.originalText a.item b.item
+  | .unmoved =>
+    if same : a.context.location = b.context.location then .ok ⟨same⟩
+    else .error "physical location context differs"
 
 /-- The exact policy retains the original structural comparison. The URL policy also records both
 physical parses' relative imports and their matching instruction at each address. -/
@@ -79,7 +85,7 @@ def Matches (table : Resolved) (a b : Site) (policy : ImportPolicy := .exact) : 
   let syntaxEq := SameTree (shownItem (table.getD a.moduleName {}) a.cells (sourceItem policy a b)) b.syntaxTree
   a.id = b.id ∧ match policy with
     | .exact => syntaxEq
-    | .resolvedTargets => syntaxEq ∧ Requests policy a b
+    | .resolvedTargets | .unmoved => syntaxEq ∧ Requests policy a b
 
 def MatchRows (table : Resolved) (left right : List Site) (policy : ImportPolicy := .exact) : Prop :=
   match left, right with
@@ -95,7 +101,7 @@ def checkSite (table : Resolved) (a b : Site) (policy : ImportPolicy) : Except S
       return ⟨unitId, by
         cases policy with
         | exact => exact syntaxEq
-        | resolvedTargets => exact ⟨syntaxEq, imports⟩⟩
+        | resolvedTargets | unmoved => exact ⟨syntaxEq, imports⟩⟩
     throw s!"{whereAt}: executable syntax differs under the supplied display"
   throw s!"{whereAt}: expected unit {a.id}, got {b.id}"
 

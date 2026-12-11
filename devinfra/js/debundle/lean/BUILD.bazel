@@ -2150,7 +2150,7 @@ lean_proof_test(
 lean_proof_test(
     name = "operations_physical_execution_axioms_test",
     modules = ["Operations.PhysicalExecution"],
-    required_theorems = ["EsmSplit.Approaches.Operations.PhysicalContext.Published.execution"],
+    required_theorems = ["EsmSplit.Approaches.Operations.PhysicalContext.Execution.ofOrdered"],
     deps = ["//devinfra/js/debundle/lean/operations:operations_physical_execution"],
 )
 
@@ -2175,15 +2175,14 @@ lean_proof_test(
         "CoreJS.LinkedBehavior.Strength.Holds.mono",
         "CoreJS.LinkedBehavior.Strength.Holds.trans",
         "CoreJS.LinkedBehavior.runUnits_pivot_stop",
-        "EsmSplit.Approaches.Operations.OrderedOutput.checkPhysical",
-        "EsmSplit.Approaches.Operations.PhysicalContext.Published.links",
         "EsmSplit.Approaches.Operations.PhysicalContext.Bindings.retained",
         "EsmSplit.Approaches.Operations.PhysicalContext.CheckedSites.checkBindings",
-        "EsmSplit.Approaches.Operations.PhysicalContext.check",
         "CoreJS.ImportSyntax.Permitted.sameInstruction",
         "EsmSplit.Approaches.Operations.PhysicalPresentation.checkReadback",
         "EsmSplit.Approaches.Operations.StockReadback.check",
         "EsmSplit.Approaches.Operations.StockReadback.Certificate.receipt",
+        "EsmSplit.Approaches.Operations.StockReadback.Certificate.execution",
+        "EsmSplit.Approaches.Operations.StockReadback.Certificate.links",
         "EsmSplit.Approaches.Operations.PhysicalPresentation.MatchRows.retained",
         "EsmSplit.Approaches.Operations.CallableReadback.check",
         "EsmSplit.Approaches.Operations.CallableReadback.Corresponds.retained",

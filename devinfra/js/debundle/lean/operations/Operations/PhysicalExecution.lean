@@ -72,15 +72,6 @@ theorem Execution.ofOrdered {source candidate : CoreJS.Program} (links : Ordered
     infinite := fun d _ _ _ => exists_congr fun s => and_congr_left fun _ => terminal d (.ok ()) s
     looping := LoopProgress.linked links }
 
-/-- The source programs here are the installed results of the physical checker
-on the supplied bytes and the reparsed staged bytes. -/
-theorem Published.execution {original emitted decode install decodeNames sourceRaw candidateRaw order input placement}
-    (cert : Published original emitted decode install decodeNames sourceRaw candidateRaw order input placement) :
-    ∃ source candidate, install sourceRaw = .ok source ∧ install candidateRaw = .ok candidate ∧
-      Execution source candidate := by
-  obtain ⟨_, _, source, candidate, _, _, _, _, _, _, hs, ht, _, _, _, same⟩ := cert.realized
-  exact ⟨source, candidate, hs, ht, Execution.ofOrdered same.ordered⟩
-
 end EsmSplit.Approaches.Operations.PhysicalContext
 
 end

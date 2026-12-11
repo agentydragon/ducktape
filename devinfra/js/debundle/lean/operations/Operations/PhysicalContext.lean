@@ -108,26 +108,6 @@ def sites (files : Files) (p : CoreJS.Program) (linked : List (CoreJS.Module × 
       result := result.push ⟨id, m.name, item, cells, text, ctx⟩
   return result.toList.mergeSort fun a b => decide (a.id ≤ b.id)
 
-def Same : List Site → List Site → Prop
-  | [], [] => True
-  | a :: as, b :: bs => a.id = b.id ∧ a.context = b.context ∧
-      (a.syntaxTree == b.syntaxTree) = true ∧ Same as bs
-  | _, _ => False
-
-private def compare : (a b : List Site) → Except String (PLift (Same a b))
-  | [], [] => .ok ⟨trivial⟩
-  | [], b :: _ => .error s!"{b.moduleName}: added physical unit {b.id}"
-  | a :: _, [] => .error s!"{a.moduleName}: missing physical unit {a.id}"
-  | a :: as, b :: bs => do
-    if id : a.id = b.id then
-      if ctx : a.context = b.context then
-        if tree : (a.syntaxTree == b.syntaxTree) = true then
-          let ⟨rest⟩ ← compare as bs
-          return ⟨id, ctx, tree, rest⟩
-        throw s!"{a.moduleName} (unit {a.id} in {b.moduleName}): original executable syntax differs"
-      throw s!"{a.moduleName} (unit {a.id} in {b.moduleName}): physical lexical or location context differs"
-    throw s!"{a.moduleName}: expected physical unit {a.id}, got {b.id}"
-
 /-- The original and physical occurrence binders, receivers and home objects
 are independent of source spelling and of module-relative observations. -/
 structure BindingSite where
@@ -207,47 +187,6 @@ def CheckedSites.checkBindings {before after sourceRaw candidateRaw source print
     Except String (PLift (Bindings before after sourceRaw candidateRaw source printed)) := do
   let ⟨proof⟩ ← rows.checkBindingRows
   return ⟨rows, proof⟩
-
-/-- Ordered links for the authenticated original and canonical candidate are
-separate from occurrence comparison under the newly linked physical spelling. -/
-def Corresponds (before after : Files) (sourceRaw candidateRaw source candidate printed : CoreJS.Program) : Prop :=
-  OrderedLinks source candidate ∧ ∃ rows : CheckedSites before after sourceRaw candidateRaw source printed,
-    Same rows.original rows.emitted
-
-theorem Corresponds.ordered {before after sourceRaw candidateRaw source candidate printed}
-    (same : Corresponds before after sourceRaw candidateRaw source candidate printed) : OrderedLinks source candidate :=
-  same.1
-
-def check {before after sourceRaw candidateRaw source printed} (candidate : CoreJS.Program)
-    (rows : CheckedSites before after sourceRaw candidateRaw source printed)
-    (ordered : OrderedLinks source candidate) :
-    Except String (PLift (Corresponds before after sourceRaw candidateRaw source candidate printed)) := do
-  let ⟨same⟩ ← compare rows.original rows.emitted
-  return ⟨ordered, rows, same⟩
-
-/-- Both source trees are independently parsed, both installed programs are
-the ones obtained by decoding those parses, and both the reflection and full
-physical-context witnesses apply to those trees. -/
-structure Published (original emitted : Sources) (decode : Files → CoreJS.Program → Except String CoreJS.Program)
-    (install : CoreJS.Program → Except String CoreJS.Program) (decodeNames : Files → Except String CoreJS.Program) (sourceRaw candidateRaw : CoreJS.Program)
-    (order : List String) (input : CallableReadback.Input) (placement : CallableReadback.Placement) : Prop where
-  realized : ∃ before after source candidate printed,
-    parse original = .ok before ∧ parse emitted = .ok after ∧ sourceUnits original before order = .ok input ∧
-    decode before sourceRaw = .ok sourceRaw ∧ decode after candidateRaw = .ok candidateRaw ∧
-    install sourceRaw = .ok source ∧ install candidateRaw = .ok candidate ∧
-    decodeNames after = .ok printed ∧ Bindings before after sourceRaw candidateRaw source printed ∧
-    CallableReadback.Corresponds input after placement [] ∧ Corresponds before after sourceRaw candidateRaw source candidate printed
-
-/-- A published physical source pair gives the original and emitted schedules
-and post-link state in each common world and display. -/
-theorem Published.links {original emitted decode install decodeNames sourceRaw candidateRaw order input placement}
-    (cert : Published original emitted decode install decodeNames sourceRaw candidateRaw order input placement) :
-    ∃ source candidate, install sourceRaw = .ok source ∧ install candidateRaw = .ok candidate ∧
-      ∀ {w display} (a : CheckedLink source w display) (b : CheckedLink candidate w display),
-        a.ready = b.ready ∧ (unitsOf a.linked).isEmpty = (unitsOf b.linked).isEmpty ∧
-        executableSchedule a.linked = executableSchedule b.linked := by
-  obtain ⟨_, _, source, candidate, _, _, _, _, _, _, hs, ht, _, _, _, ordered, _⟩ := cert.realized
-  exact ⟨source, candidate, hs, ht, fun a b => ordered.linked a b⟩
 
 end EsmSplit.Approaches.Operations.PhysicalContext
 

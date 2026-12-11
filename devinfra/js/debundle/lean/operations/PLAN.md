@@ -97,6 +97,38 @@ Replace that gate once the following obligations hold.
    modules, frame map and browser staging before retiring the old gate.
    Keep concrete browser replay available for integration tests.
 
+### Milestones toward the replay-free Excalidraw certificate
+
+`--linked-physical-context` is the replay-free gate. Each step lands with a
+fixture or theorem before the next. Excalidraw is the last step, and a refusal
+there can be a correct verdict on the authored spec: patch the spec when the
+named obligation is a real behavior change.
+
+1. [ ] **Fixture census.** Run each Operations fixture that has an ordered
+       link through the replay-free gate. Record every refusal with its named
+       obligation and decide it. Done so far: a move with a rename
+       ([arbitrary host call](arbitrary_host_call_test.mjs)).
+2. [ ] **Public libraries.** Certify Retrier, then Acorn, semver and D3 Shape
+       from the [placement ladder](../integration/library_splits/COMPLEXITY_LADDER.md)
+       with their authored renames.
+3. [ ] **No verdict rests on `unknown`.** ~185 `unknown` sites and 6
+       `worldUnknown` sites in `EsmSplit/CoreJS/`, largest in `Eval.lean` (32),
+       `Runtime.lean` (22), `Runtime/Object/Properties.lean` (17).
+       a. Refuse syntax CoreJS cannot evaluate before checking; list all sites.
+       b. Extend [open dispatch](../EsmSplit/CoreJS/DirectCallSchedule.lean)
+          from `const x = f(...args)` to every call and host reference, so an
+          unanswered host operation is a request with a continuation.
+       c. Delete `Res.unknown`; `Execution` then has no vacuous case.
+4. [ ] **Moved `import()`.** Owner decision: the replay-free gate keeps every
+       unit with `import()` or `import.meta` in its module
+       (`ImportPolicy.unmoved`). The ordinary gate authenticates a rebased
+       relative literal (`resolvedTargets`). Excalidraw needs 66 such edits in
+       eight units. Choose the loader premise that admits them.
+5. [ ] **Exchanges.** The gate requires an ordered link. Admit an exchange
+       whose proof holds without an `unknown` on either side.
+6. [ ] **Excalidraw.** Main chunk, then editor, then lazy modules and the
+       worker. Then item 4 of the obligations above.
+
 The [ECMAScript startup realm](../EsmSplit/CoreJS/Runtime/ECMAScript/Startup.lean)
 owns standard operations and their call continuations. Array methods register
 with the [Array family](../EsmSplit/CoreJS/Runtime/ECMAScript/Array/HostCalls.lean).

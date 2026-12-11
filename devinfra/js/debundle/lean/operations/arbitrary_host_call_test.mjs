@@ -77,7 +77,7 @@ test("ordinary certified startup currently refuses an arbitrary host call before
   assert.equal(stops[0].cause, stops[1].cause);
 });
 
-test("strict readback checks callable naming after the emitted binding resolves", async () => {
+test("replay-free publication accepts a rename under the shared display and reports native naming on request", async () => {
   const rename = [{ op: "rename", module: "state.mjs", binding: "read", to: "inspect" }];
   const shown = split("entry.mjs", ["--placement-only"], rename);
   assert.equal(shown.status, 0, JSON.stringify(shown.verdict));
@@ -96,19 +96,26 @@ test("strict readback checks callable naming after the emitted binding resolves"
   const [originalName, text] = await callback(path.join(fixture, "entry.mjs"));
   assert.equal(originalName, "read");
   assert.deepEqual(await callback(path.join(shown.out, "entry.mjs")), ["inspect", text]);
-  const strict = split("entry.mjs", ["--linked-physical-context"], rename);
+  const structural = split("entry.mjs", ["--linked-physical-context"], rename);
+  assert.equal(structural.status, 0, JSON.stringify(structural.verdict));
+  assert.equal(structural.verdict.mode, "linked-physical-context");
+  assert.equal(structural.verdict.physicalSyntaxReadback.status, "verified");
+  assert.equal(structural.verdict.physicalSyntaxReadback.authoredNames, 1);
+  assert.equal(structural.verdict.certificateStartup, undefined);
+  // The theorem compares both programs under one display. Natively the host sees the new name.
+  assert.deepEqual(await callback(path.join(structural.out, "entry.mjs")), ["inspect", text]);
+  const strict = split("entry.mjs", ["--linked-physical-context", "--require-callable-source"], rename);
   assert.equal(strict.status, 1, JSON.stringify(strict.verdict));
   assert.equal(strict.verdict.physicalSyntaxReadback.status, "verified");
-  assert.equal(strict.verdict.physicalSyntaxReadback.authoredNames, 1);
   assert.match(strict.verdict.reason, /entry.mjs.*unit 2 in state.mjs.*callable naming context changed/);
   assert.equal(existsSync(strict.out), false);
 });
 
-test("strict readback reports independent callable changes across units", () => {
+test("callable source readback reports independent callable changes across units", () => {
   const rename = (binding, to) => ({ op: "rename", module: "state.mjs", binding, to });
   const strict = split(
     "entry.mjs",
-    ["--linked-physical-context"],
+    ["--linked-physical-context", "--require-callable-source"],
     [rename("register", "attach"), rename("read", "inspect"), rename("state", "data")]
   );
   assert.equal(strict.status, 1, JSON.stringify(strict.verdict));

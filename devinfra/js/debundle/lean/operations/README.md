@@ -793,19 +793,26 @@ name and cell comparison for every original module.
 publishing. The native frontend parses and resolves every module in the
 original and staged trees. Both graphs must independently lower to their
 expected CoreJS programs and link with the same installed templates. For every
-executable original unit, the checker compares its physical syntax, original
-callable source and naming syntax, and each identifier occurrence. The occurrence check links the reread declarations, import aliases and public
+executable original unit, the checker compares its physical syntax under the
+authored display and each identifier occurrence. The occurrence check links the reread declarations, import aliases and public
 exports under their physical spellings. It compares each use with the cell
 in the original link, including uses inside closures. A renamed binding or a
 binding that becomes an import can pass this comparison. A same-valued
 retargeted import, or a new inner binder capturing a former module use, fails.
 Public names on each original module must still designate the same cells.
-The separate full-syntax and callable-source checks can refuse a spelling
-change even when all cells agree. Nested bindings must induce the same
+The syntax comparison applies the authored names to the original tree, so a
+requested rename passes and any other spelling change fails. Nested bindings must induce the same
 partition within their unit. Globals retain their spelling. Receiver and home fields of the linked
 environment must agree. A unit with a dynamic import or `import.meta` must
 keep its module path. The gate requires the ordered-link proof even for an
 exchange that has an independent behavioral proof.
+
+**Renames and the shared display.** `StockReadback.Certificate.execution`
+gives equal runs of the original and the candidate in every world, with both
+read under one display. Natively the two differ where a program or host
+observes a renamed binding: a function or class `name` and
+`Function.prototype.toString()` text. Add `--require-callable-source` to
+refuse such a change ([original callable source](#original-callable-source)).
 
 The mode reports `linked-physical-context` and an ordered-link receipt. It
 performs no reference or deployment startup replay. A host call may still
@@ -838,7 +845,7 @@ independent physical readback under the authored display and relative-import pol
 sets `physicalSyntaxReadback.status` to `verified` with the certified counts of executable units,
 emitted modules and authored names. If the check cannot produce that certificate, `unavailable` carries the outstanding obligation. Ordinary startup may still have
 its own reference or deployment evidence. The replay-free physical mode requires the syntax
-receipt as well as its stricter callable, location and execution checks. Placement previews and
+receipt under its stricter location policy. Placement previews and
 proposals rejected before readback omit the field.
 
 With `ImportPolicy.resolvedTargets`, the checker may also rebase a relative string literal at the

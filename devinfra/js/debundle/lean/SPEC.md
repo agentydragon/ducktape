@@ -69,10 +69,15 @@ A shared presentation gives both runs the same spelling for each authenticated
 binding or source site. Each side must independently account for its own
 physical bytes. A relative import may need a new path to reach the same
 module. Changing an ordinary string or retargeting an import needs separate
-semantic evidence. A theorem quantified over one shared presentation also
-does not imply that native `Function.prototype.toString()` returns equal bytes
-under two different presentations. When the deployment exposes those bytes,
-the certificate must account for the distinction. A legitimate loader premise
+semantic evidence. A theorem quantified over one shared presentation
+does not imply that native `Function.prototype.toString()` or a function's
+`name` agree under two different presentations.
+
+Owner decision (2026-12-11): equivalence under a shared presentation is the
+publication contract. A requested rename must not be refused because native
+code could read the new spelling. The verdict states the number of authored
+names the claim is relative to, and `--require-callable-source` is the opt-in
+check for a deployment that exposes those bytes. A legitimate loader premise
 likewise identifies an observation the move could change, such as a bare
 import resolving differently from its new referrer.
 
@@ -104,6 +109,12 @@ Each accepted operation is checked against the **original** program, never again
 - linking the entry exposes the same public names, resolving to the corresponding live cells;
 - `Preserves` ([`ThrowEquivalent.lean`](EsmSplit/CoreJS/ThrowEquivalent.lean)) in every modeled world that satisfies the selected [host profile](operations/README.md#host-promises): the same normal outcomes, with the full final state including output and host effects, and the same uncaught exceptions, with the same thrown value, output, host effects and host-reachable heap at that point. `Preserves` composes across chained operations.
 - The verdict's `guarantee` states what else the check established (`Strength`). `all-outcomes`: equal runs at every bound, in every outcome and state. `up-to-stop`: also `StopEquivalent`. `endings`: `Preserves` alone.
+
+Owner decision (2026-12-11), not met yet: two runs that both end `unknown`
+are not evidence of equivalence. The target checker refuses an input whose
+syntax CoreJS cannot evaluate and names every such site, and treats an
+unanswered host operation as a request with an arbitrary reply and a
+continuation. [Publication gates](operations/PLAN.md#publication-gates)
 
 **Runs that stop.** A run ends `unknown` (stops) where CoreJS defines no behavior, and may run out of fuel (diverge). `Preserves` says nothing about such runs: in a world where the original stops, the output only has to stop too. `StopEquivalent` relates them demonically: both stop with the same output, host effects and heap reachable from handed objects, and nothing after the stop is claimed. Realistic programs stop early in every browser-like world: an init-time `console.log`, a call of a host method the world does not answer (`Array.prototype.push`, `reduce`), most `Object.*` reads, a host constructor (`new Map()`), and `Symbol.for` in a function body all stop the evaluator whatever the world answers ([guarantee audit](debug/guarantee_audit/README.md)). Behavior after the first such stop has no modeled guarantee. The verdict's `reference` reports where one concrete world's run of the original stops and why, and each accepted move's `coverage` says whether its units run before that stop ([reference run](operations/README.md#reference-run)).
 
