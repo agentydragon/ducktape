@@ -2090,6 +2090,7 @@ lean_proof_test(
     name = "operations_axioms_test",
     allow_empty = True,
     modules = [
+        "Operations.PhysicalContext",
         "Operations.CallableReadback",
         "Operations.Graph",
         "Operations.GraphTrace",
@@ -2104,6 +2105,9 @@ lean_proof_test(
         "CoreJS.LinkedBehavior.Strength.Holds.mono",
         "CoreJS.LinkedBehavior.Strength.Holds.trans",
         "CoreJS.LinkedBehavior.runUnits_pivot_stop",
+        "EsmSplit.Approaches.Operations.OrderedOutput.checkPhysical",
+        "EsmSplit.Approaches.Operations.PhysicalContext.Published.links",
+        "EsmSplit.Approaches.Operations.PhysicalContext.check",
         "EsmSplit.Approaches.Operations.CallableReadback.check",
         "EsmSplit.Approaches.Operations.CallableReadback.Corresponds.retained",
         "EsmSplit.Approaches.Operations.traceUnits_normal",
@@ -2124,6 +2128,7 @@ lean_proof_test(
         "//devinfra/js/debundle/lean/operations:operations_graph",
         "//devinfra/js/debundle/lean/operations:operations_graph_trace",
         "//devinfra/js/debundle/lean/operations:operations_move",
+        "//devinfra/js/debundle/lean/operations:operations_physical_context",
     ],
 )
 

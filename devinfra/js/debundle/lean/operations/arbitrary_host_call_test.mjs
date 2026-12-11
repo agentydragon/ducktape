@@ -37,6 +37,13 @@ test("a moved direct host-call initializer keeps its receiver, return value and 
     assert.equal(preview.verdict.certificateStartup, undefined);
     assert.equal(preview.verdict.orderedLinkedReadback, true);
     assert.equal(preview.verdict.status, "accepted");
+    const structural = split(name, ["--linked-physical-context", "--reference-budget-ms", "0"]);
+    assert.equal(structural.status, 0, JSON.stringify(structural.verdict));
+    assert.equal(structural.verdict.mode, "linked-physical-context");
+    assert.equal(structural.verdict.orderedLinkedReadback, true);
+    assert.equal(structural.verdict.reference, undefined);
+    assert.equal(structural.verdict.certificateStartup, undefined);
+    assert.deepEqual(observeModule(path.join(structural.out, name), host), observation);
     const printedEntry = readFileSync(path.join(preview.out, name), "utf8");
     const printedWorker = readFileSync(path.join(preview.out, "state.mjs"), "utf8");
     assert.match(printedEntry, /from "\.\/state\.mjs"/);

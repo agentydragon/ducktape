@@ -1117,8 +1117,10 @@ lean_library(
     srcs = ["Operations/Graph.lean"],
     deps = [
         ":operations_move",
+        ":operations_physical_context",
         ":operations_rename",
         ":operations_schedule_report",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_entry_exports",
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:corejs_module_input",
@@ -1279,6 +1281,17 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_physical_context",
+    testonly = False,
+    srcs = ["Operations/PhysicalContext.lean"],
+    module_system = True,
+    deps = [
+        ":operations_callable_readback",
+        "//devinfra/js/debundle/lean:hoisted_function_link",
+    ],
+)
+
+lean_library(
     name = "operations_main",
     testonly = False,
     srcs = ["Operations/Main.lean"],
@@ -1290,6 +1303,7 @@ lean_library(
         ":operations_graph",
         ":operations_graph_trace",
         ":operations_move",
+        ":operations_physical_context",
         ":operations_reference",
         ":operations_resolved",
         ":operations_schedule_report",

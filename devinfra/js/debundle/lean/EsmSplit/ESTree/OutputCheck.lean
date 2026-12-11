@@ -188,18 +188,21 @@ structure CallableUnit where
 
 def unedited (text : String) : Original := ⟨Source.ofText text, #[]⟩
 
-def Original.callableUnit (source : Original) (item : ModuleItem) : Except String (Option CallableUnit) := do
-  let node := Node.ofModuleItem item
-  let texts ← callableTexts source false node #[] (requireVisible := true)
-  if texts.isEmpty then return none
-  -- An inline named export and the same declaration plus an export list
-  -- have identical naming semantics. A default export can infer "default".
+/-- Retain the full executable syntax, including inferred naming contexts.
+Inline named exports can move their public name to a separate export list. -/
+def physicalUnitSyntax (item : ModuleItem) : ModuleItem :=
   let context := match item with
     | .exportNamed { declaration := some d, .. } => .statement (.declaration d)
     | .exportDefault (.function_ f) => if f.id.isSome then .statement (.declaration (.function_ f)) else item
     | .exportDefault (.class_ c) => if c.id.isSome then .statement (.declaration (.class_ c)) else item
     | _ => item
-  return some ⟨texts, comparableItem context⟩
+  comparableItem context
+
+def Original.callableUnit (source : Original) (item : ModuleItem) : Except String (Option CallableUnit) := do
+  let node := Node.ofModuleItem item
+  let texts ← callableTexts source false node #[] (requireVisible := true)
+  if texts.isEmpty then return none
+  return some ⟨texts, physicalUnitSyntax item⟩
 
 def compare (source : Original) (planned observed : Program) : Except String Unit := do
   unless planned.sourceType == observed.sourceType && planned.hashbang == observed.hashbang do

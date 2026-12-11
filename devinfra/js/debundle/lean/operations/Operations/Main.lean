@@ -1,4 +1,5 @@
 import Operations.CallableReadback
+import Operations.PhysicalContext
 import Operations.ScheduleReport
 import Operations.Deployment
 import Operations.Discover
@@ -189,6 +190,7 @@ private def GraphState.locate (state : GraphState) (id : Nat) : Option (String �
 private structure ReportSink where
   budgetMs : Nat
   requireCallableSource : Bool
+  linkedPhysicalContext : Bool
   report : IO.Ref (Option Report)
   frameMap : Option (IO.Ref (Option Json)) := none
   placementOnly : Bool
@@ -212,6 +214,7 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
     (link : Except String (CoreJS.LinkedBehavior.CheckedLink before CoreJS.World.probe []))
     (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
     (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none) : IO Unit := do
+  if sink.linkedPhysicalContext then return
   let original ← IO.ofExcept link
   let base := (sink.referenceDeployment.map WindowDeployment.world).getD referenceWorld
   let world := if sink.referenceDeployment.isSome then "deployment" else "reference"
@@ -333,6 +336,20 @@ private def checkCallableSource (layout : OutputLayout) (readback : Readback) : 
     let ⟨_evidence⟩ ← CallableReadback.check input physical placement verbatim
     pure ()
 
+private def checkLinkedPhysical (layout : OutputLayout) (readback : Readback)
+    (absentKeys : List String) (emptyMap : Bool) : IO (Except String Unit) := do
+  let some ordered := layout.ordered | return .error "linked physical context requires an ordered actual-link witness"
+  unless layout.standIns.isEmpty do return .error "linked physical context needs full original modules"
+  let mut emitted := {}
+  for name in readback.files.keys do
+    emitted := emitted.insert name (← IO.FS.readFile (readback.directory / name))
+  return do
+    let sources ← layout.parts.foldlM (init := {}) fun (acc : PhysicalContext.Sources) part => do
+      let [name] := part.programs.keys.filter layout.pinned.contains | throw "ambiguous original module path"
+      return acc.insert name part.source
+    let ⟨_certificate⟩ ← ordered.checkPhysical sources emitted layout.pinned absentKeys emptyMap
+    pure ()
+
 private def publish (layout : OutputLayout) (out work : System.FilePath)
     (maxImportDepth : Option Nat) (absentKeys : List String)
     (emptyMap : Bool) (guarantees : ReportSink)
@@ -354,7 +371,8 @@ private def publish (layout : OutputLayout) (out work : System.FilePath)
   let result ← certifyOutput parts out work (nativePrinter := nativePrinter)
     (collectConstructorOffsets := guarantees.frameMap.isSome)
     fun readback => do
-      let callable ← if guarantees.requireCallableSource then checkCallableSource layout readback else pure (.ok ())
+      let callable ← if guarantees.linkedPhysicalContext then checkLinkedPhysical layout readback absentKeys emptyMap
+        else if guarantees.requireCallableSource then checkCallableSource layout readback else pure (.ok ())
       let files := readback.files.foldl (init := {}) fun (files : ESTree.Files) name p =>
         files.insert name (restore name p)
       let verified : Except String Bool := do
@@ -762,7 +780,7 @@ private def usage : String :=
     "operations [FLAGS] AST.json OPERATION.json, or operations [FLAGS] [--renames=on|off] " ++
     "--spec-config CONFIG.yaml --modules-root DIR " ++
     "(--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--sequential] ENTRY.js OUT; " ++
-    "FLAGS are --placement-only, --require-callable-source, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
+    "FLAGS are --linked-physical-context, --placement-only, --require-callable-source, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
       "--deployment FILE.json, --max-import-depth N, --reference-budget-ms N and --report-exchanges"
 
 /-- The verdict field listing every host promise in force: the given ones and what they imply. -/
@@ -774,6 +792,7 @@ private def hostPromisesJson (a : CoreJS.HostPromises) : Json :=
 /-- Leading flags. -/
 private structure Flags where
   requireCallableSource : Bool := false
+  linkedPhysicalContext : Bool := false
   placementOnly : Bool := false
   frameMap : Bool := false
   reportExchanges : Bool := false
@@ -795,6 +814,7 @@ private structure Flags where
 `--reference-budget-ms N`, and `--report-exchanges`, in any order. -/
 private partial def flags (acc : Flags) : List String → Except String (Flags × List String)
   | "--placement-only" :: rest => flags { acc with placementOnly := true } rest
+  | "--linked-physical-context" :: rest => flags { acc with linkedPhysicalContext := true } rest
   | "--require-callable-source" :: rest => flags { acc with requireCallableSource := true } rest
   | "--frame-map" :: rest => flags { acc with frameMap := true } rest
   | "--report-exchanges" :: rest => flags { acc with reportExchanges := true } rest
@@ -845,6 +865,8 @@ def main (args : List String) : IO UInt32 := do
       IO.println (verdict "rejected" [("reason", .str why)]).compress
       return 1
   let referenceDeployment ← try
+    if flagged.linkedPhysicalContext && (flagged.placementOnly || flagged.deployment.isSome) then
+      throw (IO.userError "--linked-physical-context is a replay-free mode; omit --placement-only and --deployment")
     flagged.deployment.mapM fun file => do
       let json ← readJson file
       IO.ofExcept ((WindowDeployment.parse json).mapError fun error => s!"{file}: {error}")
@@ -856,11 +878,12 @@ def main (args : List String) : IO UInt32 := do
   let frameMap ← IO.mkRef (none : Option Json)
   let guarantees : ReportSink :=
     { budgetMs := flagged.referenceBudgetMs, report := reported, requireCallableSource := flagged.requireCallableSource
+      linkedPhysicalContext := flagged.linkedPhysicalContext
       frameMap := if flagged.frameMap then some frameMap else none
       placementOnly := flagged.placementOnly, reportExchanges := flagged.reportExchanges, orderedReadback, startup, referenceDeployment }
   let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
-    let fields := fields ++ [("mode", .str (if flagged.placementOnly then "placement-only" else "certified-startup"))]
+    let fields := fields ++ [("mode", .str (if flagged.linkedPhysicalContext then "linked-physical-context" else if flagged.placementOnly then "placement-only" else "certified-startup"))]
     let fields := if host.entries.isEmpty then fields else fields ++ [("hostPromises", hostPromisesJson host)]
     let fields := fields ++ referenceDeployment.toList.map fun d => ("deployment", d.json)
     let fields := if emptyMap then fields ++ [("browserEmptyImportMap", .bool true)] else fields
@@ -942,6 +965,7 @@ def main (args : List String) : IO UInt32 := do
     let program ← IO.FS.withTempDir fun work => do
       match output with
       | none =>
+        if flagged.linkedPhysicalContext then throw (IO.userError "--linked-physical-context needs an output directory")
         if flagged.requireCallableSource then throw (IO.userError "--require-callable-source needs an output directory")
         if flagged.frameMap then throw (IO.userError "--frame-map needs an output directory")
         if keepGoing then throw (IO.userError "--keep-going needs an output directory")

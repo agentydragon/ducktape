@@ -34,6 +34,8 @@ def _lean_debundle_impl(ctx):
     args.add("--renames", "on" if ctx.attr.rename_members else "off")
     if ctx.attr.frame_map:
         args.add("--frame-map")
+    if ctx.attr.linked_physical_context:
+        args.add("--linked-physical-context")
     if ctx.attr.placement_only:
         args.add("--placement-only")
     if ctx.attr.keep_going:
@@ -81,6 +83,7 @@ requires exact CoreJS equivalence and normal startup in the model. Use
         "frame_map": attr.bool(doc = "Include checked constructor locations and artifact digests in the verdict."),
         "host_promises": attr.string_list(doc = "Deployment host promises accepted by Operations."),
         "keep_going": attr.bool(doc = "Include diagnostics for refused owners; any refusal fails the action without publishing."),
+        "linked_physical_context": attr.bool(doc = "Require original and staged native syntax and lexical context under ordered links, without executing startup."),
         "modules": attr.label_list(allow_files = [".yaml", ".yml"], mandatory = True, doc = "Authored module YAML files."),
         "modules_root": attr.string(mandatory = True, doc = "Directory containing modules, relative to this BUILD package."),
         "placement_only": attr.bool(doc = "Materialize a placement experiment without requiring the startup certificate."),
