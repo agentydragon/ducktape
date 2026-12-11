@@ -15,7 +15,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.PrimitiveCalls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Promise.Setup
 public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Test
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Operations
-public import EsmSplit.CoreJS.Runtime.Web.DetachedCanvasImage
+public import EsmSplit.CoreJS.Runtime.Web.DOM
 public import EsmSplit.CoreJS.Runtime.Web.EventTarget
 public import EsmSplit.CoreJS.Runtime.Web.MessageChannels
 public import Lean.Data.Json
@@ -51,7 +51,7 @@ private inductive ReferencePending where
 
 private structure ReferenceState where
   memory : TypedArrays.Memory := { littleEndian := true }
-  canvasImage : DetachedCanvasImage.State := {}
+  dom : DOM.State := {}
   events : EventTarget.State := {}
   channels : MessageChannels.State := {}
   promises : PromiseSetup.State := {}
@@ -232,9 +232,9 @@ private def referenceTalk (withWindow : Bool) (message : Told) (state : Referenc
   | _ => (.unknown "opaque code", state)
 
 /-- A concrete reference realm with little-endian integer typed arrays.
-Window deployments also use the shared canvas, image, EventTarget, and MessageChannel models.
+Window deployments also use the shared DOM, EventTarget, and MessageChannel models.
 Specializing with the selected promises supplies the ambient bindings. -/
-def referenceWorld (withWindow : Bool := false) : World where
+def referenceWorld (withWindow : Bool := false) (dom : DOM.Features := {}) : World where
   σ := ReferenceState
   init := {}
   hostRef := fun ref state =>
@@ -243,15 +243,15 @@ def referenceWorld (withWindow : Bool := false) : World where
         if withWindow then MessageChannels.portRef state.channels receiver key else none
       | _ => none
     (property.orElse fun _ =>
-      if withWindow then DetachedCanvasImage.read state.canvasImage ref else none).map (·, state)
+      if withWindow then DOM.read dom state.dom ref else none).map (·, state)
   integerElement := fun backing index state => TypedArrays.element state.memory backing index
   hostSet := fun receiver key value state =>
     match TypedArrays.write receiver key value state.memory with
     | some (result, memory) => some (result, { state with memory })
     | none => do
       guard withWindow
-      match DetachedCanvasImage.write state.canvasImage receiver key value with
-      | some (result, canvasImage) => return (result, { state with canvasImage })
+      match DOM.write state.dom receiver key value with
+      | some (result, next) => return (result, { state with dom := next })
       | none =>
         let (result, channels) ← MessageChannels.setPrimitive state.channels receiver key value
         return (result, { state with channels })
@@ -263,28 +263,32 @@ def referenceWorld (withWindow : Bool := false) : World where
     if name == Array.prototypeAtHandle || BoundFunctions.isIdentity name || referenceCallable name then some { identity := name }
     else (HostErrors.identity? name).orElse fun _ =>
       if withWindow then
-        (DetachedCanvasImage.hostObject name).orElse fun _ => MessageChannels.identity? name
+        (DOM.hostObject dom name).orElse fun _ => MessageChannels.identity? name
       else none
   hostTypeof := fun name =>
     if PromiseSetup.isResolver name || BoundFunctions.isIdentity name then some "function"
     else if (HostErrors.identity? name).isSome then some "object"
     else if withWindow then
-      (DetachedCanvasImage.hostTypeof name).orElse fun _ => (MessageChannels.identity? name).map fun _ => "object"
+      (DOM.hostTypeof dom name).orElse fun _ => (MessageChannels.identity? name).map fun _ => "object"
     else none
   hostGetValue := fun owner key state =>
     if owner == Object.setPrototypeOfHandle && key == "name" then some (.prim (.str "setPrototypeOf"), state)
     else ((BoundFunctions.read state.boundFunctions owner key).orElse fun _ =>
       (HostErrors.read state.errorMessages owner key).orElse fun _ =>
-        if withWindow then MessageChannels.getHandler state.channels owner key else none).map (·, state)
-  hostInObject := fun name => withWindow && DetachedCanvasImage.canObserveIn name
+        if withWindow then
+          (DOM.readValue state.dom owner key).orElse fun _ => MessageChannels.getHandler state.channels owner key
+        else none).map (·, state)
+  hostInObject := fun name => withWindow && DOM.canObserveIn name
   hostIn := fun receiver key state =>
     if withWindow then
-      (DetachedCanvasImage.inProperty state.canvasImage receiver key).map (·, state)
+      (DOM.inProperty dom state.dom receiver key).map (·, state)
     else none
   step := fun fn receiver args state =>
     let result := NativePrimitiveCalls.primitiveCall fn receiver args
     (result.getD (.unknown s!"host function {fn}"), state)
-  globalTypeof := fun name st => some (.unknown s!"typeof {name}", st)
+  globalTypeof := fun name state =>
+    let observed := if withWindow then DOM.globalTypeof dom name else none
+    some (observed.map (fun value => .ret (.str value)) |>.getD (.unknown s!"typeof {name}"), state)
   talk := fun message state =>
     let promise := match message with
       | .host fn receiver args construct => PromiseSetup.start fn receiver args construct state.promises
@@ -293,8 +297,8 @@ def referenceWorld (withWindow : Bool := false) : World where
     | some next => referencePromise state next
     | none =>
       if withWindow then
-        match DetachedCanvasImage.talk message state.canvasImage with
-        | some (request, canvasImage) => (request, { state with canvasImage })
+        match DOM.talk message state.dom with
+        | some (request, next) => (request, { state with dom := next })
         | none => referenceTalk withWindow message state
       else referenceTalk withWindow message state
 
