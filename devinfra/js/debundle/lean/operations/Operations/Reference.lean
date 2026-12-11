@@ -7,6 +7,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Concat
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Flat
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Includes
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Push
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.SetForEach
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Apply
 public import EsmSplit.CoreJS.Runtime.ECMAScript.NativeCalls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign
@@ -48,6 +49,7 @@ private inductive ReferencePending where
   | regexTest (pending : RegExpTest.Pending)
   | ownEnumeration (pending : OwnEnumeration.Pending)
   | promise (pending : PromiseSetup.Pending)
+  | setIteration (pending : SetMethods.Pending)
 
 private structure ReferenceState where
   memory : TypedArrays.Memory := { littleEndian := true }
@@ -92,7 +94,7 @@ private def referenceCallable (name : String) : Bool :=
   name == fromCharCodeIdentity || name == Function.prototypeApplyHandle || name == Object.assignHandle ||
     name == RegExpTest.identity || PromiseSetup.isResolver name ||
     [Promise.identity, Promise.resolve, Promise.reject, Promise.prototypeThen, Promise.prototypeCatch].contains name ||
-    (NativePrimitiveCalls.numericCall name []).isSome ||
+    (NativePrimitiveCalls.numericCall name []).isSome || name == "Set.prototype.forEach" ||
     (OwnEnumeration.kindFor name).isSome ||
     (ArrayCallbacks.start name (.prim .undef) [.prim .undef]).isSome ||
     (NativeCalls.request? name (.prim .undef) []).isSome
@@ -141,6 +143,8 @@ private def referenceResponse (state : ReferenceState) (reply : Told)
     | _ => (forwarded, state)
   | .ownEnumeration pending :: rest =>
     referenceContinue { state with pending := rest } .ownEnumeration (OwnEnumeration.resume pending reply)
+  | .setIteration pending :: rest =>
+    referenceContinue { state with pending := rest } .setIteration (SetMethods.resume pending reply)
   | .typedArrayCopy :: rest =>
     (forwarded, { state with pending := rest, memory := { state.memory with pendingCopy := none } })
   | .arrayConcat pending :: rest =>
@@ -174,6 +178,7 @@ private def referenceTalk (withWindow : Bool) (message : Told) (state : Referenc
   | .value value => referenceResponse state message (.done value)
   | .threw value => referenceResponse state message (.throw value)
   | .keys _ => referenceResponse state message (.unknown "unexpected own-key snapshot")
+  | .setEntry _ => referenceResponse state message (.unknown "unexpected Set iteration entry")
   | .numbers _ =>
     match state.pending, TypedArrays.talk message state.memory with
     | .typedArrayCopy :: rest, some (request, memory) =>
@@ -181,6 +186,8 @@ private def referenceTalk (withWindow : Bool) (message : Told) (state : Referenc
     | _, _ => (.unknown "unexpected typed-array snapshot", state)
   | .host "Array.prototype.sort" receiver (comparator :: _) false =>
     referenceRequest state (.prim .sortDistinctStringRecords [receiver, comparator])
+  | .host "Set.prototype.forEach" receiver args false =>
+    referenceContinue state .setIteration (SetMethods.start receiver args)
   | .host "Array.prototype.includes" receiver args false =>
     match ArrayIncludes.start receiver args with
     | some next => referenceContinue state .arrayIncludes next
