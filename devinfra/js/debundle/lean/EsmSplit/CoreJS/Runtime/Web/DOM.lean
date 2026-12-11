@@ -34,10 +34,23 @@ structure Features where
   inlineStyle : List (String × Bool) := []
   /-- The observed `Element.prototype.replaceChildren` method. -/
   nativeReplaceChildren : Bool := false
+  /-- IDs whose `Document.getElementById` lookup returns an existing element. -/
+  documentElementIds : List String := []
 
 /-- Whether the deployment resolved this Window name to its interface object. -/
 def hasInterface (features : Features) (name : String) : Bool :=
   features.window.lookup name == some .interfaceObject
+
+def documentElementIdentity (id : String) : String := s!"document.element.{id}"
+
+def Features.isDocumentElement (features : Features) (identity : String) : Bool :=
+  features.documentElementIds.any (fun id => documentElementIdentity id == identity)
+
+/-- Properties observed on each element returned by a configured ID lookup. -/
+def documentElementProperty : String → Option HostValue
+  | "nodeType" => some (.number 0x3ff0000000000000)
+  | "ownerDocument" => some (.identity "document")
+  | key => (WebName.eventTargetMember key).map .identity
 
 structure State where
   /-- Each div and its style share an allocation index. -/
@@ -63,7 +76,8 @@ def hostFunction (features : Features) (name : String) : Bool :=
     (features.nativeReplaceChildren && name == WebName.elementReplaceChildren)
 
 def hostObject (features : Features) (name : String) : Option HostObjectIdentity :=
-  if hostFunction features name || (hasInterface features "Element" && name == "Element.prototype") ||
+  if features.isDocumentElement name || hostFunction features name ||
+      (hasInterface features "Element" && name == "Element.prototype") ||
       name.startsWith "dom.abortController." || name.startsWith "dom.element." || name.startsWith "dom.style." then
     some { identity := name }
   else (DetachedCanvasImage.hostObject name).orElse fun _ => TextNodes.hostObject name
@@ -97,6 +111,9 @@ def read (features : Features) (state : State) (ref : HostRef) : Option HostValu
       | .property owner "style" => do
         let id ← (List.range state.divCount).find? (fun id => owner == elementName id)
         return .identity (styleName id)
+      | .property owner key => do
+        guard (features.isDocumentElement owner)
+        documentElementProperty key
       | _ => none
 
 /-- A `false` is an observed absence, not a fallback for an unrecognized key. -/
@@ -105,13 +122,14 @@ def inProperty (features : Features) (state : State) (owner key : String) : Opti
     | .presence present => present
     | .interfaceObject => true
   else if owner == "document" then features.document.lookup key
+  else if features.isDocumentElement owner then (documentElementProperty key).map fun _ => true
   else if (List.range state.divCount).any (fun id => owner == styleName id) then features.inlineStyle.lookup key
   else DetachedCanvasImage.inProperty state.canvasImage owner key
 
 /-- Classification can name an allocated style before its ID is known to CoreJS;
 `inProperty` still rejects unallocated identities. -/
-def canObserveIn (owner : String) : Bool :=
-  owner == "window" || owner == "document" || owner.startsWith "dom.style." ||
+def canObserveIn (owner : String) (features : Features := {}) : Bool :=
+  features.isDocumentElement owner || owner == "window" || owner == "document" || owner.startsWith "dom.style." ||
     DetachedCanvasImage.canObserveIn owner
 
 /-- The observed data of a text node allocated by this document. -/

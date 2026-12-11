@@ -253,7 +253,7 @@ private def parseStartup (dom : DOM.Features) (json : Json) : Except String (Sta
     recordListenerArguments := recordListenerArguments.getD false }, replay)
 
 def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
-  checkFields "deployment" ["version", "profile", "origin", "devicePixelRatio", "navigator", "features", "dom", "startup"] json
+  checkFields "deployment" ["version", "profile", "origin", "devicePixelRatio", "navigator", "features", "dom", "startup", "documentElementIds"] json
   let version ← (json.getObjValAs? Nat "version").mapError fun error => s!"deployment.version: {error}"
   unless version == 1 do throw s!"unsupported deployment.version {version}; expected 1"
   let profile ← (json.getObjValAs? String "profile").mapError fun error => s!"deployment.profile: {error}"
@@ -267,7 +267,11 @@ def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
   let features ← optionalField "deployment" json "features" parseFeatures
   let window := { features.getD {} with origin, devicePixelRatioBits, navigator := navigator.getD {} }
   let dom ← optionalField "deployment" json "dom" (parseDom window)
-  let dom := dom.getD {}
+  let ids ← optionalField "deployment" json "documentElementIds" fun value => do
+    let ids ← stringList value
+    if ids.any String.isEmpty then throw "expected nonempty element IDs"
+    return ids.eraseDups
+  let dom := { dom.getD {} with documentElementIds := ids.getD [] }
   let startup ← optionalField "deployment" json "startup" (parseStartup dom)
   let (config, replay) := startup.getD ({dom}, {})
   return {json, startup := config, replay, checkStartup := startup.isSome, window}
