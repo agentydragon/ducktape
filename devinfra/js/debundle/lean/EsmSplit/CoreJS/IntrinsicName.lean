@@ -31,7 +31,6 @@ def ofPath (path : String) : String := "%" ++ path ++ "%"
 -- These modeled identities retain the runtime's stable handle encoding.
 -- A visible binding or property key is a separate name.
 @[match_pattern] abbrev arrayPrototypeSort : String := "Array.prototype.sort"
-@[match_pattern] abbrev arrayPrototypeAt : String := "Array.prototype.at"
 @[match_pattern] abbrev setPrototypeForEach : String := "Set.prototype.forEach"
 @[match_pattern] abbrev numberPrototypeToString : String := "Number.prototype.toString"
 @[match_pattern] abbrev dateNow : String := "Date.now"
