@@ -145,13 +145,28 @@ def constructPrimitiveSet (iterable : Val) : M W Val := do
   let entries ← primitiveSetEntries iterable
   .obj <$> alloc { collectionObject .set with setData := some entries }
 
+/-! [AddEntriesFromIterable](https://tc39.es/ecma262/#sec-add-entries-from-iterable)
+reads each entry with `Get(entry, "0")` and then `Get(entry, "1")`. The supported
+path resolves data properties (including inherited ones) and missing properties;
+an accessor or proxy stops as unknown because this constructor has no effectful
+`Call` available for invoking a getter. Non-object entries also stop as unknown:
+their TypeError path performs `IteratorClose`, whose `return` lookup is not modeled. -/
+def readMapEntryProperty (address : Addr) (key : String) : M W Val := do
+  match ← lookupProp address (.str key) with
+  | none => pure .undef
+  | some (.data value ..) => pure value
+  | some (.accessor ..) => unknown "Map entry Get requires an effectful accessor call"
+  | some (.named ..) => unknown "Map entry Get reaches a named binding"
+
 def readPrimitiveMapPair (entry : Val) : M W (Primitive × Val) := do
-  let pair ← readDenseArrayWith pure 2 "Map entries require dense pairs" entry
-  match pair with
-  | [key, value] =>
-    let some primitive := Val.primitive? key | unknown "Map entries require primitive keys"
-    pure (primitive, value)
-  | _ => unknown "Map entry is not a pair"
+  let address ← match entry with
+    | .obj address => pure address
+    | .host _ | .error .. => unknown "Map entry object identity is unsupported"
+    | _ => unknown "Map entry rejection may invoke the outer iterator's return method"
+  let key ← readMapEntryProperty address "0"
+  let value ← readMapEntryProperty address "1"
+  let some primitive := Val.primitive? key | unknown "Map entries require primitive keys"
+  pure (primitive, value)
 
 def primitiveMapEntries (iterable : Val) : M W (List (Primitive × Val)) :=
   guardCollectionInput .map "set" iterable [] do

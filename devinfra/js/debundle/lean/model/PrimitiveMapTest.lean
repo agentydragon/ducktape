@@ -69,6 +69,18 @@ private def scenario : M World.probe (List Bool) := do
   let updated ← setMap objectMap (.str "object") replacement
   let retrieved ← lookupMap objectMap (.str "object")
   setProp (callFn 30) replacement (.str "0") (.num 3)
+  let pairTrap ← alloc
+    { proto := some functionProto, props := [],
+      code := some (.closure (.mk (.fixed "get") .method false [] [.throw (.str "pair property read")])
+        ⟨[], .undef, none⟩ []) }
+  let genericPair ← alloc
+    { proto := some objectProto,
+      props := [(.str "0", .data (.str "generic") true true true),
+        (.str "1", .data (.str "pair") true true true),
+        (.str "length", .accessor (.obj pairTrap) .undef true true),
+        (.wellKnownSymbol .iterator, .accessor (.obj pairTrap) .undef true true)] }
+  let genericPairMap ← newMap [← newArray [.obj genericPair]]
+  let shortPairMap ← newMap [← newArray [← newArray [.str "short"]]]
   pure [shortcut != empty,
     (← prim (callFn 30) .getPrototypeOf [shortcut]) == prototype,
     (← getProp (callFn 30) prototype (.str "constructor")) == .host "%Map%",
@@ -92,7 +104,10 @@ private def scenario : M World.probe (List Bool) := do
     (← hasMap shortcut [nan]) == .bool true,
     (← hasMap shortcut [.num 0]) == .bool true,
     (← hasMap undefinedKey []) == .bool true,
-    (← hasMap empty []) == .bool false, badHasReceiver]
+    (← hasMap empty []) == .bool false, badHasReceiver,
+    (← lookupMap genericPairMap (.str "generic")) == .str "pair",
+    (← hasMap shortPairMap [.str "short"]) == .bool true,
+    (← lookupMap shortPairMap (.str "short")) == .undef]
 
 private def unrepresentedMapKey : M World.probe Val := do
   let map ← newMap []
@@ -108,8 +123,21 @@ def main : IO Unit := do
   let replacedAdder : M World.probe Val := do
     discard (deleteProp (.obj (collectionProto .map)) (.str "set"))
     newMap [← newArray [← newArray [.str "z"]]]
-  let absentValue : M World.probe Val := do
-    newMap [← newArray [← newArray [.str "z"]]]
+  let absentValue : M World.probe Bool := do
+    let map ← newMap [← newArray [← newArray [.str "z"]]]
+    pure ((← hasMap map [.str "z"]) == .bool true && (← lookupMap map (.str "z")) == .undef)
+  let accessorPair : M World.probe Val := do
+    let getter ← alloc
+      { proto := some functionProto, props := [],
+        code := some (.closure (.mk (.fixed "get") .method false [] [.throw (.str "pair getter")])
+          ⟨[], .undef, none⟩ []) }
+    let pair ← alloc
+      { proto := some objectProto,
+        props := [(.str "0", .accessor (.obj getter) .undef true true),
+          (.str "1", .data (.str "value") true true true)] }
+    newMap [← newArray [.obj pair]]
+  let primitivePair : M World.probe Val := do
+    newMap [← newArray [.str "st"]]
   let keyResult := unrepresentedMapKey state
   let constructorObjectKey : M World.probe Val := do
     let key ← newArray []
@@ -119,12 +147,18 @@ def main : IO Unit := do
     hasMap map [← newArray []]
   match replacedAdder state, absentValue state with
   | .unknown (.model "Map constructor requires the intrinsic Map.prototype.set") _,
-    .unknown (.model "Map entry is not a pair") _ => pure ()
+    .ok true _ => pure ()
   | _, _ => throw (IO.userError "out-of-scope Map inputs must stop the constructor")
   match keyResult, constructorObjectKey state with
   | .unknown (.model "Map.set requires a represented primitive key") _,
     .unknown (.model "Map entries require primitive keys") _ => pure ()
   | _, _ => throw (IO.userError "Map.set and Map construction must refuse unrepresented object keys")
+  match accessorPair state with
+  | .unknown (.model "Map entry Get requires an effectful accessor call") _ => pure ()
+  | _ => throw (IO.userError "Map construction must not succeed after dropping entry getter effects")
+  match primitivePair state with
+  | .unknown (.model "Map entry rejection may invoke the outer iterator's return method") _ => pure ()
+  | _ => throw (IO.userError "Map construction must stop when primitive entry closure effects are unmodeled")
   match hasObjectKey state with
   | .unknown (.model "Map.has requires a represented primitive key") _ => pure ()
   | _ => throw (IO.userError "Map.has must refuse unrepresented object keys")
