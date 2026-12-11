@@ -791,12 +791,12 @@ func TestCodeModeOperationalFailuresDoNotBecomeToolOutputs(t *testing.T) {
 			case <-time.After(3 * time.Second):
 				t.Fatal("advance did not return after the operational failure")
 			}
-			var pending []byte
-			if err := store.DB().QueryRowContext(t.Context(), `SELECT pending FROM sampler_conversation WHERE id=$1`, owner.ConversationID).Scan(&pending); err != nil {
+			var pending bool
+			if err := store.DB().QueryRowContext(t.Context(), `SELECT pending_intent_id IS NOT NULL FROM sampler_conversation WHERE id=$1`, owner.ConversationID).Scan(&pending); err != nil {
 				t.Fatal(err)
 			}
-			if len(pending) == 0 || string(pending) == "null" {
-				t.Fatalf("operational failure cleared the cell intent: %s", pending)
+			if !pending {
+				t.Fatal("operational failure cleared the cell intent")
 			}
 		})
 	}

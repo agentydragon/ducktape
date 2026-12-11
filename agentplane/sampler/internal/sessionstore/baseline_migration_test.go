@@ -34,9 +34,10 @@ func TestDropLegacyEnvironmentContextKeepsRawJSON(t *testing.T) {
 	store := newTestStore(t)
 	session := openSessionForStore(t, store, "")
 	db := store.DB()
+	restoreLegacyPendingSchema(t, db)
 	postgres.Exec(t, db, `ALTER TABLE sampler_conversation ADD COLUMN environment_context_jsonb jsonb;
 		CREATE FUNCTION sampler_environment_context_mirror() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END; $$;
-		DELETE FROM central_sampler_goose_version WHERE version_id=40`)
+		DELETE FROM central_sampler_goose_version WHERE version_id>=40`)
 	raw := `{"cwd":"/new\u0000path"}`
 	postgres.Exec(t, db, `UPDATE sampler_conversation
 		SET environment_context=$2::json, environment_context_jsonb='{"cwd":"/old"}'
@@ -55,6 +56,53 @@ func TestDropLegacyEnvironmentContextKeepsRawJSON(t *testing.T) {
 	}
 	if got != raw {
 		t.Fatalf("environment context = %q, want %q", got, raw)
+	}
+}
+
+func TestPendingIntentMigrationSupportsOverlappingWriters(t *testing.T) {
+	store := newTestStore(t)
+	session := openSessionForStore(t, store, "")
+	db := store.DB()
+	id := session.ConversationID
+	first, second := uuid.NewString(), uuid.NewString()
+	restoreLegacyPendingSchema(t, db)
+	postgres.Exec(t, db, `DELETE FROM central_sampler_goose_version WHERE version_id>=41`)
+	writeLegacy := func(intentID, kind string) {
+		t.Helper()
+		postgres.Exec(t, db, `UPDATE sampler_conversation SET pending=jsonb_build_object('id',$2::text,'kind',$3::text)
+			WHERE id=$1`, id, intentID, kind)
+	}
+	check := func(intentID, kind string) {
+		t.Helper()
+		if count := postgres.Count(t, db, `SELECT count(*) FROM sampler_conversation
+			WHERE id=$1 AND pending_intent_id=$2::uuid AND pending_intent_kind=$3::text
+				AND pending->>'id'=$2::text AND pending->>'kind'=$3::text`, id, intentID, kind); count != 1 {
+			t.Fatalf("legacy and typed pending intent do not both contain %s (%s)", intentID, kind)
+		}
+	}
+	checkCleared := func() {
+		t.Helper()
+		if count := postgres.Count(t, db, `SELECT count(*) FROM sampler_conversation
+			WHERE id=$1 AND pending IS NULL AND pending_intent_id IS NULL AND pending_intent_kind IS NULL`, id); count != 1 {
+			t.Fatal("pending intent was not cleared on both sides")
+		}
+	}
+
+	writeLegacy(first, "sampling")
+	if err := migrations.Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	check(first, "sampling")
+	writeLegacy(second, "compaction")
+	check(second, "compaction")
+	postgres.Exec(t, db, `UPDATE sampler_conversation SET pending_intent_id=NULL,pending_intent_kind=NULL WHERE id=$1`, id)
+	checkCleared()
+	postgres.Exec(t, db, `UPDATE sampler_conversation SET pending_intent_id=$2,pending_intent_kind='interrupt' WHERE id=$1`, id, first)
+	check(first, "interrupt")
+	postgres.Exec(t, db, `UPDATE sampler_conversation SET pending=NULL WHERE id=$1`, id)
+	checkCleared()
+	if _, err := db.ExecContext(t.Context(), `UPDATE sampler_conversation SET pending_intent_id=$2 WHERE id=$1`, id, first); err == nil {
+		t.Fatal("accepted a pending intent ID without a kind")
 	}
 }
 
@@ -293,6 +341,7 @@ func removePostV17SamplerMigrations(t *testing.T, db *sql.DB) {
 // Restore the schema needed to replay migrations from before the raw payload cutovers.
 func restoreLegacyPayloadSchema(t *testing.T, db *sql.DB) {
 	t.Helper()
+	restoreLegacyPendingSchema(t, db)
 	postgres.Exec(t, db, `
 		ALTER TABLE sampler_conversation RENAME COLUMN environment_context TO environment_context_json;
 		ALTER TABLE sampler_conversation ADD COLUMN environment_context jsonb;
@@ -304,6 +353,15 @@ func restoreLegacyPayloadSchema(t *testing.T, db *sql.DB) {
 		UPDATE sampler_interrupt SET result=CASE WHEN result_json IS NOT NULL THEN '{"payload_in_json_column":true}'::jsonb END;
 		ALTER TABLE sampler_intent ALTER COLUMN request SET NOT NULL
 	`)
+}
+
+func restoreLegacyPendingSchema(t *testing.T, db *sql.DB) {
+	t.Helper()
+	postgres.Exec(t, db, `DROP TRIGGER sampler_mirror_pending_from_legacy ON sampler_conversation;
+		DROP TRIGGER sampler_mirror_pending_to_legacy ON sampler_conversation;
+		DROP FUNCTION sampler_mirror_pending_from_legacy();
+		DROP FUNCTION sampler_mirror_pending_to_legacy();
+		ALTER TABLE sampler_conversation DROP COLUMN pending_intent_id, DROP COLUMN pending_intent_kind`)
 }
 
 func removeBlockMetadata(t *testing.T, db *sql.DB) {

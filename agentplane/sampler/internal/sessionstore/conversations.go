@@ -33,8 +33,8 @@ func (s *Store) Create(ctx context.Context, api protocol.APIStyle, prompt string
 		return "", err
 	}
 	err = s.transaction(ctx, "sampler.create", func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_conversation(id,generation,owner,lease_until,pending,stopped,
-   executor_session,instructions,context_tokens,api) VALUES($1,0,NULL,NULL,NULL,FALSE,NULL,$2,NULL,$3)`, id, nullableString(instructions), api); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_conversation(id,generation,owner,lease_until,stopped,
+   executor_session,instructions,context_tokens,api) VALUES($1,0,NULL,NULL,FALSE,NULL,$2,NULL,$3)`, id, nullableString(instructions), api); err != nil {
 			return err
 		}
 		return s.updateConversation(ctx, tx, &Conversation{ID: id, API: api, Transcript: transcript})
@@ -93,9 +93,10 @@ func (s *Store) updateConversation(ctx context.Context, tx *sql.Tx, conversation
 	if len(conversation.activeControl) != 0 {
 		activeControl = []byte(conversation.activeControl)
 	}
-	pending, err := marshal(conversation.Pending)
-	if err != nil {
-		return err
+	var pendingID, pendingKind any
+	if conversation.Pending != nil {
+		pendingID = conversation.Pending.ID
+		pendingKind = conversation.Pending.Kind
 	}
 	var contextTokens any
 	if conversation.ContextTokens != nil {
@@ -105,10 +106,10 @@ func (s *Store) updateConversation(ctx context.Context, tx *sql.Tx, conversation
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE sampler_conversation SET pending=$2,stopped=$3,executor_session=$4,
-		transcript_context_id=$5,active_context_id=$6,transcript_control=$7,active_control=$8,
-		context_tokens=$9,executor_shell=$10,environment_context=$11 WHERE id=$1`, conversation.ID,
-		nullableJSON(pending), conversation.Stopped, nullableString(conversation.ExecutorSession), nullableContextID(conversation.transcriptContextID), nullableContextID(conversation.activeContextID), []byte(conversation.transcriptControl), activeControl, contextTokens,
+	_, err = tx.ExecContext(ctx, `UPDATE sampler_conversation SET pending_intent_id=$2,pending_intent_kind=$3,stopped=$4,executor_session=$5,
+		transcript_context_id=$6,active_context_id=$7,transcript_control=$8,active_control=$9,
+		context_tokens=$10,executor_shell=$11,environment_context=$12 WHERE id=$1`, conversation.ID,
+		pendingID, pendingKind, conversation.Stopped, nullableString(conversation.ExecutorSession), nullableContextID(conversation.transcriptContextID), nullableContextID(conversation.activeContextID), []byte(conversation.transcriptControl), activeControl, contextTokens,
 		nullableString(conversation.ExecutorShell), nullableJSON(environment))
 	return err
 }
