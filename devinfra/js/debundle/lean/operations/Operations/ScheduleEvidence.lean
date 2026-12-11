@@ -45,10 +45,18 @@ def describeUnits (source candidate : Program) (before after : List LinkedUnit) 
   let order (p : Program) := ", ".intercalate (p.evalOrder.map moduleName)
   s!"{"; ".intercalate (ids.eraseDups.map unit)}; module evaluation order [{order source}], then [{order candidate}]"
 
+/-- Refused steps in the exchange script, in replay order. For each step
+after the first refusal, its prefix assumes the earlier requested exchanges. -/
+structure ExchangeInventory where
+  checked : Nat
+  refusals : Array (Nat × Nat)
+  units : List ScheduleUnit
+
 /-- Why the exact check could not establish a layout that passed a weaker rule. -/
 structure AllOutcomesFailure where
   reason : String
   namedUnits : List ScheduleUnit
+  exchangeInventory : Thunk (Option ExchangeInventory) := Thunk.mk fun _ => none
 
 /-- A linked-schedule obligation and the units it would move across. -/
 structure ScheduleFailure where

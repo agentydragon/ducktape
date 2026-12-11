@@ -22,9 +22,19 @@ def ScheduleUnit.toJson (unit : ScheduleUnit) : Lean.Json :=
     ("source", unit.source.toJson),
     ("candidate", unit.candidate.toJson)]
 
-def AllOutcomesFailure.toJson (failure : AllOutcomesFailure) : Lean.Json :=
-  Lean.Json.mkObj [("reason", .str failure.reason),
-    ("namedUnits", .arr (failure.namedUnits.map ScheduleUnit.toJson |>.toArray))]
+private def ExchangeInventory.toJson (inventory : ExchangeInventory) : Lean.Json :=
+  Lean.Json.mkObj [
+    ("checked", Lean.toJson inventory.checked),
+    ("refusals", Lean.toJson inventory.refusals),
+    ("units", Lean.toJson (inventory.units.map ScheduleUnit.toJson))]
+
+def AllOutcomesFailure.toJson (failure : AllOutcomesFailure) (reportExchanges := false) : Lean.Json :=
+  Lean.Json.mkObj <|
+    [("reason", .str failure.reason),
+     ("namedUnits", .arr (failure.namedUnits.map ScheduleUnit.toJson |>.toArray))] ++
+    (if reportExchanges then
+      failure.exchangeInventory.get.toList.map fun inventory => ("exchangeInventory", inventory.toJson)
+    else [])
 
 private def ownerField (region : Nat) : List (String × Lean.Json) :=
   (regionOwner? region).toList.map fun id => ("unit", Lean.toJson id)

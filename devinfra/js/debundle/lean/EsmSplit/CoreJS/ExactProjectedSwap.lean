@@ -656,6 +656,41 @@ private def checkAliasSwap (ready : State World.probe) (pre : List LinkedUnit) (
         (fun _ equal => equal ▸ valid.2.1) nofun⟩
   else none
 
+/-- The exact projection pass preserves the outer form of these initializers.
+Skip the scalar fallback when it cannot produce a closed primitive. -/
+private def mayProjectClosed (u : LinkedUnit) : Bool :=
+  match u.stmt with
+  | .decl _ _ (.obj _) | .decl _ _ (.arr _) | .decl _ _ (.func _) | .decl _ _ (.regexp _)
+  | .decl _ _ (.new ..) | .decl _ _ (.call ..) | .decl _ _ (.var _) => false
+  | .decl .. => true
+  | _ => false
+
+private def checkExchange (ready : State World.probe) (pre : List LinkedUnit)
+    (a b : LinkedUnit) (index : Nat) :
+    Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) :=
+  checkLocalSwap ready pre a b <|>
+    checkAliasSwap ready pre a b <|>
+    ((checkAliasSwap ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
+    (do
+      guard (mayProjectClosed a && mayProjectClosed b)
+      check {} ready (pre ++ [a, b]) (pre ++ [b, a]) (index + 2))
+
+/-- Diagnostic replay assumes the earlier requested swaps even after a refusal.
+The result supplies no proof about the requested schedule. -/
+def diagnoseExchanges (ready : State World.probe) (before after : List LinkedUnit) :
+    Option (Nat × Array (Nat × Nat)) := do
+  let script ← exchanges (before.map (·.id)) 0 (after.map (·.id))
+  let mut current := before.toArray
+  let mut failures := #[]
+  for index in script do
+    let a ← current[index]?
+    let b ← current[index + 1]?
+    let pre := (current.extract 0 index).toList
+    if (checkExchange ready pre a b index).isNone then
+      failures := failures.push (a.id, b.id)
+    current := (current.set! index b).set! (index + 1) a
+  return (script.length, failures)
+
 /-- Prove each step in its current prefix. Its untouched suffix receives the
 same bounded result, even if the prefix throws or exhausts fuel. -/
 private def replay (ready : State World.probe) (units : List LinkedUnit) :
@@ -665,10 +700,7 @@ private def replay (ready : State World.probe) (units : List LinkedUnit) :
     match restEq : units.drop index with
     | a :: b :: tail =>
       let pre := units.take index
-      let some ⟨step⟩ := checkLocalSwap ready pre a b <|>
-          checkAliasSwap ready pre a b <|>
-          ((checkAliasSwap ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
-          check {} ready (pre ++ [a, b]) (pre ++ [b, a]) (index + 2) |
+      let some ⟨step⟩ := checkExchange ready pre a b index |
         throw { reason := s!"move changes executable source order: cannot exchange units {a.id} and {b.id}"
                 units := [a.id, b.id] }
       let next := pre ++ b :: a :: tail

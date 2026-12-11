@@ -201,8 +201,15 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
         return { strength := .runs, exports, holds := runs }
       | .normalCompletion, normal =>
         let allOutcomesFailure : Option (Thunk AllOutcomesFailure) := some (Thunk.mk fun _ =>
+          let locate := locateScheduleUnit source candidate before after
           { reason := exact
-            namedUnits := refusal.units.eraseDups.map (locateScheduleUnit source candidate before after) })
+            namedUnits := refusal.units.eraseDups.map locate
+            exchangeInventory := Thunk.mk fun _ => do
+              guard (!refusal.units.isEmpty)
+              let (checked, refusals) ← ExactProjectedSwap.diagnoseExchanges pair.before.ready
+                (before.filter fun u => !u.stmt.inert) (after.filter fun u => !u.stmt.inert)
+              let ids := refusals.toList.flatMap fun (earlier, later) => [earlier, later]
+              return { checked, refusals, units := ids.eraseDups.map locate } })
         if h : stops = true then
           return { strength := .stops, exports, holds := ⟨⟨normal, throws⟩, stopped h⟩, allOutcomesFailure }
         else
