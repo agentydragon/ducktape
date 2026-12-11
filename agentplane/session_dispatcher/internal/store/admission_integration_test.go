@@ -1,11 +1,14 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"testing"
+	"time"
 
 	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
 
 func closedSessionFixture(t *testing.T, sessionID string) *Store {
@@ -120,6 +123,115 @@ func TestClosedMailboxStaysReadableButRefusesAppendsAndAcknowledgements(t *testi
 	}
 	if mailbox, err := store.AcknowledgeMailbox(ctx, "session-closed-mailbox", 2, service); err != nil || mailbox.Acknowledged != 2 {
 		t.Fatalf("acknowledgement after reopen: %+v, %v", mailbox, err)
+	}
+}
+
+func TestMailboxAppendAndAcknowledgementWaitForSessionClose(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	const sessionID = "session-close-before-mailbox-writes"
+	store, databaseURL := testStoreWithURL(t, 3)
+	if _, err := createSession(store, ctx, sessionID, "sandbox-m", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	appendTestMessage(t, store, sessionID, "retained")
+	closer, closerPID := connectStore(t, ctx, databaseURL)
+	appender, appenderPID := connectStore(t, ctx, databaseURL)
+	acknowledger, acknowledgerPID := connectStore(t, ctx, databaseURL)
+	caller := testStoreCaller()
+
+	// Pause close after it acquires the Session advisory lock and before it changes admission.
+	gate, err := store.DB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gate.Rollback()
+	gatePID := postgres.BackendPID(t, ctx, gate)
+	if _, err := gate.ExecContext(ctx, "SELECT session_id FROM session WHERE session_id=$1 FOR UPDATE", sessionID); err != nil {
+		t.Fatal(err)
+	}
+	closed := make(chan error, 1)
+	go func() {
+		_, err := closer.CloseSession(ctx, sessionID, caller)
+		closed <- err
+	}()
+	postgres.WaitForBlocker(t, ctx, store.DB, closerPID, gatePID)
+
+	appended := make(chan error, 1)
+	go func() {
+		_, err := appender.AppendMailboxEvent(ctx, sessionID, MailboxEvent{Provider: "github", SourceEventKey: "late"}, caller)
+		appended <- err
+	}()
+	acknowledged := make(chan error, 1)
+	go func() {
+		_, err := acknowledger.AcknowledgeMailbox(ctx, sessionID, 1, caller)
+		acknowledged <- err
+	}()
+	postgres.WaitForBlocker(t, ctx, store.DB, appenderPID, closerPID)
+	postgres.WaitForBlocker(t, ctx, store.DB, acknowledgerPID, closerPID)
+	if err := gate.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-closed; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-appended; !errors.Is(err, ErrSessionClosed) {
+		t.Fatalf("concurrent append: %v", err)
+	}
+	if err := <-acknowledged; !errors.Is(err, ErrSessionClosed) {
+		t.Fatalf("concurrent acknowledgement: %v", err)
+	}
+	mailbox, err := store.GetMailbox(ctx, sessionID, caller)
+	if err != nil || mailbox.LastCursor != 1 || mailbox.Acknowledged != 0 || !mailbox.Closed {
+		t.Fatalf("mailbox after close: %+v, %v", mailbox, err)
+	}
+}
+
+func TestSessionCloseWaitsForMailboxAppend(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	const sessionID = "session-mailbox-write-before-close"
+	store, databaseURL := testStoreWithURL(t, 3)
+	if _, err := createSession(store, ctx, sessionID, "sandbox-m", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	appender, appenderPID := connectStore(t, ctx, databaseURL)
+	closer, closerPID := connectStore(t, ctx, databaseURL)
+	caller := testStoreCaller()
+
+	gate, err := store.DB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gate.Rollback()
+	gatePID := postgres.BackendPID(t, ctx, gate)
+	if _, err := gate.ExecContext(ctx, "SELECT session_id FROM session_mailbox WHERE session_id=$1 FOR UPDATE", sessionID); err != nil {
+		t.Fatal(err)
+	}
+	appended := make(chan error, 1)
+	go func() {
+		_, err := appender.AppendMailboxEvent(ctx, sessionID, MailboxEvent{Provider: "github", SourceEventKey: "retained"}, caller)
+		appended <- err
+	}()
+	postgres.WaitForBlocker(t, ctx, store.DB, appenderPID, gatePID)
+	closed := make(chan error, 1)
+	go func() {
+		_, err := closer.CloseSession(ctx, sessionID, caller)
+		closed <- err
+	}()
+	postgres.WaitForBlocker(t, ctx, store.DB, closerPID, appenderPID)
+	if err := gate.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-appended; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-closed; err != nil {
+		t.Fatal(err)
+	}
+	mailbox, entries, err := store.MailboxEntriesAfter(ctx, sessionID, 0, 10, caller)
+	if err != nil || !mailbox.Closed || len(entries) != 1 || entries[0].Content.(MailboxEvent).SourceEventKey != "retained" {
+		t.Fatalf("read after close: %+v %+v, %v", mailbox, entries, err)
 	}
 }
 
