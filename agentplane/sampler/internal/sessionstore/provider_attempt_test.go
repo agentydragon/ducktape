@@ -47,6 +47,11 @@ func TestRenderCommittedProviderRequestDuringConversationLock(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// The render fence must keep working after the legacy column is gone.
+	postgres.Exec(t, store.DB(), `DROP TRIGGER IF EXISTS sampler_mirror_pending_from_legacy ON sampler_conversation;
+		DROP TRIGGER IF EXISTS sampler_mirror_pending_to_legacy ON sampler_conversation;
+		ALTER TABLE sampler_conversation DROP COLUMN IF EXISTS pending`)
+
 	tx, err := store.DB().BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
