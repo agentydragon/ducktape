@@ -23,7 +23,10 @@ import (
 )
 
 // keyPattern is what a group or Action key matches: a stable lowercase identifier.
-var keyPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
+var (
+	keyPattern                  = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
+	presentationContractPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`)
+)
 
 const maxKeyLength = 200
 
@@ -33,7 +36,9 @@ const DirectToolSeparator = "__"
 
 // ActionDefinition is one Action's description and parameter contract.
 type ActionDefinition struct {
-	Description string
+	Description           string
+	PresentationContract  string
+	PresentationBindingID string
 	// InputSchema is the JSON Schema a submission's arguments are validated against: a JSON object.
 	InputSchema json.RawMessage
 	// InputSchemaValidation is the established status of the tool-schema check; nil means unknown.
@@ -68,7 +73,18 @@ type MCPBinding struct {
 	// Description is the executor as a caller sees it, such as whose account it acts as.
 	Description string
 	// Config is the MCP server's configuration, a JSON object the MCP executor reads. No caller sees it.
-	Config json.RawMessage
+	Config                json.RawMessage
+	PresentationBindingID string
+	PresentationContracts map[string]string
+}
+
+// WithPresentation attaches only the contract reviewed for this tool on the binding.
+func (b MCPBinding) WithPresentation(name string, definition ActionDefinition) ActionDefinition {
+	if contract := b.PresentationContracts[name]; contract != "" {
+		definition.PresentationContract = contract
+		definition.PresentationBindingID = b.PresentationBindingID
+	}
+	return definition
 }
 
 // PodBinding runs the sandbox Actions in this service, as their caller, in boxes stamped from PodTemplates.
@@ -281,9 +297,11 @@ type executorKind interface {
 }
 
 type mcpExecutorSettings struct {
-	Description string               `yaml:"description"`
-	Config      map[string]any       `yaml:"config"`
-	Unknown     map[string]yaml.Node `yaml:",inline"`
+	PresentationBindingID string               `yaml:"presentation_binding_id"`
+	PresentationContracts map[string]string    `yaml:"presentation_contracts"`
+	Description           string               `yaml:"description"`
+	Config                map[string]any       `yaml:"config"`
+	Unknown               map[string]yaml.Node `yaml:",inline"`
 }
 
 type podExecutorSettings struct {
@@ -401,6 +419,7 @@ func New(settings Settings, profiles ExecutionProfiles, patternBudget time.Durat
 		profile.ID = id
 		c.profiles[id] = profile
 	}
+	presentationBindings := make(map[string]string)
 	for _, key := range slices.Sorted(maps.Keys(settings)) {
 		if !IsKey(key) {
 			return nil, fmt.Errorf("group key %q is not a lowercase identifier of at most %d characters", key, maxKeyLength)
@@ -408,6 +427,12 @@ func New(settings Settings, profiles ExecutionProfiles, patternBudget time.Durat
 		group, err := newGroup(key, settings[key], c.profiles, patternBudget)
 		if err != nil {
 			return nil, fmt.Errorf("group %s: %w", key, err)
+		}
+		if mcp, ok := group.Executor.(MCPBinding); ok && mcp.PresentationBindingID != "" {
+			if previous, exists := presentationBindings[mcp.PresentationBindingID]; exists {
+				return nil, fmt.Errorf("group %s: presentation_binding_id already used by group %s", key, previous)
+			}
+			presentationBindings[mcp.PresentationBindingID] = key
 		}
 		c.groups[key] = group
 	}
@@ -460,6 +485,9 @@ func newGroup(key string, s groupSettings, profiles map[string]executionprofile.
 			g.ActionProfileOverrides[name] = slices.Clone(definition.AllowedProfiles)
 		}
 		if s.Actions[name].Description != nil {
+			if mcp, ok := executor.(MCPBinding); ok {
+				definition = mcp.WithPresentation(name, definition)
+			}
 			g.Actions[name] = definition
 		}
 	}
@@ -511,7 +539,21 @@ func (s *mcpExecutorSettings) binding() (Binding, error) {
 	if err != nil {
 		return nil, fmt.Errorf("config %w", err)
 	}
-	return MCPBinding{Description: s.Description, Config: config}, nil
+	if (s.PresentationBindingID == "") != (len(s.PresentationContracts) == 0) {
+		return nil, errors.New("presentation_binding_id and presentation_contracts must be set together")
+	}
+	if s.PresentationBindingID != "" && !IsKey(s.PresentationBindingID) {
+		return nil, errors.New("invalid presentation_binding_id")
+	}
+	for name, contract := range s.PresentationContracts {
+		if !IsKey(name) || len(contract) > maxKeyLength || !presentationContractPattern.MatchString(contract) {
+			return nil, errors.New("presentation_contracts must map tool keys to family.operation contract IDs")
+		}
+	}
+	return MCPBinding{
+		Description: s.Description, Config: config,
+		PresentationBindingID: s.PresentationBindingID, PresentationContracts: maps.Clone(s.PresentationContracts),
+	}, nil
 }
 
 func (s *podExecutorSettings) binding() (Binding, error) {

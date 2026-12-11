@@ -155,3 +155,27 @@ func TestAnUpdateReplacesTheGroupAndWakesTheReadersWaitingForIt(t *testing.T) {
 	default:
 	}
 }
+
+func TestPresentationBindingsMustBeUniqueAcrossMounts(t *testing.T) {
+	_, err := parse(`
+first:
+  title: First
+  description: First mailbox
+  executor:
+    kind: mcp
+    description: First mailbox
+    presentation_binding_id: mailbox
+    presentation_contracts: {threads_get: gmail.threads_get}
+second:
+  title: Second
+  description: Second mailbox
+  executor:
+    kind: mcp
+    description: Second mailbox
+    presentation_binding_id: mailbox
+    presentation_contracts: {threads_get: gmail.threads_get}
+`)
+	if err == nil || !strings.Contains(err.Error(), "presentation_binding_id already used") {
+		t.Fatalf("expected duplicate binding to be refused, got %v", err)
+	}
+}
