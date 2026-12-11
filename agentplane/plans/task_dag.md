@@ -16,8 +16,8 @@ The operator listed these directions without ranking them.
   The observed staging deletion wedge cleared on 2026-11-30, and
   [#18530](https://github.com/agentydragon/ducktape/pull/18530) removed its trigger. Deleting a
   Sandbox whose Runtime cannot return to seal waits for the quiescence redesign.
-  [Archive semantics](#session_archive_contract--what-archiving-a-session-means) are a later
-  design decision.
+  [Archive ownership and cutover](#session_archive_contract--what-archiving-a-session-means) are
+  in review; stop settlement and cleanup remain separate.
 
 - [Firecracker on the cluster](#firecracker_integration_design--choose-firecracker-integration-and-privilege-boundary).
   Evaluate an existing Firecracker integration before choosing how to provision privileged
@@ -2025,7 +2025,7 @@ flowchart TD
     AGENT_EXECUTOR_LOSS_NOTICE[Unscheduled: tell agents when executor restarts or kills lose their processes]
     CENTRAL_EXECUTOR_LIFECYCLE_DESIGN[Decision: central Session execution and Sandbox lifecycle]
     SANDBOX_QUIESCENCE_DESIGN[Decision: Sandbox stop, Session settlement and unused-Sandbox deletion]
-    SESSION_ARCHIVE_CONTRACT[Deferred decision: what archiving a Session means]
+    SESSION_ARCHIVE_CONTRACT[In review: Dispatcher archive ownership and cutover]
     CENTRAL_EXECUTOR_LIFECYCLE_DESIGN -. related execution lifetime .-> SANDBOX_QUIESCENCE_DESIGN
     VM_RAM_SUSPEND -. related suspend semantics .-> SANDBOX_QUIESCENCE_DESIGN
     RUNNER_BUSY_TRACKING -. related .-> CENTRAL_EXECUTOR_LIFECYCLE_DESIGN
@@ -2347,39 +2347,22 @@ long-running processes, disconnect/recovery and eventual idleness.
 
 ### `SESSION_ARCHIVE_CONTRACT` — what archiving a Session means
 
-**Deferred by the operator, Nov 22.** App currently stores the Thread archive flag after checking
-Dispatcher activity. The operator chose App ownership as a conservative starting point. Eventual
-ownership and behavior are open.
+**Selected by the operator, 2026-12-10; implementation and cutover in review.** Dispatcher owns the
+archive flag and atomically closes admission on archive. Unarchive restores visibility but does not
+reopen. Closed-but-unarchived Sessions remain visible. The
+[Dispatcher invariant](https://github.com/agentydragon/ducktape/pull/23411),
+[migration](https://github.com/agentydragon/ducktape/pull/23418), and
+[App cutover](https://github.com/agentydragon/ducktape/pull/23424) are separate PRs. The
+[cutover runbook in the migration PR](https://github.com/agentydragon/ducktape/pull/23418) fences
+old writers, preserves existing metadata and History, and inventories work before import.
 
-On Nov 23 the operator reported that Identity cleanup on
-[staging Sandbox `public-coder-ducktape-3`](https://agentplane-staging.allegedly.works/#/sandboxes/public-coder-ducktape-3)
-listed three Sessions as blockers even though all three were already archived:
-`4a52cdbf-2436-4878-8a51-b162574da0a5`, `7d17ea9a-43f1-4b77-a6a9-84429aea2283` and
-`d76abba7-10d1-4f77-9d40-3a828c2f75c7`.
-
-The operator's proposed behavior is to prevent a Session from continuing while archived and
-release its bindings, including its claim on the Identity. The Identity half is the teardown's first step in
-[Identity ownership](#identity_ownership_design--who-owns-an-identity-and-what-binds-to-it). Decide which bindings archive
-releases, how cleanup recognizes other Sessions that still use a shared Identity, and what Identity
-an explicit unarchive would require if the original has since been deleted. The design should
-preserve History and cover Sessions already archived under the current behavior.
-
-The proposed direction is for Session Dispatcher to know whether a Session is archived when it
-admits new work, dispatches queued work or wakes the Session. Decide which service owns archive
-state. Walk through archiving during an active turn, a permanently disconnected host and a queued
-notification.
-
-For a central sampler Session, consider an explicit unarchive that allows another sampling turn
-in the same Session. Agentplane owns the Session and its continuation records, so it can retain
-them through archive and check the required bindings before admitting the next turn. Could Codex
-and Claude offer the same operation when their native continuation state is still available?
-
-Does the Notification Service also need to observe archive? Decide what should happen to
-notification delivery, unread entries and subscriptions while the Session is archived.
-[Notifications](../notification_service/api/notifications/notifications.proto) already offers inbox
-retirement and subscription cancellation. Whether archive invokes either is a design question.
-Consider Sessions sharing an Environment and Sessions with zero attachments alongside
-[Session and inbox lifetime](#session_and_inbox_lifetime--decide-session-and-inbox-lifetimes).
+Archive closes admission but does not prove that an unobserved or already-forwarded turn stopped.
+It does not currently cancel subscriptions or release Identity claims. Those need the durable
+stop-settlement and generation-fenced cleanup described in
+[Session lifecycle](session_lifecycle.md#settle-a-close-before-releasing-its-identity), with
+notification behavior coordinated under `SESSION_AND_INBOX_LIFETIME`. Preserve retained History,
+unread mailbox entries and receipts, including for existing archived Sessions; do not infer cleanup
+from the archive flag.
 
 ### `SANDBOX_QUIESCENCE_DESIGN` — redesign Sandbox stopping and Session settlement
 
@@ -3611,9 +3594,9 @@ Close refuses commands, mailbox appends and acknowledgements, holds the queue, i
 and stops notices. It cancels no provider subscription: their appends are refused and Notification
 Service records a processing error on each. Reopen restores admission only; nothing attaches a new
 Environment to a Session whose Sandbox was deleted. Sandbox deletion does not close the Session.
-App archive is a separate flag (hides the thread, refused while busy, changes no admission, mailbox
-or subscription): "Right now we have an archived state, TBD how that should relate to stopped
-sessions" (`SESSION_ARCHIVE_CONTRACT`).
+The App currently stores a separate archive flag. The selected Dispatcher ownership and cutover
+are in review (`SESSION_ARCHIVE_CONTRACT`); close settlement and subscription cleanup remain
+separate work.
 
 - **Candidate for subscriptions on stop (operator, 2026-12-05):** "We might actually want to talk a
   bit about what to do about subscriptions when you stop. I guess one way to do it might be to
