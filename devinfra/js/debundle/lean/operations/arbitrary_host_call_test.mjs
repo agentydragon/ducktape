@@ -1,0 +1,64 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { observeModule } from "../TestSupport/observe_module.mjs";
+
+const fixture = path.join(import.meta.dirname, "fixtures", "arbitrary_host_call");
+const host = path.join(fixture, "host.mjs");
+
+function split(name, flags = []) {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "arbitrary-host-call-"));
+  const source = path.join(fixture, name);
+  const operations = path.join(root, "operations.json");
+  const out = path.join(root, "out");
+  writeFileSync(operations, JSON.stringify([{ source: name, target: "state.mjs", units: [0, 1, 2, 3] }]));
+  const run = spawnSync(process.env.OPERATIONS, [...flags, source, operations, out], { encoding: "utf8" });
+  assert.ifError(run.error);
+  assert.ok(run.status === 0 || run.status === 1, run.stdout + run.stderr);
+  return { status: run.status, verdict: JSON.parse(run.stdout), out };
+}
+
+test("a moved direct host-call initializer keeps its receiver, return value and live callback", () => {
+  const expected = new Map([
+    ["entry.mjs", { output: "registered 1\nfinished 9\n", exports: { observed: 8, callbackValue: 9 } }],
+    ["changed_suffix.mjs", { output: "registered 1\nfinished 9\n", exports: { observed: 12, callbackValue: 9 } }],
+  ]);
+  for (const [name, observation] of expected) {
+    const source = path.join(fixture, name);
+    assert.deepEqual(observeModule(source, host), observation);
+
+    // This Node control executes printed JS. Placement-only carries no startup
+    // certificate, even when the printed behavior matches both inputs.
+    const preview = split(name, ["--placement-only"]);
+    assert.equal(preview.status, 0, JSON.stringify(preview.verdict));
+    assert.equal(preview.verdict.mode, "placement-only");
+    assert.equal(preview.verdict.certificateStartup, undefined);
+    assert.equal(preview.verdict.status, "accepted");
+    const printedEntry = readFileSync(path.join(preview.out, name), "utf8");
+    const printedWorker = readFileSync(path.join(preview.out, "state.mjs"), "utf8");
+    assert.match(printedEntry, /from "\.\/state\.mjs"/);
+    assert.doesNotMatch(printedEntry, /answer\s*=\s*register\(read\)/);
+    assert.match(printedWorker, /answer\s*=\s*register\(read\)/);
+    assert.deepEqual(observeModule(path.join(preview.out, name), host), observation);
+  }
+});
+
+test("ordinary certified startup currently refuses an arbitrary host call before publication", () => {
+  const stops = [];
+  for (const name of ["entry.mjs", "changed_suffix.mjs"]) {
+    const { status, verdict, out } = split(name);
+    assert.equal(status, 1, JSON.stringify(verdict));
+    assert.equal(verdict.status, "rejected");
+    assert.equal(verdict.mode, "certified-startup");
+    assert.equal(existsSync(out), false);
+    assert.equal(verdict.reference.end, "stopped");
+    assert.equal(verdict.certificateStartup, undefined);
+    stops.push(verdict.reference);
+  }
+  // The suffix differs only after the stopped prefix. Node distinguishes the
+  // returned-value use; this is not a checker rejection of mutated output.
+  assert.equal(stops[0].ordinal, stops[1].ordinal);
+  assert.equal(stops[0].cause, stops[1].cause);
+});

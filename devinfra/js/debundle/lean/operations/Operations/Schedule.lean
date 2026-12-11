@@ -1,4 +1,5 @@
 import Operations.ScheduleEvidence
+import EsmSplit.CoreJS.DirectCallSchedule
 import EsmSplit.CoreJS.ExactProjectedSwap
 import EsmSplit.CoreJS.HostPromise
 import EsmSplit.CoreJS.HoistedFunctionLink
@@ -41,12 +42,16 @@ private def checkExactMove {source candidate : Program} (pair : CheckedProbePair
   let b := unitsOf pair.after.linked
   let first := a.filter fun u => !u.stmt.inert
   let second := b.filter fun u => !u.stmt.inert
-  let ⟨runs⟩ ← if allowInitializerSwap then
-      ExactProjectedSwap.checkSchedule pair.before.ready first second
+  let ⟨order⟩ : PLift (SameUnits first second ∨ ∀ w display n,
+      runUnits n first (linkState w display pair.before.ready) =
+        runUnits n second (linkState w display pair.before.ready)) ←
+    if allowInitializerSwap && !(first.isEqv second fun u v => u.id == v.id) then
+      let ⟨runs⟩ ← ExactProjectedSwap.checkSchedule pair.before.ready first second
+      pure ⟨Or.inr runs⟩
     else
       let some ⟨same⟩ := sameUnits? first second |
         throw ({ reason := "move changes executable source order or captures" } : ExactProjectedSwap.ExchangeRefusal)
-      pure ⟨fun w display n => congrFun (runUnits_same n same) (linkState w display pair.before.ready)⟩
+      pure ⟨Or.inl same⟩
   let .isTrue empty := (inferInstance : Decidable (a.isEmpty = b.isEmpty)) |
     throw ({ reason := "one linked schedule is empty" } : ExactProjectedSwap.ExchangeRefusal)
   let .isTrue root := (inferInstance : Decidable (pair.before.ready.region = 0)) |
@@ -58,7 +63,11 @@ private def checkExactMove {source candidate : Program} (pair : CheckedProbePair
       let after := pair.after.forWorld w display
       have readyFor : before.ready = after.ready := congrArg (linkState w display) ready
       have rootFor : before.ready.region = 0 := root
-      rw [run_after_link fuel before, run_after_link fuel after, ← readyFor]
+      rw [run_after_link fuel before, run_after_link fuel after]
+      rcases order with same | runs
+      · simpa only [DirectCallSchedule.run_callFn] using
+          HoistedFunctionLink.ordered_direct_calls pair ready root empty same w display callFn fuel
+      rw [← readyFor]
       change runUnits fuel a before.ready = runUnits fuel b before.ready
       cases fuel with
       | zero => rw [runUnits_zero, runUnits_zero, empty]

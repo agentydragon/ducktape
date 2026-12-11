@@ -145,6 +145,19 @@ js_test(
 )
 
 js_test(
+    name = "arbitrary_host_call_test",
+    data = [
+        "fixtures/arbitrary_host_call/changed_suffix.mjs",
+        "fixtures/arbitrary_host_call/entry.mjs",
+        "fixtures/arbitrary_host_call/host.mjs",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "arbitrary_host_call_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "deployment_test",
     data = ["//devinfra/js/debundle/lean:operations"],
     entry_point = "deployment_test.mjs",
@@ -1053,6 +1066,7 @@ lean_library(
     srcs = ["Operations/Schedule.lean"],
     deps = [
         ":operations_schedule_evidence",
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_link_world",
@@ -1319,6 +1333,7 @@ executable_test(
     deps = [
         ":operations_graph_trace",
         ":operations_move",
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule",
         "//devinfra/js/debundle/lean:corejs_intrinsic_initializer",
     ],
 )
