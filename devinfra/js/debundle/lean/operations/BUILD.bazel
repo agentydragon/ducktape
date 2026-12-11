@@ -1140,6 +1140,7 @@ lean_library(
     testonly = False,
     srcs = ["Operations/SelectorSpec.lean"],
     module_system = True,
+    deps = [":operations_spec_yaml"],
 )
 
 executable_test(
@@ -1158,6 +1159,20 @@ lean_library(
         "//devinfra/js/debundle/lean:bundle",
         "//devinfra/js/debundle/lean:resolver_export",
     ],
+)
+
+lean_library(
+    name = "operations_spec_yaml",
+    testonly = False,
+    srcs = ["Operations/SpecYaml.lean"],
+    module_system = True,
+)
+
+executable_test(
+    name = "operations_spec_yaml_test",
+    src = "Operations/SpecYamlTest.lean",
+    module_system = True,
+    deps = [":operations_spec_yaml"],
 )
 
 lean_library(
