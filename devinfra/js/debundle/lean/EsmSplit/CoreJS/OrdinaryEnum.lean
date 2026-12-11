@@ -65,7 +65,15 @@ private theorem write {s : State w} {a c : Addr} {key : String} {rest : List Str
       ⟨⟨o, obj, parent, noView, ordinary, own _ List.mem_cons_self⟩,
         ⟨p, proto, root, rootView, rootOrdinary, inherited _ List.mem_cons_self⟩⟩
     exact (footprint.observe (by decide) call).2
-  refine ⟨setProp_after_absent obj array noView frozen (World.sealedBy_of_region region) absent call v
+  have ordinaryMiss : missingIntegerIndexOwner s a (.str key) = none := by
+    unfold missingIntegerIndexOwner
+    split
+    · cases s.objectCount with
+      | zero => rfl
+      | succ n =>
+        cases n <;> simp [findOnPrototype, obj, noView, parent, proto, rootView, root]
+    · rfl
+  refine ⟨setProp_after_absent obj array noView frozen (World.sealedBy_of_region region) absent ordinaryMiss call v
     (State.rootWriteViolation_of_region region _), ?_⟩
   let insert := fun o : Obj => { o with props := setOwn o.props (.str key) (.data v true true true) }
   have modified : modifyObj a (Obj.withWrite insert) s = .ok () (s.withOwnData a key v) := rfl

@@ -16,13 +16,15 @@ def State.rootAllowsOwnData (s : State W) (receiver : Addr) (key : String) (v : 
     (fun obj => { obj with props := setOwn obj.props (.str key) (.data v true true true) }) = none
 
 /-- The assignment branch of a public-field helper, once the actual `in` test
-has returned false. The receiver can belong to an earlier unit. The result
+has returned false. The absent key must also permit ordinary property creation. An out-of-bounds
+integer index on an inherited typed array is absent but suppresses creation. The result
 names its exact heap update, including the enumeration revision, and preserves
 every other component of the state. No setter or host function runs. -/
 theorem setProp_after_absent {s : State W} {receiver : Addr} {o : Obj} {key : String}
     (present : s.objAt receiver = some o) (ordinary : o.array = false) (noView : o.integerView = none) (extensible : o.frozen = false)
     (unsealed : W.sealedBy receiver = none)
     (absent : hasProp (.str key) (.obj receiver) s = .ok (.bool false) s)
+    (ordinaryMiss : missingIntegerIndexOwner s receiver (.str key) = none)
     (call : Call W) (v : Val) (allows : s.rootAllowsOwnData receiver key v) :
     setProp call (.obj receiver) (.str key) v s =
       .ok () (s.withOwnData receiver key v) := by
@@ -60,7 +62,7 @@ theorem setProp_after_absent {s : State W} {receiver : Addr} {o : Obj} {key : St
       .ok () (s.withOwnData receiver key v) := by
     simp only [State.rootAllowsOwnData] at allows
     simp [writeObj, unsealed, allows, State.withOwnData, modifyObj]
-  simp only [setFrom, ordinarySetOutcome, setOnReceiverOutcome, M.bind_apply, lookup, get, own, defineOwn, extensible,
+  simp only [setFrom, ordinarySetOutcome, setOnReceiverOutcome, M.bind_apply, lookup, inspectMissingIntegerIndex, ordinaryMiss, get, own, defineOwn, extensible,
     ordinary, noView, Option.isSome_none, Bool.false_and, Bool.false_eq_true, ↓reduceIte, ownIndexWrite, Option.isNone_some,
     Option.getD_some]
   simp [applyDesc, defineOwnProps, lift, Except.pure, pure, SetOutcome.requireSuccess, writes]
@@ -77,6 +79,7 @@ theorem eval_guardedPropertyWrite {s : State W} {env : Env} {receiver : Addr} {o
     (unsealed : W.sealedBy receiver = none)
     (allows : s.rootAllowsOwnData receiver key v)
     (absent : hasProp (.str key) (.obj receiver) s = .ok (.bool false) s)
+    (ordinaryMiss : missingIntegerIndexOwner s receiver (.str key) = none)
     (otherBranch : Expr) (n : Nat) :
     evalExpr (n + 4) env (.cond (.hasProp (.var keyName) (.var baseName)) otherBranch
       (.assign (.member (.var baseName) (.var keyName)) (.var valueName))) s =
@@ -94,7 +97,7 @@ theorem eval_guardedPropertyWrite {s : State W} {env : Env} {receiver : Addr} {o
   have rhs : evalExpr (n + 2) env (.var valueName) s = .ok v s := value
   rw [evalExpr]
   simp only [M.bind_apply, target, rhs, putRef,
-    setProp_after_absent present ordinary noView extensible unsealed absent _ _ allows]
+    setProp_after_absent present ordinary noView extensible unsealed absent ordinaryMiss _ _ allows]
   rfl
 
 end CoreJS

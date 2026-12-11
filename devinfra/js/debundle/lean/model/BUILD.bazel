@@ -215,6 +215,20 @@ executable_test(
     ],
 )
 
+test_runner(
+    name = "inherited_typed_array_write_runner",
+    src = "InheritedTypedArrayWriteTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
+js_test(
+    name = "inherited_typed_array_write_differential_test",
+    data = [":inherited_typed_array_write_runner"],
+    entry_point = "inherited_typed_array_write_differential_test.mjs",
+    env = {"TYPED_ARRAY_WRITE_TEST": "$(rootpath :inherited_typed_array_write_runner)"},
+)
+
 executable_test(
     name = "ordinary_set_test",
     src = "OrdinarySetTest.lean",
