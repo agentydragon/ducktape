@@ -403,3 +403,87 @@ import_order: {source: [logic, retained]}
     assert.equal(emitted.total, 7);
   }
 });
+
+test("source-order retains an unclaimed entry tail but refuses an owned continuation", async () => {
+  const dir = path.join(tmp, "authored-entry-tail");
+  const modules = path.join(dir, "modules");
+  mkdirSync(path.join(modules, "local"), { recursive: true });
+  const entry = path.join(dir, "main.mjs");
+  writeFileSync(
+    entry,
+    `const first = 2;
+const here = () => import.meta.url;
+const location = () => here();
+const readUrl = function () { return location(); };
+const total = first * 2 + 3;
+export { readUrl, total };
+`
+  );
+  writeFileSync(
+    path.join(modules, "local/logic.yaml"),
+    `source_matches:
+  - match: 'const first = 2;'
+    bindings: [first]
+  - match: 'const here = () => import.meta.url;'
+    bindings: [here]
+  - match: 'const readUrl = function () { return location(); };'
+    bindings: [readUrl]
+`
+  );
+  const spec = path.join(dir, "config.yaml");
+  const run = (label, tailOwner) => {
+    writeFileSync(
+      spec,
+      `main_chunk_id: main
+module_roots: {local: main}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {}
+import_order: {main: [logic${tailOwner ? ", tail" : ""}]}
+`
+    );
+    const out = path.join(dir, label);
+    const result = spawnSync(
+      process.env.OPERATIONS,
+      [
+        "--spec-config",
+        spec,
+        "--modules-root",
+        modules,
+        "--chunk",
+        "main=main.mjs",
+        "--source-order",
+        "main",
+        entry,
+        out,
+      ],
+      { encoding: "utf8" }
+    );
+    assert.ifError(result.error);
+    assert.equal(result.signal, null, result.stderr);
+    return { out, status: result.status, verdict: JSON.parse(result.stdout) };
+  };
+
+  const accepted = run("unclaimed-tail", false);
+  assert.equal(accepted.status, 0, JSON.stringify(accepted.verdict));
+  assert.equal(accepted.verdict.guarantee, "all-outcomes");
+  assert.deepEqual(accepted.verdict.startupPlans[0].retained, { first: 1, last: 4 });
+  assert.equal(
+    accepted.verdict.startupPlans[0].phases.some(({ units }) => units.includes(4)),
+    false
+  );
+  const emitted = await load(accepted.out, "main.mjs");
+  assert.equal(emitted.total, 7);
+  assert.match(emitted.readUrl(), /main\.mjs$/);
+
+  writeFileSync(
+    path.join(modules, "local/tail.yaml"),
+    `source_matches:
+  - match: 'const total = first * 2 + 3;'
+    bindings: [total]
+`
+  );
+  const refused = run("owned-tail", true);
+  assert.equal(refused.status, 1, JSON.stringify(refused.verdict));
+  assert.match(refused.verdict.reason, /retained startup interval requires a non-entry source/);
+  assert.equal(existsSync(refused.out), false);
+});

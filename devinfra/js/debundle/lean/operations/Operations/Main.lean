@@ -498,7 +498,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     (guarantees : ReportSink) : IO CoreJS.Program := do
   -- Ordinary chunks can name an opted-in chunk's new modules in their authored imports.
   let chunks := chunks.filter (·.sourceOrder) ++ chunks.filter (!·.sourceOrder)
-  let steps ← IO.ofExcept (Resolved.steps files chunks chunkModules excluded)
+  let steps ← IO.ofExcept (Resolved.steps name files chunks chunkModules excluded)
   guarantees.startupPlans.set (steps.filterMap fun step => step.phases.map (·.toJson))
   let resolved := steps.flatMap (·.moves)
   -- Targets do not depend on which earlier moves were applied.
@@ -596,7 +596,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       return some raw
   let sequential : IO (GraphState × Array Resolved.Move × KeepGoingReport) := do
     let ((), (state, accepted, checked, _)) ←
-      IO.ofExcept ((Resolved.convert files chunks chunkModules excluded step).run (init, #[], {}, #[]))
+      IO.ofExcept ((Resolved.convert name files chunks chunkModules excluded step).run (init, #[], {}, #[]))
     pure (state, accepted, checked)
   let (state, accepted, checked) ← if sequentialMode then sequential else
     match ← IO.ofExcept (explainLog (applyAll (·.apply · existing) init operations)) with
