@@ -569,6 +569,7 @@ def environment(*, identity_catalog: bool) -> Environment:
             pdb_min_available=1,
         ),
         runtime_catalog=_RUNTIME_CATALOG,
+        resource_metrics_enabled=True,
         hostname_spread_services=frozenset(
             {
                 "actions",

@@ -8308,6 +8308,10 @@ data:
           - spiffe://agentplane/sandbox-controller
         executor_callers:
           - spiffe://agentplane/central-sampler
+      resource_metrics:
+        url: http://mimir-gateway.monitoring.svc.cluster.local/prometheus
+        request_timeout_seconds: 3
+        max_sample_age_seconds: 150
       runtime_catalog:
         models:
           models:
@@ -8602,6 +8606,16 @@ spec:
       toPorts:
         - ports:
             - port: "9090"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/component: gateway
+            app.kubernetes.io/instance: mimir
+            app.kubernetes.io/name: mimir
+            k8s:io.kubernetes.pod.namespace: monitoring
+      toPorts:
+        - ports:
+            - port: "8080"
               protocol: TCP
   endpointSelector:
     matchLabels:
