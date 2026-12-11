@@ -334,6 +334,19 @@ test("the reference world runs shared primitive calls", () => {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("the reference world recognizes Array.prototype.at in a feature probe", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      if (!Array.prototype.at) throw 1;
+      Object.defineProperty(Array.prototype, "at", { value: undefined });
+      if (Array.prototype.at) throw 2;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("the reference world pushes multiple values onto an array", () => {
   const files = {
     "entry.mjs": `const marker = 1;
