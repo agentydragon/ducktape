@@ -51,14 +51,10 @@ def main() -> None:
     for chunk, path in args.chunk:
         command.extend(["--chunk", f"{chunk}={aliases.get(path, path)}"])
     result = subprocess.run([*command, args.entry, args.out], stdout=subprocess.PIPE, check=False)
-    statuses = {0: "accepted"}
-    if args.keep_going:
-        statuses[2] = "partial"
-    expected_status = statuses.get(result.returncode)
-    if expected_status is None:
+    if result.returncode != 0:
         raise RuntimeError(f"Operations exited {result.returncode}\n{result.stdout.decode(errors='replace')}")
     verdict = json.loads(result.stdout)
-    if verdict["status"] != expected_status:
+    if verdict["status"] != "accepted":
         raise RuntimeError(f"Operations exited {result.returncode} with verdict {verdict['status']!r}")
     if not (args.out / args.entry.name).is_file():
         raise RuntimeError(f"Operations did not publish {args.entry.name}")

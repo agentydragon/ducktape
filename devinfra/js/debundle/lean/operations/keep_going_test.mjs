@@ -1,11 +1,9 @@
-// `operations --keep-going`: refused operations are reported and skipped, and
-// the published split equals the run without them.
+// Refused operations are diagnosed independently without publishing a subset.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { observeModule } from "../TestSupport/observe_module.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "keep_going");
 const entry = path.join(fixture, "entry.mjs");
@@ -25,19 +23,11 @@ function writeLog(name, rows) {
   return file;
 }
 
-function tree(dir) {
-  return Object.fromEntries(
-    readdirSync(dir, { recursive: true })
-      .toSorted()
-      .map((file) => [file, readFileSync(path.join(dir, file), "utf8")])
-  );
-}
-
-test("refused operations are listed and skipped; the accepted ones are published", () => {
+test("independent refusals are listed and the destination is untouched", () => {
   const out = path.join(tmp, "keep-going");
   const { status, verdict } = operations(["--keep-going", entry, path.join(fixture, "operations.json"), out]);
-  assert.equal(status, 2, JSON.stringify(verdict));
-  assert.equal(verdict.status, "partial");
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.equal(verdict.status, "rejected");
   assert.deepEqual(verdict.accepted, [1, 5, 7, 8]);
   assert.deepEqual(
     verdict.refused.map(({ operation, request }) => [operation, request]),
@@ -49,17 +39,23 @@ test("refused operations are listed and skipped; the accepted ones are published
   // Operations that depend on the refused move of `count` are refused, not reinterpreted.
   assert.match(rename, /rename module `count.mjs` does not name a current module/);
   assert.match(importOrder, /dependency import order for `counter.mjs` must list exactly \[\]/);
-  assert.deepEqual(verdict.modules.toSorted(), ["a.mjs", "b.mjs", "counter.mjs", "entry.mjs"]);
-
-  const original = observeModule(path.join(fixture, "consumer.mjs"));
-  assert.deepEqual(original, { output: "loaded 14\n15 2 3\n", exports: {} });
-  copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
-  assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
+  assert.deepEqual(
+    verdict.refused.map((r) => r.disposition),
+    ["unproved", "unproved", "blocked", "blocked"]
+  );
+  assert.deepEqual(
+    verdict.refused.slice(2).map((r) => r.blockedBy),
+    [[2], [2]]
+  );
+  assert.equal(existsSync(out), false);
 });
 
-test("the result equals a strict run of the log without the refused operations", () => {
+test("the accepted diagnostic subset can be requested explicitly", () => {
   const kept = path.join(tmp, "kept");
-  const { verdict } = operations(["--keep-going", entry, path.join(fixture, "operations.json"), kept]);
+  const diagnostic = operations([entry, path.join(fixture, "operations.json"), kept]);
+  assert.equal(diagnostic.status, 1);
+  assert.equal(existsSync(kept), false);
+  const { verdict } = diagnostic;
   const refused = new Set(verdict.refused.map((r) => r.operation));
   const strict = path.join(tmp, "strict");
   const accepted = writeLog(
@@ -68,18 +64,24 @@ test("the result equals a strict run of the log without the refused operations",
   );
   const run = operations([entry, accepted, strict]);
   assert.equal(run.status, 0, JSON.stringify(run.verdict));
-  assert.deepEqual(run.verdict.modules, verdict.modules);
-  assert.deepEqual(tree(kept), tree(strict));
+  assert.deepEqual(run.verdict.modules.toSorted(), ["a.mjs", "b.mjs", "counter.mjs", "entry.mjs"]);
+  assert.equal(existsSync(path.join(strict, "entry.mjs")), true);
 });
 
-test("without --keep-going the first refusal refuses the log", () => {
+test("without --keep-going all refusals are still reported", () => {
   const out = path.join(tmp, "strict-refused");
+  mkdirSync(out);
+  writeFileSync(path.join(out, "sentinel"), "untouched");
   const { status, verdict } = operations([entry, path.join(fixture, "operations.json"), out]);
   assert.equal(status, 1);
   assert.equal(verdict.status, "rejected");
   assert.match(verdict.reason, /^operation 2: /);
-  assert.equal(verdict.refused, undefined);
-  assert.equal(existsSync(out), false);
+  assert.deepEqual(
+    verdict.refused.map((r) => r.operation),
+    [2, 3, 4, 6]
+  );
+  assert.equal(readFileSync(path.join(out, "sentinel"), "utf8"), "untouched");
+  assert.deepEqual(readdirSync(out), ["sentinel"]);
 });
 
 test("every operation refused publishes nothing", () => {

@@ -82,17 +82,26 @@ test("authored selectors resolve in Lean and preserve the input module's behavio
   assert.equal(after.width, before.width);
 });
 
-test("authored keep-going publishes accepted moves and reports a refused rename", () => {
+test("authored keep-going reports a refused rename without publishing", () => {
   const { out, status, verdict } = run("keep-going", { flags: ["--keep-going"] });
-  assert.equal(status, 2, JSON.stringify(verdict));
-  assert.equal(verdict.status, "partial");
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.equal(verdict.status, "rejected");
   assert.deepEqual(
     verdict.moves.map(({ owner }) => owner),
     ["geometry/size", "geometry/area", "text/describe"]
   );
   assert.ok(verdict.renames.length > 0);
   assert.ok(verdict.refused.some(({ category }) => category === "collision"));
-  assert.ok(existsSync(path.join(out, "main/geometry/size.mjs")));
+  assert.ok(verdict.refused.some(({ disposition }) => disposition === "unproved"));
+  assert.equal(existsSync(out), false);
+});
+
+test("authored default collects rename refusals before rejecting the layout", () => {
+  const { out, status, verdict } = run("rename-default-refusal", { flags: ["--renames=on"] });
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.equal(verdict.status, "rejected");
+  assert.ok(verdict.refused.some(({ category }) => category === "collision"));
+  assert.equal(existsSync(out), false);
 });
 
 test("sequential authored steps publish the same modules as one batch", () => {
