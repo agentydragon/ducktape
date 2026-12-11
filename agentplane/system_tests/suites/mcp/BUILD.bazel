@@ -125,7 +125,6 @@ py_test(
         "//agentplane/system_tests/driver:sandbox",
         "//agentplane/system_tests/driver:scripted_upstream",
         "//agentplane/system_tests/scenarios:gateway_recovery",
-        "@pypi//httpx",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
