@@ -242,12 +242,20 @@ def errorKind : String → Except String ErrorKind
   | "URIError" => pure .uri
   | name => throw s!"an error the model has no kind for: {name}"
 
+/-- A replay can supply its own host identity named, for example, "Object.assign".
+Only prototype methods and cataloged namespace members use intrinsic handles here.
+Scripted host values retain the names used by hostScripts and hostTypes. -/
+private def recordedMemberHandle (owner key : String) : String :=
+  if owner.endsWith ".prototype" || ((hostNamespaces.lookup owner).getD []).contains key then
+    (IntrinsicIdentity.member owner key).handle
+  else owner ++ "." ++ key
+
 /-- A call records a return, throw, engine error, or an unrepresentable host result. -/
 def recorded (j : Json) : Except String Recorded := do
   let name ← j.getObjValAs? String "fn"
   let fn := match name.splitOn "." with
-    | [owner, "prototype", key] => (IntrinsicIdentity.member (owner ++ ".prototype") key).handle
-    | [owner, key] => (IntrinsicIdentity.member owner key).handle
+    | [owner, "prototype", key] => recordedMemberHandle (owner ++ ".prototype") key
+    | [owner, key] => recordedMemberHandle owner key
     | _ => name
   let this ← j.getObjVal? "this" >>= primitive
   let args ← (← j.getObjVal? "args" >>= Json.getArr?).toList.mapM primitive
@@ -427,7 +435,7 @@ def hostRefs (j : Json) : Except String (List (HostRef × String)) := do
         | [.str receiver, .str key] =>
           let owner := if receiver == "Math" && ((hostNamespaces.lookup receiver).getD []).contains key then
             IntrinsicName.math else receiver
-          pure (HostRef.property owner key, (IntrinsicIdentity.member receiver key).handle)
+          pure (HostRef.property owner key, recordedMemberHandle receiver key)
         | _ => throw s!"not a host member: {m.compress}"
     | .error _ => pure []
   -- `"hostBindings": [name, …]`: a global binding that reads as the host value `name`.
