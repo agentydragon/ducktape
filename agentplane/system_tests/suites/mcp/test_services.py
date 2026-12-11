@@ -1,8 +1,7 @@
-"""Central sampler Action admission and code-mode concurrency on the App-backed stack."""
+"""History Service endpoint recovery on the App-backed stack."""
 
 from __future__ import annotations
 
-import httpx
 import pytest
 import pytest_bazel
 
@@ -18,11 +17,9 @@ pytest_plugins = ("agentplane.system_tests.deployment.pytest_plugin",)
 
 @pytest.mark.scripted_model
 @pytest.mark.timeout(600)
-async def test_central_sampler_action_wait_keeps_other_code_mode_cells_live(
-    cluster: Cluster, scripted: ScriptedUpstream, operator_bff: httpx.AsyncClient
-) -> None:
-    await gateway_recovery.delegated_action_wait_keeps_code_mode_live(
-        cluster, scripted, Executor(template=POD_TEMPLATE, cwd="/state/workspaces/central-actions"), operator_bff
+async def test_deployed_history_endpoint_recovers_after_roll(cluster: Cluster, scripted: ScriptedUpstream) -> None:
+    await gateway_recovery.deployed_history_endpoint_recovers_after_roll(
+        cluster, scripted, Executor(template=POD_TEMPLATE, cwd="/state/workspaces/central-history-roll")
     )
 
 

@@ -38,7 +38,7 @@ SVID for the Dispatcher RPCs.
 | `//agentplane/system_tests/suites:test_session_deletion`               | Session deletion and native CLI History reads         |
 | `//agentplane/system_tests/suites:test_dispatcher`                     | Dispatcher queue, wake and replicas                   |
 | `//agentplane/system_tests/suites/mcp:test_actions`                    | MCP Actions and operator decisions                    |
-| `//agentplane/system_tests/suites/mcp:test_services`                   | App-backed delegated Action admission                 |
+| `//agentplane/system_tests/suites/mcp:test_services`                   | History Service endpoint recovery                     |
 | `//agentplane/system_tests/suites/mcp:test_services_central`           | Native central-sampler service paths                  |
 | `//agentplane/system_tests/suites/mcp:test_sampler_roll`               | Sampler replacement with live executor work           |
 | `//agentplane/system_tests/suites/mcp:test_gateway_crash`              | Abrupt Runtime proxy loss during a live executor read |

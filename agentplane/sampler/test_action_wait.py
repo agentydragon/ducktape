@@ -1,0 +1,307 @@
+"""An Action waiting for an operator does not block another sampler cell."""
+
+import asyncio
+import json
+import re
+from collections.abc import AsyncIterator
+from contextlib import AsyncExitStack
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from uuid import uuid4
+
+import grpc
+import pytest
+import pytest_bazel
+import yaml
+from fastmcp import FastMCP
+from python.runfiles import Runfiles
+
+from agentplane.action_service import settings as actions_settings
+from agentplane.action_service.api.contracts import (
+    action_service_pb2 as actions_pb,
+    action_service_pb2_grpc as actions_rpc,
+    operator_action_service_pb2 as operator_pb,
+    operator_action_service_pb2_grpc as operator_rpc,
+)
+from agentplane.action_service.catalog import ActionGroup, McpExecutorBinding
+from agentplane.identity.auth import listener
+from agentplane.identity.auth.listener import Listener, SPIFFEAuth
+from agentplane.identity.operator.settings import OperatorOidcSettings
+from agentplane.native.codex.testing.responses_sse import CustomToolCall, FunctionCall, Message, response_stream
+from agentplane.net.peertls.config import ACTIONS_URI, APP_URI, CENTRAL_SAMPLER_URI, TLS
+from agentplane.policy_controller.testing.policy_controller_process import POLICY_MANAGER_URI, policy_controller
+from agentplane.proto import event_pb2
+from agentplane.sampler.settings import ActionsConfig, Settings
+from agentplane.sampler.testing import Endpoint, create_request, service, submit_input, turn_completed
+from agentplane.testing.go_process import GrpcHealth, go_process
+from agentplane.testing.tls import issue_workload_leaf, make_ca
+from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
+from testing.asgi import bind_http_server
+from testing.mock_oidc import build_mock_oidc_app, generate_rsa_keypair, sign_jwt
+from testing.postgres import DatabaseNames, create_temporary_database
+from util.db_url import render_postgresql_url
+from util.net import listen_tcp
+
+# gazelle:include_dep //agentplane/sampler:testing_fixtures
+# gazelle:include_dep //testing:postgres_fixtures
+# gazelle:include_dep @pypi//protobuf
+# gazelle:include_dep @pypi//types_grpcio
+# gazelle:include_dep @pypi//types_protobuf
+pytest_plugins = ("agentplane.sampler.testing_fixtures", "testing.postgres_fixtures")
+
+_GROUP = "test_echo"
+_AUDIENCE = "test-actions-operator"
+
+
+@dataclass(frozen=True)
+class ActionFixture:
+    config: ActionsConfig
+    reader: actions_rpc.ActionServiceStub
+    operator: operator_rpc.OperatorActionServiceStub
+    bearer: str
+    identity_uid: str
+    calls: list[str]
+
+
+@pytest.fixture
+async def action_fixture(
+    tmp_path: Path, postgres_admin_url: str, database_names: DatabaseNames
+) -> AsyncIterator[ActionFixture]:
+    echo = FastMCP("echo")
+    calls: list[str] = []
+
+    @echo.tool
+    def message(text: str) -> str:
+        calls.append(text)
+        return text
+
+    async with AsyncExitStack() as stack:
+
+        def database() -> str:
+            url = stack.enter_context(create_temporary_database(postgres_admin_url, database_names))
+            return render_postgresql_url(url, "postgresql", query={"sslmode": "disable"})
+
+        policy = await stack.enter_async_context(
+            policy_controller(
+                None,
+                policy_namespace="sampler-actions",
+                directory=tmp_path / "policy",
+                client_uris={ACTIONS_URI, APP_URI},
+                database_url=database(),
+            )
+        )
+        identity = await policy.create_identity("test-identity", "Sampler's execution Identity")
+        async with policy.client(POLICY_MANAGER_URI) as manager:
+            baseline = await manager.create_policy_set(
+                "test-identity-binding",
+                {
+                    "rules": [
+                        {
+                            "type": "action_auto_approve",
+                            "policy": {"type": "exact_actions", "actions": {"unused": ["read"]}},
+                        }
+                    ]
+                },
+            )
+        async with policy.client() as writer:
+            await writer.grant_identity_policy_binding(identity, [baseline.identity.name])
+
+        private, public = generate_rsa_keypair()
+        issuer = stack.enter_context(bind_http_server())
+        await stack.enter_async_context(
+            issuer.serve_in_loop(build_mock_oidc_app(issuer_url=issuer.origin, private_key=private, public_key=public))
+        )
+        now = datetime.now(UTC)
+        token = sign_jwt(
+            private,
+            {
+                "iss": issuer.origin,
+                "aud": _AUDIENCE,
+                "azp": _AUDIENCE,
+                "sub": "test-operator",
+                "iat": now,
+                "exp": now + timedelta(minutes=5),
+            },
+        )
+        echo_listener = stack.enter_context(bind_http_server())
+        echo_origin = await stack.enter_async_context(echo_listener.serve_in_loop(echo.http_app(stateless_http=True)))
+
+        ca = make_ca("sampler Action fixture")
+        ca_file = tmp_path / "actions-ca.pem"
+        ca_file.write_bytes(ca.cert_pem)
+
+        def issue(uri: str) -> tuple[Path, Path]:
+            directory = tmp_path / uri.rsplit("/", 1)[-1]
+            directory.mkdir()
+            return issue_workload_leaf(ca, uri, directory, dns_name="localhost")
+
+        server_cert, server_key = issue(ACTIONS_URI)
+        operator_cert, operator_key = issue(APP_URI)
+        sampler_cert, sampler_key = issue(CENTRAL_SAMPLER_URI)
+        operator_creds = grpc.ssl_channel_credentials(
+            ca.cert_pem, operator_key.read_bytes(), operator_cert.read_bytes()
+        )
+        with listen_tcp() as reservation:
+            port = reservation.port
+        target = f"localhost:{port}"
+        settings = actions_settings.Settings(
+            rpc=Listener(
+                listen_address=target,
+                tls=listener.TLS(cert_file=server_cert, key_file=server_key),
+                auth=[SPIFFEAuth(ca_file=ca_file)],
+            ),
+            service_readers=[APP_URI],
+            operator_services=[APP_URI],
+            session_delegation_service=CENTRAL_SAMPLER_URI,
+            policy_namespace=policy.namespace,
+            policy_service=policy.peer(ACTIONS_URI),
+            operator_oidc=OperatorOidcSettings(
+                issuer=issuer.origin, audience=_AUDIENCE, jwks_uri=f"{issuer.origin}/jwks"
+            ),
+            action_groups={
+                _GROUP: ActionGroup(
+                    title="Echo",
+                    description="Wait for approval before echoing",
+                    executor=McpExecutorBinding(
+                        description="Echo the supplied text",
+                        config={"transport": "streamable-http", "url": f"{echo_origin}/mcp", "auth": "none"},
+                    ),
+                )
+            },
+        )
+        config = tmp_path / "actions.yaml"
+        config.write_text(yaml.safe_dump(settings.model_dump(mode="json", exclude_none=True)))
+        await stack.enter_async_context(
+            go_process(
+                Runfiles.CreateOrRaise().root() / "ducktape/agentplane/action_service/cmd/actions_/actions",
+                env={settings.config_file_env: str(config), settings.database_url_env: database()},
+                stderr=undeclared_outputs_dir() / "actions.log",
+                readiness=GrpcHealth(port, operator_creds),
+                grace_s=10,
+            )
+        )
+        channel = await stack.enter_async_context(grpc.aio.secure_channel(target, operator_creds))
+        reader = actions_rpc.ActionServiceStub(channel)
+        async with asyncio.timeout(15):
+            while True:
+                groups = await reader.ListActionGroups(actions_pb.ListActionGroupsRequest(), timeout=5)
+                if any(group.key == _GROUP and group.available for group in groups.action_groups):
+                    break
+                await asyncio.sleep(0.05)
+
+        yield ActionFixture(
+            ActionsConfig(
+                target=target, tls=TLS(ca_file=str(ca_file), cert_file=str(sampler_cert), key_file=str(sampler_key))
+            ),
+            reader,
+            operator_rpc.OperatorActionServiceStub(channel),
+            token,
+            identity.identity.uid,
+            calls,
+        )
+
+
+def output_for(body: dict, call_id: str) -> list[str]:
+    (output,) = [
+        item["output"]
+        for item in body["input"]
+        if item["type"] in {"custom_tool_call_output", "function_call_output"} and item["call_id"] == call_id
+    ]
+    return [part["text"] for part in output]
+
+
+async def test_pending_action_does_not_block_another_cell(
+    endpoint: Endpoint, config: Settings, action_fixture: ActionFixture, tmp_path: Path
+) -> None:
+    request = create_request(tmp_path)
+    request.execution_identity.uid = action_fixture.identity_uid
+    marker = f"echo-{uuid4()}"
+    command_id = str(uuid4())
+    async with service(config.model_copy(update={"actions": action_fixture.config})) as sampler:
+        await sampler.CreateSession(request, timeout=10)
+        await submit_input(sampler, request.session_id, command_id, "Run the echo Action.", timeout_s=10)
+        async with await endpoint.next() as exchange:
+            await exchange.send(
+                *response_stream(
+                    [
+                        CustomToolCall(
+                            "echo",
+                            "exec",
+                            '// @exec: {"yield_time_ms": 1}\n'
+                            f"text(await tools.{_GROUP}__message({{text: {json.dumps(marker)}}}));",
+                        )
+                    ],
+                    model="test-model",
+                ).events
+            )
+        async with await endpoint.next() as exchange:
+            match = re.match(r"Script running with cell ID (\S+)", output_for(exchange.request.body, "echo")[0])
+            assert match is not None
+            cell_id = match[1]
+            async with asyncio.timeout(15):
+                while True:
+                    page = await action_fixture.reader.ListActionRequests(
+                        actions_pb.ListActionRequestsRequest(state=[actions_pb.ACTION_STATE_DECISION_PENDING]),
+                        timeout=5,
+                    )
+                    if page.action_requests:
+                        break
+                    await asyncio.sleep(0.05)
+            (pending,) = page.action_requests
+            assert pending.action.group == _GROUP
+            assert pending.action.name == "message"
+            assert pending.arguments.fields["text"].string_value == marker
+            await exchange.send(
+                *response_stream(
+                    [CustomToolCall("other", "exec", 'text("independent cell finished");')], model="test-model"
+                ).events
+            )
+        async with await endpoint.next() as exchange:
+            status, text = output_for(exchange.request.body, "other")
+            assert status.startswith("Script completed")
+            assert text == "independent cell finished"
+            current = await action_fixture.reader.GetActionRequest(
+                actions_pb.GetActionRequestRequest(request_id=pending.id), timeout=5
+            )
+            assert current.action_request.state == actions_pb.ACTION_STATE_DECISION_PENDING
+            assert action_fixture.calls == []
+            await action_fixture.operator.DecideActionRequest(
+                operator_pb.DecideActionRequestRequest(
+                    request_id=pending.id,
+                    expected_version=pending.version,
+                    verdict=actions_pb.VERDICT_ALLOW,
+                    idempotency_key=str(uuid4()),
+                ),
+                metadata=(("authorization", f"Bearer {action_fixture.bearer}"),),
+                timeout=5,
+            )
+            await exchange.send(
+                *response_stream(
+                    [FunctionCall("wait-echo", "wait", {"cell_id": cell_id, "yield_time_ms": 10000})],
+                    model="test-model",
+                ).events
+            )
+        async with await endpoint.next() as exchange:
+            status, *parts = output_for(exchange.request.body, "wait-echo")
+            assert status.startswith("Script completed")
+            assert marker in "\n".join(parts)
+            await exchange.send(*response_stream([Message("Echo finished.")], model="test-model").events)
+        assert (await turn_completed(sampler, request.session_id, command_id)).status == event_pb2.TURN_STATUS_COMPLETED
+
+    terminal = (
+        await action_fixture.reader.GetActionRequest(
+            actions_pb.GetActionRequestRequest(request_id=pending.id), timeout=5
+        )
+    ).action_request
+    for receipt in (pending, terminal):
+        assert receipt.caller_identity == request.execution_identity
+        assert receipt.session_provenance.session_id == request.session_id
+        assert receipt.delegating_actor.service_spiffe_id == CENTRAL_SAMPLER_URI
+    assert terminal.state == actions_pb.ACTION_STATE_SUCCEEDED
+    assert terminal.decision.HasField("operator")
+    assert action_fixture.calls == [marker]
+
+
+if __name__ == "__main__":
+    pytest_bazel.main()
