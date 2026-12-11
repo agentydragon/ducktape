@@ -267,7 +267,7 @@ func (p PullRequestPolicy) checkStackPR(ctx context.Context, target url.URL, id 
 	if attaching && pr.State != "open" {
 		return errors.New("stack member is not open")
 	}
-	if len(pr.AutoMerge) > 0 && string(pr.AutoMerge) != "null" {
+	if attaching && len(pr.AutoMerge) > 0 && string(pr.AutoMerge) != "null" {
 		return errors.New("stack member has auto-merge enabled")
 	}
 	for _, pattern := range p.Stacks.MemberPullRequests.HeadRefs {
