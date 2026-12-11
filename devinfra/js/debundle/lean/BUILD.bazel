@@ -2110,26 +2110,6 @@ lean_proof_test(
     deps = [":sparse_metadata_axioms_test_modules"],
 )
 
-# The order in which the modules of a plan run. `model/differential.mjs` compares the CoreJS model's with it.
-lean_library(
-    name = "evalorder_modules",
-    srcs = [
-        "EsmSplit/EvalOrder.lean",
-    ],
-    module_system = True,
-    visibility = ["//visibility:private"],
-    deps = [":plan"],
-)
-
-lean_binary(
-    name = "evalorder",
-    visibility = [
-        "//devinfra/js/debundle/lean/es_order:__pkg__",
-        "//devinfra/js/debundle/lean/model:__pkg__",
-    ],
-    deps = [":evalorder_modules"],
-)
-
 lean_library(
     name = "corejs_runtime_web_window_globals",
     srcs = ["EsmSplit/CoreJS/Runtime/Web/Window/Globals.lean"],

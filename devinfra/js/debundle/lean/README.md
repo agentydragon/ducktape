@@ -58,7 +58,7 @@ Bazel supplies Lean, Node, Python, and the JavaScript dependencies. For focused 
 | --------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | Operations CLI tests                                | `bbr test "$p/operations/..."`                                                        |
 | Audit the shared proofs                             | `bbr test "$p:axioms_test" "$p:corejs_axioms_test" "$p:operations_axioms_test"`       |
-| Compare module evaluation order across 500 graphs   | `bbr test "$p/es_order:es_order_sweep_test"`                                          |
+| Compare module evaluation order across 500 graphs   | `bbr test "$p/x/es_order:es_order_sweep_test"`                                        |
 | Check translation fixtures and effect cases         | `bbr test "$p/translation:fixtures_test" "$p/effects:effects_cases_test"`             |
 | Run a larger translation fuzz sample                | `bb run "$p/translation:translation_fuzz" -- --count 150 --seed 1 --require-accepted` |
 | Run the broad CoreJS comparison                     | `bbr test "$p/model:corejs_differential_sweep_test"`                                  |

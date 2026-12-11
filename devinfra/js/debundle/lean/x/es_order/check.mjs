@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { lcg32 } from "../seeded_random.mjs";
+import { lcg32 } from "../../seeded_random.mjs";
 
 const evalorder = path.resolve(process.env.EVALORDER);
 const graphs = Number(process.argv[2] ?? 40);
