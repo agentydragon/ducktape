@@ -58,11 +58,6 @@ def Property.descriptorObject (p : Property) (shown : Val) : Obj :=
   let fields := fields ++ [("enumerable", .bool p.enumerable), ("configurable", .bool p.configurable)]
   { proto := some objectProto, props := fields.map fun (k, v) => (.str k, .data v true true true) }
 
-/-- Read the display-dependent value, if the property has one. -/
-def Property.descriptorDisplay : Property → M W Val
-  | .named key .. => do return .str ((← getState).display.render key)
-  | _ => pure .undef
-
 def fromPropertyDescriptor : Option Property → M W Val
   | none => pure .undef
   | some p => do
