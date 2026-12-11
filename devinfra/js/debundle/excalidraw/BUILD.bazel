@@ -162,6 +162,7 @@ _OPERATIONS_VISIBILITY = ["//devinfra/js/debundle/lean/integration/excalidraw:__
 
 lean_debundle(
     name = "operations_split",
+    browser_empty_import_map = True,
     chunk_modules = {chunk: chunk + ".js" for chunk in _ACTIVE_CHUNKS},
     deployment = "spec/deployment.json",
     entry_path = "main.js",
@@ -173,16 +174,14 @@ lean_debundle(
     source_aliases = "js-files.txt",
     source_tree = ":bundle",
     spec_config = "config.yaml",
-    # Remove when the authored split passes the strict publication test.
-    tags = ["manual"],
     visibility = _OPERATIONS_VISIBILITY,
 )
 
-# The browser comparison exercises the authored placement while the exact
-# checker and page model are extended to certify the full split.
+# Preview the authored layout while investigating placement changes.
 lean_debundle(
     name = "operations_placement_preview",
     testonly = True,
+    browser_empty_import_map = True,
     chunk_modules = {chunk: chunk + ".js" for chunk in _ACTIVE_CHUNKS},
     entry_path = "main.js",
     host_promises = _OPERATIONS_HOST_PROMISES,

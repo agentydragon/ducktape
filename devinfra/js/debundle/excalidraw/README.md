@@ -27,11 +27,17 @@ module it bundles. Every other chunk is `inline_in_entry`.
 
 [`spec/`](spec) is the Lean spec. `:operations_split` resolves it and checks
 moves against the production bundle. It requires exact CoreJS equivalence and
-a complete modeled startup. The current full layout still falls short of that
-gate. Build `:operations_split` explicitly while it has the `manual` tag.
-`operations_publication_test` checks the gate on the complete authored spec in
-CI. Remove the tag when the spec passes with a normal startup certificate.
-`:operations_placement_preview` supplies the test-only layout for browser replay. `:spec_placements` and
+a complete modeled startup. The
+[`deployment.json`](spec/deployment.json) witness uses the pinned Chromium
+inputs through synchronous module return. The publication test checks the
+stock action's verdict, and the browser smoke test loads its emitted tree.
+
+Main and editor use [source-order startup phases](../lean/operations/README.md#source-order-startup-phases).
+The editor keeps WorkerPool, its private readers and the intervening font
+initializers at their original module URL. The corpus HTML supplies no import
+map, so the Bazel rule declares the empty browser import map premise.
+
+`:operations_placement_preview` supports placement experiments. `:spec_placements` and
 `:selected_deployment_placements` expose Rust resolver output for the explicit
 selector oracle and its placement-subset test.
 
@@ -45,8 +51,8 @@ The [Lean integration](../lean/integration/excalidraw/README.md) explains the
 placement and browser checks. Its `excalidraw_operations_split_browser_smoke`
 loads the emitted editor and checks startup and browser behavior.
 
-For the 970 executable units still in editor and main, see the
-[blocker report and proposed checker features](remaining_startup_blockers.md).
+The [blocker report](remaining_startup_blockers.md) records source recovery
+gaps and proposed checker features from the earlier per-owner layout.
 
 ## Bundle shape
 

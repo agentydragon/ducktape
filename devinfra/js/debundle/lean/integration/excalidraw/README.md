@@ -16,11 +16,12 @@ describes the proof obligations for retained module metadata and bare imports.
 
 ## Active spec and deferred placements
 
-The production Operations build requires `all-outcomes` and normal modeled
-startup for the complete [active spec](../../../excalidraw/spec). The current
-full layout earns `up-to-stop`. The browser replay uses a test-only placement
-preview, so it can still compare each requested owner and readable rename with
-the active module YAMLs. Code outside those requests stays in the original chunks.
+The production Operations build publishes the
+[active spec](../../../excalidraw/spec) with `all-outcomes` and normal modeled
+startup. Source-order phases can share a physical module across owners or
+split an owner across modules. The verdict records the physical fragments.
+The original editor retains the interval containing WorkerPool and its private
+readers so that `import.meta.url` keeps its value.
 
 The [restoration backlog](../../../excalidraw/deferred_placements.md) tracks
 remaining declarations from the original 61 deferred owners. The [strict placement pin](operations_accepted_placements.json) lists
@@ -83,8 +84,8 @@ the worker URL. Its [deployment decision](../../operations/PLAN.md#status-2026-1
 is independent of literal import relocation.
 [Dynamic import contract](../../operations/README.md#dynamic-imports-and-importmeta)
 
-The first calls of the PromisePool and lodash.throttle CommonJS require
-thunks stay in the editor chunk and execute their vendor bodies there.
+In the earlier layout, the first calls of the PromisePool and lodash.throttle
+CommonJS require thunks stayed in the editor chunk and executed their vendor bodies there.
 `PromisePool` reads its alias in the constructor. `validateIndicesThrottled`
 reads its alias eagerly. These two cases remain subject to the
 [no-back-edge rule](../../operations/README.md#no-back-edges).
@@ -120,11 +121,18 @@ predicates in Node.
 
 ## Browser deployment replay
 
-The smoke records the pinned original bundle’s Chromium startup inputs, runs the authored placement with full lowering in the page model, and verifies that the moves, renames, and emitted bytes match the test-only placement preview. Chromium loads those emitted bytes at the original routes. The test checks editor startup, drawing, namespace, and geometry. [Pinned placements](operations_accepted_placements.json)
+The smoke serves the tree published by `//devinfra/js/debundle/excalidraw:operations_split`.
+The stock Operations verdict records `all-outcomes`, 3,531 reference startup
+units and `certificateStartup.candidateCertifiedNormal = true`. The
+publication test checks the moved source units against the placement pin.
+The production rule declares the host promises, and the verdict records the
+deployment inputs. [Pinned placements](operations_accepted_placements.json)
 
-The pinned original must complete 3,531 CoreJS initialization units, and the emitted trace must match that count. The published owner set must equal the active module YAMLs. The pinned unit ordinals also set a regression floor. The test checks each emitted move at its original source ordinal and in its published owner. The fully lowered verdict must record `certificateStartup.candidateCertifiedNormal = true` for the reconstructed candidate. Before publishing, the runner also executes the reconstructed candidate in a fresh instance of the same modeled page and requires the reported startup observations to match the original (`candidateReplayMatched`). These include the ordered host calls, listener changes, output and deployment inputs consumed. This compares one deployment through synchronous module return. The theorem applies in the modeled page world under the `ecmascript`, `import-meta-absent-env`, `window-startup`, `typeof-require-undefined`, `typeof-undefined:DO_NOT_EXPORT_CRC`, and `typeof-undefined:Buffer` promises. The pinned browser deployment leaves the ambient `typeof require`, `typeof DO_NOT_EXPORT_CRC`, and `typeof Buffer` observations at `"undefined"`. [Runner](EditorInit/Runner.lean) · [Page world](EditorInit/Page.lean)
-
-The browser comparison covers the recorded effects through synchronous module return, including listener registration and removal, clock and random inputs, scheduler calls, DOM markers, and detached image sources. Separate browser checks exercise the rendered editor after that return. Test outputs retain the deployment inputs, paired startup observations and CoreJS traces, and the fully lowered certificate verdict.
+Chromium runs the original and emitted entry with the same recorded random
+draws and clock values. It compares listener registration and removal,
+scheduler calls, DOM markers and detached image sources through synchronous
+module return. It also exercises the rendered editor, drawing and undo.
+Test outputs retain the paired startup observations.
 
 ```sh
 bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_operations_split_browser_smoke
@@ -132,7 +140,7 @@ bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_operation
 
 ### Empty collection constructors
 
-`certificateStartup.collectionSites` records the original source location,
+The standalone EditorInit diagnostic's `certificateStartup.collectionSites` records the original source location,
 constructor and schedule position of each direct zero-argument collection
 declaration on both replays. At that point in the run, the host lookup must
 return the intrinsic constructor and leave the host state unchanged. Lean then

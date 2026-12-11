@@ -739,3 +739,14 @@ chunk_imports:
     - module: packages/excalidraw/components/followmode/followmode
     - module: packages/excalidraw/components/excalidrawlogo
     - module: packages/excalidraw/components/range
+
+startup_phases:
+  main:
+    # Keep each group of writes with its binding or class.
+    colocate:
+      - { first: 1049, last: 1057 }
+      - { first: 1552, last: 1566 }
+  editor:
+    # WorkerPool observes the original module URL. The interval keeps its private
+    # readers and the intervening font initializers in source evaluation order.
+    retained: { first: 872, last: 1126 }
