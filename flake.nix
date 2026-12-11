@@ -458,7 +458,7 @@
 
         codex-execpolicy-evaluation = import ./nix/home/tests/codex-execpolicy-evaluation.nix {
           inherit pkgs;
-          inherit (pkgsMaster) codex;
+          codex = pkgs.callPackage ./nix/packages/codex-cli.nix { };
         };
 
         gemini-cli-integration = import ./nix/home/tests/gemini-cli-integration.nix {
