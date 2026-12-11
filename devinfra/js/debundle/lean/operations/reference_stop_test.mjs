@@ -359,6 +359,9 @@ test("the reference world runs shared primitive calls", () => {
       const text = "😀Chrome";
       if (text.indexOf("Chrome") !== 2 || !text.includes("rome") || text.startsWith("Chrome")) throw 1;
       if (Math.floor(2.5) !== 2) throw 2;
+      const clz32 = Math.clz32;
+      if (!clz32 || clz32 !== Math.clz32) throw 3;
+      if (clz32(1) !== 31 || clz32() !== 32) throw 4;
       export { marker };`,
   };
   const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
