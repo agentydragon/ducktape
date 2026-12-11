@@ -162,14 +162,14 @@ Worth reusing, not done:
 an entered module is skipped (that is how cycles end). `OrderOk` rests on it, and the proof does not cover it.
 
 [`es_order/check.mjs`](../es_order/check.mjs) builds random import graphs (2–8 modules, 0–3 imports each, cycles and unreachable modules included).
-Every module prints its name. The order Node prints must equal `Plan.evalOrder`, which the `evalorder` executable ([`EvalOrder.lean`](../EsmSplit/EvalOrder.lean)) prints.
+Every module prints its name. The order Node prints must equal `Plan.evalOrder`, which the `evalorder` executable ([`EvalOrder.lean`](../x/es_order/EvalOrder.lean)) prints.
 
 CI compares 40 seeded random graphs and a fixed cycle with an unreachable module. As a negative control,
 reversing the fixed graph's imports in Node alone must change the observed order.
 
 ```sh
-bbr test //devinfra/js/debundle/lean/es_order:es_order_test
-bbr test //devinfra/js/debundle/lean/es_order:es_order_sweep_test  # 500 graphs
+bbr test //devinfra/js/debundle/lean/x/es_order:es_order_test
+bbr test //devinfra/js/debundle/lean/x/es_order:es_order_sweep_test  # 500 graphs
 ```
 
 ## 11. Historical debundle e2e cases

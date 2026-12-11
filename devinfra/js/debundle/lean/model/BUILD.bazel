@@ -35,12 +35,12 @@ _DIFFERENTIAL_DATA = [
     "//devinfra/js/debundle/lean/translation/testing/gen:program_generator",
     "//devinfra/js/debundle/lean/translation:split_dump",
     "//devinfra/js/debundle/lean:corejs",
-    "//devinfra/js/debundle/lean:evalorder",
+    "//devinfra/js/debundle/lean/x/es_order:evalorder",
 ]
 
 _DIFFERENTIAL_ENV = {
     "COREJS": "$(rootpath //devinfra/js/debundle/lean:corejs)",
-    "EVALORDER": "$(rootpath //devinfra/js/debundle/lean:evalorder)",
+    "EVALORDER": "$(rootpath //devinfra/js/debundle/lean/x/es_order:evalorder)",
 }
 
 js_test(

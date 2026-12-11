@@ -39,7 +39,8 @@ root = "EsmSplit.LowerMain"
 
 [[lean_exe]]
 name = "evalorder"
-root = "EsmSplit.EvalOrder"
+root = "EvalOrder"
+srcDir = "x/es_order"
 
 [[lean_exe]]
 name = "translate"
