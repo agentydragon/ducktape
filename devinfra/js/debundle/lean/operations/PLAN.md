@@ -145,11 +145,11 @@ named obligation is a real behavior change.
        unanswered host operation is a request with a continuation.
        c. Delete `Res.unknown`; `Execution` then has no vacuous case.
 4. [ ] **Moved `import()` in Excalidraw.** `:operations_split` sets
-       `url_keyed_module_map` (moved literal relative `import()`,
-       `ImportPolicy.resolvedTargets`) and `browser_empty_import_map` (moved
-       literal bare `import()`, e.g. `@excalidraw/mermaid-to-excalidraw`).
-       Still open: fold the two flags into one loader premise, and decide
-       whether the bare-request premise is acceptable given that
+       `browser_empty_import_map`: a native browser with no import map. It
+       includes `--url-keyed-module-map` (moved literal relative `import()`,
+       `ImportPolicy.resolvedTargets`) and admits a moved literal bare
+       `import()`, e.g. `@excalidraw/mermaid-to-excalidraw`. Still open:
+       decide whether the bare-request premise is acceptable given that
        [#23444](https://github.com/agentydragon/ducktape/pull/23444) showed a
        referrer-scoped loader can tell the two layouts apart.
 5. [ ] **Exchanges across a host call.** An exchange with an all-outcomes

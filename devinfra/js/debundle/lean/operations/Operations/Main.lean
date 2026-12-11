@@ -770,12 +770,14 @@ def main (args : List String) : IO UInt32 := do
   let guarantees : ReportSink :=
     { requireCallableSource := flagged.requireCallableSource
       frameMap := if flagged.frameMap then some frameMap else none
-      orderedReadback, agreement, physicalSyntax, startupPlans, urlKeyedModuleMap := flagged.urlKeyedModuleMap }
+      orderedReadback, agreement, physicalSyntax, startupPlans
+      -- A native browser resolves by URL, so the empty-import-map premise includes this one.
+      urlKeyedModuleMap := flagged.urlKeyedModuleMap || emptyMap }
   let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
     let fields := if host.entries.isEmpty then fields else fields ++ [("hostPromises", hostPromisesJson host)]
     let fields := if emptyMap then fields ++ [("browserEmptyImportMap", .bool true)] else fields
-    let fields := if flagged.urlKeyedModuleMap then fields ++ [("urlKeyedModuleMap", .bool true)] else fields
+    let fields := if guarantees.urlKeyedModuleMap then fields ++ [("urlKeyedModuleMap", .bool true)] else fields
     let fields := match ← physicalSyntax.get with
       | none => fields
       | some (.ok receipt) => fields ++ [("physicalSyntaxReadback", Json.mkObj [

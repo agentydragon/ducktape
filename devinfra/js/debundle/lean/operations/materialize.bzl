@@ -73,7 +73,7 @@ The `report` output group contains the verdict JSON. Publication requires the
 ordered-link certificate for the reread output. No program is evaluated.
 """,
     attrs = {
-        "browser_empty_import_map": attr.bool(doc = "Deployment premise: a native browser whose import map has no entries. Admits a moved literal bare import()."),
+        "browser_empty_import_map": attr.bool(doc = "Deployment premise: a native browser whose import map has no entries. Includes url_keyed_module_map and also admits a moved literal bare import()."),
         "chunk_modules": attr.string_dict(mandatory = True, doc = "Authored chunk IDs mapped to paths relative to the entry's directory."),
         "entry": attr.label(allow_single_file = True, doc = "Entry file for a graph declared in srcs."),
         "entry_path": attr.string(doc = "Entry path relative to source_tree."),
