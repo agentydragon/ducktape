@@ -1215,8 +1215,9 @@ def parse (source : String) (identifierSpans := false)
 
 /-- Start of each syntactic constructor expression in lexical order (UTF-16 code units).
 The callee may be arbitrary. In particular this does not identify a realm intrinsic. -/
-def parseWithConstructorOffsets (source : String) : Except String (Program × Array Nat) :=
-  parseSource source false (fun _ => false) (some #[])
+def parseWithConstructorOffsets (source : String) (identifierSpans := false) :
+    Except String (Program × Array Nat) :=
+  parseSource source identifierSpans (fun _ => false) (some #[])
 
 end NativeJs
 

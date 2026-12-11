@@ -1682,6 +1682,7 @@ lean_library(
     deps = [
         ":estree_decode",
         ":estree_encode",
+        ":estree_map",
         ":estree_output_check",
         ":estree_print",
         ":estree_stand_in_summary",
