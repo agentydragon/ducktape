@@ -170,8 +170,13 @@ export { here };
       { target: "continue-two.mjs", units: [4] },
     ],
   };
-  const { out, status, verdict } = split("retained-interval-output", [plan], input, ["--lower-all"]);
+  // The reference world stops at the top-level URL read. Node evaluates the real module URLs.
+  const { out, status, verdict } = split("retained-interval-output", [plan], input, [
+    "--placement-only",
+    "--lower-all",
+  ]);
   assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.guarantee, "all-outcomes");
   for (const root of [dir, out]) {
     const here = pathToFileURL(path.join(root, "source.mjs")).href;
     assert.deepEqual(JSON.parse(observe(path.join(root, "entry.mjs"))), {

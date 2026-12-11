@@ -302,7 +302,7 @@ test("authored startup continuations report and rename only the moved owner unit
   writeFileSync(
     path.join(dir, "source.mjs"),
     `const first = 2;
-const here = import.meta.url;
+const here = () => import.meta.url;
 const middle = first * 2;
 const total = middle + 3;
 export { here, middle, total };
@@ -313,7 +313,7 @@ export { here, middle, total };
     `source_matches:
   - match: 'const first = 2;'
     bindings: [{local: first, name: initialValue}]
-  - match: 'const here = import.meta.url;'
+  - match: 'const here = () => import.meta.url;'
     bindings: [{local: here, name: retainedUrl}]
   - match: 'const total = middle + 3;'
     bindings: [{local: total, name: finalValue}]
@@ -361,6 +361,8 @@ startup_phases:
   assert.equal(run.signal, null, run.stderr);
   const verdict = JSON.parse(run.stdout);
   assert.equal(run.status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.guarantee, "all-outcomes");
   assert.deepEqual(
     verdict.moves.map(({ owner, units, fragments }) => ({ owner, units, fragments })),
     [
@@ -384,7 +386,7 @@ startup_phases:
   for (const root of [dir, out]) {
     const emitted = await load(root, "main.mjs");
     assert.deepEqual(Object.keys(emitted), ["here", "total"]);
-    assert.equal(emitted.here, pathToFileURL(path.join(root, "source.mjs")).href);
+    assert.equal(emitted.here(), pathToFileURL(path.join(root, "source.mjs")).href);
     assert.equal(emitted.total, 7);
   }
 });
