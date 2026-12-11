@@ -484,15 +484,44 @@ private theorem reachFrame_getOrdinaryFrom {r R cells A} (away : Away r R A) (ca
       all_goals exact framed _ _ hg hb
     | named key => exact reachFrame_displayName key
 
+theorem reachFrame_readOwnProperty {r R cells A} (away : Away r R A)
+    {addr : Addr} (ha : A (.obj addr)) (k : PropertyKey) :
+    ReachFrame G r R cells A (fun result : Option Property =>
+      ∀ p, result = some p → ∀ n ∈ p.nodes, A n) (readOwnProperty addr k : M W (Option Property)) := by
+  unfold readOwnProperty
+  apply (reachFrame_getNonProxyObj away ha).bind
+  intro o safeObj
+  constructor
+  · intros; rfl
+  · intro s _ _
+    exact Preserves.refl r R s
+  · intro s hs _
+    refine ⟨fun p found n edge => ?_, hs⟩
+    cases h : propertyAt s o k with
+    | none => simp [h] at found
+    | some hit =>
+      have value : hit = some p := by simpa only [h, Option.join_some] using found
+      subst hit
+      exact safeObj n (propertyAt_nodes h edge)
+
+private theorem reachFrame_descriptorDisplay {r R cells A} (p : Property) :
+    ReachFrame G r R cells A (SafeVal A) (p.descriptorDisplay : M W Val) := by
+  cases p <;> first
+  | exact reachFrame_displayName _
+  | exact reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
+
 private theorem reachFrame_proxyCheckGet {r R cells A} (away : Away r R A)
     {target : Addr} (ht : A (.obj target)) (key : PropertyKey) (result : Val)
     (safe : SafeVal A result) :
     ReachFrame G r R cells A (SafeVal A) (proxyCheckGet target key result : M W Val) := by
   unfold proxyCheckGet
-  apply (reachFrame_getNonProxyObj away ht).bind
-  intro o _
-  split
-  · exact reachFrame_unknown r R cells A _ _
+  apply (reachFrame_readOwnProperty away ht key).bind
+  intro found _
+  cases found
+  · exact reachFrame_pure r R cells A result safe
+  rename_i desc
+  apply (reachFrame_descriptorDisplay desc).bind
+  intro shown _
   apply (reachFrame_lift (P := fun _ => True) _ (by simp)).bind
   intro value _
   split
@@ -1561,35 +1590,11 @@ private theorem reachFrame_fromPropertyDescriptor {r R cells A}
   cases found with
   | none => exact reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
   | some p =>
-    have name : ReachFrame G r R cells A (SafeVal A) (p.descriptorDisplay : M W Val) := by
-      cases p <;> first
-      | exact reachFrame_displayName _
-      | exact reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
     unfold fromPropertyDescriptor
-    apply name.bind
+    apply (reachFrame_descriptorDisplay p).bind
     intro shown shownSafe
     exact (reachFrame_alloc _ (descriptorObject_safe root p (safe p rfl) shown shownSafe) objects).bind
       fun a ha => reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
-
-theorem reachFrame_readOwnProperty {r R cells A} (away : Away r R A)
-    {addr : Addr} (ha : A (.obj addr)) (k : PropertyKey) :
-    ReachFrame G r R cells A (fun result : Option Property =>
-      ∀ p, result = some p → ∀ n ∈ p.nodes, A n) (readOwnProperty addr k : M W (Option Property)) := by
-  unfold readOwnProperty
-  apply (reachFrame_getNonProxyObj away ha).bind
-  intro o safeObj
-  constructor
-  · intros; rfl
-  · intro s _ _
-    exact Preserves.refl r R s
-  · intro s hs _
-    refine ⟨fun p found n edge => ?_, hs⟩
-    cases h : propertyAt s o k with
-    | none => simp [h] at found
-    | some hit =>
-      have value : hit = some p := by simpa only [h, Option.join_some] using found
-      subst hit
-      exact safeObj n (propertyAt_nodes h edge)
 
 private theorem reachFrame_readStringOwnProperty {r R cells A} (s : JSString) (k : PropertyKey) :
     ReachFrame G r R cells A (fun result =>
