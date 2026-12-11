@@ -5,6 +5,7 @@ import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.ModuleInput
 import EsmSplit.CoreJS.ModuleLocation
+import EsmSplit.CoreJS.Split
 import EsmSplit.CoreJS.StandIn
 import EsmSplit.ESTree.StandInSummary
 import EsmSplit.ESTreeUnits
@@ -668,6 +669,56 @@ module retains its public export names and the live cell of each name. -/
 theorem GraphState.preservesPublicExports (state : GraphState) :
     PreservesPublicExports state.before.modules state.installed state.layout.installed :=
   state.layout.publicExports
+
+/-- An ordinary string-keyed read on a module namespace. Each call reads the
+live cell in its current state, including its current initialization status. -/
+def readPublicBinding {w : World} (cells : EntryExports.Bindings) (name : Name) : M w Val :=
+  match cells.lookup name with
+  | some addr => readCell addr
+  | none => pure .undef
+
+private theorem readPublicBinding_perm {w : World} {a b : EntryExports.Bindings}
+    (unique : (a.map Prod.fst).Nodup) (perm : a.Perm b) :
+    readPublicBinding (w := w) a = readPublicBinding b := by
+  funext name
+  have lookup : a.lookup name = b.lookup name := by
+    cases found : a.lookup name with
+    | none =>
+      symm
+      apply lookup_none_iff_not_mem_keys.mpr
+      intro member
+      exact (lookup_none_iff_not_mem_keys.mp found) (((perm.map Prod.fst).mem_iff).mpr member)
+    | some addr =>
+      have member := lookup_mem found
+      exact (lookup_of_mem (perm.mem_iff.mp member)
+        (fun _ other => nodup_keys unique (perm.mem_iff.mpr other) member)).symm
+  simp only [readPublicBinding, lookup]
+
+/-- A client returns a value or throws after effects in its final state. -/
+def clientResult {w : World} {α : Type} (outcome : Except Val α) (final : State w) : Res w α :=
+  match outcome with
+  | .ok value => .ok value final
+  | .error reason => .throw reason final
+
+/-- After successful startup a client of an original module can retain handles,
+call exports, and read bindings again after effects. The continuation receives
+the namespace's live reader and executes in the actual final CoreJS state.
+The correspondence only starts at a normal completion of module evaluation. -/
+theorem GraphState.preservesPublicClient (state : GraphState) {w : World} {display : Display}
+    (admissible : HostPromise.Worlds state.promises w)
+    (before : CheckedLink state.installed w display) (after : CheckedLink state.layout.installed w display)
+    (original : CoreJS.Module) (member : original ∈ state.before.modules) (cells : EntryExports.Bindings)
+    (resolved : EntryExports.resolve original.name before.linked = .ok cells)
+    (unique : (cells.map Prod.fst).Nodup) :
+    ∃ published, EntryExports.resolve original.name after.linked = .ok published ∧
+      ∀ {α : Type} (client : (Name → M w Val) → M w α) (outcome : Except Val α) (final : State w),
+        (∃ s, Ends w display state.installed (.ok () s) ∧ client (readPublicBinding cells) s = clientResult outcome final) ↔
+        (∃ s, Ends w display state.layout.installed (.ok () s) ∧ client (readPublicBinding published) s = clientResult outcome final) := by
+  obtain ⟨published, found, perm⟩ := state.preservesPublicExports before after original member cells resolved
+  refine ⟨published, found, ?_⟩
+  intro α client outcome final
+  rw [readPublicBinding_perm unique perm]
+  exact exists_congr fun s => and_congr_left fun _ => state.preservesBaseline.1 w admissible display s
 
 private def GraphState.together (state : GraphState) (parts : Array GraphPart) : Program :=
   ⟨state.entry, parts.toList.flatMap (·.modules)⟩
