@@ -1109,7 +1109,7 @@ theorem reachFrame_ordinarySetOutcome {r R cells A} (away : Away r R A) (call : 
       all_goals
         exact
           (framed _ _ _ hs safeReceiver safeValue).bind fun _ _ =>
-            reachFrame_pure r R cells A _ trivial
+            reachFrame_pure r R cells A (P := fun _ => True) SetOutcome.applied trivial
 
 theorem reachFrame_setFrom {r R cells A} (away : Away r R A) (call : Call W)
     (framed :
