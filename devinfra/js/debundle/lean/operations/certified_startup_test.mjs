@@ -240,6 +240,35 @@ test("a weaker layout refuses even when the source finishes", () => {
   assert.equal(preview.allOutcomesFailure, undefined);
 });
 
+test("report every refused adjacent exchange after an exact schedule refusal", () => {
+  const source = `
+    const first = new WeakMap([]);
+    const second = new WeakMap([]);
+    const record = { k: 2 };
+    export const result = [first, second, record];
+  `;
+  const host = ["--host-promise", "ecmascript"];
+  const control = run(source, { units: [2], flags: host, status: 1 });
+  assert.equal(control.allOutcomesFailure.exchangeInventory, undefined);
+
+  const verdict = run(source, { units: [2], flags: [...host, "--report-exchanges"], status: 1 });
+  assert.equal(verdict.guarantee, "up-to-stop");
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.deepEqual(verdict.allOutcomesFailure.exchangeInventory, {
+    checked: 2,
+    refusals: [
+      [1, 2],
+      [0, 2],
+    ],
+    units: [
+      { id: 1, source: { module: "entry.mjs", position: 1 }, candidate: { module: "entry.mjs", position: 2 } },
+      { id: 2, source: { module: "entry.mjs", position: 2 }, candidate: { module: "worker.mjs", position: 0 } },
+      { id: 0, source: { module: "entry.mjs", position: 0 }, candidate: { module: "entry.mjs", position: 1 } },
+    ],
+  });
+});
+
 test("a normal run must establish the selected host premises", () => {
   const verdict = run(exact, { flags: ["--host-promise", "native-array-iteration"], status: 1 });
   assert.equal(verdict.guarantee, "all-outcomes");

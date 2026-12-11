@@ -189,6 +189,7 @@ private structure ReportSink where
   report : IO.Ref (Option Report)
   frameMap : Option (IO.Ref (Option Json)) := none
   placementOnly : Bool
+  reportExchanges : Bool
   startup : IO.Ref (Option Json)
   referenceDeployment : Option WindowDeployment
   deployment : Option ((s : GraphState) → IO (PLift (StartupCompletes s.promises s.installed)))
@@ -215,7 +216,7 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
   let run ← ReferenceRun.bounded original sink.budgetMs ps base
   let report := guaranteeReport run strength locate ids levels world
   sink.report.set (some { report with
-    allOutcomesFailure := if sink.placementOnly then none else allOutcomesFailure.map Thunk.get })
+    allOutcomesFailure := if sink.placementOnly && !sink.reportExchanges then none else allOutcomesFailure.map Thunk.get })
   if sink.placementOnly then
     if let some inspect := deployment then discard inspect
     return
@@ -659,7 +660,7 @@ private def usage : String :=
     "--spec-config CONFIG.yaml --modules-root DIR " ++
     "(--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--sequential] ENTRY.js OUT; " ++
     "FLAGS are --placement-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
-      "--deployment FILE.json, --max-import-depth N and --reference-budget-ms N"
+      "--deployment FILE.json, --max-import-depth N, --reference-budget-ms N and --report-exchanges"
 
 /-- The verdict field listing every host promise in force: the given ones and what they imply. -/
 private def hostPromisesJson (a : CoreJS.HostPromises) : Json :=
@@ -671,6 +672,7 @@ private def hostPromisesJson (a : CoreJS.HostPromises) : Json :=
 private structure Flags where
   placementOnly : Bool := false
   frameMap : Bool := false
+  reportExchanges : Bool := false
   standIns : Bool := true
   keepGoing : Bool := false
   /-- `--renames=on|off`, for authored selector inputs. -/
@@ -685,10 +687,12 @@ private structure Flags where
   referenceBudgetMs : Nat := 20000
 
 /-- Leading `--lower-all`, `--keep-going`, `--renames=on|off`, `--host-promise ID` (repeatable),
-`--browser-empty-import-map`, `--deployment FILE.json`, `--max-import-depth N` and `--reference-budget-ms N`, in any order. -/
+`--browser-empty-import-map`, `--deployment FILE.json`, `--max-import-depth N`,
+`--reference-budget-ms N`, and `--report-exchanges`, in any order. -/
 private partial def flags (acc : Flags) : List String → Except String (Flags × List String)
   | "--placement-only" :: rest => flags { acc with placementOnly := true } rest
   | "--frame-map" :: rest => flags { acc with frameMap := true } rest
+  | "--report-exchanges" :: rest => flags { acc with reportExchanges := true } rest
   | "--lower-all" :: rest => flags { acc with standIns := false } rest
   | "--keep-going" :: rest => flags { acc with keepGoing := true } rest
   | "--browser-empty-import-map" :: rest => flags { acc with emptyMap := true } rest
@@ -750,7 +754,7 @@ def main (args : List String)
   let guarantees : ReportSink :=
     { budgetMs := flagged.referenceBudgetMs, report := reported
       frameMap := if flagged.frameMap then some frameMap else none
-      placementOnly := flagged.placementOnly, startup, referenceDeployment
+      placementOnly := flagged.placementOnly, reportExchanges := flagged.reportExchanges, startup, referenceDeployment
       deployment := inspectStartup.map fun inspect state => do
         let (json, evidence) ← inspect state
         startup.set (some json)
@@ -782,7 +786,7 @@ def main (args : List String)
       | some { strength, proved, reference, allOutcomesFailure } =>
         fields ++ [("guarantee", .str strength.label), ("guarantees", .arr (proved.map Proved.toJson).toArray),
           ("reference", reference)] ++ allOutcomesFailure.toList.map fun failure =>
-          ("allOutcomesFailure", failure.toJson)
+          ("allOutcomesFailure", failure.toJson flagged.reportExchanges)
     return if keepGoing then
         fields ++ [("accepted", Lean.toJson checked.accepted), ("refused", .arr checked.refused.toArray)] ++
           (if cycleSteps.isEmpty then [] else [("cycleStepRefusals", .arr cycleSteps.toArray)])

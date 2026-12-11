@@ -23,6 +23,15 @@ The verdict reports `mode: "certified-startup"`. The stock CLI uses the referenc
 
 When a layout has a weaker certificate, the publication refusal includes `allOutcomesFailure`. It gives the first reason the exact check could not establish the layout and any associated units with their zero-based positions in both linked schedules.
 
+Pass `--report-exchanges` to replay the entire adjacent exchange script when the
+layout reached that check and earned a weaker guarantee. In
+`allOutcomesFailure.exchangeInventory`, `checked` counts attempted exchanges and
+`refusals` lists unit ID pairs in the order the checker tried them. `units` gives
+those IDs' locations in the original and final schedules. Each step after the
+first refusal assumes the earlier requested exchanges, so a later refusal can
+change when one of those exchanges is repaired. The strict publication gate
+uses only a complete proof.
+
 For placement development, pass `--placement-only` before the input arguments. This mode can emit a preview of checked moves with incomplete startup or a weaker proof. Its verdict reports `mode: "placement-only"`. The same mode is available to an explicitly configured preview materialization. [CLI regressions](certified_startup_test.mjs)
 
 ## Window deployment configuration
