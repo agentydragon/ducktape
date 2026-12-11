@@ -141,7 +141,7 @@ async def test_dispatcher_activity_overrides_history_and_blocks_archive(
 
 
 async def test_closed_session_indicator(view: VisualPage, app: AgentplaneFixture) -> None:
-    thread_id = "10000000-0000-4000-8000-000000000034"
+    thread_id = IDLE_THREAD
     await app.add_session(
         {
             "sessionId": thread_id,
