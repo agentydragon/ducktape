@@ -2168,9 +2168,9 @@ async def test_reload_redelivers_an_unsaved_command_with_its_original_identity(t
         await route.abort()
 
     await route_once(page, "**/upstream/dispatcher/v1/sessions/*:submitInput", lose_request)
-    composer = message_composer(page)
-    await composer.fill("Test input retained across an unsent request")
-    await composer.press("Enter")
+    await message_composer(page).fill("Test input retained across an unsent request")
+    # History can render before the thread accepts commands. Clicking waits for Send to be enabled.
+    await page.get_by_role("button", name="Send", exact=True).click()
     async with asyncio.timeout(15):
         original = await intercepted.get()
     assert original.post_data is not None
