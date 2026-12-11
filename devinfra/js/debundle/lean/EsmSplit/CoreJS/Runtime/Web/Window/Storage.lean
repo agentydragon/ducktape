@@ -17,6 +17,9 @@ structure State where
   localStorage : Option Area := none
   sessionStorage : Option Area := none
 
+def State.specified (s : State) : Bool :=
+  s.localStorage.isSome || s.sessionStorage.isSome
+
 private def owners : List String := ["localStorage", "sessionStorage"]
 
 private def methods : List String := ["getItem", "setItem", "removeItem"]

@@ -2663,6 +2663,7 @@ lean_library(
         ":corejs_runtime_web_mutation_observer",
         ":corejs_runtime_web_names",
         ":corejs_runtime_web_window_premises",
+        ":corejs_runtime_web_window_storage",
     ],
 )
 

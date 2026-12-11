@@ -7,6 +7,7 @@ public import EsmSplit.CoreJS.Runtime.Web.EventTarget
 public import EsmSplit.CoreJS.Runtime.Web.MessageChannels
 public import EsmSplit.CoreJS.Runtime.Web.MutationObserver
 public import EsmSplit.CoreJS.Runtime.Web.Window.Premises
+public import EsmSplit.CoreJS.Runtime.Web.Window.Storage
 
 public section
 
@@ -32,6 +33,7 @@ structure Config extends ECMAScriptStartup.Config where
   undefinedGlobals : List String := []
   expandos : List Expando := []
   recordListenerArguments : Bool := false
+  storage : WindowStorage.State := {}
 
 /-- Argument shape recorded by the browser wrapper without reading option properties. -/
 structure ListenerArguments where
@@ -62,6 +64,7 @@ structure State extends ECMAScriptStartup.State where
   mutationObservers : MutationObserver.State := {}
   microtasks : Array WVal := #[]
   dom : DOM.State := {}
+  storage : WindowStorage.State := {}
   pending : List (Sum ECMAScriptStartup.Frame Frame) := []
 
 structure RealmState (Input : Type) extends toWindow : State where
@@ -123,6 +126,8 @@ def windowCall? : String → Option WindowCall
 def callable (name : String) : Bool := (windowCall? name).isSome
 
 def start (config : Config) (msg : Told) (s : State) : Option Next := do
+  if let some (request, storage) := WindowStorage.talk msg s.storage then
+    return ⟨request, {s with storage}, none⟩
   if let some (next, dom) := DOM.talk msg s.dom then
     let calls := if dom.canvasImage.contexts.size != s.dom.canvasImage.contexts.size then
       s.calls.push "getContext" else s.calls
@@ -224,9 +229,11 @@ def windowTypeof (config : Config) (name : String) : Option String :=
 /-- ECMAScript supplies native calls and the heap-facing host operations. The
 Window layer supplies additional host identities and handlers. Both use one
 continuation stack, so calls can cross the boundary in either direction. -/
-@[expose] def worldWith (config : Config) (services : ECMAScriptStartup.Services Input) : World where
+@[expose] def worldWith (config : Config) (services : ECMAScriptStartup.Services Input) : World :=
+  let storage := if config.storage.specified then WindowStorage.premises else {}
+  storage.specialize {
   σ := RealmState Input
-  init := {input := services.initial}
+  init := {input := services.initial, toWindow := {storage := config.storage}}
   errorRealm := config.errorRealm
   hostRef := fun r s =>
     ((ECMAScriptStartup.hostRef config.toConfig r s.toWindow.toState).map fun (v, js) => (v, {s with toWindow := {s.toWindow with toState := js}})).orElse
@@ -249,10 +256,15 @@ continuation stack, so calls can cross the boundary in either direction. -/
     let tag := (DOM.globalTypeof config.dom n).orElse fun _ =>
       if config.undefinedGlobals.contains n then some "undefined" else none
     some (tag.map (fun t => .ret (.str t)) |>.getD (.unknown s!"typeof {n}"), s)
-  hostObject := fun name => (ECMAScriptStartup.hostObject name).orElse fun _ => windowObject config name
+  hostObject := fun name =>
+    (ECMAScriptStartup.hostObject name).orElse fun _ =>
+      (if config.storage.specified then WindowStorage.objectIdentity name else none).orElse fun _ =>
+        windowObject config name
   hostTypeof := fun name => (ECMAScriptStartup.hostTypeof name).orElse fun _ => windowTypeof config name
-  hostInObject := DOM.canObserveIn
-  hostIn := fun owner key s => (DOM.inProperty config.dom s.dom owner key).map (·, s)
+  hostInObject := fun owner => DOM.canObserveIn owner || storage.typeofIdentities.lookup owner == some .object
+  hostIn := fun owner key s =>
+    if (storage.refs.lookup (.property owner key)).isSome then some (true, s)
+    else (DOM.inProperty config.dom s.dom owner key).map (·, s)
   step := fun fn self args s =>
     let (result, js, input) := ECMAScriptStartup.step services fn self args s.toWindow.toState s.input
     (result, {s with toWindow := {s.toWindow with toState := js}, input})
@@ -266,7 +278,7 @@ continuation stack, so calls can cross the boundary in either direction. -/
       | .inl js => (ECMAScriptStartup.resume js msg s.toWindow.toState).map
           (fun js => {s with toWindow := {s.toWindow with toState := js}}) Sum.inl
       | .inr web => (resume config web msg s.toWindow).map (fun window => {s with toWindow := window}) Sum.inr)
-    (·.pending) (fun s pending => {s with pending})
+    (·.pending) (fun s pending => {s with pending}) }
 
 @[expose] def world (config : Config := {}) : World :=
   worldWith config ECMAScriptStartup.Services.empty

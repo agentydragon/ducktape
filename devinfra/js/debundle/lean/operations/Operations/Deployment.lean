@@ -228,10 +228,21 @@ private def parseExpandos (root : Option String) (json : Json) : Except String (
     expandos := ⟨owner, key, kind⟩ :: expandos
   return expandos.reverse
 
+/-- Preserve the independently observed contents of each Storage area. -/
+def parseStorageSnapshots (json : Json) : Except String WindowStorage.State := do
+  let area (name : String) : Except String (Option WindowStorage.Area) :=
+    optionalField "startup" json name fun value => do
+      let entries : List (String × String) ← Lean.fromJson? value
+      let keys := entries.map Prod.fst
+      unless keys.eraseDups.length == keys.length do throw "duplicate storage key"
+      return entries.map fun (key, value) => (JSString.text key, JSString.text value)
+  return {localStorage := ← area "localStorage", sessionStorage := ← area "sessionStorage"}
+
 private def parseStartup (dom : DOM.Features) (json : Json) : Except String (Startup.Config × StartupReplay) := do
   let path := "startup"
   checkFields path ["random", "now", "numberFormatting", "arraySorts", "rootId", "windowStrings", "windowUndefined",
-    "undefinedGlobals", "expandos", "errorRealm", "recordListenerArguments", "numericTupleSort"] json
+    "undefinedGlobals", "expandos", "errorRealm", "recordListenerArguments", "numericTupleSort",
+    "localStorage", "sessionStorage"] json
   let root ← optionalField path json "rootId" Json.getStr?
   let errorRealm ← optionalField path json "errorRealm" fun value => do
     let name ← value.getStr?
@@ -250,7 +261,8 @@ private def parseStartup (dom : DOM.Features) (json : Json) : Except String (Sta
     readOnlyRefs := (windowUndefined.getD []).map fun key => (.property "window" key, .undef)
     readOnlyValues := windowStrings.getD [], undefinedGlobals := undefinedGlobals.getD []
     expandos := expandos.getD []
-    recordListenerArguments := recordListenerArguments.getD false }, replay)
+    recordListenerArguments := recordListenerArguments.getD false
+    storage := ← parseStorageSnapshots json }, replay)
 
 def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
   checkFields "deployment" ["version", "profile", "origin", "devicePixelRatio", "navigator", "features", "dom", "startup"] json

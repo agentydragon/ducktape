@@ -18,6 +18,7 @@ def editorWindow : WindowEnvironment :=
 /-- Observations of one browser deployment. The two model runs start with the same inputs. -/
 structure Deployment extends StartupReplay where
   window : WindowEnvironment := editorWindow
+  storage : WindowStorage.State := {}
 
 def Deployment.parse (input : String) : Except String Deployment := do
   let json ← Json.parse input
@@ -41,6 +42,7 @@ def Deployment.parse (input : String) : Except String Deployment := do
       pure (some tag)
     | .error _ => pure none
   return {
+    storage := ← parseStorageSnapshots json
     toStartupReplay := {replay with numericTupleSort := true}
     window := { editorWindow with clipboard, workerType, navigator := { platform := some platform, userAgent := some userAgent } } }
 

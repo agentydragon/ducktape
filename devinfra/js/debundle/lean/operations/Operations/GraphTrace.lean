@@ -204,6 +204,8 @@ handles are local to each run. Primitive values are compared as JS values. -/
 private def deployedObservations (deployment : WindowDeployment) (ps : List HostPromise) (s : State ((HostPromise.premisesFor ps).specialize deployment.world)) :
     List (String × Lean.Json) :=
   let state : ReplayWindowState := s.world.state
+  let area := fun (entries : Option WindowStorage.Area) =>
+    Lean.toJson (entries.map (List.map fun (key, value) => (key.units.map UInt16.toNat, value.units.map UInt16.toNat)))
   [("output", Lean.toJson s.out),
     ("expandos", Lean.toJson (deployment.startup.expandos.map fun e =>
       Lean.Json.mkObj [("owner", .str e.owner), ("key", .str e.key),
@@ -224,7 +226,10 @@ private def deployedObservations (deployment : WindowDeployment) (ps : List Host
     ("arraySortsConsumed", Lean.toJson state.input.arraySortsConsumed),
     ("messageChannels", Lean.Json.mkObj [
       ("created", Lean.toJson (MessageChannels.count state.channels)),
-      ("startedPorts", Lean.toJson (MessageChannels.started state.channels))])]
+      ("startedPorts", Lean.toJson (MessageChannels.started state.channels))])] ++
+    (if deployment.startup.storage.specified then
+      [("localStorage", area state.storage.localStorage), ("sessionStorage", area state.storage.sessionStorage)]
+    else [])
 
 private def checkConsumed (replay : StartupReplay) (state : ReplayWindowState) : Except String Unit := do
   unless state.mutationObservers.observations.isEmpty do
