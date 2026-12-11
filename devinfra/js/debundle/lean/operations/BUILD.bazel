@@ -1293,6 +1293,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_includes",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_push",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_apply",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_bind",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_native_calls",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_object_assign",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_object_own_enumeration",

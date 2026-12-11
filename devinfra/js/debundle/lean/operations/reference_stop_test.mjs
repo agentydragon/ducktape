@@ -100,6 +100,33 @@ test("the reference world forwards Function.prototype.call", () => {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("the reference world calls bound functions with their saved receiver and arguments", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const receiver = { start: 10 };
+      function combine(first, second, third) {
+        if (this !== receiver || first !== 11 || second !== 9) throw 1;
+        if (third < 0) throw third;
+        return this.start + first + second + third;
+      }
+      const bound = combine.bind(receiver, 11, 9);
+      const another = combine.bind(receiver, 11, 9);
+      if (typeof bound !== "function" || bound.name !== "bound combine" || bound.length !== 1) throw 2;
+      if (bound === another || { bound }.bound(12) !== 42) throw 3;
+      let caught = false;
+      try { bound(-4); } catch (error) { caught = error === -4; }
+      if (!caught || bound(13) !== 43) throw 4;
+      const target = {};
+      const prototype = {};
+      const setPrototype = Object.setPrototypeOf.bind(null, target);
+      if (setPrototype(prototype) !== target || Object.getPrototypeOf(target) !== prototype) throw 5;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("the reference world runs apply with nested host calls and typed arrays", () => {
   const files = {
     "entry.mjs": `const marker = 1;
