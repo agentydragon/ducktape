@@ -32,6 +32,9 @@ go_library(
         "schema/0040_drop_environment_context_jsonb.sql",
         "schema/0041_expand_pending_intent.sql",
         "schema/0042_use_typed_pending_intent.sql",
+        "schema/0043_expand_context_control_json.sql",
+        "schema/0044_backfill_context_control_json.sql",
+        "schema/0045_use_context_control_json.sql",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/migrations",
     visibility = [

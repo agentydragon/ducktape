@@ -106,6 +106,36 @@ func TestPendingIntentMigrationSupportsOverlappingWriters(t *testing.T) {
 	}
 }
 
+func TestContextControlJSONMigrationPreservesExistingCheckpoints(t *testing.T) {
+	store := newTestStore(t)
+	db := store.DB()
+	first := openSessionForStore(t, store, "").ConversationID
+	second := openSessionForStore(t, store, "").ConversationID
+	restoreLegacyContextControlSchema(t, db)
+	postgres.Exec(t, db, `DELETE FROM central_sampler_goose_version WHERE version_id>=43`)
+	postgres.Exec(t, db, `UPDATE sampler_conversation SET transcript_control='{"pending_effort":"high"}',
+		active_control='{"execution_snapshot":{"cells":[],"processes":[]}}' WHERE id=$1`, first)
+	postgres.Exec(t, db, `UPDATE sampler_conversation SET transcript_control=NULL, active_control='null' WHERE id=$1`, second)
+
+	if err := migrations.Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if count := postgres.Count(t, db, `SELECT count(*) FROM information_schema.columns
+		WHERE table_schema=current_schema() AND table_name='sampler_conversation'
+		AND column_name IN ('transcript_control','active_control') AND data_type='json'`); count != 2 {
+		t.Fatal("context control columns did not switch to json")
+	}
+	if count := postgres.Count(t, db, `SELECT count(*) FROM sampler_conversation WHERE id=$1
+		AND transcript_control::jsonb='{"pending_effort":"high"}'::jsonb
+		AND active_control::jsonb='{"execution_snapshot":{"cells":[],"processes":[]}}'::jsonb`, first); count != 1 {
+		t.Fatal("existing context checkpoints changed")
+	}
+	if count := postgres.Count(t, db, `SELECT count(*) FROM sampler_conversation WHERE id=$1
+		AND transcript_control IS NULL AND active_control::text='null'`, second); count != 1 {
+		t.Fatal("the migration changed the distinction between SQL NULL and JSON null")
+	}
+}
+
 func TestProviderCommandIndexMigrationResumesInterruptedBuild(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	admitProviderCommand(t, store, owner, session.ID, "index-migration-command", false)
@@ -357,11 +387,19 @@ func restoreLegacyPayloadSchema(t *testing.T, db *sql.DB) {
 
 func restoreLegacyPendingSchema(t *testing.T, db *sql.DB) {
 	t.Helper()
+	restoreLegacyContextControlSchema(t, db)
 	postgres.Exec(t, db, `DROP TRIGGER sampler_mirror_pending_from_legacy ON sampler_conversation;
 		DROP TRIGGER sampler_mirror_pending_to_legacy ON sampler_conversation;
 		DROP FUNCTION sampler_mirror_pending_from_legacy();
 		DROP FUNCTION sampler_mirror_pending_to_legacy();
 		ALTER TABLE sampler_conversation DROP COLUMN pending_intent_id, DROP COLUMN pending_intent_kind`)
+}
+
+func restoreLegacyContextControlSchema(t *testing.T, db *sql.DB) {
+	t.Helper()
+	postgres.Exec(t, db, `ALTER TABLE sampler_conversation
+		ALTER COLUMN transcript_control TYPE jsonb USING transcript_control::jsonb,
+		ALTER COLUMN active_control TYPE jsonb USING active_control::jsonb`)
 }
 
 func removeBlockMetadata(t *testing.T, db *sql.DB) {
