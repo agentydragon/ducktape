@@ -3,7 +3,11 @@ load("//devinfra/python:defs.bzl", "py_library")
 py_library(
     name = "cli_proxy_api",
     srcs = ["cli_proxy_api.py"],
-    data = ["config.yaml"],
+    data = [
+        "astra-6.3.json",
+        "config.yaml",
+        "upstream-models.json",
+    ],
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
         "//cluster/cdk8s:cilium",
