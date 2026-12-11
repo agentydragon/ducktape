@@ -101,30 +101,30 @@ Keep historical host handles at this boundary. Number.parseInt and Number.parseF
 are aliases of their global functions. See [Number.parseInt](https://tc39.es/ecma262/#sec-number.parseint). -/
 def member (owner key : String) : IntrinsicIdentity :=
   let path := owner ++ "." ++ key
-  match owner with
-  | "Array.prototype" | "String.prototype" => prototypeMember owner key
-  | "Function.prototype" =>
-    if key == "toString" then ⟨IntrinsicName.functionPrototypeToString⟩ else prototypeMember owner key
-  | "Number" =>
-    match key with
-    | "parseFloat" | "parseInt" => ⟨key⟩
-    | _ => ofPath path
-  | "Set.prototype" =>
-    if key == "keys" then ⟨"Set.prototype.values"⟩ else prototypeMember owner key
-  | "MapIteratorPrototype" =>
-    if key == "next" then ofPath path else prototypeMember owner key
-  | "Map.prototype" =>
-    if key == "values" then ofPath path else prototypeMember owner key
-  | "Object" | "Math" | "Reflect" | "Promise" | "Array" => ofPath path
-  | "Symbol" =>
-    match key with
-    | "for" | "keyFor" => ofPath path
+  if owner.endsWith ".prototype" then
+    match owner, key with
+    | "Function.prototype", "toString" => ⟨IntrinsicName.functionPrototypeToString⟩
+    | "Set.prototype", "keys" => ⟨"Set.prototype.values"⟩
+    | "Map.prototype", "values" => ofPath path
+    | _, _ => prototypeMember owner key
+  else
+    match owner with
+    | "MapIteratorPrototype" =>
+      if key == "next" then ofPath path else ⟨path⟩
+    | "Number" =>
+      match key with
+      | "parseFloat" | "parseInt" => ⟨key⟩
+      | _ => ofPath path
+    | "Object" | "Math" | "Reflect" | "Promise" | "Array" => ofPath path
+    | "Symbol" =>
+      match key with
+      | "for" | "keyFor" => ofPath path
+      | _ => ⟨path⟩
+    | "String" =>
+      match key with
+      | "fromCharCode" | "fromCodePoint" => ofPath path
+      | _ => ⟨path⟩
     | _ => ⟨path⟩
-  | "String" =>
-    match key with
-    | "fromCharCode" | "fromCodePoint" => ofPath path
-    | _ => ⟨path⟩
-  | _ => ⟨path⟩
 
 def math : IntrinsicIdentity := ⟨IntrinsicName.math⟩
 def mathMin : IntrinsicIdentity := member "Math" "min"
